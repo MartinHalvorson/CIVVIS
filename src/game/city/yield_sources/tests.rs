@@ -51,7 +51,7 @@ fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
 fn powered_income_depends_on_the_effect_even_for_a_custom_building() {
     let (mut game, id, _) = city_with_building("campus", "library");
     let mut expected = income(&game, id);
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .buildings
         .get_mut("library")
         .unwrap()
@@ -85,7 +85,7 @@ fn building_adjacency_pays_each_effect_on_the_placed_district_above_its_base() {
             science: 7.0,
             ..Yields::default()
         };
-        std::sync::Arc::make_mut(&mut game.rules)
+        game.edit_rules()
             .districts
             .get_mut(district)
             .unwrap()
@@ -141,7 +141,8 @@ fn navigation_school_counts_owned_coast_and_lake_but_excludes_ocean_and_pillage(
         };
     }
     let mut without = game.clone();
-    std::sync::Arc::make_mut(&mut without.rules)
+    without
+        .edit_rules()
         .buildings
         .get_mut("navigation_school")
         .unwrap()

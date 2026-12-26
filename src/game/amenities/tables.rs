@@ -162,8 +162,10 @@ pub(crate) struct AmenityRuleTables {
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
     pub(in crate::game) card_housing: EffectRows<6>,
-    /// Beliefs that pay `amenity_two_specialty` (Zen Meditation).
-    pub(super) two_specialty_beliefs: Vec<Name>,
+    /// The beliefs that pay for specialty districts (Zen Meditation).
+    pub(super) specialty_beliefs: Vec<Name>,
+    /// Whether any of them pays for one, as the league's does.
+    pub(super) one_specialty_pays: bool,
 }
 
 #[inline]
@@ -204,12 +206,19 @@ impl AmenityRuleTables {
             crate::name!("governor_housing"),
             crate::name!("housing_per_specialty_district"),
         ];
+        let beliefs = &rules.beliefs;
         let beliefs = [
-            &rules.beliefs.founder,
-            &rules.beliefs.follower,
-            &rules.beliefs.enhancer,
-            &rules.beliefs.worship,
+            &beliefs.founder,
+            &beliefs.follower,
+            &beliefs.enhancer,
+            &beliefs.worship,
         ];
+        let paying = |effect: Name| {
+            let beliefs = beliefs.into_iter().flatten();
+            beliefs.filter_map(move |(&belief, spec)| {
+                (worth(&spec.effects, effect) != 0.0).then_some(belief)
+            })
+        };
         Self {
             artemis_range,
             free_amenities: rules.parameters.city_amenities_for_free,
@@ -227,10 +236,10 @@ impl AmenityRuleTables {
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
             card_housing: EffectRows::of(card_housing, cards()),
-            two_specialty_beliefs: (beliefs.into_iter().flatten())
-                .filter(|(_, spec)| worth(&spec.effects, names.amenity_two_specialty) != 0.0)
-                .map(|(&belief, _)| belief)
+            specialty_beliefs: paying(names.amenity_two_specialty)
+                .chain(paying(names.amenity_one_specialty))
                 .collect(),
+            one_specialty_pays: paying(names.amenity_one_specialty).next().is_some(),
         }
     }
 }

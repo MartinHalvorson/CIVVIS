@@ -17,8 +17,9 @@ local publish = assert(agent:match("(if type%(cfg%.AiFixSeats%) == \"string\" an
 	"the control mod must publish the seats")
 local reader = assert(observe:match("(local function inTest%(id%).-\nend\n)"), "the mod must read them")
 
-local function plays(seats, id)
-	local env = setmetatable({ cfg = { AiFixSeats = seats }, ExposedMembers = {} }, { __index = _G })
+local function plays(seats, id, network)
+	local env = setmetatable({ cfg = { AiFixSeats = seats }, localGame = not network,
+		ExposedMembers = {} }, { __index = _G })
 	local set = assert(loadstring(publish)); setfenv(set, env); set()
 	local ask = assert(loadstring(reader .. "return inTest")); setfenv(ask, env)
 	return ask()(id)
@@ -27,6 +28,7 @@ end
 for id = 0, 11 do
 	assert(plays(nil, id) == true, "a player's own game has every computer seat in")
 	assert(plays("", id) == false, "an unattended game filed against another AI has none")
+	assert(plays("", id, true) == true, "a local benchmark mask cannot change a network lineup")
 	assert(plays("1,3", id) == (id == 1 or id == 3), "only the seats dealt, seat " .. id)
 	assert(plays("11", id) == (id == 11), "seat 1 is not seat 11")
 end

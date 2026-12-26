@@ -58,7 +58,7 @@ local function player(id, human, minor)
     return p
 end
 
-local function world(mode, multiplayer, hotseat, humanId)
+local function world(mode, multiplayer, hotseat, network, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
     for id = 0, 6 do
@@ -78,7 +78,7 @@ local function world(mode, multiplayer, hotseat, humanId)
             if h[own[key]] ~= nil then return h[own[key]] end
             return
         end
-        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
+        if key == "GAME_MODE" then return network or hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "GAME_HANDICAP" then return h.difficulty end
         if key == "RULESET" then return h.ruleset end
         return 0
@@ -114,6 +114,7 @@ local function world(mode, multiplayer, hotseat, humanId)
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
+        env.LuaEvents={NewGameInitialized=signal()}
         local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
         setfenv(run,env)
         self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
@@ -159,11 +160,11 @@ for id=1,5 do
     assert(h:active(id,"WORKS"), "production comes first under every plan")
 end
 assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER)
-assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
+assert(not world("holy",true,false):active(1,"FOUND"), "unrecognized multiplayer mode")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
 -- Hot Seat starts with two people and four computers. A mode switch must
--- never turn on decisions for a person, a Firaxis seat or a network game.
+-- never turn on decisions for a person, a Firaxis seat or an unknown game.
 local function checkHotSeat()
     for _, mode in ipairs({"mixed", "split", "firaxis"}) do
         for _, hotseat in ipairs({true, false}) do
@@ -190,9 +191,7 @@ checkHotSeat()
 do
     for _, mode in ipairs({"split", "mixed", "strong", "firaxis"}) do
         for _, person in ipairs({0, 3}) do
-            local row = world(mode, false, false, person)
-            row.env.LuaEvents = {NewGameInitialized=signal()}
-            row:load()
+            local row = world(mode, false, false, nil, person)
             row.env.LuaEvents.NewGameInitialized()
             row.players[person].IsHuman = constant(false)
             row.env.LuaEvents.NewGameInitialized() -- A second callback must not deal the seats again.
@@ -275,6 +274,24 @@ local function checkPicker()
 end
 checkPicker()
 
+-- Autoplay can switch the human to a computer after initial units and
+-- bonuses but before the first strategy query. The same seats must play
+-- both now and in a save made while the switch is in effect.
+for _, hotseat in ipairs({false,true}) do
+    local row = world("split",hotseat,hotseat)
+    row.env.LuaEvents.NewGameInitialized()
+    assert(row.properties.CivvisRivalsComputers1 == "1,2,3,4,5")
+    row.players[0].IsHuman = constant(false)
+    for pass=1,2 do
+        for id=0,5 do
+            row:start(id)
+            assert((row.players[id].properties.CivvisRivalsMemory1 ~= nil) == (id%2 == 1))
+            if id%2 == 0 then for key in pairs(ids) do assert(not row:active(id,key)) end end
+        end
+        row:load()
+    end
+end
+
 -- A game saved inside an app turn can load without the app. A query
 -- before the interface removes the mark must not lock in the wrong lineup.
 for _, mode in ipairs({"mixed", "split"}) do
@@ -299,7 +316,6 @@ for _, mode in ipairs({"mixed", "split"}) do
     if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
     shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
     row.players[1].IsHuman = constant(true)
-    row.env.LuaEvents = {NewGameInitialized=signal()}
     row:load()
     row.env.LuaEvents.NewGameInitialized()
     for id=1,5 do
@@ -1182,7 +1198,9 @@ do
     p.stats.GetMilitaryStrength=constant(200)
     victim.stats.GetMilitaryStrength=constant(100)
     env.PlayersVisibility={[1]={IsVisible=function() return light end}}
-    local city={GetX=constant(5),GetY=constant(0),IsOriginalCapital=constant(true)}
+    -- Only the interface can tell an original capital. The game script's cities have no such function, as in Civ VI.
+    local original=true
+    local city={GetX=constant(5),GetY=constant(0),GetOwner=constant(2),GetID=constant(77)}
     victim.GetCities=constant({GetCapitalCity=constant(city)})
     env.DefenseTypes.DISTRICT_OUTER=1
     env.Map.GetPlot=constant({GetArea=constant(1)})
@@ -1202,6 +1220,12 @@ do
         s.nearby=near
         return s
     end
+    env.ExposedMembers.CivvisRivalsOriginal=setfenv(assert(loadstring("return "..assert(
+        report:match("ExposedMembers%.CivvisRivalsOriginal = (function%(owner, city%).-\n    end)\n")))),
+        {CityManager={GetCity=function(owner,id)
+            assert(owner==2 and id==77)
+            return {IsOriginalCapital=function() return original end}
+        end}})()
     env.WarTypes={FORMAL_WAR=4}
     env.ExposedMembers.CivvisRivalsWars=function(id,target)
         assert(id==1 and target==2)
@@ -1218,6 +1242,8 @@ do
     end
     light=false; peace()
     light,walls=true,100; peace()
+    walls,original=0,false; peace()
+    original=true
     walls,legal=0,false; peace()
     legal,defence=true,40; peace()
     defence,near=25,1; peace()
@@ -1535,9 +1561,51 @@ local function reportUI(row)
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
     ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
-    assert(row.env.ExposedMembers.CivvisRivalsObserve)
+    assert((row.env.ExposedMembers.CivvisRivalsObserve ~= nil) == (row.hotseat or not row.env.GameConfiguration.IsAnyMultiplayer()))
     assert(controls.RivalsButton.parent)
     return buttons, controls, chart, ctx, events, lua
+end
+
+-- The same game may have a UI on one peer and none on another. Host AI
+-- polls may precede the turn event. Neither can change the saved choices.
+for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
+    assert(not world(nil,true,false,mode):active(1,"WORKS"))
+    assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
+    for _, choice in ipairs({"mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+        local rival = world(choice,true,false,mode)
+        rival:start(1)
+        assert(rival:active(1,"WORKS"), choice)
+    end
+    local host, peer = world("split",true,false,mode), world("split",true,false,mode)
+    local calls = 0
+    local function uiCall() calls = calls+1 end
+    for _, row in ipairs({host, peer}) do
+        row.players[1].IsHuman=constant(true)
+        row.players[0].met[2], row.open = true, true
+        local shared = row.env.ExposedMembers
+        shared.CivvisAiFixOnly, shared.CivvisAiFixRest, shared.CivvisSoloSeats = ",", ",", {[1]=true}
+        for _, k in ipairs({"Observe","Warnings","Cities","Cards","Governments","Wars","Beyond","CivicOpen"}) do
+            shared["CivvisRivals"..k] = uiCall
+        end
+        for id=0,5 do
+            if row == host then row:active(id, "WORKS") end
+            row:start(id)
+            assert(row:active(id,"WORKS") == (id==2 or id==4))
+        end
+    end
+    assert(calls == 0)
+    for id=0,5 do
+        local a,b=host.players[id].properties,peer.players[id].properties
+        assert(a.CivvisRivalsMemory1 == b.CivvisRivalsMemory1)
+        assert((next(a)~=nil)==(id==2 or id==4))
+    end
+    local buttons,controls=reportUI(host)
+    buttons.RivalsButton()
+    assert(controls.Title.text=="Victory pace" and controls.Connection.text:find("Connected"))
+    -- The second person disconnected before this reload.
+    host.players[1].IsHuman=constant(false)
+    host:load()
+    for id=0,5 do assert(host:active(id,"WORKS") == (id==2 or id==4)) end
 end
 
 -- Read the same decision through the game condition and the open playbook.
@@ -1626,13 +1694,21 @@ local function screen()
     buttons.Previous()
     row.bonuses=nil
     row.ruleset="RULESET_STANDARD"
+    for i=1,5 do row.players[i].GetProperty=function(_,key) if key=="CivvisHandicapDifficulty" then return 4 end end end
+    buttons.Next()
+    assert(controls.Bonuses.text=="Lv 4 / No bonuses" and controls.Bonuses.tip:find("No extra yields"))
+    assert(not controls.Bonuses.tip:find("%%") and not controls.Bonuses.tip:find("Technology boosts"))
+    buttons.Previous()
+    for i=1,5 do row.players[i].GetProperty=given end
     for n=1,8 do
         row.players[1].GetProperty=function(self,key)
             if key=="CivvisHandicapDifficulty" then return n end
+            if key=="CivvisHandicapLevel" and n>=4 then return n-4 end
             return given(self,key)
         end
         buttons.Next()
-        assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text)
+        if n == 4 then assert(controls.Bonuses.text=="Prince / Firaxis bonuses")
+        else assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text) end
         if n < 4 then assert(controls.Bonuses.tip:find("No extra yields")) end
         if n >= 4 then assert(controls.Bonuses.tip:find("+"..((n-3)*10).."% unit XP",1,true)) end
         if n >= 4 then

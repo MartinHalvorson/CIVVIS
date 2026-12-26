@@ -173,6 +173,22 @@ impl Game {
         self.city_site_water(city.owner, city.pos)
     }
 
+    /// `BBG_FERTILITY_HOUSING_MODIFIER`, the league's Fertility Rites: Housing where
+    /// the City Center's own plot has no fresh water.
+    fn pantheon_dry_city_housing(&self, city: &City) -> f64 {
+        let housing = self.pantheon_effect(city.owner, crate::name!("dry_city_housing"));
+        if housing == 0.0 {
+            return 0.0;
+        }
+        let site = self.map.tiles.index_of(city.pos);
+        let watered = site.is_some_and(|i| self.city_site_water_indexed(city.pos, i, false).0);
+        if watered {
+            0.0
+        } else {
+            housing
+        }
+    }
+
     /// The housing a city centre carries before any building, improvement or
     /// district adds to it: fresh water 5, coastal 3, otherwise 2, and an
     /// Aqueduct raises the floor to 7 on fresh water or 6 without it (Civ 6).
@@ -291,6 +307,9 @@ impl Game {
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];
+        if player.pantheon.is_some() {
+            s.buildings += self.pantheon_dry_city_housing(city);
+        }
         // The Audience Chamber asks for an established Governor, and Civil
         // Prestige for one with two titles: 19 of 19 live postings with two
         // or more were paid on the turn established, 0 of 12 with one.

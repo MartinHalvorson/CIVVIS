@@ -47,6 +47,7 @@ struct AmenityNames {
     adjacent_lake_amenity: Name,
     natural_history: Name,
     amenity_two_specialty: Name,
+    amenity_one_specialty: Name,
     national_park: Name,
     large_city_amenity: Name,
     amenity_at_1_district: Name,
@@ -97,6 +98,7 @@ impl AmenityNames {
             adjacent_lake_amenity: Name::new("adjacent_lake_amenity"),
             natural_history: Name::new("natural_history"),
             amenity_two_specialty: Name::new("amenity_two_specialty"),
+            amenity_one_specialty: Name::new("amenity_one_specialty"),
             national_park: Name::new("national_park"),
             large_city_amenity: Name::new("large_city_amenity"),
             amenity_at_1_district: Name::new("amenity_at_1_district"),
@@ -1535,9 +1537,9 @@ impl Game {
                 }
             }
         }
-        let any_amenity_religion_belief = !tables.two_specialty_beliefs.is_empty()
+        let any_amenity_religion_belief = !tables.specialty_beliefs.is_empty()
             && self.players.iter().any(|p| {
-                let pays = |belief| tables.two_specialty_beliefs.contains(belief);
+                let pays = |belief| tables.specialty_beliefs.contains(belief);
                 p.religion.is_some() && p.religion_beliefs.iter().any(pays)
             });
         EmpireLocalAmenityCtx {
@@ -2122,12 +2124,17 @@ impl Game {
         if mound_count > 0 {
             supply += self.add_mound_amenities(pid, mound_count, names);
         }
-        if specialty_districts >= 2
+        if (specialty_districts >= 2 || specialty_districts == 1 && tables.one_specialty_pays)
             && !city.pressure.is_empty()
-            && !tables.two_specialty_beliefs.is_empty()
+            && !tables.specialty_beliefs.is_empty()
             && ctx.is_none_or(|c| c.any_amenity_religion_belief)
         {
-            supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
+            if specialty_districts >= 2 {
+                supply += self.city_religion_belief_effect(city, names.amenity_two_specialty);
+            }
+            if tables.one_specialty_pays {
+                supply += self.city_religion_belief_effect(city, names.amenity_one_specialty);
+            }
         }
         let owned_parks;
         let parks: &[(u32, [Pos; 4])] = match parks_override {
@@ -2338,7 +2345,7 @@ impl Game {
         let mut other_sig = self.game_speed.scale(100.0).to_bits().key_mix()
             ^ city_stamps.owned(pid).rotate_left(13);
         mix_str(&mut other_sig, self.base_ruleset.id());
-        let check_amenity_rel = !tables.two_specialty_beliefs.is_empty();
+        let check_amenity_rel = !tables.specialty_beliefs.is_empty();
         let mut any_amenity_religion = false;
         let has_alliances = !player.alliances.is_empty();
         let mut cs_candidate_mask = 0u8;
@@ -2380,7 +2387,7 @@ impl Game {
                     other_sig = (other_sig ^ (bid as u64)).key_mix();
                     if check_amenity_rel
                         && !any_amenity_religion
-                        && tables.two_specialty_beliefs.contains(&belief)
+                        && tables.specialty_beliefs.contains(&belief)
                     {
                         any_amenity_religion = true;
                     }
@@ -2484,9 +2491,11 @@ impl Game {
                     oc = oc.key_mix();
                 }
                 if minority_amenity {
-                    let effect = AmenityNames::get().amenity_two_specialty;
-                    let gained = self.minority_follower_belief_effect(c, effect);
-                    oc = (oc ^ gained.to_bits()).key_mix();
+                    let names = AmenityNames::get();
+                    for effect in [names.amenity_two_specialty, names.amenity_one_specialty] {
+                        let gained = self.minority_follower_belief_effect(c, effect);
+                        oc = (oc ^ gained.to_bits()).key_mix();
+                    }
                 }
             }
         }
