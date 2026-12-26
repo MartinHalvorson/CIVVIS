@@ -1462,3 +1462,51 @@ fn a_mission_on_offer_is_quoted_with_its_turns_and_its_odds() {
         .spy_offer_terms(spy, "no_such_mission", center)
         .is_none());
 }
+
+/// A seat's own board shows a rival city without its districts. The game lists
+/// what a Spy may do there to its player all the same.
+#[test]
+fn a_seat_sees_its_spys_whole_menu_in_a_city_it_cannot_look_into() {
+    let (mut game, home, target, _) = game_with_spy_cities(774_261);
+    let agent = |id| Spy {
+        id,
+        owner: 0,
+        level: 0,
+        promotions: Default::default(),
+        city: Some(target),
+        ready_turn: 0,
+        mission: None,
+        sources_city: None,
+        sources_until: 0,
+        captured_by: None,
+    };
+    game.spies.insert(1, agent(1));
+    let mut second = agent(2);
+    second.city = Some(home);
+    game.spies.insert(2, second);
+    let view = game.player_decision_view(0);
+    let hub = crate::name!("commercial_hub");
+    assert!(!view.cities[&target].districts.contains_key(&hub), "hidden");
+    let offered = view.legal_spy_actions(0, 1);
+    assert_eq!(offered, game.legal_spy_actions(0, 1));
+    let siphon = offered
+        .iter()
+        .find(|action| matches!(action, Action::SpyMission { mission, .. } if mission == "siphon_funds"))
+        .expect("the game offers it");
+    assert!(
+        !view.spy_menus.contains_key(&2),
+        "at home it reads the board"
+    );
+    // Once it has begun, no other Spy is offered it there.
+    let mut view = view;
+    let begun = view.spies.get_mut(&2).unwrap();
+    begun.city = Some(target);
+    begun.mission = Some(SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: view.cities[&target].pos,
+        started: 1,
+        ends: 9,
+    });
+    assert!(!view.legal_spy_actions(0, 1).contains(siphon));
+}

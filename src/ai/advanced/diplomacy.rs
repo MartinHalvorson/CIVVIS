@@ -2896,9 +2896,11 @@ impl AdvancedAi {
                 }
                 // `racer-keeps-the-spies`: in a space racer's city, Disrupt
                 // Rocketry when offered, else only a safe operation, and the
-                // Spy keeps its slot. Never taken with the gene off.
+                // Spy keeps its slot. Never taken with the gene off. A theft at
+                // good odds first under `racer-spies-steal-while-they-wait`.
                 if Self::racer_spy_city_is_a_racers(g, &racer_spy_racers, current_city) {
-                    if let Some(action) = Self::racer_spy_operation(&legal) {
+                    let theft = self.racer_spy_steal(g, spy_id, current_city, &legal);
+                    if let Some(action) = theft.or_else(|| Self::racer_spy_operation(&legal)) {
                         let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,
