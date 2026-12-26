@@ -28,7 +28,7 @@ class WorkshopParityTests(unittest.TestCase):
             source = """
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
-import {check} from './workshop_parity.mjs';
+import {check, compareSources} from './workshop_parity.mjs';
 const folder = process.argv[1];
 const roster = [{name:'left',username:'Left'},{name:'right',username:'Right'},{name:'stock',username:'Stock'}];
 function ask(path, arg) {
@@ -57,6 +57,23 @@ roster.push({name:'future', username:'Next'});
 assert.throws(() => check(folder, ask, worker), /Choose AI/);
 """)
 
+    def test_equal_settings_are_insufficient_and_a_release_needs_a_stamped_site(self):
+        self.compare("""
+const first = '4a'.repeat(20), shared = 'a9'.repeat(32);
+const same = compareSources(first, shared, true, revision => {
+  assert.equal(revision, first);
+  return shared;
+});
+assert.deepEqual(same, {site_commit: first, shared_source_match:true});
+for (const strict of [false, true]) {
+  assert.throws(() => compareSources(first, shared, strict, () => 'b2'.repeat(32)), /different game or strategy/);
+}
+for (const [commit, id] of [['unknown',shared],[undefined,shared],[first,null],['HEAD',shared]]) {
+  assert.throws(() => compareSources(commit, id, true), /requires a stamped site/);
+  assert.equal(compareSources(commit, id, false).shared_source_match, null);
+}
+""")
+
     def test_equal_counts_cannot_hide_changed_settings(self):
         self.compare("""
 assert.throws(() => check(folder, ask, name => ({...worker(name), treatments:['off']})), /settings differ/);
@@ -81,7 +98,7 @@ function make(left) {
   };
   writeFileSync(folder + '/CivvisPlanner.lua', `
     include('CivvisPlanner0000')
-    CivvisPlanner={version=1,module='${image}',new=function() return {decide=decide} end}
+    CivvisPlanner={version=1,module='${image}',shared='${"3a".repeat(32)}',new=function() return {decide=decide} end}
   `);
   writeFileSync(folder + '/CivvisPlanner0000.lua', `
     function decide(self, input)
@@ -92,7 +109,9 @@ function make(left) {
   `);
 }
 make({...worker('left'), revision:'mod'});
-assert.equal(check(folder, ask).planner_sha256, image);
+const result = check(folder, ask);
+assert.equal(result.planner_sha256, image);
+assert.equal(result.shared_sha256, '3a'.repeat(32));
 assert.equal(check(folder, ask, k => ({...worker(k),revision:'app'})).planner_sha256, image);
 make({...worker('left'), treatments:['off']});
 assert.throws(() => check(folder, ask), /settings differ/);

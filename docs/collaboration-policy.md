@@ -20,8 +20,11 @@ python3 tools/civvis_collab.py start <task-slug> \
 ```
 
 This creates the worktree, the uniquely named branch, and the draft PR with a
-correctly formatted ownership block. Everything the check wants is already
-filled in. You do not need to write the PR body by hand.
+correctly formatted ownership block. For a change to the root `README.md`,
+add a line beginning `- Owner's README request:` to that block. Summarize the
+specific edit the owner explicitly requested. The launcher leaves this to
+the author. The check verifies that a request is recorded. The author is
+responsible for confirming permission.
 
 If another open PR already claims one of your paths, the launcher prints a note
 and records that PR under `Coordinated with:` automatically. It does **not**
@@ -35,6 +38,7 @@ refuse to start. Shared files are normal in this repository.
 | Ownership block fields are filled | always | the launcher fills them; do not delete lines from the PR body |
 | Machine and agent IDs match the branch | always | do not edit those two lines |
 | Every changed file is covered by `Claimed paths:` | always | revert the stray file, or add it to `Claimed paths:` |
+| The ownership block records the owner's README request | PRs that change the root `README.md` | record the specific request or drop the README edit |
 | No `autosync:` commits | always | those commits are machine backups; never merge them into a task |
 | Your edits do not collide with another open PR | **ready PRs only** | see below |
 | Every validation checkbox is ticked | ready PRs only | run each check, then change `- [ ]` to `- [x]` |

@@ -525,23 +525,34 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
 
 ### Compare the three builds before publishing
 
-Use Node.js and Lua 5.1 on the release machine. Supply the website's
+Use Node.js, Python, Git and Lua 5.1 in the release checkout. Supply the website's
 [`civvis.wasm`](https://www.civvis.ai/civvis.wasm) and the staged `content`
 directory. Use trusted local copies. The first command checks the built-in
 planner without a desktop program. The second includes `civvis_orders` from
 the companion download. Neither command launches Civ VI or logs into Steam.
 
 ```sh
-node tools/workshop_parity.mjs civvis.wasm ~/AI-fix-stage/content
-node tools/workshop_parity.mjs civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
 ```
 
 The check compares the picker with the website's named players, reads
 the enabled settings from every packaged planner and deals the same
-seeds through the website and the Workshop script. It stops on a mismatch.
-Keep the JSON with the release checksums. Matching names, settings and
-deals still leave the two game engines free to resolve orders differently.
-Check game results separately.
+seeds through the website and the Workshop script. The browser module's
+own commit identifies the original source files in the local clone.
+Compare their contents with the shared source ID in the Lua loader. A
+change to tactics, production, common rules or data can leave every
+enabled setting unchanged. A change only to the real-game adapter or the
+website's presentation can leave the shared ID unchanged.
+
+Use `--release` before publishing. It requires both source identities
+and stops on a missing revision, a different fingerprint, a missing
+strategy or a different deal. Keep the JSON with the release checksums.
+For local experiments with an unstamped browser, omit `--release`.
+A null `shared_source_match` means that the sources are unverified.
+A match identifies the common source before browser optimizations.
+It cannot establish identical outcomes in two different games. Also
+check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
 
 ### Publish the existing item
 
@@ -645,6 +656,46 @@ Check game results separately.
 6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### Put the previous version back
+
+Steam sends an update to every subscriber within minutes. If Civ VI closes, hangs
+or refuses a save with the new version, put the previous one back first and look for
+the cause afterwards. `workshop_upload.py` cannot do this: it sends only the build of
+the checkout it runs from, with a higher number. Steam can, in a browser:
+
+1. Sign in with the publishing account and open the item's
+   [Change Notes](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+2. Find the note of the version that worked. It begins with "Version N. ". Press
+   **Revert to this version** and confirm. Workshop authors
+   [describe the button](https://teamnexile.github.io/jk-workshop-docs/updating/).
+   Nobody has pressed it for this item yet.
+3. Steam brings back the files and leaves the page text alone. Choose
+   **Edit title & description** and paste the text of that version, or the page
+   promises what the files no longer do. For version 12:
+
+   ```sh
+   git show 5800c3539863f845c37e4d6a4c592b170f515f79:tools/civ6_control/rivals/Workshop.txt
+   ```
+4. Close Civ VI on a subscribed computer and let Steam finish. The number under
+   **Additional Content → Mods** must be the old one. Load a save that was made
+   with the withdrawn version and play one computer turn.
+5. Say on the item's page what happened and that players only need to restart Civ VI.
+   Give the repaired release a new number, one above the withdrawn one.
+
+Before a release, check that its saves would survive this. In a checkout of the
+version on Steam, with the new build in `~/AI-fix-stage` and the old one in `OLD`:
+
+```sh
+python3 tools/civ6_control/workshop.py build OLD
+python3 tools/civ6_control/workshop.py verify OLD --play --after ~/AI-fix-stage/content
+```
+
+It starts games on the new build and continues them with the old one. For version 13
+back to version 12 it passed on December 26, 2026, with `a8ec998103` as the new
+build: 573 saves went on, and 1,044 rivals read their saved strategy again and kept it.
+The new build had a stand-in for the planner's own page, which the old version never
+reads. The check runs outside Civ VI, so step 4 is still needed.
 
 ### How the player estimate is calculated
 
