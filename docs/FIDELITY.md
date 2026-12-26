@@ -1830,8 +1830,8 @@ prints. With those in, 745 strikes whose target could not have died sit 0.65
 points above the rule, half of which is the middle of the roll (30 against the
 mean of 29.5).
 
-An Encampment takes the same rule by its own wounds. That is by likeness: the
-logs hold too few of its strikes to read.
+An Encampment takes the same rule by its own wounds. The logs hold seven shots
+of a wounded one, and none was harder than its wounds allow.
 
 ## What a unit brings under a city's fire (2026-12-26)
 
@@ -1868,8 +1868,9 @@ Mariano Montilla's units 4. Ours had them for the attack only.
 The other promotions against districts (Incendiaries, Bombardment, Rolling
 Barrage) ask for an attacker and stay as they were.
 
-🟡 An Encampment's shot is taken to be the same: the row of Emplacement alone
-asks for a City Center.
+**An Encampment's shot is the same.** 254 of ours in 60 games sit 0.8 under the
+rule: 0.5 with "+3 Intel" or more on the target (76), 0.9 without. The one row
+that asks for a City Center is Emplacement's.
 
 ## Flanking and Support (2026-12-23)
 
