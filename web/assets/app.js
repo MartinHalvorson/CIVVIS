@@ -2917,7 +2917,7 @@ const PLAYER_HUD_HEAD_LABELS = {
 // One heading cell per visible column. Every head carries the key of the
 // column it stands for; the seam bars, the reorder gesture and the content
 // fit all find a column through that one attribute.
-function playerHudColumnHead(column) {
+function playerHudColumnHead(column, _at, shown) {
   const attrs = `data-hud-col="${column.key}"`;
   // The row lock's heading is the panel's own drag handle, exactly where the
   // old fixed lock track kept it. It moves the whole standings panel, so it
@@ -2942,7 +2942,9 @@ function playerHudColumnHead(column) {
   const classes = column.block === "stats"
     ? `hud-head-cell hud-head-stat ${column.key}`
     : `hud-head-cell hud-head-identity${extra ? ` ${extra}` : ""}`;
-  return playerHudSortHead(column.key, label, title, classes, attrs);
+  // "Now" is read against "Start": with that column away, it names what it counts.
+  const alone = column.key === "win" && !shown.some(other => other.key === "win_start");
+  return playerHudSortHead(column.key, alone ? "WIN %" : label, title, classes, attrs);
 }
 
 // A wide masthead lets the identity block ask for more than the sum of its own
