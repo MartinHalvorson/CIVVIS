@@ -1349,7 +1349,7 @@ mod write_chain {
 
     #[inline]
     pub(super) fn link(chain: u64, word: u64) -> u64 {
-        Stamp::from(chain).add(word).state()
+        Stamp::from(chain).with(word).state()
     }
 
     #[inline]
@@ -1778,6 +1778,17 @@ impl TileGrid {
     /// later to learn what was opened for writing in between.
     #[inline]
     pub fn write_chain(&self) -> u64 {
+        self.write_chain
+    }
+
+    /// [`Self::write_chain`], with the whole log free for the writes to come. A
+    /// reader that holds an older chain is told nothing is known.
+    pub fn start_history(&mut self) -> u64 {
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if let Some(older) = log.len().checked_sub(1).filter(|&older| older > 0) {
+            self.base_state_id = log[older - 1].1;
+            log.drain(..older);
+        }
         self.write_chain
     }
 

@@ -24,7 +24,7 @@ impl FastHasher {
     #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
     #[inline]
     fn mix(&mut self, word: u64) {
-        self.0 = crate::residues::Key::from(self.0).add(word).state();
+        self.0 = crate::residues::Key::from(self.0).with(word).state();
     }
 }
 

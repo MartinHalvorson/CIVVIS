@@ -948,11 +948,11 @@ impl Game {
         let tiles = heights.tiles;
         if let Some(cache) = HeightField::table(tiles, &mut heights.sight) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.strike_target_height_at(tile);
-            heights.sight[index] = height as i16;
+            heights.sight[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -987,11 +987,11 @@ impl Game {
         };
         if let Some(cache) = HeightField::table(tiles, slot) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.blocker_height_at(tile, see_through_woods);
-            cache[index] = height as i16;
+            cache[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -1725,17 +1725,13 @@ impl Game {
                         return visible;
                     }
                     if heights.tiles == tiles_len && tiles_len > 0 {
-                        if heights.sight.len() < tiles_len {
-                            heights.sight.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(&mut heights.sight, tiles_len);
                         let blocker_vec = if see_through_woods {
                             &mut heights.open
                         } else {
                             &mut heights.wooded
                         };
-                        if blocker_vec.len() < tiles_len {
-                            blocker_vec.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(blocker_vec, tiles_len);
                         let blocker_slice = &mut blocker_vec[..tiles_len];
                         let sight_slice = &mut heights.sight[..tiles_len];
                         for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
@@ -1745,11 +1741,11 @@ impl Game {
                                 }
                                 let cached = blocker_slice[idx];
                                 ring1_blocker[k] = if cached != HeightField::UNKNOWN {
-                                    i32::from(cached)
+                                    HeightField::height(cached)
                                 } else {
                                     let h =
                                         self.blocker_height_at(&tile_slice[idx], see_through_woods);
-                                    blocker_slice[idx] = h as i16;
+                                    blocker_slice[idx] = HeightField::slot(h);
                                     h
                                 };
                             }
@@ -1764,10 +1760,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -1789,10 +1785,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -3625,6 +3621,17 @@ impl Game {
         ])
     }
 
+    /// The mirror is about to rebuild the board, or has written seat 0's memory of
+    /// it. See `Game::memory_follows`.
+    pub(crate) fn hold_the_memory(&mut self, hold: bool) {
+        self.memory_follows = hold;
+    }
+
+    #[inline]
+    fn memory_follows(&self, pid: usize) -> bool {
+        self.memory_follows && pid == 0
+    }
+
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
     /// cities. Outcomes are unchanged either way; only observations are.
     pub fn set_fog_memory(&mut self, track: bool) {
@@ -4115,7 +4122,10 @@ impl Game {
             return;
         }
         let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
-        if !keeps_memory {
+        if !keeps_memory || self.memory_follows(pid) {
+            if keeps_memory {
+                self.record_turn_visibility(pid, visible, span);
+            }
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
         }
@@ -4743,7 +4753,7 @@ impl Game {
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;
-        if self.track_fog_memory && observed_seat {
+        if self.track_fog_memory && observed_seat && !self.memory_follows(pid) {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;

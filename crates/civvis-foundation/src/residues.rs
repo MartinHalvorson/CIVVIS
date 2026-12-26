@@ -53,7 +53,7 @@ impl Key {
     }
 
     #[inline]
-    pub fn add(self, word: u64) -> Self {
+    pub fn with(self, word: u64) -> Self {
         Self(step(self.0, word, LANES[0]), step(self.1, word, LANES[1]))
     }
 
@@ -83,9 +83,9 @@ impl Stamp {
     }
 
     #[inline]
-    pub fn add(self, word: u64) -> Self {
+    pub fn with(self, word: u64) -> Self {
         Self(
-            self.0.add(word),
+            self.0.with(word),
             step(self.1, word, LANES[2]),
             step(self.2, word, LANES[3]),
         )
@@ -108,7 +108,7 @@ mod tests {
         let start = Stamp::from(1);
         parts
             .iter()
-            .fold(start, |stamp, &part| stamp.add(part as u64))
+            .fold(start, |stamp, &part| stamp.with(part as u64))
             .spread()
     }
 
@@ -119,7 +119,7 @@ mod tests {
         let mut full = Stamp::from(u64::MAX);
         for _ in 0..9 {
             assert_ne!(full.spread(), 0);
-            full = full.add(u64::MAX);
+            full = full.with(u64::MAX);
         }
         for [prime, before, upper] in LANES {
             for factor in [before, upper] {
@@ -186,13 +186,16 @@ mod tests {
         let all: BTreeSet<u64> = parts.iter().map(|parts| stamp(parts)).collect();
         assert_eq!(all.len(), parts.len());
         // A chain goes on from its state as if it had never stopped.
-        let begun = Stamp::from(7).add(3).add(u64::MAX - 4);
+        let begun = Stamp::from(7).with(3).with(u64::MAX - 4);
         assert_eq!(
-            Stamp::from(begun.state()).add(9).state(),
-            begun.add(9).state()
+            Stamp::from(begun.state()).with(9).state(),
+            begun.with(9).state()
         );
-        let begun = Key::from(7).add(3).add(u64::MAX - 4);
-        assert_eq!(Key::from(begun.state()).add(9).hash(), begun.add(9).hash());
+        let begun = Key::from(7).with(3).with(u64::MAX - 4);
+        assert_eq!(
+            Key::from(begun.state()).with(9).hash(),
+            begun.with(9).hash()
+        );
     }
 
     /// A table takes the place from the low bits and a mark from the top
@@ -200,8 +203,8 @@ mod tests {
     #[test]
     fn nearby_tiles_spread_over_a_table() {
         let tiles = (-40..90).flat_map(|q: i32| (0..60).map(move |r: i32| (q, r)));
-        let tiles = tiles.map(|(q, r)| Key::from(0).add(q as u32 as u64).add(r as u64).hash());
-        let ids = (0..7_800u64).map(|id| Key::from(0).add(id).hash());
+        let tiles = tiles.map(|(q, r)| Key::from(0).with(q as u32 as u64).with(r as u64).hash());
+        let ids = (0..7_800u64).map(|id| Key::from(0).with(id).hash());
         for hashes in [tiles.collect::<Vec<_>>(), ids.collect()] {
             let (mut places, mut marks) = ([0u32; 8192], [0u32; 128]);
             for hash in hashes {

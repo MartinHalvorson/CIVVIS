@@ -302,6 +302,7 @@ impl GameOptions {
             treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
+            memory_follows: false,
             rng,
             seed: self.seed,
             difficulty: self.difficulty.clone(),
