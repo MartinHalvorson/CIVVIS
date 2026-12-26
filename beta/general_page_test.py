@@ -450,7 +450,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(
             [(cls, tid, href, name, bool(max_slot), dur) for cls, tid, href, name, _, max_slot, dur in tiles],
             [
-                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "5.5–10 min"),
+                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "6–10 min"),
                 ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True, "4–6 s"),
                 ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Single Player Benchmarking", True, "10–31 min"),
                 ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "Firaxis Hotseat Testing", False, "2–5 hrs"),
@@ -662,6 +662,7 @@ def made() -> dict:
     # Times unlike the ones Home is written with, so a page that left its own
     # standing would be seen to.
     data["self_play"]["time"] = {"p": [2.2, 3.04, 9.6], "games": 11105, "from": "2026-12-22", "to": "2026-12-22"}
+    data["firaxis_self_play"]["time"] = {"p": [318, 411.4, 650], "games": 12, "from": "2026-11-24", "to": "2026-12-22"}
     data["firaxis"]["time"] = {"p": [300, 852, 1870], "games": 102, "from": "2026-12-10", "to": "2026-12-16"}
     data["hotseat_testing"]["time"] = {"p": [9360, 12600, 30000], "games": 12, "from": "2026-12-17", "to": "2026-12-22"}
     return data
@@ -859,7 +860,7 @@ class Drawn(unittest.TestCase):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
-            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5.5–10 min"),
+            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5–11 min"),
             ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True, False, "2–10 s"),
             ("games-firaxis", "Firaxis Single Player Benchmarking", self.record["firaxis"], True, False, "5–31 min"),
             ("games-hotseat-testing", "Firaxis Hotseat Testing", self.record["hotseat_testing"], False, False, "3–8 hrs"),
@@ -867,7 +868,8 @@ class Drawn(unittest.TestCase):
             ("games-centaur-games", "Centaur Games", self.record["centaur_games"], False, True, "1–5 hrs"),
         ]
         self.assertEqual(len(seen["tiles"]), 10)
-        self.assertEqual([tile["timeTitle"] for tile in seen["tiles"][1:4]], [
+        self.assertEqual([tile["timeTitle"] for tile in seen["tiles"][:4]], [
+            "Half of the games take under 6.9 min, and eight in ten take 5.3 min to 10.8 min: 12 games timed, Nov 24–Dec 22",
             "Half of the games take under 3 s, and eight in ten take 2.2 s to 9.6 s: 11,105 games timed, Dec 22",
             "Half of the games take under 14.2 min, and eight in ten take 5 min to 31.2 min: 102 games timed, Dec 10–Dec 16",
             "Half of the games take under 3.5 hours, and eight in ten take 2.6 hours to 8.3 hours: 12 games timed, Dec 17–Dec 22"])
