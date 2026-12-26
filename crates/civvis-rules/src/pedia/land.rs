@@ -1036,7 +1036,7 @@ pub(super) fn improvement_facts(rules: &Rules, id: &str, spec: &ImprovementSpec)
             if let Some(node) = node_title(rules, node) {
                 say(
                     "Effect",
-                    format!("Tourism equal to its Culture once you have {node}"),
+                    format!("Tourism equal to any Culture it makes, once you have {node}"),
                 );
             }
         }
@@ -1142,6 +1142,14 @@ mod tests {
             [
                 "+1 Food once you have Stirrups, +1 more with Robotics",
                 "+1 Production once you have Replaceable Parts",
+                "Tourism equal to any Culture it makes, once you have Flight",
+            ]
+        );
+        assert_eq!(
+            facts("open_air_museum", "Effect"),
+            [
+                "+2 Culture, and as much Tourism, for each kind of terrain that at least one of your cities stands on",
+                "+2 Loyalty a turn for the city",
             ]
         );
         assert_eq!(

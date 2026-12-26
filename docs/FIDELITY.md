@@ -4150,8 +4150,8 @@ kinds of terrain in the museum's own city's land, sea included. Of 9,006 reading
 museum the cities' ground gives 8,903 and the city's land 2,800. The page's text says "in
 which at least one Swedish city is founded".
 
-- 🟡 No logged Sweden held a city she had not founded whose ground was of a kind of its
-  own, so whether a captured city counts is not known. It does here.
+- 🟡 A captured city counts as well: the library (`a2b840`) walks the cities Sweden holds
+  and asks nothing of who founded them. No logged Sweden held one on ground of its own kind.
 - 🟡 The percentages of the Monopolies and Corporations mode are kept with the empire's.
 - 🟡 The library keeps the total against a rival in 1/256ths. CIVVIS keeps the fraction.
 
