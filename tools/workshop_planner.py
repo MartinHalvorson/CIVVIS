@@ -7,6 +7,7 @@ A subscriber needs none of them.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 import hashlib
@@ -22,7 +23,7 @@ import zipfile
 
 import civ6_embedded_orders as worker
 import workshop_sources
-from civ6_control import planner, rivals, solo
+from civ6_control import install, planner, rivals, solo
 
 ROOT = worker.ROOT
 CACHE = ROOT / "target/workshop-planner.zip"
@@ -64,19 +65,28 @@ def source_id() -> str:
 # image is shared between seats but each match gets fresh mutable state.
 DRIVER = r"""
 function include(name) dofile(name..".lua") end
+local function elapsed(start)
+    if measure then io.write(math.floor((os.clock()-start)*1000000+0.5),"\n") end
+end
+local start = os.clock()
 include("CivvisPlanner")
+elapsed(start)
 local AI
 while true do
     local head = io.read("*l")
     if not head then break end
     local tag, n, k = head:match("^(%S+) (%d+) (%d+)$")
     if tag == "reset" then
+        start = os.clock()
         AI = CivvisPlanner.new(tonumber(n))
+        elapsed(start)
         collectgarbage("collect")
     else
         local request = assert(io.read(tonumber(n)))
         local expected = assert(io.read(tonumber(k)))
+        start = os.clock()
         local answer = AI:decide(request)
+        elapsed(start)
         if answer ~= expected then
             local i=1
             while answer:byte(i) == expected:byte(i) do i=i+1 end
@@ -87,7 +97,25 @@ end
 """
 
 
-def replay(directory: Path, wasm: Path, events: Path, agents: list[str]) -> dict:
+def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
+    """One Lua process loads once. Each strategy has its own seat, genome and frames."""
+    values = [int(n) for n in data.splitlines()]
+    if len(values) != 1 + len(agents) * (2 + len(turns)) or min(values) < 0 or not turns:
+        raise ValueError("incomplete Workshop CPU sample")
+    times = iter(values)
+    load = next(times)
+    seats = {}
+    for plan in agents:
+        new, genome = next(times), next(times)
+        costs = Counter()
+        for turn in turns:
+            costs[turn] += next(times)
+        seats[plan] = dict(new=new, genome=genome, frames=len(turns), turns=len(costs),
+                           decisions=sum(costs.values()), slowest_turn=max(costs.values()))
+    return dict(load=load, seats=seats)
+
+
+def replay(directory: Path, wasm: Path, events: Path, agents: list[str], sample: dict | None = None) -> dict:
     """First compare to the real native worker, then the exact Lua to the same Wasm."""
     stats = worker.verify(wasm, worker.NATIVE, events, agents, 0, "tsv")
     if set(stats) != set(agents) or not all(s["orders"] > 0 and s["replans"] > 0 for s in stats.values()):
@@ -99,15 +127,33 @@ def replay(directory: Path, wasm: Path, events: Path, agents: list[str]) -> dict
             tag = f"{header['plan']}/{header['format']}/{header['turn']}/{header['frame']}"
             stream.write(f"{tag} {len(request)} {len(expected)}\n".encode() + request + expected)
 
+        turns = []
         for agent in agents:
             instance.reset()
             stream.write(b"reset 0 0\n")
             case(dict(seat=0, turn=0, frame=0, plan=agent, format="genome"))
             for stamp, data in worker.frames(events, 0):
+                if agent == agents[0]:
+                    turns.append(stamp["turn"])
                 case(dict(stamp, plan=agent, format="tsv"), data)
         stream.seek(0)
-        subprocess.run(["lua5.1", "-e", DRIVER], cwd=directory, stdin=stream, check=True, timeout=3600)
+        driver = "local measure=true\n" + DRIVER if sample is not None else DRIVER
+        result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+                                stdout=subprocess.PIPE, check=True, timeout=3600)
+        if sample is not None:
+            sample.update(cpu_sample(result.stdout, agents, turns))
     return stats
+
+
+def crlf_size(data: bytes) -> int:
+    return len(data) + data.count(b"\n") - data.count(b"\r\n")
+
+
+def footprint(pages: dict[str, str]) -> dict:
+    lengths = [(len(data), crlf_size(data)) for data in (source.encode() for source in pages.values())]
+    sizes, windows = zip(*lengths)
+    return dict(files=len(pages), bytes=sum(sizes), largest=max(sizes), largest_crlf=max(windows),
+                known_good=install.LUA_SIZE_KNOWN_GOOD)
 
 
 def checksums(pages: dict[str, str]) -> dict[str, str]:
@@ -123,6 +169,8 @@ def checksums(pages: dict[str, str]) -> dict[str, str]:
         data = source.encode()
         if not 0 < len(data) <= planner.MAX_SOURCE or str(Path.home()).encode() in data:
             raise ValueError(f"invalid planner page {name}")
+        if crlf_size(data) > install.LUA_SIZE_KNOWN_GOOD:
+            raise ValueError(f"planner page exceeds Civ VI's known working size with CRLF: {name}")
         hashes[name] = hashlib.sha256(data).hexdigest()
     return hashes
 
@@ -133,7 +181,7 @@ def search_helpers(pages: dict[str, str]) -> list[str]:
                    for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)(?:\(F\[\d+\]\))?$", page, re.MULTILINE)})
 
 
-def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
+def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) -> tuple[dict, dict]:
     for name in ("cargo", "node", "lua5.1"):
         if not shutil.which(name):
             raise ValueError(f"Workshop build requires {name}. See docs/CIV6_PLANNER.md.")
@@ -159,8 +207,11 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
         pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
         for events in EVENTS:
             print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
-            checks = [pool.submit(replay, directory, wasm, events, names[i::slots]) for i in range(slots)]
+            rows = [{} if samples is not None else None for _ in range(slots)]
+            checks = [pool.submit(replay, directory, wasm, events, names[i::slots], rows[i]) for i in range(slots)]
             receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
+            if samples is not None:
+                samples[events.name] = rows
     return pages, receipt
 
 
@@ -196,9 +247,11 @@ def validate_replay(report: dict, agents: list[str]) -> None:
             raise ValueError(f"incomplete planner coverage for {event.name}")
 
 
-def certified(*, jobs: int = 2, refresh: bool = False) -> tuple[dict[str, str], dict]:
+def certified(*, jobs: int = 2, refresh: bool = False, samples: dict | None = None) -> tuple[dict[str, str], dict]:
     if jobs < 1:
         raise ValueError("positive job count required")
+    if samples is not None:
+        samples.clear()
     source = source_id()
     if not refresh and CACHE.exists():
         with zipfile.ZipFile(CACHE) as z:
@@ -214,7 +267,7 @@ def certified(*, jobs: int = 2, refresh: bool = False) -> tuple[dict[str, str], 
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
         directory = Path(scratch)
-        pages, report = compile_and_test(jobs, directory)
+        pages, report = compile_and_test(jobs, directory, samples)
         if source_id() != source:
             raise ValueError("planner sources changed during build. Rebuild before packaging.")
         validate_replay(report, ["workshop:" + key for key in report["roster"]])
@@ -233,5 +286,13 @@ if __name__ == "__main__":
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
     args = ap.parse_args()
-    _, result = certified(jobs=args.jobs, refresh=args.refresh)
+    # Measurements describe this run only. Never put timings in a cache
+    # receipt or use them to construct the build a player gets.
+    measurements = {}
+    pages, result = certified(jobs=args.jobs, refresh=args.refresh, samples=measurements)
+    result["planner_size"] = size = footprint(pages)
+    print(f"Planner Lua {size['bytes']:,} bytes in {size['files']} files, largest with CRLF "
+          f"{size['largest_crlf']:,} of {size['known_good']:,} known to load", file=sys.stderr)
+    if measurements:
+        result["lua_cpu_us"] = measurements
     print(json.dumps(result, indent=2))
