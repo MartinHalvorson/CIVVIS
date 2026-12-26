@@ -274,8 +274,14 @@ impl Game {
     /// not added: a board is told about everybody again on every turn. It is
     /// not told which cities we had when somebody gave to all of them, so the
     /// ones we got since have it here too.
+    ///
+    /// Zhang Qian's and Marco Polo's 2 Gold on every foreign Trade Route to
+    /// the city is one of them. He retired in Cairo on turn 71 of
+    /// `civvis-t12-20261220T220542Z`, and this board had its ledger 8 Gold
+    /// short with four routes coming in, 6 with three and 4 with two.
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
         let mut kept: BTreeMap<u32, CityKeepsakes> = BTreeMap::new();
+        let mut route_gold: BTreeMap<u32, f64> = BTreeMap::new();
         let mut everywhere = CityKeepsakes::default();
         let home = self.home_capital(pid).map(|city| city.id);
         for (name, position) in used {
@@ -289,32 +295,39 @@ impl Game {
                     kept.entry(home).or_default().send_home(luxury);
                 }
             }
-            let Some(gifts) = self
-                .rules
-                .great_people
-                .get(name.as_str())
-                .and_then(|person| person.gifts.as_deref())
-            else {
+            let Some(person) = self.rules.great_people.get(name.as_str()) else {
+                continue;
+            };
+            let city = || {
+                (self.map.get(*position))
+                    .and_then(|tile| tile.owner_city)
+                    .or_else(|| self.city_at(*position))
+            };
+            if let Some(gold) = person.effects.get("destination_foreign_trade_gold") {
+                if let Some(city) = city() {
+                    *route_gold.entry(city).or_default() += *gold;
+                }
+            }
+            let Some(gifts) = person.gifts.as_deref() else {
                 continue;
             };
             everywhere.add(&gifts.every_city);
             if gifts.keeps.is_empty() {
                 continue;
             }
-            let city = self
-                .map
-                .get(*position)
-                .and_then(|tile| tile.owner_city)
-                .or_else(|| self.city_at(*position));
-            if let Some(city) = city {
+            if let Some(city) = city() {
                 kept.entry(city).or_default().add(&gifts.keeps);
             }
         }
         for city in self.player_city_ids(pid) {
             let mut keeps = kept.get(&city).copied().unwrap_or_default();
             keeps.add(&everywhere);
-            if self.cities[&city].keepsakes != keeps {
-                self.cities.get_mut(&city).unwrap().keepsakes = keeps;
+            let gold = route_gold.get(&city).copied().unwrap_or_default();
+            let known = &self.cities[&city];
+            if known.keepsakes != keeps || known.great_person_foreign_route_gold != gold {
+                let city = self.cities.get_mut(&city).unwrap();
+                city.keepsakes = keeps;
+                city.great_person_foreign_route_gold = gold;
             }
         }
     }
