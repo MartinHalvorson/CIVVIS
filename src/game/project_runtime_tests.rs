@@ -80,7 +80,7 @@ fn a_district_project_costs_the_whole_number_at_every_percent() {
         assert_eq!(game.game_progress_percent(0), percent as f64);
         let cost = game.item_cost_for(0, &project);
         assert_eq!(cost, (25 * (100 + 14 * percent) / 100) as f64, "{percent}%");
-        for (class, points) in game.project_completion_gpp(0, "campus_research_grants") {
+        for (class, points) in game.project_completion_gpp_awards(0, "campus_research_grants") {
             assert_eq!(points, (10 * (100 + 7 * percent) / 100) as f64, "{class}");
         }
         game.players[0].techs.insert(*technology);
