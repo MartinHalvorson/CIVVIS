@@ -937,6 +937,30 @@ class TurnLookups(unittest.TestCase):
         self.assertIn('if (root.id === "side") return width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";',
                       (ASSETS / "app.js").read_text(encoding="utf-8"))
 
+    def test_first_paint_skips_layout_only_for_a_known_compact_deck(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("flex: 0 0 clamp(220px, 18vw, 332px)", index)
+        start = index.index("<script>", index.index('<div id="side">')) + len("<script>")
+        script = index[start:index.index("</script>", start)]
+        out = node("""
+            function open(viewport, width, phone = false) {
+              const window = {CIVVIS_PHONE: phone};
+              function matchMedia(query) {
+                const [lo, hi] = query.match(/[0-9]+/g).map(Number);
+                return {matches: lo <= viewport && viewport <= hi};
+              }
+              let reads = 0;
+              const deck = {dataset:{}, getBoundingClientRect() { reads++; return {width}; }};
+              const document = {getElementById() { return deck; }};
+        """ + script + """
+              return [deck.dataset.typeSize, reads];
+            }
+            console.log(JSON.stringify([open(720, 390), open(721, 220), open(1366, 246),
+                open(1833, 329.94), open(1834, 330.12), open(1920, 332), open(844, 390, true)]));
+        """)
+        self.assertEqual(out, [["roomy", 1], ["compact", 0], ["compact", 0], ["compact", 0],
+                               ["standard", 1], ["standard", 1], ["roomy", 1]])
+
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class RoadEstimates(unittest.TestCase):
