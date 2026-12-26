@@ -282,9 +282,8 @@ impl Game {
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
         if !city.districts.is_empty() {
-            let by_table = super::city::BuildingYieldTable::get(&self.rules);
             for (d, _) in city.districts.iter() {
-                let fam = by_table.district_family_of(*d);
+                let fam = self.rules.district_family_of(*d);
                 if fam == names.campus {
                     if domestic {
                         ys.food += 1.0;
