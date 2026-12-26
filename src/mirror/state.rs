@@ -286,7 +286,8 @@ pub struct StateEmergencyOurs {
 }
 
 /// A World Congress emergency or scored competition as Firaxis's tracker
-/// reports it. The mirror needs only the active member's score race; native
+/// reports it. The mirror reads the active member's score race and, for an
+/// Emergency against somebody, who joined it (`mirror/emergencies.rs`); native
 /// CIVVIS emergencies retain their separate city-capture representation.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateEmergency {
