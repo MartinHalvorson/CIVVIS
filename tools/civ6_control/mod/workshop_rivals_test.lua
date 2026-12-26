@@ -144,6 +144,29 @@ local function world(mode, multiplayer, hotseat, network, humanId)
     return h
 end
 
+-- The embedded planner gets the saved Workshop assignment by name. It
+-- cannot select a person, a Firaxis slot, or a disabled victory.
+do
+    for _, mode in ipairs({"jack","forward","foundry","moonshot","tourist","holy","siege","swing"}) do
+        local row = world(mode)
+        local pick = row.env.ExposedMembers.CivvisRivalsAgent
+        assert(pick(1) == mode and not pick(0), mode)
+    end
+    assert(not world("site", true, true).env.ExposedMembers.CivvisRivalsAgent)
+    assert(not world("firaxis").env.ExposedMembers.CivvisRivalsAgent)
+    local split = world("split")
+    assert(split.env.ExposedMembers.CivvisRivalsAgent(1) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
+    local mix = world("mixed")
+    mix.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
+    assert(mix.env.ExposedMembers.CivvisRivalsAgent(1) == "moonshot")
+    local holy = world("holy")
+    holy.blocked[1] = {TraitType="BLOCK", GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+    assert(holy.env.ExposedMembers.CivvisRivalsAgent(1) == "jack")
+    local off = world("swing")
+    off.off.VICTORY_DIPLOMATIC = true
+    assert(off.env.ExposedMembers.CivvisRivalsAgent(1) == "jack")
+end
+
 local h = world()
 do
     h:start(0)
@@ -176,6 +199,9 @@ do
     local get = row.env.ExposedMembers.CivvisRivalsSite
     local saved = get()
     assert(saved:match("^1=%a+,2=%a+,3=%a+,4=%a+,5=%a+$"), saved)
+    for id, name in saved:gmatch("(%d+)=(%a+)") do
+        assert(row.env.ExposedMembers.CivvisRivalsAgent(tonumber(id)) == name, saved)
+    end
     assert(not row.properties.CivvisRivalsSite1, "a read must never write")
     row:start(0)
     assert(row.properties.CivvisRivalsSite1 == saved, "persist even when the app takes all rivals")
