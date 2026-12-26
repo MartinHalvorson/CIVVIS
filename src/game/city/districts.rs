@@ -1135,7 +1135,6 @@ impl Game {
         &self,
         city: &City,
         dname: Name,
-        dpos: Pos,
         index: usize,
         nan_madol: bool,
         tiles: &[crate::world::Tile],
@@ -1150,14 +1149,7 @@ impl Game {
         let nan_madol_override = owner_city
             .is_some_and(|c| c.owner == city.owner)
             .then_some(nan_madol);
-        self.district_yields_compute_at_inner(
-            dname,
-            dpos,
-            index,
-            owner_city,
-            tiles,
-            nan_madol_override,
-        )
+        self.district_yields_compute_at_inner(dname, index, owner_city, tiles, nan_madol_override)
     }
 
     fn district_yields_uncached_at(
@@ -1183,13 +1175,12 @@ impl Game {
                 (index, owner_city)
             }
         };
-        self.district_yields_compute_at_inner(dname, dpos, index, owner_city, tiles, None)
+        self.district_yields_compute_at_inner(dname, index, owner_city, tiles, None)
     }
 
     fn district_yields_compute_at_inner(
         &self,
         dname: Name,
-        dpos: Pos,
         index: usize,
         owner_city: Option<&City>,
         tiles: &[crate::world::Tile],
