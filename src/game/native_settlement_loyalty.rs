@@ -321,7 +321,7 @@ impl Game {
             if matches!(city.queue.first(), Some(super::Item::Project { .. })) {
                 per_citizen += self.city_active_project_effect(city, "citizen_loyalty_pressure");
             }
-            if city.is_capital && city.original_owner == city.owner {
+            if self.presses_as_a_capital(city) {
                 per_citizen += 1.0;
             }
             per_citizen *= player_weight[city.owner];
@@ -1340,7 +1340,6 @@ impl Game {
             player_age[idx] = self.citizen_age_factor(idx);
             player_weight[idx] = weight;
         }
-        let has_observed_palaces = !self.observed_city_palaces.is_empty();
         for source in self.cities.values() {
             let side_code = player_side[source.owner];
             if side_code == 0 {
@@ -1356,15 +1355,7 @@ impl Game {
             if matches!(source.queue.first(), Some(super::Item::Project { .. })) {
                 per_citizen += self.city_active_project_effect(source, "citizen_loyalty_pressure");
             }
-            let is_palace = if has_observed_palaces {
-                self.observed_city_palaces
-                    .get(&source.id)
-                    .copied()
-                    .unwrap_or(source.is_capital && source.original_owner == source.owner)
-            } else {
-                source.is_capital && source.original_owner == source.owner
-            };
-            if is_palace {
+            if self.presses_as_a_capital(source) {
                 per_citizen += 1.0;
             }
             per_citizen *= player_weight[source.owner];

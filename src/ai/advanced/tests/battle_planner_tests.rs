@@ -1718,7 +1718,7 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
 
 #[test]
 fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
-    let mut seen = Game::new_full(2, 24, 16, 91_332_018, 250, 0, false);
+    let mut seen = Game::new_full(2, 24, 16, 91_332_019, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
     let mut hidden = seen.clone();
@@ -8014,7 +8014,7 @@ fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
 /// scores like an empty one. See `expansion_hall_district`.
 #[test]
 fn an_expansion_district_is_worth_the_hall_it_hosts() {
-    let (game, capital, _home) = empire_with_a_capital(71_117);
+    let (game, capital, _home) = empire_with_a_capital(71_118);
     let hall = &game.rules.buildings["ancestral_hall"];
     let expected = (hall.effects["free_builder_new_city"] * EXPANSION_HALL_BUILDER_VALUE
         + (hall.effects["settler_production_pct"] / 50.0) * EXPANSION_HALL_SETTLER_VALUE)

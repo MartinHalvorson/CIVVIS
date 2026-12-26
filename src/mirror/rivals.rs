@@ -213,7 +213,7 @@ pub(super) fn apply_rival_tree(
     unmapped: &mut Vec<String>,
 ) {
     if let Some(names) = &rival.tech_names {
-        let mut techs = std::collections::BTreeSet::new();
+        let mut techs = NameSet::new();
         for civ6 in names {
             match civvis_node_name(&game.rules.techs, civ6, "TECH_") {
                 Some(name) => {
@@ -226,7 +226,7 @@ pub(super) fn apply_rival_tree(
         game.players[owner].techs = techs;
     }
     if let Some(names) = &rival.civic_names {
-        let mut civics = std::collections::BTreeSet::new();
+        let mut civics = NameSet::new();
         for civ6 in names {
             match civvis_node_name(&game.rules.civics, civ6, "CIVIC_") {
                 Some(name) => {

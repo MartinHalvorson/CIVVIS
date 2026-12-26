@@ -187,9 +187,23 @@ local function choose(slots, cities, options)
             end
             return fallback
         end}, {__index = _G})
+    local activate
+    if options.drive then
+        env.civvisGame = options.enabled ~= false
+        env.GameConfiguration.IsAnyMultiplayer = constant(options.multiplayer == true)
+        player.IsTurnActive = constant(true)
+        if not options.noEvent then
+            env.Events = {PlayerTurnActivated = {Add = function(f) assert(not activate) activate = f end}}
+        end
+    end
     local run = assert(loadstring(text .. "return chooseCards"))
     setfenv(run, env)
-    run()(1, options.job)
+    local pick = run()
+    if options.drive then
+        options.drive(pick, activate, player, culture, env, function() return asks end)
+    else
+        pick(1, options.job)
+    end
     assert(asks <= 1, "one request covers every slot")
     if not asked then assert(asks == 0) return nil end
     -- The government screen clears every slot and names what goes in each.
@@ -209,6 +223,65 @@ local function same(got, want)
 end
 local usual = {{MIL, "LIMES"}, {ECO, "CIVIL_PRESTIGE"}, {WILD, "DIPLOMATIC_LEAGUE"}}
 local scholar = {{CAMPUS = 3}, {CAMPUS = 3}, {pop = 4}}
+
+-- The gameplay callback saw the old deck. The rival selected a different
+-- military card before PlayerTurnActivated, and it still wants the Campus bonus.
+do
+    local function visit(change, options)
+        local deck = {{MIL, "LIMES"}, {ECO, "CIVIL_PRESTIGE"}, {WILD, "DIPLOMATIC_LEAGUE"}}
+        options = options or {}
+        options.drive = function(pick, activate, player, culture, env, asks)
+            assert(activate, "a single player game listens for the rival's turn")
+            pick(1, nil, 40)
+            assert(asks() == 0, "do not send the previous deck")
+            activate(2)
+            assert(asks() == 0)
+            change(deck, player, culture, env)
+            activate(1)
+            activate(1)
+        end
+        return choose(deck, scholar, options)
+    end
+    same(visit(function(deck) deck[1][2] = "CONSCRIPTION" end),
+        {"CONSCRIPTION", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+    assert(not visit(function(deck) deck[2][2] = "NATURAL_PHILOSOPHY" end),
+        "no second request if the game has already taken the card")
+    assert(not visit(function(_, player) player.IsTurnActive = constant(false) end))
+    assert(not visit(function(_, _, _, env) env.eligible = constant(false) end))
+    assert(not visit(function(_, _, c) c.GetCostToUnlockPolicies = constant(20) end))
+    assert(not visit(function(_, _, c) c.GovernmentChangeMade = constant(true) end))
+    assert(not visit(function(_, _, c) c.CivicCompletedThisTurn = constant(false) end))
+    assert(not visit(function(_, _, _, env) env.Game.IsAllowStrategicCommands = constant(false) end))
+    assert(not visit(function(_, _, _, env) env.Game.GetCurrentGameTurn = constant(41) end))
+    -- The old cards can already be ideal when gameplay calls us. The rival
+    -- can then give up Natural Philosophy as well as changing another slot.
+    local old = {{MIL, "LIMES"}, {ECO, "NATURAL_PHILOSOPHY"}, {WILD, "DIPLOMATIC_LEAGUE"}}
+    same(choose(old, scholar, {drive = function(pick, activate, _, _, _, asks)
+        pick(1, nil, 40)
+        assert(asks() == 0)
+        old[1][2], old[2][2] = "CONSCRIPTION", "CIVIL_PRESTIGE"
+        activate(1)
+    end}), {"CONSCRIPTION", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+    -- At seat one the gameplay clock can already say 41 while the UI still says 40.
+    same(choose(usual, scholar, {drive = function(pick, activate, _, _, env, asks)
+        pick(1, nil, 41)
+        assert(asks() == 0)
+        env.Game.GetCurrentGameTurn = constant(41)
+        activate(1)
+    end}), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+    for _, options in ipairs({{multiplayer = true}, {noEvent = true}, {open = 1}, {alreadyActivated = true}}) do
+        options.drive = function(pick, activate, _, _, _, asks)
+            if options.alreadyActivated then activate(1) end
+            pick(1, nil, 40)
+            assert(asks() == 1, "use the existing immediate window")
+            if activate then activate(1) end
+        end
+        same(choose(usual, scholar, options), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+    end
+    choose(usual, scholar, {enabled = false, drive = function(_, activate)
+        assert(not activate, "a game without these rivals adds no listener")
+    end})
+end
 
 -- Two Campuses with three from their neighbors are worth more than Civil Prestige.
 -- The military slot is never touched and the other card stays where it was.

@@ -400,7 +400,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline(always)]
-    fn policy_adj_sum(&self, policies: &BTreeSet<Name>, slot: usize) -> f64 {
+    fn policy_adj_sum(&self, policies: &NameSet, slot: usize) -> f64 {
         let mask = self.policy_adj_mask[slot];
         if mask == 0 || policies.is_empty() {
             return 0.0;
@@ -1421,7 +1421,9 @@ impl Game {
                         }
                     }
                 };
-                if foreign_gold != 0.0 && self.on_foreign_continent(owner, dpos) {
+                // The row asks about the city: the Dockyard's own tile is water,
+                // which no continent holds.
+                if foreign_gold != 0.0 && self.on_foreign_continent(owner, city.pos) {
                     ys.gold += foreign_gold;
                 }
                 if !has_adjacency || coast_or_lake {

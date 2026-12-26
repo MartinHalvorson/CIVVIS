@@ -211,6 +211,10 @@ impl GameOptions {
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,
+                starts_at_sea: majors
+                    .iter()
+                    .filter(|civ| mapgen::starts_at_sea(rules, civ))
+                    .count(),
             },
             rng,
         );
@@ -288,6 +292,7 @@ impl GameOptions {
             decided: None,
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,

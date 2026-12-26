@@ -206,12 +206,12 @@ impl Game {
         yields
     }
 
-    /// How many finished districts of `family` stand beside `pos`. The Seowon
+    /// How many districts of `family` are at work beside `pos`. The Seowon
     /// and the Observatory are their civilizations' Campus.
     fn districts_beside(&self, pos: Pos, family: Name) -> f64 {
         self.nbrs(pos)
             .iter()
-            .filter_map(|near| self.map.tiles.get(near)?.district)
+            .filter_map(|near| self.map.tiles.get(near)?.working_district())
             .filter(|district| self.district_is_family(*district, family))
             .count() as f64
     }
@@ -223,7 +223,12 @@ impl Game {
                 yields.food += 1.0;
                 continue;
             }
-            let Some(district) = self.map.tiles.get(&near).and_then(|tile| tile.district) else {
+            let Some(district) = self
+                .map
+                .tiles
+                .get(&near)
+                .and_then(crate::world::Tile::working_district)
+            else {
                 continue;
             };
             let is = |family: Name| self.district_is_family(district, family);

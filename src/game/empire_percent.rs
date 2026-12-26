@@ -15,6 +15,9 @@
 //! under Collective Activism. With Raj, Peter's 130.1 Culture from cities and
 //! 10 from Raj made 182.137 at 30%, and Pericles's 80.41 and 10 made 113.012
 //! at 25%.
+//!
+//! A Research Alliance of the third level adds 10% to the member's Science the
+//! same way (`research_alliance.rs`).
 
 use super::*;
 
@@ -53,6 +56,7 @@ impl Game {
             culture += (ANTANANARIVO_PER_GREAT_PERSON * player.great_people.len() as f64)
                 .min(ANTANANARIVO_MOST);
         }
+        science += self.research_alliance_percent(pid);
         (science != 0.0 || culture != 0.0).then_some((science, culture))
     }
 
@@ -69,6 +73,16 @@ impl Game {
                 culture * (1.0 + more_culture / 100.0),
             ),
             None => (science, culture),
+        }
+    }
+
+    /// What `shared` Culture from an ally adds to `pid`'s income. The library
+    /// (`8ddeb4`) makes it a percentage of the finished total and adds that to
+    /// the other percentages, so it is worth less the larger they are.
+    pub(crate) fn culture_shared_by_an_ally(&self, pid: usize, shared: f64) -> f64 {
+        match self.empire_percent(pid) {
+            Some((_, more_culture)) => shared / (1.0 + more_culture / 100.0),
+            None => shared,
         }
     }
 

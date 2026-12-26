@@ -170,6 +170,9 @@ can buy Apostles. Civ VI handles unit movement and combat.
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
+In Single Player, a rival with a full deck chooses its cards as its
+turn opens in the interface. This keeps a free swap from undoing a choice
+the game just made in another slot. A rival can fill vacancies immediately.
 A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
@@ -307,6 +310,12 @@ full bonus and each increase from the game's difficulty scale. It checks
 report's `bonus_database` field says whether the game had already loaded
 the effects or the check ran the SQL in memory. The check substitutes
 unique test IDs for Civ VI's hash function. Verify in-game execution separately.
+
+For a game run by the test controller, pass `--logs PATH_TO_LOGS` and
+`--cache PATH_TO_CACHE` from the same game. Add `--expect-ai split` for a
+split lineup. When the controller set the defaults for that game, the report
+shows the loaded lineup and level in `bench_setup`. They must match the
+configuration database. A cache alone still checks the shipping defaults.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers

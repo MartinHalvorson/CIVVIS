@@ -572,17 +572,8 @@ impl Game {
             None
         };
         if let Some(partner) = cultural_alliance_partner {
-            cul += self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
-        }
-        // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is the Research tier's twin of the
-        // Cultural one above, at the same Level 3 and the same 10 percent, but
-        // only on turns when the two can help each other.
-        if has_alliances {
-            if let Some(partner) = self.alliance_partner(pid, "research", 3) {
-                if self.allies_share_a_study(pid, partner) {
-                    sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
-                }
-            }
+            let shared = self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
+            cul += self.culture_shared_by_an_ally(pid, shared);
         }
         // An arena is granted its economy rather than earning it. Both sides
         // receive the same flat Gold and the same Science pace whatever they
@@ -698,7 +689,15 @@ impl Game {
         }
         let civic_finished = completed_civic.is_some();
         if let Some((node, first)) = completed_civic {
-            self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
+            self.note(
+                pid,
+                "Culture",
+                match crate::pedia::title_in("civics", &node) {
+                    name if name.starts_with("The ") => format!("completed {name} civic"),
+                    name => format!("completed the {name} civic"),
+                },
+                None,
+            );
             self.apply_tree_completion(pid, false, &node, first);
         }
         if self.players[pid].is_city_state() {

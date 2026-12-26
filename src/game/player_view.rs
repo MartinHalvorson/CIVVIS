@@ -1349,6 +1349,7 @@ impl Game {
             decided: self.decided.clone(),
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: self.mercy_lanes.clone(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,
@@ -2149,6 +2150,7 @@ impl Game {
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
                 shared_h.bool(c.is_capital);
+                shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
                 let mut any_reg = false;
                 let mut any_reg_power = false;
@@ -2201,6 +2203,7 @@ impl Game {
                 ch.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
                 ch.u64(c.captured_from.map_or(u64::MAX, |o| o as u64));
                 ch.bool(c.is_capital);
+                ch.u64(c.palace_key());
                 ch.usize(c.original_owner);
                 ch.usize(c.owned_tiles.len());
                 ch.bool(c.encampment_pillaged);
@@ -3234,6 +3237,7 @@ impl Game {
             h.pos(city.pos);
             h.u64(city.pop as i64 as u64);
             h.bool(city.is_capital);
+            h.u64(city.palace_key());
             h.usize(city.original_owner);
             let proj_id = match city.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -3283,6 +3287,7 @@ impl Game {
             h.pos(source.pos);
             h.u64(source.pop as i64 as u64);
             h.bool(source.is_capital);
+            h.u64(source.palace_key());
             h.usize(source.original_owner);
             let proj_id = match source.queue.first() {
                 Some(Item::Project { project }) => project.id(),
@@ -3297,7 +3302,6 @@ impl Game {
         // Per-city local loyalty signatures: changing one city's garrison,
         // amenities, starvation, monument, religion, or tiles only recomputes
         // that city while siblings reuse their cached loyalty values.
-        let unit_is_military = &tf_table.unit_is_military;
         let bldg_loyalty = &tf_table.building_loyalty_per_turn;
         let dist_loyalty = &tf_table.district_loyalty;
         let has_founded_religion = player.religion.is_some();
@@ -3339,23 +3343,7 @@ impl Game {
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);
-            let tile_units = self.unit_ids_at(city.pos);
-            let garrison_formation = if tile_units.is_empty() {
-                None
-            } else {
-                tile_units
-                    .iter()
-                    .filter(|uid| {
-                        let u = &self.units[uid];
-                        u.owner == pid
-                            && unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    })
-                    .map(|uid| self.units[uid].formation)
-                    .max()
-            };
+            let garrison_formation = self.garrison_formation(city);
             ch.u64(garrison_formation.map_or(u64::MAX, u64::from));
             if has_founded_religion {
                 if let Some(rel) = self.city_religion(city) {
@@ -3392,11 +3380,11 @@ impl Game {
                 }
                 if preslav {
                     ch.bool(
-                        self.city_has_building_family(city, barracks)
-                            || self.city_has_building_family(city, stable),
+                        self.city_has_active_building_family(city, barracks)
+                            || self.city_has_active_building_family(city, stable),
                     );
-                    ch.bool(self.city_has_building_family(city, armory));
-                    ch.bool(self.city_has_building_family(city, military_academy));
+                    ch.bool(self.city_has_active_building_family(city, armory));
+                    ch.bool(self.city_has_active_building_family(city, military_academy));
                 }
             }
             ch.usize(city.owned_tiles.len());
@@ -4856,6 +4844,7 @@ impl Game {
         h.pos(c.pos);
         h.u64(c.pop as i64 as u64);
         h.bool(c.is_capital);
+        h.u64(c.palace_key());
         h.usize(c.original_owner);
         h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
         h.bool(c.encampment_pillaged);
@@ -6606,6 +6595,7 @@ fn public_city(c: &RememberedCity) -> City {
         queue: Vec::new(),
         original_owner: c.original_owner,
         is_capital: c.is_capital,
+        palace: c.palace,
         struck: false,
         extra_strikes_used: 0,
         wall_hp: c.wall_hp,

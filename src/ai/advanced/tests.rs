@@ -5910,7 +5910,7 @@ fn the_civs_own_unique_unit_earns_its_window() {
 
 #[test]
 fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
-    let seed = crate::rng::fixture_seed("ENVOYPRIORITY", 71_009);
+    let seed = crate::rng::fixture_seed("ENVOYPRIORITY", 71_010);
     let mut game = Game::new_full(2, 20, 14, seed, 500, 1, false);
     let settler = game
         .player_unit_ids(0)
@@ -6137,7 +6137,7 @@ fn severe_amenity_crisis_reclaims_one_research_grant_for_the_repair_chain() {
     // Grants while five host cities sat in the -3 through -5 bands. The
     // regular amenity lane is sound; the failure is that it never receives
     // an empty queue from the explicit Science producer.
-    let (mut game, city, home) = empire_with_a_capital(71_110);
+    let (mut game, city, home) = empire_with_a_capital(71_111);
     game.at_war.clear();
     let other = found_nearby_test_city(&mut game, 0, home);
     game.players[0]
@@ -8856,7 +8856,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_149);
+        let (mut game, city, _) = empire_with_a_capital(79_239);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -9514,7 +9514,7 @@ fn advanced_trader_relocates_to_a_city_with_a_legal_route() {
 }
 
 fn remote_barbarian_trade_board() -> (Game, u32, u32) {
-    let mut game = Game::new_full(2, 74, 46, 79_005, 200, 0, true);
+    let mut game = Game::new_full(2, 74, 46, 79_006, 200, 0, true);
     game.current = 0;
     let settler = game
         .player_unit_ids(0)
@@ -10502,7 +10502,7 @@ struct ThreatDetourBoard {
 }
 
 fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
-    let (mut game, home) = camp_bounty_board(92_043);
+    let (mut game, home) = camp_bounty_board(92_046);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     // The route fixture intentionally makes all nearby sites dry. Keep

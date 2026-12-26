@@ -18,18 +18,18 @@
 //! In a duel it leaves on the same reading, for the victory a stalled conquest
 //! takes there ([`AdvancedAi::stalled_duel_lane`]): Diplomacy where that decides
 //! a duel (67 of 139 won against 37 of 137 that stayed), and Culture with Religion
-//! closed (68 of 149 against 13 of 156). With only Diplomacy closed it stays.
+//! closed (68 of 149 against 13 of 156). With only Diplomacy closed it stays. Above
+//! Prince it leaves a duel only with Religion closed (94 of 191 against 19 of 223).
 //!
-//! Only at Prince and below: above it Science holds its own against Culture.
-//! In teams, with three civilizations and on a live board nothing changes.
+//! Larger tables only at Prince and below: above it Science holds its own there.
+//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
+//! teams and on a live board nothing changes.
 
 use super::*;
 
 /// The shares of the clock between which a trailing seat may leave.
-const FROM_PERCENT: u32 = 30;
-const UNTIL_PERCENT: u32 = 50;
-/// The smallest table beyond a duel this was played at has four civilizations.
-const FEWEST_RIVALS: usize = 3;
+pub(super) const FROM_PERCENT: u32 = 30;
+pub(super) const UNTIL_PERCENT: u32 = 50;
 
 impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
@@ -38,14 +38,15 @@ impl AdvancedAi {
             || self.keeps_its_assignment
             // ProdMaxxer names its victory at turn 120 and keeps it.
             || self.plays_industry_first
-            || !Self::on_level_terms(g)
             || super::battle_planner::mirrored_board(g, pid)
         {
             return;
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
-            Some(FEWEST_RIVALS..) if g.victory_conditions.culture => Some(VictoryTarget::Culture),
+            Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
+                Some(VictoryTarget::Culture)
+            }
             _ => None,
         };
         let Some(lane) = lane else {

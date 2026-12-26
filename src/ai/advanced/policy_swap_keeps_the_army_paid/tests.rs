@@ -31,7 +31,7 @@ fn fixture(gold_per_turn: f64) -> Game {
     for pos in [(4, 4), (4, 5), (5, 4), (5, 5), (3, 4), (3, 5)] {
         g.spawn_test_unit("archer", 0, pos);
     }
-    g.players[0].policies = BTreeSet::from([crate::name!("conscription")]);
+    g.players[0].policies = NameSet::from([crate::name!("conscription")]);
     g.players[0].gold = 300.0;
     g.players[0].gold_per_turn = gold_per_turn;
     g
@@ -96,7 +96,7 @@ fn the_projection_prices_upkeep_relief_and_gold() {
     );
     assert_eq!(pay.income("military_first"), 0.0);
     assert_eq!(pay.projected(&g.players[0].policies), 4.0);
-    assert_eq!(pay.projected(&BTreeSet::new()), -2.0);
+    assert_eq!(pay.projected(&NameSet::new()), -2.0);
     let priced = ai.army_pay(&g, 0, &["economic_union"], Some(12.0)).unwrap();
     assert_eq!(priced.income("economic_union"), 12.0);
 }
@@ -182,7 +182,7 @@ fn two_drops_in_one_pass_are_projected_together() {
 fn a_card_the_deck_review_gave_up_comes_back_while_income_projects_at_or_below_zero() {
     let mut g = fixture(4.0);
     let start = g.players[0].policies.clone();
-    g.players[0].policies = BTreeSet::from([crate::name!("discipline")]);
+    g.players[0].policies = NameSet::from([crate::name!("discipline")]);
 
     let mut off = g.clone();
     let mut stock = arm(&g, false);
@@ -227,14 +227,14 @@ fn default_emergency_only_restores_the_real_upkeep_card() {
     g.players[0].gold = 2.0;
     g.players[0].policies.insert(crate::name!("caravansaries"));
     let ai = default_domination(&g);
-    g.players[0].policies = BTreeSet::from([crate::name!("discipline")]);
+    g.players[0].policies = NameSet::from([crate::name!("discipline")]);
     let pay = ai
         .army_pay(&g, 0, &["caravansaries", "conscription"], None)
         .unwrap();
     let cards = pay.restores(&g.players[0].policies, |_| true);
     assert_eq!(cards, vec![(crate::name!("conscription"), -9.0)]);
     assert!(!ai.policy_swap_keeps_the_army_paid);
-    let with_relief = BTreeSet::from([crate::name!("conscription"), crate::name!("caravansaries")]);
+    let with_relief = NameSet::from([crate::name!("conscription"), crate::name!("caravansaries")]);
     assert_eq!(
         pay.keeps(&with_relief, "caravansaries", "military_first"),
         None
@@ -282,7 +282,7 @@ fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored()
 
     // A forced policy review during a change of government has restored
     // neither Conscription nor its savings yet.
-    g.players[0].policies = BTreeSet::from([crate::name!("discipline")]);
+    g.players[0].policies = NameSet::from([crate::name!("discipline")]);
     let mut off = g.clone();
     arm(&g, false).strategic_policies(&mut off, 0, GrandStrategy::Conquest);
     assert!(!holds(&off, "conscription"));

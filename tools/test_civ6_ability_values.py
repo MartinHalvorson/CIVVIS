@@ -1,0 +1,271 @@
+"""The ability audit on small tables of its own, and the committed pairs."""
+
+import json
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as values  # noqa: E402
+import civ6_fidelity as fidelity  # noqa: E402
+
+ERAS = fidelity.ERAS
+
+
+def tables(
+    given: dict[str, tuple[str, str]], amounts: dict[str, dict[str, str]],
+    asks: dict[str, tuple] | None = None,
+) -> dict:
+    """A database of its own: ``given`` is who has each modifier, ``amounts`` its
+    arguments, ``asks`` the one requirement a modifier has: its type, its arguments
+    and, if it matters, its name."""
+    out = {name: {} for name in (*values.TABLES, "Modifiers", "ModifierArguments",
+                                 "Requirements", "RequirementArguments",
+                                 "RequirementSetRequirements")}
+    for modifier, (table, owner) in given.items():
+        columns = values.TABLES[table]
+        row = {columns[0]: owner, columns[1]: modifier}
+        out[table][owner, modifier] = row
+    for modifier, arguments in amounts.items():
+        out["Modifiers"][(modifier,)] = {"ModifierId": modifier, "ModifierType": "DOES"}
+        for name, value in arguments.items():
+            out["ModifierArguments"][modifier, name] = {
+                "ModifierId": modifier, "Name": name, "Value": value,
+            }
+    for modifier, (kind, arguments, *name) in (asks or {}).items():
+        requirement = name[0] if name else f"{modifier}_ASKS"
+        out["Modifiers"][(modifier,)]["SubjectRequirementSetId"] = f"{modifier}_SET"
+        out["RequirementSets"][(f"{modifier}_SET",)] = {"RequirementSetType": "ALL"}
+        out["RequirementSetRequirements"][f"{modifier}_SET", requirement] = {
+            "RequirementSetId": f"{modifier}_SET", "RequirementId": requirement,
+        }
+        out["Requirements"][(requirement,)] = {"RequirementType": kind}
+        for argument, value in arguments.items():
+            out["RequirementArguments"][requirement, argument] = {"Value": value}
+    return out
+
+
+def worth(database: dict, *modifiers: str, **how):
+    pair = values.by(*modifiers, **how)
+    return values.worth(database, values.attachments(database), pair, ERAS)
+
+
+CARD = ("PolicyModifiers", "POLICY_LIMES")
+
+
+class WhatAnAbilityIsWorth(unittest.TestCase):
+    def test_the_amount_in_our_terms(self):
+        database = tables(
+            {name: CARD for name in ("WALLS", "WEARY", "ENDS", "UNIT", "SIX")},
+            {
+                "WALLS": {"Amount": "50"}, "WEARY": {"Amount": "-25"},
+                "ENDS": {"EndEra": "ERA_CLASSICAL"}, "UNIT": {"UnitType": "UNIT_MUSKETMAN"},
+                "SIX": {"Amount": "10,10, 10"},
+            },
+        )
+        self.assertEqual(worth(database, "WALLS"), 50)
+        self.assertEqual(worth(database, "WEARY", scale=-1), 25)
+        self.assertEqual(worth(database, "ENDS", argument="EndEra"), 1)
+        self.assertEqual(worth(database, "UNIT", argument="UnitType"), "musketman")
+        self.assertEqual(worth(database, "SIX"), 10)
+
+    def test_several_modifiers_add_up_or_agree(self):
+        database = tables(
+            {"A": CARD, "B": CARD, "C": CARD},
+            {"A": {"Amount": "50"}, "B": {"Amount": "50"}, "C": {"Amount": "25"}},
+        )
+        self.assertEqual(worth(database, "A", "B", add=True), 100)
+        self.assertEqual(worth(database, "A", "B"), 50)
+        with self.assertRaisesRegex(ValueError, "A, C differ"):
+            worth(database, "A", "C")
+
+    def test_what_nobody_has_is_worth_nothing(self):
+        database = tables({"KEPT": CARD}, {"KEPT": {"Amount": "5"}, "LEFT": {"Amount": "5"}})
+        self.assertEqual(worth(database, "LEFT"), 0)
+        self.assertEqual(worth(database, "KEPT", argument=values.THERE), 1)
+        self.assertEqual(worth(database, "LEFT", argument=values.THERE), 0)
+
+    def test_a_modifier_given_by_another_belongs_to_the_same_owner(self):
+        database = tables(
+            {"GIVES": ("BuildingModifiers", "BUILDING_ORDU")},
+            {"GIVES": {"ModifierId": "GIVEN"}, "GIVEN": {"Amount": "3"}},
+        )
+        self.assertEqual(
+            values.attachments(database)["GIVEN"], {("BuildingModifiers", "BUILDING_ORDU")}
+        )
+        self.assertEqual(worth(database, "GIVEN"), 3)
+
+    def test_a_renamed_argument_is_an_error_and_not_a_zero(self):
+        database = tables({"A": CARD}, {"A": {"Percent": "50"}})
+        with self.assertRaisesRegex(KeyError, "A has no Amount"):
+            worth(database, "A")
+
+
+class MoreThanTheAmount(unittest.TestCase):
+    """``LIMES_WALLSPRODUCTION`` and its three sisters are one number of ours."""
+
+    PATH = "policies/limes/effects/wall_production_pct"
+    ROWS = values.KEYED[PATH].modifiers
+
+    def database(self, amount="100", owner=CARD, ask=None):
+        return tables(
+            {name: owner for name in self.ROWS},
+            {name: {"Amount": amount, "Kind": "WALL"} for name in self.ROWS},
+            {self.ROWS[0]: ask} if ask else None,
+        )
+
+    def unlike(self, before, after):
+        return values.told_apart(before, after, fidelity.load_ours).get(self.PATH)
+
+    def test_another_amount_alone_is_not_a_difference(self):
+        self.assertIsNone(self.unlike(self.database("100"), self.database("50")))
+
+    def test_another_condition_or_owner_is_one(self):
+        attacking = self.database("50", ask=("PLAYER_IS_ATTACKING", {}))
+        self.assertEqual(
+            self.unlike(self.database(), attacking), [f"{self.ROWS[0]}: to what"]
+        )
+        moved = self.database(owner=("TraitModifiers", "TRAIT_ROME"))
+        self.assertIsNone(self.unlike(self.database(), moved), "the card has a 0")
+        belief = "beliefs/follower/divine_inspiration/effects/wonder_faith"
+        rows = values.KEYED[belief].modifiers
+        had, has = (
+            tables({name: owner for name in rows}, {name: {"Amount": "4"} for name in rows})
+            for owner in (("BeliefModifiers", "BELIEF_A"), ("TraitModifiers", "TRAIT_ROME"))
+        )
+        self.assertEqual(
+            values.told_apart(had, has, fidelity.load_ours)[belief],
+            [f"{name}: owner" for name in rows],
+        )
+        self.assertIsNone(self.unlike(self.database(), tables({}, {})), "that is a 0")
+
+    def test_a_threshold_with_a_number_of_its_own_is_not_repeated(self):
+        """Rationalism asks for 15 Population in a requirement that the audit has
+        as ``requires_city_has_high_population``."""
+        for name, unlike in (
+            ("REQUIRES_CITY_HAS_HIGH_POPULATION", False), ("REQUIRES_SOMETHING_ELSE", True),
+        ):
+            before, after = (
+                self.database(ask=("CITY_HAS_X_POPULATION", {"Amount": least}, name))
+                for least in ("15", "13")
+            )
+            self.assertEqual(self.unlike(before, after) is not None, unlike, name)
+
+
+class CardsAndTheirConditions(unittest.TestCase):
+    def test_a_number_can_be_of_one_condition(self):
+        """Insulae's Housing is one modifier: the game asks for two districts
+        and the league for one, which are two effects of ours."""
+        def housing(districts):
+            database = tables(
+                {"HOUSING": CARD}, {"HOUSING": {"Amount": "1"}},
+                {"HOUSING": ("CITY_HAS_X_DISTRICTS", {"Amount": districts})},
+            )
+            return [worth(database, "HOUSING", asks=(least,)) for least in ("1", "2")]
+
+        self.assertEqual(housing("2"), [0, 1])
+        self.assertEqual(housing("1"), [1, 0])
+
+    def test_a_card_is_paid_by_its_own_modifiers(self):
+        """The game gives one modifier to several cards. A card that does not
+        hold it any more is worth nothing."""
+        pair = values.by("SHARED")
+        database = tables({"SHARED": CARD}, {"SHARED": {"Amount": "4"}})
+        for card, amount in (("POLICY_LIMES", 4), ("POLICY_RAJ", 0)):
+            have = values.worth(database, values.attachments(database), pair, ERAS, card)
+            self.assertEqual(have, amount, card)
+        self.assertEqual(values.card_of("policies/limes/effects/x"), "POLICY_LIMES")
+        self.assertIsNone(values.card_of("beliefs/founder/tithe/effects/x"))
+
+    def hurried(self, *rows):
+        database = tables(
+            {f"M{i}": ("PolicyModifiers", card) for i, (card, *_) in enumerate(rows)},
+            {
+                f"M{i}": {
+                    "Amount": amount, "EraType": f"ERA_{era}",
+                    "UnitPromotionClass": f"PROMOTION_CLASS_{kind}",
+                }
+                for i, (_, kind, era, amount) in enumerate(rows)
+            },
+        )
+        for row in database["Modifiers"].values():
+            row["ModifierType"] = values.UNIT_PRODUCTION
+        return values.project_unit_production(database, ERAS)
+
+    def test_a_production_card_by_class_and_era(self):
+        self.assertEqual(
+            self.hurried(
+                ("POLICY_SIEGE", "SIEGE", "CLASSICAL", "50"),
+                ("POLICY_SIEGE", "SIEGE", "ANCIENT", "50"),
+            ),
+            {"siege": {"classes": {"siege": [50, [0, 1]]}}},
+        )
+        with self.assertRaisesRegex(ValueError, "siege hurries siege by different amounts"):
+            self.hurried(
+                ("POLICY_SIEGE", "SIEGE", "CLASSICAL", "50"),
+                ("POLICY_SIEGE", "SIEGE", "ANCIENT", "30"),
+            )
+
+    def test_what_is_written_for_a_card_reads_back_the_same(self):
+        air = {"air_fighter": [50, [5, 6, 7]], "air_bomber": [50, [6, 7]]}
+        card = {"effects": {"cavalry_production_pct": 50, "gold": 1}, "unit_eras": [1]}
+        values.write_unit_production(card, air)
+        self.assertEqual(card, {
+            "effects": {"gold": 1, "air_production_pct": 50},
+            "unit_eras": [5, 6, 7], "unit_era_gaps": {"air_bomber": [5]},
+        })
+        back = values.ours_unit_production(lambda _: {"card": card})
+        self.assertEqual(back, {"card": {"classes": dict(sorted(air.items()))}})
+        with self.assertRaisesRegex(ValueError, "no effect hurries .'air_bomber'. alone"):
+            values.write_unit_production({}, {"air_bomber": [50, [6]]})
+
+    def test_a_part_of_a_card_nothing_of_ours_says_is_reported(self):
+        limes = values.KEYED["policies/limes/effects/wall_production_pct"].modifiers[0]
+        before = tables({limes: CARD}, {limes: {"Amount": "100"}})
+        after = tables(
+            {limes: CARD, "EXTRA": CARD, "LEGACY": ("PolicyModifiers", "POLICY_GOV_DEMOCRACY")},
+            {name: {"Amount": "50"} for name in (limes, "EXTRA", "LEGACY")},
+        )
+        self.assertEqual(
+            values.card_parts_left_out(before, after, fidelity.load_ours),
+            {("POLICY_LIMES", "EXTRA")},
+        )
+        self.assertEqual(
+            values.card_parts_left_out(before, before, fidelity.load_ours), set()
+        )
+
+
+class ThePairs(unittest.TestCase):
+    def test_every_path_is_a_number_of_ours_or_of_the_leagues(self):
+        league = fidelity.REPO / "mods/better-balanced-game"
+
+        def number(path):
+            name, *keys = path.split("/")
+            for files in (fidelity.REPO / "data", league):
+                here = json.loads((files / f"{name}.json").read_text(encoding="utf-8"))
+                for key in keys:
+                    here = here.get(key) if isinstance(here, dict) else None
+                if here is not None:
+                    return here
+
+        for path in values.abilities(fidelity.load_ours):
+            self.assertIsInstance(number(path), (int, float, str), path)
+
+    def test_the_engine_reads_every_amount_it_was_given(self):
+        """A field nobody reads would pass the audit and change nothing."""
+        source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (fidelity.REPO / "src").rglob("*.rs")
+            if "tests" not in path.as_posix()
+        )
+        read = set(re.findall(r"\.\s*(\w+)", source))
+        unread = sorted(set(fidelity.load_ours("abilities")) - read)
+        self.assertEqual(unread, [])
+
+    def test_a_database_without_modifiers_measures_nothing(self):
+        self.assertEqual(values.project_abilities({}, ERAS, fidelity.load_ours), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

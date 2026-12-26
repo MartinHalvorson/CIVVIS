@@ -37,7 +37,7 @@ fn after(g: &Game) -> VictoryTarget {
 
 #[test]
 fn a_science_seat_leaves_when_it_does_not_lead() {
-    for players in [4, 6, 8] {
+    for players in [3, 4, 6, 8] {
         let mut g = trailing(players, "prince");
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         // Ahead in science and level in technologies, it stays.
@@ -66,6 +66,20 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
     let mut g = trailing(2, "prince");
     g.host_observed = Arc::new([(0, 0)].into());
     assert_eq!(after(&g), VictoryTarget::Science, "a live duel");
+    // Against a bonus only where Religion is closed.
+    for rung in ["king", "immortal", "deity"] {
+        let mut g = trailing(2, rung);
+        assert_eq!(after(&g), VictoryTarget::Science, "every victory at {rung}");
+        g.victory_conditions.religious = false;
+        assert_eq!(after(&g), VictoryTarget::Culture, "no Religion at {rung}");
+        g.victory_conditions.diplomatic = false;
+        assert_eq!(after(&g), VictoryTarget::Culture, "nor Diplomacy at {rung}");
+        makes_science(&mut g, 0, 60.0);
+        assert_eq!(after(&g), VictoryTarget::Science, "it leads at {rung}");
+        g.victory_conditions.culture = false;
+        makes_science(&mut g, 0, 0.0);
+        assert_eq!(after(&g), VictoryTarget::Science, "nor Culture at {rung}");
+    }
 }
 
 #[test]
@@ -101,8 +115,7 @@ fn elsewhere_it_plays_science_to_the_end() {
     for rung in ["king", "immortal", "deity"] {
         stays(&trailing(6, rung), rung);
     }
-    stays(&trailing(3, "prince"), "three civilizations");
-    stays(&trailing(2, "king"), "a duel against a bonus");
+    stays(&trailing(3, "king"), "three civilizations against a bonus");
     let mut g = trailing(6, "prince");
     g.victory_conditions.culture = false;
     stays(&g, "Culture is closed");
