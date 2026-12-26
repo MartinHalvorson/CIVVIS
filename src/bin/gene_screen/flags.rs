@@ -86,6 +86,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--handicap", "all | rivals", "Who plays with the rung's bonuses; `rivals` exempts the measured seats, as a live game does."),
             flag("--seat-civ", "CIV", "The civilization of every measured seat."),
             flag("--seat-pace", "", "The measured seats settle at the live seat's pace, which masks any gene that changes expansion."),
+            flag("--gift-far-city", "TURN", "Experiment only: one free far-off city for each measured seat on this turn."),
             flag("--seat-cheat-level", "1-6", "Give the measured seats this level of bonuses (Deity's own is 4)."),
             flag("--rival-rung", "RUNG | -N", "The chairs take another rung's yield bonus: this one, or N below the game's."),
             flag("--rival-pace", "", "The faithful chairs settle at the live rivals' pace."),
