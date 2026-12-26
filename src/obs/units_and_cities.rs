@@ -44,6 +44,9 @@ fn known_units<'a>(viewer: &Viewer<'a>) -> BTreeMap<u32, &'a Unit> {
 fn unit_extras(viewer: &Viewer, u: &Unit, out: &mut Fields) {
     let (g, pid) = (viewer.g, viewer.pid);
     out.put("embarked", g.is_embarked(u));
+    if let Some(person) = g.commander_person(u.id) {
+        out.put("person", person);
+    }
     // Reachability is an interactive-player affordance. Computing it
     // for every unit of the currently observed AI can dominate late-
     // game spectator responses even though spectate mode has no legal
