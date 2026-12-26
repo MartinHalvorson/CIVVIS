@@ -433,8 +433,21 @@ class Table:
                 seed = int(event.get("seed", 0))
             except (TypeError, ValueError):
                 seed = 0
-            return {seat: "culture" if (i + seed) % 5 == 0 else "science"
-                    for i, seat in enumerate(sorted(seats))}
+            rivals = sorted(seats)
+            goals = {seat: "culture" if (i + seed) % 5 == 0 else "science"
+                     for i, seat in enumerate(rivals)}
+            # With the full engine, five rivals and every race open, a founder
+            # beat a fourth Science seat on 360 paired maps (CIV6_WORKSHOP.md).
+            # Older seat scripts can omit both the races and Prophet exclusions.
+            barred = event.get("no_religion")
+            if len(rivals) == 5 and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+                culture = (-seed) % 5
+                for offset in range(1, 5):
+                    seat = rivals[(culture + offset) % 5]
+                    if seat not in barred:
+                        goals[seat] = "religious"
+                        break
+            return goals
         return share_out(seats, event)
 
     def seat(self, event: dict, relay, *, loaded: set[int] | None = None, count: int = 1) -> list[int]:

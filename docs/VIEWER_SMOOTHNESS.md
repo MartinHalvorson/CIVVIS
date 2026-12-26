@@ -5387,3 +5387,35 @@ to .53 in the browser's measure of movement). In Doctor Strange, and in Moneybal
 happens under the opening card. In Moneyball on a laptop the card is gone too soon: an empty map and a
 bare menu are seen for about a third of a second, then the menu moves down by 295 pixels and the board
 comes. Edge of Tomorrow was not looked at.
+
+## The engine in two parts (2026-12-25)
+
+A first visit has its world drawn within a few seconds, and then that world stood still until the last
+byte of a 4.1 MB engine was in. Of that engine a world's first hundred turns call seven tenths. So a
+lane carries its engine a second time in two parts (`beta/engine_halves.mjs`): the world plays once the
+first is in, and the second is fetched behind it. `civvis.wasm` is not changed, and neither is any game.
+
+First visits to `/test` through one line that every file shares, with this page script and engine thread
+in place of the published ones, the engine whole and in two parts by turns; the middle of three visits
+each (Linux runner, Chrome, its processor held to a quarter for the phone and to half for the laptop):
+
+| the world plays | whole | in two parts |
+|---|---:|---:|
+| laptop, 10 Mbit/s | 4.8 s | 3.7 s |
+| phone, 5 Mbit/s | 8.7 s | 6.8 s |
+| phone, 1.6 Mbit/s | 25.7 s | 19.4 s |
+| Doctor Strange, phone, 5 Mbit/s | 8.4 s | 6.4 s |
+
+Turn 20 comes sooner by about the same time (on the laptop 6.4 -> 5.3 s). None of the twelve
+visits in two parts wanted the second before it was in. The first is 2,889 KB in brotli and the second
+1,507 KB, together 6% more than the engine. The three visits after a first one were alike either way.
+
+Three things were weighed:
+
+- What goes first. The functions of the openings' first ten turns alone were 2,372 KB, but a game to turn
+  160 then took 2.7 to 4.5% more engine time. With one long game counted too (2,760 KB) it took the same
+  time, within 0.5%: three seeds, three rounds, the same games answer for answer. The openings are now
+  counted to turn 100, so that a slow line does not outlast them, which is the 2,889 KB above.
+- Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
+  second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
+- What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
