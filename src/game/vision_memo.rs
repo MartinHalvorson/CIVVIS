@@ -19,6 +19,8 @@ use super::*;
 use crate::game::city_roster::CityVisionStamps;
 use crate::shared_sort::SharedSort;
 
+mod observed;
+
 /// All and only the tile fields used to compute one term of the vision stamp.
 #[derive(Copy, Clone, PartialEq)]
 struct TileSight {
@@ -986,9 +988,9 @@ impl Game {
 
     /// Read one pid's exact frame signature, rebuilding it only after a
     /// conservative input changes. `host_observed` is an externally writable
-    /// `Arc<BTreeSet<_>>` with no mutation epoch, so its populated mirrored
-    /// seat deliberately takes the original exact path instead of risking a
-    /// stale live-host observation.
+    /// `Arc<BTreeSet<_>>` with no mutation epoch. Keep a populated mirrored
+    /// seat out of this memo. The embedded planner can still reuse the
+    /// final fold when the identical observed set is alive and unchanged.
     /// Like [`Self::with_vision_input_stamp`], also forwarding the computed
     /// `vision_geometry_stamp()` so callers that miss the frame cache reuse
     /// the exact geometry stamp without recomputing it.
@@ -1168,9 +1170,7 @@ impl Game {
             })
         };
         if pid == MIRRORED_SEAT {
-            for position in self.host_observed.iter() {
-                stamp = vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
-            }
+            stamp = observed::extend(stamp, &self.host_observed);
         }
         (stamp, units_epoch, solo_viewer)
     }
