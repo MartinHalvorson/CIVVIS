@@ -258,9 +258,9 @@ impl Game {
     }
 
     pub fn city_is_powered(&self, city: &City) -> bool {
-        crate::game::remembered(&self.query_memo.powered, city.id, || {
-            self.city_is_powered_uncached(city)
-        })
+        self.memo
+            .powered
+            .remembered(city.id, || self.city_is_powered_uncached(city))
     }
 
     pub(super) fn city_is_powered_uncached(&self, city: &City) -> bool {

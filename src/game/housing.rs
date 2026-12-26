@@ -301,7 +301,7 @@ impl Game {
     pub fn city_housing_sources(&self, city: &City) -> HousingSources {
         // The citizen plan and the growth and production forecasts often
         // price the same city. Only the stored city can use its id as a key
-        // in `query_memo.housing` / `kept_housing_sources`, since a projected
+        // in `memo.housing` / `kept_housing_sources`, since a projected
         // city may carry that id with a different set of plots or buildings.
         // A policy trace needs every original lookup.
         if self.query_memo.policy_reads_on.get() {
@@ -311,23 +311,17 @@ impl Game {
             std::ptr::eq(stored, city) || stored_city_matches_fields(stored, city)
         });
         if is_stored_city {
-            if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
-                if let Some(&cached) = memo.get(&city.id) {
-                    return cached;
-                }
+            if let Some(cached) = self.memo.housing.get(&city.id) {
+                return cached;
             }
             if let Some(kept) = self.kept_housing_sources(city) {
-                if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                    memo.insert(city.id, kept);
-                }
+                self.memo.housing.keep(city.id, kept);
                 return kept;
             }
         }
         let sources = self.city_housing_sources_uncached(city);
         if is_stored_city {
-            if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                memo.insert(city.id, sources);
-            }
+            self.memo.housing.keep(city.id, sources);
             self.keep_housing_sources(city, sources);
         }
         sources

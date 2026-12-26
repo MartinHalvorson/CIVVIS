@@ -47,15 +47,6 @@ pub(in crate::game) enum AdjacencyFamily {
 }
 
 impl AdjacencyFamily {
-    pub(in crate::game) const ALL: [Self; 6] = [
-        Self::Campus,
-        Self::HolySite,
-        Self::CommercialHub,
-        Self::Harbor,
-        Self::TheaterSquare,
-        Self::IndustrialZone,
-    ];
-
     fn of(family: Name) -> Option<Self> {
         Some(match family.as_str() {
             "campus" => Self::Campus,

@@ -79,7 +79,7 @@ fn unowned_ground_reads_the_same_from_the_full_map_pass() {
         let _scope = game.query_memo();
         game.prepare_unowned_appeal();
         assert_eq!(
-            game.query_memo.appeal.borrow().as_ref().unwrap().get(&at),
+            game.memo.appeal.entries().unwrap().get(&at),
             Some(&appeal),
             "{terrain} {feature:?}"
         );
