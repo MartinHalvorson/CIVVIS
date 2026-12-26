@@ -13,10 +13,39 @@ on:
       # release checks. Ordinary strategy work still takes the fast PR gate.
       - .github/scripts/workshop-worker-ci.sh
       - src/strategies.rs
+      # Keep each Rust path that switches implementation for the standalone
+      # worker here. test_workshop_worker_ci.py checks for new branches.
+      - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/residues.rs
+      - crates/civvis-foundation/src/shared_sort.rs
+      - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/src/rules.rs
+      - crates/civvis-world/src/world.rs
+      - src/ai.rs
+      - src/ai/advanced.rs
+      - src/ai/advanced/settlement_value.rs
+      - src/ai/advanced/settling.rs
+      - src/bin/civvis_orders.rs
+      - src/bin/civvis_orders/closed_ground.rs
+      - src/bin/civvis_orders/decision.rs
       - src/bin/civvis_orders/embedded.rs
+      - src/bin/civvis_orders/host_ledgers.rs
+      - src/bin/civvis_orders/host_log.rs
+      - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
+      - src/game.rs
+      - src/game/new_game.rs
+      - src/game/vision_memo.rs
+      - src/game/vision_memo/**
+      - src/lib.rs
+      - src/mirror.rs
+      - src/mirror/board.rs
+      - src/mirror/climate_history.rs
       - src/mirror/embedded*.rs
       - src/mirror/embedded_history/**
+      - src/obs.rs
+      - src/pools.rs
+      - src/server.rs
       - tools/civ6_embedded_orders.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py

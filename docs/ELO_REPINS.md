@@ -4044,3 +4044,28 @@ The engine before this change measures **15,481 decisions /
 `0xc4b8_c64e_aaa1_6b14`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v151 (2026-12-26) — every planned route stops at a cliff
+
+A unit cannot embark or land across a cliff, and a route search now asks about that on every step.
+It asked on the next step only, so units were led to shores they could not climb. The choice of a
+new city's site, the count of ground left to settle and the shore an invasion gathers beside ask it
+too. The rule is in `FIDELITY.md`, "Cliffs: which ones there are, and what opens them".
+
+The engine before this change measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The corrected engine measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v152 (2026-12-26) — an eruption takes Bonus resources, and a hot world takes fertility back
+
+A volcano that erupts removes the Bonus resources beside it and leaves the ground of a Floodplain
+as it was, and from the fifth phase of climate change storms and droughts take away fertility that
+earlier disasters left. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The corrected engine measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

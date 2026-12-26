@@ -154,7 +154,8 @@ local function world(lines, more)
             return ipairs(own)
         end}
     end
-    h.players = {}
+    -- Seat 0 is the person's. `friends`: with those no war is possible now.
+    h.players, h.people, h.friends = {}, more.people or {[0] = true}, more.friends or {}
     for id = 0, 6 do
         local cities = members(h.cities, id)
         cities.GetCount = function() local n = 0 for _, city in ipairs(h.cities) do if city.owner == id then n = n + 1 end end return n end
@@ -162,12 +163,13 @@ local function world(lines, more)
         cities.Create = function(_, x, y) h:city(id, x, y, 1) h.founded = {x = x, y = y, turn = h.turn} end
         local units = members(h.units, id)
         units.FindID = function(_, uid) return h.units[uid] end
-        h.players[id] = {GetID = constant(id), IsMajor = constant(id < 5), IsBarbarian = constant(id == 6),
+        h.players[id] = {GetID = constant(id), IsMajor = constant(id < 5), IsBarbarian = constant(id == 6), IsHuman = function() return h.people[id] == true end,
             GetCities = constant(cities), GetUnits = constant(units),
             GetResources = constant({IsResourceVisible = function(_, hash) return info.Resources[hash].Hash == hash end, GetResourceAmount = function(_, i) return more.owned and more.owned[i] or 0 end}),
             GetTechs = constant({HasTech = function(_, i) return h.techs[info.Technologies[i].TechnologyType] == true end,
                 GetScienceYield = function() return h.science or 0 end}),
-            GetDiplomacy = constant({HasMet = constant(true), IsAtWarWith = function(_, other) return h.war[other] == true end})}
+            GetDiplomacy = constant({HasMet = constant(true), IsAtWarWith = function(_, other) return h.war[other] == true end,
+                CanDeclareWarOn = function(_, other) return not h.war[other] and not h.friends[other] end})}
     end
     local function plotOf(where, y)
         if type(where) == "table" then return where end
@@ -199,7 +201,7 @@ local function world(lines, more)
     end
     local env = setmetatable({
         GameInfo = info, Players = h.players, GlobalParameters = {MOVEMENT_RIVER_COST = 2}, MapLayers = {ANY = -1},
-        ExposedMembers = {}, eligible = function(player) return player:GetID() > 0 end,
+        ExposedMembers = {}, eligible = function(player) return player:GetID() > 0 end, civvisSeat = function(id) return id > 0 end,
         Game = {GetCurrentGameTurn = function() return h.turn end},
         GameConfiguration = {GetStartTurn = constant(1), GetRuleSet = constant(more.rules or "RULESET_EXPANSION_2"), GetGameSpeedType = constant("ONLINE")},
         PlayerManager = {GetAlive = function() local list = {} for id = 0, 6 do list[#list+1] = h.players[id] end return list end,
@@ -443,6 +445,62 @@ if escorts then
     h = world(put(plain(16, 11, "d"), 12, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 8, 5}, {6, WARRIOR, 10, 5}}})
     order = h.settle(1)[1]
     assert(not order or order.goal ~= h.at(8, 5).index or #order.steps > 0 or order.lost, "a desert is no place for a city")
+    -- A person's soldier takes a Settler that walks alone as soon as the person declares war, so in peace too it is kept away
+    -- from, or a soldier goes along. That holds for a rival that is not behind as well.
+    for _, science in ipairs({0, 99}) do
+        local function beside(more, options)
+            local all = options or {}
+            all.cities, all.units = {{1, 3, 5}}, more
+            local w = world(lines, all)
+            w.science = science
+            return w
+        end
+        local function shadowed(options) return beside({{1, SETTLER, 5, 5}, {0, WARRIOR, 7, 5}}, options) end
+        h = shadowed()
+        assert(far(h, h.settle(1)[1].steps, 7, 5) > 2, "out of the reach of a person's Warrior")
+        for _, friendly in ipairs({{friends = {[0] = true}}, {people = {}}, {people = {[0] = true, [1] = true, [2] = true}, own = true}}) do
+            h = shadowed(friendly)
+            if friendly.own then h.units[2].owner = 2 end
+            assert(h.settle(1)[1].goal == 5 * 16 + 7 and #h.settle(1)[1].steps > 0, "no war is possible, or it is no person's")
+        end
+        h = shadowed()
+        h.units[2].hidden = true
+        assert(h.settle(1)[1].goal == 5 * 16 + 7, "nobody knows of it")
+        -- One that stays beside the way for good: the Settler goes with a soldier and founds its city.
+        h = beside({{1, SETTLER, 5, 5}, {1, WARRIOR, 3, 5}, {0, WARRIOR, 7, 6}})
+        h:go(6, function(w)
+            local settler, soldier = w.units[1], w.units[2]
+            assert(not settler or w.at(settler.x, settler.y):IsCity() or w.peril(w.players[1], w.at(settler.x, settler.y), false, true) <= 0.12,
+                "never alone beside the person's Warrior")
+            assert(soldier, "its own Warrior")
+        end)
+        assert(h.founded, "the city stands within six turns")
+        -- The person's Warrior keeps beside the Settler, as in the game where one was lost: each turn it goes next to it. When
+        -- the rival's turn ends, the Settler has a soldier with it, is in the city or out of the Warrior's reach.
+        h = beside({{1, SETTLER, 3, 5}, {1, WARRIOR, 1, 7}, {0, WARRIOR, 6, 8}})
+        h:go(9, function(w)
+            local settler, soldier, stranger = w.units[1], w.units[2], w.units[3]
+            if not settler then return end
+            local function gap(plot) return apart(plot.x, plot.y, settler.x, settler.y) end
+            assert(soldier.x == settler.x and soldier.y == settler.y or w.at(settler.x, settler.y):IsCity() or gap(stranger) > 2,
+                "alone in its reach on turn " .. w.turn)
+            local best
+            for index = 0, 16 * 11 - 1 do
+                local plot = w.plots[index]
+                if apart(plot.x, plot.y, stranger.x, stranger.y) <= 2 and gap(plot) > 0 and not plot:IsCity() and (not best or gap(plot) < gap(best)) then best = plot end
+            end
+            stranger.x, stranger.y = best.x, best.y
+        end)
+        assert(h.founded, "and the city is founded all the same")
+        -- A Builder works on: only a war makes it leave.
+        h = beside({{0, WARRIOR, 8, 5}})
+        local spot = h.at(7, 5)
+        assert(h.peril(h.players[1], spot) == 0 and select(2, h.peril(h.players[1], spot)) == true)
+        assert(h.peril(h.players[1], spot, false, true) == 0.5 and h.peril(h.players[1], spot, true, true) == 0.12)
+        assert(select(2, h.peril(h.players[1], h.at(4, 5))) == true and select(2, h.peril(h.players[1], h.at(3, 5))) == false, "four tiles")
+        h.war[0], h.turn = true, h.turn + 1
+        assert(h.peril(h.players[1], spot) == 0.5, "at war it counts for everybody")
+    end
     -- A rival that is not behind only keeps away from the enemies it sees: no soldier goes along, none is called, and with
     -- its way closed and an enemy near a Settler is left to Civ VI's AI.
     local function rich(more)

@@ -5,6 +5,8 @@ use crate::name::Name;
 use crate::rules::Rules;
 use std::collections::BTreeSet;
 
+mod odd_orders;
+
 fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions {
     GameOptions {
         difficulty: difficulty.to_string(),

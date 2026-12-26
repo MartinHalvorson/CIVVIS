@@ -137,10 +137,10 @@ pub(super) fn through(
     let previews = &previews[..previews.partition_point(|&(start, _)| start < state_start)];
     let mut open: BTreeMap<(usize, PreviewedCard), &str> = BTreeMap::new();
     for card in CARDS {
-        let words = words(card);
+        let words = memchr::memmem::Finder::new(words(card));
         if !previews
             .iter()
-            .any(|&(start, end)| raw[start..end].contains(words))
+            .any(|&(start, end)| words.find(&raw.as_bytes()[start..end]).is_some())
         {
             continue;
         }

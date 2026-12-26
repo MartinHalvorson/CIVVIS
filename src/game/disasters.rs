@@ -264,8 +264,7 @@ impl Game {
     pub(in crate::game) fn pillage_every_building(&mut self, city_id: u32, district: Name) {
         let mut fallen = self.standing_buildings(city_id, district);
         fallen.retain(|building| !self.rules.buildings[building].not_pillaged());
-        let city = self.cities.get_mut(&city_id).unwrap();
-        city.pillaged_buildings.extend(fallen);
+        self.pillage_buildings(city_id, fallen);
     }
 
     /// `BUILDING_PILLAGED` takes one building, the dearest that stands. Where
@@ -277,8 +276,7 @@ impl Game {
         }
         let dearest = self.standing_buildings(city_id, district).pop();
         if let Some(building) = dearest.filter(|b| !self.rules.buildings[b].not_pillaged()) {
-            let city = self.cities.get_mut(&city_id).unwrap();
-            city.pillaged_buildings.insert(building);
+            self.pillage_buildings(city_id, [building]);
         }
     }
 
@@ -404,11 +402,7 @@ impl Game {
                 })
                 .cloned()
                 .collect();
-            self.cities
-                .get_mut(&city_id)
-                .unwrap()
-                .pillaged_buildings
-                .extend(buildings);
+            self.pillage_buildings(city_id, buildings);
         }
         let units = self.units_at(position);
         for unit_id in units {
@@ -458,10 +452,11 @@ impl Game {
         protection: Option<&str>,
         rng: &mut Rng,
     ) -> bool {
-        if self.disaster_immune(position, protection) {
-            return false;
+        // Liang's Reinforced Materials keep the damage out and nothing else: the
+        // library asks for them inside each kind of damage.
+        if !self.disaster_immune(position, protection) {
+            self.strike_tile_in(kind, position, spec.damage(severity), rng);
         }
-        self.strike_tile_in(kind, position, spec.damage(severity), rng);
         // ⚠ TWO ROLLS, NOT ONE. `RandomEvent_Yields` rates each yield type
         // apart — a Catastrophic eruption leaves Food half the time and
         // Production a quarter of the time, independently — and this used to
@@ -487,12 +482,12 @@ impl Game {
     }
 
     /// Permanent fertility left behind by a disaster. Land keeps what a storm's
-    /// silt leaves; the sea keeps nothing.
+    /// silt leaves; the sea and a mountain keep nothing.
     pub(super) fn fertilize_tile(&mut self, position: Pos, kind: Fertility) {
         if self
             .map
             .get(position)
-            .is_none_or(|tile| self.rules.is_water(tile))
+            .is_none_or(|tile| self.rules.is_water(tile) || !self.rules.is_passable(tile))
         {
             return;
         }
@@ -526,6 +521,46 @@ impl Game {
         self.climate_phase < FERTILITY_ENDS_AT_PHASE
     }
 
+    /// `RandomEvents.FertilityRemovalChance` of the last sea-level rise: how much
+    /// of the fertility it finds a storm or a drought takes away, in percent.
+    fn fertility_lost_percent(&self) -> i32 {
+        match self.climate_phase {
+            0..=4 => 0,
+            5 => 15,
+            6 => 30,
+            _ => 45,
+        }
+    }
+
+    /// A storm or a drought in a hot world takes fertility back (library
+    /// `0xf8f5f0`, "Remove Fertility Chance"). Of each yield it takes that share:
+    /// the whole points for certain, and what is left over by one roll.
+    fn wither_tile(&mut self, position: Pos, rng: &mut Rng) {
+        let percent = self.fertility_lost_percent();
+        let Some(tile) = self.map.get(position).filter(|_| percent > 0) else {
+            return;
+        };
+        let held = [
+            tile.disaster_food as i32,
+            tile.disaster_production as i32,
+            i32::from(tile.disaster_science),
+            i32::from(tile.disaster_culture),
+        ];
+        let lost = held.map(|points| {
+            let share = points.max(0) * percent;
+            let one_more = share % 100 > 0 && share % 100 > rng.below(100) as i32;
+            share / 100 + i32::from(one_more)
+        });
+        if lost == [0; 4] {
+            return;
+        }
+        let tile = self.map.tiles.get_mut(&position).unwrap();
+        tile.disaster_food -= f64::from(lost[0]);
+        tile.disaster_production -= f64::from(lost[1]);
+        tile.disaster_science -= lost[2] as u8;
+        tile.disaster_culture -= lost[3] as u8;
+    }
+
     /// Damage everything under a storm's footprint that it has not struck yet.
     pub(super) fn strike_storm(&mut self, storm: &Storm, spec: &DisasterSpec) {
         let mut rng =
@@ -543,9 +578,12 @@ impl Game {
                     None,
                     &mut rng,
                 );
-            } else if !self.disaster_immune(position, None) {
-                let rows = spec.damage(storm.severity);
-                self.strike_tile_in(&storm.kind, position, rows, &mut rng);
+            } else {
+                if !self.disaster_immune(position, None) {
+                    let rows = spec.damage(storm.severity);
+                    self.strike_tile_in(&storm.kind, position, rows, &mut rng);
+                }
+                self.wither_tile(position, &mut rng);
             }
         }
     }
@@ -717,6 +755,7 @@ impl Game {
                     self.tally_disaster_tile(position);
                 }
             }
+            self.wither_tile(position, rng);
         }
     }
 
@@ -1198,14 +1237,7 @@ impl Game {
             let Some(tile) = self.map.get(position) else {
                 continue;
             };
-            if self.rules.is_water(tile) || self.rules.is_volcano(tile) {
-                continue;
-            }
-            let natural_wonder = tile
-                .feature
-                .as_deref()
-                .is_some_and(|feature| self.rules.features[feature].natural_wonder);
-            if natural_wonder {
+            if !self.rules.is_passable(tile) {
                 continue;
             }
             if self.wdist(volcano, position) > radius {
@@ -1215,28 +1247,25 @@ impl Game {
                 }
                 continue;
             }
-            // `Features_XP2.ValidForReplacement` is the exact list of ordinary
-            // ground cover an eruption may bury. Fissures and other permanent
-            // features still suffer the blast, but remain what they were.
-            let replaceable_feature = tile.feature.as_deref().is_none_or(|feature| {
-                matches!(
-                    feature,
-                    "forest"
-                        | "jungle"
-                        | "marsh"
-                        | "floodplains"
-                        | "grassland_floodplains"
-                        | "plains_floodplains"
-                        | "oasis"
-                        | "volcanic_soil"
-                        | "burning_forest"
-                        | "burnt_forest"
-                        | "burning_jungle"
-                        | "burnt_jungle"
-                )
+            // Beside it an eruption reaches bare ground or water, what a Builder
+            // could clear (`Features.Removable`) and the soil of an earlier one.
+            // Everything else it leaves alone: Floodplains, an Oasis, a Fissure,
+            // a Natural Wonder.
+            let reached = tile.feature.is_none_or(|feature| {
+                feature == crate::name!("volcanic_soil")
+                    || !self.rules.features[feature].chop.is_empty()
             });
-            let can_leave_soil = volcanic_soil_valid_terrain(tile) && replaceable_feature;
-            let immune = self.disaster_immune(position, None);
+            if !reached {
+                continue;
+            }
+            let can_leave_soil = volcanic_soil_valid_terrain(tile);
+            // The ash takes a Bonus resource with it, whoever holds the ground.
+            if tile
+                .resource
+                .is_some_and(|resource| self.is_bonus(resource))
+            {
+                self.map.tiles.get_mut(&position).unwrap().resource = None;
+            }
             let fertilized = self.strike_disaster_tile(
                 "volcanic_eruption",
                 position,
@@ -1245,9 +1274,6 @@ impl Game {
                 None,
                 &mut rng,
             );
-            if immune {
-                continue;
-            }
             // Ash buries whatever was growing and leaves Volcanic Soil — on the
             // plots the eruption actually enriched, because the shipped
             // `ReplaceFeature="true"` rides on those same yield rows. This used

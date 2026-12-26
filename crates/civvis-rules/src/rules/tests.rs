@@ -745,9 +745,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // each may be used; Military Organization gives Generals their 2 Movement.
     // 2026-12-26: Bolívar's Comandante Generals are units.
     // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
+    // 2026-12-26, words only: the Maya's note says what a Farm gives.
+    // 2026-12-26, words only: Elite Forces' note says which units pay.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:fad92a71352af449"
+        "fnv1a64:c93c62bd76cd8860"
     );
 }
 

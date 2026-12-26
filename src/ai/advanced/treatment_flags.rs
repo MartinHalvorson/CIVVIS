@@ -206,8 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
-        /// At Deity a seat assigned Diplomacy plays the Religion opening until
-        /// the Mahabodhi Temple is settled. See
+        /// At Deity, where Diplomacy settles the lobby, a seat plays the
+        /// Religion opening until the Mahabodhi Temple is settled, then
+        /// Diplomacy. See
         /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
         diplomat_founds_for_the_mahabodhi => enable_diplomat_founds_for_the_mahabodhi, disable_diplomat_founds_for_the_mahabodhi;
         /// Opt-in gene `diplomat-budgets-the-congress`; see
@@ -242,6 +243,12 @@ impl AdvancedAi {
         /// `CivvisCongressRacer` in `CivvisControlAgent.lua`.
         culture_and_religion_race_the_congress => enable_culture_and_religion_race_the_congress,
             disable_culture_and_religion_race_the_congress;
+        /// Opt-in gene `domination-and-adaptive-race-the-congress`: the same
+        /// live-only ballot change for a Domination seat and for one that
+        /// chooses its own victory; see `CivvisCongressRacer` in
+        /// `CivvisControlAgent.lua`.
+        domination_and_adaptive_race_the_congress => enable_domination_and_adaptive_race_the_congress,
+            disable_domination_and_adaptive_race_the_congress;
         /// `domination-seat-appoints-pingala-first`: Pingala and Researcher
         /// take a Domination seat's first Governor titles. See
         /// `advanced/domination_governors.rs`.
@@ -413,6 +420,10 @@ impl AdvancedAi {
         /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
         /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
         defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
+        /// With one rival: no Walls to turn 60, the Colosseum from turn 85, and
+        /// from turn 110 an army close to the rival's. See
+        /// `advanced/duel_grows_first_then_guards.rs`.
+        duel_grows_first_then_guards => enable_duel_grows_first_then_guards, disable_duel_grows_first_then_guards;
         /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
         /// `advanced/duel_lead_holds_the_handed_lane.rs`.
         duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;

@@ -88,7 +88,7 @@ impl Game {
         while let Some((step, index)) = queue.pop_front() {
             for &neighbor in self.map.neighbor_indices(index).as_slice() {
                 let i = neighbor as usize;
-                if seen.contains(i) {
+                if seen.contains(i) || self.cliff_ends_road(uid, &tiles[index], &tiles[i]) {
                     continue;
                 }
                 seen.insert(i);

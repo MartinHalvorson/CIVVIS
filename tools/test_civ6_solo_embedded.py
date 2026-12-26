@@ -74,6 +74,29 @@ class EmbeddedController(unittest.TestCase):
         with patch.dict("os.environ", {"CIVVIS_WITH": "test-only", "CIVVIS_WITHOUT": "test-only"}):
             self.assertEqual(solo.payload(embedded=True), self.files)
 
+    def test_partial_source_copy_cannot_drop_tactics_from_the_mod(self):
+        import civ6_solo as app
+        import genes
+
+        with tempfile.TemporaryDirectory() as folder:
+            for owner, key in [(genes, "LEDGER_JSON"), (app.hotseat, "HOTSEAT_FORCE_FILE"),
+                               (app.play, "TREE_MOD_ARMS_FILE"), (app.hotseat, "LIVE_FORCE_FILE")]:
+                missing = Path(folder) / getattr(owner, key).name
+                with self.subTest(file=missing.name), patch.object(owner, key, missing):
+                    with self.assertRaisesRegex(ValueError, missing.name):
+                        solo._embedded_settings()
+            with patch.object(genes, "LEDGER_JSON", Path(folder) / "gene_ledger.json"):
+                self.assertTrue(solo.payload())
+
+    def test_package_compares_the_ledger_to_the_engine_in_both_directions(self):
+        import genes
+
+        deployed = genes.deployment_genome()
+        for changed in [deployed - {min(deployed)}, deployed | {"extra-test-switch"}]:
+            with patch.object(genes, "deployment_genome", return_value=changed):
+                with self.assertRaisesRegex(ValueError, next(iter(deployed ^ changed))):
+                    solo._embedded_settings()
+
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_generated_mark_and_seats(self):
         lua = LuaRuntime()

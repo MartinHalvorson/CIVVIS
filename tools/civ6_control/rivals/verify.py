@@ -163,6 +163,14 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
               AND GroupId='BasicGameOptions' AND Visible AND NOT ReadOnly
         """).fetchone():
             raise ValueError("Show CIVVIS strategies must be an unchecked box on the basic Create Game screen")
+        if not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisQuickTurns' AND Domain='bool'
+              AND ConfigurationId='CIVVIS_QUICK_TURNS' AND ConfigurationGroup='Game'
+              AND GroupId='GameOptions' AND Visible AND NOT ReadOnly AND CAST(DefaultValue AS TEXT)='0'
+              AND SupportsSinglePlayer AND NOT SupportsHotSeat
+              AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+        """).fetchone():
+            raise ValueError("Faster CIVVIS turns must be off by default and available only in Single Player")
         if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisNetworkLineup' AND ConfigurationId='CIVVIS_LINEUP'
               AND GroupId='GameOptions' AND Domain='CivvisLineups' AND Visible AND NOT ReadOnly
@@ -486,7 +494,7 @@ def _autoplay_build(logs: Path, modding: str, script: str) -> str | None:
 
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
            expect_ai: str = "civvis", play: bool = False, after: Path | None = None,
-           same: Path | None = None) -> dict:
+           same: Path | None = None, workers: int | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
     payload = release()
@@ -515,8 +523,8 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build
-        result["played"] = play_build(content, before=after)
+        result["played"] = play_build(content, before=after, workers=workers)
     if same:
         from .play import same as same_orders
-        result["same_orders"] = same_orders(content, same)
+        result["same_orders"] = same_orders(content, same, workers=workers)
     return result
