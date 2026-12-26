@@ -7790,9 +7790,9 @@ pub struct AdvancedAi {
     /// `THREAT_RELIEF_RADIUS` of the threatened city is a relief column, not
     /// part of that city's defence. It advances on the siege when it is
     /// locally superior; too weak, it holds AT the city — reinforcing the
-    /// garrison — rather than at its own centroid. A group's focus is a
-    /// combatant or a city, never a religious or civilian unit, threatened
-    /// city or not. A group inside the radius holds its ring as before.
+    /// garrison — rather than at its own centroid; and while any city is
+    /// threatened its focus is a combatant or a city, never a religious or
+    /// civilian unit. A group inside the radius holds its ring as before.
     ///
     /// ⚠ Run `civvis-20260827T113726Z`, t160–164: China declared at 430
     /// military against our 1,071 and put Artillery, a Field Cannon, three
