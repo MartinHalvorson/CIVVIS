@@ -11707,10 +11707,11 @@ impl AdvancedAi {
     }
 
     fn configured(
-        base: BasicAi,
+        mut base: BasicAi,
         victory_planning: bool,
         victory_target: Option<VictoryTarget>,
     ) -> AdvancedAi {
+        base.staying_soldier_pillages = victory_planning;
         // Only what differs from the default is written here, so a gene that
         // ships off needs no line. The default is this blank, not a playing
         // agent: that is `new()`.

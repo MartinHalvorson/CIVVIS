@@ -22,6 +22,9 @@
 //!    units; on a live host board (`!g.host_observed.is_empty()`), a walk
 //!    emits only `MoveTo` on the current frame and waits for the next frame or
 //!    turn to pillage from the tile, matching `air_surge/raids.rs`.
+//!
+//! A soldier this pass leaves on such a tile, and that then stays there,
+//! pillages it as its turn ends: see `ai/staying_soldier_pillages.rs`.
 
 use super::super::battle_planner::DangerField;
 use super::super::*;
