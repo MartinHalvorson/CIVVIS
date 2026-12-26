@@ -31,6 +31,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--quiet", "", "Print no progress."),
             flag("--trace", "", "Write every major's economy at set turns onto its row, as `trace`."),
             flag("--journal", "SEED,...", "Write the reasoning of these seeds' measured and pinned seats to OUT.journal.SEED.txt."),
+            flag("--journal-detail", "", "With --journal, keep the working under each decision too (candidates scored, each unit's steps), marked `·`."),
         ],
     ),
     (

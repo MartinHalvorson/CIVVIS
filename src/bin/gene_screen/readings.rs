@@ -79,12 +79,15 @@ pub(super) fn counter(game: &Game, pid: usize, name: &str) -> usize {
 struct JournalLog {
     journal: Journal,
     cursor: u64,
+    /// The deepest level a line is kept at: decisions, or with
+    /// `--journal-detail` the working under them too.
+    depth: Level,
     lines: Vec<String>,
 }
 
 impl JournalLog {
     fn note(&mut self) {
-        self.cursor = drain_journal(&self.journal, self.cursor, &mut self.lines);
+        self.cursor = drain_journal(&self.journal, self.cursor, self.depth, &mut self.lines);
     }
 }
 
@@ -162,6 +165,11 @@ impl<'a> Readings<'a> {
             journal: journal.map(|journal| JournalLog {
                 journal,
                 cursor: 0,
+                depth: if profile.journal_detail {
+                    Level::Detail
+                } else {
+                    Level::Decision
+                },
                 lines: Vec::new(),
             }),
             edge_due: edge_ledger::due_marks(world.game_speed),
@@ -409,19 +417,34 @@ pub(super) fn note_city_milestones(marks: &mut [Option<u32>; 2], count: usize, t
     }
 }
 
-pub(super) fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64 {
+/// `--journal`: append every thought after `cursor` that is no deeper than
+/// `depth`, as `t<turn> p<player> <topic> <headline> | <detail>`. A line of
+/// working under a decision (`Level::Detail`) carries `·` before its headline
+/// and the tile it is about after it. Returns the cursor to ask with next.
+pub(super) fn drain_journal(
+    journal: &Journal,
+    cursor: u64,
+    depth: Level,
+    lines: &mut Vec<String>,
+) -> u64 {
     let delta = journal.since(cursor);
     for thought in delta.thoughts {
-        if thought.level > Level::Decision {
+        if thought.level > depth {
             continue;
         }
+        let working = thought.level > Level::Decision;
         let detail = if thought.detail.is_empty() {
             String::new()
         } else {
             format!(" | {}", thought.detail)
         };
+        let mark = if working { "· " } else { "" };
+        let at = match thought.focus {
+            Some(tile) if working => format!(" @ {tile:?}"),
+            _ => String::new(),
+        };
         lines.push(format!(
-            "t{} p{} {:?} {}{detail}",
+            "t{} p{} {:?} {mark}{}{detail}{at}",
             thought.turn, thought.player, thought.topic, thought.headline
         ));
     }
