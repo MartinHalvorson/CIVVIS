@@ -1924,6 +1924,95 @@ do
 		check("a prior attack is not reordered into a first-step swap", ops(ARCHER), "UNITOPERATION_RANGE_ATTACK")
 		check("a prior attack prevents duplicate movement", lastEvent("queue_reciprocal_swap_sent"), nil)
 
+		-- In the six-player recordings both opening walks got move_no_path.
+		-- The damaged unit was meant to keep walking after the exchange.
+		config.MapScript, config.MapSize = "Continents.lua", "MAPSIZE_SMALL"
+		config.RunTag = "civvis-20261223T170821Z"
+		victories.VICTORY_TECHNOLOGY = true
+		local six = function() return { PID, 1, 2, 3, 4, 5 } end
+		local rivals = {}
+		for id = 2, 5 do
+			rivals[id] = rawget(Players, id)
+			Players[id] = { GetScore = function() return 0 end }
+		end
+		PlayerManager.GetAliveMajorIDs = six
+		local HURT, FRESH = 1835024, 851975
+		GameInfo.Units.UNIT_HEAVY_CHARIOT = {
+			UnitType = "UNIT_HEAVY_CHARIOT", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 28,
+		}
+		local function relief()
+			reset(); LOG = {}
+			host.units[HURT] = { id = HURT, kind = "UNIT_HEAVY_CHARIOT", x = 43, y = 32, moves = 3, damage = 77 }
+			host.units[FRESH] = { id = FRESH, kind = "UNIT_HEAVY_CHARIOT", x = 43, y = 33, moves = 3 }
+			return { row(HURT, "MOVE_TO", 43, 33), row(HURT, "MOVE_TO", 43, 34),
+				row(HURT, "MOVE_TO", 42, 35), row(FRESH, "MOVE_TO", 43, 32) }
+		end
+		applyOrders(player, PID, 67, relief())
+		check("both blocked chariot walks need just one exchange", ops(), SWAP)
+		check("the retreat waits for both positions", lastEvent("queue_reciprocal_swap_landed"), nil)
+		host.units[HURT].y = 33
+		queue.drain(player, PID, 67)
+		check("one observed arrival cannot release a chariot", ops(), SWAP)
+		host.units[FRESH].y = 32
+		queue.drain(player, PID, 67)
+		check("the confirmed exchange releases just the first retreat step", ops(), SWAP .. "," .. MOVE)
+		check("first retreat stays on course", host.units[HURT].pendingY, 34)
+		host.arrive(HURT)
+		queue.drain(player, PID, 67)
+		check("the second retreat still follows the first", host.units[HURT].pendingY, 35)
+		host.arrive(HURT)
+		queue.drain(player, PID, 67)
+		check("exchange and withdrawal finished", queue.pendingCount(), 0)
+
+		local stand = relief()
+		host.units[HURT].damage = 0
+		applyOrders(player, PID, 67, stand)
+		check("two healthy walkers keep their usual orders", lastEvent("queue_reciprocal_swap_sent"), nil)
+		stand = relief()
+		host.units[FRESH].damage = 65
+		applyOrders(player, PID, 67, stand)
+		check("the covering unit has to be fit", lastEvent("queue_reciprocal_swap_sent"), nil)
+		PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+		applyOrders(player, PID, 67, relief())
+		check("a different field on this map keeps the ordinary walks", lastEvent("queue_reciprocal_swap_sent"), nil)
+		PlayerManager.GetAliveMajorIDs = six
+		stand = relief()
+		host.refuse[HURT] = { [SWAP] = true }
+		applyOrders(player, PID, 67, stand)
+		check("a chariot may leave only after an accepted exchange", ops(), "")
+		check("no retreat through a refused exchange", queue.pendingCount(), 0)
+		local hotseat = config.Hotseat
+		config.Hotseat = true
+		check("a hotseat command stream is unchanged", queue.reciprocalFirsts(relief()), nil)
+		config.Hotseat = hotseat
+
+		-- The second pair on t93 used different unit types and only one
+		-- further step. A full-health guard can stand in for the Courser.
+		config.RunTag = "civvis-20261224T012700Z"
+		GameInfo.Units.UNIT_COURSER = {
+			UnitType = "UNIT_COURSER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 46,
+		}
+		GameInfo.Units.UNIT_HORSEMAN = {
+			UnitType = "UNIT_HORSEMAN", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 36,
+		}
+		reset(); LOG = {}
+		local runner, guard = 3538971, 1900557
+		host.units[runner] = {id = runner, kind = "UNIT_COURSER", x = 21, y = 23, damage = 74, moves = 5}
+		host.units[guard] = {id = guard, kind = "UNIT_HORSEMAN", x = 21, y = 22, moves = 4}
+		applyOrders(player, PID, 93, { row(runner, "MOVE_TO", 21, 22),
+			row(runner, "MOVE_TO", 20, 22), row(guard, "MOVE_TO", 21, 23) })
+		check("a Horseman may cover a Courser", ops(), SWAP)
+		host.units[runner].y, host.units[guard].y = 22, 23
+		queue.drain(player, PID, 93)
+		check("the Courser finishes the withdrawal", host.units[runner].pendingX, 20)
+		check("the replacement stays at the front", ops(guard), "")
+		GameInfo.Units.UNIT_COURSER, GameInfo.Units.UNIT_HORSEMAN = nil, nil
+		GameInfo.Units.UNIT_HEAVY_CHARIOT = nil
+		for id = 2, 5 do Players[id] = rivals[id] end
+
 		for k, prior in pairs(saved) do config[k] = prior[1] end
 		Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
 		Players[1] = oldRival
