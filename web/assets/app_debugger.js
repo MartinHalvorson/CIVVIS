@@ -540,6 +540,10 @@ const DEBUG_BAR_STYLE = `
   /* On a split it stands between the two branches, over the turn numbers
      that are said there. */
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
+  #debugbar .dbg-travel.dbg-short {
+    width: 90px; padding: 4px 5px; gap: 2px; justify-content: center; white-space: normal; text-align: center;
+    font-size: 12px; line-height: 1.15; letter-spacing: 0;
+  }
   #debugbar .dbg-travel i { font-style: normal; font-size: 10px; animation: dbg-travel-nudge 1.6s ease-in-out infinite; }
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
   #debugbar .dbg-travel i:last-child { --dbg-nudge: 4px; }
@@ -1612,7 +1616,7 @@ function debugLaneMarkup(key, id, label) {
           <div class="dbg-marks"></div>
         </div>
         <span class="dbg-lane-name"${key ? ` title="${key === "a" ? "A: the timeline as it was when it was branched" : "B: the branch"}"` : ""}>${key.toUpperCase()}</span>${key ? `
-        <select class="dbg-agent" data-dbg-agent="${key}" title="The Civ AI that plays ${key.toUpperCase()}'s seat when it is stepped, run or played to" aria-label="Civ AI for ${key.toUpperCase()}"></select>
+        <select class="dbg-agent" data-dbg-agent="${key}" title="The Civ AI that plays side ${key.toUpperCase()} when you step it, run it or play it to a turn" aria-label="Civ AI for ${key.toUpperCase()}"></select>
         <button class="dbg-close" data-dbg-close="${key}" title="Close branch ${key.toUpperCase()}: ${key === "a" ? "B" : "A"} is the timeline from then on, with every turn it holds" aria-label="Close branch ${key.toUpperCase()}">✕</button>` : ""}
         <span class="dbg-finish"><i class="dbg-flag"></i><b></b></span>
       </div>`;
@@ -2356,7 +2360,13 @@ function debugDrawLane(key, model) {
     if (call || !lane.travel.classList.contains("dbg-travel-gone")) lane.travel.hidden = !call;
     if (call) {
       const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
-      debugPlace(lane.travel, `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`);
+      // A phone's rail has no room for them on one line: the marker stood on
+      // them and left "Click" and "vel". There they stand on two, in the
+      // middle of the longer side.
+      const short = travel > 0 && travel < 570;
+      lane.travel.classList.toggle("dbg-short", short);
+      debugPlace(lane.travel, !short ? `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`
+        : `left:calc(${(from / 2 + (from <= 50 ? 50 : 0)).toFixed(1)}% + ${((from <= 50 ? 22 : -3) - from * .19).toFixed(1)}px)`);
     }
   }
   if (lane.fork) {
@@ -2368,8 +2378,17 @@ function debugDrawLane(key, model) {
       if (lane.fork.textContent !== `⑂ ${branches}`) lane.fork.textContent = `⑂ ${branches}`;
     }
   }
+  // Eras a short rail stands close together lay over each other's names ("Anc
+  // Cla Me Re In"). The latest keeps its name, and each before it that clears
+  // the next name kept; a line without one still marks its turn.
+  const begun = (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi), named = new Set();
+  let clear = Infinity;
+  for (const era of [...begun].sort((one, other) => other.turn - one.turn)) {
+    if (travel && along(era.turn) + debugNameWidth(debugEraName(era)) - 6 > clear) continue;
+    named.add(era); clear = along(era.turn);
+  }
   debugDrawn(lane.marks,
-    (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi).map(era =>
+    begun.map(era => !named.has(era) ? `<u style="left:${at(era.turn)}%${moved(era.turn)}"></u>` :
       `<u${era.both ? ` class="dbg-both${era.still ? " dbg-still" : ""}"` : ""} style="left:${at(era.turn)}%${moved(era.turn)}"><b data-dbg-turn="${era.turn}" title="The ${escapeAttr(titleCase(String(era.name || `era ${era.era}`)))} era began on turn ${era.turn}. Click to go there">${
         escapeAttr(titleCase(String(era.name || `era ${era.era}`)))}</b></u>`).join("") +
     (model.lines
@@ -3774,8 +3793,8 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false, again = 
       </span>
       <button data-dbg-split="versus" title="Head to head: seat a Civ AI of its own in each half, play both and set their numbers side by side">VS</button>
       <div class="dbg-versus" data-dbg-versus hidden>
-        <div class="dbg-vs-line"><span class="dbg-vs-a">A</span><select data-dbg-strategy="a" title="The Civ AI that plays A's seat when A is stepped or run" aria-label="Civ AI for A"></select></div>
-        <div class="dbg-vs-line"><span class="dbg-vs-b">B</span><select data-dbg-strategy="b" title="The Civ AI that plays B's seat when B is stepped or run" aria-label="Civ AI for B"></select></div>
+        <div class="dbg-vs-line"><span class="dbg-vs-a">A</span><select data-dbg-strategy="a" title="The Civ AI that plays side A when you step or run it" aria-label="Civ AI for A"></select></div>
+        <div class="dbg-vs-line"><span class="dbg-vs-b">B</span><select data-dbg-strategy="b" title="The Civ AI that plays side B when you step or run it" aria-label="Civ AI for B"></select></div>
         <div class="dbg-vs-table" data-dbg-numbers></div>
         <div class="dbg-vs-parted" data-dbg-parted></div>
         <canvas class="dbg-vs-chart" data-dbg-chart width="252" height="96"></canvas>
@@ -12524,7 +12543,7 @@ function frontsDraw() {
     `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
   setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
-    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "");
+    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
     `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
     (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
@@ -12537,7 +12556,7 @@ function frontsDraw() {
     const gone = rival.alive === false;
     const war = !gone && !!pair?.war;
     const moodOf = pair ? pair.mood[pair.a === id ? 0 : 1] : undefined;
-    const status = gone ? "Wiped out" : pair?.gone ? `${me?.civ || "This civilization"} is out` : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
+    const status = gone ? "Wiped out" : pair?.gone ? `${me?.civ || "This civilization"} is out` : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turn${state.turn - record.started === 1 ? "" : "s"}` : "now"}`
       : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not met" : FRONTS_MOODS[moodOf] ? `Peace · ${FRONTS_MOODS[moodOf]}` : "Peace";
     let tally = "";
     if (record) {
@@ -12564,7 +12583,7 @@ function frontsDraw() {
     const a = others[i], b = others[j], pair = fronts.politics?.get(frontsPair(a.id, b.id));
     const gone = a.alive === false || b.alive === false;
     const record = records.filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
-    const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · lost ${record.lost[a.id].units}–${record.lost[b.id].units}` : "";
+    const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · units lost: ${record.lost[a.id].units} to ${record.lost[b.id].units}` : "";
     const status = gone ? "—" : pair?.war ? `At war${record ? ` since T${record.started}` : ""}${lost}` : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not known to have met" : "Peace";
     pairs.push(`<div class="fr-pair${pair?.war && !gone ? " is-war" : ""}"><span>${esc(a.civ)} – ${esc(b.civ)}</span><span>${esc(status)}</span></div>`);
   }

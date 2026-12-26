@@ -191,14 +191,25 @@ impl Game {
         self.modeled_strategic_resource_rate_uncached(pid, res)
     }
 
+    /// What the Grand Bazaar adds to each source in its city: 1 for every
+    /// different kind of Strategic resource the city has improved. In the logged
+    /// games two Horses beside two Niter gave 4 more of each, and one source of
+    /// each of three kinds gave 3 more of each.
+    fn bazaar_source_bonus(&self, city: &City, accumulation: Name) -> f64 {
+        let each = self.city_building_effect(city, accumulation);
+        if each == 0.0 {
+            return 0.0;
+        }
+        each * self.kinds_improved_in(city, "strategic") as f64
+    }
+
     fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return 0.0;
         };
-        let bits = self.player_tech_civic_bits(pid);
-        if !self.unlocked_with_bits(pid, bits, &resource_spec.tech, &resource_spec.civic) {
+        if !self.unlocked(pid, &resource_spec.tech, &resource_spec.civic) {
             return 0.0;
         }
         let player = &self.players[pid];
@@ -235,7 +246,7 @@ impl Game {
                 {
                     spaceport_cities += 1.0;
                 }
-                let mut city_connected = false;
+                let mut city_sources = 0.0;
                 let mut city_gov_accum: Option<f64> = None;
                 for &pos in &c.owned_tiles {
                     let tile = if dense {
@@ -269,7 +280,7 @@ impl Game {
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
                     if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        city_connected = true;
+                        city_sources += 1.0;
                         improved += 1.0;
                         if cold_pays_double && Self::is_last_best_west(tile.terrain) {
                             cold += 1.0;
@@ -284,8 +295,8 @@ impl Game {
                         }
                     }
                 }
-                if city_connected && !c.buildings.is_empty() {
-                    building += self.city_building_effect(c, accumulation_effect);
+                if city_sources > 0.0 && !c.buildings.is_empty() {
+                    building += city_sources * self.bazaar_source_bonus(c, accumulation_effect);
                 }
             }
         });
@@ -464,7 +475,6 @@ impl Game {
     ) {
         let n = resources.len();
         let names = StrategicNames::get();
-        let bits = self.player_tech_civic_bits(pid);
         let mut unlocked = [false; 8];
         let mut req_imp = [None; 8];
         let mut base = [0.0f64; 8];
@@ -474,7 +484,7 @@ impl Game {
             let Some(spec) = self.rules.resources.get_interned(res) else {
                 continue;
             };
-            if !self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic) {
+            if !self.unlocked(pid, &spec.tech, &spec.civic) {
                 continue;
             }
             unlocked[i] = true;
@@ -532,8 +542,7 @@ impl Game {
                 {
                     spaceport_cities += 1.0;
                 }
-                let mut city_connected = [false; 8];
-                let mut any_city_connected = false;
+                let mut city_sources = [0.0f64; 8];
                 let mut city_gov_accum: Option<f64> = None;
                 for &pos in &c.owned_tiles {
                     let tile = if dense {
@@ -578,8 +587,7 @@ impl Game {
                                 .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
                     });
                     if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        city_connected[slot_idx] = true;
-                        any_city_connected = true;
+                        city_sources[slot_idx] += 1.0;
                         improved[slot_idx] += 1.0;
                         if cold_pays_double && Self::is_last_best_west(tile.terrain) {
                             cold[slot_idx] += 1.0;
@@ -595,14 +603,10 @@ impl Game {
                         }
                     }
                 }
-                if any_city_connected && !c.buildings.is_empty() {
-                    let b_accum = self.city_building_effect(c, accumulation_effect);
-                    if b_accum != 0.0 {
-                        for i in 0..n {
-                            if city_connected[i] {
-                                building[i] += b_accum;
-                            }
-                        }
+                if city_sources.iter().any(|sources| *sources > 0.0) && !c.buildings.is_empty() {
+                    let bonus = self.bazaar_source_bonus(c, accumulation_effect);
+                    for (paid, sources) in building.iter_mut().zip(city_sources) {
+                        *paid += sources * bonus;
                     }
                 }
             }

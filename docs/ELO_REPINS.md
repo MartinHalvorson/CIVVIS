@@ -3978,3 +3978,18 @@ The engine before this change measures **15,759 decisions /
 `0x8a0a_96be_63c3_9cce`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v146 (2026-12-26) — a tile added up in the game's order, and where disasters fall
+
+A City Center is raised to 2 Food and 1 Production before its city's bonuses come on top. A
+drought takes a City Center's Food too, starts on seven open plots away from rivers and the
+sea, and stops the building and repair of Farms. Meteors come off the one disaster roll a
+turn by the size of the map, and the largest storms start on two plots together. A Preserve
+pays every city of its empire, and Buttress and Flight count a Wonder's era as the game
+does. The rules are in `FIDELITY.md`, "one disaster roll a turn" and "What one plot pays".
+
+The engine before this change measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The corrected engine measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

@@ -1051,9 +1051,7 @@ impl Game {
         // The roster boundary matters here too: historical identities keep a
         // neutral plan even where a legacy rules row shares their name.
         if player.is_major() {
-            if let Some((true, Some(civ_idx))) =
-                self.with_player_fast(city.owner, |entry| (entry.uses_civ6, entry.civ_idx))
-            {
+            if let Some(civ_idx) = self.civ6_place(city.owner) {
                 match ctables.civ_strategy_tag.get(civ_idx).copied().unwrap_or(0) {
                     1 => {
                         weights.production += 0.30;
@@ -1762,7 +1760,7 @@ impl Game {
                     Some(idx) => &self.map.tiles.values().as_slice()[idx],
                     None => &self.map.tiles[&city.pos],
                 };
-                let mut c = self.workable_tile_yields_for_city_with_memo(
+                self.workable_tile_yields_for_city_with_memo(
                     city,
                     city.pos,
                     center_idx,
@@ -1772,10 +1770,7 @@ impl Game {
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
                     cs_mask,
-                );
-                c.food = c.food.max(2.0);
-                c.production = c.production.max(1.0);
-                c
+                )
             }
         };
 

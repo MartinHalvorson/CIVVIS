@@ -71,6 +71,36 @@ fn build_compact_gene_ranking(markdown: &str) -> String {
     out
 }
 
+/// Only the downloadable simulator needs compressed copies of the viewer.
+/// Keep the inputs and the outputs separate so that a local edit still wins.
+#[cfg(feature = "packed-viewer")]
+fn pack_viewer(out: &Path) {
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        return;
+    }
+    let source = Path::new("web");
+    let scripts = source.join("assets");
+    println!("cargo:rerun-if-changed=web/assets");
+    println!("cargo:rerun-if-changed=web/index.html");
+    let dest = out.join("viewer");
+    fs::create_dir_all(dest.join("assets")).expect("create packed viewer directory");
+    let files = fs::read_dir(scripts)
+        .expect("read viewer assets")
+        .map(|entry| entry.expect("read viewer asset").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "js"))
+        .chain([source.join("index.html")]);
+    for path in files {
+        let bytes = fs::read(&path).expect("read viewer file");
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 6);
+        // Verify the exact same decoder and bound as the server before shipping.
+        let check = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&packed, bytes.len())
+            .expect("unpack viewer file");
+        assert!(check == bytes, "viewer file changed: {}", path.display());
+        fs::write(dest.join(path.strip_prefix(source).unwrap()), packed)
+            .expect("write packed viewer file");
+    }
+}
+
 fn main() {
     // The promoted binary name (or its launch environment) supplies its
     // revision at runtime. Keeping that identity out of Cargo's inputs lets a
@@ -81,6 +111,8 @@ fn main() {
 
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR set by Cargo");
     let out_path = Path::new(&out_dir);
+    #[cfg(feature = "packed-viewer")]
+    pack_viewer(out_path);
 
     if Path::new("GENE_HEURISTIC_RANKING.md").exists() {
         println!("cargo:rerun-if-changed=GENE_HEURISTIC_RANKING.md");

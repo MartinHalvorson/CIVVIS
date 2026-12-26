@@ -1695,6 +1695,9 @@ struct SettlementInputs {
     granary: Option<Option<bool>>,
     mohenjo_daro: bool,
     can_annex: bool,
+    /// The hidden resources the seat can see: a district pays for one beside
+    /// it from the turn its technology is known, with no tile written.
+    deposits: u64,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,
@@ -2111,6 +2114,9 @@ struct SettlementAtlas {
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
     values: TileScoreMap,
+    /// The part of each value that a city's growth there makes up. Fewer
+    /// things change it, so it outlives the value it was part of.
+    growth: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,

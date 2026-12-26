@@ -869,7 +869,7 @@ the model expected. All 26 of Tokugawa's districts in
 fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
 2 more (doubled under a card), and no dry one was.
 
-One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+One table, `src/game/adjacency/leaders.rs`, serves the yields, the
 site calculator and the settling scan. Theodora's Farms are beside it, since "What
 a pillaged neighbour is worth to a district"; Ludwig's Wonders and the Food that
 Khmer Holy Sites mirror from their Faith are in `leader_yields.rs`.
@@ -913,6 +913,12 @@ deposits included.
 live game has not seen that. It takes what stands on a visible resource for built
 there, one short of any Eureka the host has not given. Not measured: whether an
 improvement that comes with a captured city counts. It does not here.
+
+**A Wonder of some era.** `HAVE_WONDER_PAST_X_ERA` counts eras from 1, so Buttress's 2 is
+"a Classical era or later wonder" and Flight's 5 "an Industrial era or later" one, as
+their texts say. CIVVIS counted from 0 and asked for a Medieval and a Modern Wonder. In
+300 logged games the first Classical Wonder brought Buttress its Eureka on the turn it was
+finished 11 times and the first Industrial one Flight's 11 times; none failed to.
 
 ## A deposit nobody has found pays nothing beside it (2026-12-25)
 
@@ -1887,7 +1893,7 @@ the default leader in `data/civs.json`.
 `MODIFIER_PLAYER_CITIES_ADJUST_RESOURCE_YIELD_BY_COUNT` is the surprise: its
 Amount is 1, and three improved Stone paid 9. The square of the count fits 2,118
 of 2,234 logged city-turns of Menelik's; a Faith an improved resource fits 1,678.
-Of the 116 misses, 111 are one city a constant 1 higher, unexplained.
+Which plots count is under "Whose luxuries, and in what order".
 
 Menelik's 15% reads the city's *finished* Faith: Harar's 8, at -10% Amenities,
 paid 1.08. It joins the base of Science and of Culture, under their own
@@ -1903,7 +1909,7 @@ Housing or Amenities. None was modelled. The logs are 56 real games of December.
 
 | Civilization | Gives | Seen in the live logs |
 |---|---|---|
-| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center, improved or not and two of a kind twice (none of 5,452 logged readings with one or two unimproved ones was under their number) | yes |
 | Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
 | Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
 | India | +1 Amenity for each religion with a follower in the city | yes |
@@ -1921,7 +1927,7 @@ Two rules that belong to no civilization were wrong as well:
 
 What the comparison found right already: the Food a citizen costs, what Housing
 and happiness do to growth, the Amenities a city needs, and how luxuries are
-split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+split (each to the four neediest cities, one luxury at a time; six for Montezuma's own).
 
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
@@ -3125,7 +3131,8 @@ the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
   6% with three rivers known and 85 read 13% with six; none ever read the 7% and 14%
   of unrounded slices.
 - On a turn that gains a climate point the roll is out of 1 and nothing strikes.
-- The mild tornado has a slice and never happens: none in eleven games.
+- The mild tornado has a slice and never happens: none in eleven games. A storm looks for a
+  start with room for its radius in plots (`577cf8`), and a storm of one plot has none.
 
 With no number fitted, the roll alone names 242 of the 265 disasters before the
 first climate point, and the other 23 all fell in the slice next to the right
@@ -3160,17 +3167,53 @@ turn on a heading drawn at random.
 
 A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
 Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
-1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
-Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. A
 drought's rows are Grassland and Plains; ours could start on any open land.
+
+**A storm of nineteen plots asks for two plots of its ground together**, off the top and
+bottom rows of the map (`577cf8` with `57c4f4`): the game looks for room for the storm's
+radius in plots, which is 2 for those and 1 for the storms of three and seven. A Category 5
+had 129 and 145 places fewer than a Category 4 on those two maps, and on 60 others seen
+whole 132 to 163 plots of Ocean lie on an edge row or alone. CIVVIS let every storm start on
+one plot.
 
 **A flood covers its river's whole floodplain**, so the map now keeps which
 floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
 rivers made eight patches of touching floodplain.
 
-Not modelled: `Spacing` 15, which open Grassland and Plains a drought may start on
-(1 to 18 plots on a whole map, so half of the droughts rolled never come), and meteors, which still have a
-roll of their own.
+**A drought** lies on a plot and the six around it, and starts only where all seven could
+hold it ("Pick Drought Start Plot", `5791e4` in the library, and `579108`): Grassland or
+Plains, flat or Hills, with no feature, no river along it and no sea beside it. A lake is
+no hindrance. The logs show it since a drought's plots lose 1 Food together and get it
+back together. Of 245 such falls 222 have seven open plots of Grassland and Plains, and on
+210 of those no plot had a river or the sea at the end of the game. On 53 maps seen whole
+29 to 193 plots have seven open ones and only 4 to 48 keep clear of river and sea as well.
+CIVVIS let a drought start on any open plot of the two, and laid it on whatever land
+without a feature was around.
+
+- **Nobody builds or repairs a Farm in a drought**, nor any other improvement a drought
+  plunders: both orders ask (`573934`), with texts of their own ("This improvement cannot
+  be built while a drought is in progress"). CIVVIS allowed both.
+- Two droughts may share ground: the library does not look for one that is already there.
+- It leaves out plots a storm lies on. 🟡 Whether that is where the storm stands or all it
+  has covered is not read; CIVVIS takes the first. `Spacing` 15, of droughts and of storms,
+  goes into a number that nothing reads.
+
+**Meteors are on the wheel too**, with `OccurrencesPerGame` for a Standard map's tiles, so
+at Moderate a whole game has 4.5 on a Small map and 1.5 on a Duel one. CIVVIS dropped
+exactly six in every game, on a roll of its own. 1,200 logged games, 1,176 of them on these
+two maps, for the turns each ran:
+
+| Map | Games | Meteor Sites seen | Due, on the part of the map seen | At six a game |
+|---|---|---|---|---|
+| Small | 769 | 1,487 | 1,702 | 2,268 |
+| Duel | 407 | 365 | 325 | 1,290 |
+
+A site someone took before the seat saw it is missing from the count. One falls on any plot
+of its `RandomEvent_Terrains` in nobody's land that a unit could walk on (`579f9c`):
+27 of these stood on a Geothermal Fissure, 13 on Volcanic Soil, one on the Chocolate Hills,
+and four took the place of a Tribal Village and two of a Barbarian Outpost, where CIVVIS
+let none fall.
 
 ## Closed: one floodplain to a river
 
@@ -4129,6 +4172,29 @@ and nothing else changed there: 646 lost 1, 37 nothing. Of 257 districts 202 los
 neighbours alone. A resort's Tourism went down by 1 in 6 of 14 such turns and by 2 or 3
 in 3.
 
+**An improvement that draws by its Culture** pays what the plot has with it less what the
+plot would have without it (`2de630`). `Improvement_Tourism` names sixteen such
+improvements, and CIVVIS guessed them from their effects:
+
+| Improvement | The game | CIVVIS had |
+|---|---|---|
+| Pasture, Plantation | from Flight, like the Sphinx and the rest | nothing |
+| Open-Air Museum | from the day it is built: its row names no `PrereqTech` | from Flight |
+| Seastead | the same: 1 for each Reef beside it | that, and once more from Flight |
+
+A Pasture has Culture with God of the Open Sky. In five logged games that had it and
+nothing else new, Tourism rose with Flight by the Culture of the Pastures and of the
+unique improvements together: 6 (4 and 2), 7 (4 and 3), 4, 3 and 2. In 175 of 179 turns
+when Sweden finished a museum before Flight, Tourism rose by its Culture or more.
+
+**Sweden's Open-Air Museum** has 2 Culture for each kind of ground (Snow, Tundra, Desert,
+Plains, Grassland) that her cities stand on, the same in every city. CIVVIS counted the
+kinds of terrain in the museum's own city's land, sea included. Of 9,006 readings of a
+museum the cities' ground gives 8,903 and the city's land 2,800. The page's text says "in
+which at least one Swedish city is founded".
+
+- 🟡 A captured city counts as well: the library (`a2b840`) walks the cities Sweden holds
+  and asks nothing of who founded them. No logged Sweden held one on ground of its own kind.
 - 🟡 The percentages of the Monopolies and Corporations mode are kept with the empire's.
 - 🟡 The library keeps the total against a rival in 1/256ths. CIVVIS keeps the fraction.
 
@@ -5170,7 +5236,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 
 | pantheon | Gathering Storm | engine surface |
 |---|---|---|
-| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
+| Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_ROWS` in `src/game/adjacency/tables.rs` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
@@ -5781,10 +5847,11 @@ the `GranColombiaMaya_Expansion2` criteria, which any Gathering Storm game
 meets, and only the `*_MODE.xml` files wait on `GAMEMODE_APOCALYPSE`. In the
 live lane, with every mode verified off, 42 of 110 games showed Meteor Sites:
 68 sites, all on unowned land. The export carries only plots the seat has
-revealed, so that is a floor; one game showed six by turn 165. A game expects
-3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
+revealed, so that is a floor; one game showed six by turn 165. A Standard map
+expects 3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
 Moderate, Heavy, Hyperreal) and 20 under the
-Apocalypse mode, on the shipped strike terrains outside anyone's territory.
+Apocalypse mode, on the shipped strike terrains outside anyone's territory
+(since 2026-12-26 by the size of the map, on the wheel: "one disaster roll a turn").
 Live sites also sat on Floodplains and an Oasis, which
 `Improvement_ValidFeatures` does not list, so the event does not consult it.
 Each strike leaves
@@ -9530,9 +9597,7 @@ over 330 games:
 
 All Amenity sources count toward a city's need, war weariness included.
 
-Not known: why the other 271 settled turns differ. One likely cause is that the
-game's list goes by when a city joined the empire, and ours by when it was founded,
-which is not the same for a captured city.
+Why the other 271 differed is settled in "Whose luxuries, and in what order".
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
@@ -10074,7 +10139,43 @@ Rock-Hewn Churches 8 of 50, Forts 148 of 1,550.
 A Barbarian Quadrireme, the ship of Shipbuilding, is first seen on turn 15, and
 by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
 
-🟡 What a drought does is read off its rows. No log names a drought's plots.
+What a drought does is read off its rows, and the logs agree on the Food: fifteen City
+Centers read 1 Food while one lay on them, for 2 to 5 turns at Online, and 2 before and
+after. CIVVIS kept a City Center at 2.
+
+**What keeps a city's Food in a drought** is one function of the library (`2e87e4`), which
+the yield of every plot asks (`af53b4`) before it takes the 1 Food off:
+
+| | The game | CIVVIS had |
+|---|---|---|
+| Stepwell | keeps the Food of its whole city, from any plot within the 3 tiles the city works; not while pillaged | its own tile's |
+| Aqueduct, Bath, Dam | finished is enough, pillaged or not | not while pillaged |
+| Liang's Reinforced Materials | is not asked: it keeps things from damage | kept the Food as well |
+
+The Civilopedia says it too: "A city with an Aqueduct, Dam, Bath District, or Stepwell
+improvement will not suffer the -1 Food yield during a Drought". 🟡 The pillaged Aqueduct
+and the Governor rest on the library alone.
+
+**What one plot pays** is one function of the library (`af53b4`), read whole. In its order:
+the terrain, twice over beside a wonder that doubles it; the feature; the silt; the
+resource; the improvement; **then the least of a City Center, 2 Food and 1 Production**;
+then what the features beside it give, what the Preserves beside it give, and every bonus
+of the city and the empire; and the 1 Food of a drought last of all. CIVVIS raised a City
+Center to its least after everything but Russia's Tundra and the pantheons:
+
+| City Center | The game, logged | CIVVIS had |
+|---|---|---|
+| Desert, its city has Petra | 4 Food, 2 Production | 2 and 1 |
+| Desert, beside Yosemite | 3 Food | 2 |
+| Plains, beside Yosemite | 3 Food | 2 |
+
+The same goes for St. Basil's Cathedral on Tundra, Etemenanki on Floodplains and the
+Palgum beside a river.
+
+**A Preserve pays every tile of its empire beside it**, whichever city the tile belongs to,
+and each Preserve pays for itself: the library asks who owns the plot, and whether the
+city of the district has the Grove or the Sanctuary. CIVVIS paid the tiles of the
+Preserve's own city, once. 🟡 One logged game had a Grove, with no other city beside it.
 
 Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
 Spy's partisans: 291 of the 333 bands in the logs are those two alone),
@@ -10961,6 +11062,112 @@ price of one step of the tree earlier.
 **A district bought with Gold or Faith costs the same price times 4 or 2.** CIVVIS took no
 discount off the first district of a kind when it was bought. In 420 games the shop
 offered such a district 393 times, by the discounted price each time.
+
+## Whose luxuries, and in what order (2026-12-26)
+
+"Luxuries go down one queue" left 271 settled turns unexplained, and the World
+Congress and Montezuma unmeasured. The installed game's own function was read
+(`Player::Resources`, `m_aLuxuryAllocations`), then each point tested on the logs.
+
+**The order of the list is by the city's place in it.** The low half of a city's id in
+the log is that place. A city lost leaves its place empty, and the next one, founded or
+taken, has the place left last (160 of 162 times a place was empty) or else the next
+number (2,544 of 2,544). On 875 settled turns when that is not the order they joined in,
+it gives the whole split on 874; the order they joined in gives it on 787. CIVVIS went by
+when a city was founded, by anybody. A city now keeps its place (`City::roster_place`).
+
+**A luxury whose copies the World Congress counts is one helping, not several.** With
+Luxury Policy's option A every copy gives its Amenities. The game adds them up and goes
+down the queue once, starting again at its head when it runs out, and only then sorts
+it. CIVVIS dealt each copy by itself and sorted between them:
+
+| Settled turns with the resolution in force | Turns | The game's way | Ours |
+|---|---:|---:|---:|
+| Option A, and we hold two copies or more | 175 | 167 | 26 |
+| Option A, one copy or none | 887 | 863 | 863 |
+| Option B, and we hold the luxury | 340 | 317 | 317 |
+
+**Montezuma's own luxuries, not every one he has.** "Luxury resources in his territory
+provide an Amenity to 2 extra cities." In 46 logged games of his, on settled turns with
+eight cities or more, no such resolution, and nothing from Buenos Aires:
+
+| Where the luxury comes from | Boards | The two extra cities |
+|---|---:|---|
+| his own land | 246 | 246 of 246 |
+| a Great Merchant | 11 | 11 of 11 |
+| a city-state he leads | 47 | none on 44; on 3, in one game, yes (not explained) |
+| Zanzibar's Cinnamon and Cloves | 14 | none |
+| a deal, or not known | 84 | none on 72; 12 fit neither |
+
+They are added once for a kind, however many copies the Congress counts, and to six for
+a luxury that serves six. A kind he trades away the last copy of has none.
+
+**His attacks count the same luxuries.** The preview prints "Per Luxury Attack Bonus".
+Where he had others too it was the number of his own on 4,405 of 4,485 readings, and the
+number of them all on 31. CIVVIS counted them all. The Great Merchants' are his own here
+as well (1,170 of 1,174).
+
+🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
+
+**What a city has improved** is one count in the library (`331bbc`), asked for the Grand
+Bazaar, Johannesburg, Taruga and Ethiopia: plots within the 3 tiles the city can work,
+under an improvement of any sort that is not pillaged, of a kind the owner can see. We
+counted every tile the city owned, and only the improvement that works the resource. The
+game prints Ethiopia's Faith and Johannesburg's Production as "+N from Resources". How
+many readings each way of counting gives exactly (200 games):
+
+| Plots | Improvement | Faith, of 29,547 | Production, of 4,666 |
+|---|---|---:|---:|
+| within 3 tiles | any | 29,041 | 4,644 |
+| within 3 tiles | the one that works it | 28,190 | 4,466 |
+| all the city owns | the one that works it (ours) | 27,244 | 4,405 |
+
+🟡 Most of the misses are a constant 1 more in a few cities, unexplained.
+
+**What a route finds at a city** is the other count (`331a64`), the same for either end:
+resources within those 3 tiles that the city's owner can see, improved or not. Ethiopia's
+Faith, Market Economy, Amsterdam, Antioch, Venice, the Torre de Belém and John Rockefeller
+use it. We counted all the city owned, wanted an improvement for Rockefeller, and paid for
+resources the far city's owner could not see. Where the two ways differ by an odd number,
+Ethiopia's half a Faith tells them apart: 2,974 readings fit the 3 tiles and 29 all the
+land. When Market Economy came in or went out, in 62 readings where the counts differ:
+
+| Luxury and Strategic resources there | Readings it gives exactly |
+|---|---:|
+| in sight within 3 tiles | 55 |
+| all the city owns (ours) | 30 |
+| improved within 3 tiles (the card's text) | 23 |
+
+**The Navigation School** counts coast and lake within those 3 tiles too (`2f8a04`), and
+pays "+1 Science for every two", so an odd tile over adds nothing. We paid half a point
+for each tile the city owned. In the 3,792 readings where some of its coast lay farther
+out, the 3 tiles gave the printed "from Terrain" in 3,770 and all of it in 493.
+
+**The Grand Bazaar** gives no Amenity for a luxury under the City Center (we did). Its
+Strategic half is "1 extra Strategic resource for every different type of
+Strategic resource this city has improved", and every source in the city has that much
+more. We gave 1 a turn for each kind, whatever stood there. The rise in the logged income
+two turns after a bazaar was finished, no source having changed:
+
+| Sources of the kind in the city | Kinds improved | Rise | Seen |
+|---|---:|---:|---:|
+| 1 | 1 | 1 | 27 |
+| 1 | 2 | 2 | 5 |
+| 1 | 3 | 3 | 3 |
+| 2 | 1 | 2 | 1 |
+| 2 | 2 | 4 | 2 |
+| 1 | none (a Wonder on Coal) | 0 | 1 |
+| 1 | 1 | 0 | 1 |
+
+The last one had risen the turn before.
+
+**The Court Festival** does not count a luxury the World Congress has banned as a spare
+one (library, `a16430`).
+
+`deal_luxuries`, `Game::helping`, `Game::luxuries_of_their_own` and `Game::kinds_improved_in`
+in `src/game/amenities.rs`; `Game::bazaar_source_bonus` in
+`src/game/strategic_resources.rs`; `Game::move_to_the_list_of` in
+`src/game/city/founding.rs`.
 
 ## The first ten turns of a leader's war (2026-12-24)
 

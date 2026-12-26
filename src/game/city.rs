@@ -10,7 +10,6 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
-use crate::small_list::SmallList;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
 
@@ -24,15 +23,13 @@ mod competitions;
 /// District sites: where a city may place a district or a wonder. See
 /// `game/city/district_sites.rs`.
 mod district_sites;
-/// Districts: families, yields, housing and amenity, and adjacency. See
+pub(in crate::game) use district_sites::DistrictPlacement;
+/// Districts: families, yields, housing and amenity. See
 /// `game/city/districts.rs`.
 mod districts;
 mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
-pub(in crate::game) use districts::with_district_adj_cache;
-pub(crate) use districts::CachedDistrictAdj;
-pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod great_mountains;
 mod last_best_west;
 mod leader_land;
@@ -53,6 +50,7 @@ mod production;
 pub(in crate::game) use production::Menu;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
+pub(in crate::game) use leader_yields::LeaderYields;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -87,8 +85,7 @@ pub(in crate::game) fn district_wounds(hp: i32, max: i32) -> f64 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
     rules_ptr: usize,
-    tech_bits: u128,
-    civic_bits: u128,
+    knowledge: u64,
     civ_sig: u64,
     cs_sig: u64,
 }
@@ -113,7 +110,7 @@ impl BuilderCandsTlsSet {
 
 #[inline]
 fn builder_cands_set_index(key: &BuilderCandsTlsKey) -> usize {
-    ((key.civ_sig ^ key.cs_sig ^ (key.tech_bits as u64) ^ (key.civic_bits as u64)) as usize) & 7
+    ((key.civ_sig ^ key.cs_sig ^ key.knowledge) as usize) & 7
 }
 
 thread_local! {
@@ -422,6 +419,11 @@ impl CityYieldNames {
 /// rules add over Ecstatic. Its yields are Ecstatic's.
 const EUPHORIC_AMENITIES: i64 = 8;
 
+/// `YIELD_FOOD_CITY_TERRAIN_REPLACE` and `YIELD_PRODUCTION_CITY_TERRAIN_REPLACE`: the
+/// least the ground under a City Center pays.
+const CITY_CENTER_FOOD: f64 = 2.0;
+const CITY_CENTER_PRODUCTION: f64 = 1.0;
+
 const WYT_T_WATER: u8 = 1;
 const WYT_T_PASSABLE: u8 = 2;
 const WYT_T_COAST_OR_LAKE: u8 = 4;
@@ -718,7 +720,6 @@ struct CivCityYields {
     science_pct: f64,
     happy_science_pct: f64,
     happy_production_pct: f64,
-    is_mali: bool,
     is_gaul: bool,
     leader: Option<leader_yields::LeaderYields>,
 }
@@ -777,7 +778,7 @@ pub(crate) struct WorkedYieldTables {
     belief_city_yield_entries: Vec<[f64; 9]>,
     /// Indexed by `rules.beliefs.pantheon` position.
     pantheon_tile_yields: Vec<Option<PantheonTileYields>>,
-    /// Indexed by `rules.civs` position (`player_fast.civ_idx`).
+    /// Indexed by `rules.civs` position ([`Game::civ6_place`]).
     civ_city_yields: Vec<Option<CivCityYields>>,
     /// Indexed by governor `Name::id()` (`u16::MAX` = absent).
     governor_yield_slot: Vec<u16>,
@@ -1229,12 +1230,11 @@ impl WorkedYieldTables {
         let mut civ_city_yields: Vec<Option<CivCityYields>> = Vec::with_capacity(rules.civs.len());
         for (&cname, spec) in &rules.civs {
             let mut c = CivCityYields {
-                is_mali: cname.as_str() == "Mali",
                 is_gaul: cname.as_str() == "Gaul",
                 leader: leader_yields::LeaderYields::of_civ(cname.as_str()),
                 ..CivCityYields::default()
             };
-            let mut any = c.is_mali || c.is_gaul || c.leader.is_some();
+            let mut any = c.is_gaul || c.leader.is_some();
             if !spec.effects.is_empty() {
                 for (key, value) in spec.effects.iter_named() {
                     if key == names.city_food {
@@ -1589,6 +1589,7 @@ struct AdjYieldMaskData {
     has_any_hacienda: bool,
     has_any_outback: bool,
     has_any_seastead: bool,
+    has_any_preserve: bool,
     bits: Vec<u64>,
     triggers: Vec<u32>,
 }
@@ -1656,6 +1657,11 @@ impl AdjYieldNeighborMask {
     #[inline]
     fn has_any_seastead(&self) -> bool {
         self.data.has_any_seastead
+    }
+
+    #[inline]
+    fn has_any_preserve(&self) -> bool {
+        self.data.has_any_preserve
     }
 }
 
@@ -1997,7 +2003,20 @@ impl Game {
             return Yields::default();
         }
         with_worked_yield_tables(&self.rules, |tables| {
-            self.paying_tile_yields_with_tables(tables, pos, None, tile, false, None, |_| {})
+            let mut yields = self.paying_tile_yields_with_tables(
+                tables,
+                pos,
+                None,
+                tile,
+                false,
+                false,
+                None,
+                |_| {},
+            );
+            if tile.drought {
+                self.apply_drought_food_penalty(tile, &mut yields);
+            }
+            yields
         })
     }
 
@@ -2014,6 +2033,12 @@ impl Game {
                 .copied()
                 .unwrap_or(false)
         })) || tile.improvement == Some(nazca_line)
+    }
+
+    #[inline]
+    fn is_a_preserve(&self, tile: &crate::world::Tile, names: &CityYieldNames) -> bool {
+        tile.district
+            .is_some_and(|district| self.district_is_family(district, names.preserve))
     }
 
     fn adj_yield_neighbor_mask(&self, tables: &WorkedYieldTables) -> Arc<AdjYieldNeighborMask> {
@@ -2042,6 +2067,7 @@ impl Game {
                         || (!data.has_any_hacienda && imp == Some(hacienda))
                         || (!data.has_any_outback && imp == Some(outback))
                         || (!data.has_any_seastead && imp == Some(seastead))
+                        || (!data.has_any_preserve && self.is_a_preserve(tile, names))
                     {
                         return false;
                     }
@@ -2060,8 +2086,8 @@ impl Game {
                     }
                     // When only a small set of tiles was written since `cached`,
                     // inspect only those tiles; if none toggled `feature_has_adj`,
-                    // `nazca_line`, `hacienda`, `outback_station`, or `seastead`,
-                    // reuse the existing bitset without scanning the whole map.
+                    // `nazca_line`, `hacienda`, `outback_station`, `seastead` or a
+                    // Preserve, reuse the existing bitset without scanning the whole map.
                     if let Some(written) =
                         self.map.tiles.single_writes_since_chain(cached.write_chain)
                     {
@@ -2174,6 +2200,7 @@ impl Game {
         let mut has_any_hacienda = false;
         let mut has_any_outback = false;
         let mut has_any_seastead = false;
+        let mut has_any_preserve = false;
         for (idx, tile) in tiles.iter().enumerate() {
             if let Some(imp) = tile.improvement {
                 if imp == names.hacienda {
@@ -2184,6 +2211,7 @@ impl Game {
                     has_any_seastead = true;
                 }
             }
+            has_any_preserve |= self.is_a_preserve(tile, names);
             let is_trigger = match tile.feature {
                 Some(f) if has_adj.get(f.id() as usize).copied().unwrap_or(false) => true,
                 _ => tile.improvement == Some(names.nazca_line),
@@ -2217,6 +2245,7 @@ impl Game {
             has_any_hacienda,
             has_any_outback,
             has_any_seastead,
+            has_any_preserve,
             bits,
             triggers,
         })
@@ -2225,24 +2254,17 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn apply_drought_food_penalty(&self, tile: &crate::world::Tile, yields: &mut Yields) {
-        let drought_food_protected = tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .is_some_and(|city| self.city_disaster_protected(city, "drought_protection"))
-            || (!tile.pillaged
-                && tile.improvement.is_some_and(|improvement| {
-                    self.rules.improvements[improvement]
-                        .effects
-                        .get("drought_food_protection")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                }));
-        if !drought_food_protected {
+        let city = tile.owner_city.and_then(|city| self.cities.get(&city));
+        if city.is_none_or(|city| !self.keeps_its_food_in_a_drought(city)) {
             yields.food = (yields.food - 1.0).max(0.0);
         }
     }
 
+    /// What the plot pays anybody but for a drought, which comes last
+    /// ([`Self::apply_drought_food_penalty`]). In the game's order (`af53b4` in its
+    /// library): the plot's own ground, feature, silt, resource and improvement, then the
+    /// least a City Center has, and only then what its neighbours and its owner add. So a
+    /// city in the Desert beside Yosemite has 3 Food, and one with Petra 4.
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn paying_tile_yields_with_tables(
@@ -2251,6 +2273,7 @@ impl Game {
         pos: Pos,
         tile_index: Option<usize>,
         tile: &crate::world::Tile,
+        city_center: bool,
         need_visit: bool,
         adj_mask: Option<&AdjYieldNeighborMask>,
         mut visit: impl FnMut(&crate::world::Tile),
@@ -2258,12 +2281,13 @@ impl Game {
         let mut yields = tables.worked_tile_yields(&self.rules, tile);
         self.add_age_wonder_yields(tile, &mut yields);
         let mut ground_doubled = false;
+        let mut from_neighbors = Yields::default();
         let mut adjacent = |neighbor: &crate::world::Tile| {
             if let Some(feature) = neighbor.feature {
                 let id = feature.id() as usize;
                 if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
                     if let Some(info) = tables.feature_info_ref(feature) {
-                        yields.add(info.adjacent_yields);
+                        from_neighbors.add(info.adjacent_yields);
                         ground_doubled |= info.doubles_adjacent_ground;
                     }
                 }
@@ -2306,9 +2330,11 @@ impl Game {
         yields.production += tile.disaster_production;
         yields.science += f64::from(tile.disaster_science);
         yields.culture += f64::from(tile.disaster_culture);
-        if tile.drought {
-            self.apply_drought_food_penalty(tile, &mut yields);
+        if city_center {
+            yields.food = yields.food.max(CITY_CENTER_FOOD);
+            yields.production = yields.production.max(CITY_CENTER_PRODUCTION);
         }
+        yields.add(from_neighbors);
         yields
     }
 
@@ -2999,18 +3025,7 @@ impl Game {
             }
             ImpYieldKind::OpenAirMuseum => {
                 let effects = &self.rules.improvements["open_air_museum"].effects;
-                let terrain_count = tile
-                    .owner_city
-                    .and_then(|city_id| self.cities.get(&city_id))
-                    .map(|city| {
-                        city.owned_tiles
-                            .iter()
-                            .map(|position| self.map.tiles[position].terrain)
-                            .collect::<BTreeSet<_>>()
-                            .len() as f64
-                    })
-                    .unwrap_or(0.0);
-                yields.culture += terrain_count
+                yields.culture += self.kinds_of_terrain_settled(pid) as f64
                     * effects
                         .get("city_distinct_terrain_culture")
                         .copied()
@@ -3328,7 +3343,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tree_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.builder_candidates.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.purchase_price.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.worked_backlog.borrow_mut() = Some(crate::fast_map::FastMap::default());
@@ -3360,7 +3374,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
                 *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
                 *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.tree_effects.borrow_mut() = take_masked(&mut s.tree_effects, mask, 13);
                 *q.builder_candidates.borrow_mut() =
                     take_masked(&mut s.builder_candidates, mask, 14);
                 *q.purchase_price.borrow_mut() = take_masked(&mut s.purchase_price, mask, 15);
@@ -3397,8 +3410,6 @@ impl Game {
             *q.unit_territory_access.borrow_mut() =
                 take_query_spare(&mut s.unit_territory_access, &mut s.populated_mask, 8);
             *q.suzerain.borrow_mut() = take_query_spare(&mut s.suzerain, &mut s.populated_mask, 11);
-            *q.tree_effects.borrow_mut() =
-                take_query_spare(&mut s.tree_effects, &mut s.populated_mask, 13);
         });
     }
 
@@ -3425,7 +3436,6 @@ impl Game {
             | (1 << 10)
             | (1 << 11)
             | (1 << 12)
-            | (1 << 13)
             | (1 << 18)
             | (1 << 19)
             | (1 << 20)
@@ -3450,7 +3460,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.suzerain.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.regional.borrow_mut() = Some(crate::fast_map::FastMap::default());
-                *q.tree_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.housed_works.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.housed_pieces.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.gw_slots.borrow_mut() = Some(crate::fast_map::FastMap::default());
@@ -3470,7 +3479,6 @@ impl Game {
                 *q.lux_names.borrow_mut() = take_masked(&mut s.lux_names, mask, 10);
                 *q.suzerain.borrow_mut() = take_masked(&mut s.suzerain, mask, 11);
                 *q.regional.borrow_mut() = take_masked(&mut s.regional, mask, 12);
-                *q.tree_effects.borrow_mut() = take_masked(&mut s.tree_effects, mask, 13);
                 *q.housed_works.borrow_mut() = take_masked(&mut s.housed_works, mask, 18);
                 *q.housed_pieces.borrow_mut() = take_masked(&mut s.housed_pieces, mask, 19);
                 *q.gw_slots.borrow_mut() = take_masked(&mut s.gw_slots, mask, 20);
@@ -4336,9 +4344,7 @@ impl Game {
     pub fn city_yield_ledger(&self, cid: u32) -> CityYieldLedger {
         let city = &self.cities[&cid];
         let _memo = self.query_memo();
-        let mut center = self.modeled_tile_yields(city.pos);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        let center = self.modeled_tile_yields(city.pos);
         let plan = self.city_citizen_plan(cid);
         let tiles = plan
             .worked_tiles
@@ -4469,7 +4475,7 @@ impl Game {
             Some(idx) => &self.map.tiles.values().as_slice()[idx],
             None => &self.map.tiles[&city.pos],
         };
-        let mut center = {
+        let center = {
             let mut memo_guard = self.query_memo.tile_yields.borrow_mut();
             self.workable_tile_yields_for_city_with_memo(
                 city,
@@ -4483,8 +4489,6 @@ impl Game {
                 cs_mask,
             )
         };
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
         ys.add(center);
         if is_major {
             ys.add(self.desert_center_yields(city.owner, city.pos));
@@ -4984,29 +4988,15 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let mut seen = SmallList::<Name, 16>::new(names.mine);
-        let map_tiles = self.map.tiles.values().as_slice();
-        for &position in &city.owned_tiles {
-            let Some(idx) = self.map.tiles.index_of(position) else {
-                continue;
-            };
-            let tile = &map_tiles[idx];
-            let Some(resource) = tile.resource else {
-                continue;
-            };
-            // Only an improvement counts, not the City Center standing on a
-            // resource: 158 of 158 live city-turns, 2026-12-24.
-            if !self.tile_connects_resource(tile, resource, false) {
-                continue;
-            }
-            seen.push_new(resource);
-        }
-        let per_resource = if self.has_tech(city.owner, names.industrialization) {
+        let per_resource = if self.players[city.owner]
+            .techs
+            .contains(&names.industrialization)
+        {
             2.0
         } else {
             1.0
         };
-        ys.production += per_resource * seen.len() as f64;
+        ys.production += per_resource * self.resources_improved_in(city).len() as f64;
     }
 
     #[cold]
@@ -5596,14 +5586,7 @@ impl Game {
 
     #[cold]
     #[inline(never)]
-    fn add_cs_bonus_yield_pct(
-        &self,
-        city: &City,
-        tables: &WorkedYieldTables,
-        names: &CityYieldNames,
-        cs_mask: u16,
-        pct: &mut Yields,
-    ) {
+    fn add_cs_bonus_yield_pct(&self, city: &City, cs_mask: u16, pct: &mut Yields) {
         if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
             pct.science += 15.0;
         }
@@ -5613,33 +5596,7 @@ impl Game {
             // improvement will do, as for Hattusa
             // (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`), on a resource its
             // player can see.
-            let mut seen = SmallList::<Name, 8>::new(names.mine);
-            let map_tiles = self.map.tiles.values().as_slice();
-            let res_classes = &tables.resource_class;
-            for &position in &city.owned_tiles {
-                let Some(idx) = self.map.tiles.index_of(position) else {
-                    continue;
-                };
-                let tile = &map_tiles[idx];
-                if tile.improvement.is_none() || tile.pillaged {
-                    continue;
-                }
-                let Some(resource) = tile.resource else {
-                    continue;
-                };
-                if res_classes
-                    .get(resource.id() as usize)
-                    .copied()
-                    .unwrap_or(0)
-                    != 3
-                {
-                    continue;
-                }
-                if !seen.contains(&resource) && self.resource_visible_to(city.owner, resource) {
-                    seen.push(resource);
-                }
-            }
-            pct.science += 5.0 * seen.len() as f64;
+            pct.science += 5.0 * self.kinds_improved_in(city, "strategic") as f64;
         }
     }
 
@@ -5679,12 +5636,6 @@ impl Game {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = player.is_major();
-        let (civ_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
-            self.player_fast_yield_ctx(city.owner)
-                .map_or((None, false), |(_, _, c, _, _, u6)| (c, u6))
-        } else {
-            (None, false)
-        };
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         let has_policy_effects = !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
@@ -5733,10 +5684,10 @@ impl Game {
         let mut civ_science_pct = 0.0;
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
-        let mut civ_is_mali = false;
         let mut leader = None;
-        if is_major && uses_civ6 {
-            if let Some(Some(cy)) = civ_idx.and_then(|idx| tables.civ_city_yields.get(idx)) {
+        if is_major {
+            let civ = self.civ6_place(city.owner);
+            if let Some(Some(cy)) = civ.and_then(|place| tables.civ_city_yields.get(place)) {
                 ys.food += cy.city_food;
                 ys.production += cy.city_production;
                 ys.gold += cy.city_gold;
@@ -5746,7 +5697,6 @@ impl Game {
                 civ_science_pct = cy.science_pct;
                 happy_science = cy.happy_science_pct;
                 happy_production = cy.happy_production_pct;
-                civ_is_mali = cy.is_mali;
                 leader = cy
                     .leader
                     .and_then(|row| self.leader_yields(city.owner, row));
@@ -6068,7 +6018,7 @@ impl Game {
                     Some(Item::Unit { .. } | Item::Formation { .. })
                 )
             })
-            && (civ_is_mali || (civ_idx.is_none() && self.owns_civ_unique(city.owner, "Mali")))
+            && self.owns_civ_unique(city.owner, "Mali")
         {
             pct.production -= 30.0;
         }
@@ -6082,7 +6032,7 @@ impl Game {
             pct.production -= 50.0;
         }
         if (cs_mask & (CS_BONUS_GENEVA | CS_BONUS_TARUGA)) != 0 {
-            self.add_cs_bonus_yield_pct(city, tables, names, cs_mask, &mut pct);
+            self.add_cs_bonus_yield_pct(city, cs_mask, &mut pct);
         }
         if has_any_wonder {
             self.add_kilwa_yield_pct(city, &mut pct);
@@ -6248,7 +6198,6 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
         mut push: impl FnMut(Name, usize),
     ) {
@@ -6273,7 +6222,7 @@ impl Game {
                 continue;
             }
             let spec = self.rules.improvements.value_at(spec_idx).unwrap();
-            if !self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic) {
+            if !self.unlocked(pid, &spec.tech, &spec.civic) {
                 continue;
             }
             if spec.unique_to.as_deref().is_some_and(|owner| {
@@ -6296,13 +6245,7 @@ impl Game {
         }
     }
 
-    fn builder_cands_tls_key(
-        &self,
-        pid: usize,
-        water: bool,
-        unlock_bits: Option<(u128, u128)>,
-    ) -> Option<BuilderCandsTlsKey> {
-        let (tech_bits, civic_bits) = unlock_bits?;
+    fn builder_cands_tls_key(&self, pid: usize, water: bool) -> Option<BuilderCandsTlsKey> {
         let player = self.players.get(pid)?;
         if !player.attached_modifiers.is_empty() {
             return None;
@@ -6363,8 +6306,7 @@ impl Game {
         }
         Some(BuilderCandsTlsKey {
             rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
-            tech_bits,
-            civic_bits,
+            knowledge: self.knowledge_key(pid),
             civ_sig,
             cs_sig,
         })
@@ -6377,7 +6319,6 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
     ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
         let has_memo = {
@@ -6392,7 +6333,7 @@ impl Game {
                 None => false,
             }
         };
-        self.builder_improvement_candidates_memo_slow(pid, water, unlock_bits, tables, has_memo)
+        self.builder_improvement_candidates_memo_slow(pid, water, tables, has_memo)
     }
 
     #[cold]
@@ -6401,11 +6342,10 @@ impl Game {
         &self,
         pid: usize,
         water: bool,
-        unlock_bits: Option<(u128, u128)>,
         tables: &WorkedYieldTables,
         has_memo: bool,
     ) -> Option<std::sync::Arc<Vec<(Name, usize)>>> {
-        let tls_key = self.builder_cands_tls_key(pid, water, unlock_bits);
+        let tls_key = self.builder_cands_tls_key(pid, water);
         if let Some(key) = tls_key {
             let set_idx = builder_cands_set_index(&key);
             let hit = BUILDER_CANDS_TLS.with(|cell| {
@@ -6424,13 +6364,9 @@ impl Game {
             if let Some(cached) = hit {
                 if builder_cands_audit_enabled() {
                     let mut fresh = Vec::new();
-                    self.fill_builder_improvement_candidates(
-                        pid,
-                        water,
-                        unlock_bits,
-                        tables,
-                        |n, idx| fresh.push((n, idx)),
-                    );
+                    self.fill_builder_improvement_candidates(pid, water, tables, |n, idx| {
+                        fresh.push((n, idx))
+                    });
                     assert_eq!(
                         cached.as_slice(),
                         fresh.as_slice(),
@@ -6449,7 +6385,7 @@ impl Game {
             return None;
         }
         let mut list = Vec::new();
-        self.fill_builder_improvement_candidates(pid, water, unlock_bits, tables, |n, idx| {
+        self.fill_builder_improvement_candidates(pid, water, tables, |n, idx| {
             list.push((n, idx));
         });
         let built = std::sync::Arc::new(list);
@@ -6581,7 +6517,13 @@ impl Game {
         let refused = (!self.blocked_improvements.is_empty())
             .then(|| self.blocked_improvements.get(&pos))
             .flatten();
-        let host_refused = |name: &Name| refused.is_some_and(|names| names.contains(name));
+        // "This improvement cannot be built while a drought is in progress": those a
+        // drought plunders, and they alone.
+        let parched = t.drought.then(|| self.what_a_drought_plunders()).flatten();
+        let host_refused = |name: &Name| {
+            refused.is_some_and(|names| names.contains(name))
+                || parched.is_some_and(|names| names.contains(name))
+        };
         if !natural_wonder
             && t.resource
                 .is_some_and(|r| r == names.antiquity_site || r == names.shipwreck)
@@ -6608,14 +6550,11 @@ impl Game {
             }
             None => (None, None),
         };
-        let unlock_bits = self.player_tech_civic_bits(pid);
         let visible_resource = t.resource.filter(|&resource| {
             self.rules
                 .resources
                 .get_interned(resource)
-                .is_some_and(|spec| {
-                    self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
-                })
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
         });
         let visible_resource_str = visible_resource.map(Name::as_str);
         let visible_resource_stock =
@@ -6727,7 +6666,7 @@ impl Game {
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
         let prefiltered_memo = if builder_prefiltered {
-            self.builder_improvement_candidates_memo(pid, water, unlock_bits, tables)
+            self.builder_improvement_candidates_memo(pid, water, tables)
         } else {
             None
         };
@@ -6858,7 +6797,7 @@ impl Game {
                     continue;
                 }
                 if (!candidates_prefiltered
-                    && (!self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
+                    && (!self.unlocked(pid, &spec.tech, &spec.civic)
                         || spec.unique_to.as_deref().is_some_and(|owner| {
                             !self.owns_civ_unique(pid, owner)
                                 && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
@@ -7085,39 +7024,6 @@ impl Game {
         })
     }
 
-    /// COST_PROGRESSION_GAME_PROGRESS and district scaling both use the
-    /// civilization's farther-advanced tree, truncated to a whole percent.
-    pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
-        self.player_fast_progress(pid)
-            .unwrap_or_else(|| self.count_progress(&self.players[pid]))
-    }
-
-    /// [`Self::game_progress_ratio`] as the whole percent it is. A price that is cut to a
-    /// whole number multiplies by this one: 58 times 14 is exact and 0.58 times 14 is a
-    /// little under, which took 1 off the project that costs 114 there.
-    pub(super) fn game_progress_percent(&self, pid: usize) -> f64 {
-        (100.0 * self.game_progress_ratio(pid)).round()
-    }
-
-    /// [`Self::game_progress_ratio`], counted. Every plot price and district
-    /// cost asks for it, so it is kept with what else is read off a seat's
-    /// technologies and civics.
-    pub(super) fn count_progress(&self, player: &Player) -> f64 {
-        let researched_techs = player
-            .techs
-            .iter()
-            .filter(|technology| self.rules.techs.contains_name(**technology))
-            .count();
-        let researched_civics = player
-            .civics
-            .iter()
-            .filter(|civic| self.rules.civics.contains_name(**civic))
-            .count();
-        let progress = (researched_techs as f64 / self.rules.techs.len().max(1) as f64)
-            .max(researched_civics as f64 / self.rules.civics.len().max(1) as f64);
-        (100.0 * progress).floor() / 100.0
-    }
-
     pub(super) fn converted_power_plant(project: &str) -> Option<&'static str> {
         match project {
             "convert_reactor_to_coal" => Some("coal_power_plant"),
@@ -7259,32 +7165,12 @@ impl Game {
                 return base;
             }
         }
-        let owned = |name: &Name| {
-            self.rules.units[*name]
-                .unique_to
-                .as_deref()
-                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+        let is_theirs = |unique: &&Name| {
+            let owner = self.rules.units[**unique].unique_to.as_deref();
+            owner.is_some_and(|owner| self.owns_civ_unique(pid, owner))
         };
-        let replacement = self
-            .rules
-            .unit_replacements
-            .get_interned(unit)
-            .into_iter()
-            .flatten()
-            .find(|name| owned(name))
-            .copied()
-            .unwrap_or(unit);
-        debug_assert_eq!(
-            replacement,
-            self.rules
-                .units
-                .iter()
-                .find(|(name, spec)| spec.replaces == Some(unit) && owned(name))
-                .map(|(name, _)| *name)
-                .unwrap_or(unit),
-            "Rules::unit_replacements is built at load; a unit added after load is missing"
-        );
-        replacement
+        let replacements = self.rules.replacements_of(unit);
+        replacements.iter().find(is_theirs).copied().unwrap_or(unit)
     }
 
     /// Direct, currently unlocked successor for one unit kind. Upgrade

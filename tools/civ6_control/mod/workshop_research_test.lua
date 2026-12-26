@@ -1005,6 +1005,16 @@ do
     follows({WOOD, WOOD, WOOD}, nil, "HORSEBACK_RIDING", "on the way")
     follows({WOOD, WOOD, WOOD}, riders, "CONSTRUCTION", "the goal")
     follows({WOOD, WOOD}, riders, "CURRENCY", "too few")
+    -- Two cities share the same two forests. Seeing each again cannot
+    -- bring Construction forward in either a forecast or a real order.
+    local t, h = turnGS(-1, riders, {land = {WOOD, WOOD}})
+    h:addCity(0)
+    for _, city in h.players[1]:GetCities():Members() do city.GetX, city.GetY = constant(0), constant(0) end
+    t.now = -1
+    assert(h.env.ExposedMembers.CivvisRivalsComing(1)[1] == ID.CURRENCY, "two forests counted once")
+    h.turn = h.turn + 1
+    h:start(1)
+    assert(t.now == ID.CURRENCY, "same order after looking ahead")
     for _, tile in ipairs({{feature = "FOREST", owner = 2}, {feature = "FOREST", improved = true}, {feature = "FOREST", district = true},
         {feature = "FOREST", resource = "WINE"}, {feature = "JUNGLE"}, {}}) do
         follows({WOOD, WOOD, tile}, closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL, ID.IRRIGATION}),
@@ -1015,6 +1025,26 @@ do
     follows({WOOD, WOOD, WOOD}, riders, "CURRENCY", "it knows how")
 end
 -- Boosts earned by the cities (Cities.lua, boostJobs).
+do
+    -- One survey per forecast. Make Sheep appear with Pottery so the second
+    -- choice has to use knowledge acquired during this very forecast.
+    local sheep, wood = {resource = "SHEEP"}, {feature = "FOREST"}
+    local t, h = turnGS(-1, {}, {land = {sheep, sheep, sheep, sheep, sheep, wood, wood, wood}})
+    t.now = -1
+    h.info.Resources.RESOURCE_SHEEP.PrereqTech = "TECH_POTTERY"
+    local lookup, calls, lost = h.env.Map.GetPlotXYWithRangeCheck, 0, false
+    h.env.Map.GetPlotXYWithRangeCheck = function(...)
+        calls = calls + 1
+        if not lost then return lookup(...) end
+    end
+    local plan = h.env.ExposedMembers.CivvisRivalsComing(1)
+    assert(#plan == 14 and plan[1] == ID.POTTERY and plan[2] == ID.ANIMAL_HUSBANDRY, "newly visible Sheep")
+    assert(calls == 49, "one survey for resources, hills and forests")
+    -- A second request, even on this turn, has to see the loss of the land.
+    lost, calls = true, 0
+    plan = h.env.ExposedMembers.CivvisRivalsComing(1)
+    assert(calls == 49 and plan[1] == ID.POTTERY and plan[2] == ID.WRITING, "fresh survey")
+end
 do
     -- They go by the research's own timetable: the technology under way, then the next ones as they will be chosen.
     -- The first case is a rival's very first turn, when one that is behind weighs its first technologies by their price.

@@ -1894,7 +1894,7 @@ fn masthead_columns_keep_their_floors_and_gutters() {
     );
     assert!(EMBEDDED_INDEX.contains("win:[\"NOW\", \"Current win odds\", \"numeric\"],"));
     assert!(EMBEDDED_INDEX.contains(
-        "elo_delta:[\"Δ\", \"Live Elo position against the living field\", \"numeric\"],"
+        "elo_delta:[\"Δ\", \"Elo its position is worth against the rivals still in the game\", \"numeric\"],"
     ));
     assert_eq!(
         EMBEDDED_INDEX.matches("--hud-tracks:").count()
@@ -2431,7 +2431,7 @@ fn one_civilization_opens_into_its_dossier() {
     assert!(EMBEDDED_INDEX.contains(".civ-dossier {"));
     // It opens on what the civilization and its leader can do (#5303).
     assert!(EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ) +"));
-    assert!(EMBEDDED_INDEX.contains("changed its grand strategy from"));
+    assert!(EMBEDDED_INDEX.contains("changed its plan from"));
     // The gene program track: the strategy panel names the heuristic genes
     // steering the seats, fetched once from `/gene-program` beside the rules.
     assert!(EMBEDDED_INDEX.contains("function drawGeneProgram()"));
@@ -2722,8 +2722,9 @@ fn watching_a_civilization_frames_its_empire() {
             "{title}"
         );
     }
-    // The heading itself has no room for that, and showed "S…" at every width.
-    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
+    // The heading itself has no room for that: it showed "S…" to a spectator
+    // and "Ott…" to a player at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : \"\";"));
 }
 
 #[test]
@@ -2838,7 +2839,7 @@ fn the_war_log_gives_each_side_its_losses() {
     // The busiest army in a war tops out well short of its column's rim.
     assert!(EMBEDDED_INDEX.contains("const WAR_EFFORT_MAX_PERCENT = 80;"));
     assert!(EMBEDDED_INDEX.contains("const effort = WAR_EFFORT_MAX_PERCENT * share;"));
-    assert!(EMBEDDED_INDEX.contains("measured out from the centre"));
+    assert!(EMBEDDED_INDEX.contains("of the most anyone sent into this war"));
     assert!(!EMBEDDED_INDEX.contains("strength_total"));
     assert!(!EMBEDDED_INDEX.contains("Military strength at entry"));
     assert!(EMBEDDED_INDEX.contains("war-row-label\">Chronology"));
@@ -2854,7 +2855,7 @@ fn the_war_log_gives_each_side_its_losses() {
     assert!(EMBEDDED_INDEX.contains("entered ${turn}${interval.entered}"));
     assert!(EMBEDDED_INDEX.contains("re-entered ${turn}${interval.entered}"));
     assert!(
-        EMBEDDED_INDEX.contains("peaced out ${notes.length ? \"\" : \"Turn \"}${interval.exited}")
+        EMBEDDED_INDEX.contains("made peace ${notes.length ? \"\" : \"Turn \"}${interval.exited}")
     );
     assert!(EMBEDDED_INDEX.contains("function warMergeParties(parties)"));
     assert!(EMBEDDED_INDEX.contains("function warPartyIntervals(party)"));

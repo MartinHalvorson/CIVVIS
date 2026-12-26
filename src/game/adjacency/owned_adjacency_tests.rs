@@ -80,22 +80,8 @@ fn a_foreign_plaza_pays_its_named_bonus_but_not_the_generic_pair() {
     plaza.district = Some(crate::name!("government_plaza"));
     plaza.owner_city = Some(other);
     let campus = crate::name!("campus");
-    let neighbors = std::array::from_fn(|i| g.map.get(ring[i]));
-    let nearby = g.neighbor_districts(Some(0), &neighbors, None);
-    assert_eq!(nearby.general, 0);
-    assert_eq!(
-        g.district_adjacency_with_neighbors(
-            campus,
-            site,
-            None,
-            None,
-            campus,
-            &neighbors,
-            Some(nearby)
-        )
-        .science,
-        1.0
-    );
+    assert_eq!(g.surroundings(0, site).count(Kinds::DISTRICT), 0);
+    assert_eq!(g.district_adjacency(campus, site, None).science, 1.0);
     let local = g.map.tiles.get_mut(&ring[1]).unwrap();
     local.district = Some(crate::name!("industrial_zone"));
     local.owner_city = Some(home);

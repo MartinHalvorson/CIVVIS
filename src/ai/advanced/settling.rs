@@ -1491,6 +1491,91 @@ impl SettlerDecisionCache {
     }
 }
 
+/// The plots of one board that could carry a Campus at the multiplier's raw
+/// adjacency. The best sites of a scan lie close together and share most of
+/// theirs, so each plot is judged once.
+pub(super) struct StrongCampusPlots<'a> {
+    g: &'a Game,
+    judged: TileBits,
+    strong: TileBits,
+}
+
+impl<'a> StrongCampusPlots<'a> {
+    pub(super) fn new(g: &'a Game) -> Self {
+        let tiles = g.map.tiles.len();
+        Self {
+            g,
+            judged: TileBits::with_capacity(tiles),
+            strong: TileBits::with_capacity(tiles),
+        }
+    }
+
+    /// Whether there is one within three tiles of `site`, itself left out.
+    pub(super) fn any_near(&mut self, site: Pos) -> bool {
+        let g = self.g;
+        g.wdisk(site, 3).into_iter().any(|pos| {
+            let Some(index) = g.map.tiles.index_of(pos).filter(|_| pos != site) else {
+                return false;
+            };
+            if !self.judged.contains(index) {
+                self.judged.insert(index);
+                if self.is_strong(index) {
+                    self.strong.insert(index);
+                }
+            }
+            self.strong.contains(index)
+        })
+    }
+
+    /// The plot test is the city-free half of `Game::district_sites`: land,
+    /// passable, no district, wonder, district-blocking feature or non-bonus
+    /// resource.
+    fn is_strong(&self, index: usize) -> bool {
+        let g = self.g;
+        let campus = crate::name!("campus");
+        let tile = &g.map.tiles.values().as_slice()[index];
+        if g.rules.is_water(tile)
+            || !g.rules.is_passable(tile)
+            || tile.district.is_some()
+            || tile.district_foundation.is_some()
+            || tile.wonder.is_some()
+            || tile.feature.is_some_and(|feature| {
+                g.rules
+                    .features
+                    .get_interned(feature)
+                    .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
+            })
+            || tile.resource.is_some_and(|resource| {
+                !matches!(
+                    g.rules.resources[resource].class.as_str(),
+                    "bonus" | "artifact"
+                )
+            })
+        {
+            return false;
+        }
+        let has_pct_bonus = tile
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .is_some_and(|city| {
+                g.policy_effect(city.owner, crate::name!("campus_adjacency_pct")) != 0.0
+            });
+        let raw = if !has_pct_bonus {
+            g.district_adjacency_assuming(campus, tile.pos, None, None)
+                .science
+        } else {
+            let mut sum = 0.0;
+            for source in g.district_adjacency_sources(campus, tile.pos) {
+                if source.source != "adjacency_bonus" {
+                    sum += source.yields.science;
+                }
+            }
+            sum
+        };
+        raw >= g.rules.abilities.requires_campus_has_high_adjacency
+    }
+}
+
 impl AdvancedAi {
     /// Does this turn resolve the delay `settler_blocked_turns` measures?
     ///
@@ -1519,7 +1604,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let positions = g.wdisk(pos, 2);
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             self.settlement_adjacency_value_from_positions(g, pid, pos, &positions, plots)
         })
     }
@@ -2342,70 +2427,15 @@ impl AdvancedAi {
     /// lowers a site.
     fn campus_threshold_boost_sorted(g: &Game, sites: &mut [(Pos, f64)]) -> bool {
         let top = sites.len().min(CAMPUS_THRESHOLD_SETTLE_CANDIDATES);
+        let mut plots = StrongCampusPlots::new(g);
         let mut changed = false;
         for site in sites.iter_mut().take(top) {
-            if site.1 > 0.0 && Self::campus_threshold_plot_near(g, site.0) {
+            if site.1 > 0.0 && plots.any_near(site.0) {
                 site.1 += site.1 * CAMPUS_THRESHOLD_SETTLE_SHARE;
                 changed = true;
             }
         }
         changed
-    }
-
-    /// Whether a plot within three tiles of `site` (not the site itself)
-    /// could carry a Campus at the multiplier's raw adjacency. The plot test
-    /// is the city-free half of `Game::district_sites`: land, passable, no
-    /// district, wonder, district-blocking feature or non-bonus resource.
-    pub(super) fn campus_threshold_plot_near(g: &Game, site: Pos) -> bool {
-        let campus = crate::name!("campus");
-        let campus_adj_pct = crate::name!("campus_adjacency_pct");
-        let tiles = g.map.tiles.values().as_slice();
-        g.wdisk(site, 3).into_iter().any(|pos| {
-            if pos == site {
-                return false;
-            }
-            let Some(index) = g.map.tiles.index_of(pos) else {
-                return false;
-            };
-            let tile = &tiles[index];
-            if g.rules.is_water(tile)
-                || !g.rules.is_passable(tile)
-                || tile.district.is_some()
-                || tile.district_foundation.is_some()
-                || tile.wonder.is_some()
-                || tile.feature.is_some_and(|feature| {
-                    g.rules
-                        .features
-                        .get_interned(feature)
-                        .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
-                })
-                || tile.resource.is_some_and(|resource| {
-                    !matches!(
-                        g.rules.resources[resource].class.as_str(),
-                        "bonus" | "artifact"
-                    )
-                })
-            {
-                return false;
-            }
-            let has_pct_bonus = tile
-                .owner_city
-                .and_then(|cid| g.cities.get(&cid))
-                .is_some_and(|city| g.policy_effect(city.owner, campus_adj_pct) != 0.0);
-            let raw = if !has_pct_bonus {
-                g.district_adjacency_assuming(campus, pos, None, None)
-                    .science
-            } else {
-                let mut sum = 0.0;
-                for source in g.district_adjacency_sources(campus, pos) {
-                    if source.source != "adjacency_bonus" {
-                        sum += source.yields.science;
-                    }
-                }
-                sum
-            };
-            raw >= g.rules.abilities.requires_campus_has_high_adjacency
-        })
     }
 
     pub(super) fn best_reachable_settle_site_except(

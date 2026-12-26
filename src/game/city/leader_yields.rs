@@ -8,10 +8,11 @@
 //! no row here costs one `None` check.
 
 use super::*;
+use crate::game::adjacency::Kinds;
 
 /// The civilizations with a row, some of them for one of their leaders only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LeaderYields {
+pub(in crate::game) enum LeaderYields {
     /// Lady Six Sky: `OBJECT_IS_6_TILES_FROM_CAPITAL_NOT_CAPITAL` +10% of all
     /// six yields, `OBJECT_IS_7_OR_MORE_TILES_FROM_CAPITAL` -15%.
     Maya,
@@ -94,7 +95,11 @@ impl LeaderYields {
 
 impl Game {
     /// `row` if the leader `pid` plays is the one it belongs to.
-    pub(super) fn leader_yields(&self, pid: usize, row: LeaderYields) -> Option<LeaderYields> {
+    pub(in crate::game) fn leader_yields(
+        &self,
+        pid: usize,
+        row: LeaderYields,
+    ) -> Option<LeaderYields> {
         let Some((leader, by_default)) = row.leader() else {
             return Some(row);
         };
@@ -269,11 +274,9 @@ impl Game {
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
     /// it counts as a district, as it does for every other adjacency, and so does
-    /// a pillaged district: the row is one of `leader_adjacency.rs`'s kind.
+    /// a pillaged district: the row is one of `adjacency/leaders.rs`'s kind.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
-        let (_, neighbors) = self.district_neighbors_at(at);
-        let districts = self.neighbor_districts(Some(pid), &neighbors, None).general
-            + self.pillaged_districts_beside(Some(pid), &neighbors);
+        let districts = self.surroundings(pid, at).count(Kinds::ANY_DISTRICT);
         self.rules.abilities.ludwig_wonder_adjacency * districts as f64
     }
 
@@ -343,34 +346,12 @@ impl Game {
         faith
     }
 
-    /// The sum over the city's improved resources of how many copies of each
-    /// it has improved. A resource under the City Center or a district, and
-    /// one whose improvement is pillaged, pays nothing.
+    /// The sum over the city's improved resources of the square of how many
+    /// plots of each it has improved.
     fn improved_resource_copies_squared(&self, city: &City) -> f64 {
-        let mut copies: Vec<(Name, u32)> = Vec::new();
-        for &position in &city.owned_tiles {
-            let Some(tile) = self.map.get(position) else {
-                continue;
-            };
-            let (Some(resource), Some(improvement)) = (tile.resource, tile.improvement) else {
-                continue;
-            };
-            if tile.pillaged
-                || tile.district.is_some()
-                || position == city.pos
-                || !self.improvement_connects_resource(improvement, resource)
-            {
-                continue;
-            }
-            match copies.iter_mut().find(|(name, _)| *name == resource) {
-                Some((_, count)) => *count += 1,
-                None => copies.push((resource, 1)),
-            }
-        }
-        copies
-            .iter()
-            .map(|&(_, count)| f64::from(count * count))
-            .sum()
+        let improved = self.resources_improved_in(city);
+        let squares = improved.iter().map(|&(_, plots)| f64::from(plots * plots));
+        squares.sum()
     }
 }
 

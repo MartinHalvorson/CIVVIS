@@ -600,9 +600,8 @@ impl AdvancedAi {
                 Action::TheologicalAttack { unit, target } if *unit == uid => {
                     // `theology-fights-only-to-win`: a fight the mean roll loses
                     // is not taken (see `theology_fight_is_winnable`).
-                    if self.theology_fights_only_to_win
-                        && !self.theology_fight_is_winnable(g, uid, *target)
-                    {
+                    let tf_on = self.theology_fights_only_to_win || self.victory_planning;
+                    if tf_on && !self.theology_fight_is_winnable(g, uid, *target) {
                         return None;
                     }
                     let defender_hp = g

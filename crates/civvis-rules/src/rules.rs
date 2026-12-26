@@ -114,6 +114,30 @@ pub fn volcanic_soil_valid_terrain(tile: &impl RuleTile) -> bool {
     )
 }
 
+/// The improvements whose Culture is Tourism too once Flight is known: the
+/// `TOURISMSOURCE_CULTURE` rows of `Improvement_Tourism`. A Pasture or a
+/// Plantation has Culture only from a pantheon or a leader. Gaul's Mines are
+/// a row of 0 that a trait raises.
+pub const CULTURE_DRAWS_AFTER_FLIGHT: [&str; 14] = [
+    "alcazar",
+    "batey",
+    "chateau",
+    "chemamull",
+    "city_park",
+    "golf_course",
+    "great_wall",
+    "ice_hockey_rink",
+    "moai",
+    "pairidaeza",
+    "pasture",
+    "plantation",
+    "sphinx",
+    "ziggurat",
+];
+
+/// The rows of the same kind that name no `PrereqTech`.
+pub const CULTURE_DRAWS_AT_ONCE: [&str; 2] = ["open_air_museum", "seastead"];
+
 pub const ERA_NAMES: [&str; 9] = [
     "ancient",
     "classical",
@@ -162,6 +186,28 @@ impl Yields {
     #[inline]
     pub fn total(&self) -> f64 {
         self.food + self.production + self.gold + self.science + self.culture + self.faith
+    }
+
+    /// Every yield times `factor`.
+    #[inline]
+    #[must_use]
+    pub fn times(mut self, factor: f64) -> Self {
+        self.scale(factor);
+        self
+    }
+
+    /// Every yield without its fraction.
+    #[inline]
+    #[must_use]
+    pub fn trunc(self) -> Self {
+        Self {
+            food: self.food.trunc(),
+            production: self.production.trunc(),
+            gold: self.gold.trunc(),
+            science: self.science.trunc(),
+            culture: self.culture.trunc(),
+            faith: self.faith.trunc(),
+        }
     }
 
     #[inline]
@@ -2693,12 +2739,12 @@ impl DerivedAnyCache {
 pub struct Rules {
     sheet: RuleSheet,
     id: u64,
+    replacements: std::sync::OnceLock<SpecMap<Vec<Name>>>,
     pub movement_tables: DerivedAnyCache,
     pub zoc_tables: DerivedAnyCache,
     pub embark_tables: DerivedAnyCache,
     pub worked_yield_tables: DerivedAnyCache,
-    pub district_adj_cache: DerivedAnyCache,
-    pub tech_civic_era_table: DerivedAnyCache,
+    pub adjacency_tables: DerivedAnyCache,
     pub amenity_rule_tables: DerivedAnyCache,
     pub cs_type_cache: DerivedAnyCache,
     pub terrain_flags_table: DerivedAnyCache,
@@ -2711,7 +2757,7 @@ pub struct Rules {
     pub belief_effect_table: DerivedAnyCache,
     pub tourism_rule_tables: DerivedAnyCache,
     pub building_district_lookup: DerivedAnyCache,
-    pub production_rule_tables: DerivedAnyCache,
+    pub production_tables: DerivedAnyCache,
     pub imp_fortification_table: DerivedAnyCache,
     pub turn_unit_land_military: DerivedAnyCache,
     pub envelope_unit_flags: DerivedAnyCache,
@@ -2817,64 +2863,6 @@ pub struct RuleSheet {
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
-    /// For each district, what each of its adjacency keys counts — in
-    /// `DistrictSpec::adjacency`'s own key order. See [`AdjacencyCount`].
-    ///
-    /// The district adjacency count runs once per (plot, district, key), and
-    /// a settlement scan asks it for nineteen plots at each of ~154 candidate
-    /// sites: about twenty million times in a six-player game. Read from the
-    /// key's text each time, that was a match against two dozen string
-    /// literals, then a hashed district lookup, then for a district key an
-    /// `RwLock` read and a hash to intern it. The keys are fixed when the
-    /// ruleset loads and never change afterwards, so they are read once here.
-    pub district_adjacency_counts: SpecMap<Vec<AdjacencyCount>>,
-    /// For each unit, the units that declare they replace it, in
-    /// `Rules::units` order. `Game::player_unit_replacement` read every unit
-    /// spec to find a civilization's replacement, once per unit kind per
-    /// city whenever production was listed; `replaces` is fixed at load.
-    pub unit_replacements: SpecMap<Vec<Name>>,
-}
-
-/// What a district adjacency key (`DistrictSpec::adjacency`) counts among
-/// the plot's neighbours. Read from the key's text by
-/// [`Rules::adjacency_count_of`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdjacencyCount {
-    /// `self`: the plot itself, always one.
-    Itself,
-    /// `river`: one when the plot itself has a river.
-    River,
-    Mountain,
-    /// `forest` or `woods`.
-    Forest,
-    /// `rainforest` or `jungle`.
-    Jungle,
-    NaturalWonder,
-    /// `reef`, which the Great Barrier Reef also is.
-    Reef,
-    GreatBarrierReef,
-    GeothermalFissure,
-    Pamukkale,
-    /// `district`: every standing district or City Center.
-    District,
-    /// Coast and lake tiles, which Civilization VI calls one terrain. No
-    /// district lists it; Indonesia's own rule counts it.
-    Coast,
-    CityCenter,
-    Wonder,
-    /// `coast_resource` or `sea_resource`.
-    SeaResource,
-    StrategicResource,
-    LuxuryResource,
-    Resource,
-    /// `mine`, `quarry`, `lumber_mill`, `plantation` or `farm`: that
-    /// improvement.
-    Improvement(Name),
-    /// A district's name: every standing district of that family, which is
-    /// the one named here.
-    Family(Name),
-    /// A key the engine does not count; it scores zero.
-    Nothing,
 }
 
 /// The effect keys each family of specs actually grants something towards.
@@ -3382,53 +3370,40 @@ pub fn ancestry(nodes: &SpecMap<TechSpec>) -> SpecMap<BTreeSet<String>> {
     SpecMap::from(ancestry)
 }
 
-/// Ordered contributors to one global technology/civic effect.
+/// The technologies and civics that give one effect, and how much each gives.
 #[derive(Clone, Default)]
 pub struct TreeEffectSources {
     pub techs: Vec<(Name, f64)>,
     pub civics: Vec<(Name, f64)>,
-    /// Bitmasks indexed by `Rules::techs` / `Rules::civics` positions (`< 128`)
-    /// for fast 2-cycle rejection when a player has none of the contributing nodes.
-    pub tech_mask: u128,
-    pub civic_mask: u128,
-    pub tech_bits: Vec<(u8, f64)>,
-    pub civic_bits: Vec<(u8, f64)>,
-    pub all_in_mask: bool,
 }
 
-/// Invert both trees while retaining their separate node orders.
+impl TreeEffectSources {
+    /// What the effect comes to for a player with these technologies and civics:
+    /// one running total, technologies first.
+    #[inline]
+    pub fn worth(&self, techs: &NameSet, civics: &NameSet) -> f64 {
+        let techs = self.techs.iter().filter(|(tech, _)| techs.contains(tech));
+        let civics = (self.civics.iter()).filter(|(civic, _)| civics.contains(civic));
+        techs.chain(civics).map(|(_, amount)| amount).sum()
+    }
+}
+
+/// Both trees turned round: from an effect to what gives it, in the order of the trees.
 fn effect_sources(
     techs: &SpecMap<TechSpec>,
     civics: &SpecMap<TechSpec>,
 ) -> SpecMap<TreeEffectSources> {
     let mut sources: BTreeMap<String, TreeEffectSources> = BTreeMap::new();
-    for (nodes, technology) in [(techs, true), (civics, false)] {
-        for (idx, (name, spec)) in nodes.iter().enumerate() {
-            for (effect, value) in &spec.effects {
-                let entry = sources
-                    .entry(effect.clone())
-                    .or_insert_with(|| TreeEffectSources {
-                        all_in_mask: true,
-                        ..TreeEffectSources::default()
-                    });
-                if technology {
-                    entry.techs.push((*name, *value));
-                    if idx < 128 {
-                        entry.tech_mask |= 1u128 << idx;
-                        entry.tech_bits.push((idx as u8, *value));
-                    } else {
-                        entry.all_in_mask = false;
-                    }
-                } else {
-                    entry.civics.push((*name, *value));
-                    if idx < 128 {
-                        entry.civic_mask |= 1u128 << idx;
-                        entry.civic_bits.push((idx as u8, *value));
-                    } else {
-                        entry.all_in_mask = false;
-                    }
-                }
-            }
+    for (tech, spec) in techs {
+        for (effect, amount) in &spec.effects {
+            let effect = sources.entry(effect.clone()).or_default();
+            effect.techs.push((*tech, *amount));
+        }
+    }
+    for (civic, spec) in civics {
+        for (effect, amount) in &spec.effects {
+            let effect = sources.entry(effect.clone()).or_default();
+            effect.civics.push((*civic, *amount));
         }
     }
     SpecMap::from(sources)
@@ -4370,12 +4345,12 @@ impl From<RuleSheet> for Rules {
         Self {
             sheet,
             id: MADE.fetch_add(1, Ordering::Relaxed),
+            replacements: std::sync::OnceLock::new(),
             movement_tables: DerivedAnyCache::default(),
             zoc_tables: DerivedAnyCache::default(),
             embark_tables: DerivedAnyCache::default(),
             worked_yield_tables: DerivedAnyCache::default(),
-            district_adj_cache: DerivedAnyCache::default(),
-            tech_civic_era_table: DerivedAnyCache::default(),
+            adjacency_tables: DerivedAnyCache::default(),
             amenity_rule_tables: DerivedAnyCache::default(),
             cs_type_cache: DerivedAnyCache::default(),
             terrain_flags_table: DerivedAnyCache::default(),
@@ -4388,7 +4363,7 @@ impl From<RuleSheet> for Rules {
             belief_effect_table: DerivedAnyCache::default(),
             tourism_rule_tables: DerivedAnyCache::default(),
             building_district_lookup: DerivedAnyCache::default(),
-            production_rule_tables: DerivedAnyCache::default(),
+            production_tables: DerivedAnyCache::default(),
             imp_fortification_table: DerivedAnyCache::default(),
             turn_unit_land_military: DerivedAnyCache::default(),
             envelope_unit_flags: DerivedAnyCache::default(),
@@ -4422,6 +4397,22 @@ impl Rules {
     #[inline]
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    /// The units that some civilization or leader fields in place of `unit`, in
+    /// the order of `units`.
+    #[inline]
+    pub fn replacements_of(&self, unit: Name) -> &[Name] {
+        let replacements = self.replacements.get_or_init(|| {
+            let mut replacements: BTreeMap<Name, Vec<Name>> = BTreeMap::new();
+            for (&name, spec) in &self.units {
+                if let Some(base) = spec.replaces {
+                    replacements.entry(base).or_default().push(name);
+                }
+            }
+            replacements.into_iter().collect()
+        });
+        replacements.get_interned(unit).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -4766,8 +4757,6 @@ impl Rules {
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
-            district_adjacency_counts: SpecMap::default(),
-            unit_replacements: SpecMap::default(),
         };
         for (civ, spec) in &rules.civs {
             for name in &spec.contextual_modifiers {
@@ -4859,67 +4848,11 @@ impl Rules {
         rules.index_tech_ancestors();
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
-        rules.district_adjacency_counts = rules.build_district_adjacency_counts();
-        rules.unit_replacements = rules.build_unit_replacements();
         Ok(rules.into())
     }
 }
 
 impl RuleSheet {
-    /// What one district adjacency key counts. The named kinds come first, so
-    /// a key that is both a kind and a district (`city_center`) counts as the
-    /// kind; any other key naming a district counts that district's family.
-    ///
-    /// The district test is `SpecMap::contains_key(&str)`, which probes by
-    /// string hash and does not intern, and every key that passes it was
-    /// already interned as a district id at load, so the `Name::new` below
-    /// cannot hand out a new id for a district.
-    pub fn adjacency_count_of(&self, key: &str) -> AdjacencyCount {
-        match key {
-            "self" => AdjacencyCount::Itself,
-            "river" => AdjacencyCount::River,
-            "mountain" => AdjacencyCount::Mountain,
-            "forest" | "woods" => AdjacencyCount::Forest,
-            "rainforest" | "jungle" => AdjacencyCount::Jungle,
-            "natural_wonder" => AdjacencyCount::NaturalWonder,
-            "reef" => AdjacencyCount::Reef,
-            "great_barrier_reef" => AdjacencyCount::GreatBarrierReef,
-            "geothermal_fissure" => AdjacencyCount::GeothermalFissure,
-            "pamukkale" => AdjacencyCount::Pamukkale,
-            "district" => AdjacencyCount::District,
-            "city_center" => AdjacencyCount::CityCenter,
-            "wonder" => AdjacencyCount::Wonder,
-            "coast_resource" | "sea_resource" => AdjacencyCount::SeaResource,
-            "strategic_resource" => AdjacencyCount::StrategicResource,
-            "luxury_resource" => AdjacencyCount::LuxuryResource,
-            "resource" => AdjacencyCount::Resource,
-            "mine" | "quarry" | "lumber_mill" | "plantation" | "farm" => {
-                AdjacencyCount::Improvement(Name::new(key))
-            }
-            district if self.districts.contains_key(district) => {
-                AdjacencyCount::Family(self.district_family_of(Name::new(district)))
-            }
-            _ => AdjacencyCount::Nothing,
-        }
-    }
-
-    /// Read every district adjacency key once. See
-    /// [`Rules::district_adjacency_counts`].
-    /// [`Rules::unit_replacements`].
-    fn build_unit_replacements(&self) -> SpecMap<Vec<Name>> {
-        let mut replacements: SpecMap<Vec<Name>> = SpecMap::new();
-        for (name, spec) in self.units.iter() {
-            let Some(base) = spec.replaces else { continue };
-            match replacements.get_interned_mut(base) {
-                Some(list) => list.push(*name),
-                None => {
-                    replacements.insert(base.to_string(), vec![*name]);
-                }
-            }
-        }
-        replacements
-    }
-
     /// Each Great Person class's people, earliest era first and by id within
     /// an era: the order in which they come on offer. Worked out anew by each
     /// call: a game asks `Game::great_people_of`.
@@ -4937,20 +4870,6 @@ impl RuleSheet {
             people.sort_by_key_shared(|id| (self.great_people[*id].era, *id));
         }
         by_kind
-    }
-
-    fn build_district_adjacency_counts(&self) -> SpecMap<Vec<AdjacencyCount>> {
-        self.districts
-            .iter()
-            .map(|(district, spec)| {
-                let counts = spec
-                    .adjacency
-                    .keys()
-                    .map(|key| self.adjacency_count_of(key))
-                    .collect::<Vec<_>>();
-                (district.to_string(), counts)
-            })
-            .collect()
     }
 
     /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).

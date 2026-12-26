@@ -239,56 +239,114 @@ struct EmpireLocalAmenityCtx<'a> {
 /// the luxuries it has been given.
 type LuxuryTurn = (u32, i64, i64);
 
-/// Share out an empire's luxuries as Civ VI does. Each serves the `reach`
-/// cities with the lowest surplus, and the next one sees what it gave.
-///
-/// The queue starts in the order of the empire's cities and is put in order of
-/// surplus again for each luxury, so cities level with each other stay as the
-/// last luxury left them. Those that serve six cities go before those that
-/// serve four, and a bonus resource, which serves one, comes last. (Read off
-/// 330 recorded games, 2026-12-25; see FIDELITY.md.)
-fn deal_luxuries(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, reaches: &[usize]) {
-    let n = ranked.len();
-    if reaches.is_empty() || n == 0 {
-        return;
-    }
-    ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-    let wide = reaches.iter().filter(|reach| **reach > 4);
-    let rest = reaches.iter().filter(|reach| (2..=4).contains(*reach));
-    let single = reaches.iter().filter(|reach| **reach < 2);
-    for &reach in wide.chain(rest).chain(single) {
-        let take = reach.min(n);
-        for (_, surplus, given) in ranked.iter_mut().take(take) {
-            *surplus += 1;
-            *given += 1;
+type ResourceCensus = crate::fast_map::FastMap<Name, i32>;
+
+#[derive(PartialEq, Eq)]
+struct CensusKey {
+    rules: usize,
+    tiles: u64,
+    cities: u64,
+    pid: usize,
+}
+
+struct KeptCensus {
+    key: CensusKey,
+    /// Keeps the address in `key` from being given to other rules.
+    _rules: Weak<crate::rules::Rules>,
+    census: Arc<ResourceCensus>,
+}
+
+/// One kind of luxury as it goes down the queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Helping {
+    /// The Amenities it has to give, one to a city.
+    cities: usize,
+    /// It starts at the head of the queue again when it has been down all of
+    /// it. Only the copies the World Congress makes count do.
+    again: bool,
+}
+
+impl Helping {
+    fn once(cities: usize) -> Self {
+        Self {
+            cities,
+            again: false,
         }
-        if take == 0 || take == n || ranked[take - 1].1 <= ranked[take].1 {
-            continue;
-        }
-        // The served and the rest are each still in order of surplus: merge
-        // them in O(n), the served first where they are level.
-        scratch.clear();
-        scratch.reserve(n);
-        let (mut i, mut j) = (0, take);
-        while i < take && j < n {
-            if ranked[i].1 <= ranked[j].1 {
-                scratch.push(ranked[i]);
-                i += 1;
-            } else {
-                scratch.push(ranked[j]);
-                j += 1;
-            }
-        }
-        scratch.extend_from_slice(&ranked[i..take]);
-        scratch.extend_from_slice(&ranked[j..n]);
-        std::mem::swap(ranked, scratch);
     }
 }
 
-/// Run [`deal_luxuries`] over `cities` and read the answer off the queue.
+/// Share out an empire's luxuries as Civ VI does. Each serves the cities with
+/// the lowest surplus, and the next one sees what it gave.
+///
+/// The queue starts in the order of the empire's list of cities
+/// ([`City::roster_place`]) and is put in order of surplus again for each
+/// luxury, so cities level with each other stay as the last luxury left them.
+/// The luxuries with the most to give go first. (Read off 330 recorded games
+/// and in the installed game; see FIDELITY.md.)
+fn deal_luxuries(
+    ranked: &mut Vec<LuxuryTurn>,
+    scratch: &mut Vec<LuxuryTurn>,
+    helpings: &[Helping],
+) {
+    let n = ranked.len();
+    if helpings.is_empty() || n == 0 {
+        return;
+    }
+    ranked.sort_by_key_shared(|&(_, surplus, _)| surplus);
+    let mut last = usize::MAX;
+    while let Some(cities) = helpings
+        .iter()
+        .map(|helping| helping.cities)
+        .filter(|cities| *cities < last)
+        .max()
+    {
+        last = cities;
+        for helping in helpings.iter().filter(|helping| helping.cities == cities) {
+            let (rounds, take) = if helping.again {
+                (cities / n, cities % n)
+            } else {
+                (0, cities.min(n))
+            };
+            serve(ranked, scratch, rounds, take);
+        }
+    }
+}
+
+/// Every city in the queue has `rounds`, and the first `take` one more.
+fn serve(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, rounds: usize, take: usize) {
+    let n = ranked.len();
+    for (at, (_, surplus, given)) in ranked.iter_mut().enumerate() {
+        let share = (rounds + usize::from(at < take)) as i64;
+        *surplus += share;
+        *given += share;
+    }
+    if take == 0 || take == n || ranked[take - 1].1 <= ranked[take].1 {
+        return;
+    }
+    // The served and the rest are each still in order of surplus: merge
+    // them in O(n), the served first where they are level.
+    scratch.clear();
+    scratch.reserve(n);
+    let (mut i, mut j) = (0, take);
+    while i < take && j < n {
+        if ranked[i].1 <= ranked[j].1 {
+            scratch.push(ranked[i]);
+            i += 1;
+        } else {
+            scratch.push(ranked[j]);
+            j += 1;
+        }
+    }
+    scratch.extend_from_slice(&ranked[i..take]);
+    scratch.extend_from_slice(&ranked[j..n]);
+    std::mem::swap(ranked, scratch);
+}
+
+/// Run [`deal_luxuries`] over `cities`, which are in the order of the empire's
+/// list, and read the answer off the queue.
 fn with_luxuries_dealt<R>(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: &[usize],
+    helpings: &[Helping],
     read: impl FnOnce(&[LuxuryTurn]) -> R,
 ) -> R {
     thread_local! {
@@ -299,7 +357,7 @@ fn with_luxuries_dealt<R>(
         let (ranked, scratch) = &mut *cell.borrow_mut();
         ranked.clear();
         ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
-        deal_luxuries(ranked, scratch, reaches);
+        deal_luxuries(ranked, scratch, helpings);
         read(ranked)
     })
 }
@@ -307,9 +365,9 @@ fn with_luxuries_dealt<R>(
 /// Every city's share of the luxuries.
 fn split_luxuries(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: impl AsRef<[usize]>,
+    helpings: &[Helping],
 ) -> BTreeMap<u32, i64> {
-    with_luxuries_dealt(cities, reaches.as_ref(), |ranked| {
+    with_luxuries_dealt(cities, helpings, |ranked| {
         ranked.iter().map(|&(id, _, given)| (id, given)).collect()
     })
 }
@@ -318,10 +376,10 @@ fn split_luxuries(
 /// without allocating a `BTreeMap`.
 fn split_luxuries_for(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: &[usize],
+    helpings: &[Helping],
     target: u32,
 ) -> i64 {
-    with_luxuries_dealt(cities, reaches, |ranked| {
+    with_luxuries_dealt(cities, helpings, |ranked| {
         ranked
             .iter()
             .find_map(|&(id, _, given)| (id == target).then_some(given))
@@ -744,18 +802,112 @@ impl Game {
     }
 
     /// How many cities one kind gives an Amenity. Cinnamon, Cloves and Perfume
-    /// serve six and other Luxuries four, or six for Montezuma. A bonus
-    /// resource of Buenos Aires' Suzerain serves one (`Amount` 1): on 197 turns
-    /// of four live games the cities had one Amenity more for each kind, dealt
-    /// after the Luxuries.
-    fn cities_served(&self, names: &AmenityNames, kind: Name, tlatoani: bool) -> usize {
+    /// serve six and other Luxuries four. A bonus resource of Buenos Aires'
+    /// Suzerain serves one (`Amount` 1): on 197 turns of four live games the
+    /// cities had one Amenity more for each kind, dealt after the Luxuries.
+    fn cities_served(&self, names: &AmenityNames, kind: Name) -> usize {
         if self.is_bonus(kind) {
             1
-        } else if names.serves_six_cities(kind) || tlatoani {
+        } else if names.serves_six_cities(kind) {
             6
         } else {
             4
         }
+    }
+
+    /// What `kind` brings to the queue. Every copy counts while the World
+    /// Congress says so (`copies`); the two cities Montezuma's own luxuries
+    /// serve beyond the rest are added once.
+    fn helping(
+        &self,
+        names: &AmenityNames,
+        kind: Name,
+        copies: usize,
+        tlatoani: Option<&BTreeMap<Name, i32>>,
+    ) -> Helping {
+        let his = tlatoani.is_some_and(|own| own.contains_key(&kind));
+        let more = if his { 2 } else { 0 };
+        Helping {
+            cities: self.cities_served(names, kind) * copies + more,
+            again: copies > 1,
+        }
+    }
+
+    /// Gifts for the Tlatoani: "Luxury resources in his territory provide an
+    /// Amenity to 2 extra cities". `None` for anybody but Montezuma.
+    fn luxuries_for_the_tlatoani(&self, pid: usize) -> Option<BTreeMap<Name, i32>> {
+        self.has_ability(pid, "gifts_for_the_tlatoani")
+            .then(|| self.luxuries_of_their_own(pid))
+    }
+
+    /// The luxuries `pid` holds on land of their own or from a Great Merchant,
+    /// each with its copies less those traded away. What a city-state or a
+    /// deal brings is not among them.
+    pub(super) fn luxuries_of_their_own(&self, pid: usize) -> BTreeMap<Name, i32> {
+        let census = self.kept_resource_census(pid);
+        let luxury = |name: &Name| {
+            let spec = self.rules.resources.get_interned(*name);
+            spec.is_some_and(|spec| spec.class == "luxury")
+        };
+        let mut own: BTreeMap<Name, i32> = census
+            .iter()
+            .filter(|(name, _)| luxury(name))
+            .map(|(name, copies)| (*name, *copies))
+            .collect();
+        for (name, copies) in self.merchant_luxuries(pid) {
+            *own.entry(name).or_insert(0) += copies;
+        }
+        for deal in &self.active_trade_deals {
+            let given = if deal.ends <= self.turn {
+                continue;
+            } else if deal.from == pid {
+                &deal.offer.resources
+            } else if deal.to == pid {
+                &deal.request.resources
+            } else {
+                continue;
+            };
+            for (resource, copies) in given {
+                if let Some(held) = own.get_mut(&Name::new(resource)) {
+                    *held -= copies;
+                }
+            }
+        }
+        own.retain(|_, copies| *copies > 0);
+        own
+    }
+
+    /// [`Self::connected_resource_census`], kept while the tiles and `pid`'s
+    /// cities are as they were: every attack of Montezuma's asks for it.
+    fn kept_resource_census(&self, pid: usize) -> Arc<ResourceCensus> {
+        thread_local! {
+            static KEPT: RefCell<Vec<KeptCensus>> = const { RefCell::new(Vec::new()) };
+        }
+        let key = CensusKey {
+            rules: Arc::as_ptr(&self.rules) as usize,
+            tiles: self.map.tiles.state_id(),
+            cities: self.cities.vision_stamps().owned(pid),
+            pid,
+        };
+        if key.tiles == 0 {
+            return Arc::new(self.connected_resource_census(pid));
+        }
+        KEPT.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            if let Some(found) = kept.iter().find(|entry| entry.key == key) {
+                return Arc::clone(&found.census);
+            }
+            let census = Arc::new(self.connected_resource_census(pid));
+            if kept.len() == 4 {
+                kept.remove(0);
+            }
+            kept.push(KeptCensus {
+                key,
+                _rules: Arc::downgrade(&self.rules),
+                census: Arc::clone(&census),
+            });
+            census
+        })
     }
 
     /// What each of `cities` cities gets when every kind reaches them all.
@@ -859,13 +1011,12 @@ impl Game {
             });
         let zanzibar = can_cs && self.grants_city_state_unique_bonus(pid, "Zanzibar");
         let tiles_state_id = self.map.tiles.state_id();
-        let tech_civic_bits = self.player_tech_civic_bits(pid);
+        let knowledge = self.knowledge_key(pid);
         #[derive(Clone, Copy, PartialEq, Eq)]
         struct EmpireLuxKey {
             rules_ptr: usize,
             tiles_state_id: u64,
-            tech_bits: u128,
-            civic_bits: u128,
+            knowledge: u64,
             owned_sig: u64,
             trade_deals_sig: u64,
             flags: u8,
@@ -988,63 +1139,55 @@ impl Game {
             }
             h ^ (h >> 29)
         };
-        let cache_key = if tiles_state_id != 0
-            && self.rules.techs.len() <= 128
-            && self.rules.civics.len() <= 128
-        {
-            tech_civic_bits.map(|(tech_bits, civic_bits)| {
-                const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-                let city_stamps = self.cities.vision_stamps();
-                let mut owned_sig = city_stamps.owned(pid).wrapping_mul(MUL);
-                for &minor in clients {
+        let cache_key = (tiles_state_id != 0).then(|| {
+            const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+            let city_stamps = self.cities.vision_stamps();
+            let mut owned_sig = city_stamps.owned(pid).wrapping_mul(MUL);
+            for &minor in clients {
+                owned_sig = (owned_sig
+                    ^ (minor as u64).wrapping_mul(0x517c_c1b7_2722_0a95)
+                    ^ city_stamps.owned(minor))
+                .wrapping_mul(MUL);
+            }
+            if let Some(minor) = amani_minor {
+                if !clients.contains(&minor) {
                     owned_sig = (owned_sig
-                        ^ (minor as u64).wrapping_mul(0x517c_c1b7_2722_0a95)
+                        ^ (minor as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
                         ^ city_stamps.owned(minor))
                     .wrapping_mul(MUL);
                 }
-                if let Some(minor) = amani_minor {
-                    if !clients.contains(&minor) {
-                        owned_sig = (owned_sig
-                            ^ (minor as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
-                            ^ city_stamps.owned(minor))
-                        .wrapping_mul(MUL);
-                    }
-                }
-                owned_sig ^= owned_sig >> 29;
-                let trade_deals_sig = if has_resource_trade {
-                    let mut sig = 1u64;
-                    for deal in &self.active_trade_deals {
-                        if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
-                            let dir = u64::from(deal.from == pid) | 2;
-                            sig = (sig ^ dir).wrapping_mul(MUL);
-                            for (res, &amt) in &deal.offer.resources {
-                                let rh = hash_bytes_fast(res.as_bytes());
-                                sig = (sig ^ rh ^ (amt as u64)).wrapping_mul(MUL);
-                            }
-                            sig = (sig ^ 0xA5A5_5A5A).wrapping_mul(MUL);
-                            for (res, &amt) in &deal.request.resources {
-                                let rh = hash_bytes_fast(res.as_bytes());
-                                sig = (sig ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
-                            }
+            }
+            owned_sig ^= owned_sig >> 29;
+            let trade_deals_sig = if has_resource_trade {
+                let mut sig = 1u64;
+                for deal in &self.active_trade_deals {
+                    if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
+                        let dir = u64::from(deal.from == pid) | 2;
+                        sig = (sig ^ dir).wrapping_mul(MUL);
+                        for (res, &amt) in &deal.offer.resources {
+                            let rh = hash_bytes_fast(res.as_bytes());
+                            sig = (sig ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                        }
+                        sig = (sig ^ 0xA5A5_5A5A).wrapping_mul(MUL);
+                        for (res, &amt) in &deal.request.resources {
+                            let rh = hash_bytes_fast(res.as_bytes());
+                            sig = (sig ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
                         }
                     }
-                    sig ^ (sig >> 29)
-                } else {
-                    0
-                };
-                EmpireLuxKey {
-                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
-                    tiles_state_id,
-                    tech_bits,
-                    civic_bits,
-                    owned_sig,
-                    trade_deals_sig,
-                    flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
                 }
-            })
-        } else {
-            None
-        };
+                sig ^ (sig >> 29)
+            } else {
+                0
+            };
+            EmpireLuxKey {
+                rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                tiles_state_id,
+                knowledge,
+                owned_sig,
+                trade_deals_sig,
+                flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
+            }
+        });
         let mut computed_local_hash: Option<u64> = None;
         if let Some(key) = cache_key {
             let set_idx = (pid.wrapping_mul(0x9E37_79B9)
@@ -1059,8 +1202,7 @@ impl Game {
                     // `s.rules_weak` pins the `ArcInner<Rules>` address, so matching
                     // live `key.rules_ptr` guarantees `strong_count >= 1` with no atomic load.
                     s.key.rules_ptr == key.rules_ptr
-                        && s.key.tech_bits == key.tech_bits
-                        && s.key.civic_bits == key.civic_bits
+                        && s.key.knowledge == key.knowledge
                         && s.key.owned_sig == key.owned_sig
                         && s.key.trade_deals_sig == key.trade_deals_sig
                         && s.key.flags == key.flags
@@ -1177,7 +1319,6 @@ impl Game {
                     bonuses,
                     zanzibar,
                     has_resource_trade,
-                    tech_civic_bits,
                 );
                 assert_eq!(
                     *cached, fresh,
@@ -1194,7 +1335,6 @@ impl Game {
             bonuses,
             zanzibar,
             has_resource_trade,
-            tech_civic_bits,
         ));
         if let Some(key) = cache_key {
             let local_tiles_hash = computed_local_hash.unwrap_or_else(compute_lux_local_hash);
@@ -1247,7 +1387,6 @@ impl Game {
         bonuses: bool,
         zanzibar: bool,
         has_resource_trade: bool,
-        tech_civic_bits: Option<(u128, u128)>,
     ) -> BTreeSet<Name> {
         let mut luxuries: BTreeSet<Name> = if !has_resource_trade {
             // Fast path: with no active resource trades for `pid`, every
@@ -1338,12 +1477,7 @@ impl Game {
                             let unlocked = if !rentry.needs_unlock {
                                 true
                             } else if let Some(spec) = self.rules.resources.get_interned(resource) {
-                                self.unlocked_with_bits(
-                                    pid,
-                                    tech_civic_bits,
-                                    &spec.tech,
-                                    &spec.civic,
-                                )
+                                self.unlocked(pid, &spec.tech, &spec.civic)
                             } else {
                                 false
                             };
@@ -1425,8 +1559,7 @@ impl Game {
                 if spec.class != "luxury" && !(bonuses && bonus) {
                     return;
                 }
-                let visible =
-                    self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic);
+                let visible = self.unlocked(pid, &spec.tech, &spec.civic);
                 let ordinary = if visible {
                     held.own.get(&name).copied().unwrap_or(0)
                         + held
@@ -1695,40 +1828,44 @@ impl Game {
         (wonder, improvement_supply, mound_count, near_artemis)
     }
 
+    /// The resources `city` has improved, and how many plots of each: within
+    /// the 3 tiles it can work, under an improvement of any sort that is not
+    /// pillaged, and of a kind its owner can see. One under a City Center or a
+    /// district is not improved. The game asks this one count (library,
+    /// `331bbc`) for the Grand Bazaar, Taruga, Johannesburg and Ethiopia.
     #[cold]
     #[inline(never)]
-    fn add_per_luxury_building_amenities(
-        &self,
-        city: &City,
-        tables: &AmenityRuleTables,
-        per_luxury: f64,
-    ) -> f64 {
-        let mut seen_bits = [0u64; 8];
-        let mut distinct_lux = 0usize;
-        let mut overflow: Option<BTreeSet<Name>> = None;
+    pub(super) fn resources_improved_in(&self, city: &City) -> SmallList<(Name, u32), 8> {
+        let mut kinds = SmallList::<(Name, u32), 8>::new((crate::name!("mine"), 0));
         for &position in &city.owned_tiles {
             let tile = &self.map.tiles[&position];
             let Some(resource) = tile.resource else {
                 continue;
             };
-            let rid = resource.id() as usize;
-            let is_lux = (tables.resources.get_interned(resource))
-                .is_some_and(|row| row.class == ResourceClass::Luxury);
-            if !is_lux || !self.tile_connects_resource(tile, resource, position == city.pos) {
+            if tile.improvement.is_none()
+                || tile.pillaged
+                || tile.district.is_some()
+                || self.wdist(city.pos, position) > CITY_WORK_RANGE
+                || !self.resource_visible_to(city.owner, resource)
+            {
                 continue;
             }
-            if rid < 512 {
-                let word = &mut seen_bits[rid >> 6];
-                let bit = 1u64 << (rid & 63);
-                if (*word & bit) == 0 {
-                    *word |= bit;
-                    distinct_lux += 1;
-                }
-            } else if overflow.get_or_insert_with(BTreeSet::new).insert(resource) {
-                distinct_lux += 1;
+            match kinds.iter_mut().find(|(kind, _)| *kind == resource) {
+                Some((_, plots)) => *plots += 1,
+                None => kinds.push((resource, 1)),
             }
         }
-        per_luxury * distinct_lux as f64
+        kinds
+    }
+
+    /// How many different kinds of a class of resource `city` has improved.
+    pub(super) fn kinds_improved_in(&self, city: &City, class: &str) -> usize {
+        let improved = self.resources_improved_in(city);
+        let of_class = improved.iter().filter(|(kind, _)| {
+            let spec = self.rules.resources.get_interned(*kind);
+            spec.is_some_and(|spec| spec.class == class)
+        });
+        of_class.count()
     }
 
     #[cold]
@@ -1779,7 +1916,7 @@ impl Game {
     #[inline(never)]
     fn add_mound_amenities(&self, pid: usize, mound_count: usize, names: &AmenityNames) -> f64 {
         let mound = &self.rules.improvements[names.mound];
-        let mound_limit = if self.has_civic(pid, names.natural_history) {
+        let mound_limit = if self.players[pid].civics.contains(&names.natural_history) {
             mound
                 .effects
                 .get("city_amenity_limit_after_natural_history")
@@ -2112,7 +2249,7 @@ impl Game {
             supply += geo_building_amenity;
         }
         if per_luxury != 0.0 {
-            supply += self.add_per_luxury_building_amenities(city, tables, per_luxury);
+            supply += per_luxury * self.kinds_improved_in(city, "luxury") as f64;
         }
         if !city.wonders.is_empty() {
             supply += self.add_wonder_special_amenities(city, tables, names);
@@ -2228,21 +2365,14 @@ impl Game {
         cities: &[&City],
         tables: &AmenityRuleTables,
     ) -> Option<LuxuryAllocBoardKey> {
-        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let player = &self.players[pid];
         let mix_str = |acc: &mut u64, s: &str| {
             *acc = (*acc ^ hash_bytes_fast(s.as_bytes())).key_mix();
         };
-        let mut player_sig = (tech_bits as u64)
-            ^ ((tech_bits >> 64) as u64).rotate_left(13)
-            ^ (civic_bits as u64).rotate_left(29)
-            ^ ((civic_bits >> 64) as u64).rotate_left(43);
-        player_sig = (player_sig
-            ^ (((player.techs.len() as u64) << 32)
-                | (player.civics.len() as u64)
-                | (u64::from(player.is_minor) << 61)
-                | (u64::from(player.is_barbarian) << 62)
-                | (u64::from(player.is_free_city) << 63)))
+        let mut player_sig = (self.knowledge_key(pid)
+            ^ u64::from(player.is_minor)
+            ^ (u64::from(player.is_barbarian) << 1)
+            ^ (u64::from(player.is_free_city) << 2))
             .key_mix();
         mix_str(&mut player_sig, player.civ.as_str());
         if let Some(gov) = player.government.as_deref() {
@@ -2428,6 +2558,7 @@ impl Game {
             oc = (oc
                 ^ ((u64::from(c.id) << 32)
                     | (u64::from(c.pop as u32) << 16)
+                    | u64::from(c.roster_place)
                     | (u64::from(c.is_capital) << 62)))
                 .key_mix();
             oc = (oc
@@ -2565,9 +2696,7 @@ impl Game {
         let can_board_cache = !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
             && self.observed_city_palaces.is_empty()
-            && self.map.tiles.state_id() != 0
-            && self.rules.techs.len() <= 128
-            && self.rules.civics.len() <= 128;
+            && self.map.tiles.state_id() != 0;
         let board_key = if can_board_cache {
             let tables = amenity_rule_tables(&self.rules);
             self.luxury_alloc_board_key(pid, cities, tables)
@@ -2808,8 +2937,8 @@ impl Game {
         has_congress: bool,
     ) -> (BTreeMap<u32, i64>, Vec<(u32, i64)>, bool) {
         let names = AmenityNames::get();
-        let mut reaches = SmallList::<usize, 32>::new(0);
-        let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
+        let mut helpings = SmallList::<Helping, 32>::new(Helping::once(0));
+        let tlatoani = self.luxuries_for_the_tlatoani(pid);
         self.with_amenity_kinds(pid, |luxuries| {
             for &luxury in luxuries {
                 if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
@@ -2821,21 +2950,21 @@ impl Game {
                     } else {
                         1_usize
                     };
-                let reach = self.cities_served(names, luxury, tlatoani);
-                for _ in 0..copies {
-                    reaches.push(reach);
-                }
+                helpings.push(self.helping(names, luxury, copies, tlatoani.as_ref()));
             }
         });
-        let reaches: &[usize] = &reaches;
+        let helpings: &[Helping] = &helpings;
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.
-        if reaches.iter().all(|reach| *reach >= cities.len()) {
+        if helpings
+            .iter()
+            .all(|helping| !helping.again && helping.cities >= cities.len())
+        {
             return (
                 cities
                     .iter()
-                    .map(|city| (city.id, reaches.len() as i64))
+                    .map(|city| (city.id, helpings.len() as i64))
                     .collect(),
                 Vec::new(),
                 false,
@@ -2947,8 +3076,20 @@ impl Game {
                 self.keep_local_amenities_batch(pid, &computed_local);
             }
         }
+        // The surpluses are in the order of `cities`, by id. The queue starts
+        // in the order of the empire's own list, nearly always the same.
+        let mut queue = city_surpluses;
+        if !cities.is_sorted_by_key(|city| city.roster_place) {
+            let mut listed: Vec<_> = cities
+                .iter()
+                .map(|city| city.roster_place)
+                .zip(queue)
+                .collect();
+            listed.sort_by_key_shared(|&(place, _)| place);
+            queue = listed.into_iter().map(|(_, city)| city).collect();
+        }
         (
-            split_luxuries(city_surpluses.into_iter(), reaches),
+            split_luxuries(queue.into_iter(), helpings),
             all_local_for_cache,
             no_national_parks,
         )
@@ -3187,20 +3328,21 @@ impl Game {
         let luxury = if let Some(count) = self.amenities_for_every_city(pid, new_count) {
             count
         } else {
-            let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-            let mut reaches = Vec::new();
+            let tlatoani = self.luxuries_for_the_tlatoani(pid);
+            let mut helpings = Vec::new();
             self.with_amenity_kinds(pid, |luxuries| {
-                reaches.reserve(luxuries.len());
+                helpings.reserve(luxuries.len());
                 for &luxury in luxuries {
-                    reaches.push(self.cities_served(names, luxury, tlatoani));
+                    helpings.push(self.helping(names, luxury, 1, tlatoani.as_ref()));
                 }
             });
-            if reaches.iter().all(|&reach| reach >= new_count) {
-                reaches.len() as i64
+            if helpings.iter().all(|helping| helping.cities >= new_count) {
+                helpings.len() as i64
             } else {
-                let existing_cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+                let mut existing_cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
                     cids.iter().map(|cid| &self.cities[cid]).collect()
                 });
+                existing_cities.sort_by_key_shared(|city| city.roster_place);
                 let ctx = self.build_empire_local_amenity_ctx(pid, &existing_cities);
                 let mut saw_park = false;
                 let mut surpluses = Vec::with_capacity(new_count);
@@ -3216,8 +3358,13 @@ impl Game {
                         });
                     surpluses.push((city.id, local - Self::city_amenities_required(city)));
                 }
-                surpluses.push((next_id, new_local - 1));
-                split_luxuries_for(surpluses.into_iter(), &reaches, next_id)
+                // It takes the place left empty last, or the next one.
+                let place = player.empty_roster_places.last().copied();
+                let at = place.map_or(existing_cities.len(), |place| {
+                    existing_cities.partition_point(|city| city.roster_place < place)
+                });
+                surpluses.insert(at, (next_id, new_local - 1));
+                split_luxuries_for(surpluses.into_iter(), &helpings, next_id)
             }
         };
         Some(new_local + luxury - 1 - player.bankruptcy_amenity_penalty)
