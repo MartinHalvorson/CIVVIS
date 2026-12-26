@@ -252,6 +252,14 @@ green; something simply asserts a fact that nothing verifies.
   where the whole harness is about ten minutes and one compiler
   process of 10.6 GB (`docs/VERSION_CONTROL.md`, "Before marking the PR
   ready"). A machine that cannot hold the whole build can hold this one.
+- **Keep a fleet Mac near 85% CPU** (operator, 2026-12-25). It is shared: with
+  nothing idle every session's build is slower and the real Civilization VI
+  cannot start. Before a build, a suite or a batch of games that runs for more
+  than a minute, read the last `idle` that `top -l 2 -n 0 -s 2` prints. Under
+  15%, start nothing heavy here: play simulated games on GitHub
+  (`tools/hosted_games.py`), leave the suite to the gate, or wait. Above it,
+  take the cores that are free (`cargo -j N`), not all of them. Do not stop
+  or slow another session's process to make room: ask it.
 - Before a PR becomes ready, run the checks its `## Validation` list names and
   record the results there. The list does not ask for the whole Rust suite:
   the gate runs that on every PR. Bringing the branch up to the latest
