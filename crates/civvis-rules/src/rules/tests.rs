@@ -725,9 +725,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
     // 2026-12-26: two beliefs say in two numbers what was one: Divine Spark's
     // Scientist (`library_gpp`) and Dance of the Aurora's Tundra Hills. Same rules.
+    // 2026-12-25, words only: the promotions say what they do, and seven Great People
+    // have the accents of their names.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6ccd867593ff1781"
+        "fnv1a64:1763e5c5c2758265"
     );
 }
 

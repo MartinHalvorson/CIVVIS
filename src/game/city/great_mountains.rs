@@ -16,7 +16,7 @@
 use super::*;
 
 /// `ERA_INDUSTRIAL`, counting from the Ancient era's 0.
-const INDUSTRIAL: usize = 4;
+pub(super) const INDUSTRIAL: usize = 4;
 
 impl Game {
     pub(super) fn has_great_mountains(&self, pid: usize) -> bool {
