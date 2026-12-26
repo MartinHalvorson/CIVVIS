@@ -98,9 +98,15 @@ impl AdvancedAi {
     /// Whether anybody holds the Mahabodhi Temple, as far as this seat is
     /// told. A seat decides on its own view of the board, and a wonder in a
     /// city it has never seen is not on that map. The game tells every player
-    /// when a wonder is finished, unmet builders included, and the view and
-    /// the live bridge carry that as a wonder nobody may start
+    /// when a wonder is finished, unmet builders included, and a seat's view
+    /// carries that as a wonder nobody may start
     /// (`Game::host_unavailable_wonders`).
+    ///
+    /// A live seat is not told yet. The bridge fills that list only when the
+    /// host refuses an order for the wonder in every city, and the host's
+    /// menu (`Game::host_buildable`) keeps a wonder a rival has finished from
+    /// being ordered at all. So live the loan still runs to
+    /// [`LOAN_LAST_TURN`] after a Temple the seat cannot see.
     fn mahabodhi_settled(g: &Game) -> bool {
         g.wonder_built(MAHABODHI_TEMPLE)
             || g.host_unavailable_wonders
