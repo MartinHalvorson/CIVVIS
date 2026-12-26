@@ -400,8 +400,20 @@ venues, Wonders, Great Works and known empire multipliers. The predicted
 change matched 35 times. Mean absolute error was 1.21 Tourism, compared
 with 9.63 for zero change. Other sources can change on the same turn.
 Only one qualifying lower-tier result had a venue. The venue rates come
-from the database. For repeated medals the simulation keeps the strongest
-award. These observations do not establish whether repeated prizes stack.
+from the database.
+
+**A second prize pays again** (2026-12-26). The library adds the `Amount` to what the
+district draws already (`c98788`), and the Space Station's to every space project's
+Production (`cac998`). Of 857 logged games of 225 turns and more one won the World Games
+twice: 4 Campuses took its Tourism from 8 to 16 on turn 153, and 6 took it from 20 to 32
+on turn 233. CIVVIS kept the best prize of each kind. 🟡 For the Space Station this rests on
+the library alone.
+
+**A live board remembers them.** The host shows a competition for one more turn after its
+end. `mirror::competition_prizes` finds that row in the log, with everybody's score, and
+the board has the World Games' Tourism and the Station's Production and speed from then
+on. The bands that decide who is paid what agree with the medals the host shows for every
+member in all 373 competitions that ended in 300 logged games.
 
 ### Regular ballots in tournament games
 

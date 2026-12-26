@@ -55,6 +55,8 @@ use cities::*;
 mod city_power;
 mod climate_history;
 pub use climate_history::note_rivals_since;
+mod competition_prizes;
+pub use competition_prizes::CompetitionResults;
 mod dedication_history;
 #[cfg(any(target_arch = "wasm32", test))]
 mod embedded_history;
@@ -3936,6 +3938,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
     state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
+    competition_prizes::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
@@ -7735,6 +7738,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
+            ("competition_prizes", BOTH, competition_prizes::apply),
             ("great_commanders", BOTH, great_commanders::apply),
             ("emergencies", BOTH, emergencies::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),

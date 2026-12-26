@@ -810,6 +810,32 @@ impl Game {
         }
     }
 
+    /// The lasting prizes a live game has paid `pid`, all of them at each call.
+    pub(crate) fn set_host_competition_prizes(&mut self, pid: usize, results: &[HostResult]) {
+        // Every key a prize is kept under starts like this too.
+        self.players[pid]
+            .counters
+            .retain(|key, _| !key.starts_with(COMPETITION_VOTE));
+        for result in results {
+            let finish = competition_finishes(&result.scores)
+                .find(|(player, _)| *player == result.us)
+                .map(|(_, finish)| finish);
+            let Some(finish) = finish else {
+                continue;
+            };
+            match result.kind.as_str() {
+                "EMERGENCY_WORLD_GAMES" => self.award_world_games_tourism(pid, finish),
+                "EMERGENCY_SPACE_STATION" => {
+                    if finish.first {
+                        self.award_station_flight(pid, result.turn);
+                    }
+                    self.award_station_production(pid, finish.tier);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn pay_native_competition(&mut self, running: Competition) {
         let spec = Self::native_competition(&running.kind).copied();
         let kind = running.kind.clone();
@@ -831,7 +857,7 @@ impl Game {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
                     self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);
                     if kind == "EMERGENCY_SPACE_STATION" {
-                        self.award_station_flight(pid);
+                        self.award_station_flight(pid, self.turn);
                     }
                     self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
                 }
