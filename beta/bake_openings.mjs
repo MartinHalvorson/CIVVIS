@@ -204,24 +204,25 @@ export function gridSeams(cells) {
 export function withSeams(state, grid) {
   const text = state.toString("utf8"), planet = JSON.parse(text).map?.planet;
   if (!grid || !planet?.cells || planet.solid) return state;
-  const said = { frequency: planet.frequency, scale: planet.scale, seams: gridSeams(planet.cells) };
-  let same = false;
-  try { same = JSON.stringify(grid(said)) === JSON.stringify(planet); } catch (_) {}
-  if (!same) {
-    console.log(`::warning::the shim does not make the grid of a globe divided ${planet.frequency} times as the engine does; it is baked whole`);
+  const whole = JSON.stringify(planet);
+  try {
+    const said = { frequency: planet.frequency, scale: planet.scale, seams: gridSeams(planet.cells) };
+    if (JSON.stringify(grid(said)) !== whole) throw new Error("the shim makes another");
+    // Nothing in a grid is text but its keys, so it ends at the brace that
+    // closes its first.
+    const from = text.indexOf('"planet":{') + '"planet":'.length;
+    let to = from, open = 0;
+    do {
+      if (text[to] === "{") open++;
+      else if (text[to] === "}") open--;
+      to++;
+    } while (open > 0 && to < text.length);
+    if (JSON.stringify(JSON.parse(text.slice(from, to))) !== whole) throw new Error("it is not where it was looked for");
+    return Buffer.from(text.slice(0, from) + JSON.stringify(said) + text.slice(to));
+  } catch (error) {
+    console.log(`::warning::the grid of a globe divided ${planet.frequency} times is baked whole (${error.message})`);
     return state;
   }
-  // Nothing in a grid is text but its keys, so its end is the brace that
-  // closes the first.
-  const from = text.indexOf('"planet":{') + '"planet":'.length;
-  let to = from, open = 0;
-  do {
-    if (text[to] === "{") open++;
-    else if (text[to] === "}") open--;
-    to++;
-  } while (open > 0 && to < text.length);
-  if (JSON.stringify(JSON.parse(text.slice(from, to))) !== JSON.stringify(planet)) throw new Error("the globe's grid is not where it was looked for");
-  return Buffer.from(text.slice(0, from) + JSON.stringify(said) + text.slice(to));
 }
 
 // Raw uncompressed JSON of a world's opening answers, as `shim.js` reads it.

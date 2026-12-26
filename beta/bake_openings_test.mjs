@@ -225,11 +225,13 @@ assert.equal(lighter.toString("utf8"), saidOf(text({ frequency: 6, scale: 10000,
 const read = JSON.parse(lighter.toString("utf8"));
 read.map.planet = grid(read.map.planet);
 assert.equal(text(read), text(JSON.parse(engines.toString("utf8"))));
-// A grid the shim makes otherwise, a solid with faces, a flat world, and a
-// shim from before this: as the engine said it.
+// A grid the shim makes otherwise, one that is not the first thing called a
+// planet, a solid with faces, a flat world, and a shim from before this: as
+// the engine said it.
 const other = structuredClone(globe);
 other.corners[7] += 1;
-for (const [state, maker] of [[saidOf(text(other)), grid], [saidOf(text({ ...globe, solid: "tetrahedron" })), grid],
+const hidden = Buffer.from(engines.toString("utf8").replace("{", '{"asked":{"planet":{"size":6}},'));
+for (const [state, maker] of [[saidOf(text(other)), grid], [hidden, grid], [saidOf(text({ ...globe, solid: "tetrahedron" })), grid],
   [Buffer.from('{"map":{"height":14},"seed":7}'), grid], [engines, globeGridOf("const OPENING_BANK = null;\n")]]) {
   assert.equal(withSeams(state, maker), state);
 }
