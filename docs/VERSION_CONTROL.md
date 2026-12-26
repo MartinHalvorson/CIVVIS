@@ -743,7 +743,10 @@ at opt-level 1, which is a minute and a half sooner (below; on `main`,
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
 optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
-runner, though the tests themselves take 32 s and not 5); `rust-warnings`
+runner, though the tests themselves take 32 s and not 5). It also runs the
+tests of the crates under `crates/`, and those it does optimise, as the
+library's unit tests are (level 1; the shipping level on `main`): the map tests
+take six times as long without. `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
