@@ -223,9 +223,6 @@ impl SiteRuleTables {
             if !spec.water {
                 flags |= SITE_ADJ_LAND;
             }
-            if t == names.coast {
-                flags |= SITE_ADJ_COAST;
-            }
             if t == names.mountain {
                 flags |= SITE_ADJ_MOUNTAIN | SITE_ADJ_AQUEDUCT_FRESH;
             } else if t == names.lake {
@@ -948,6 +945,9 @@ impl Game {
                                 0
                             }
                         });
+                    if self.makes_a_coast(nt) {
+                        flags |= SITE_ADJ_COAST;
+                    }
                     if nt.feature == Some(names.oasis) {
                         flags |= SITE_ADJ_AQUEDUCT_FRESH;
                     }
@@ -2036,7 +2036,7 @@ impl Game {
                     } else {
                         nbrs_slice
                             .iter()
-                            .any(|&ni| tiles_slice[ni as usize].terrain == coast)
+                            .any(|&ni| self.makes_a_coast(&tiles_slice[ni as usize]))
                     };
                     if !valid_coast {
                         continue;
@@ -2116,11 +2116,7 @@ impl Game {
                                 .is_some_and(|candidate| !self.rules.is_water(candidate))
                         })
                 } else {
-                    neighbors.iter().any(|neighbor| {
-                        self.map
-                            .get(*neighbor)
-                            .is_some_and(|candidate| candidate.terrain == coast)
-                    })
+                    self.plot_borders(pos, |beside| self.makes_a_coast(beside))
                 };
                 if !valid_coast {
                     continue;
