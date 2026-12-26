@@ -92,7 +92,7 @@ def own_ai() -> dict[str, str]:
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
         source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
-        source("Coalition.lua"), source("Focus.lua"), source("CivvisRivals.lua"),
+        source("Coalition.lua"), source("Focus.lua"), source("Work.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),
@@ -101,7 +101,8 @@ def own_ai() -> dict[str, str]:
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Governors.lua") + source("Cards.lua") + source("Cities.lua") + source("Warn.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
+            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     # Which build a game played, read back from inside it by the strength test.

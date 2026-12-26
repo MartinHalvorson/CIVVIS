@@ -87,6 +87,30 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(engine["name"], pack.ORDERS_NAME)
             self.assertEqual(engine["sha256"], hashlib.sha256(orders.read_bytes()).hexdigest())
 
+    def test_only_the_mac_download_loses_local_symbols_before_signing(self):
+        for archive in (False, True):
+            with self.subTest(archive=archive), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                orders = root / "custom-engine"
+                orders.write_bytes(THIN)
+                app = tree(root)
+                engine = app / "Contents/Frameworks/civvis_orders"
+                with (patch.object(sys, "platform", "darwin"),
+                      patch.object(pack, "ORDERS_NAME", engine.name),
+                      patch.object(pack, "pyinstaller_python", return_value=Path("python")),
+                      patch.object(pack, "git_revision", return_value="a" * 40),
+                      patch.object(pack, "notary_credentials", return_value=None),
+                      patch.object(pack, "player_path", return_value=app),
+                      patch.object(pack, "program_path", return_value=app / "Contents/MacOS/civvis-hotseat"),
+                      patch.object(pack.subprocess, "run") as run,
+                      patch.object(pack, "sign_macos_adhoc", side_effect=StopIteration),
+                      self.assertRaises(StopIteration)):
+                    pack.build(orders, root / "work", archive=archive)
+                self.assertIn("PyInstaller", run.call_args_list[0].args[0])
+                self.assertEqual(run.call_count, 2 if archive else 1)
+                if archive:
+                    run.assert_called_with(["strip", "-x", str(engine)], check=True)
+
     def test_windows_records_the_final_executable_in_the_download(self):
         with tempfile.TemporaryDirectory() as scratch:
             player = Path(scratch) / pack.NAME

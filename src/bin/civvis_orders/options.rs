@@ -15,6 +15,8 @@ pub(super) struct Options {
     /// The turn a single answer or a diagnostic is about; the newest when absent.
     pub(super) turn: Option<u32>,
     pub(super) victory: String,
+    /// A named deployment planner from the same roster as the site.
+    pub(super) workshop: Option<&'static civvis::strategies::PlayerStrategy>,
     /// `--with stacked-escort --with settler-stack-discipline`: treatments the ledger
     /// holds off, on in this arm alone.
     pub(super) forced_on: Vec<&'static str>,
@@ -49,6 +51,27 @@ impl Options {
             return Err(USAGE.to_string());
         };
         refuse_retired_strategy_flag(&args)?;
+        let workshop = if has("--workshop-agent") {
+            let names = every("--workshop-agent");
+            let [name] = names.as_slice() else {
+                return Err("expected one --workshop-agent id".into());
+            };
+            if ["--victory", "--industry-first", "--with", "--without"]
+                .iter()
+                .any(|flag| has(flag))
+            {
+                return Err("--workshop-agent already specifies the plan and genome".into());
+            }
+            Some(
+                civvis::strategies::find(name)
+                    .filter(|row| {
+                        row.id == name && row.chassis == civvis::strategies::Chassis::Deployment
+                    })
+                    .ok_or_else(|| format!("not a Workshop deployment agent: {name}"))?,
+            )
+        } else {
+            None
+        };
         let forced_on = forced_live_treatments(&every("--with"))?;
         let withheld = every("--without");
         if let Some(tag) = forced_on
@@ -62,7 +85,14 @@ impl Options {
         Ok(Options {
             recording: Recording::of_run(&run, &args)?,
             turn: arg_number(&args, "--turn"),
-            victory: arg_text(&args, "--victory").unwrap_or_else(|| DEFAULT_VICTORY.to_string()),
+            victory: match workshop {
+                Some(row) => row
+                    .target
+                    .map_or("civvis", |target| target.as_str())
+                    .to_owned(),
+                None => arg_text(&args, "--victory").unwrap_or_else(|| DEFAULT_VICTORY.to_string()),
+            },
+            workshop,
             forced_on,
             withheld,
             war_from_plan: has("--war-from-plan"),
@@ -82,6 +112,7 @@ impl Options {
 
     pub(super) fn arm(&self) -> DecisionArm<'_> {
         DecisionArm {
+            roster_plan: self.workshop.is_some(),
             war_from_plan: self.war_from_plan,
             forced_on: &self.forced_on,
             withheld: &self.withheld,

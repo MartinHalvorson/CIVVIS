@@ -415,6 +415,7 @@ impl Game {
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
             "cothon_capital_move" => self.move_the_palace_to(cid),
+            "court_festival" => self.hold_a_court_festival(pid, &spec),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {

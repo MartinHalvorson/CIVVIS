@@ -16,9 +16,41 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::effect_map::EffectRows;
 use crate::rules::{
     BUILDING_YIELD_EFFECT_PREFIX, GRANT_ABILITY_EFFECT_PREFIX, UNIT_PURCHASE_EFFECT_PREFIX,
 };
+use std::cell::Cell;
+
+/// What a player's cards and attachments add of `N` effects
+/// ([`Game::card_effects`]): added up at once where only the cards can add to
+/// them, and asked for one at a time where an attachment may too, or where a
+/// trace writes down which are read.
+pub(in crate::game) struct CardEffects<'a, const N: usize> {
+    game: &'a Game,
+    pid: usize,
+    effects: &'a [Name; N],
+    known: [Cell<Option<f64>>; N],
+}
+
+impl<const N: usize> CardEffects<'_, N> {
+    /// The effect that stands `at` this place in its table.
+    #[inline]
+    pub(in crate::game) fn at(&self, at: usize) -> f64 {
+        self.known[at].get().unwrap_or_else(|| {
+            let worth = self.game.policy_effect(self.pid, self.effects[at]);
+            self.known[at].set(Some(worth));
+            worth
+        })
+    }
+
+    /// `effect`, one of its table's.
+    #[inline]
+    pub(in crate::game) fn of(&self, effect: Name) -> f64 {
+        let at = self.effects.iter().position(|named| *named == effect);
+        self.at(at.expect("an effect of the table"))
+    }
+}
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
@@ -617,6 +649,32 @@ impl Game {
             return self.player_policy_effect_sum(pid, named);
         }
         self.policy_effect_slow(pid, effect, no_attachments, tracing)
+    }
+
+    /// What `pid`'s cards and attachments add of each effect of `rows`, which
+    /// holds what every card is worth: each is [`Self::policy_effect`].
+    #[inline]
+    pub(in crate::game) fn card_effects<'a, const N: usize>(
+        &'a self,
+        pid: usize,
+        rows: &'a EffectRows<N>,
+    ) -> CardEffects<'a, N> {
+        let player = &self.players[pid];
+        let only_cards =
+            player.attached_modifiers.is_empty() && !self.query_memo.policy_reads_on.get();
+        let known = if !only_cards {
+            [const { Cell::new(None) }; N]
+        } else if player.anarchy_turns > 0 {
+            [const { Cell::new(Some(0.0)) }; N]
+        } else {
+            (rows.sum(&player.policies)).map(|worth| Cell::new(Some(worth)))
+        };
+        CardEffects {
+            game: self,
+            pid,
+            effects: rows.effects(),
+            known,
+        }
     }
 
     #[inline(never)]

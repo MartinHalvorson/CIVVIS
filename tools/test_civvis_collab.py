@@ -5598,6 +5598,58 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
                 self.assertNotIn(f"{function}(root)", boot)
 
 
+class APullRequestFromOutside(unittest.TestCase):
+    """Anybody can open one on a public repository. The owner takes no code
+    from outside (CONTRIBUTING.md), and until 2026-12-26 nothing here asked
+    whose branch it was."""
+
+    @staticmethod
+    def pull(copy, number=7, **more):
+        return {"number": number, "body": "", "head": {"ref": "main", "sha": "a", "repo": copy and {"full_name": copy}},
+                "base": {"sha": "b", "repo": {"full_name": "o/r"}}, **more}
+
+    def test_it_is_known_by_either_of_githubs_two_answers(self):
+        self.assertFalse(collab.from_outside(self.pull("o/r")))
+        self.assertTrue(collab.from_outside(self.pull("stranger/r")))
+        self.assertTrue(collab.from_outside(self.pull(None)), "a copy deleted since")
+        self.assertTrue(collab.from_outside({"isCrossRepository": True}))
+        self.assertFalse(collab.from_outside({"isCrossRepository": False}))
+
+    def test_the_policy_check_refuses_it_and_asks_nothing_more(self):
+        with tempfile.TemporaryDirectory() as raw:
+            event = Path(raw) / "event.json"
+            event.write_text(json.dumps({"pull_request": self.pull("stranger/r")}), encoding="utf-8")
+            said = io.StringIO()
+            with mock.patch.object(collab, "github_json", side_effect=AssertionError("a request")), \
+                    contextlib.redirect_stdout(said):
+                self.assertEqual(collab.check_pr_action(event, "token", "o/r"), 1)
+        self.assertIn(f"::error::{collab.FROM_OUTSIDE}", said.getvalue())
+
+    def test_ship_refuses_it(self):
+        self.assertIn(collab.FROM_OUTSIDE, collab.ship_pr_errors({"isCrossRepository": True}, "main"))
+        self.assertNotIn(collab.FROM_OUTSIDE, collab.ship_pr_errors({"isCrossRepository": False}, "main"))
+        with mock.patch.object(collab, "git", return_value="main"), \
+                mock.patch.object(collab, "gh_json", return_value={}) as asked:
+            collab.current_pr(Path("."))
+        self.assertIn("isCrossRepository", asked.call_args.args[0][-1].split(","))
+
+    def test_its_lines_hold_up_none_of_ours(self):
+        ours, theirs = self.pull("o/r", 8), self.pull("stranger/r", 9)
+        rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+        with mock.patch.object(collab, "github_pages", return_value=[ours, theirs]), \
+                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
+            ranges, _ = collab.edits_of_other_prs("o/r", 1, ["docs/X.md"], "token")
+        self.assertEqual(list(ranges), [8])
+
+    def test_the_agents_are_told_and_the_owners_word_still_stands(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        self.assertIn("## What comes from outside", (root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("hold off on accepting code contributions",
+                      (root / "CONTRIBUTING.md").read_text(encoding="utf-8"),
+                      "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
+
+
 class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     """There is no branch protection on this repository, so `REQUIRED_CHECKS`
     is the only thing that makes a check binding.
@@ -5651,6 +5703,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             - set(collab.REQUIRED_CHECKS)
             - set(collab.FOLDED_CHECKS)
             - set(collab.HELD_UNLESS_RED_ON_MAIN)
+            - set(collab.HELD_WHERE_STARTED)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -5668,6 +5721,43 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             set(collab.HELD_UNLESS_RED_ON_MAIN)
             & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)
                | set(collab.FOLDED_CHECKS)), set())
+
+    def test_a_check_only_some_get_holds_those_that_get_it(self):
+        def row(name, conclusion="SUCCESS", status="COMPLETED"):
+            return {"name": name, "status": status, "conclusion": conclusion, "startedAt": "2026-12-26T06:00:00Z"}
+
+        required = [row(name) for name in collab.REQUIRED_CHECKS]
+        gate, publish = "site-rehearsal / gate", "site-rehearsal / publish"
+        self.assertEqual(collab.required_check_state(required), ("success", []))
+        for rows, verdict in (
+            ([row(gate, "", "QUEUED")], ("pending", [publish])),
+            ([row(gate)], ("pending", [publish])),
+            ([row(gate), row(publish, "", "IN_PROGRESS")], ("pending", [publish])),
+            ([row(gate), row(publish, "FAILURE")], ("failed", [publish])),
+            ([row(gate), row(publish, "CANCELLED")], ("retryable", [publish])),
+            ([row(gate), row(publish)], ("success", [])),
+        ):
+            with self.subTest(rows=rows):
+                self.assertEqual(collab.required_check_state(required + rows), verdict)
+
+    def test_the_rehearsal_is_the_publish_with_nothing_sent(self):
+        """The check's name is made of both workflows' job names, and a
+        rehearsal must neither deploy nor wait in the publishes' line."""
+        found = self.pull_request_checks()
+        for job, check in collab.HELD_WHERE_STARTED.items():
+            self.assertIn(job, found)
+            self.assertNotIn(job, collab.ADVISORY_CHECKS)
+        rehearsal = (self.WORKFLOWS / "site-rehearsal.yml").read_text(encoding="utf-8")
+        publish = (self.WORKFLOWS / "to-test-auto-30.yml").read_text(encoding="utf-8")
+        self.assertIn("  site-rehearsal:\n    uses: ./.github/workflows/to-test-auto-30.yml\n"
+                      "    with:\n      deploy: false\n      rehearsal: true\n", rehearsal)
+        self.assertNotIn("secrets:", rehearsal)
+        self.assertIn("\n  publish:\n", publish)
+        self.assertIn("  group: ${{ inputs.rehearsal && format('site-rehearsal-of-{0}', github.ref) || 'to-test-auto-30' }}\n"
+                      "  cancel-in-progress: ${{ inputs.rehearsal || false }}\n", publish)
+        # What it builds is of a merge that never was: no engine is kept.
+        self.assertEqual(len(re.findall(r"outputs\.built == 'true' && !inputs\.rehearsal\n", publish)), 2)
+        self.assertNotRegex(publish, r"outputs\.built == 'true'\n")
 
     def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
         """`published-build` is in neither of the other lists: it is not
