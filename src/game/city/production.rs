@@ -1815,25 +1815,19 @@ impl Game {
         })
     }
 
+    /// `REQUIREMENT_PLOT_ADJACENT_TO_COAST` of the City Center: water beside it, a
+    /// lake's or the sea's under Ice too.
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
-        let Some(index) = self.map.tiles.index_of(city.pos) else {
-            return false;
-        };
-        let tiles = self.map.tiles.values().as_slice();
         let mtables = crate::game::movement::movement_tables(&self.rules);
-        match self.map.cached_neighbor_indices() {
-            Some(adj) => adj[index]
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-            None => self
-                .map
-                .neighbor_indices(index)
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-        }
+        self.plot_borders(city.pos, |tile| mtables.is_water(tile))
+    }
+
+    /// Whether a ship may lie in the City Center: water it can enter beside it, a
+    /// lake's too, and not under Ice.
+    #[inline]
+    pub(in crate::game) fn city_center_is_a_port(&self, city: &City) -> bool {
+        self.plot_borders(city.pos, |tile| self.is_open_water(tile))
     }
 
     #[inline]

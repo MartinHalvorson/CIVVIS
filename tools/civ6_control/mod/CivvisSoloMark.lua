@@ -862,8 +862,8 @@ end
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
-local function announce(list, lineup)
-	local races = "";
+local function announce(list, lineup, agents)
+	local races = agents or "";
 	if lineup == "mixed" or lineup == "strong" or lineup == "split" then
 		pcall(function()
 			local saved = {};
@@ -947,6 +947,25 @@ local function start()
 	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
 	-- own AI play them all until the game is loaded again.
 	if not CivvisSoloLive() then return; end
+	-- Take the mod's deal, including the plans saved before a Workshop
+	-- update. A partial read must leave *all* rivals with the mod.
+	local agents;
+	local deal;
+	if lineup == "site" or (not lineup and X.CivvisRivalsSite) then
+		local ok, read = pcall(X.CivvisRivalsSite);
+		if not ok then return; end
+		if type(read) == "string" then lineup, deal = "site", read; end
+	end
+	if lineup == "site" then
+		if not cfg.SoloNamed or not deal then return; end
+		local bySeat, rows = {}, {};
+		for id, name in deal:gmatch("(%d+)=(%a+)") do bySeat[tonumber(id)] = name; end
+		for i, id in ipairs(list) do
+			if not bySeat[id] then return; end
+			rows[i] = string.format('"%d":"%s"', id, bySeat[id]);
+		end
+		agents = ',"site_agents":{' .. table.concat(rows, ",") .. '}';
+	end
 	-- Identify this load without using the game's random stream. A failed
 	-- read leaves the rivals with the game until the next load callback.
 	if cfg.SoloLoadCheck == true and #list > 0 then
@@ -959,7 +978,7 @@ local function start()
 	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
-	announce(list, lineup);
+	announce(list, lineup, agents);
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.
