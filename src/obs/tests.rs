@@ -2266,6 +2266,28 @@ fn an_arena_seat_reads_the_same_yields_as_the_standings_show_of_it() {
     );
 }
 
+/// A fighter on patrol is over the tile it patrols: a rival sees it there, and
+/// not by looking at its base.
+#[test]
+fn a_rivals_fighter_is_seen_where_it_patrols() {
+    let mut game = Game::new_full(2, 24, 16, 19_072, 100, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let (base, patrolled) = ((4, 8), (16, 8));
+    let fighter = game.spawn_unit("biplane", 1, base);
+    game.units.get_mut(&fighter).unwrap().air_patrol_pos = Some(patrolled);
+    let sees_it_from = |watch: Pos| {
+        let mut game = game.clone();
+        game.spawn_unit("warrior", 0, watch);
+        let view = observation(&game, 0);
+        let mut units = view["units"].as_array().unwrap().iter();
+        units.any(|unit| unit["id"] == json!(fighter))
+    };
+    assert!(sees_it_from((17, 8)), "beside the tile it patrols");
+    assert!(!sees_it_from((3, 8)), "beside its base");
+}
+
 /// The Mercy Rule's notation is composed once, in the engine, so the
 /// finish screen, the play-on plate and anything else reading `/state`
 /// denote the same win the same way.
