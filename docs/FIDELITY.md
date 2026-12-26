@@ -7336,8 +7336,31 @@ ahead. It also put the host's CO2, which counts in points, on a board that
 counts in thousandths of one: 500 points of ours read as half a point, and the
 Carbon Recapture project's value saw a clean world.
 
-Still open: whether Carbon Recapture lowers the turn's penalty as well as the
-lifetime total. No logged game ran it.
+## A world that cools again (2026-12-25)
+
+Carbon Recapture takes from the world's CO2, and in six of 330 logged games rivals
+took it below zero. The library adds up every player's total, plus or minus,
+and nothing stops it at zero (`5717ec`). So:
+
+- **Fewer disasters.** The climate screen's chances go on down the same line. In
+  `civvis-t12-20261220T220542Z` a flood, a storm and a drought read 23%, 13% and 6%
+  at 16.2 degrees, 6%, 5% and 2% at none, and -15%, -3% and -1% at -19.4. The library
+  keeps a slice that is less than nothing (`f908dc`, `57b4d8`): the turn's roll adds
+  it back, and it can never be struck. The engine stopped the total at zero.
+- **The sea does not fall.** The level fell from 32 to -39 there, and the Flood
+  Barrier in Mecca cost 1,600 from turn 197 to 251. A simulated game had this right. A
+  board rebuilt from a live game took the sea from the turn's level, so it asked 200.
+  It now takes the highest level in the event log. It also threw away a total
+  below zero and counted our own CO2 as the world's.
+
+**One rise of the sea a turn.** The turn has one event, and a rise is one
+(`6442e8` stops at the first that is due). A world that gains two points in a
+turn has its rises on two turns; the engine had both at once. In
+`civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
+sank that turn and the 3 m land flooded on the next.
+
+Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
+turn. Only rivals have run it.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
