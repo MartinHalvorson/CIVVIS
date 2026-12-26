@@ -1021,7 +1021,7 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let (mut game, _home, target, _) = game_with_spy_cities(774_293);
     let city = game.cities.get_mut(&target).unwrap();
     for exit in ["aerodrome", "harbor", "commercial_hub"] {
-        city.districts.remove(&Name::new(exit));
+        city.districts.remove(Name::new(exit));
     }
     let site = city.owned_tiles[0];
     let waits = |game: &mut Game| {
