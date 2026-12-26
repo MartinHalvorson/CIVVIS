@@ -795,7 +795,7 @@ impl Game {
         node: &str,
         first: bool,
     ) {
-        self.refresh_district_tally(pid);
+        self.compare_every_district_family(pid);
         let effects = if technology {
             // A free technology can skip selection altogether.
             self.players[pid].banked_eurekas.remove(&Name::new(node));

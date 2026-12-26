@@ -743,7 +743,7 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     game.sync_governor_cities(0);
     let district_site = game.district_sites(city, crate::name!("campus"))[0];
     let district_cost =
-        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85);
+        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus") * 4.0 * 0.85);
     let gold_before = game.players[0].gold;
     game.do_buy_district(0, city, "campus", district_site, "gold")
         .unwrap();
