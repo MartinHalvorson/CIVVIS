@@ -195,9 +195,11 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
-engine_build=(cargo rustc --lib
-  --target wasm32-unknown-unknown --release --crate-type cdylib
-  ${inline_args[@]+-- "${inline_args[@]}"})
+engine_build=(cargo rustc --lib --target wasm32-unknown-unknown --release --crate-type cdylib)
+# The flags go to every crate the engine is made of. After the command's `--`
+# they reach only the last one, and since 2026-12 the engine is five.
+engine_flags() { local IFS=$'\x1f'; printf '%s' "$*"; }
+export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"})"
 
 # Which code a game runs, and how often, from two games played in an engine
 # that counts (tools/engine_profile.py). Told that, the compiler makes an
@@ -239,8 +241,8 @@ if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
 else
   (
     cd "$engine_tree"
-    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}" \
-      ${guide_args[@]+"${guide_args[@]}"}
+    CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"} ${guide_args[@]+"${guide_args[@]}"})" \
+      CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
