@@ -1585,6 +1585,10 @@ pub struct StateRival {
     /// runs in `Game::process_diplomacy`).
     #[serde(default)]
     pub grievance_change_per_turn: Option<f64>,
+    /// Typed alliances the acting seat can propose to this declared friend
+    /// now. No menu on an older export gives no permission.
+    #[serde(default)]
+    pub alliance_offers: Vec<String>,
     /// `GetAllianceType` as `GameInfo.Alliances[i].AllianceType`
     /// (`ALLIANCE_MILITARY`, …), absent when the host answers `-1`; the level
     /// and the turns until expiry from the shipped Alliance tab.

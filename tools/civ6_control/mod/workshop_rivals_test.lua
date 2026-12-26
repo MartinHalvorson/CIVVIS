@@ -79,7 +79,8 @@ local function world(mode, multiplayer, hotseat, network, humanId)
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
         -- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
-        local own = {CIVVIS_LINEUP="mode", CIVVIS_OPEN_BOOK="open", CIVVIS_BONUSES="bonuses"}
+        local own = {CIVVIS_LINEUP="mode", CIVVIS_OPEN_BOOK="open", CIVVIS_BONUSES="bonuses",
+            CIVVIS_SHOW_STRATEGIES="showStrategies"}
         if own[key] then
             if h[own[key]] ~= nil then return h[own[key]] end
             return
@@ -528,7 +529,14 @@ for _, marked in ipairs({1,3,5}) do
     for id=1,5 do
         assert(not row:active(id,"WORKS"), "neither the app's turn nor a Firaxis turn belongs to the mod")
     end
+    -- One blocked handoff opens only that computer's priorities. Never
+    -- let it admit a human seat, a different rival or a Firaxis seat.
+    shared.CivvisAiFixRest = ",2,4,"..marked..","
+    assert(not row:active(marked,"WORKS"))
     row.players[marked].IsHuman = constant(false)
+    for id=0,5 do assert(row:active(id,"WORKS") == (id==marked)) end
+    shared.CivvisAiFixRest = ",2,4,"
+    assert(not row:active(marked,"WORKS"))
     row.turn = row.turn+1
     for id=1,5 do
         row:start(id)
@@ -1915,12 +1923,16 @@ local function reportUI(row)
     controls.ClockRows.CalculateSize=function() end
     function ctx:LookUpControl(path)
         if path=="/InGame/EndGameMenu/MainPanel" then return row.endPanel end
+        if path=="/InGame/DiplomacyRibbon/LeaderStack" then return assert(row.ribbon, "unexpected ribbon access") end
         assert(path=="/InGame/ReportsList/GlobalReportsStack")
         return {CalculateSize=function() end}
     end
     function ctx:SetInputHandler(fn) self.input=fn end
     local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal(),
-        TeamVictory=signal(),PlayerDefeat=signal()}
+        TeamVictory=signal(),PlayerDefeat=signal(),DiplomacyMeet=signal(),DiplomacyDeclareWar=signal(),
+        DiplomacyMakePeace=signal(),DiplomacyRelationshipChanged=signal(),DiplomacySessionClosed=signal(),
+        LocalPlayerTurnBegin=signal(),RemotePlayerTurnBegin=signal(),PlayerInfoChanged=signal(),
+        PlayerRestored=signal(),PlayerIntroduced=signal(),UserOptionChanged=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
         PartialScreenHooks_CloseReportsList=signal(),EndGameMenu_Shown=signal()}
     -- Every city stands on the shore of an unknown world: no place for another one (workshop_settle_test.lua has them).
@@ -1930,13 +1942,126 @@ local function reportUI(row)
         PlayersVisibility=row.env.PlayersVisibility or setmetatable({},{__index=constant(unknown)}),
         PlayerManager=setmetatable({GetAlive=constant({})},{__index=row.env.PlayerManager}),
         Map=setmetatable({GetPlot=constant(shore),GetPlotByIndex=constant(shore),GetAdjacentPlot=function() end},{__index=row.env.Map}),
-        Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
+        Locale={Lookup=function(s, leader, civ)
+            if s=="LOC_DIPLOMACY_DEAL_PLAYER_PANEL_TITLE" then return leader .. " / " .. civ end
+            return s
+        end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
     ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert((row.env.ExposedMembers.CivvisRivalsObserve ~= nil) == (row.hotseat or not row.env.GameConfiguration.IsAnyMultiplayer()))
     assert(controls.RivalsButton.parent)
     return buttons, controls, chart, ctx, events, lua
 end
+
+local function strategyNames()
+    local function load(row)
+        local _,_,_,_,events = reportUI(row)
+        events.LoadGameViewStateDone()
+        return events
+    end
+    -- Missing on old saves, false or zero on new ones. Even an open
+    -- playbook must not cause a read of the ribbon.
+    local old = world("holy")
+    old.open = true
+    load(old)
+    for _, value in ipairs({false, 0}) do old.showStrategies = value load(old) end
+    local network = world("site",true,false,1161765858)
+    network.showStrategies = true
+    load(network)
+
+    local function control(id, children, hidden)
+        return {GetID=constant(id),GetChildren=constant(children or {}),IsHidden=constant(hidden or false)}
+    end
+    local function ribbon(row, ...)
+        local children = {control("Top"), control("LeaderContainer", {}, true)}
+        local icons = {}
+        for _, id in ipairs({...}) do
+            local icon = control("Portrait")
+            icon.tip = "Leader "..id.." / Known empire "..id
+            function icon:GetToolTipString() return self.tip end
+            function icon:SetToolTipString(tip) self.tip = tip end
+            children[#children+1] = control("LeaderContainer", {control("StatBacking", {control("SelectButton", {icon})})})
+            icons[#icons+1] = icon
+        end
+        row.ribbon = control("LeaderStack", children)
+        row.players[0].GetMetTurn = function(self, id) return self.met[id] or -1 end
+        return unpack(icons)
+    end
+    local version = assert(report:match('local strategyVersion = "(%d*)"'))
+    local suffix = version == "" and "" or " "..version
+    local row = world("site")
+    row.showStrategies = true
+    row.properties.CivvisRivalsSite1 = "11=jack,1=holy,2=foundry,3=moonshot"
+    row.players[1].properties.CivvisHandicapDifficulty = 8
+    row.players[1].properties.CivvisRivalsMemory1 = "holy|tourist|30|0"
+    row.players[0].met[2] = 4
+    local inspected = false
+    row.players[3].GetProperty = function() inspected = true end
+    local me, first, second = ribbon(row, 0, 2, 1)
+    local plain, own = second.tip, me.tip
+    local events = load(row)
+    assert(me.tip == own and second.tip == plain)
+    assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS ProdMaxxer"..suffix, first.tip)
+    row.players[0].met[1] = 7
+    events.DiplomacyMeet(1,0)
+    local expected = plain.."[NEWLINE]Lv 8 (Deity) CIVVIS HolyRoller"..suffix
+    assert(second.tip == expected, second.tip)
+    events.LocalPlayerTurnBegin()
+    assert(second.tip == expected, "duplicate name on repeated refresh")
+    second.tip = plain
+    events.DiplomacySessionClosed()
+    assert(second.tip == expected, "lost name after the stock ribbon rebuilt")
+    first.tip = "custom tooltip"
+    events.UserOptionChanged()
+    assert(first.tip == "custom tooltip")
+    assert(not inspected, "read an unmet rival's properties")
+
+    -- The active planner can assign a different strategy from the fixed
+    -- pick, e.g. when a leader cannot recruit a Prophet.
+    for _, blocked in ipairs({false, true}) do
+        local fixed = world("holy")
+        fixed.showStrategies = true
+        fixed.players[0].met[1] = 1
+        fixed.env.ExposedMembers.CivvisSoloSeats = {[1]=true}
+        fixed.env.ExposedMembers.CivvisAiFixRest = ","
+        if blocked then
+            fixed.blocked[1] = {TraitType="BLOCK",GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+        end
+        local _, icon = ribbon(fixed, 0, 1)
+        load(fixed)
+        local handle = blocked and "JackOfAllTrades" or "HolyRoller"
+        assert(icon.tip == plain.."[NEWLINE]CIVVIS "..handle..suffix, icon.tip)
+    end
+
+    local split = world("split")
+    split.showStrategies = 1
+    split.players[0].met = {[1]=3,[2]=4,[3]=6}
+    split.env.ExposedMembers.CivvisSoloSeats = {[1]=true,[3]=true}
+    split.env.ExposedMembers.CivvisAiFixRest = ",2,4,"
+    split.env.ExposedMembers.CivvisSoloPlans = {[1]="siege"}
+    split.env.PlayerConfigurations[1].GetHandicapTypeID = constant(41)
+    split.info.Difficulties = {[41]={DifficultyType="DIFFICULTY_PRINCE"}}
+    split.env.PlayerConfigurations[2] = split.env.PlayerConfigurations[1]
+    local _, civvis, firaxis, jack = ribbon(split, 0, 1, 1, 3)
+    load(split)
+    assert(civvis.tip == plain.."[NEWLINE]Lv 4 (Prince) CIVVIS SiegeTheDay"..suffix, civvis.tip)
+    assert(firaxis.tip == plain, "Firaxis copy of the same leader")
+    assert(jack.tip:find("CIVVIS JackOfAllTrades",1,true))
+
+    local hot = world("mixed",true,true)
+    hot.showStrategies = true
+    hot.players[2].IsHuman = constant(true)
+    hot.players[0].met[1] = 3
+    hot.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
+    local _, human, rival = ribbon(hot, 0, 2, 1)
+    local change = load(hot)
+    assert(human.tip == "Leader 2 / Known empire 2" and rival.tip:find("CIVVIS TouristTrap",1,true))
+    hot.env.Game.GetLocalPlayer = constant(2)
+    hot.players[2].GetMetTurn = hot.players[0].GetMetTurn
+    change.LocalPlayerChanged()
+    assert(rival.tip == plain, "the next person has not met this rival")
+end
+strategyNames()
 
 -- The same game may have a UI on one peer and none on another. Host AI
 -- polls may precede the turn event. Neither can change the saved choices.
@@ -2229,6 +2354,11 @@ local function appReport(mode, prefix)
         expect("CIVVIS "..state)
         assert(controls.Connection.tip:find(prefix,1,true) and controls.Connection.tip:find("built%-in"))
     end
+    shared.CivvisRivalsEngine = "missed turn"
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS partial")
+    expect("CIVVIS partial")
+    assert(controls.Connection.tip:find("retry automatically") and controls.Connection.tip:find("Civ VI"))
     local rest = shared.CivvisAiFixRest
     shared.CivvisAiFixRest = nil
     for _, reason in ipairs({"unavailable", "time limit", "missing seat", "invalid decision", "wrong seat"}) do

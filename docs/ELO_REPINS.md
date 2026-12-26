@@ -4031,3 +4031,29 @@ The engine before this change measures **15,490 decisions /
 `0x104a_cc1d_6746_df27`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v150 (2026-12-26) — only a unit told to fortify digs in
+
+A soldier left idle stays as it is until it is told to fortify, a Fort gives its bonus to the
+unit that steps in and not again every turn, and a government changes free only on a turn a
+civic is finished or a policy slot comes or goes. The controllers now give the order themselves
+and wait for such a turn. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The corrected engine measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v151 (2026-12-26) — every planned route stops at a cliff
+
+A unit cannot embark or land across a cliff, and a route search now asks about that on every step.
+It asked on the next step only, so units were led to shores they could not climb. The choice of a
+new city's site, the count of ground left to settle and the shore an invasion gathers beside ask it
+too. The rule is in `FIDELITY.md`, "Cliffs: which ones there are, and what opens them".
+
+The engine before this change measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The corrected engine measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

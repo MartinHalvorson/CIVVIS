@@ -3257,8 +3257,7 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 }
 
 /// Whether the bank is held for the World Congress: a met rival, or the seat
-/// itself, has reached [`FAVOR_HOLD_DVP`] (ten points at a Hot Seat table,
-/// [`hotseat_favor`]), on a table where those points can win
+/// itself, has reached [`FAVOR_HOLD_DVP`] on a table where those points can win
 /// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
 /// old sale.
 ///
@@ -3381,31 +3380,23 @@ fn plan_races_diplomacy(plan: Option<(&str, Option<&str>)>) -> bool {
     plan.is_some_and(|(_, victory)| victory == Some("diplomatic"))
 }
 
-/// Drop the planner's alliance orders unless the seat is assigned the
-/// Diplomatic lane ([`plan_races_diplomacy`]): an alliance forbids a war on
-/// the ally, and the domination campaign planner does not price that. The
-/// agent's `CivvisAllianceStep` refuses them off the lane too; holding them
-/// here keeps eight to fifteen refusals a game out of the order ledger.
-/// `culture_allies` (`culture-seat-allies` armed on a seat aiming at
-/// Culture, or `science-seat-allies` on one aiming at Science) keeps them for
-/// that lane as well; the agent takes them under `CultureAllies` /
-/// `ScienceAllies`. `shield` is the host player and alliance type
-/// `military-alliance-shield-2` asked this turn
-/// ([`AdvancedAi::military_alliance_shield_ask`]): that one order crosses on
-/// every lane, since that desk prices the Domination target and prey itself,
-/// and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
-/// for version two's other kinds, `ShieldAllies`. Returns how many were
-/// dropped.
+/// Drop the planner's alliance orders on a lane that does not send them
+/// ([`AdvancedAi::lane_alliances_cross`]): an alliance forbids a war on the ally,
+/// and the domination campaign planner does not price that. The agent's
+/// `CivvisAllianceStep` refuses them off the lane too; holding them here keeps
+/// eight to fifteen refusals a game out of the order ledger. The desks do not ask
+/// on such a lane ([`AdvancedAi::hold_lane_alliances`]), so this is the backstop.
+/// `shield` is the host player and alliance type `military-alliance-shield-2`
+/// asked this turn ([`AdvancedAi::military_alliance_shield_ask`]): that one order
+/// crosses on every lane, since that desk prices the Domination target and prey
+/// itself, and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
+/// for version two's other kinds, `ShieldAllies`. Returns how many were dropped.
 fn drop_off_lane_alliances(
-    plan: Option<(&str, Option<&str>)>,
-    culture_allies: bool,
+    lane_crosses: bool,
     shield: Option<(i64, &str)>,
     orders: &mut Vec<Order>,
 ) -> usize {
-    if plan_races_diplomacy(plan)
-        || (culture_allies
-            && plan.is_some_and(|(_, victory)| matches!(victory, Some("culture" | "science"))))
-    {
+    if lane_crosses {
         return 0;
     }
     let before = orders.len();
@@ -3613,7 +3604,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || victory_off || state.deals.is_some() {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -4740,23 +4731,21 @@ fn filter_live_fortify_orders(
         let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
             return true;
         };
-        if matches!(
-            verb,
-            "MOVE_TO"
-                | "SWAP"
-                | "CAPTURE"
-                | "UPGRADE"
-                | "DELETE"
-                | "FORM_CORPS"
-                | "FORM_ARMY"
-                | "CONDEMN_HERETIC"
-                | "REBASE"
-                | "PATROL"
-                | "ATTACK"
-                | "RANGE_ATTACK"
-                | "AIR_ATTACK"
-                | "PILLAGE"
-        ) {
+        if spends_unit_action(verb)
+            || matches!(
+                verb,
+                "MOVE_TO"
+                    | "SWAP"
+                    | "CAPTURE"
+                    | "UPGRADE"
+                    | "DELETE"
+                    | "FORM_CORPS"
+                    | "FORM_ARMY"
+                    | "CONDEMN_HERETIC"
+                    | "REBASE"
+                    | "PATROL"
+            )
+        {
             prior_moved_or_acted.insert(unit);
             return true;
         }
@@ -4791,6 +4780,22 @@ fn filter_live_fortify_orders(
         true
     });
     before - orders.len()
+}
+
+/// Combat, raids and a drop spend the unit's opportunity to fortify.
+/// Remember them both in the current batch and on later boards this turn.
+fn spends_unit_action(verb: &str) -> bool {
+    matches!(
+        verb,
+        "ATTACK"
+            | "RANGE_ATTACK"
+            | "AIR_ATTACK"
+            | "PILLAGE"
+            | "PRIORITY_TARGET"
+            | "PARADROP"
+            | "PLUNDER_TRADE_ROUTE"
+            | "BUILD_RAILROAD"
+    )
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked

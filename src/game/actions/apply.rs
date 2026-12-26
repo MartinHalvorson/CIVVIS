@@ -184,6 +184,7 @@ impl Game {
             | Action::ContributeProject { unit, .. }
             | Action::ContributeDistrict { unit, .. }
             | Action::PerformConcert { unit }
+            | Action::RetireGreatPerson { unit }
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
             | Action::ClearContamination { unit }
@@ -315,6 +316,7 @@ impl Game {
                 self.do_contribute_district(pid, *unit, *city)
             }
             Action::PerformConcert { unit } => self.do_perform_concert(pid, *unit),
+            Action::RetireGreatPerson { unit } => self.do_retire_great_person(pid, *unit),
             Action::Pillage { unit } => self.do_pillage(pid, *unit),
             Action::RepairImprovement { unit } => self.do_repair_improvement(pid, *unit),
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),

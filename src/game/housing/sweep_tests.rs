@@ -100,21 +100,19 @@ const HOUSES_MORE: [(&str, &str); 6] = [
     ("mass_production", "housing_after_mass_production"),
 ];
 
-/// The sweep as it stood: distance first, then pillage, then the improvement,
-/// the civics read again at every improved plot.
+/// The sweep as it stood, pillage first and then the improvement, the civics
+/// read again at every improved plot. Its own Housing asks for three tiles.
 fn improvements_oracle(game: &Game, city: &City) -> f64 {
     let mut total = 0.0;
-    for pos in city
-        .owned_tiles
-        .iter()
-        .filter(|p| game.wdist(city.pos, **p) <= 3)
-    {
+    for pos in &city.owned_tiles {
         if game.map.tiles[pos].pillaged {
             continue;
         }
         if let Some(improvement) = game.map.tiles[pos].improvement.as_deref() {
             let spec = game.rules.improvements.get(improvement).unwrap();
-            total += spec.housing;
+            if game.wdist(city.pos, *pos) <= 3 {
+                total += spec.housing;
+            }
             let player = &game.players[city.owner];
             for (by, more) in HOUSES_MORE {
                 let by = Name::new(by);
@@ -259,7 +257,17 @@ fn six_improvements_house_one_more_in_their_time() {
         } else {
             game.players[0].civics.insert(by);
         }
-        let game = game.clone();
+        let mut game = game.clone();
         assert_eq!(improvements(&game), bare + first + 1.0, "{improvement}");
+        // Four tiles off it has nothing of its own, and still the one more:
+        // 2,301 of 2,301 readings of cities with such a Kampung.
+        let far = game.wring(middle, 4)[0];
+        let tile = game.map.tiles.get_mut(&far).unwrap();
+        tile.improvement = Some(Name::new(improvement));
+        tile.pillaged = false;
+        let owned = &mut game.cities.get_mut(&city).unwrap().owned_tiles;
+        owned.push(far);
+        let game = game.clone();
+        assert_eq!(improvements(&game), bare + first + 2.0, "{improvement}");
     }
 }

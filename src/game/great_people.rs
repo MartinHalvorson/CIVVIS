@@ -15,7 +15,7 @@ use super::*;
 use crate::small_list::SmallList;
 
 mod errands;
-mod gifts;
+pub(super) mod gifts;
 mod great_library;
 #[cfg(test)]
 mod market_price_tests;
@@ -569,7 +569,7 @@ impl GpActivationBlocker<'_> {
                 "this Great Person requires an active {}",
                 pretty(district.as_str())
             ),
-            Self::NeedsPort => "this Great Admiral requires a coastal city or a Harbor".into(),
+            Self::NeedsPort => "a Great Admiral requires a coastal city or a Harbor".into(),
             Self::NeedsLandFormationUnit => {
                 "this Great General requires a military land unit".into()
             }
@@ -1607,7 +1607,6 @@ impl Game {
             return;
         }
         self.send_waiting_great_people(pid);
-        self.comandantes_retire(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -1733,6 +1732,13 @@ impl Game {
         }
         if self.leader_never_attracts(pid, kind) {
             return Err(GpActivationBlocker::LeaderNeverAttracts);
+        }
+        if self.takes_the_field(pid, kind) {
+            // Where they retire is for later.
+            return match self.commander_station(pid, kind) {
+                Some(_) => Ok(()),
+                None => Err(GpActivationBlocker::NeedsPort),
+            };
         }
         // The live named offer is authoritative. Its exported blocker above
         // carries the host's actual district requirement; applying CIVVIS's
@@ -1987,6 +1993,12 @@ impl Game {
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
         self.award_nobel_favor(pid);
+        if self.takes_the_field(pid, kind) {
+            self.field_commander(pid, &id, &spec);
+            self.rivals_learn_of_great_person(pid, kind);
+            self.refresh_great_person_offers();
+            return Ok(());
+        }
         let activations = spec.charges
             + if kind == "engineer" {
                 self.empire_wonder_effect(pid, crate::name!("great_engineer_charges")) as usize
@@ -2026,17 +2038,22 @@ impl Game {
 
     /// Vatican City: 400 pressure to every city within 10 tiles of a Great
     /// Person as they act, for the religion their player founded or, without
-    /// one, that of more than half their cities (`0x9fb1c0`). A person has no
-    /// place on the map here, so their player's largest city stands in for it.
-    pub(super) fn vatican_great_person_pressure(&mut self, pid: usize) {
+    /// one, that of more than half their cities (`0x9fb1c0`). Only a General
+    /// or an Admiral stands `at` a tile; for anybody else it is their player's
+    /// largest city.
+    pub(super) fn vatican_great_person_pressure(&mut self, pid: usize, at: Option<Pos>) {
         if !self.grants_city_state_unique_bonus(pid, "Vatican City") {
             return;
         }
-        let Some(source) = self.cities.with_ids_for_owner(pid, |cids| {
-            cids.iter()
-                .copied()
-                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
-        }) else {
+        let largest = || {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter()
+                    .copied()
+                    .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+                    .map(|cid| self.cities[&cid].pos)
+            })
+        };
+        let Some(source_pos) = at.or_else(largest) else {
             return;
         };
         let founded = self.players[pid].religion.as_deref();
@@ -2044,7 +2061,6 @@ impl Game {
             return;
         };
         let religion = religion.to_string();
-        let source_pos = self.cities[&source].pos;
         let targets: Vec<u32> = self
             .cities
             .values()
@@ -2088,12 +2104,27 @@ impl Game {
         pid: usize,
         spec: &crate::rules::GreatPersonSpec,
     ) {
+        self.great_person_acts(pid, spec, None);
+    }
+
+    /// What `spec` does when used `at` a tile. Only a Great General or Admiral
+    /// stands on one; the best place is chosen for everybody else.
+    pub(super) fn great_person_acts(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::GreatPersonSpec,
+        at: Option<Pos>,
+    ) {
         if let Some(amount) = spec.effects.get("gold") {
             self.players[pid].gold += self.game_speed.scale(*amount);
         }
-        self.grant_great_person_gifts(pid, spec);
+        self.grant_great_person_gifts(pid, spec, at);
         if spec.effects.contains_key("plot_luxury") {
-            if let Some(luxury) = self.luxury_to_send_home(pid) {
+            let luxury = match at {
+                Some(at) => self.luxury_seen_on(pid, at),
+                None => self.luxury_to_send_home(pid),
+            };
+            if let Some(luxury) = luxury {
                 self.keep_luxury_at_the_capital(pid, luxury);
             }
         }
@@ -2115,11 +2146,19 @@ impl Game {
                 self.expand_borders(city);
             }
         }
-        if let Some(city) = self.great_person_trade_city(pid, &spec.kind) {
+        let ship = spec.effects.get("free_quadrireme").copied().unwrap_or(0.0) > 0.0;
+        if let Some(at) = at.filter(|_| ship) {
+            self.start_near(crate::name!("quadrireme"), pid, &[at]);
+        }
+        let city = match at {
+            Some(at) => self.own_city_of_tile(pid, at),
+            None => self.great_person_trade_city(pid, &spec.kind),
+        };
+        if let Some(city) = city {
             if spec.effects.get("free_trader").copied().unwrap_or(0.0) > 0.0 {
                 self.place_new_unit("trader", pid, self.cities[&city].pos);
             }
-            if spec.effects.get("free_quadrireme").copied().unwrap_or(0.0) > 0.0 {
+            if ship && at.is_none() {
                 self.place_new_unit("quadrireme", pid, self.cities[&city].pos);
             }
             if let Some(amount) = spec.effects.get("destination_foreign_trade_gold") {
@@ -2145,14 +2184,18 @@ impl Game {
                     .or_insert(0) += amount.round() as i64;
             }
         }
-        self.promote_for_a_great_person(pid, spec, false);
+        self.promote_for_a_great_person(pid, spec, false, at);
         for (effect, domain) in [
             ("land_unit_formation", "land"),
             ("naval_unit_formation", "sea"),
         ] {
             if let Some(formation) = spec.effects.get(effect) {
                 let formation = (*formation as u8).min(2);
-                if let Some(unit) = self.great_person_formation_unit(pid, formation, domain) {
+                let unit = match at {
+                    Some(at) => self.soldier_with_commander(pid, spec, at),
+                    None => self.great_person_formation_unit(pid, domain),
+                };
+                if let Some(unit) = unit {
                     self.set_unit_formation(unit, formation);
                     if formation == 1 {
                         bump(&mut self.players[pid], "corps");
@@ -2334,6 +2377,7 @@ impl Game {
         pid: usize,
         spec: &crate::rules::GreatPersonSpec,
         sea: bool,
+        at: Option<Pos>,
     ) {
         let key = if sea {
             "naval_unit_promotion_level"
@@ -2342,7 +2386,11 @@ impl Game {
         };
         let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
         for _ in 0..effect(key).round() as usize {
-            let Some(unit) = self.great_person_promotion_unit(pid, sea) else {
+            let unit = match at {
+                Some(at) => self.soldier_with_commander(pid, spec, at),
+                None => self.great_person_promotion_unit(pid, sea),
+            };
+            let Some(unit) = unit else {
                 break;
             };
             self.earn_next_promotion(unit);
@@ -2350,22 +2398,32 @@ impl Game {
         }
     }
 
-    fn great_person_promotion_unit(&self, pid: usize, sea: bool) -> Option<u32> {
+    /// `ActionRequiresUnitCanGainExperience`.
+    pub(super) fn has_a_promotion_to_earn(&self, uid: u32) -> bool {
+        let state = &self.units[&uid];
+        if state.level >= 8 {
+            return false;
+        }
+        let spec = &self.rules.units[state.kind];
+        spec.class == "military"
+            && spec.earns_xp
+            && !spec.promotion_class.is_empty()
+            && !self.promotion_pending(uid)
+    }
+
+    pub(in crate::game) fn great_person_promotion_unit(
+        &self,
+        pid: usize,
+        sea: bool,
+    ) -> Option<u32> {
         self.units.with_owner_ids(pid, |uids| {
             uids.iter()
                 .copied()
                 .filter(|&uid| {
-                    let state = &self.units[&uid];
-                    if state.level >= 8 {
-                        return false;
-                    }
-                    let spec = &self.rules.units[state.kind];
-                    spec.class == "military"
-                        && spec.domain.as_deref() != Some("air")
-                        && (spec.domain.as_deref() == Some("sea")) == sea
-                        && spec.earns_xp
-                        && !spec.promotion_class.is_empty()
-                        && !self.promotion_pending(uid)
+                    let domain = self.rules.units[self.units[&uid].kind].domain.as_deref();
+                    domain != Some("air")
+                        && (domain == Some("sea")) == sea
+                        && self.has_a_promotion_to_earn(uid)
                 })
                 .max_by_key(|&uid| {
                     let state = &self.units[&uid];
@@ -2396,14 +2454,20 @@ impl Game {
         })
     }
 
-    fn great_person_formation_unit(&self, pid: usize, formation: u8, domain: &str) -> Option<u32> {
+    /// The strongest with a `STANDARD_MILITARY_FORMATION`, which all four who form
+    /// one ask for: Santa Cruz makes an Armada of a single ship, not of a Fleet.
+    pub(in crate::game) fn great_person_formation_unit(
+        &self,
+        pid: usize,
+        domain: &str,
+    ) -> Option<u32> {
         let sea = domain == "sea";
         self.units.with_owner_ids(pid, |uids| {
             uids.iter()
                 .copied()
                 .filter(|&uid| {
                     let unit = &self.units[&uid];
-                    if unit.formation >= formation {
+                    if unit.formation > 0 {
                         return false;
                     }
                     let spec = &self.rules.units[unit.kind];
@@ -2581,37 +2645,5 @@ impl Game {
             .remembered((pid, kind.to_string(), additional), || {
                 self.can_house_great_works_fast(pid, kind, additional)
             })
-    }
-
-    /// Great People are recruited and retired immediately in this rules
-    /// model, so they cannot physically stand beside a battle. Preserve the
-    /// shipped Moment's useful semantics by letting each recruited General or
-    /// Admiral oversee one future offensive in its matching domain.
-    pub(super) fn note_great_person_assisted_kill(&mut self, pid: usize, attacker: &Unit) {
-        if self.rules.units[attacker.kind].class != "military" {
-            return;
-        }
-        let kind = match self.rules.units[attacker.kind].domain.as_deref() {
-            Some("sea") => "admiral",
-            Some("air") => return,
-            _ => "general",
-        };
-        let person = self.players[pid].great_people.iter().find(|person| {
-            self.rules
-                .great_people
-                .get(person)
-                .is_some_and(|spec| spec.kind == kind)
-                && !self.players[pid]
-                    .counters
-                    .contains_key(&format!("historic_moment:assisted_kill:{person}"))
-        });
-        if let Some(person) = person.cloned() {
-            let moment = if kind == "admiral" {
-                "MOMENT_UNIT_KILLED_ASSISTED_BY_ADMIRAL"
-            } else {
-                "MOMENT_UNIT_KILLED_ASSISTED_BY_GENERAL"
-            };
-            self.first_historic_moment(pid, &format!("assisted_kill:{person}"), Some(moment), None);
-        }
     }
 }

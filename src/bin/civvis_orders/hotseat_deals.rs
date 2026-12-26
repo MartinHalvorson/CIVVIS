@@ -63,12 +63,6 @@ pub(super) fn answer_orders(
         return (orders, notes);
     };
     let position = position_for(state, &board, lane);
-    // What a computer player offers for Favor is weighed against Favor that
-    // decides nothing here, not against another table's market.
-    let to_ai = Position {
-        idle_favor_gold: super::hotseat_favor::idle_point_gold(state),
-        ..position.clone()
-    };
     let works = own_works(state);
     let turn = i64::from(state.turn);
     let mut seen: BTreeSet<usize> = BTreeSet::new();
@@ -80,11 +74,17 @@ pub(super) fn answer_orders(
             notes.push(format!("own_price_deal={}:id_out_of_range", deal.from));
             continue;
         };
-        let position = if deal.from_kind == "ai" {
-            &to_ai
-        } else {
-            &position
-        };
+        // In Hot Seat, Firaxis's DealManager sometimes returns a one-sided
+        // AI counter giving small Gold for nothing (`give: []`). Ignore those
+        // glitch offers instead of farming free Gold from computer players.
+        if deal.from_kind == "ai" && deal.terms.give.is_empty() {
+            notes.push(format!(
+                "own_price_deal={}:ai_one_sided_gift_ignored",
+                deal.from
+            ));
+            continue;
+        }
+        let position = &position;
         let partner = state.rivals.iter().find(|rival| rival.player == deal.from);
         let mut refused = answer::refused_terms(&board.outcomes, deal.from, turn);
         if board.is_person(deal.from) {
@@ -730,6 +730,13 @@ mod tests {
         offer["give"] = serde_json::json!([]);
         offer["get"] = serde_json::json!([{"type":"GOLD","amount":15,"duration":0}]);
         let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(rendered(&orders), original[1..]);
+        assert_eq!(notes[0], "own_price_deal=1:ai_one_sided_gift_ignored");
+
+        let offer = &mut state.deals.as_mut().unwrap()["incoming"][0];
+        offer["give"] = serde_json::json!([{"type":"RESOURCE","name":"RESOURCE_HORSES","amount":10,"duration":0}]);
+        offer["get"] = serde_json::json!([{"type":"GOLD","amount":200,"duration":0}]);
+        let (orders, notes) = answer_orders(&state, lane);
         assert_eq!(orders[0].subject, Some(1));
         assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
         assert_eq!(orders[0].pos, Some((5101, 0)));
@@ -758,34 +765,30 @@ mod tests {
         assert!(notes[0].starts_with("own_price_deal=1:ai_accept_only:REJECT:"));
     }
 
-    /// Game 6, seat 1, turn 81: we asked for 133 Gold, RHAI answered twenty a
-    /// turn for our 96 Favor, and the seat let it lapse at 5.5 a point.
     #[test]
-    fn idle_favor_goes_for_what_a_computer_player_pays() {
+    fn ai_favor_offers_use_standard_market_valuation() {
         use civvis::ai::VictoryTarget::{Diplomacy, Science};
         let mut state = canada_with_deals(0);
         state.favor = Some(116.0);
         state.world_era = Some(2);
-        let offered = |per_turn: i64| {
+        let offered = |lump: i64| {
             serde_json::json!({"v": 1,
                 "counterparts": [{"player": 3, "kind": "ai"}],
                 "incoming": [{"from": 3, "id": 1892196625, "from_kind": "ai",
                     "give": [{"type": "FAVOR", "amount": 96}],
-                    "get": [{"type": "GOLD", "amount": per_turn, "duration": 30}]}]})
+                    "get": [{"type": "GOLD", "amount": lump, "duration": 0}]}]})
         };
-        state.deals = Some(offered(20));
+        // Below the standard market price (~5.5 Gold/Favor), an AI offer is not
+        // accepted via a Hot Seat fire-sale discount.
+        state.deals = Some(offered(400));
+        assert!(answer_orders(&state, Some(Science)).0.is_empty());
+        // A full market offer still clears for a non-Diplomacy seat, while a
+        // Diplomacy seat keeps its votes.
+        state.deals = Some(offered(700));
         let (orders, notes) = answer_orders(&state, Some(Science));
         assert_eq!(orders.len(), 1, "{notes:?}");
         assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
-        // A Diplomacy seat's Favor is its votes.
         assert!(answer_orders(&state, Some(Diplomacy)).0.is_empty());
-        // RHAI's token answers stay where they are.
-        state.deals = Some(offered(3));
-        assert!(answer_orders(&state, Some(Science)).0.is_empty());
-        // From ten points on the bank is votes again.
-        state.deals = Some(offered(20));
-        state.dvp = Some(super::super::hotseat_favor::HOTSEAT_FAVOR_HOLD_DVP);
-        assert!(answer_orders(&state, Some(Science)).0.is_empty());
     }
 
     fn issued(subject: i64, verb: &str, x: Option<i32>) -> super::super::IssuedOrder {

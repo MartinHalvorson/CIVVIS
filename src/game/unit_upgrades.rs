@@ -202,10 +202,12 @@ impl Game {
         let from = source.cost;
         let spec = self.rules.units.get_interned(target)?;
         // BASE + NET_PRODUCTION_PERCENT / 100 * GOLD_EQUIVALENT * max(0, dProd).
-        // The host differences two already speed-scaled Production costs and
-        // speed-scales its base separately; scaling the sum is the same linear
-        // map, and `units.json` holds the Standard-speed costs.
-        let net = (spec.cost - from).max(0.0)
+        // The host takes one unit's Production cost at the game's speed from the
+        // other's, each cut to a whole number (`GameCore_XP2.dll` 0xaf3e14), and
+        // scales its base by itself: a Black Army is 102 on Online, not 102.5,
+        // and costs a Horseman 125 Gold, not 130.
+        let whole = |cost: f64| self.game_speed.scale(cost).floor();
+        let net = (whole(spec.cost) - whole(from)).max(0.0)
             * (Self::UPGRADE_NET_PRODUCTION_PERCENT_COST / 100.0)
             * Self::GOLD_EQUIVALENT_OTHER_YIELDS;
         let bodies = match formation {
@@ -213,7 +215,7 @@ impl Game {
             1 => 2.0,
             _ => 3.0,
         };
-        let gold = self.game_speed.scale(Self::UPGRADE_BASE_COST + net) * bodies;
+        let gold = (self.game_speed.scale(Self::UPGRADE_BASE_COST) + net) * bodies;
         // UnitPanel_Expansion2.lua reads GetUpgradeResourceCost. The
         // material already supplied carries through a same-resource
         // upgrade, even when the new type costs more to build from scratch
@@ -478,6 +480,8 @@ impl Game {
         unit.attacks_left = 0;
         unit.fortified = false;
         unit.fortify_turns = 0;
+        self.share_beliefs_with_new_unit(uid);
+        self.shelter_units_at(pos);
         // A Corps or Army that upgrades counts with its bonus: 10 or 17 more on
         // every city's Strength. Joining units, or training a Fleet, does not
         // (14 logged games, 2026-12-24).

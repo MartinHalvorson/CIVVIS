@@ -160,6 +160,112 @@ fn a_charge_is_counted_once_for_each_place_and_turn() {
     );
 }
 
+/// A state row with one city and these people, `(name, charges)`, on the map.
+fn on_the_map(turn: u32, people: &[(&str, i64)]) -> String {
+    let units: Vec<String> = people
+        .iter()
+        .map(|(who, charges)| {
+            format!(
+                r#"{{"id":1,"kind":"UNIT_GREAT_ENGINEER","x":1,"y":1,"great_person":{{"individual":"GREAT_PERSON_INDIVIDUAL_{who}","charges":{charges}}}}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"kind":"state","turn":{turn},"cities":[{{"id":65536,"name":"Kerma","x":1,"y":1,"original_owner":0}}],"units":[{}]}}"#,
+        units.join(",")
+    )
+}
+
+/// Both readers on every state row of `rows`: who is used by then, and where.
+fn used_at_each_state(rows: &[String]) -> Vec<Vec<(String, crate::Pos)>> {
+    let raw = rows.join("\n");
+    let mut reader = UsedGreatPeople::before(Path::new(RUN), &raw);
+    let mut start = 0;
+    let mut found = Vec::new();
+    for line in rows {
+        reader.observe(line);
+        if line.contains("state") {
+            let mut by_row = state_from_json(line).unwrap();
+            let mut by_search = by_row.clone();
+            reader.record_on(&mut by_row);
+            through(Path::new(RUN), &raw, start).record_on(&mut by_search);
+            assert_eq!(by_row.great_people_used, by_search.great_people_used);
+            assert_eq!(by_row.great_people_used_at, by_search.great_people_used_at);
+            let placed = by_row.great_people_used_at.iter().map(|(who, _)| who);
+            assert_eq!(by_row.great_people_used, placed.cloned().collect());
+            found.push(by_row.great_people_used_at);
+        }
+        start += line.len() + 1;
+    }
+    found
+}
+
+/// Suleiman's Jane Drew: ordered at (31, 15) on turn 164, where nothing came of
+/// it, and used in Ankara, at (30, 11).
+#[test]
+fn a_person_who_still_stands_there_was_not_used() {
+    let row = |turn: u32, who: &str, x: i32, y: i32| {
+        format!(
+            r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":{x},"y":{y}}}"#
+        )
+    };
+    let at = crate::hex::offset_to_axial;
+    let drew = |x: i32, y: i32| ("jane_drew".to_string(), at(x, y));
+    let here = [("JANE_DREW", 1)];
+    let rows = [
+        on_the_map(164, &here),
+        row(164, "JANE_DREW", 31, 15),
+        on_the_map(164, &here),
+        on_the_map(165, &here),
+        row(168, "JANE_DREW", 30, 11),
+        // This row can be written before she goes; the next turn's settles it.
+        on_the_map(168, &here),
+        on_the_map(169, &[]),
+        on_the_map(170, &[]),
+    ];
+    let used = [drew(30, 11)];
+    let none: &[(String, crate::Pos)] = &[];
+    assert_eq!(
+        used_at_each_state(&rows),
+        [none, none, none, none, &used, &used]
+    );
+
+    // One charge of two is gone: used. Nobody is there to say: believed.
+    let roebling = |x: i32| ("john_a_roebling".to_string(), at(x, 5));
+    let rows = [
+        on_the_map(150, &[("JOHN_A_ROEBLING", 2)]),
+        row(150, "JOHN_A_ROEBLING", 4, 5),
+        on_the_map(151, &[("JOHN_A_ROEBLING", 1)]),
+        row(152, "JOHN_A_ROEBLING", 7, 5),
+        on_the_map(153, &[("JOHN_A_ROEBLING", 1)]),
+        row(154, "JOHN_A_ROEBLING", 9, 5),
+        on_the_map(155, &[]),
+    ];
+    let (first, both) = ([roebling(4)], [roebling(4), roebling(9)]);
+    assert_eq!(used_at_each_state(&rows), [none, &first, &first, &both]);
+}
+
+/// The break came right after the order, and the resumed game still shows her.
+#[test]
+fn the_resumed_game_says_whether_the_last_order_was_carried_out() {
+    let runs = std::env::temp_dir().join(format!("civvis-last-order-{}", std::process::id()));
+    let log = runs.join("game").join("events.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let first = [
+        on_the_map(54, &[("HYPATIA", 1), ("EUCLID", 1)]),
+        activation(54, "activated", "HYPATIA"),
+        activation(54, "activated", "EUCLID"),
+    ];
+    std::fs::write(&log, first.join("\n")).unwrap();
+    let raw = on_the_map(55, &[("HYPATIA", 1)]);
+    let mut state = state_from_json(&raw).unwrap();
+    let resumed = runs.join("game-cont1").join("events.jsonl");
+    through(&resumed, &raw, 0).record_on(&mut state);
+    let used: Vec<_> = state.great_people_used.into_iter().collect();
+    assert_eq!(used, ["euclid"]);
+    std::fs::remove_dir_all(&runs).unwrap();
+}
+
 #[test]
 fn what_a_person_left_in_a_city_is_on_the_board_and_stays_one_gift() {
     let told = |turn: u32, used: &[(&str, i32, i32)]| {

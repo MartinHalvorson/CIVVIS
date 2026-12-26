@@ -92,7 +92,7 @@ def site_ranks() -> list[str]:
     return sorted(keys, key=lambda key: -ratings[key]["elo"])
 
 
-def own_ai() -> dict[str, str]:
+def own_ai(version: str = "") -> dict[str, str]:
     """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
@@ -117,6 +117,7 @@ def own_ai() -> dict[str, str]:
             "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
+    payload["CivvisReport.lua"] += f'\nlocal strategyVersion = "{version}"\n' + source("StrategyNames.lua")
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
@@ -181,11 +182,22 @@ def release() -> dict[str, str]:
     return files(pages)
 
 
+def version_date() -> str:
+    """Use the build commit's day, as in strategies::civvis_name. Archives can lack Git."""
+    from _common import git
+    try:
+        day = git("show", "-s", "--format=%cs", "HEAD", cwd=SOURCE).strip().replace("-", "")
+    except OSError:
+        return ""
+    return day if re.fullmatch("[0-9]{8}", day) else ""
+
+
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
     extra = bonuses()
     seats = solo.payload(embedded=pages is not None)
-    payload = {**own_ai(), **extra, **seats}
+    # Only stamp the subscriber build. Benchmark identities depend on content alone.
+    payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
     actions = BONUS_ACTIONS + solo.actions()
     if pages is not None:
@@ -210,11 +222,12 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
 
 
 #: Every name the item puts where another mod could see it: database rows,
-#: game events, saved properties, `ExposedMembers` keys and file names. The two
+#: game events, saved properties, `ExposedMembers` keys and file names. The
 #: setup values stay shared, so one lineup setting reaches both builds.
-_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b)"), "CIVTRY_"),
                 # A trial has no engine seats. Keep the app's seat data private.
                 (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
+                (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))

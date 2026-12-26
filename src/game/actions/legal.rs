@@ -1172,6 +1172,9 @@ impl Game {
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
+            if self.can_retire_commander(pid, uid) {
+                acts.push(Action::RetireGreatPerson { unit: uid });
+            }
             if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
             }
@@ -1407,7 +1410,13 @@ impl Game {
     /// nuclear strikes, the Moon, Great People, governors and the rest of
     /// `EMPIRE`.
     fn push_empire_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
+        let may_change_government = self
+            .government_change_cost(pid)
+            .is_some_and(|price| price <= p.gold);
         for (g, spec) in &self.rules.governments {
+            if !may_change_government {
+                break;
+            }
             let ok = spec
                 .civic
                 .as_ref()
@@ -1758,14 +1767,9 @@ impl Game {
             .iter()
             .filter(|deal| deal.to == pid && deal.expires >= self.turn)
         {
-            // A peace clause is only acceptable while the war it settles
-            // is being fought and has run its minimum turns; offering the
-            // acceptance anyway would advertise an action that can only
-            // fail. Rejecting a dead offer stays available either way.
-            let settleable = !deal.peace
-                || (self.is_at_war(deal.from, deal.to)
-                    && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable && self.alliance_still_open(deal) {
+            // The acceptance of an offer that has died would be advertised
+            // only to be refused. Rejecting it stays available either way.
+            if self.deal_still_stands(deal).is_ok() {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });

@@ -103,6 +103,19 @@ do
 			end
 		end
 
+		-- Do not suppress Firaxis plans or Workshop priorities for a
+		-- reserved rival the game actually opened as a computer. A late
+		-- mark cannot give that turn back. Keep the roster for next time.
+		local others, missed = nil, {};
+		function bridge.turn(unmarked, turn)
+			if not live() or not started then return; end
+			X.CivvisAiFixRest = unmarked and others .. unmarked .. "," or others;
+			if unmarked then
+				missed[unmarked] = turn;
+				diagnostic("missed turn");
+			end
+		end
+
 		-- Stop at a regular checkpoint even if the UI clock has only
 		-- frame resolution. Only the generated engine calls this, from
 		-- inside its own Lua coroutine. No yield crosses a native callback.
@@ -110,6 +123,7 @@ do
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
 		local slice, limit, charged, draw = 0.024, 512, nil, 0;
+		local lastDraw, priorDraw = 0, 0;
 		local budget, deadline;
 		local function checkpoint()
 			budget = budget - 1;
@@ -133,9 +147,17 @@ do
 			local scale = tonumber(X.CivvisTimeScale) or 1;
 			if scale < 1 or scale > 4 then scale = 1; end
 			dt = math.max(0, dt or 0) / scale;
+			-- At 24 Hz a quiet frame costs 42 ms. Subtracting at most
+			-- 17 ms would charge the entire 24 ms slice before any work.
+			-- Require three quiet frames to raise the allowance above 60 Hz
+			-- timing, so a pause or a single slow draw cannot inflate it.
+			if not open or (not pending and not charged) then
+				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
+				draw = math.min(dt, math.max(1 / 60, quiet));
+				priorDraw, lastDraw = lastDraw, dt;
+			end
 			if not open then
 				watched, charged = nil, nil;
-				draw = math.min(dt, 1 / 60);
 				return;
 			end
 			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
@@ -146,6 +168,9 @@ do
 				-- the frame following a yield, excluding the normal UI draw.
 				-- A slow refresh rate alone must not starve every later seat.
 				local cost = charged > 0 and charged or math.max(0.001, dt - draw);
+				-- A refresh cap can hide a whole slice. In that case grow
+				-- by at most 12.5% per frame until the clock sees the work.
+				if charged == 0 and draw > 1 / 60 then cost = math.max(cost, slice * 0.8); end
 				limit = math.max(64, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
 				charged = nil;
 			end
@@ -184,18 +209,43 @@ do
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn and open.close == "agent";
 			end
-			function port.emit(kind, payload, line)
+			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
-					if X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
+					-- Another seat's receipt cannot confirm a retry. Wait for
+					-- each missed rival to dispatch on a later turn.
+					local state = X.CivvisRivalsEngine;
+					if state == "ready" or state == "missed turn" then
+						for id, turn in pairs(missed) do
+							if (seat == id and payload.turn > turn) or not Players[id]:IsAlive() then
+								missed[id] = nil;
+							end
+						end
+						if not next(missed) then diagnostic("active"); end
+					end
 					-- Counts from the dispatcher, not the board, plan or order details.
 					pcall(function()
-						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d\n",
-							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0));
+						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d queued=%d\n",
+							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
+					end);
+				elseif kind == "strike_reserve_released" and w.plan and type(payload.rows) == "number" then
+					-- A reserve whose target disappeared leaves the queue
+					-- without a host request. Count only explicit releases.
+					if w.releaseTurn ~= payload.turn then
+						w.releaseTurn, w.released = payload.turn, 0;
+					end
+					w.released = w.released + payload.rows;
+				elseif kind == "orders_queue" and w.plan then
+					-- Cumulative for this seat and turn, even when another
+					-- replan drains only watches. A rollover can arrive late.
+					pcall(function()
+						Automation.Log(string.format("CIVVIS_SOLO queue seat=%d turn=%d queued=%d applied=%d refused=%d released=%d\n",
+							seat, payload.turn, payload.queued, payload.applied, payload.refused,
+							w.releaseTurn == payload.turn and w.released or 0));
 					end);
 				end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
@@ -240,7 +290,7 @@ do
 		-- included body can acknowledge the invitation.
 		local wanted;
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
-		local function start(list)
+		local function start(list, rest)
 			if started or not live() then return false; end
 			wanted = {};
 			for _, id in ipairs(list) do wanted[id] = true; end
@@ -255,6 +305,8 @@ do
 				w.plan, w.config.VictoryLane = name, plans[name];
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
+			others = rest or ",";
+			X.CivvisAiFixRest = others;
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
 			pcall(function() Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n"); end);
@@ -262,6 +314,7 @@ do
 		end
 		CivvisEmbedded = {
 			start = start,
+			timeout = function() stop("time limit"); end,
 			advance = function(open, dt)
 				local ok, progressed = pcall(advance, open, dt);
 				if not ok then stop("update error"); return; end

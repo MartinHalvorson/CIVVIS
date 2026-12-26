@@ -56,6 +56,7 @@ fn head(g: &Game, city: u32) -> Option<Item> {
 fn government_after(difficulty: &str, gene: bool, running: &str) -> Option<String> {
     let (mut g, ai, _) = opening(difficulty, gene);
     g.players[0].government = Some(running.to_string());
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Science);
     g.players[0].government.clone()
 }
