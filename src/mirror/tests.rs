@@ -3821,6 +3821,46 @@ fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
     );
 }
 
+/// The host takes a Spy off the map while it travels and while a rival holds it, and
+/// keeps its slot. Read as free, those slots had several cities ordering a Spy at once,
+/// and all but one of them made nothing that turn.
+#[test]
+fn a_spy_on_its_way_or_in_a_rivals_hands_keeps_its_slot() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    // One Spy stands on the board in every case.
+    for (limit, travelling, captured, held, capacity, free) in [
+        (2, None, None, 1, 2, true),
+        (2, Some(0), Some(0), 1, 2, true),
+        (2, Some(1), Some(0), 2, 2, false),
+        (2, Some(0), Some(1), 1, 1, false),
+        (4, Some(1), Some(1), 2, 3, true),
+        (4, Some(2), Some(1), 3, 3, false),
+        (1, Some(0), Some(3), 1, 0, false),
+        (2, Some(-1), Some(-1), 1, 2, true),
+    ] {
+        let case = format!("{limit} slots, {travelling:?} travelling, {captured:?} captured");
+        state.spy_capacity = Some(limit);
+        state.spies_travelling = travelling;
+        state.spies_captured = captured;
+        live.sync(&snapshot, &state, 0);
+        let fresh = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        for board in [&live, &fresh] {
+            assert_eq!(board.game.spy_agents(0), held, "{case}");
+            assert_eq!(board.game.spy_capacity(0), capacity, "{case}");
+            assert_eq!(board.game.spy_agents(1), 0, "{case}: ours alone");
+        }
+        assert_eq!(live.game.can_produce(0, city, &spy), free, "{case}");
+        let saved = serde_json::to_string(&live.game).unwrap();
+        let restored: crate::game::Game = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.spy_agents(0), held, "{case}: after a save");
+    }
+}
+
 #[test]
 fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
     let (snapshot, mut state) = spy_slot_fixture();

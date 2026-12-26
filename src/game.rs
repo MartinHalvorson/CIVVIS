@@ -11665,6 +11665,9 @@ pub struct HostMirror {
     /// Own Spy limit reported by the live host, including leader bonuses.
     /// Only the mirrored player (seat zero) has an observation.
     pub observed_spy_capacity: Option<i64>,
+    /// Our Spies on their way to another city, whom no board shows: the host takes
+    /// them off the map until they arrive. They keep their slots.
+    pub observed_spies_travelling: Option<i64>,
     /// Exact Firaxis leader type for mirrored seats. CIVVIS models one leader
     /// per civilization, while Civ VI can seat alternates and personas; keeping
     /// the host type separate preserves identity without claiming their rules
