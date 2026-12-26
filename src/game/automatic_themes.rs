@@ -74,10 +74,6 @@ impl Game {
         let buildings = city
             .buildings
             .iter()
-            .filter(|hall| {
-                !city.pillaged_buildings.contains(*hall)
-                    && self.building_district_is_active(city, **hall)
-            })
             .map(|hall| (*hall, &self.rules.buildings[*hall].great_work_slots, 3));
         let wonders = city
             .wonders

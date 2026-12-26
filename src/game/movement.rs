@@ -1187,6 +1187,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    voi_chien: Name,
     berserker: Name,
     settler: Name,
     marsh: Name,
@@ -1231,6 +1232,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
         marsh: Name::new("marsh"),
@@ -1330,8 +1332,9 @@ struct AllowanceConditions {
 enum FavoredGround {
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
     /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
-    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft.
-    Trieu,
+    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft. In
+    /// the league only a Voi Chien has the 1, and a Giant Death Robot the 2 as well.
+    Trieu { abroad: u8 },
     /// `LONGSHIP_FASTER_COAST`: 1 on the coast (110 of 110 live, and none of 30
     /// on Ocean or in a city).
     Longship,
@@ -2485,15 +2488,27 @@ impl Game {
 
     #[inline]
     fn favored_ground(&self, u: &Unit, tables: &MovementTables) -> Option<FavoredGround> {
+        let names = movement_names();
         // Read for every unit's allowance, so the civilization's initial goes
         // before the look at its leader.
         if self.players[u.owner].civ.starts_with('V')
-            && (tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+            && ((tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+                || (u.kind == names.giant_death_robot
+                    && self.rules.abilities.trieu_features_robot > 0.0))
             && self.leader_combat(u.owner) == Some(LeaderCombat::Trieu)
         {
-            return Some(FavoredGround::Trieu);
+            let abilities = &self.rules.abilities;
+            let abroad = if u.kind == names.voi_chien {
+                abilities
+                    .trieu_unfriendly_movement
+                    .max(abilities.voi_chien_unfriendly_movement)
+            } else {
+                abilities.trieu_unfriendly_movement
+            };
+            return Some(FavoredGround::Trieu {
+                abroad: abroad as u8,
+            });
         }
-        let names = movement_names();
         if u.kind == names.viking_longship {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
@@ -2507,13 +2522,13 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
-            FavoredGround::Trieu => {
+            FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
                     feature == names.forest || feature == names.jungle || feature == names.marsh
                 });
                 match (wooded, landowner() == Some(owner)) {
                     (false, _) => 0,
-                    (true, false) => 1,
+                    (true, false) => abroad,
                     (true, true) => 2,
                 }
             }

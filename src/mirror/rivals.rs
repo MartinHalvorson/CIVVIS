@@ -126,8 +126,11 @@ pub(crate) fn apply_cheat_levels(
     if state.cheat_level == Some(0) {
         game.human_seats.remove(&0);
     }
-    if (state.seat.computer || state.cheat_level == Some(0)) && game.difficulty == "prince" {
-        game.ai_yield_rung = Some("prince".to_string());
+    // Contact changes which humans we see, never the computer players'
+    // Prince bonus. A yield calibration alone would still miss the XP.
+    let prince = game.difficulty == "prince";
+    if game.host_prince_bonuses != prince {
+        game.host_prince_bonuses = prince;
     }
 }
 
