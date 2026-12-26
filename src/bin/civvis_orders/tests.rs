@@ -4058,6 +4058,7 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
             (8, 6),
         ),
         (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
+        (Action::Jump { unit, to: target }, "MOVE_JUMP", (8, 6)),
         (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
         (
             Action::PlunderTradeRoute { unit },
@@ -4097,12 +4098,15 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
     );
     send(Action::Paradrop { unit, to: target }).unwrap();
     assert!(send(Action::Move { unit, to: target }).is_none());
+    send(Action::Jump { unit, to }).unwrap();
+    assert!(send(Action::Move { unit, to }).is_none());
     for missing in [
         Action::PriorityTarget {
             unit: u32::MAX,
             target,
         },
         Action::Paradrop { unit: u32::MAX, to },
+        Action::Jump { unit: u32::MAX, to },
         Action::BuildRailroad { unit: u32::MAX },
         Action::PlunderTradeRoute { unit: u32::MAX },
     ] {
@@ -4138,6 +4142,10 @@ fn tactical_commands_need_actual_receipts() {
         )
     };
     assert!(matches!(check("PARADROP", &after, &[]), Verdict::Verified));
+    assert!(matches!(check("MOVE_JUMP", &after, &[]), Verdict::Verified));
+    assert!(
+        matches!(check("MOVE_JUMP", &before, &[]), Verdict::Failed(reason) if reason == "not_jumped")
+    );
     assert!(
         matches!(check("PARADROP", &before, &[]), Verdict::Failed(reason) if reason == "not_paradropped")
     );
