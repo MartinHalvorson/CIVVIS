@@ -360,8 +360,7 @@ impl AdvancedAi {
         let origin = unit.pos;
         let hp = unit.hp;
         let max_moves = g.unit_max_moves(uid);
-        let depredation = g.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0;
-        let pillage_cost = (if depredation { 1.0_f64 } else { 3.0_f64 }).min(max_moves);
+        let pillage_cost = g.pillage_price(unit).min(max_moves);
 
         let mut tiles: Vec<Pos> = g
             .reachable(uid)

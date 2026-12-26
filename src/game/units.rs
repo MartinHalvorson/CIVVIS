@@ -122,6 +122,16 @@ impl Game {
         charges
     }
 
+    /// `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability: a Nau, an
+    /// Okihtcitaw, a Hetairoi and a Janissary come with the experience for their
+    /// next promotion, trained or upgraded into.
+    pub(super) fn kind_starts_promoted(&self, kind: &str) -> bool {
+        self.rules.units[kind]
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .is_some_and(|free| free > 0.0)
+    }
+
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
@@ -215,13 +225,7 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
-        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
-        if spec
-            .effects
-            .get_name(crate::name!("free_promotion"))
-            .unwrap_or(0.0)
-            > 0.0
-        {
+        if self.kind_starts_promoted(kind) {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
         if spec.class == "military"

@@ -437,6 +437,7 @@ impl Game {
         let class = self.rules.units[&target].promotion_class.clone();
         let charges = self.rules.units[&target].charges;
         let resource = self.rules.units[&target].requires_resource;
+        let promoted = self.kind_starts_promoted(target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
             if resources > 0.0 {
@@ -465,6 +466,9 @@ impl Game {
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();
+        if promoted {
+            unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
+        }
         if charges > 0 {
             unit.charges = charges;
         }
