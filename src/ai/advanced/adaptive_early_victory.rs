@@ -44,9 +44,9 @@
 //! (`docs/GENE_SCREEN.md`), a seat assigned Religion won 26 of 60 games at Deity
 //! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
-//! assigned Diplomacy 13 and 60. Against RHAI v5 it keeps the old order: there
-//! the Religion opening won 2 of 25 games at King and the Science one 10. With
-//! Religion and Diplomacy both closed it opens on Culture, not Science: on the
+//! assigned Diplomacy 13 and 60. The same opponent-general rule applies
+//! regardless of which rival AI mod is installed. With Religion and Diplomacy
+//! both closed it opens on Culture, not Science: on the
 //! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
 //! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
 //!
@@ -123,8 +123,8 @@ impl AdvancedAi {
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             None => Self::team_opening(g, pid),
-            Some(majors) if majors > 2 && super::battle_planner::mirrored_board(g, pid) => {
-                Self::opening_among_strangers(g, pid, majors)
+            Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
+                self.opening_among_strangers(g, pid, majors)
             }
             // With Diplomacy closed the plans were level from here on.
             Some(CRUSADE_MAJORS..)
@@ -327,10 +327,15 @@ impl AdvancedAi {
     /// terms and Culture with more; against a difficulty bonus Religion
     /// ([`Self::strangers_at_a_bonus`]), Culture with both Religion and
     /// Diplomacy closed, then Diplomacy, then Science.
-    fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+    fn opening_among_strangers(
+        &self,
+        g: &Game,
+        pid: usize,
+        majors: usize,
+    ) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
-        if Self::strangers_at_a_bonus(g, pid, majors) {
+        if self.strangers_at_a_bonus(g, pid, majors) {
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
@@ -355,13 +360,10 @@ impl AdvancedAi {
     /// difficulty bonus. The space race is the wrong one there: ours lands
     /// around turn 205 at every difficulty, and theirs comes sooner the higher
     /// it is, at a median turn 188 at Deity. Twenty Diplomatic points take as
-    /// long once the others vote against us. RHAI v5 is left out: against it the
-    /// Religion opening won fewer games than Science. See the module.
-    fn strangers_at_a_bonus(g: &Game, pid: usize, majors: usize) -> bool {
-        majors >= CRUSADE_MAJORS
-            && !g.rivals_play_rhai_5
-            && !Self::on_level_terms(g)
-            && super::battle_planner::mirrored_board(g, pid)
+    /// long once the others vote against us. Applied uniformly to every live
+    /// opponent rather than branching on installed rival mod IDs.
+    fn strangers_at_a_bonus(&self, g: &Game, pid: usize, majors: usize) -> bool {
+        majors >= CRUSADE_MAJORS && !Self::on_level_terms(g) && self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether this seat can enter the Prophet race.
@@ -499,7 +501,7 @@ impl AdvancedAi {
             // Among four or more an assigned seat with a religion plays it out:
             // see `assigned_crusade_may_end`.
             if !(self.chose_its_lane || for_the_congress || majors == 3)
-                || Self::strangers_at_a_bonus(g, pid, majors)
+                || self.strangers_at_a_bonus(g, pid, majors)
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {

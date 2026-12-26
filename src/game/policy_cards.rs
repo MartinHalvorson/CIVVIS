@@ -248,7 +248,7 @@ impl Game {
             }
         }
         let names = PolicyCardNames::get();
-        if self.query_memo.wonder_effects.borrow().is_some() {
+        if self.memo.wonder_effects.is_open() {
             slots.military += self.empire_wonder_effect(pid, names.military_policy_slots) as i64;
             slots.economic += self.empire_wonder_effect(pid, names.economic_policy_slots) as i64;
             slots.diplomatic +=
@@ -421,11 +421,7 @@ impl Game {
         let Some(spec) = self.rules.policies.get_interned(card) else {
             return false;
         };
-        let bits = self.player_tech_civic_bits(pid);
-        if spec
-            .civic
-            .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-        {
+        if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
             return false;
         }
         let menu = (!self.host_policy_choices.is_empty())
@@ -438,7 +434,7 @@ impl Game {
             cat.replaced_by.get(&card).is_none_or(|successors| {
                 !successors
                     .iter()
-                    .any(|civic| civic.is_none_or(|c| self.has_civic_with_bits(pid, bits, c)))
+                    .any(|civic| civic.is_none_or(|c| p.civics.contains(&c)))
             })
         })
     }
@@ -472,7 +468,6 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        let bits = self.player_tech_civic_bits(pid);
         let menu = (!self.host_policy_choices.is_empty())
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
@@ -505,10 +500,7 @@ impl Game {
             let mut any_obsolete = false;
             let mut offered: Vec<(u16, Name)> = Vec::with_capacity(32);
             for (idx, row) in cat.cards.iter().enumerate() {
-                if row
-                    .civic
-                    .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-                {
+                if row.civic.is_some_and(|c| !p.civics.contains(&c)) {
                     continue;
                 }
                 if row.replaces_len > 0 {

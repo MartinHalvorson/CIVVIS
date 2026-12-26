@@ -74,11 +74,16 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
 impl AdvancedAi {
-    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
-    /// A live board does, and so does a bench seat told to play as one
+    /// Whether this seat plays by the rules of a live Civilization VI seat. A
+    /// live board does, and so does a bench seat told to play as one
     /// (`gene_screen --assigned-lanes-stay`).
-    pub(super) fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn plays_as_a_live_seat(&self, g: &Game, pid: usize) -> bool {
         self.keeps_its_assignment || super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
+    pub(super) fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+        self.plays_as_a_live_seat(g, pid)
     }
 
     /// A free-for-all against two rivals or more, off a live Civilization VI
@@ -202,7 +207,7 @@ impl AdvancedAi {
     /// `phase_specialization_active` opens for a Domination seat).
     fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
-        if !self.victory_planning || g.max_turns == 0 {
+        if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());

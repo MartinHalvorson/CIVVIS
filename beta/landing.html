@@ -821,21 +821,21 @@
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="./" aria-current="page">Home</a>
       <div class="site-folder">
-        <a class="site-link" href="../charts/general/" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>
+        <a class="site-link" href="../charts/general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
           <a class="site-link sub-link" href="../charts/elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../charts/civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>
           <span class="site-group">Thought exercises</span>
-          <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
-          <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+          <a class="site-link sub-link" href="../edge-of-tomorrow" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>
+          <a class="site-link sub-link" href="../doctor-strange" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange's CIVVIS</a>
+          <a class="site-link sub-link" href="../moneyball" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>
         </div>
       </div>
     </nav>
@@ -1701,7 +1701,7 @@
       </div>
       <label class="report-field">
         <span>Title</span>
-        <input id="report-title" maxlength="140" required placeholder="One line: what should exist, or what happened?">
+        <input id="report-title" maxlength="140" required placeholder="One line: your idea, or what happened">
       </label>
       <label class="report-field">
         <span>Details</span>
@@ -1825,9 +1825,12 @@
       say("");
       dialog.showModal();
     });
-    // Every other page's button is a link to this form by its name.
+    // Every other page's button is a link to this form by its name. A link
+    // for problems only (the app's "Report a problem") says so in its query,
+    // `?kind=issue#report`, and finds the form on "Report an issue".
     const byName = () => {
       if (location.hash !== "#report" || dialog.open || typeof dialog.showModal !== "function") return;
+      if (new URLSearchParams(location.search).get("kind") === "issue") form.querySelector('[data-kind="issue"]').click();
       say("");
       dialog.showModal();
     };
@@ -1872,10 +1875,12 @@
           say("Filed — thank you.", filed.url ? { href: filed.url, text: `Issue #${Number(filed.number) || ""}`.trim() } : null);
           field("report-title").value = "";
           field("report-details").value = "";
-        } else if (answer.status >= 500) {
+        } else if (answer.status >= 500 || !filed.error) {
+          // Or an answer that is not the Worker's: with the day's Worker
+          // requests gone, Pages answers a POST with a bare 405.
           say("The site cannot file this itself right now —", { href: prefilled(), text: "open GitHub’s form with it instead" });
         } else {
-          say(filed.error ? `Not filed: ${filed.error}.` : "Not filed — something went wrong.");
+          say(`Not filed: ${filed.error}.`);
         }
       } catch {
         say("Not filed — the report could not reach the site.", { href: prefilled(), text: "Open GitHub’s form with it instead" });

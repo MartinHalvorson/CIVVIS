@@ -86,6 +86,9 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        // `duel-grows-first-then-guards`: no Walls in this turn's builds and
+        // purchases; given back in `close_the_turn`.
+        let early_walls = self.hold_the_early_walls(g, pid);
         self.read_the_board(g, pid, lane);
         self.keep_the_campaigns_current(g, pid);
         self.read_the_rivals(g, pid);
@@ -123,7 +126,7 @@ impl AdvancedAi {
         self.spend_what_is_left(g, pid, plan, lane, defense, acropolis_site);
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
-        self.close_the_turn(g, pid, reviews);
+        self.close_the_turn(g, pid, reviews, early_walls);
     }
 
     // ---- what the turn starts from
@@ -207,6 +210,11 @@ impl AdvancedAi {
     // ---- which victory
 
     fn choose_a_lane(&mut self, g: &mut Game, pid: usize) {
+        // `diplomat-founds-for-the-mahabodhi`: a Diplomatic seat holds the
+        // Religion target until the Mahabodhi Temple is settled. Before the
+        // hand-over below, which gives a lost race to Science. See
+        // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+        self.diplomat_founds_first(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
@@ -762,6 +770,15 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
+        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let idle_cities_before: Vec<u32> = if early_prod_hook {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| g.cities[cid].queue.is_empty())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (mut before, openings) = self.read_the_queues(g, pid, plan);
         self.claim_before_the_governors(g, pid, plan);
         // Preserve the proven four-build opening before switching every city
@@ -781,6 +798,9 @@ impl AdvancedAi {
         self.keep_the_lane_builds(g, pid, plan, &mut before);
         self.guard_the_cities(g, pid, plan);
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
+        if early_prod_hook {
+            self.apply_early_prod_ranker(g, pid, plan, &idle_cities_before);
+        }
         openings
     }
 
@@ -1496,7 +1516,13 @@ impl AdvancedAi {
         self.claim_screened_first_campus(g, pid, plan, openings.screened_first_campus);
     }
 
-    fn close_the_turn(&mut self, g: &mut Game, pid: usize, reviews: HostReviews) {
+    fn close_the_turn(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        reviews: HostReviews,
+        early_walls: Option<duel_grows_first_then_guards::HeldWalls>,
+    ) {
         if let Some(review) = reviews.builder {
             self.finish_host_builder_review(g, pid, review);
         }
@@ -1512,10 +1538,18 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        // `duel-grows-first-then-guards`: the Colosseum's three builds, and
+        // the end of the turn's hold on Walls. No-op with the gene off.
+        self.claim_the_colosseum(g, pid);
+        Self::release_the_early_walls(g, early_walls);
+        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+            self.reassert_early_prod_override(g, pid);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
         self.battlefront_frame = None;

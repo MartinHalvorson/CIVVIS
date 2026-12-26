@@ -1036,6 +1036,17 @@ fn assigned_science_drive_prices_labs_and_penalizes_power_drains() {
         .unwrap()
         .buildings
         .push(crate::name!("factory"));
+    // Give the Industrial-era cities a legal flat Spaceport site and normal
+    // mid-game production so viable-site selection picks `ours` and a Research
+    // Lab in `theirs` finishes well within the turn horizon.
+    flat_site(&mut g, ours);
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        theirs,
+        crate::rules::Yields {
+            production: 20.0,
+            ..crate::rules::Yields::default()
+        },
+    );
     g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
     g.players[0].gold = 200.0;
     g.players[0].gold_per_turn = 25.0;
@@ -1065,5 +1076,85 @@ fn assigned_science_drive_prices_labs_and_penalizes_power_drains() {
     assert!(
         ai.science_drive_production_bonus(&g, 0, theirs, &factory) < -1_000.0,
         "Redundant non-launch Factories already covered by a Factory within 6 tiles are penalized"
+    );
+}
+
+#[test]
+fn hybrid_science_drive_combines_v2_safeguards_with_assigned_economy_and_preserves_legacy() {
+    let (mut g, ours, theirs) = board();
+    g.cities.get_mut(&theirs).unwrap().owner = 0;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        ours,
+        crate::rules::Yields {
+            production: 100.0,
+            ..crate::rules::Yields::default()
+        },
+    );
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        theirs,
+        crate::rules::Yields {
+            production: 20.0,
+            ..crate::rules::Yields::default()
+        },
+    );
+    let blocked: BTreeSet<Name> = [crate::name!("spaceport")].into_iter().collect();
+    std::sync::Arc::make_mut(&mut g.blocked_districts).insert(ours, blocked);
+    g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
+    g.players[0].gold = 200.0;
+    g.players[0].gold_per_turn = 25.0;
+
+    // Legacy controller preserves exact v1 launch-city selection (ignores Spaceport viability).
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_science_victory_drive();
+    g.turn = AdvancedAi::science_drive_start(&g);
+    give_techs(&mut g, 0, 30);
+    legacy.maintain_science_drive(&g, 0);
+    assert_eq!(
+        legacy.science_drive_launch_city(&g, 0),
+        Some(ours),
+        "legacy controller preserves v1 launch-city behavior"
+    );
+
+    // Victory-planning assigned Science seat picks the viable Spaceport city (`theirs`),
+    // gets launch-city research funnel pricing there, AND keeps assigned-economy pricing
+    // (Labs + power-drain penalties) in non-launch cities (`ours`).
+    let mut active = AdvancedAi::targeting(VictoryTarget::Science);
+    active.enable_science_victory_drive();
+    active.maintain_science_drive(&g, 0);
+    assert_eq!(
+        active.science_drive_launch_city(&g, 0),
+        Some(theirs),
+        "hybrid science drive picks the legal Spaceport launch city"
+    );
+    let launch_campus = Item::District {
+        district: crate::name!("campus"),
+        pos: flat_site(&mut g, theirs),
+    };
+    assert_eq!(
+        active.science_drive_production_bonus(&g, 0, theirs, &launch_campus),
+        SCIENCE_DRIVE_CAMPUS_BONUS,
+        "launch city receives the research funnel Campus bonus"
+    );
+    let stock_exchange = Item::Building {
+        building: crate::name!("stock_exchange"),
+    };
+    assert!(
+        active.science_drive_production_bonus(&g, 0, ours, &stock_exchange) < -1_000.0,
+        "assigned-economy Coal-drain penalty stays active alongside v2 launch-city safeguards"
+    );
+
+    // Known rival Exoplanet deadline cuts slow non-Spaceport buildings.
+    g.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    g.players[1].exoplanet_distance = 49.0;
+    g.players[0].met.insert(1);
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    assert_eq!(
+        active.science_drive_production_bonus(&g, 0, theirs, &workshop),
+        0.0,
+        "support horizon cuts slow non-Spaceport buildings when rival flight lands next turn"
     );
 }

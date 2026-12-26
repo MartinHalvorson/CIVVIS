@@ -445,7 +445,7 @@ fn wipe_out(game: &mut Game, pid: usize) {
 }
 
 /// "Last civ standing" on the site: every other result is refused, nobody can
-/// sign the war away, and the world ends when one civilization is left.
+/// sign the war away, and the world ends when one civilization owns every city.
 #[test]
 fn one_more_turn_plays_on_until_one_civ_remains() {
     let mut game = game_with_capitals(3, 90_200, 40);
@@ -596,8 +596,8 @@ fn a_final_war_knows_no_coalition() {
     every_pair_fights(&game);
 }
 
-/// A result that already left one civilization has no further turns to give,
-/// which is why the finish screen stops offering the button.
+/// A result that already left one civilization every city has no further turns
+/// to give, which is why the finish screen stops offering the button.
 #[test]
 fn one_more_turn_is_refused_when_one_civ_is_already_left() {
     let mut game = game_with_capitals(2, 90_201, 40);
@@ -609,23 +609,95 @@ fn one_more_turn_is_refused_when_one_civ_is_already_left() {
     assert!(game.decided.is_none());
 }
 
-/// Teammates cannot fight, so a team left together is the last side. City-
-/// states are not civilizations, so one left standing does not hold it open.
+/// Operator, 2026-12-26: "lets have last civ standing go until all cities
+/// belong to 1 civ. not just all capitals". A city-state's city counts, so
+/// the last rival's fall does not end the world while one stands, and those
+/// left are at war with the last side for good. Teammates cannot fight, so a
+/// team left together is that side.
 #[test]
-fn the_last_side_can_be_a_team_and_ignores_city_states() {
+fn the_last_side_owns_every_city_and_can_be_a_team() {
     let mut game = game_with_capitals(4, 90_202, 40);
     game.players[0].team = Some(1);
     game.players[1].team = Some(1);
     game.players[3].is_minor = true;
+    game.players[0].envoys.push((3, 9));
     assert!(game.set_winner(2, "culture"));
     assert!(game.play_on(PlayOnMode::LastCivStanding));
+    assert_eq!(game.suzerain_of(3), Some(0));
     assert!(!game.is_at_war(0, 1), "teammates stay on one side");
     assert!(game.is_at_war(0, 2));
 
     wipe_out(&mut game, 2);
+    assert_eq!(game.winner, None, "a city-state still holds a city");
+    assert_eq!(game.last_side_standing(), None);
+    assert_eq!(game.suzerain_of(3), None, "nobody's Envoys arm it");
+    for civ in [0, 1] {
+        assert!(game.is_at_war(civ, 3), "{civ} is at war for its city");
+        assert!(game.at_war.contains(&(civ, 3)), "and the war is on record");
+        assert!(game.apply(civ, &Action::MakePeace { player: 3 }).is_err());
+    }
+
+    // The city changes hands: every city is the team's.
+    let city = game.player_city_ids(3)[0];
+    game.current = 0;
+    game.capture_city(city, 0);
+    game.apply(0, &Action::KeepCity { city }).unwrap();
     assert_eq!(game.winner, Some(0));
     assert_eq!(game.victory_type.as_deref(), Some(LAST_CIV_VICTORY));
     assert_eq!(game.winning_players(), vec![0, 1]);
+}
+
+/// A capital is one city of many: a rival who has lost it fights on with the
+/// next, and a city in revolt has to be taken back like any other.
+#[test]
+fn a_second_city_or_a_free_city_keeps_the_war_open() {
+    let mut game = game_with_capitals(2, 90_203, 40);
+    let site = |game: &Game| {
+        game.map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| game.terrain_allows_founding(tile) && tile.owner_city.is_none())
+            .map(|(pos, _)| *pos)
+            .find(|pos| (game.cities.values()).all(|city| game.wdist(city.pos, *pos) > 3))
+            .expect("open land")
+    };
+    let capital = game.player_city_ids(1)[0];
+    let at = site(&game);
+    let second = game.found_city_for(1, at, None);
+    assert!(game.set_winner(0, "domination"));
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    let take = |game: &mut Game, city: u32| {
+        game.current = 0;
+        game.capture_city(city, 0);
+        game.apply(0, &Action::KeepCity { city }).unwrap();
+    };
+    take(&mut game, capital);
+    assert_eq!(game.winner, None, "every capital is not every city");
+
+    game.revolt_to_free_cities(capital, 0);
+    take(&mut game, second);
+    assert!(!game.players[1].alive);
+    assert_eq!(game.winner, None, "the Free Cities hold one");
+    take(&mut game, capital);
+    assert_eq!(game.winner, Some(0));
+    assert_eq!(game.victory_type.as_deref(), Some(LAST_CIV_VICTORY));
+}
+
+/// A result that left no rival can still be played on while a city-state
+/// holds a city, and it opens the war for that city.
+#[test]
+fn a_world_with_only_city_states_left_to_take_plays_on() {
+    let mut game = game_with_capitals(3, 90_204, 40);
+    game.players[2].is_minor = true;
+    wipe_out(&mut game, 1);
+    assert!(game.set_winner(0, "domination"));
+    assert_eq!(game.last_side_standing(), None);
+    assert!(!game.is_at_war(0, 2));
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    assert!(game.is_at_war(0, 2));
+    assert_eq!(game.winner, None);
+    wipe_out(&mut game, 2);
+    assert_eq!(game.winner, Some(0));
 }
 
 #[test]
@@ -2011,8 +2083,33 @@ fn razing_removes_the_city_and_triples_capture_grievances() {
         .unwrap();
     let city = g.found_city_for(1, position, Some("Outpost".to_string()));
     let claimed = g.cities[&city].owned_tiles.clone();
+    let site = *claimed.iter().find(|at| **at != position).unwrap();
+    let pyramids = crate::name!("pyramids");
+    let owned = g.cities.get_mut(&city).unwrap();
+    owned.wonders.insert(pyramids, site);
+    let ground = g.map.tiles.get_mut(&site).unwrap();
+    ground.wonder = Some(pyramids);
+    let farm = *claimed
+        .iter()
+        .find(|at| **at != position && **at != site)
+        .unwrap();
+    let field = g.map.tiles.get_mut(&farm).unwrap();
+    (field.improvement, field.improvement_owner) = (Some(crate::name!("farm")), Some(1));
+    field.road = 2;
     g.capture_city(city, 0);
+    assert_eq!(
+        g.map.tiles[&farm].improvement_owner,
+        Some(0),
+        "an improvement is whoever has the land's"
+    );
     g.do_raze_city(0, city).unwrap();
+    assert_eq!(g.map.tiles[&farm].improvement, None);
+    assert_eq!(g.map.tiles[&farm].road, 2, "the road stays");
+
+    // Bydgoszcz, `civvis-t12-20261211T181948Z`: its two Wonders were gone from
+    // their plots, and no city was offered either again.
+    assert_eq!(g.map.tiles[&site].wonder, None, "bare ground");
+    assert!(g.wonder_built("pyramids"), "and nobody builds it again");
 
     assert!(!g.cities.contains_key(&city));
     assert_eq!(g.city_at(position), None);
@@ -2834,24 +2931,19 @@ fn tourism_is_served_from_the_memo_only_while_its_scope_is_open() {
         uncached[0].modern_pct > 0.0 && uncached[0].total() > 0.0,
         "the reading must not be trivially zero"
     );
-    assert!(g.query_memo.tourism.borrow().is_none());
+    assert!(!g.memo.tourism.is_open());
 
     let memo = g.query_memo();
     assert_eq!(g.city_tourism(0), uncached);
     assert!(
-        g.query_memo
-            .tourism
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .contains_key(&0),
+        g.memo.tourism.entries().unwrap().contains_key(&0),
         "the first read inside a scope must be remembered"
     );
     assert_eq!(g.city_tourism(0), uncached, "on the memoized read");
     drop(memo);
 
     // The scope really closed, so a later board cannot read this answer.
-    assert!(g.query_memo.tourism.borrow().is_none());
+    assert!(!g.memo.tourism.is_open());
 }
 
 #[test]
@@ -3403,11 +3495,13 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
         building: crate::name!("coal_power_plant"),
     };
     let normal_plant_cost = g.item_cost_for_city(0, city, &plant);
+    let normal_plant_mult = g.item_prod_mult(0, city, Some(&plant));
     g.active_congress_effects
         .push(effect("global_energy_treaty", "B", "coal_power_plant"));
+    assert_eq!(g.item_cost_for_city(0, city, &plant), normal_plant_cost);
     assert_eq!(
-        g.item_cost_for_city(0, city, &plant),
-        normal_plant_cost * 0.5
+        g.item_prod_mult(0, city, Some(&plant)),
+        normal_plant_mult + 1.0
     );
     g.active_congress_effects.clear();
     g.active_congress_effects

@@ -71,6 +71,74 @@ fn nothing_plays_the_blank_default() {
     );
 }
 
+/// A frozen rival chair is still a victory-planning seat, and plays none of
+/// the rules that are on for planning seats whatever their own switch says.
+#[test]
+fn a_frozen_rival_chair_plays_no_rule_of_the_planning_seats() {
+    let ours = AdvancedAi::new();
+    assert!(ours.victory_planning && ours.plays_planning_rules());
+    assert!(ours.shooters_man_the_capital_active());
+    assert!(ours.every_shooter_at_the_walls_active());
+    let mut chair = AdvancedAi::new();
+    chair.set_rival_rules_frozen();
+    assert!(chair.victory_planning, "its matched planning stays");
+    assert!(!chair.plays_planning_rules());
+    assert!(!chair.shooters_man_the_capital_active());
+    assert!(!chair.every_shooter_at_the_walls_active());
+    // Its own switch still turns a rule on: the frozen list is a list of them.
+    chair.enable_shooters_man_the_capital();
+    assert!(chair.shooters_man_the_capital_active());
+    assert!(!AdvancedAi::legacy().plays_planning_rules());
+}
+
+/// ⚠ A rule for our seats asks `plays_planning_rules()`. One that asks
+/// `victory_planning` is also played by the five chairs of a `rhai-5-live`
+/// field, around their frozen list, and its test then compares all six seats
+/// with the rule against all six without it. Forty-five such lines came in
+/// between 2026-12-22 and 2026-12-26; the uses left are the planning the
+/// field was matched with. This fails when one is added.
+#[test]
+fn no_new_rule_asks_victory_planning_itself() {
+    /// Uses outside tests on 2026-12-26. Lower it when one goes.
+    const MATCHED_WITH: usize = 89;
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a readable source directory") {
+            let path = entry.expect("a readable directory entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    assert!(files.len() > 300, "the walk saw only {} files", files.len());
+    // Split so this test does not count itself.
+    let field = concat!("self.", "victory_planning");
+    let mut uses = Vec::new();
+    for path in &files {
+        let name = path.to_string_lossy();
+        if name.ends_with("tests.rs") || name.contains("/tests/") {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).expect("a readable source file");
+        for (at, line) in source.lines().enumerate() {
+            if !line.trim_start().starts_with("//") {
+                uses.extend(line.matches(field).map(|_| format!("{name}:{}", at + 1)));
+            }
+        }
+    }
+    assert!(
+        uses.len() <= MATCHED_WITH,
+        "{} lines ask `victory_planning` where {MATCHED_WITH} did when the rival field was \
+         frozen: a rule for our seats asks `self.plays_planning_rules()`, so the frozen chairs \
+         do not take it. All of them: {uses:#?}",
+        uses.len()
+    );
+}
+
 /// ⭐ THE ONE REGISTRY IS WELL-FORMED. Every tag and every field appears once;
 /// a tag is the published spelling (`war-economy`) and a field the flag's
 /// (`war_economy`); the kinds partition the way the old lists did (repairs
@@ -751,7 +819,7 @@ fn the_live_city_ceiling_reads_the_map_through_the_fog() {
 
     // Fog everything beyond six rings of the capital, the way the live
     // mirror carries only revealed terrain (plus a thin frontier).
-    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.edit_rules().enable_unknown_terrain();
     let capital = game.cities.values().find(|c| c.owner == 0).unwrap().pos;
     let mut fogged_board = game.clone();
     let far: Vec<Pos> = fogged_board
@@ -7804,7 +7872,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     let mut game = Game::new(2, 24, 16, 7_100, 1_500, 0);
     // The museum needs its Theater Square, whose festival costs less than an
     // Archaeologist this early. The question here is the empty slot.
-    Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .projects
         .get_mut("theater_square_festival")
         .unwrap()
@@ -7935,7 +8003,7 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
     );
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     let cost = game.gp_cost(0, "scientist");
     game.players[0]
         .gpp
@@ -8055,7 +8123,7 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
 
     let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
     game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("aryabhata"),
@@ -9406,6 +9474,8 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
         "great_person:strategic_destination_trade_gold".to_string(),
         2,
     );
+    assert_eq!(value(&game), city_bonus, "its owner cannot see the Iron");
+    game.players[1].techs.insert(crate::name!("bronze_working"));
     assert!(value(&game) > city_bonus);
 }
 

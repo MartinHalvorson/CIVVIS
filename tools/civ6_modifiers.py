@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from civ6_fidelity import (  # noqa: E402
     CROSS_EXPANSION,
+    FEATURE_ALIASES,
     LOAD_ORDER,
     PACK_EXCLUDE,
     REMOVE_DATA,
@@ -503,6 +504,7 @@ OWNER_TABLES = (
     "GreatPersonIndividualBirthModifiers", "UnitAbilityModifiers", "CivicModifiers",
     "TechnologyModifiers", "ProjectModifiers", "ResourceModifiers", "WonderModifiers",
     "GovernorPromotionModifiers", "LeaderTraitModifiers", "CityStateModifiers",
+    "GameModifiers",
 )
 
 
@@ -783,7 +785,19 @@ OWNER_FILES: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 FLATTENABLE_COLLECTIONS = ("COLLECTION_OWNER", "COLLECTION_PLAYER")
-CONTEXTUAL_OWNER_FILES = ("civs", "techs", "wonders")
+CONTEXTUAL_OWNER_FILES = ("civs", "features", "techs", "wonders")
+PROMOTION_ALIASES = {
+    # Lahore's Nihang promotion tree names its tier-1 Faith-on-kill promotion
+    # `PROMOTION_NIHANG_FAITH_FOR_VICTORIES` in the database and Trehsool Mukh
+    # in Civilopedia / CIVVIS `data/promotions.json`.
+    "nihang_faith_for_victories": "trehsool_mukh",
+}
+POST_COMBAT_YIELDS = {
+    "YIELD_GOLD": "gold",
+    "YIELD_FAITH": "faith",
+    "YIELD_CULTURE": "culture",
+    "YIELD_SCIENCE": "science",
+}
 
 SELECTOR_FIELDS = (
     "building_yields",
@@ -935,14 +949,94 @@ TRANSLATIONS: dict = {
     ),
     # Technology and wonder promotion grants (GDR upgrades and Mont St. Michel).
     "GRANT_PROMOTION": _grant_promotion,
-    # Terrain and embark/disembark shore movement cost waivers.
+    # Terrain, river, and embark/disembark shore movement cost waivers.
     "ADJUST_UNIT_IGNORE_TERRAIN_COST": _ignore_terrain_cost,
     "ADJUST_UNIT_IGNORE_SHORES": lambda arguments, family: (
         {"effects": {"ignore_shores": 1}}
         if family in ("promotions", "units", "civs") and truthy(arguments.get("Ignore"))
         else None
     ),
+    "ADJUST_UNIT_IGNORE_RIVERS": lambda arguments, family: (
+        {"effects": {"ignore_rivers": 1}}
+        if family in ("promotions", "units") and truthy(arguments.get("Ignore"))
+        else None
+    ),
+    # Post-combat defeat yields (`PercentDefeatedStrength` of base CS).
+    # Condition-gated rows (Boarding vs naval, Rough Rider on home continent,
+    # Native Conquest vs earlier era) are validated before this callback runs.
+    "ADJUST_UNIT_POST_COMBAT_YIELD": lambda arguments, family: _post_combat_yield(
+        arguments, family, "unconditional"
+    ),
 }
+
+
+def _post_combat_condition(modifiers: Modifiers, modifier_id: str) -> tuple[str | None, str | None]:
+    """Classify the RequirementSet on an `ADJUST_UNIT_POST_COMBAT_YIELD` row."""
+    row = modifiers.rows.get(modifier_id, {})
+    subject_set = row.get("SubjectRequirementSetId")
+    owner_set = row.get("OwnerRequirementSetId")
+    if not subject_set and not owner_set:
+        return "unconditional", None
+    if subject_set and owner_set:
+        return (
+            None,
+            f"carries both {owner_set} and {subject_set}, which the importer does not combine",
+        )
+    set_id = subject_set or owner_set
+    member_ids = modifiers.requirement_sets.get(set_id, [])
+    if not member_ids:
+        return (
+            None,
+            f"carries {set_id}, which has no resolved requirements in the loaded database",
+        )
+    if (
+        len(member_ids) == 1
+        and modifiers.set_kinds.get(set_id, "REQUIREMENTSET_TEST_ALL")
+        != "REQUIREMENTSET_TEST_ANY"
+    ):
+        req_id = member_ids[0]
+        req = modifiers.requirements.get(req_id, {})
+        if not truthy(req.get("Inverse")):
+            kind = req.get("RequirementType", req_id)
+            args = modifiers.requirement_arguments.get(req_id, {})
+            if (
+                kind == "REQUIREMENT_OPPONENT_UNIT_DOMAIN_MATCHES"
+                and args.get("UnitDomain") == "DOMAIN_SEA"
+            ):
+                return "naval_opponent", None
+            if kind == "REQUIREMENT_UNIT_ON_HOME_CONTINENT":
+                return "home_continent", None
+    return (
+        None,
+        f"carries {set_id}, which the post-combat yield importer does not model",
+    )
+
+
+def _post_combat_yield(
+    arguments: dict[str, str], family: str, condition: str
+) -> dict | None:
+    yield_name = POST_COMBAT_YIELDS.get(arguments.get("YieldType", ""))
+    if yield_name is None or "PercentDefeatedStrength" not in arguments:
+        return None
+    pct = _amount(arguments, "PercentDefeatedStrength")
+    earlier_era = truthy(arguments.get("OnlyWhenDefeatedEarlierEraUnit"))
+    if condition == "unconditional":
+        if earlier_era:
+            if family == "policies" and yield_name == "gold":
+                return {"effects": {"earlier_era_kill_gold_pct": pct}}
+            return None
+        if family in ("promotions", "units", "civs"):
+            return {"effects": {f"{yield_name}_on_kill_strength_pct": pct}}
+        return None
+    if condition == "naval_opponent":
+        if family == "promotions" and yield_name == "gold" and not earlier_era:
+            return {"effects": {"gold_from_naval_kill_pct": pct}}
+        return None
+    if condition == "home_continent":
+        if family == "units" and yield_name == "culture" and not earlier_era:
+            return {"effects": {"culture_on_home_continent_kill_strength_pct": pct}}
+        return None
+    return None
 
 
 def _translate_single_requirement(
@@ -964,6 +1058,13 @@ def _translate_single_requirement(
                 arguments["UnitPromotionClass"], "PROMOTION_CLASS_"
             )
         }
+    if kind == "REQUIREMENT_PLOT_ADJACENT_FEATURE_TYPE_MATCHES" and arguments.get(
+        "FeatureType"
+    ):
+        feature = slug(arguments["FeatureType"], "FEATURE_")
+        return {"plot_adjacent_feature": FEATURE_ALIASES.get(feature, feature)}
+    if kind == "REQUIREMENT_PLOT_IS_HILLS":
+        return {"plot_is_hills": True}
     if kind == "REQUIREMENT_PLAYER_HAS_TECHNOLOGY" and arguments.get("TechnologyType"):
         return {"technology": slug(arguments["TechnologyType"], "TECH_")}
     if kind == "REQUIREMENT_PLAYER_HAS_CIVIC" and arguments.get("CivicType"):
@@ -977,26 +1078,9 @@ def _translate_single_requirement(
     return None
 
 
-def translate_requirements(
-    modifiers: Modifiers, modifier_id: str
+def _translate_requirement_set(
+    modifiers: Modifiers, set_id: str
 ) -> tuple[dict[str, list[dict[str, object]]] | None, str | None]:
-    """Translate a modifier's RequirementSet into CIVVIS `ModifierRequirements`.
-
-    Returns ``(requirements, refusal_reason)``. Unconditional rows return
-    ``(None, None)``. Any unsupported requirement type returns ``(None, reason)``
-    so the import refuses the row instead of emitting it unconditionally.
-    """
-    row = modifiers.rows.get(modifier_id, {})
-    subject_set = row.get("SubjectRequirementSetId")
-    owner_set = row.get("OwnerRequirementSetId")
-    if not subject_set and not owner_set:
-        return None, None
-    if subject_set and owner_set:
-        return (
-            None,
-            f"carries both {owner_set} and {subject_set}, which the importer does not combine",
-        )
-    set_id = subject_set or owner_set
     member_ids = modifiers.requirement_sets.get(set_id, [])
     if not member_ids:
         return (
@@ -1034,6 +1118,28 @@ def translate_requirements(
     if negatives:
         out["none"] = negatives
     return out, None
+
+
+def translate_requirements(
+    modifiers: Modifiers, modifier_id: str
+) -> tuple[dict[str, list[dict[str, object]]] | None, str | None]:
+    """Translate a modifier's RequirementSet into CIVVIS `ModifierRequirements`.
+
+    Returns ``(requirements, refusal_reason)``. Unconditional rows return
+    ``(None, None)``. Any unsupported requirement type returns ``(None, reason)``
+    so the import refuses the row instead of emitting it unconditionally.
+    """
+    row = modifiers.rows.get(modifier_id, {})
+    subject_set = row.get("SubjectRequirementSetId")
+    owner_set = row.get("OwnerRequirementSetId")
+    if not subject_set and not owner_set:
+        return None, None
+    if subject_set and owner_set:
+        return (
+            None,
+            f"carries both {owner_set} and {subject_set}, which the importer does not combine",
+        )
+    return _translate_requirement_set(modifiers, subject_set or owner_set)
 
 
 def _is_contextual_bundle(spec: dict) -> bool:
@@ -1133,6 +1239,89 @@ def _ability_civ_owners(
     }
 
 
+def _wonder_proximity_abilities(
+    modifiers: Modifiers, features: dict[str, dict]
+) -> tuple[dict[str, tuple[str, dict]], dict[str, tuple[str, str]]]:
+    """Discover GameModifiers that grant permanent Natural Wonder proximity abilities.
+
+    Returns ``(grant_bundles, ability_owners)`` where:
+    - ``grant_bundles`` maps ``modifier_id -> (feature_name, bundle_spec)`` for
+      ``EFFECT_GRANT_ABILITY`` + ``COLLECTION_ALL_UNITS`` rows gated on
+      ``PLOT_ADJACENT_FEATURE_TYPE_MATCHES`` (Matterhorn, Mount Everest,
+      Giant's Causeway).
+    - ``ability_owners`` maps ``UnitAbilityType -> (feature_name, ability_slug)``
+      so the ability's child ``UnitAbilityModifiers`` rows wire onto the same
+      feature in ``data/features.json``.
+    """
+    grant_bundles: dict[str, tuple[str, dict]] = {}
+    ability_owners: dict[str, tuple[str, str]] = {}
+    for modifier_id in sorted(modifiers.active_modifier_ids()):
+        if "GameModifiers" not in modifiers.attachments.get(modifier_id, ()):
+            continue
+        effect, collection = modifiers.resolve(modifier_id)
+        if effect != "EFFECT_GRANT_ABILITY" or collection != "COLLECTION_ALL_UNITS":
+            continue
+        row = modifiers.rows.get(modifier_id, {})
+        subject_set = row.get("SubjectRequirementSetId")
+        owner_set = row.get("OwnerRequirementSetId")
+        if not subject_set:
+            continue
+        owner_feature: str | None = None
+        if owner_set:
+            owner_members = modifiers.requirement_sets.get(owner_set, [])
+            if (
+                len(owner_members) != 1
+                or modifiers.set_kinds.get(owner_set, "REQUIREMENTSET_TEST_ALL")
+                == "REQUIREMENTSET_TEST_ANY"
+            ):
+                continue
+            req = modifiers.requirements.get(owner_members[0], {})
+            if truthy(req.get("Inverse")) or req.get("RequirementType") != "REQUIREMENT_MAP_HAS_FEATURE":
+                continue
+            feat_arg = modifiers.requirement_arguments.get(owner_members[0], {}).get("FeatureType")
+            if not feat_arg:
+                continue
+            raw_feat = slug(feat_arg, "FEATURE_")
+            owner_feature = FEATURE_ALIASES.get(raw_feat, raw_feat)
+        requirements, refusal = _translate_requirement_set(modifiers, subject_set)
+        if refusal is not None or not requirements:
+            continue
+        feature_names = [
+            str(item["plot_adjacent_feature"])
+            for item in requirements.get("all", ())
+            if "plot_adjacent_feature" in item
+        ]
+        if len(feature_names) != 1 or feature_names[0] not in features:
+            continue
+        feature_name = feature_names[0]
+        if owner_feature is not None and owner_feature != feature_name:
+            continue
+        ability = modifiers.arguments.get(modifier_id, {}).get("AbilityType")
+        if not ability:
+            continue
+        tags = modifiers.type_tags.get(ability, [])
+        if not tags:
+            continue
+        bundle_reqs: dict[str, list[dict[str, object]]] = {
+            group: list(items) for group, items in requirements.items()
+        }
+        if len(tags) == 1:
+            bundle_reqs.setdefault("all", []).append({"unit_tag": tags[0].lower()})
+        else:
+            if "any" in bundle_reqs:
+                continue
+            bundle_reqs["any"] = [{"unit_tag": tag.lower()} for tag in sorted(tags)]
+        ability_slug = slug(ability, "ABILITY_")
+        bundle = {
+            "collection": "all_units",
+            "abilities": [ability_slug],
+            "requirements": bundle_reqs,
+        }
+        grant_bundles[modifier_id] = (feature_name, bundle)
+        ability_owners[ability] = (feature_name, ability_slug)
+    return grant_bundles, ability_owners
+
+
 def catalog_name(modifier_id: str) -> str:
     return modifier_id.lower()
 
@@ -1149,13 +1338,17 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     """
     owned: dict[str, dict] = {}
     for name in sorted(
-        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs", "units"}
+        {file for tables in OWNER_FILES.values() for file, _ in tables}
+        | {"civs", "features", "units"}
     ):
         owned[name] = json.loads((data / f"{name}.json").read_text(encoding="utf-8"))
 
     trait_owners = _civ_trait_owners(modifiers, owned["civs"])
     ability_owners = _ability_civ_owners(modifiers, trait_owners)
     innate_unit_owners = _innate_ability_unit_owners(modifiers, owned["units"])
+    wonder_grants, wonder_abilities = _wonder_proximity_abilities(
+        modifiers, owned["features"]
+    )
 
     catalog: dict[str, dict] = {}
     wiring: dict[str, dict[str, set[str]]] = collections.defaultdict(
@@ -1163,18 +1356,85 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     )
     skipped: list[str] = []
 
+    for modifier_id, (feature_name, bundle) in sorted(wonder_grants.items()):
+        name = catalog_name(modifier_id)
+        catalog[name] = bundle
+        wiring["features"][feature_name].add(name)
+
     for modifier_id in sorted(modifiers.active_modifier_ids()):
         effect, collection = modifiers.resolve(modifier_id)
-        translate = TRANSLATIONS.get(short(effect))
+        effect_short = short(effect)
+        # Child UnitAbilityModifiers owned by GameModifiers Natural Wonder
+        # proximity grants (`ABILITY_ALPINE_TRAINING`, `ABILITY_ALTITUDE_TRAINING`,
+        # `ABILITY_SPEAR_OF_FIONN`) emit as `all_units` contextual bundles on
+        # `data/features.json` gated by `unit_ability`.
+        if effect_short == "ADJUST_PLAYER_STRENGTH_MODIFIER" and collection == "COLLECTION_UNIT_COMBAT":
+            wonder_targets = [
+                wonder_abilities[owner]
+                for table, owner in zip(
+                    modifiers.attachments.get(modifier_id, []),
+                    modifiers.owners.get(modifier_id, []),
+                )
+                if table == "UnitAbilityModifiers" and owner in wonder_abilities
+            ]
+            if not wonder_targets:
+                continue
+            requirements, refusal = translate_requirements(modifiers, modifier_id)
+            if refusal is not None:
+                skipped.append(f"{modifier_id}: {refusal}")
+                continue
+            arguments = modifiers.arguments.get(modifier_id, {})
+            if "Amount" not in arguments:
+                continue
+            amount = _amount(arguments)
+            has_hills_req = bool(
+                requirements
+                and requirements.get("all") == [{"plot_is_hills": True}]
+                and not requirements.get("any")
+                and not requirements.get("none")
+            )
+            if requirements and not has_hills_req:
+                skipped.append(f"{modifier_id}: unsupported wonder strength requirement")
+                continue
+            effect_key = "hills_combat_strength" if has_hills_req else "combat_strength"
+            for feature_name, ability_slug in wonder_targets:
+                reqs: dict[str, list[dict[str, object]]] = {
+                    group: list(items) for group, items in (requirements or {}).items()
+                }
+                reqs.setdefault("all", []).append({"unit_ability": ability_slug})
+                name = catalog_name(modifier_id)
+                catalog[name] = {
+                    "collection": "all_units",
+                    "effects": {effect_key: amount},
+                    "requirements": reqs,
+                }
+                wiring["features"][feature_name].add(name)
+            continue
+
+        translate = TRANSLATIONS.get(effect_short)
         if translate is None:
             continue
-        if collection not in FLATTENABLE_COLLECTIONS and collection != "COLLECTION_PLAYER_UNITS":
-            skipped.append(f"{modifier_id}: {collection} is not a flattenable collection")
-            continue
-        requirements, refusal = translate_requirements(modifiers, modifier_id)
-        if refusal is not None:
-            skipped.append(f"{modifier_id}: {refusal}")
-            continue
+        post_combat_cond: str | None = None
+        if effect_short == "ADJUST_UNIT_POST_COMBAT_YIELD":
+            if collection not in ("COLLECTION_UNIT_COMBAT", "COLLECTION_PLAYER_COMBAT"):
+                skipped.append(f"{modifier_id}: {collection} is not a flattenable collection")
+                continue
+            post_combat_cond, refusal = _post_combat_condition(modifiers, modifier_id)
+            if refusal is not None or post_combat_cond is None:
+                skipped.append(f"{modifier_id}: {refusal}")
+                continue
+            requirements = None
+            translate = lambda arguments, family, cond=post_combat_cond: _post_combat_yield(
+                arguments, family, cond
+            )
+        else:
+            if collection not in FLATTENABLE_COLLECTIONS and collection != "COLLECTION_PLAYER_UNITS":
+                skipped.append(f"{modifier_id}: {collection} is not a flattenable collection")
+                continue
+            requirements, refusal = translate_requirements(modifiers, modifier_id)
+            if refusal is not None:
+                skipped.append(f"{modifier_id}: {refusal}")
+                continue
         arguments = modifiers.arguments.get(modifier_id, {})
         # Group this row's modelled owners by the exact bundle payload they
         # need. One row usually needs one bundle; the Envoy award is attached
@@ -1207,6 +1467,22 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                     )
                 continue
             if table == "UnitAbilityModifiers":
+                if owner in wonder_abilities and not requirements:
+                    feature_name, ability_slug = wonder_abilities[owner]
+                    try:
+                        payload = translate(arguments, "units")
+                    except (KeyError, ValueError) as error:
+                        skipped.append(f"{modifier_id}: {error}")
+                        payload = None
+                    if payload is not None:
+                        bundle = dict(payload)
+                        bundle["collection"] = "all_units"
+                        bundle["requirements"] = {
+                            "all": [{"unit_ability": ability_slug}]
+                        }
+                        by_bundle[json.dumps(bundle, sort_keys=True)].append(
+                            ("features", feature_name)
+                        )
                 for civ_name, tags in ability_owners.get(owner, ()):
                     try:
                         payload = translate(arguments, "civs")
@@ -1242,7 +1518,13 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                     by_bundle[json.dumps(bundle, sort_keys=True)].append(
                         ("civs", civ_name)
                     )
-                if collection in FLATTENABLE_COLLECTIONS and not requirements:
+                if (
+                    collection in FLATTENABLE_COLLECTIONS
+                    or (
+                        effect_short == "ADJUST_UNIT_POST_COMBAT_YIELD"
+                        and collection == "COLLECTION_UNIT_COMBAT"
+                    )
+                ) and not requirements:
                     for unit_name in innate_unit_owners.get(owner, ()):
                         try:
                             payload = translate(arguments, "units")
@@ -1258,6 +1540,8 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                 continue
             for file, prefix in OWNER_FILES.get(table, ()):
                 name = slug(owner, prefix)
+                if file == "promotions":
+                    name = PROMOTION_ALIASES.get(name, name)
                 if name not in owned[file]:
                     continue
                 if collection == "COLLECTION_PLAYER_UNITS" and file not in CONTEXTUAL_OWNER_FILES:
@@ -1349,6 +1633,8 @@ def catalog_json(catalog: dict, kept: dict | None = None) -> str:
                 out[selector] = {
                     key: plain(value) for key, value in sorted(spec[selector].items())
                 }
+        if spec.get("abilities"):
+            out["abilities"] = sorted(str(item) for item in spec["abilities"])
         if spec.get("promotions"):
             out["promotions"] = sorted(str(item) for item in spec["promotions"])
         if spec.get("requirements"):
@@ -1373,7 +1659,8 @@ def check_wiring(wiring: dict, data: Path, catalog: dict | None = None) -> list[
     declared_static: dict[str, set[str]] = collections.defaultdict(set)
     declared_contextual: dict[str, set[str]] = collections.defaultdict(set)
     files = sorted(
-        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs", "units"}
+        {file for tables in OWNER_FILES.values() for file, _ in tables}
+        | {"civs", "features", "units"}
     )
     for file in files:
         entries = json.loads((data / f"{file}.json").read_text(encoding="utf-8"))
@@ -1657,8 +1944,13 @@ def main() -> int:
             problems.extend(check_tree_effects_database(modifiers, data))
             for problem in problems:
                 print(f"FAIL: {problem}", file=sys.stderr)
+            imported_effects = {
+                modifiers.resolve(name.split("__", 1)[0].upper())[0]
+                for name in catalog
+                if name.split("__", 1)[0].upper() in modifiers.rows
+            }
             print(
-                f"{len(catalog)} bundles over {len(TRANSLATIONS)} effects, "
+                f"{len(catalog)} bundles over {len(imported_effects)} effects, "
                 f"{sum(len(objects) for objects in wiring.values())} wired objects",
                 file=sys.stderr,
             )

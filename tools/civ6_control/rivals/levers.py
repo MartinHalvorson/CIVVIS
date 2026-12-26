@@ -99,12 +99,17 @@ def orders() -> str:
     """
     here = Path(__file__).resolve().parent
     rule = (here / "Research.lua").read_text(encoding="utf-8").replace("CivvisRivalsBeyond", "CivvisTrialBeyond")
-    beyond = re.search(r"^local function beyond\(id\)\n.*?^end\n",
+    beyond = re.search(r"^local function search\(.*?^local function beyond\(id, known\)\n.*?^end\n",
                        (here / "CivvisReport.lua").read_text(encoding="utf-8"), re.M | re.S)
     if beyond is None:
         raise ValueError("CivvisReport.lua no longer says what the tree shows a rival")
+    observe = (here / "Observe.lua").read_text(encoding="utf-8")
+    helpers = [re.search(rf"^local function {name}\(.*?^end\n", observe, re.M | re.S) for name in ("read", "trained", "behind")]
+    if None in helpers:
+        raise ValueError("Observe.lua no longer has the helpers of Research.lua")
     return (SHOWN.replace("--beyond--", beyond.group())
-            + f"local launch, marsPath\ndo\n{rule}launch, marsPath = directResearch, toMars\nend\n")
+            + "local launch, marsPath\ndo\n" + "".join(helper.group() for helper in helpers) + rule
+            + 'launch, marsPath = directResearch, function() return techPath("moonshot") end\nend\n')
 
 
 SHOWN = """do

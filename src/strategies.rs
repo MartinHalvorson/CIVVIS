@@ -335,22 +335,17 @@ impl PlayerStrategy {
             Chassis::Basic => Box::new(ScriptedSeat::new(BasicAi::new())),
             Chassis::Legacy => Box::new(through_fog(AdvancedAi::legacy())),
             Chassis::Stock | Chassis::Deployment => {
-                let mut ai = match self.target {
-                    Some(target) => AdvancedAi::targeting(target),
-                    None => AdvancedAi::new(),
+                // The watched table and the Workshop companion must build
+                // the same planner. A dealt row has no extra switches.
+                let named = Named {
+                    row: self,
+                    target: None,
+                    switches: Vec::new(),
                 };
-                if self.chassis == Chassis::Deployment {
-                    seat_deployment_chassis(&mut ai);
-                }
-                if self.industry_first {
-                    ai.play_industry_first();
-                }
-                for tag in self.genes {
-                    let gene = crate::ai::gene(tag)
-                        .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
-                    (gene.enable)(&mut ai);
-                }
-                Box::new(seated(ai))
+                let ai = named
+                    .planner()
+                    .unwrap_or_else(|e| panic!("{}: {e}", self.id));
+                Box::new(ai)
             }
         }
     }
@@ -401,14 +396,14 @@ pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
 
 /// A name `build_named` takes, read: the row, the victory target named, and
 /// each gene switched, on (`true`) or off, in the order written.
-struct Named {
-    row: &'static PlayerStrategy,
+struct Named<'a> {
+    row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
 }
 
-impl Named {
-    fn parse(name: &str) -> Result<Named, String> {
+impl Named<'_> {
+    fn parse(name: &str) -> Result<Named<'static>, String> {
         let sign = |c: char| c == '+' || c == '!';
         let start = name.find(sign).unwrap_or(name.len());
         let head = name[..start].trim();
@@ -458,8 +453,8 @@ impl Named {
         }
     }
 
-    /// The row's planner, built the way the row builds it, with this
-    /// target and these switches thrown after the row's own genes.
+    /// Build every roster planner here. A named target replaces the row's
+    /// target and the switches follow the row's own genes.
     fn planner(&self) -> Result<AdvancedAi, String> {
         self.takes_genes()?;
         let row = self.row;
@@ -1258,6 +1253,32 @@ mod tests {
             let _ = row.build();
         }
         assert!(find(CIV6_REFERENCE).is_some());
+    }
+
+    #[test]
+    fn the_watched_table_and_the_workshop_planner_play_the_same_opening() {
+        let start = Game::new_with(crate::game::GameOptions::new(4, 32, 22, 812_905, 250, 0));
+        let play = |agent: &mut dyn Ai| {
+            let mut game = start.clone();
+            let before = game.log.len();
+            agent.take_turn(&mut game, 0);
+            game.log.since(before).cloned().collect::<Vec<_>>()
+        };
+        for row in ROSTER {
+            let mut table = row.build();
+            let planner = planner_named(row.id);
+            if matches!(row.chassis, Chassis::Basic | Chassis::Legacy) {
+                assert!(planner.is_err(), "{}", row.id);
+                continue;
+            }
+            let (mut workshop, id) = planner.unwrap();
+            assert_eq!(id, row.id);
+            assert_eq!(workshop.victory_target(), row.target, "{id}");
+            assert!(workshop.uses_player_observation(), "{id}");
+            let opening = play(table.as_mut());
+            assert!(opening.len() > 1, "{id}");
+            assert_eq!(opening, play(&mut workshop), "{id}");
+        }
     }
 
     /// `!` switches a gene off as `+` switches one on, in the order written,

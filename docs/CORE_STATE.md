@@ -81,7 +81,7 @@ log is 54 KB gzipped.
 
 - **Clock and randomness**: `turn`, `rng`, `next_id`, `next_deal_id`,
   `world_era`, `world_era_since`, `world_era_countdown_end`,
-  `meteor_strikes`, `retired_great_people`, `great_person_offer_costs`.
+  `retired_great_people`, `great_person_offer_costs`.
 - **Map overlay** (per tile, over the generated geometry): `feature`,
   `resource`, `improvement`, `district`, `district_foundation`, `wonder`,
   `owner_city`, `road`, `pillaged`, `drought`, `disaster_food`,

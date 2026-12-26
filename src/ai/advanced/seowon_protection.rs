@@ -78,22 +78,12 @@ impl AdvancedAi {
                 Some(&assume),
                 track_threshold.then_some(&mut before_sources),
             );
-            let mut neighbors = [None; 6];
-            for (index, near) in g.nbrs(seowon_pos).into_iter().enumerate() {
-                neighbors[index] = if near == pos {
-                    Some(&placed)
-                } else {
-                    g.map.get(near)
-                };
-            }
-            let after = g.district_adjacency_with_neighbors(
+            let after = g.district_adjacency_beside(
                 crate::name!("seowon"),
                 seowon_pos,
-                Some(&assume),
+                assume,
                 track_threshold.then_some(&mut after_sources),
-                crate::name!("campus"),
-                &neighbors,
-                None,
+                &placed,
             );
             loss += (self.yield_value(before, lane) - self.yield_value(after, lane)).max(0.0);
             if track_threshold {
@@ -152,17 +142,31 @@ impl AdvancedAi {
                         .copied()
                         .unwrap_or(0.0);
                 }
-                for (family, counter) in [
-                    ("library", "great_person:library_science"),
-                    ("university", "great_person:university_science"),
-                    ("research_lab", "great_person:research_lab_science"),
+                let missed = &city.keepsakes.missed;
+                for (family, counter, missed) in [
+                    (
+                        "library",
+                        "great_person:library_science",
+                        missed.library_science,
+                    ),
+                    (
+                        "university",
+                        "great_person:university_science",
+                        missed.university_science,
+                    ),
+                    (
+                        "research_lab",
+                        "great_person:research_lab_science",
+                        missed.research_lab_science,
+                    ),
                 ] {
                     if g.building_is_family(name, Name::new(family)) {
                         science += g.players[city.owner]
                             .counters
                             .get(counter)
                             .copied()
-                            .unwrap_or(0) as f64;
+                            .unwrap_or(0) as f64
+                            - f64::from(missed);
                     }
                 }
                 Some(science)

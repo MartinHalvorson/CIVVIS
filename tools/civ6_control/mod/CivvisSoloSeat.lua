@@ -33,7 +33,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Wait for the same activation the shipped UnitPanel hears (UnitPanel.lua:4251).
 	-- Keep checking the core as well. It can move on before deactivation arrives.
 	function CivvisSolo.open()
-		return CivvisSolo.played == true and CivvisSolo.reserved();
+		return CivvisSolo.played == true and CivvisSolo.reserved()
+			and (not CivvisSolo.channel or CivvisSolo.channel.live());
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
@@ -135,6 +136,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			items[i] = setmetatable({ GetFromPlayerID = function() return term.from; end,
 				GetType = function() return term.kind; end, GetSubType = function() return term.sub; end,
 				GetValueType = function() return term.value; end, GetAmount = function() return term.amount; end,
+				GetParameterValue = function(_, name) if name == "WarType" then return term.war_type; end end,
 				GetDuration = function() return term.duration; end }, quiet);
 		end
 		return setmetatable({ GetItemCount = function() return #items; end,
@@ -374,6 +376,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
+		if CivvisSolo.readNamedLane then
+			local ok, lane = pcall(ExposedMembers.CivvisRivalsAppLane, pid);
+			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
+		end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end

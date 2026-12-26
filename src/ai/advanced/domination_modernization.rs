@@ -270,7 +270,7 @@ impl AdvancedAi {
                 .get(&uid)
                 .and_then(|facts| facts.maintenance)
                 .unwrap_or(g.rules.units[unit.kind].maintenance);
-            bill > discount
+            Game::upkeep_after(bill, discount) > 0.0
         });
         if !saves_upkeep {
             return false;
@@ -347,7 +347,7 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return self.domination_upgrade_policy(g, pid);
         }
-        if !self.victory_planning || !g.players[pid].is_major() {
+        if !self.plays_planning_rules() || !g.players[pid].is_major() {
             return None;
         }
         let available = g.available_policies(pid);

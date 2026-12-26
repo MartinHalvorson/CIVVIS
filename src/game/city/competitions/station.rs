@@ -1,12 +1,26 @@
 //! Flight and production rewards for the International Space Station competition.
 use super::{CompetitionTier, Game};
+use crate::game::Counters;
 
 const AWARD_TURN: &str = "competition:station_flight_awarded";
 const PRODUCTION: &str = "competition:station_space_race_production_pct";
 
+/// Where the turn of first place number `won` is kept, counted from 0.
+fn flight_key(won: usize) -> String {
+    match won {
+        0 => AWARD_TURN.to_owned(),
+        _ => format!("{AWARD_TURN}:{won}"),
+    }
+}
+
+/// The turns on which first place was won.
+fn flights(counters: &Counters) -> impl Iterator<Item = i64> + '_ {
+    (0..).map_while(|won| counters.get(&flight_key(won)).copied())
+}
+
 impl Game {
-    /// `ISS_TOP_TIER_SPACE_RACE_PRODUCTION` and the row of the bottom tier.
-    /// No repeated award was observed. Keep the strongest in that case.
+    /// `ISS_TOP_TIER_SPACE_RACE_PRODUCTION` and the row of the bottom tier. The
+    /// effect adds to what every such project already has (`cac998`).
     pub(super) fn award_station_production(&mut self, pid: usize, tier: Option<CompetitionTier>) {
         let amount = match tier {
             Some(CompetitionTier::Top) => 40,
@@ -17,7 +31,7 @@ impl Game {
             .counters
             .entry(PRODUCTION.to_owned())
             .or_default();
-        *held = (*held).max(amount);
+        *held += amount;
     }
 
     pub(in crate::game) fn station_production_bonus(&self, pid: usize) -> f64 {
@@ -30,27 +44,31 @@ impl Game {
     }
 
     /// ISS_FIRST_PLACE_SPACESHIP_SPEED_ATTACH_MODIFIER grants the modifier
-    /// even if the launch requirement is still pending. Save its first turn
-    /// with the player's rule counters so the award survives a reload.
-    pub(super) fn award_station_flight(&mut self, pid: usize) {
-        self.players[pid]
-            .counters
-            .entry(AWARD_TURN.to_owned())
-            .or_insert(i64::from(self.turn));
+    /// even if the launch requirement is still pending. The turn of each is
+    /// saved with the player's rule counters, so it survives a reload.
+    pub(super) fn award_station_flight(&mut self, pid: usize, turn: u32) {
+        let counters = &mut self.players[pid].counters;
+        let won = flights(counters).count();
+        counters.insert(flight_key(won), i64::from(turn));
     }
 
-    /// ISS_FIRST_PLACE_SPACESHIP_SPEED adds three points each turn. The
-    /// flight model checks ISS_SPACESHIP_SPEED_REQUIREMENTS before calling.
-    pub(in crate::game) fn station_flight_bonus(&self, pid: usize, interval_start: u32) -> f64 {
-        if self.players[pid]
-            .counters
-            .get(AWARD_TURN)
-            .is_some_and(|turn| *turn <= i64::from(interval_start))
-        {
-            3.0
-        } else {
-            0.0
+    /// Take back every Space Station prize, for a board that counts them anew.
+    pub(super) fn forget_station_awards(&mut self, pid: usize) {
+        let counters = &mut self.players[pid].counters;
+        counters.remove(PRODUCTION);
+        for won in 0..flights(counters).count() {
+            counters.remove(&flight_key(won));
         }
+    }
+
+    /// ISS_FIRST_PLACE_SPACESHIP_SPEED adds three points each turn, for each
+    /// Station won. The flight model checks ISS_SPACESHIP_SPEED_REQUIREMENTS
+    /// before calling.
+    pub(in crate::game) fn station_flight_bonus(&self, pid: usize, interval_start: u32) -> f64 {
+        let won = flights(&self.players[pid].counters)
+            .filter(|turn| *turn <= i64::from(interval_start))
+            .count();
+        3.0 * won as f64
     }
 }
 
@@ -142,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn co_leaders_and_repeat_medals_keep_the_strongest_award() {
+    fn co_leaders_are_paid_by_place_and_medals_add_up() {
         let mut game = contest("EMERGENCY_SPACE_STATION", [40., 40., 0.]);
         game.close_native_competition();
         assert_eq!(game.station_production_bonus(0), 0.4);
@@ -154,11 +172,16 @@ mod tests {
         game.award_station_production(1, Some(top));
         game.award_station_production(1, None);
         game.award_station_production(2, Some(bottom));
-        assert_eq!(game.station_production_bonus(0), 0.4);
-        assert_eq!(game.station_production_bonus(1), 0.4);
+        assert_eq!(game.station_production_bonus(0), 0.6);
+        assert_eq!(game.station_production_bonus(1), 0.6);
         assert_eq!(game.station_production_bonus(2), 0.2);
         game.award_station_production(2, Some(top));
-        assert_eq!(game.station_production_bonus(2), 0.4);
+        assert_eq!(game.station_production_bonus(2), 0.6);
+        // A second first place flies three light years a turn more.
+        assert_eq!(game.station_flight_bonus(0, game.turn), 3.0);
+        game.award_station_flight(0, game.turn + 5);
+        assert_eq!(game.station_flight_bonus(0, game.turn + 4), 3.0);
+        assert_eq!(game.station_flight_bonus(0, game.turn + 5), 6.0);
     }
 
     #[test]

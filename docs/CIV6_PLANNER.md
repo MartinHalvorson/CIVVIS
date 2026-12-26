@@ -1,0 +1,228 @@
+# Single Player planner in CIVVIS AI fix
+
+For a player with version 13, subscribe to [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
+let Steam finish, then open **Single Player → Create Game**. Leave **Choose AI**
+on **CIVVIS - civvis.ai lineup** or choose a named strategy. Keep rivals set to
+**Computer**. After a rival plays, look for **CIVVIS active** under
+**Reports → Global → CIVVIS AI fix**. The optional desktop app can speed up
+planning in Gathering Storm. Leave it closed to use only the mod.
+
+## What is shared
+
+* The site and the live decision worker use [the deployment roster](../src/strategies.rs).
+  The roster includes the adaptive plans, industrial opening and five victory
+  specialists. Calibration opponents stay outside the picker.
+* [The native worker](../src/bin/civvis_orders/embedded.rs) can receive the
+  same board events through a memory buffer. A release build compiles this
+  entry point to WebAssembly, initializes its immutable rules and translates
+  it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
+  native executable and compiler stay on the build machine.
+* Each AI seat owns its state. Code and the initial data are shared.
+  The controller yields to the UI during computation. A board update after
+  earlier orders can trigger a new decision in the same turn. By default,
+  the built-in planner and desktop app get the same opportunities to review
+  newly explored land. The same dispatcher handles orders in both modes.
+* Civ VI supplies observations, validates orders and owns the final game
+  state. Compare the same seat, strategy and sequence of observed events.
+  Different game rules, hidden information, movement rejections and timing
+  can all change what happens next. Matching planned orders alone cannot
+  prove an order was executed or predict the winner of a game.
+
+For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
+turns**. On busy turns this lets the built-in planner defer a third look
+at newly explored land until next turn. A unit may miss a chance to use its
+remaining movement. Combat, new contacts and idle city queues can still
+trigger decisions. The game estimates round cost from the
+current seat's work and the number of CIVVIS seats
+(`port.costly` in `CivvisSoloEmbedded.lua`). It is off by default, including
+on saves without the setting. The desktop app always keeps the full review.
+
+This controller is for **Single Player**. Multiplayer keeps the existing
+Workshop priorities and Civ VI control of individual moves. If the planner
+cannot load, loses the turn or exceeds its limits, the mod returns control
+to Civ VI. **CIVVIS stopped** reports the reason. Reload to try again.
+A live companion present at load takes precedence. Closing it during play
+does not transfer its private decision history into the built-in planner.
+
+## Building a release
+
+Use a pinned checkout with Python, Node.js, Cargo, the Rust
+`wasm32-unknown-unknown` target and `lua5.1` on the build host. Run from
+the repository root. Leave room in `target/` for both release builds.
+
+```sh
+rustup target add wasm32-unknown-unknown
+python3 tools/workshop_planner.py --jobs 2 --refresh > /tmp/CivvisPlannerReport.json
+python3 tools/civ6_control/workshop.py build /tmp/CivvisRelease
+python3 tools/civ6_control/workshop.py verify /tmp/CivvisRelease
+```
+
+Keep the report outside the mod. The separate
+[Workshop staging and release procedure](CIV6_WORKSHOP.md#building-and-checking-the-item)
+uses the same gate for `vdf`. The build itself never uploads anything.
+
+1. Enumerate deployed planner IDs and handles from the compiled worker. Check
+   that the menu and controller can address every plan.
+2. For every plan, run the recorded opening and midgame in the native process
+   and the memory entry point. Compare the planner settings and every ordered
+   action, including replans.
+3. Load the actual generated pages in Lua 5.1. Replay identical requests and
+   compare every output byte, including the genome and frame headers.
+4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
+   identifies the sources and all generated pages by SHA-256. A changed input
+   triggers a rebuild. A corrupt cache, unsupported instruction, missing
+   strategy or mismatch stops the release. Use `--refresh` to regenerate.
+5. Assemble the controller, picker, gameplay scripts, SQL, bonuses and planner.
+   The in-game build ID covers the complete package. The upload checker
+   compares the stage byte for byte against the checked release.
+6. Before it connects to Steam, `workshop_upload.py upload` compares the staged
+   scripts with the public [browser module](https://www.civvis.ai/civvis.wasm).
+   It runs `workshop_parity.mjs --release` and records the site revision, browser
+   checksum, source match, roster, settings and deal results in the upload receipt.
+   A missing source revision, failed download or mismatch stops the upload.
+   The ordinary Steam `check` command only inspects the listing.
+
+To run that comparison without opening Steam, use
+`python3 tools/civ6_control/workshop_upload.py site OUT`. For a coordinated
+release before the website changes, both `site` and `upload` accept
+`--site-wasm PATH` for the trusted stamped browser artifact. That receipt
+identifies the supplied file by checksum. It makes no claim about the live
+website. Repeat `site OUT` without the flag after deployment. A manual
+SteamCMD upload cannot enforce this check. Run it first on that host.
+Subscribers need no website connection, compiler or desktop app to play.
+
+Run the focused regressions with the game's Lua version. The controller
+integration tests also use `lupa.lua51` when installed.
+
+```sh
+python3 -m unittest discover -s tools -p 'test_workshop_planner*.py'
+python3 -m unittest discover -s tools -p 'test_civ6_planner*.py'
+python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
+python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
+```
+
+### Changing the translator
+
+`tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
+integers, no bit operators and no `goto`. Five rules keep the result fast:
+
+* A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
+  `lower.py` keeps track of how large each value can be and which low bits
+  are zero, so most sums, shifts and masks need no `% 4294967296`. It learns
+  from what a branch has just tested and from addresses that were just used.
+* A seat's memory is one array with a number for every four bytes. An aligned
+  word is read in place as `m[a/4]`, a byte or half word as a part of it. Only
+  accesses that may cross a word call the functions in `Memory.lua`.
+* `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
+  change, and computes it in front of a loop that never changes it.
+* `emit.py` writes nested `if` and `while` blocks, with a small number that
+  tells a path what to pass over. A function that would be too long for one
+  chunk or nest too deeply gets a dispatch over its blocks instead.
+* The release build keeps Wasm function names on the build machine so the
+  translator can select the `memchr`, `memmem`, `memcmp`, `skip_to_escape`
+  and `link_words` routines in `Natives.lua`. A missing name or a changed
+  signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
+  see which routines were selected. Only the generated scripts go into the mod.
+
+Time follows the number of instructions Lua executes: a table read costs only
+a little more than an addition, a call about as much as ten of them. Compare
+two builds as described in [Timing the packaged planner](#timing-the-packaged-planner).
+
+Each rule rests on an argument about values, and a wrong one shows up only for
+rare numbers. `tools/test_workshop_planner.py` therefore writes random
+programs, runs them in Node and as generated Lua, and compares every answer and
+the memory left behind. CI runs 40 of them. After a change, run a few thousand:
+
+```sh
+python3 tools/test_workshop_planner.py 1 4000
+```
+
+`tools/test_civ6_planner_numbers.py` and `tools/test_civ6_planner_memory.py`
+cover every numeric and memory instruction one by one. Together they take
+a few seconds, and they find a fault long before the recorded games do.
+
+### Checking a build in the game
+
+The recorded frames check translation and decision output on fixed boards.
+Also run a fresh in-game trial without the app. Confirm the ruleset, opened
+seats, completed turns, controller status and actual host receipts. Check
+a completed Single Player test with the app closed. Supply all CIVVIS
+seat numbers, omitting any Firaxis opponents. For example, after six rounds
+with the first three computer seats controlled by CIVVIS, run
+
+```sh
+python3 tools/workshop_game.py /tmp/CivvisRelease /path/to/Logs/Automation.log --seats 1 2 3 --turns 6
+```
+
+This checks the loaded module, every handoff and the dispatcher's counts.
+A game can reject or defer an individual move even when the code matches.
+Check the [site and companion artifacts](CIV6_WORKSHOP.md#compare-the-three-builds-before-publishing)
+separately. A passing check on one revision says nothing about an older
+copy still installed by Steam.
+## Isolated game check on macOS
+
+On a Mac with Civ VI installed and closed, run from the checkout that
+built the candidate. Allow a few minutes for each launch. This command
+validates the staged files, plays five rounds with three computer rivals,
+then loads the penultimate autosave in another profile and plays two rounds.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --turns 5 --reload
+```
+
+The lab uses its game lock and fresh homes. Only the lab controller plays
+the human slot. The mod keeps its real ID and all its bytes. When this Mac
+subscribes to an older version, a read restriction on the child process
+hides just that item from the test game. The installed copy stays in place.
+The check requires the staged gameplay script path, the planner import,
+the selected ruleset and lineup, and complete in-game dispatch receipts
+for every CIVVIS seat. With the default lineup it compares the active draw
+with the save property and requires the same assignments on reload. Only
+aggregate results leave the scratch profiles.
+
+Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
+or `--lineup split` to check the other rulesets and alternating opponents.
+This check covers the opening while all computer players are alive.
+Use a short run. Winning or eliminating a rival early makes the test
+inconclusive.
+
+## Timing the packaged planner
+
+Each `tools/workshop_planner.py` report includes `planner_size`. It counts
+the loader and generated Lua files in UTF-8 bytes, including the largest
+file with Windows line endings. The build checks that size against the
+largest script known to load in Civ VI. Steam's download size and the
+size of the complete mod are separate measurements.
+
+A fresh build also records `lua_cpu_us` during the existing decision
+comparisons. Find it in `workshop-reports/planner.json` from qualification
+or run the build command above with `--refresh`. Each recording has one
+entry per Lua process. Page loading is shared by that process's seats.
+Each seat reports initialization, genome lookup, all decisions and its
+slowest turn in CPU microseconds. A turn includes its replans. These are
+short recorded samples, excluding rendering and the rest of the game.
+Cache hits omit timing data. For a speed comparison, use paired runs.
+
+Compare locally built stages on the same machine. Use a quiet host and the
+same Lua 5.1 build for both scripts. Run from the root of a source checkout.
+
+```sh
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3 \
+    --agent siege --events tests/fixtures/differential/live_mirror_midgame_events.jsonl
+```
+
+Each pair starts two fresh Lua processes. The first process alternates
+between the old and new stage across pairs. A single changed order or frame
+header invalidates the comparison. The report gives script size, CPU seconds
+for loading and decisions, total elapsed seconds and median paired savings.
+Positive percentages mean less time spent. Loading starts at the first
+include. The first decision includes creating the seat. All observed frames
+for one turn count together, including replans. A short fixture can start
+or finish partway through a turn.
+
+This isolates planner cost. The game also spends time drawing, collecting
+the board, yielding between updates and executing moves. Verify the full
+game separately with the [Single Player trial](#isolated-game-check-on-macos).
+A replay measures one strategy on recorded boards. It cannot measure a
+change in win rate.

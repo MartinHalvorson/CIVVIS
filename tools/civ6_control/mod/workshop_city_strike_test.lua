@@ -5,7 +5,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"))
 file:close()
 local report, constant, rows, group = assert(loadstring(setup .. "\nreturn report, constant, rows, group"))()
 local read = assert(report:match("(local function read%(object, method, fallback, %.%.%.%).-\nend\n)"))
-local text = assert(report:match("(local cityChoices, districtBase.-local function directCities%(id, lane, job, support%).-\nend\n)"))
+local text = assert(report:match("(local [%w, ]*train, [%w, ]*directCities\ndo\n.-\nfunction directCities%(id, lane, job, support[, %w]*%).-\nend\nend\n)"))
 local function unit(hash, strength, class, domain)
     return {Hash = hash, RangedCombat = strength, Domain = domain or "DOMAIN_LAND", PromotionClass = class or "PROMOTION_CLASS_RANGED"}
 end
@@ -36,7 +36,7 @@ local function order(sites, opts)
             assert(hash == (spec.allow or 102))
             return spec.turns or 3
         end
-        list[i] = {GetID = constant(spec.id or i), GetBuildQueue = constant(queue), GetDistricts = constant(group({}))}
+        list[i] = {GetID = constant(spec.id or i), GetOwner = constant(1), GetBuildQueue = constant(queue), GetDistricts = constant(group({}))}
     end
     local function center(strength)
         return {GetType = constant(1), GetAttackStrength = constant(strength),
@@ -44,7 +44,7 @@ local function order(sites, opts)
     end
     local centers = {center(opts.strength)}
     if opts.other then centers[2] = center(opts.other) end
-    local player = {GetID = constant(1), GetDistricts = constant(group(centers)), GetCities = constant(cities),
+    local player = {GetID = constant(1), GetDistricts = constant(group(centers)), GetCities = constant(cities), GetUnits = constant(group({})),
         GetDiplomacy = constant({}), GetTechs = constant({})}
     info.GameSpeeds[1].CostMultiplier = opts.speed or 50
     local f = assert(loadstring(read .. text .. "return directCities"))

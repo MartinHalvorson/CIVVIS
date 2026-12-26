@@ -212,12 +212,12 @@ fn rationalism_threshold_loss_matches_powered_and_scientist_building_yields() {
                 }
                 // A synthetic zero-demand laboratory isolates the powered
                 // branch without introducing a power plant's regional yields.
-                std::sync::Arc::make_mut(&mut g.rules)
+                g.edit_rules()
                     .buildings
                     .get_mut("research_lab")
                     .unwrap()
                     .power = if powered { 0.0 } else { 3.0 };
-                std::sync::Arc::make_mut(&mut g.rules)
+                g.edit_rules()
                     .districts
                     .get_mut("seowon")
                     .unwrap()

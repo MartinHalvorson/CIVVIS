@@ -1,6 +1,6 @@
 //! One reply to the host: the plan of a turn, and every order that comes of it.
 //!
-//! [`decide`] lists the stages. Their order is the contract: a filter sees what the
+//! [`play_turn`] lists the stages. Their order is the contract: a filter sees what the
 //! stages before it left, the host carries the orders out in the order they are
 //! sent, and what is written down as sent is what really went.
 
@@ -20,6 +20,9 @@ use super::*;
 /// experimental gene from growing the already busy turn-decider signature.
 #[derive(Clone, Copy)]
 pub(super) struct DecisionArm<'a> {
+    /// A named roster already carries its complete genome. Reapplying
+    /// the live ledger here can erase a row's own switches on every turn.
+    pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
     pub(super) forced_on: &'a [&'a str],
     pub(super) withheld: &'a [String],
@@ -47,13 +50,43 @@ pub(super) fn decide(
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
 ) -> String {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory, true).reply()
+}
+
+/// The in-game dispatcher needs only the ordered actions. Avoid allocating,
+/// serializing and parsing a diagnostic trace just to recover those actions,
+/// and do not list every legal action twice for a note that nobody reads.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn order_rows(
+    mirror_state: &mut LiveMirror,
+    ai: &mut AdvancedAi,
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &mut DecisionMemory,
+) -> Vec<Order> {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
+}
+
+/// Without `told`, the figures that only the reply's note shows are not worked out.
+fn play_turn<'a>(
+    mirror_state: &'a mut LiveMirror,
+    ai: &'a mut AdvancedAi,
+    snapshot: &'a Snapshot,
+    state: &'a StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &'a mut DecisionMemory,
+    told: bool,
+) -> Turn<'a> {
     // Every live-bridge adapter and repair, in one place, so that the headless
     // measurement arms play the controller the bridge deploys. The names were
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
-    if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
-        eprintln!("civvis-orders: {why}");
-        std::process::exit(2);
+    if !arm.roster_plan {
+        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+            eprintln!("civvis-orders: {why}");
+            std::process::exit(2);
+        }
     }
     ai.observe_native_duel_aluminum_offer(state);
     ai.observe_native_embrasure(state);
@@ -64,7 +97,7 @@ pub(super) fn decide(
         mirror::refresh_city_memory(&mut mirror_state.game);
     }
 
-    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory);
+    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
     let work = turn.cross_the_plan(arm.withheld);
     turn.cross_the_queues();
     let plan = turn.ai.plan_report();
@@ -89,13 +122,17 @@ pub(super) fn decide(
     let peace_waits = turn.limit_the_batch();
 
     turn.buy_a_great_work();
-    turn.hotseat_deals();
+    let replying_to_invitation = turn.hotseat_deals(buys_material);
     turn.one_session_at_a_time(buys_material);
-    turn.last_asks();
+    if !replying_to_invitation {
+        turn.last_asks();
+    }
     turn.reserve_envoys(reclaim);
-    turn.note_the_board(&peace_waits, work.skipped);
+    if told {
+        turn.note_the_board(&peace_waits, work.skipped);
+    }
     turn.close();
-    turn.reply()
+    turn
 }
 
 /// A turn on its way to the host.
@@ -181,6 +218,7 @@ impl<'a> Turn<'a> {
         snapshot: &'a Snapshot,
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
+        told: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -209,6 +247,7 @@ impl<'a> Turn<'a> {
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
         let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
+        ai.hold_lane_alliances(!state.seat.computer);
         ai.native_plan_for_space_people(&mut planned, state);
         if let Some((deadline, late)) = &late_pads {
             ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);
@@ -235,7 +274,11 @@ impl<'a> Turn<'a> {
         let (finishers, planned_from, air_assault_resumed) = memory
             .air_assault_continuation
             .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
-        let (before, traders) = board_before_the_turn(mirror, logged);
+        let (before, traders) = if told {
+            board_before_the_turn(mirror, logged)
+        } else {
+            (BeforeTurn::uncounted(logged), Vec::new())
+        };
         Turn {
             mirror,
             snapshot,
@@ -537,7 +580,7 @@ impl Turn<'_> {
     /// in the batch. Returns whether the army's upgrade material was asked for.
     fn bargain(&mut self, plan: Option<&PlanReport>) -> bool {
         let facts = plan_facts(plan);
-        self.hold_alliances(facts);
+        self.hold_alliances();
         let (mirror, state) = (self.mirror, self.state);
         let ai = &*self.ai;
         let (orders, notes) = (&mut self.orders, &mut self.notes);
@@ -569,7 +612,7 @@ impl Turn<'_> {
         material
     }
 
-    fn hold_alliances(&mut self, facts: Option<(&str, Option<&str>)>) {
+    fn hold_alliances(&mut self) {
         // `military-alliance-shield-2`: the host player and the type its ask went to.
         let ask = self.ai.military_alliance_shield_ask();
         let shield = ask.and_then(|(partner, kind)| {
@@ -581,8 +624,8 @@ impl Turn<'_> {
         let held = if self.state.seat.computer {
             0
         } else {
-            let allies = self.ai.seat_allies_armed();
-            drop_off_lane_alliances(facts, allies, shield, &mut self.orders)
+            let crosses = self.ai.lane_alliances_cross(&self.mirror.game);
+            drop_off_lane_alliances(crosses, shield, &mut self.orders)
         };
         self.note("alliance_hold:off_lane", held);
     }
@@ -1183,7 +1226,8 @@ impl Turn<'_> {
     }
 
     /// Deals at a table with people, by the seat's own prices. See `hotseat_deals`.
-    fn hotseat_deals(&mut self) {
+    /// True when a reply to a Joint War invitation took the session.
+    fn hotseat_deals(&mut self, buys_material: bool) -> bool {
         let state = self.state;
         // The mod refuses an ask for equal terms from a human seat unsent.
         let dropped = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
@@ -1204,13 +1248,15 @@ impl Turn<'_> {
             }));
         let target = self.ai.victory_target();
         let refusals = &self.memory.host_order_refusals;
-        let mut deals = Vec::new();
-        if answers {
-            let (orders, notes) = hotseat_deals::answer_orders(state, target);
-            deals.extend(orders);
-            self.notes.extend(notes);
-        }
-        if proposes {
+        // Strategic agreements use the receiver's plan, even for a named
+        // seat that has not opted into pricing resource and gold trades.
+        let replies =
+            hotseat_deals::answer_orders_with_invitations(state, target, answers, |from, rival| {
+                joint_war::welcome(ai, mirror, state, from, rival)
+            });
+        let mut deals = replies.orders;
+        self.notes.extend(replies.notes);
+        if proposes && !replies.invitation {
             if let Some((order, note)) = hotseat_deals::propose_order(state, target, refusals) {
                 deals.push(order);
                 self.notes.push(note);
@@ -1224,13 +1270,21 @@ impl Turn<'_> {
             self.notes
                 .push(format!("own_price_deal_withheld={count} [{withheld}]"));
         }
+        let replying = replies.invitation && !deals.is_empty();
+        if replying && !joint_war::reserve_reply(&mut self.orders, buys_material) {
+            self.note("joint_war_reply_held", 1);
+            return false;
+        }
         self.orders.extend(deals);
+        replying
     }
 
     /// A deal, a war, a peace and an alliance each open a session with the rival, and
     /// the host refuses a second beside it, or freezes. A war or a peace goes before a
     /// deal, the army's material before an alliance, an alliance before other deals.
     fn one_session_at_a_time(&mut self, buys_material: bool) {
+        let held = joint_war::one_session(&mut self.orders, buys_material);
+        self.note("joint_war_session_held", held);
         let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
         self.note("deals_dropped_for_war_or_peace", dropped);
         let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
@@ -1242,6 +1296,9 @@ impl Turn<'_> {
     /// The asks that take only what the batch leaves. They come last so that none can
     /// displace a deal, a peace or a rescue already asked for.
     fn last_asks(&mut self) {
+        if self.orders.iter().any(|order| order.kind == "joint_war") {
+            return;
+        }
         let state = self.state;
         if prepare_favor_market(state, &mut self.orders) {
             self.notes.push("favor_market=1".to_string());

@@ -357,6 +357,55 @@ fn a_route_is_paid_for_the_posts_on_its_way_and_not_on_the_line() {
     assert_eq!(game.trading_post_route_gold(0, home, far), 1.0);
 }
 
+/// "+3 from Foreign Routes Passing Through": Cherson, t112 of
+/// civvis-t12-20261216T200911Z, had it with no route that ended there.
+#[test]
+fn reyna_is_paid_for_every_foreign_route_that_crosses_her_city() {
+    let mut game = plain();
+    let west = game.place_city(1, at(5), None);
+    let reynas = game.place_city(0, at(10), None);
+    let east = game.place_city(1, at(15), None);
+    let ours = game.place_city(0, crate::hex::offset_to_axial(10, 20), None);
+    let send = |game: &mut Game, pid: usize, from: u32, to: u32| {
+        let trader = game.spawn_unit("trader", pid, game.cities[&from].pos);
+        game.do_trade_route(pid, trader, to).unwrap();
+    };
+    for pid in 0..2 {
+        let capacity = game.trade_capacity(pid);
+        assert!(capacity > 0);
+    }
+    let gold = |game: &Game| game.city_yields(reynas).gold;
+    let mut without = game.clone();
+    send(&mut without, 1, west, east);
+    assert!(without.route_ways[0].tiles.contains(&at(10)), "on the way");
+    assert_eq!(gold(&without), gold(&game), "nobody is there to collect");
+
+    let reyna = GovernorState {
+        city: Some(reynas),
+        assigned_turn: 0,
+        disabled_until: 0,
+        promotions: Default::default(),
+    };
+    (game.players[0].governor_roster).insert("reyna".to_string(), reyna);
+    game.turn = 10;
+    game.sync_governor_cities(0);
+    let before = gold(&game);
+    let mut crossed = game.clone();
+    send(&mut crossed, 1, west, east);
+    assert_eq!(gold(&crossed), before + 3.0, "it crosses and goes on");
+    crossed.routes.clear();
+    crossed.forget_ended_ways();
+    assert_eq!(gold(&crossed), before, "and it ended");
+
+    let mut ends = game.clone();
+    send(&mut ends, 1, west, reynas);
+    assert_eq!(gold(&ends), before + 3.0, "one that ends there");
+
+    let mut own = game.clone();
+    send(&mut own, 0, ours, reynas);
+    assert_eq!(gold(&own), before, "her own empire's are not foreign");
+}
+
 /// Mountains from edge to edge in the columns 10 to 12, home in column 5 and a
 /// city abroad in column `far`.
 fn parted_by_mountains(far: i32) -> (Game, u32, u32) {

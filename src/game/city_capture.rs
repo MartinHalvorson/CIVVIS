@@ -393,10 +393,18 @@ impl Game {
             Some(city.pos),
         );
 
+        for wonder in city.wonders.keys() {
+            self.lose_wonder(*wonder);
+        }
         for position in &city.owned_tiles {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 if tile.owner_city == Some(cid) {
                     tile.change_hands(None);
+                    // Its improvements go with the city. Roads, features and
+                    // resources stay.
+                    tile.improvement = None;
+                    tile.improvement_owner = None;
+                    tile.pillaged = false;
                 }
             }
         }
@@ -407,10 +415,17 @@ impl Game {
             }
         }
         self.give_up_foundations(&city.owned_tiles);
-        // Wonder tiles remain as inert ruins. `wonder_built` includes them so
-        // a unique World Wonder cannot be constructed for a second time.
+        for position in city.wonders.values() {
+            if let Some(tile) = self.map.tiles.get_mut(position) {
+                tile.wonder = None;
+                tile.pillaged = false;
+            }
+        }
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         // The ship that took the city cannot stay where its harbour was.
         for uid in self.units_at(city.pos) {
             let ship = self
@@ -563,12 +578,10 @@ impl Game {
                 .map(|era| era.liberated_envoys as i64)
                 .filter(|envoys| *envoys > 0)
                 .unwrap_or(9);
-            for player in self.players.iter_mut() {
-                player.envoys.retain(|(minor, _)| *minor != original_owner);
+            for other in (0..self.players.len()).filter(|&other| other != pid) {
+                self.set_envoys(other, original_owner, 0);
             }
-            self.players[pid]
-                .envoys
-                .push((original_owner, liberation_envoys));
+            self.set_envoys(pid, original_owner, liberation_envoys);
             for _ in 0..liberation_envoys {
                 self.expand_borders(cid);
             }

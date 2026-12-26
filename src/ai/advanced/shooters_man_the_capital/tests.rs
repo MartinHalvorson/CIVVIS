@@ -181,11 +181,50 @@ fn off_reads_nothing_and_leaves_the_board() {
     spawn_east(&mut g, "catapult", 1, home, 2);
     spawn_east(&mut g, "swordsman", 1, home, 3);
     spawn_west(&mut g, "archer", 0, home, 4);
-    let mut ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::legacy();
     let before = board_print(&g);
     assert_eq!(ai.shooters_man_reading(&g, 0), None);
     assert!(ai.plan_shooters_man_the_capital(&mut g, 0).is_empty());
-    assert_eq!(board_print(&g), before, "the gene off touches nothing");
+    assert_eq!(board_print(&g), before, "legacy leaves the board untouched");
+}
+
+#[test]
+fn victory_planning_defends_at_war_only_and_legacy_stays_off() {
+    let (mut g, home) = watch_board();
+    spawn_east(&mut g, "catapult", 1, home, 2);
+    spawn_east(&mut g, "swordsman", 1, home, 3);
+    let archer = spawn(&mut g, "archer", 0, home);
+
+    // At peace, default victory-planning seats do not pull shooters home,
+    // while explicit `shooters-man-the-capital` still watches the engine.
+    let mut vp = AdvancedAi::new();
+    let mut legacy = AdvancedAi::legacy();
+    let before_peace = board_print(&g);
+    assert_eq!(vp.shooters_man_reading(&g, 0), None);
+    assert!(vp.plan_shooters_man_the_capital(&mut g, 0).is_empty());
+    assert_eq!(board_print(&g), before_peace);
+    assert!(gene_on().shooters_man_reading(&g, 0).is_some());
+
+    // At war, default victory-planning seats read the siege gun and fire on
+    // it, while legacy stays completely off.
+    war(&mut g, 0, 1);
+    let before_war = board_print(&g);
+    assert_eq!(legacy.shooters_man_reading(&g, 0), None);
+    assert!(legacy.plan_shooters_man_the_capital(&mut g, 0).is_empty());
+    assert_eq!(board_print(&g), before_war);
+
+    let reading = vp
+        .shooters_man_reading(&g, 0)
+        .expect("victory-planning reads hostile siege gun at war");
+    assert!(reading.war);
+    assert_eq!(reading.guns.len(), 1);
+    let gun = reading.guns[0];
+    let held = vp.plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&archer));
+    assert!(
+        g.units[&gun].hp < 100,
+        "victory-planning shoots the siege gun at war"
+    );
 }
 
 #[test]
@@ -400,6 +439,80 @@ fn a_gun_in_reach_is_shot_before_a_soldier() {
     assert_eq!(g.units[&archer].pos, home, "it fired from the centre");
 }
 
+// Stockholm, turn 63 of civvis-t12-20261224T194046Z. No walls and
+// 20 HP. Two Trebuchets could reduce the city to zero, but only one
+// Warrior could enter. The capital watch split its fire.
+#[test]
+fn a_warrior_landing_at_a_broken_capital_comes_before_the_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    let archer = spawn(&mut g, "archer", 0, home);
+    let gun = spawn_east(&mut g, "trebuchet", 1, home, 2);
+    let coast = west(home, &g, 1);
+    g.map.tiles.get_mut(&coast).unwrap().terrain = name!("coast");
+    let warrior = spawn(&mut g, "warrior", 1, coast);
+    g.units.get_mut(&warrior).unwrap().hp = 70;
+    assert!(g.is_embarked(&g.units[&warrior]));
+    let held = gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&archer));
+    assert_eq!(g.units[&archer].pos, home);
+    assert!(g.units.get(&warrior).is_none_or(|unit| unit.hp < 70));
+    assert_eq!(g.units[&gun].hp, 100);
+}
+
+#[test]
+fn the_second_shooter_uses_its_shot_before_moving_toward_a_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    let archer = spawn_west(&mut g, "archer", 0, home, 2);
+    let stand = g.units[&archer].pos;
+    let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+    let attacker = spawn_west(&mut g, "swordsman", 1, home, 1);
+    let held = gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&archer));
+    assert_eq!(g.units[&archer].pos, stand);
+    assert!(g.units[&attacker].hp < 100);
+    assert_eq!(g.units[&gun].hp, 100);
+}
+
+#[test]
+fn after_the_only_taker_falls_the_next_archer_hits_the_gun() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let city = g.city_at(home).unwrap();
+    g.cities.get_mut(&city).unwrap().hp = 20;
+    spawn(&mut g, "archer", 0, home);
+    spawn_east(&mut g, "archer", 0, home, 1);
+    let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+    let warrior = spawn_west(&mut g, "warrior", 1, home, 1);
+    g.units.get_mut(&warrior).unwrap().hp = 1;
+    gene_on().plan_shooters_man_the_capital(&mut g, 0);
+    assert!(!g.units.contains_key(&warrior));
+    assert!(g.units[&gun].hp < 100);
+}
+
+#[test]
+fn keep_shooting_the_gun_with_walls_health_or_no_melee_threat() {
+    for (hp, wall, kind) in [(20, 45, "warrior"), (20, 0, "archer"), (41, 0, "warrior")] {
+        let (mut g, home) = watch_board();
+        war(&mut g, 0, 1);
+        let city = g.city_at(home).unwrap();
+        let capital = g.cities.get_mut(&city).unwrap();
+        capital.hp = hp;
+        capital.wall_hp = wall;
+        spawn(&mut g, "archer", 0, home);
+        let gun = spawn_east(&mut g, "catapult", 1, home, 2);
+        let neighbour = spawn_west(&mut g, kind, 1, home, 1);
+        gene_on().plan_shooters_man_the_capital(&mut g, 0);
+        assert_eq!(g.units[&neighbour].hp, 100);
+        assert!(g.units[&gun].hp < 100);
+    }
+}
+
 #[test]
 fn without_a_gun_in_reach_it_takes_its_best_shot() {
     let (mut g, home) = watch_board();
@@ -528,11 +641,14 @@ fn a_turn(on: bool) -> (Vec<i32>, i32, Vec<String>) {
         spawn_ring(&mut g, "archer", 0, home, 3, far_side, 5),
         spawn_ring(&mut g, "archer", 0, home, 3, far_side, 5),
     ];
-    let mut ai = AdvancedAi::new();
-    ai.enable_battle_planner_2();
-    if on {
+    let mut ai = if on {
+        let mut ai = AdvancedAi::new();
         ai.enable_shooters_man_the_capital();
-    }
+        ai
+    } else {
+        AdvancedAi::legacy()
+    };
+    ai.enable_battle_planner_2();
     ai.base.journal = crate::reasoning::Journal::recording();
     ai.take_turn(&mut g, 0);
     let mut notes: Vec<String> = ai

@@ -1960,5 +1960,348 @@ class WorkerBakeAssetWiringTests(unittest.TestCase):
             self.assertIn(f"assets/ground_bake_shared.js?v={shared_sha}", setup_out)
 
 
+@unittest.skipUnless(NODE, "needs node to run viewer scripts")
+class WorkerBakeSpecFrameAndStage3Tests(unittest.TestCase):
+    def test_specframe_commit_alignment_no_competing_raf_and_strict_bitmap_disposal(self):
+        worker_block = SETUP[SETUP.index("// ---- The ground is painted in a worker, beside the page"):]
+        bake_lines_block = between(
+            SETUP,
+            "// ---- The globe's painted ground, a square at a time",
+            "// ---- Without a graphics processor",
+        )
+        dirty_block = between(APP, "function planetGpuMapDirtyCells(", "// --- marks")
+        face_coords_block = between(APP, "function planetGpuMapFaceCoords(", "function planetGpuMapGeometry(")
+        painted_query = between(APP, "function paintedQuery()", "// One published boundary")
+        spec_loop = between(APP, "let specPending = null;", "// Take over a replacement server process")
+        palette_helpers = (
+            between(PALETTE, "function sameTilePosition(", "// Mountain ground")
+            + between(PALETTE, "const isWater =", "// Every natural wonder")
+            + between(PALETTE, "const VOLCANO_FEATURES =", "// A footprint continues")
+        )
+        harness = "\n".join([
+            f'const shared = require({json.dumps(str(SHARED_PATH))});',
+            "globalThis.CIVVIS_GROUND_BAKE = shared;",
+            palette_helpers,
+            face_coords_block,
+            dirty_block,
+            bake_lines_block,
+            painted_query,
+            worker_block,
+            spec_loop,
+        ])
+        script = f"""
+const assert = require("node:assert/strict");
+const key = pos => pos[0] + "," + pos[1];
+const VIEWER_ID = "specframe-viewer";
+const reasoningLog = {{cursor: 0}}, reasoningIsRead = () => false;
+const PLANET_STRATEGIC_DETAIL_SCALE = 0.30, SKY_MARKERS = 58, DPR = 1;
+const PLANET_GPU_MAP = true, PLANET_GPU_MAP_SETTLE_MS = 100, PLANET_GPU_MAP_REBAKE_DRIFT = 0.1;
+const PLANET_GPU_MAP_MOVING_DRIFT = 0.25, PLANET_GPU_MAP_MOVING_REBAKE_MS = 200;
+const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+const MAPW = 800, MAPH = 600;
+let clock = 1000, SPEC = true, state = null, TMAP = new Map(), tileStore = null, paintedFrame = null;
+let lastSeed2 = null, sel = null, selCity = null, mapLens = "terrain";
+let cameraZoom = null, cameraFlight = null, touchGesture = null, viewChanging = false;
+let gpuNeedsSettledPaint = false, turnGivesWayUntil = 0, lastIdleDraw = 0, drawCost = 1;
+let falloutHeld = new Set(), cx = {{}};
+const cam = {{scale: 0.72}};
+const PLANET = {{corners: new Float64Array([1,0,0, 1,0.1,0, 1,0,0.1, 1,0.1,0.1])}};
+const PLANET_GPU_MAP_STATS = {{faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0}};
+const performance = {{now: () => clock}};
+const window = {{CIVVIS_PAGE_MODE: "watch"}};
+const addEventListener = () => {{}};
+const rafQueue = [];
+let rafCalls = 0;
+const requestAnimationFrame = fn => {{ rafCalls++; rafQueue.push(fn); }};
+const flushRaf = () => {{ const batch = rafQueue.splice(0); for (const fn of batch) fn(clock); }};
+
+globalThis.location = {{href: "https://civvis.ai/?worker-bake=1", search: "?worker-bake=1"}};
+globalThis.OffscreenCanvas = class FakeOffscreenCanvas {{ constructor(w, h) {{ this.width = w; this.height = h; }} }};
+const spawned = [];
+class FakeWorker {{
+  constructor() {{ this.posted = []; this.onmessage = null; spawned.push(this); }}
+  postMessage(msg) {{ this.posted.push(msg); }}
+  terminate() {{ this.terminated = true; }}
+  emit(data) {{ if (this.onmessage) this.onmessage({{data}}); }}
+}}
+globalThis.Worker = FakeWorker;
+const gl = {{
+  TEXTURE_CUBE_MAP: 1, TEXTURE_2D: 2, TEXTURE_CUBE_MAP_POSITIVE_X: 100,
+  RGBA: 10, UNSIGNED_BYTE: 11, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 12,
+  UNPACK_FLIP_Y_WEBGL: 13, UNPACK_SKIP_PIXELS: 14, UNPACK_SKIP_ROWS: 15,
+  bindTexture() {{}}, pixelStorei() {{}}, texImage2D() {{}}, texSubImage2D() {{}}, generateMipmap() {{}}, deleteTexture() {{}},
+}};
+const fake2d = {{setTransform(){{}}, clearRect(){{}}, save(){{}}, restore(){{}}, beginPath(){{}}, rect(){{}}, clip(){{}}, drawImage(){{}}}};
+const map = {{
+  maxCube: 512, lines: 1, planet: PLANET, readOut: false,
+  faceCanvas: {{width: 1, height: 1}}, patchCanvas: {{width: 1, height: 1}},
+  faceContext: fake2d, patchContext: fake2d,
+  cells: [{{pos: [0, 0], center: [1, 0, 0], ids: [0, 1, 2], nbrs: ["1,0"]}},
+          {{pos: [1, 0], center: [1, 0.01, 0], ids: [1, 2, 3], nbrs: ["0,0"]}}],
+  cellKeys: ["0,0", "1,0"],
+  cellIndex: new Map([["0,0", 0], ["1,0", 1]]),
+  trueArea: new Float64Array([0.01, 0.01]),
+  trueInradius: new Float64Array([0.05, 0.05]),
+  faceCells: [[0, 1], [], [], [], [], []],
+  bake: null, closeOn: false,
+}};
+const PLANET_GPU = {{gl, lost: false, soft: false, map}};
+const pcol = () => "#c0392b", jerseyLanes = () => ["#5c1610", "#f5b7b1"], ownerIsCityState = () => false;
+const roadProminence = () => 1, planetMap = () => true, planetReady = () => true, tetraNetIsOpen = () => false;
+const planetCamera = () => ({{radius: 256 / Math.PI / cam.scale, chart: false}});
+const planetEarthCenter = () => [400, 300], skyOnCanvas = () => true, planetGpuMapDeclines = () => "";
+const planetViewBasis = () => ({{out: [1, 0, 0], right: [0, 0, -1], up: [0, 1, 0]}});
+const planetGpuMapFaceSize = () => 512;
+const planetGpuMapFaceGeometry = (m, b, face) => ({{
+  reach: 10, byIndex: new Map(face === 0 ? [[0, {{box: [-40, -40, -20, -20]}}], [1, {{box: [20, 20, 40, 40]}}]] : []),
+}});
+const planetGpuMapFaceEntries = () => [];
+function planetGpuMapPaintGround() {{}}
+function planetGpuMapPaintFaces(glArg, m, bakeArg) {{
+  bakeArg.tiles = state.map.tiles; bakeArg.turn = state.turn; bakeArg.held = falloutHeld; bakeArg.visible = null;
+  return 6;
+}}
+const planetGpuCloseIdle = () => {{}}, planetGpuClose = () => false;
+const falloutStrength = (t, turn = state?.turn || 0) => shared.falloutStrength(t, turn, falloutHeld);
+const gameFinished = st => Boolean(st && st.finished);
+const stateFrameSequence = st => st.turn;
+const worldTransitionPending = () => false, handOnCamera = () => false, samePausedSnapshot = () => false;
+const heldFinishedWorld = () => 0, adoptTiles = st => st, leanEffects = () => true;
+const paintTurnSides = () => {{}}, initAdvancedSettings = () => {{}};
+let panelCommits = 0, mapCommits = 0;
+const paintTurnPanels = st => {{ panelCommits++; paintedFrame = {{seed: st.seed, turn: st.turn, finished: false, sequence: st.turn}}; clock += 8; }};
+const fetched = [];
+function fetchJSON(url) {{ fetched.push(url); return new Promise(() => {{}}); }}
+
+function render(st) {{
+  state = st;
+  TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
+  const frame = {{scale: cam.scale, radius: 256 / Math.PI, visible: null, spectator: true, centerX: 400, centerY: 300, basis: planetViewBasis(), sheet: null}};
+  planetGpuMapBakeLines(gl, map, frame);
+  clock += 12; // heavy enough (> TURN_FITS_MS) to engage two-picture pacing!
+  if (mapFirst) {{ mapCommits++; panelsOwed = st; return; }}
+  paintedFrame = {{seed: st.seed, turn: st.turn, finished: false, sequence: st.turn}};
+}}
+
+{harness}
+
+const mkState = (turn, owner0) => ({{
+  seed: 700, turn, spectate: true, view_player: null, finished: false,
+  players: [{{id: 0, civ: "Rome"}}],
+  map: {{tiles: [{{pos: [0, 0], terrain: "grassland", owner: owner0, road: 0}}, {{pos: [1, 0], terrain: "plains", owner: null, road: 0}}]}},
+}});
+
+// Turn 1 synchronous init; sets turnCost = 12 -> turnTakesTwoPictures() = true!
+specPending = mkState(1, 0); specFetching = false; flushRaf();
+assert.equal(state.turn, 1);
+assert.equal(turnTakesTwoPictures(), true, "two-picture pacing active for heavy turns");
+
+// Turn 2 dispatches to worker; worker reply must NOT schedule a competing rAF!
+const t2 = mkState(2, 1);
+specPending = t2; specFetching = false; flushRaf();
+const w = spawned[0];
+const msg2 = w.posted.find(m => m.type === "bakePatches");
+const rafBeforeReply = rafCalls;
+const bm2 = {{closed: 0, close() {{ this.closed++; }}}};
+w.emit({{
+  type: "baked", worldGen: msg2.worldGen, bakeSeq: msg2.bakeSeq, whole: false, mode: "patches",
+  bitmaps: [bm2],
+  placements: msg2.patches.map(({{face, rect}}) => ({{face, rect, x: 0, y: 0, width: rect.x1 - rect.x0, height: rect.y1 - rect.y0, bitmapIndex: 0}})),
+}});
+assert.equal(rafCalls, rafBeforeReply, "worker reply MUST NOT schedule a competing requestAnimationFrame");
+assert.equal(rafQueue.length, 1, "only specFrame itself is scheduled");
+assert.equal(state.turn, 1, "not committed before specFrame");
+assert.equal(specPending, t2, "queued cleanly for specFrame");
+
+// Next specFrame runs picture 1 (map only), NOT acknowledging yet; following specFrame runs picture 2 (panels)!
+fetched.length = 0;
+flushRaf();
+assert.equal(state.turn, 2, "picture 1 renders map on specFrame");
+assert.equal(mapCommits, 1);
+assert.equal(panelCommits, 0);
+assert.equal(bm2.closed, 1, "bitmap closed on picture 1 commit");
+assert.equal(fetched.length, 0, "not acknowledged until two-picture panels complete");
+flushRaf();
+assert.equal(panelCommits, 1, "picture 2 completes panels inside specFrame");
+assert.equal(fetched.length, 1, "acknowledged once after complete turn");
+
+// CancelPending must also close and drop any ready bitmaps (no leak on world transitions).
+const t3 = mkState(3, 0);
+specPending = t3; specFetching = false; flushRaf();
+const msg3 = w.posted.at(-1);
+const bm3 = {{closed: 0, close() {{ this.closed++; }}}};
+w.emit({{type: "baked", worldGen: msg3.worldGen, bakeSeq: msg3.bakeSeq, whole: false, mode: "patches", bitmaps: [bm3], placements: []}});
+assert.ok(WORKER_GROUND_BAKE.ready);
+workerGroundBakeCancelPending();
+assert.equal(WORKER_GROUND_BAKE.ready, null);
+assert.equal(bm3.closed, 1, "cancelPending must close ready bitmaps");
+
+// A worker reply arriving while a newer specPending already exists must close its bitmaps and NOT clobber specPending!
+const t4 = mkState(4, 1);
+const t5Newer = mkState(5, 0);
+specPending = t4; specFetching = false; flushRaf();
+const msg4 = w.posted.at(-1);
+specPending = t5Newer;
+const bm4 = {{closed: 0, close() {{ this.closed++; }}}};
+const droppedBefore = WORKER_GROUND_BAKE.stats.droppedStale;
+w.emit({{type: "baked", worldGen: msg4.worldGen, bakeSeq: msg4.bakeSeq, whole: false, mode: "patches", bitmaps: [bm4], placements: []}});
+assert.equal(bm4.closed, 1, "superseded reply bitmap closed immediately");
+assert.equal(specPending, t5Newer, "must never clobber newer specPending");
+assert.equal(WORKER_GROUND_BAKE.stats.droppedStale, droppedBefore + 1);
+
+console.log("SPECFRAME_ALIGNMENT_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "SPECFRAME_ALIGNMENT_OK")
+
+    def test_stage3_minimap_look_map_exact_parity_single_worker_and_fallback(self):
+        mini_helpers = "\n".join([
+            between(APP, "const dot3 =", "const cross3 ="),
+            between(APP, "const cross3 =", ";\n") + ";",
+            function_src(APP, "planetMiniCellIndex"),
+            function_src(APP, "planetPointInsideCell"),
+            function_src(APP, "planetMiniCellAt"),
+            function_src(SETUP, "planetMiniSeams"),
+            between(SETUP, "const PLANET_MINI_LOOK_SIDE =", "// Where every empire's name belongs."),
+        ])
+        worker_block = SETUP[SETUP.index("// ---- The ground is painted in a worker, beside the page"):]
+        script = f"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const shared = require({json.dumps(str(SHARED_PATH))});
+const workerSource = fs.readFileSync({json.dumps(str(WORKER_PATH))}, "utf8");
+globalThis.CIVVIS_GROUND_BAKE = shared;
+
+const key = pos => pos[0] + "," + pos[1];
+let DPR = 1, PLANET = null, PLANET_MINI_INDEX = null;
+let state = {{seed: 88, turn: 1}}, specPending = null;
+const idleCallbacks = [];
+globalThis.requestIdleCallback = fn => {{ idleCallbacks.push(fn); }};
+globalThis.ImageData = class {{ constructor(w, h) {{ this.width = w; this.height = h; this.data = new Uint8ClampedArray(4 * w * h); }} }};
+const AZIMUTHAL_MINI_SQUARE_HALF = Math.acos(-0.6);
+const performance = {{now: () => 0}};
+let wbOn = true;
+globalThis.location = {{get href() {{ return wbOn ? "https://civvis.ai/?worker-bake=1" : "https://civvis.ai/?worker-bake=0"; }}, get search() {{ return wbOn ? "?worker-bake=1" : "?worker-bake=0"; }}}};
+const leanEffects = () => false;
+globalThis.Worker = class {{}};
+globalThis.OffscreenCanvas = class {{ constructor(w, h) {{ this.width = w; this.height = h; }} getContext() {{ return {{}}; }} transferToImageBitmap() {{ return {{close(){{}}}}; }} }};
+
+{mini_helpers}
+{worker_block}
+
+// Build an uneven spherical world (864 perturbed cells, same generator as beta/minimap_look_test.py).
+let dice = 7;
+const chance = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
+const N = 12, cellsMap = new Map(), cornersList = [], ids = new Map(), sides = new Map();
+const at = (face, a, b) => {{
+  const s = Math.tan((a / N - .5) * Math.PI / 2), t = Math.tan((b / N - .5) * Math.PI / 2);
+  const p = [[1, s, t], [-1, s, t], [s, 1, t], [s, -1, t], [s, t, 1], [s, t, -1]][face], long = Math.hypot(...p);
+  return p.map(v => v / long);
+}};
+const corner = p => {{
+  const name = p.map(v => Math.round(v * 1e6) + 0).join();
+  if (!ids.has(name)) {{ ids.set(name, cornersList.length / 3); const q = p.map(v => v + (chance() - .5) * .03), long = Math.hypot(...q); cornersList.push(...q.map(v => v / long)); }}
+  return ids.get(name);
+}};
+for (let face = 0; face < 6; face++) for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) {{
+  const cell = {{pos: [face * N + a, b], center: at(face, a + .5, b + .5), nbrs: [],
+                ids: [at(face, a, b), at(face, a + 1, b), at(face, a + 1, b + 1), at(face, a, b + 1)].map(corner)}};
+  cellsMap.set(key(cell.pos), cell);
+  cell.ids.forEach((id, i) => {{ const side = [id, cell.ids[(i + 1) % 4]].sort((p, q) => p - q).join(); (sides.get(side) || sides.set(side, []).get(side)).push([cell, i]); }});
+}}
+for (const [[one, i], [two, j]] of sides.values()) {{ one.nbrs[i] = key(two.pos); two.nbrs[j] = key(one.pos); }}
+PLANET = {{cells: cellsMap, corners: Float64Array.from(cornersList)}};
+
+// 1. Direct bit-for-bit parity between main-thread planetMiniLookMap and shared.buildPlanetMiniLookMap!
+const index = planetMiniCellIndex();
+for (const _ of planetMiniLookMap(index));
+const mainLook = index.look;
+const cellsArr = [...PLANET.cells.values()];
+const cellKeys = cellsArr.map(c => key(c.pos));
+const sharedLook = shared.buildPlanetMiniLookMap(cellsArr, PLANET.corners, cellKeys, PLANET_MINI_LOOK_SIDE);
+assert.equal(sharedLook.length, mainLook.length);
+assert.deepEqual(sharedLook, mainLook, "Stage 3 buildPlanetMiniLookMap must match planetMiniLookMap bit-for-bit across all 262,144 entries");
+
+// 2. Real ground_bake_worker.js handles buildMiniLook inside the SINGLE existing worker isolate with zero-copy ArrayBuffer transfer!
+const outbox = [];
+const workerScope = {{
+  OffscreenCanvas: globalThis.OffscreenCanvas,
+  CIVVIS_GROUND_BAKE: shared,
+  postMessage(msg, transfer) {{ outbox.push({{msg, transfer}}); }},
+}};
+workerScope.self = workerScope; workerScope.globalThis = workerScope;
+vm.runInNewContext(workerSource, workerScope);
+workerScope.onmessage({{data: {{type: "init", sharedUrl: null}}}});
+assert.equal(outbox.pop().msg.type, "ready");
+workerScope.onmessage({{
+  data: {{
+    type: "initWorld", worldGen: 1, seed: 88, cells: cellsArr, corners: PLANET.corners, cellKeys,
+    trueArea: new Float64Array(cellsArr.length), trueInradius: new Float64Array(cellsArr.length),
+    faceCells: [[], [], [], [], [], []], tiles: [], volcanoFeatures: [],
+  }},
+}});
+assert.equal(outbox.pop().msg.type, "worldReady");
+
+// Coordinator wiring: request miniLook, verify idle slices pause while worker runs, verify transfer & exact install!
+index.look = null; index.lookFor = null;
+const posted = [];
+const fakeW = {{
+  postMessage(msg) {{ posted.push(msg); workerScope.onmessage({{data: msg}}); }},
+  terminate() {{}},
+}};
+WORKER_GROUND_BAKE.worker = fakeW;
+WORKER_GROUND_BAKE.worldGen = 1;
+WORKER_GROUND_BAKE.syncedWorldGen = 1;
+WORKER_GROUND_BAKE.syncedPlanet = PLANET;
+WORKER_GROUND_BAKE.syncedCellCount = cellsArr.length;
+WORKER_GROUND_BAKE.syncedFirstCell = cellsArr[0];
+WORKER_GROUND_BAKE.miniLookGen = -1;
+WORKER_GROUND_BAKE.miniLookPending = null;
+
+// Start planetMiniLookSoon while worker is already synced: delegates directly to single worker with zero main-thread idle slices!
+const proj = {{kind: "globe", width: 100, height: 100, centerX: 50, centerY: 50, half: 48, basis: {{out: [0,0,1], right: [1,0,0], up: [0,1,0]}}}};
+planetMiniLookSoon(index, proj, 100, 100);
+assert.equal(idleCallbacks.length, 0, "no main-thread idle slices scheduled when worker takes buildMiniLook");
+assert.equal(posted.length, 1);
+assert.equal(posted[0].type, "buildMiniLook");
+const reply = outbox.pop();
+assert.equal(reply.msg.type, "miniLookReady");
+assert.equal(reply.transfer.length, 1);
+assert.equal(reply.transfer[0], reply.msg.look.buffer, "Uint16Array buffer transferred zero-copy");
+assert.deepEqual(reply.msg.look, mainLook, "worker miniLookReady matches main-thread bit-for-bit");
+
+workerGroundBakeOnMessage({{data: reply.msg}});
+assert.equal(index.look, reply.msg.look, "installed cleanly on PLANET_MINI_INDEX");
+assert.equal(WORKER_GROUND_BAKE.stats.miniLookCompleted, 1);
+
+// 3. Stale miniLookReady after world reset is dropped safely!
+index.look = null;
+WORKER_GROUND_BAKE.worldGen = 2;
+workerGroundBakeOnMessage({{data: reply.msg}});
+assert.equal(index.look, null, "stale worldGen miniLookReady must be ignored");
+assert.equal(WORKER_GROUND_BAKE.stats.miniLookDropped, 1);
+
+// 4. Worker failure falls back gracefully to main-thread planetMiniLookSoon!
+index.look = null; index.lookFor = [proj, 100, 100]; index.lookWorkerGen = 2;
+WORKER_GROUND_BAKE.miniLookPending = {{worldGen: 2, index}};
+WORKER_GROUND_BAKE.worker = fakeW;
+workerGroundBakeFail("simulated worker crash");
+assert.equal(idleCallbacks.length, 1, "worker failure resumes main-thread planetMiniLookSoon fallback");
+while (idleCallbacks.length) idleCallbacks.shift()();
+assert.deepEqual(index.look, mainLook, "fallback completes bit-for-bit identical look map");
+
+// 5. Disabled (?worker-bake=0) falls back directly to main-thread planetMiniLookSoon!
+wbOn = false; WORKER_GROUND_BAKE.failed = false; index.look = null; index.lookFor = null;
+assert.equal(workerGroundBakeRequestMiniLook(index), false);
+planetMiniLookSoon(index, proj, 100, 100);
+assert.equal(idleCallbacks.length, 1);
+while (idleCallbacks.length) idleCallbacks.shift()();
+assert.deepEqual(index.look, mainLook);
+
+console.log("STAGE3_MINILOOK_OK");
+"""
+        self.assertEqual(run_node(script).strip(), "STAGE3_MINILOOK_OK")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

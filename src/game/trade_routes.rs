@@ -38,7 +38,7 @@ struct TradeRouteNames {
 }
 
 #[inline]
-fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+pub(super) fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
     let mut i = buf.len();
     loop {
         i -= 1;
@@ -282,9 +282,8 @@ impl Game {
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
         if !city.districts.is_empty() {
-            let by_table = super::city::BuildingYieldTable::get(&self.rules);
             for (d, _) in city.districts.iter() {
-                let fam = by_table.district_family_of(*d);
+                let fam = self.rules.district_family_of(*d);
                 if fam == names.campus {
                     if domestic {
                         ys.food += 1.0;
@@ -356,6 +355,32 @@ impl Game {
         yields
     }
 
+    /// What Sovereignty's first option adds to a Trade Route to a city-state of its type.
+    ///
+    /// `MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS` gives every such route 1 of the type's yield, or
+    /// 2 Gold. `GameCore_XP2.dll` (`b5d6e0`) adds the row only while the resolution is in
+    /// force for the type, and doubles it then; without it a route gets nothing of the kind.
+    fn sovereignty_route_yields(&self, host: usize) -> Yields {
+        let mut paid = Yields::default();
+        let host = &self.players[host];
+        if !host.is_city_state() {
+            return paid;
+        }
+        let kind = self.cs_type(&host.civ);
+        if host.civ == "Free Cities" || !self.congress_effect_active("sovereignty", "A", kind) {
+            return paid;
+        }
+        match kind {
+            "scientific" => paid.science = 2.0,
+            "cultural" => paid.culture = 2.0,
+            "religious" => paid.faith = 2.0,
+            "industrial" | "militaristic" => paid.production = 2.0,
+            "trade" => paid.gold = 4.0,
+            _ => {}
+        }
+        paid
+    }
+
     pub(super) fn trade_route_yields_for_city(
         &self,
         owner: usize,
@@ -366,23 +391,23 @@ impl Game {
         let mut yields = self.route_yields_for_city(city, domestic);
         let player = &self.players[owner];
         if !domestic {
-            // Gathering Storm ships city-state `SEND_TRADE_ROUTE_BONUS` rows,
-            // but the host does not apply those rows to origin route yields.
-            // Keep this absent for host parity; Sovereignty A consequently has
-            // no route-yield change in the installed game either.
+            if !self.active_congress_effects.is_empty() {
+                yields.add(self.sovereignty_route_yields(city.owner));
+            }
             yields.gold += city.great_person_foreign_route_gold;
+            // The league's Trade Policy, which may take more than there is.
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                yields.gold += policy.guest_route_gold;
+            }
+            if let Some(policy) = self.congress_side_on("trade_policy", owner) {
+                yields.gold += policy.own_route_gold;
+            }
             // A Feitoria belongs to the foreign destination rather than the
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
             if player.civ == "Portugal" {
-                let feitorias = city
-                    .owned_tiles
-                    .iter()
-                    .filter(|position| {
-                        let tile = &self.map.tiles[position];
-                        tile.improvement == Some(names.feitoria) && !tile.pillaged
-                    })
-                    .count() as f64;
+                let feitorias = self
+                    .count_tiles_in_reach(city, |tile| tile.improvement == Some(names.feitoria));
                 let effects = &self.rules.improvements[names.feitoria].effects;
                 yields.gold +=
                     feitorias * effects.get("foreign_route_gold").copied().unwrap_or(0.0);
@@ -400,8 +425,7 @@ impl Game {
                 .copied()
                 .unwrap_or(0) as f64;
             if gp_strategic_gold != 0.0 {
-                yields.gold +=
-                    gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+                yields.gold += gp_strategic_gold * self.route_resources(city, "strategic");
             }
             if domestic {
                 // Raja Todar Mal: half a Gold a specialty district there.
@@ -456,35 +480,9 @@ impl Game {
                 .unwrap_or(0.0)
     }
 
-    /// Improved strategic-resource copies controlled by one city. Great
-    /// Person trade effects count copies at the destination, not empire-wide
-    /// access or resources imported through diplomacy.
-    pub(super) fn city_connected_strategic_resources(&self, city: &City) -> usize {
-        let tiles = self.map.tiles.values().as_slice();
-        city.owned_tiles
-            .iter()
-            .filter(|&&position| {
-                let tile = self
-                    .map
-                    .tiles
-                    .index_of(position)
-                    .map(|i| &tiles[i])
-                    .unwrap_or_else(|| &self.map.tiles[&position]);
-                let Some(resource) = tile.resource else {
-                    return false;
-                };
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    return false;
-                };
-                spec.class == "strategic"
-                    && self.tile_connects_resource(tile, resource, position == city.pos)
-            })
-            .count()
-    }
-
     /// Whether `pid` may start a route between the two cities, and if not, why.
     /// `reaches` answers whether a Trader gets from the one to the other.
-    fn validate_trade_route(
+    pub(super) fn validate_trade_route(
         &self,
         pid: usize,
         origin: u32,
@@ -511,15 +509,11 @@ impl Game {
             return Err("host rejected that trade route");
         }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
-            let mut pid_buf = [0u8; 20];
-            let mut dest_buf = [0u8; 20];
-            if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
-                || self.congress_effect_active(
-                    "trade_policy",
-                    "B",
-                    fmt_usize_stack(dc.owner, &mut dest_buf),
-                )
-            {
+            let banned = |of| {
+                let policy = self.congress_side_on("trade_policy", of);
+                policy.is_some_and(|side| side.embargo)
+            };
+            if banned(pid) || banned(dc.owner) {
                 return Err("World Congress embargoes that trade route");
             }
         }
@@ -952,13 +946,10 @@ impl Game {
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
         key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
-        // The way of a route on the road, or the one a new route would take.
         let offered;
-        let on_the_road =
-            |route: &TradeRoute| (route.origin, route.dest) == (origin_city.id, dest_city.id);
-        let way: &[Pos] = match self.kept_way(origin_city.id, dest_city.id) {
-            Some(way) if self.routes.iter().any(on_the_road) => &way.tiles,
-            _ => {
+        let way: &[Pos] = match self.way_on_the_road(origin_city.id, dest_city.id) {
+            Some(way) => &way.tiles,
+            None => {
                 offered = self.trade_route_way(owner, origin_city.pos, dest_city.pos);
                 offered.as_ref().map_or(&[], |way| &way.tiles)
             }

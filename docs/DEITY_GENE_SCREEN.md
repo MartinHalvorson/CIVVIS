@@ -122,6 +122,11 @@ What it does not get right:
   What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
   city-states and a Diplomatic Quarter in half the games where all six live ones
   had it. Do not pool Diplomatic wins from before and after.
+- **The Mahabodhi Temple is raced as it is live** (2026-12-26). A rival has
+  finished it by turn 110 in 47% of 200 games and by turn 120 in 61%, live 51% and
+  63% of 14 offers, and our seat wins 17 of 40 races where it founded a religion,
+  live 6 of 13. No flag is needed. `python3 tools/mahabodhi_race.py --rows FILE`
+  checks a batch; [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table.
 - **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
   2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
   only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
@@ -222,6 +227,9 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
    consistency (`confirmed-helps`, `confirmed-hurts`, `consistent-weak`,
    `sign-flip`, `partial-inert`, `inert`), per-block baseline summaries, and
    pooled paired metrics over all `K * N` maps.
+   `confirmed-helps` and `confirmed-hurts` need a pooled `helps` or `hurts`
+   with every block of that sign; a pooled lean with every block of one sign is
+   `consistent-weak` (see "What the labels are worth", below).
 2. **Shared-baseline butterfly-bias diagnostic (`butterfly_bias`):** evaluated
    automatically on shared-baseline runs in `arm - baseline` coordinates (so
    mixed drops and additions are oriented consistently against the shared
@@ -232,6 +240,49 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
      primary metric that reached `|signed_z| >= 1.5` in one block; or
    - independent block baselines drift apart by `|Welch z| >= 2.5` on a primary
      metric.
+
+## What the labels are worth (2026-12-26)
+
+**A rule that does nothing is called a help often enough that a label on a few
+hundred games decides little.** Measured on real games with an exact null: the
+1,200 paired games of #10574 (600 maps a shape, two builds), where for each map
+a coin decides which build is called ON, drawn 2,000 times at each size and
+read by this tool as two blocks:
+
+| Shape, pairs | pooled `helps` | pooled `leans-helps` | `confirmed-helps`, old rule | `confirmed-helps` now | wins ON - OFF, middle 90% of draws |
+|---|---|---|---|---|---|
+| `rhai-5-live-whole`, 2 x 48 | 8.7% | 6.9% | 12.8% | 6.7% | -7.3 to +8.3 points |
+| `rhai-5-live-whole`, 2 x 150 | 8.8% | 5.8% | 11.8% | 7.0% | -4.7 to +4.7 |
+| `rhai-5-live-whole`, 2 x 300 | 9.5% | 5.8% | 11.8% | 7.1% | -3.2 to +3.2 |
+| `rhai-5-live-science`, 2 x 48 | 6.0% | 11.1% | 14.2% | 5.2% | -6.2 to +6.2 |
+| `rhai-5-live-science`, 2 x 150 | 5.1% | 7.9% | 10.9% | 4.5% | -4.0 to +3.7 |
+| `rhai-5-live-science`, 2 x 300 | 4.7% | 8.4% | 11.1% | 3.9% | -2.7 to +2.7 |
+
+So on 96 games of one shape a rule that does nothing reads `helps` or
+`leans-helps` one time in six, and "+2 wins of 96" is well inside what chance
+gives. The rates do not fall with more games, because the labels are cuts of a
+z-score; what more games buy is that a rule which does help can reach them.
+A PR that looks at four shapes and a dozen readings and quotes the good ones
+will find a good one for most rules.
+
+**What that cost.** Nine PRs of 2026-12-26 each switched a rule on for our
+seats after such a test (48 to 416 games) that read as a gain; the gains they
+reported sum to about +20 and +13 points of wins on the two whole-game shapes.
+Played together against the build without them, on 600 fresh maps a shape, the
+45 lines they added are worth -0.9 points of wins (standard error 1.3; #10574,
+rows in the PR). Part of each small test's reading was also the rival chairs
+playing the new rule, which #10564 ended.
+
+**The rule that follows** is in `AGENTS.md` ("A rule goes on for our seats on a
+test that could have failed"): a new rule merges off behind its gene, and goes
+on when two blocks of at least 150 fresh maps read `confirmed-helps` on every
+whole-game shape where it changes a game. A rule that does nothing passes that
+on one shape one time in fifteen to twenty-five, and on both about one time in
+three hundred. Until this date `confirmed-helps` was also given
+to a pooled lean with both blocks of one sign, which a rule that does nothing
+shows one time in eight; it now needs a pooled `helps`. The check is forty
+lines of Python around `evaluate_multi_block_arm` and reads any two paired
+files; it is in the description of #10636.
 
 ## Usage
 
@@ -628,3 +679,40 @@ Tested on completely unseen seeds disjoint from Stage 1 and Stage 2 (`deity-no-d
 |---|---|---|---|---|
 | **Shipped 7-tag cut (`prune-spies-and-silent`):** drop `science-denial-trains-spies` + 6 silent `objective-board` tags (`deploy/live-force-on.txt` `434 → 427`; resolved `live` `627 → 623`) | **Comp z `+0.85` (`B0 +1.01 / B1 +0.29`, `confirmed-helps 2/2`, `94/96` chg):** Win `+1.0pp` (`6.2%→7.3%`), Turn margin `+1.6t`, Score `+0.002x`, **t100 Prod `+0.3 [+0.0, +0.7]` (`z=+1.77`, `P=99.7%`)**, Cities lost `+0.00`, K/D `+0.19x` (**4/4 blocks positive pooled w/ Stage 2: Win `+4.2pp`, TM `+5.1t`, Prod `+0.6`**) | **Comp z `+0.21` (`B0 -0.09 / B1 +0.28`, `21/128` chg):** **EXACT ZERO survival loss** (Alive t80 `93.0% +0.0pp`, Alive t100 `85.9% +0.0pp`, Cities lost `1.09 +0.00`), Score `+0.000x (z=+0.21)`, K/D `+0.04x` | **Provably `0/96` exact no-op** (Science off; `objective-board` off) | **SHIPPED** |
 | Rejected 8-tag cut (`+ -builder-before-the-army-2`) | Comp z `+0.44` (`B0 +0.06 / B1 +0.63`, `94/96` chg): Win `+1.0pp`, TM `+1.9t`, Score `+0.013x`, **t100 Prod `-1.7 (z=-0.84)`**, Cities lost `+0.02` | Comp z `+0.00` (`B0 -0.28 / B1 +0.73`, `50/128` chg): **Alive t100 `-0.8pp` (seed `97300054`)**, Cities lost `-0.05 (z=-1.51)`, Score `-0.001x`, t100 Prod `+1.0` | `50/96` chg: Comp z `-0.18` (`B0 -0.12 / B1 +0.08`), **TM `-2.7t (z=-1.08)`**, **t100 Prod `-1.7 (z=-1.19)`**, Score `-0.004x`, Cities lost `+0.02` | **REJECTED** (keep `builder-before-the-army-2`) |
+
+## What each live rule is worth at Deity (2026-12-26)
+
+A dated study; do not update it by hand. `python3 tools/codemap.py --gene TAG` prints a
+rule's row, and [the table](gene_screens/studies/2026-12-26-deity-live-list.json) has them all.
+
+**The games.** 6,560 whole games on `rhai-5-live-whole` at `9b24a6a815`, our seat on the
+Diplomatic path. A live seat there plays 626 rules; in each game each stayed on with
+probability 0.8. One regression reads all of them at once, on the win and on the mean of
+four standardised results (win, turn margin, score ratio, Production at turn 100).
+
+**What it says**
+
+- **The list as a whole helps.** With a random fifth of it missing the seat won 36.3%.
+  With all of it, it won 43.7% and 41.1% of two other sets of 820 maps.
+- **One rule stands out:** `unchosen-war-takes-the-first-peace`, +5.9 ± 1.5 points of win
+  rate (z 5.0). Self-play shows no effect of it (+0.05, z 0.7).
+- **No other rule can be told from chance.** The squares of the 626 z values add up to 695,
+  where chance gives 626 ± 35, and the rules' values in one half of the games barely agree
+  with those in the other half (correlation about 0.02). A typical rule is worth about half
+  a point or less.
+- **Taking out the rules that read worst did not help.** The 39 with z of -1.5 or less and
+  fewer wins (rules the operator asked for left aside), picked by a rule written down before
+  the games, were played against the whole list on 820 new maps: +1.2 ± 1.8 points of win
+  rate, and 3.8 less Production at turn 100 (z -3.2). The bar was +3 points and z 2, so all 39
+  stay.
+- **Self-play says something about its best rules only.** For the tenth of the rules that
+  did best in the newest 200,000 self-play games, a rule is worth +0.67 ± 0.20 points at
+  Deity on average. For the other nine tenths, self-play's number says nothing we can see
+  about Deity.
+
+**How to use it.** Read a single row as "no effect shown" below z 4: 599 rules were read
+together, so chance alone puts one past 3 in most such studies. A paired test
+that could see a rule worth half a point needs about 80,000 maps, two games each, so do not
+start one on a few hundred. Look for changes that could be worth 3 points or more: 1,600
+maps can see those. The 27 live rules that no simulated
+game reads (`tools/live_only_genes.json`) are left out of the table.

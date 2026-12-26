@@ -243,6 +243,10 @@ impl AdvancedAi {
             // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
             // Music Censorship) before tier-4 government filler.
             .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
+            // Prioritize Cultural Heritage and Environmentalism ahead of
+            // tier-4 government filler once Cold War and a tier-3 government
+            // are held on a Culture seat.
+            .or_else(|| self.culture_post_cold_war_tourism_civic(g, pid, objective, plan))
     }
 
     /// The lane's own beeline.

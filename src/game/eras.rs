@@ -279,18 +279,7 @@ impl Game {
     /// Era metadata lives on the tree nodes, so late-game progress cannot be
     /// capped by a hard-coded count table when the ruleset grows.
     pub(super) fn player_era(&self, pid: usize) -> usize {
-        self.player_fast_era(pid)
-            .unwrap_or_else(|| {
-                self.players[pid]
-                    .techs
-                    .iter()
-                    .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era))
-                    .chain(self.players[pid].civics.iter().filter_map(|name| {
-                        self.rules.civics.get_interned(*name).map(|spec| spec.era)
-                    }))
-                    .max()
-                    .unwrap_or(0)
-            })
+        self.latest_era_learned(pid)
             // Nothing is ever before the era the world was set up to open in.
             // An Advanced Start hands out every tech of the eras *below* the
             // chosen one, so the most advanced thing known is one era short of
@@ -545,6 +534,13 @@ impl Game {
             .unwrap_or(0)
     }
 
+    /// The era of `wonder` as `BOOST_TRIGGER_HAVE_WONDER_PAST_X_ERA` counts it, from 1 for
+    /// the Ancient era: Buttress's row says 2 and asks for a Classical Wonder, and Flight's
+    /// 5 for an Industrial one.
+    pub(super) fn wonder_boost_era(&self, wonder: &str) -> i64 {
+        self.wonder_era(wonder) as i64 + 1
+    }
+
     pub(super) fn repeatable_world_first_moment(
         &mut self,
         pid: usize,
@@ -737,7 +733,11 @@ impl Game {
                 .abilities
                 .minor_civ_ayutthaya_culture_complete_building
                 / 100.0;
-            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * share);
+            // Of the price as it is asked: a Granary's 32 pays 3.2 on Online.
+            let price = self.item_cost(&Item::Building {
+                building: Name::new(building),
+            });
+            self.players[pid].civic_overflow += price * share;
         }
         if spec
             .unique_to

@@ -16,10 +16,15 @@ const PROJECT_WORDS: &[(&str, &str)] = &[
     ("citizen_loyalty_pressure",
      "Each Citizen here puts {} more Loyalty pressure on this city and those nearby while the city works on this"),
     ("completion_loyalty", "+{} Loyalty in the city when it is done"),
+    ("amenity_while_active", "+{} Amenity in the city while it works on this"),
     ("nuclear_devices", "+{} Nuclear Device{s}"),
     ("thermonuclear_devices", "+{} Thermonuclear Device{s}"),
     ("diplomatic_favor", "+{} Diplomatic Favor"),
     ("co2_recaptured", "Takes {}K off the CO₂ you have given off"),
+    ("culture_per_spare_luxury",
+     "+{} Culture (at Standard speed) for every copy of a Luxury resource you have past the first, when it is done"),
+    ("tourism_per_spare_luxury",
+     "+{} Tourism toward every other civilization for each of those copies"),
     ("reactor_age_reset", ""),
     ("power_source_coal", ""),
     ("power_source_oil", ""),
@@ -68,6 +73,15 @@ fn is_offered(id: &str) -> bool {
     id != "repair_encampment"
 }
 
+/// The leader who alone runs a project (`ProjectSpec::leader`).
+fn leader_name(leader: &str) -> &'static str {
+    match leader {
+        "LEADER_CATHERINE_DE_MEDICI_ALT" => "Catherine de Medici (Magnificence)",
+        "LEADER_YONGLE" => "Yongle",
+        _ => "One leader",
+    }
+}
+
 /// The World Congress competition a project scores in.
 fn competition(kind: &str) -> &'static str {
     match kind {
@@ -108,7 +122,7 @@ fn project_lines(id: &str, spec: &ProjectSpec) -> Vec<String> {
         .collect();
     for (kind, percent) in &spec.ongoing_yields {
         lines.push(format!(
-            "While the city works on this, it also earns {} equal to {}% of its Production",
+            "While the city works on this, it also earns {} equal to {}% of the Production it puts in",
             title(kind),
             number(*percent)
         ));
@@ -199,8 +213,12 @@ pub(super) fn projects(rules: &Rules, b: &mut Builder) {
         if id == "repair_outer_defenses" {
             say("Requires", "No attack on the city for 3 turns".to_string());
         }
-        if id == "cothon_capital_move" {
-            say("Only for", "Phoenicia".to_string());
+        let home = spec.district.and_then(|id| rules.districts.get(id));
+        if let Some(civ) = home.and_then(|district| district.unique_to.as_ref()) {
+            say("Only for", title(civ));
+        }
+        if let Some(leader) = spec.leader.as_deref() {
+            say("Only for", leader_name(leader).to_string());
         }
         let mut hosts = spec.host_competition_kinds();
         if let Some(kind) = hosts.next() {
@@ -455,12 +473,20 @@ pub fn tree_words(rules: &Rules) -> BTreeMap<String, BTreeMap<String, String>> {
 pub(super) fn resource_facts(id: &str, spec: &ResourceSpec) -> Facts {
     let mut facts: Facts = Vec::new();
     let mut say = |label: &str, value: String| facts.push((label.to_string(), value));
-    let ground: Vec<String> = spec
-        .terrain
-        .iter()
-        .chain(&spec.feature)
-        .map(|id| title(id))
-        .collect();
+    // The three kinds of Floodplains, where it lies on all of them, are one.
+    let floodplains = |id: &str| id.ends_with("floodplains");
+    let on_every_kind = spec.feature.iter().filter(|id| floodplains(id)).count() == 3;
+    let mut ground: Vec<String> = Vec::new();
+    for id in spec.terrain.iter().chain(&spec.feature) {
+        let name = if on_every_kind && floodplains(id) {
+            "Floodplains".to_string()
+        } else {
+            title(id)
+        };
+        if !ground.contains(&name) {
+            ground.push(name);
+        }
+    }
     if spec.class == "artifact" {
         say(
             "Effect",
@@ -558,6 +584,10 @@ mod tests {
             "+5 Great Artist, +5 Great Musician and +5 Great Writer points when it is done, rising to 40 each as you gain technologies and civics"
         );
         assert_eq!(words["build_nuclear_device"], ["+1 Nuclear Device"]);
+        assert_eq!(
+            words["carnival"][1],
+            "+1 Amenity in the city while it works on this"
+        );
         assert_eq!(
             words["carbon_recapture"][0],
             "Takes 50K off the CO₂ you have given off"

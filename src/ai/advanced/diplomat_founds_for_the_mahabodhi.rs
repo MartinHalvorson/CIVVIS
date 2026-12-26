@@ -1,0 +1,180 @@
+//! `diplomat-founds-for-the-mahabodhi`: in a lobby the Diplomatic victory
+//! settles, a seat plays the Religion lane's opening until the Mahabodhi
+//! Temple is settled, then plays Diplomacy for the rest of the game, whatever
+//! lane it was dealt.
+//!
+//! **Why.** The Mahabodhi Temple is two of the twenty Diplomatic Victory
+//! points and only the founder of a religion may build it. The Religion
+//! lane's opening founds one; the Diplomatic lane's does not, although
+//! `diplo-seat-wonder-claim` lets it into the Prophet race
+//! (`AdvancedAi::diplomat_needs_a_religion`): the race admits only the best
+//! contenders, and a Deity rival is always further along.
+//!
+//! **What it does.** At Deity, in a lobby Diplomacy settles
+//! (`BasicAi::diplomacy_settles_the_game`) with the Religious victory open,
+//! the seat takes the Religion target on its first turn and keeps it while
+//! all of these hold:
+//!
+//! - a religion can still be ours (`AdvancedAi::religion_race_lost` is false);
+//! - nobody has built the Mahabodhi Temple, in a city the seat can see or
+//!   in one it cannot (`AdvancedAi::mahabodhi_settled`);
+//! - the turn is at most [`LOAN_LAST_TURN`].
+//!
+//! When one fails it takes Diplomacy, for good. The test reads only the
+//! board, so a seat rebuilt every turn (the live game's) decides the same way
+//! as one that remembers.
+//!
+//! **Any lane but Religion** (2026-12-26). The rule first served only a seat
+//! dealt Diplomacy. Every win in such a lobby is a Diplomatic one whatever
+//! the lane, the Congress points come by the calendar to every lane alike,
+//! and the wonder points are what differs. On the same 96 maps the Diplomatic
+//! seat with this rule won 54; the lanes without it won 25 (Science) to 44
+//! (Score); a Score seat that founded and then went back to Score won 45. So
+//! a seat of another lane that carries the tag founds, and then plays
+//! Diplomacy. The Religion seat is left alone: it founds by itself. The tag
+//! is armed lane by lane (`deploy/lane-force-on/`).
+//!
+//! **Measured** (2026-12-26): whole Deity games against the live RHAI field
+//! (`rhai-5-live-whole`), the Diplomatic lane with its live rule list, paired
+//! on the same maps. Seeds 961000000..095: 32 of 96 won without, 54 with (32
+//! gained, 10 lost, z 3.6). Seeds 962000000..095, played after the first: 40
+//! and 51 (16 gained, 5 lost, z 2.5). The seat founded in 93 of 100 games and
+//! took points from a wonder in 62. Its wins come at the Congress of turn 152
+//! (40 of 54 in the first set, 17 of 32 without); a seat that misses that
+//! session is mostly conquered on turns 160 to 200.
+//!
+//! **After the rivals' wars were refit** (#10630, the same day): on the first
+//! 96 maps the Diplomatic seat won 51 without the rule and 59 with (21 gained,
+//! 13 lost, z 1.4), and a Science seat that carries the tag won 57 where it
+//! won 38 without (24 gained, 5 lost, z 3.8). The refit lifted every seat
+//! without the rule, so the numbers above and below are the older rivals'.
+//! The founding is not free: with the rule the Diplomatic seat holds 3.75
+//! cities at turn 60 against 4.52, makes 71 production at turn 100 against
+//! 88, and is alive at turn 100 in 85 games against 92.
+//!
+//! **The race for the Temple** (2026-12-26, read from the real board, never
+//! from a seat's view). On the first 96 maps the seat built it first in 59
+//! games, at a median turn 79, and a rival in 32, at a median turn 109. With
+//! our builds taken out, a rival holds it by turn 100 in 21% of games and by
+//! turn 120 in 42%. Where our seat founds no religion those are 30% and 55%
+//! on the same maps and 39% and 61% in 200 games of every lane; in 14 live
+//! offers, 14% and 63% (#10672, `tools/mahabodhi_race.py`). So the simulated
+//! rivals race at about the live pace. What no live game has shown yet is
+//! our own pace: live seats, on rules older than this one, built it on turns
+//! 68 to 122, in 12 of 35 games where it was offered. With a second rival
+//! race laid on top of the first (80% of games, a turn drawn evenly from 62
+//! to 116) the same maps give 35 won without the rule and 46 with (22 gained,
+//! 11 lost, z 1.9): the floor, should a live seat prove that slow.
+//!
+//! **Live** (86 finished six-player Deity games with the Diplomatic victory
+//! on, 2026-12-08..26): a seat that built a Diplomatic-point wonder won 17 of
+//! 18, a seat that built none 17 of 68. The Diplomatic lane founded a religion
+//! in none of its 16 games; the Religious lane in 13 of 14, at a median turn
+//! 29.
+//!
+//! Deity only, because only Deity is measured: a lane file also reaches the
+//! Hot Seat table's seat of that lane, which shares its table with two more
+//! of our seats, one of them often the Religion seat.
+//!
+//! Off, below Deity, on the Religion target, or in a lobby without both
+//! victories, nothing changes.
+
+use super::diplo_wonder_claim::MAHABODHI_TEMPLE;
+use super::*;
+
+/// The last turn the seat keeps the Religion target. In live Deity games of
+/// 2026-12-08..26 a seat finished the Mahabodhi Temple on turns 68 to 122,
+/// eleven of thirteen by turn 101.
+pub(super) const LOAN_LAST_TURN: u32 = 110;
+
+impl AdvancedAi {
+    /// Whether this is a lobby the rule plays in. See the module.
+    fn founding_lobby(g: &Game) -> bool {
+        g.difficulty == "deity"
+            && BasicAi::diplomacy_settles_the_game(g)
+            && g.victory_conditions.religious
+    }
+
+    /// Whether the seat should hold the Religion target this turn. See the
+    /// module.
+    fn founding_still_pays(g: &Game, pid: usize) -> bool {
+        Self::founding_lobby(g)
+            && g.turn <= LOAN_LAST_TURN
+            && !Self::religion_race_lost(g, pid)
+            && !Self::mahabodhi_settled(g)
+    }
+
+    /// Whether anybody holds the Mahabodhi Temple, as far as this seat is
+    /// told. A seat decides on its own view of the board, and a wonder in a
+    /// city it has never seen is not on that map. The game tells every player
+    /// when a wonder is finished, unmet builders included, and a seat's view
+    /// carries that as a wonder nobody may start
+    /// (`Game::host_unavailable_wonders`).
+    ///
+    /// A live seat is not told yet. The bridge fills that list only when the
+    /// host refuses an order for the wonder in every city, and the host's
+    /// menu (`Game::host_buildable`) keeps a wonder a rival has finished from
+    /// being ordered at all. So live the loan still runs to
+    /// [`LOAN_LAST_TURN`] after a Temple the seat cannot see.
+    fn mahabodhi_settled(g: &Game) -> bool {
+        g.wonder_built(MAHABODHI_TEMPLE)
+            || g.host_unavailable_wonders
+                .contains(&crate::name!("mahabodhi_temple"))
+    }
+
+    /// See the module. Runs once a turn, before the turn reads its target and
+    /// before `religion-lane-hands-over`, which would give a lost race to
+    /// Science.
+    pub(super) fn diplomat_founds_first(&mut self, g: &Game, pid: usize) {
+        if !self.diplomat_founds_for_the_mahabodhi {
+            return;
+        }
+        let pays = Self::founding_still_pays(g, pid);
+        if self.diplomat_founding {
+            if self.victory_target != Some(VictoryTarget::Religion) {
+                // Another rule moved the seat. The loan is over.
+                self.diplomat_founding = false;
+                self.diplomacy_taken = true;
+            } else if !pays {
+                self.diplomat_founding = false;
+                self.diplomacy_taken = true;
+                think!(self.journal(), Strategy, Strategy,
+                       "Playing for Diplomacy from here";
+                       "diplomat-founds-for-the-mahabodhi: turn {}, religion ours={}, {} of {} founded, Mahabodhi Temple built={}",
+                       g.turn, g.players[pid].religion.is_some(), g.religions_founded(),
+                       g.max_religions(), Self::mahabodhi_settled(g));
+                self.retarget(VictoryTarget::Diplomacy);
+            }
+            return;
+        }
+        // Once the seat has Diplomacy the rule is done: a later rule may move
+        // the seat, and this one does not pull it back.
+        if self.diplomacy_taken
+            || self.lane_lost
+            || self.victory_target == Some(VictoryTarget::Religion)
+            || !Self::founding_lobby(g)
+        {
+            return;
+        }
+        if pays {
+            self.diplomat_founding = true;
+            think!(self.journal(), Strategy, Strategy,
+                   "Playing the Religion opening for the Mahabodhi Temple";
+                   "diplomat-founds-for-the-mahabodhi: turn {}; two of the twenty points, and only a founder may build it",
+                   g.turn);
+            self.retarget(VictoryTarget::Religion);
+        } else if self.victory_target != Some(VictoryTarget::Diplomacy) {
+            // A seat of another lane, past the founding (a seat rebuilt this
+            // turn, or a rule armed late): Diplomacy settles this lobby.
+            self.diplomacy_taken = true;
+            think!(self.journal(), Strategy, Strategy,
+                   "Playing for Diplomacy from here";
+                   "diplomat-founds-for-the-mahabodhi: turn {}; the Diplomatic victory settles this lobby",
+                   g.turn);
+            self.retarget(VictoryTarget::Diplomacy);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

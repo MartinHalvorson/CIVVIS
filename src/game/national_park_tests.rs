@@ -192,14 +192,8 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
 
     let mut nearest = other_cities.clone();
     nearest.sort_by_key(|city_id| {
-        (
-            positions
-                .iter()
-                .map(|position| game.wdist(game.cities[city_id].pos, *position))
-                .min()
-                .unwrap(),
-            *city_id,
-        )
+        let distance = game.wdist(game.cities[city_id].pos, positions[0]);
+        (distance, *city_id)
     });
     let nearest: BTreeSet<u32> = nearest.into_iter().take(4).collect();
     for city_id in city_ids {
@@ -242,4 +236,113 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
         vec![(city, positions)]
     );
     assert!((restored.tourism_per_turn(0) - game.tourism_per_turn(0)).abs() < 1e-9);
+}
+
+/// Ludwig's cities in `civvis-t12-20261214T233129Z` on turn 170, when his park
+/// in Magdeburg was new. Munich is 4 from its northern tile and 6 from the
+/// southern one, and was paid nothing.
+#[test]
+fn a_park_pays_the_cities_nearest_to_its_southern_tile() {
+    let mut game = Game::new_full(1, 84, 54, 91_742, 250, 0, false);
+    let at = crate::hex::offset_to_axial;
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let sites = [
+        ("Magdeburg", (51, 15), 2),
+        ("Munich", (51, 19), 0),
+        ("Mainz", (48, 17), 0),
+        ("Heidelberg", (48, 13), 1),
+        ("Trier", (53, 8), 1),
+        ("Frankfurt", (44, 13), 0),
+        ("Ulm", (54, 17), 1),
+        ("Münster", (46, 8), 0),
+        ("Aachen", (43, 18), 0),
+        ("Hamburg", (55, 12), 1),
+    ];
+    let cities = sites.map(|(_, (x, y), _)| game.found_city_for(0, at(x, y), None));
+    game.board_written();
+    let amenities = |game: &Game| cities.map(|city| game.city_local_amenities(&game.cities[&city]));
+    let before = amenities(&game);
+    for (x, y) in [(53, 13), (53, 14), (54, 14), (53, 15)] {
+        let tile = game.map.tiles.get_mut(&at(x, y)).unwrap();
+        tile.improvement = Some(crate::name!("national_park"));
+        let held = tile.owner_city.replace(cities[0]);
+        if let Some(city) = held {
+            let home = game.cities.get_mut(&city).unwrap();
+            home.owned_tiles.retain(|plot| *plot != at(x, y));
+        }
+        let home = game.cities.get_mut(&cities[0]).unwrap();
+        home.owned_tiles.push(at(x, y));
+    }
+    game.board_written();
+    assert_eq!(game.established_national_parks(0).len(), 1);
+    let after = amenities(&game);
+    for (n, (name, _, paid)) in sites.into_iter().enumerate() {
+        assert_eq!(after[n] - before[n], paid, "{name}");
+    }
+}
+
+/// The logs hold 3,404 readings of the plots of National Parks, among them nine that
+/// burnt and three that were flooded: none had an improvement, and none was pillaged.
+#[test]
+fn a_disaster_finds_nothing_on_a_national_park() {
+    let (mut game, city, positions) = controlled_park_game();
+    for position in positions {
+        game.map.tiles.get_mut(&position).unwrap().improvement =
+            Some(crate::name!("national_park"));
+    }
+    let top = positions[0];
+    game.map.tiles.get_mut(&top).unwrap().feature = Some(crate::name!("forest"));
+    game.ignite(top, crate::game::fires::FireKind::Forest);
+    assert_ne!(
+        game.map.tiles[&top].feature,
+        Some(crate::name!("forest")),
+        "the forest itself burns"
+    );
+    let sure = crate::rules::DisasterDamage {
+        improvement_destroyed: 1.0,
+        improvement_pillaged: 1.0,
+        ..Default::default()
+    };
+    let mut rng = crate::rng::Rng::new(7);
+    game.strike_tile_by_rows(top, sure, &mut rng);
+    game.damage_tile_area(top, 0, None);
+    assert!(positions.iter().all(|position| {
+        let tile = &game.map.tiles[position];
+        tile.improvement == Some(crate::name!("national_park")) && !tile.pillaged
+    }));
+    game.board_written();
+    let parks = game.established_national_parks(0);
+    assert_eq!(parks.len(), 1);
+    assert_eq!(parks[0].0, city);
+}
+
+/// Portsmouth, `civvis-t12-20261222T181724Z`: England was Suzerain of Johannesburg,
+/// which pays for each kind of resource a city has improved. A National Park founded
+/// over its Copper on turn 137 added nothing.
+#[test]
+fn a_national_park_does_not_improve_the_resource_under_it() {
+    let (mut game, city, positions) = controlled_park_game();
+    let center = game.cities[&city].pos;
+    let near = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != center && !positions.contains(at) && game.wdist(*at, center) == 1)
+        .unwrap();
+    for tech in game.rules.techs.keys().copied().collect::<Vec<_>>() {
+        game.players[0].techs.insert(tech);
+    }
+    let tile = game.map.tiles.get_mut(&near).unwrap();
+    (tile.district, tile.pillaged) = (None, false);
+    tile.resource = Some(crate::name!("copper"));
+    tile.improvement = Some(crate::name!("mine"));
+    let improved = |game: &Game| game.resources_improved_in(&game.cities[&city]).len();
+    let with_mine = improved(&game);
+    game.map.tiles.get_mut(&near).unwrap().improvement = Some(crate::name!("national_park"));
+    assert_eq!(improved(&game), with_mine - 1);
 }

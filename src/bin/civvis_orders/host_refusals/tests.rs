@@ -59,6 +59,7 @@ fn a_live_frame_chooses_a_second_target_before_the_order_filter_runs() {
             &snapshot,
             &state,
             DecisionArm {
+                roster_plan: false,
                 war_from_plan: false,
                 forced_on: &[],
                 withheld: &[],

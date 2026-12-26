@@ -27,7 +27,7 @@ fn an_activation_is_read_once_and_only_from_before_the_frame() {
         activation(110, "activated", "CHARLES_DARWIN"),
     ]
     .join("\n");
-    let used = |end| names(&through(Path::new(RUN), &raw, end).0);
+    let used = |end| names(&through(Path::new(RUN), &raw, end).used);
     let then = used(raw.find(state).unwrap());
     assert_eq!(then.into_iter().collect::<Vec<_>>(), [EINSTEIN]);
     assert_eq!(used(raw.len()).len(), 2);
@@ -134,6 +134,34 @@ fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
     assert!((gained - 1.2).abs() < 1e-9, "+100% and +20%, got {gained}");
 }
 
+/// The host says how many routes we may have. Asked without that, as the replay
+/// does, the board counts the people who gave one.
+#[test]
+fn people_who_gave_a_trade_route_are_counted_and_only_once() {
+    let routes = |mirror: &LiveMirror| {
+        let mut game = mirror.game.clone();
+        let player = &mut game.players[0];
+        player.civics.insert(crate::name!("foreign_trade"));
+        game.trade_capacity(0)
+    };
+    let used = ["zhang_qian", "marco_polo", "hypatia"];
+    let nobody = LiveMirror::new(&ground(100), &state(100, &[]), 2, 0, 250, 0);
+    let mut mirror = LiveMirror::new(&ground(100), &state(100, &used), 2, 0, 250, 0);
+    assert_eq!(routes(&mirror) - routes(&nobody), 2);
+    mirror.sync(&ground(101), &state(101, &used), 0);
+    assert_eq!(routes(&mirror) - routes(&nobody), 2);
+}
+
+/// The host does not say how many people we have recruited.
+#[test]
+fn the_board_knows_everybody_we_have_recruited() {
+    let row = on_the_map(100, &[("EUCLID", 1), ("NOBODY_WE_KNOW", 1)]);
+    let mut now = state_from_json(&row).unwrap();
+    now.great_people_used = ["hypatia", "euclid"].map(String::from).into();
+    let mirror = LiveMirror::new(&ground(100), &now, 2, 0, 250, 0);
+    assert_eq!(mirror.game.players[0].great_people, ["euclid", "hypatia"]);
+}
+
 #[test]
 fn a_charge_is_counted_once_for_each_place_and_turn() {
     let row = |turn: u32, action: &str, who: &str, x: i32, y: i32| {
@@ -151,13 +179,155 @@ fn a_charge_is_counted_once_for_each_place_and_turn() {
     .join("\n");
     let at = crate::hex::offset_to_axial;
     assert_eq!(
-        places(&through(Path::new(RUN), &raw, raw.len()).0),
+        places(&through(Path::new(RUN), &raw, raw.len()).used),
         [
             ("nikola_tesla".to_string(), at(18, 30)),
             ("john_a_roebling".to_string(), at(19, 29)),
             ("john_a_roebling".to_string(), at(19, 29)),
         ]
     );
+}
+
+/// A state row with one city and these people, `(name, charges)`, on the map.
+fn on_the_map(turn: u32, people: &[(&str, i64)]) -> String {
+    let units: Vec<String> = people
+        .iter()
+        .map(|(who, charges)| {
+            format!(
+                r#"{{"id":1,"kind":"UNIT_GREAT_ENGINEER","x":1,"y":1,"great_person":{{"individual":"GREAT_PERSON_INDIVIDUAL_{who}","charges":{charges}}}}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"kind":"state","turn":{turn},"cities":[{{"id":65536,"name":"Kerma","x":1,"y":1,"original_owner":0}}],"units":[{}]}}"#,
+        units.join(",")
+    )
+}
+
+/// Both readers on every state row of `rows`: who is used by then, and where.
+fn used_at_each_state(rows: &[String]) -> Vec<Vec<(String, crate::Pos)>> {
+    let raw = rows.join("\n");
+    let mut reader = UsedGreatPeople::before(Path::new(RUN), &raw);
+    let mut start = 0;
+    let mut found = Vec::new();
+    for line in rows {
+        reader.observe(line);
+        if line.contains("state") {
+            let mut by_row = state_from_json(line).unwrap();
+            let mut by_search = by_row.clone();
+            reader.record_on(&mut by_row);
+            through(Path::new(RUN), &raw, start).record_on(&mut by_search);
+            assert_eq!(by_row.great_people_used, by_search.great_people_used);
+            assert_eq!(by_row.great_people_used_at, by_search.great_people_used_at);
+            let placed = by_row.great_people_used_at.iter().map(|(who, _)| who);
+            assert_eq!(by_row.great_people_used, placed.cloned().collect());
+            found.push(by_row.great_people_used_at);
+        }
+        start += line.len() + 1;
+    }
+    found
+}
+
+/// An order for `who` at (`x`, `y`).
+fn row(turn: u32, who: &str, x: i32, y: i32) -> String {
+    format!(
+        r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":{x},"y":{y}}}"#
+    )
+}
+
+/// Suleiman's Jane Drew: ordered at (31, 15) on turn 164 and, still there,
+/// again in Ankara, at (30, 11). Ankara alone had her 4 Housing.
+#[test]
+fn of_two_orders_on_one_turn_the_last_one_counts() {
+    let at = crate::hex::offset_to_axial;
+    let drew = |x: i32, y: i32| ("jane_drew".to_string(), at(x, y));
+    let rows = [
+        on_the_map(164, &[("JANE_DREW", 1)]),
+        row(164, "JANE_DREW", 31, 15),
+        row(164, "JANE_DREW", 31, 15),
+        row(164, "JANE_DREW", 30, 11),
+        row(164, "JANE_DREW", 30, 11),
+        on_the_map(165, &[]),
+        on_the_map(166, &[]),
+    ];
+    let used = [drew(30, 11)];
+    let none: &[(String, crate::Pos)] = &[];
+    assert_eq!(used_at_each_state(&rows), [none, &used, &used]);
+
+    // Two charges gone with two orders: both counted. One gone: the last.
+    let roebling = |x: i32| ("john_a_roebling".to_string(), at(x, 5));
+    for (left, used) in [
+        (&[][..], vec![roebling(4), roebling(9)]),
+        (&[("JOHN_A_ROEBLING", 1)][..], vec![roebling(9)]),
+    ] {
+        let rows = [
+            on_the_map(150, &[("JOHN_A_ROEBLING", 2)]),
+            row(150, "JOHN_A_ROEBLING", 4, 5),
+            row(150, "JOHN_A_ROEBLING", 9, 5),
+            on_the_map(151, left),
+        ];
+        assert_eq!(used_at_each_state(&rows)[1], used);
+    }
+}
+
+/// Jane Drew again, had her first order been the only one that turn.
+#[test]
+fn a_person_who_still_stands_there_was_not_used() {
+    let at = crate::hex::offset_to_axial;
+    let drew = |x: i32, y: i32| ("jane_drew".to_string(), at(x, y));
+    let here = [("JANE_DREW", 1)];
+    let rows = [
+        on_the_map(164, &here),
+        row(164, "JANE_DREW", 31, 15),
+        on_the_map(164, &here),
+        on_the_map(165, &here),
+        row(168, "JANE_DREW", 30, 11),
+        // This row can be written before she goes; the next turn's settles it.
+        on_the_map(168, &here),
+        on_the_map(169, &[]),
+        on_the_map(170, &[]),
+    ];
+    let used = [drew(30, 11)];
+    let none: &[(String, crate::Pos)] = &[];
+    assert_eq!(
+        used_at_each_state(&rows),
+        [none, none, none, none, &used, &used]
+    );
+
+    // One charge of two is gone: used. Nobody is there to say: believed.
+    let roebling = |x: i32| ("john_a_roebling".to_string(), at(x, 5));
+    let rows = [
+        on_the_map(150, &[("JOHN_A_ROEBLING", 2)]),
+        row(150, "JOHN_A_ROEBLING", 4, 5),
+        on_the_map(151, &[("JOHN_A_ROEBLING", 1)]),
+        row(152, "JOHN_A_ROEBLING", 7, 5),
+        on_the_map(153, &[("JOHN_A_ROEBLING", 1)]),
+        row(154, "JOHN_A_ROEBLING", 9, 5),
+        on_the_map(155, &[]),
+    ];
+    let (first, both) = ([roebling(4)], [roebling(4), roebling(9)]);
+    assert_eq!(used_at_each_state(&rows), [none, &first, &first, &both]);
+}
+
+/// The break came right after the order, and the resumed game still shows her.
+#[test]
+fn the_resumed_game_says_whether_the_last_order_was_carried_out() {
+    let runs = std::env::temp_dir().join(format!("civvis-last-order-{}", std::process::id()));
+    let log = runs.join("game").join("events.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let first = [
+        on_the_map(54, &[("HYPATIA", 1), ("EUCLID", 1)]),
+        activation(54, "activated", "HYPATIA"),
+        activation(54, "activated", "EUCLID"),
+    ];
+    std::fs::write(&log, first.join("\n")).unwrap();
+    let raw = on_the_map(55, &[("HYPATIA", 1)]);
+    let mut state = state_from_json(&raw).unwrap();
+    let resumed = runs.join("game-cont1").join("events.jsonl");
+    through(&resumed, &raw, 0).record_on(&mut state);
+    let used: Vec<_> = state.great_people_used.into_iter().collect();
+    assert_eq!(used, ["euclid"]);
+    std::fs::remove_dir_all(&runs).unwrap();
 }
 
 #[test]
@@ -246,7 +416,7 @@ fn a_resumed_game_remembers_who_was_used_before_the_break() {
     let third_log = write("game-cont2", &third);
     let known = |log: &Path, rows: &[String]| {
         let raw = rows.join("\n");
-        let used = names(&through(log, &raw, raw.len()).0);
+        let used = names(&through(log, &raw, raw.len()).used);
         used.into_iter().collect::<Vec<_>>()
     };
     assert_eq!(
@@ -264,4 +434,95 @@ fn a_resumed_game_remembers_who_was_used_before_the_break() {
     );
     assert_eq!(known(Path::new("events.jsonl"), &third), ["james_young"]);
     std::fs::remove_dir_all(&runs).unwrap();
+}
+
+/// `civvis-t12-20261222T085007Z`: Newton was used on turn 107, Amphipolis taken
+/// from Macedon on 110, and its University paid 6 Science beside the others' 8.
+/// Natal, in `civvis-t12-20261222T070017Z`, was lost and back a turn later.
+#[test]
+fn a_city_taken_after_newton_was_used_misses_him() {
+    let city = |id: i64, name: &str, x: i32, founder: i64| {
+        format!(r#"{{"id":{id},"name":"{name}","x":{x},"y":1,"original_owner":{founder}}}"#)
+    };
+    let row = |turn: u32, cities: &[String]| {
+        let cities = cities.join(",");
+        format!(r#"{{"kind":"state","turn":{turn},"cities":[{cities}]}}"#)
+    };
+    let seville = city(131_073, "Seville", 3, 4);
+    let gdansk = city(65_536, "Gdansk", 1, 0);
+    let then = [
+        gdansk.clone(),
+        seville.clone(),
+        city(196_610, "Natal", 5, 0),
+    ];
+    let now = [
+        gdansk,
+        seville,
+        city(262_147, "Natal", 5, 0),
+        city(327_684, "Amphipolis", 7, 3),
+        city(393_221, "Warsaw", 9, 0),
+    ];
+    let rows = [
+        row(107, &then),
+        activation(107, "activated", "ISAAC_NEWTON"),
+        activation(110, "activated", "ISAMBARD_KINGDOM_BRUNEL"),
+        row(130, &now),
+        activation(131, "activated", "HYPATIA"),
+        row(132, &now),
+    ];
+    let raw = rows.join("\n");
+    let at = |x: i32| crate::hex::offset_to_axial(x, 1);
+    let newton = || std::collections::BTreeSet::from(["isaac_newton".to_string()]);
+    let mut reader = UsedGreatPeople::before(Path::new(RUN), &raw);
+    for line in &rows {
+        reader.observe(line);
+        if !line.contains("state") {
+            continue;
+        }
+        let mut by_row = state_from_json(line).unwrap();
+        let mut by_search = by_row.clone();
+        reader.record_on(&mut by_row);
+        through(Path::new(RUN), &raw, raw.find(line).unwrap()).record_on(&mut by_search);
+        assert_eq!(by_row.great_people_missed, by_search.great_people_missed);
+        let missed: &[(crate::Pos, _)] = match by_row.turn {
+            107 => &[],
+            _ => &[(at(5), newton()), (at(7), newton())],
+        };
+        assert_eq!(by_row.great_people_missed, missed, "{}", by_row.turn);
+    }
+}
+
+#[test]
+fn a_live_city_that_came_too_late_is_not_paid_for_newton() {
+    let science = |missed: bool| {
+        let mut told = state(110, &[EINSTEIN, "isaac_newton"]);
+        if missed {
+            let newton = std::collections::BTreeSet::from(["isaac_newton".to_string()]);
+            told.great_people_missed = vec![(crate::hex::offset_to_axial(1, 1), newton)];
+        }
+        let mut mirror = LiveMirror::new(&ground(110), &told, 2, 0, 250, 0);
+        mirror.sync(&ground(110), &told, 0);
+        let city = mirror.game.city_at(crate::hex::offset_to_axial(1, 1));
+        mirror.game.city_yields(city.unwrap()).science
+    };
+    assert_eq!(science(false) - science(true), 2.0);
+}
+
+/// The names this module knows are those the rules give a building bonus.
+#[test]
+fn everybody_who_gives_every_building_something_is_known() {
+    let rules = crate::rules::Rules::shared();
+    let gives = [
+        "libraries_science",
+        "universities_science",
+        "research_labs_science",
+        "workshops_culture",
+        "factories_production",
+    ];
+    let mut names: Vec<&str> = (rules.great_people.iter())
+        .filter(|(_, person)| gives.iter().any(|gift| person.effects.contains_key(*gift)))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, super::GIVE_BUILDINGS);
 }

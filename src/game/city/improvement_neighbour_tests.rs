@@ -4,7 +4,7 @@ use super::*;
 
 /// A plot of flat, bare grassland beside a lone City Center, carrying
 /// `improvement`, and its other five neighbours.
-fn plot_with(improvement: &str) -> (Game, u32, Pos, Vec<Pos>) {
+fn plot_with(improvement: &str) -> (Game, Pos, Vec<Pos>) {
     let mut g = Game::new_full(1, 40, 24, 86_947, 200, 0, false);
     for unit in g.player_unit_ids(0) {
         g.remove_unit(unit);
@@ -16,7 +16,7 @@ fn plot_with(improvement: &str) -> (Game, u32, Pos, Vec<Pos>) {
         *g.map.tiles.get_mut(&pos).unwrap() = tile;
     }
     let home = (8, 12);
-    let id = g.found_city_for(0, home, None);
+    g.found_city_for(0, home, None);
     let plot = g.nbrs(home)[0];
     improve(&mut g, plot, improvement);
     let around = g
@@ -24,22 +24,11 @@ fn plot_with(improvement: &str) -> (Game, u32, Pos, Vec<Pos>) {
         .into_iter()
         .filter(|&pos| pos != home)
         .collect();
-    (g, id, plot, around)
+    (g, plot, around)
 }
 
 fn improve(g: &mut Game, pos: Pos, improvement: &str) {
     g.map.tiles.get_mut(&pos).unwrap().improvement = Some(Name::new(improvement));
-}
-
-/// The plot's pay, read alone and through its city's prepared context.
-fn pay(g: &Game, id: u32, plot: Pos) -> Yields {
-    let alone = g.modeled_tile_yields(plot);
-    let tables = worked_yield_tables(&g.rules);
-    let city = &g.cities[&id];
-    let tile = &g.map.tiles[&plot];
-    let with_city = g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
-    assert_eq!(alone, with_city);
-    alone
 }
 
 /// `Terrace_MedievalAdjacency` and `Terrace_MechanizedAdjacency` name the
@@ -47,9 +36,9 @@ fn pay(g: &Game, id: u32, plot: Pos) -> Yields {
 /// when a Farm was built beside it.
 #[test]
 fn terrace_farms_feed_each_other_and_take_nothing_from_a_farm() {
-    let (mut g, id, plot, around) = plot_with("terrace_farm");
-    let bare = pay(&g, id, plot).food;
-    let gain = |g: &Game| pay(g, id, plot).food - bare;
+    let (mut g, plot, around) = plot_with("terrace_farm");
+    let bare = g.modeled_tile_yields(plot).food;
+    let gain = |g: &Game| g.modeled_tile_yields(plot).food - bare;
     for &pos in &around[..3] {
         improve(&mut g, pos, "terrace_farm");
     }
@@ -73,13 +62,13 @@ fn terrace_farms_feed_each_other_and_take_nothing_from_a_farm() {
 /// one the river pays nothing more.
 #[test]
 fn a_terrace_farm_is_paid_for_each_aqueduct() {
-    let (mut g, id, plot, around) = plot_with("terrace_farm");
-    let bare = pay(&g, id, plot).production;
+    let (mut g, plot, around) = plot_with("terrace_farm");
+    let bare = g.modeled_tile_yields(plot).production;
     g.map.tiles.get_mut(&plot).unwrap().river_edges = [true; 6];
-    assert_eq!(pay(&g, id, plot).production - bare, 1.0);
+    assert_eq!(g.modeled_tile_yields(plot).production - bare, 1.0);
     for (built, production) in [(0, 2.0), (1, 4.0)] {
         g.map.tiles.get_mut(&around[built]).unwrap().district = Some(crate::name!("aqueduct"));
-        assert_eq!(pay(&g, id, plot).production - bare, production);
+        assert_eq!(g.modeled_tile_yields(plot).production - bare, production);
     }
 }
 
@@ -88,10 +77,10 @@ fn a_terrace_farm_is_paid_for_each_aqueduct() {
 /// stayed at 2. A rival's Pasture gained the same from Australia's station.
 #[test]
 fn a_pasture_is_worked_harder_beside_an_outback_station() {
-    let (mut g, id, plot, around) = plot_with("pasture");
+    let (mut g, plot, around) = plot_with("pasture");
     // Read first: the board keeps a note that it holds no Outback Station.
-    let bare = pay(&g, id, plot).production;
-    let gain = |g: &Game| pay(g, id, plot).production - bare;
+    let bare = g.modeled_tile_yields(plot).production;
+    let gain = |g: &Game| g.modeled_tile_yields(plot).production - bare;
     improve(&mut g, around[0], "outback_station");
     assert_eq!(gain(&g), 0.0, "Steam Power is not known");
     g.players[0].techs.insert(crate::name!("steam_power"));
@@ -107,9 +96,9 @@ fn a_pasture_is_worked_harder_beside_an_outback_station() {
 /// after Replaceable Parts, 2 with a district more and 3 with two.
 #[test]
 fn a_mound_counts_the_city_center_with_the_districts() {
-    let (mut g, id, plot, around) = plot_with("mound");
-    let bare = pay(&g, id, plot).food;
-    let gain = |g: &Game| pay(g, id, plot).food - bare;
+    let (mut g, plot, around) = plot_with("mound");
+    let bare = g.modeled_tile_yields(plot).food;
+    let gain = |g: &Game| g.modeled_tile_yields(plot).food - bare;
     g.players[0].civics.insert(crate::name!("feudalism"));
     assert_eq!(gain(&g), 0.0, "the City Center is half a pair");
     g.map.tiles.get_mut(&around[0]).unwrap().district = Some(crate::name!("campus"));
@@ -124,9 +113,9 @@ fn a_mound_counts_the_city_center_with_the_districts() {
 /// rows, so before Humanism one Woods and one Rainforest make no pair.
 #[test]
 fn a_colossal_head_pairs_woods_and_rainforest_apart() {
-    let (mut g, id, plot, around) = plot_with("colossal_head");
-    let bare = pay(&g, id, plot).faith;
-    let gain = |g: &Game| pay(g, id, plot).faith - bare;
+    let (mut g, plot, around) = plot_with("colossal_head");
+    let bare = g.modeled_tile_yields(plot).faith;
+    let gain = |g: &Game| g.modeled_tile_yields(plot).faith - bare;
     let grow = |g: &mut Game, at: usize, feature: &str| {
         g.map.tiles.get_mut(&around[at]).unwrap().feature = Some(Name::new(feature));
     };

@@ -70,7 +70,8 @@ fn a_card_pays_its_governments_own_numbers_and_every_one_is_added() {
                 continue;
             }
             assert_eq!(value, government[&key], "{card}: {key}");
-            if key != "combat_strength" {
+            // Strength is added to each unit, not to the player.
+            if !key.ends_with("combat_strength") {
                 assert_eq!(value, summed[&key], "{card}: {key} is dropped");
             }
         }

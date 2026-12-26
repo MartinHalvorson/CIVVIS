@@ -45,7 +45,7 @@ fn at(game: &Game, position: Pos) -> usize {
 #[test]
 fn a_masked_grid_at_the_same_epoch_replaces_warm_routes_and_zones() {
     let (mut game, center) = plains_game(64_101);
-    Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.edit_rules().enable_unknown_terrain();
     let east = hex::canon((center.0 + 1, center.1), game.map.width);
     let west = hex::canon((center.0 - 2, center.1), game.map.width);
     let unit = game.spawn_unit("warrior", 0, west);

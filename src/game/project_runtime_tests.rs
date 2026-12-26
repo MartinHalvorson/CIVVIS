@@ -66,6 +66,96 @@ fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress()
     assert_eq!(completion.players[0].gpp["scientist"] - before, 10.0);
 }
 
+/// The game's menu has 114 for a district project at 58% of the leading tree on Online
+/// speed, 12.5 times 9.12. At no step of the tree does a fraction of a percent go missing.
+#[test]
+fn a_district_project_costs_the_whole_number_at_every_percent() {
+    let mut game = Game::new_full(1, 24, 16, 774_252, 120, 0, false);
+    let project = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    let technologies: Vec<_> = game.rules.techs.keys().cloned().collect();
+    for (known, technology) in technologies.iter().enumerate() {
+        let percent = 100 * known / technologies.len();
+        assert_eq!(game.game_progress_percent(0), percent as f64);
+        let cost = game.item_cost_for(0, &project);
+        assert_eq!(cost, (25 * (100 + 14 * percent) / 100) as f64, "{percent}%");
+        for (class, points) in game.project_completion_gpp_awards(0, "campus_research_grants") {
+            assert_eq!(points, (10 * (100 + 7 * percent) / 100) as f64, "{class}");
+        }
+        game.players[0].techs.insert(*technology);
+    }
+}
+
+/// A finished project pays one whole number: 16 of 17 logged awards under
+/// Classical Republic, all 7 under the Patronage resolution and 15 of 18 in a
+/// city with Pingala's Grants were the bare award.
+#[test]
+fn nothing_raises_what_a_finished_district_project_pays() {
+    let (mut game, city, positions) = project_game();
+    install_district(&mut game, city, positions[0], "campus");
+    game.players[0].government = Some("classical_republic".to_string());
+    let expires = game.turn + 30;
+    game.active_congress_effects
+        .push(crate::game::CongressEffect {
+            resolution: "patronage".to_string(),
+            outcome: "A".to_string(),
+            target: "scientist".to_string(),
+            expires,
+        });
+    let paid = game.project_completion_gpp_awards(0, "campus_research_grants");
+    assert_eq!(paid["scientist"], 10.0);
+    let before = game.players[0].gpp.get("scientist").copied();
+    assert!(game.complete_item(
+        0,
+        city,
+        &Item::Project {
+            project: crate::name!("campus_research_grants"),
+        }
+    ));
+    let after = game.players[0].gpp["scientist"];
+    assert_eq!(after - before.unwrap_or(0.0), 10.0);
+}
+
+/// `PROJECT_CARNIVAL` and `PROJECT_WATER_CARNIVAL`: Brazil's alone, worked in
+/// either of its two districts, an Amenity while it runs and five classes'
+/// points when it ends.
+#[test]
+fn brazil_holds_a_carnival_in_its_own_entertainment_districts() {
+    let carnival = Item::Project {
+        project: crate::name!("carnival"),
+    };
+    for (civ, district, held) in [
+        ("Brazil", "street_carnival", true),
+        ("Brazil", "copacabana", true),
+        ("Brazil", "campus", false),
+        ("Rome", "entertainment_complex", false),
+        ("Rome", "water_park", false),
+    ] {
+        let (mut game, city, positions) = project_game();
+        game.players[0].civ = civ.to_string();
+        install_district(&mut game, city, positions[0], district);
+        assert_eq!(
+            game.can_produce(0, city, &carnival),
+            held,
+            "{civ}, {district}"
+        );
+        if !held {
+            continue;
+        }
+        let idle = game.city_local_amenities(&game.cities[&city]);
+        game.cities.get_mut(&city).unwrap().queue = vec![carnival.clone()];
+        let running = game.city_local_amenities(&game.cities[&city]);
+        assert_eq!(running, idle + 1);
+        game.players[0].gpp.clear();
+        assert!(game.complete_item(0, city, &carnival));
+        for kind in ["engineer", "merchant", "writer", "artist", "musician"] {
+            assert_eq!(game.players[0].gpp[kind], 5.0, "{kind}");
+        }
+        assert_eq!(game.players[0].gpp.len(), 5);
+    }
+}
+
 #[test]
 fn district_projects_convert_live_production_and_stop_when_the_district_is_pillaged() {
     let (mut game, city, positions) = project_game();
@@ -92,9 +182,11 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     game.cities.get_mut(&city).unwrap().production = 0.0;
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
     assert!(!game.can_produce(0, city, &project));
-    let stalled = game.process_city(0, city);
-    assert_eq!(game.cities[&city].production, 0.0);
-    assert_eq!(stalled.science, game.city_yields(city).science);
+    // The order goes, and the city keeps the turn for its next one.
+    let stopped = game.process_city(0, city);
+    assert!(game.cities[&city].queue.is_empty());
+    assert!((game.cities[&city].production - stopped.production).abs() < 1e-9);
+    assert_eq!(stopped.science, game.city_yields(city).science);
 }
 
 #[test]

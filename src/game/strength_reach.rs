@@ -65,14 +65,16 @@ impl Game {
         }
     }
 
-    /// Gifts for the Tlatoani, `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: for attacks.
+    /// Gifts for the Tlatoani, `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: for attacks, 1 for each
+    /// luxury of his own. In 46 logged games "Per Luxury Attack Bonus" was that number on 4,405
+    /// of 4,485 readings where he had others as well, and the number of them all on 31.
     pub(super) fn tlatoani_strength(&self, u: &Unit) -> f64 {
         if self.has_ability(u.owner, "gifts_for_the_tlatoani")
             && self.reaches(Reach::OlderTrait, u)
             && (self.rules.abilities.montezuma_aircraft > 0.0
                 || self.rules.units[u.kind].domain.as_deref() != Some("air"))
         {
-            self.empire_luxuries(u.owner) as f64
+            self.luxuries_of_their_own(u.owner).len() as f64
         } else {
             0.0
         }

@@ -15,20 +15,50 @@
 use super::*;
 
 impl Game {
+    /// The standalone bridge rebuilds a planning board from the host on every
+    /// frame. Allocate an unobserved cylinder and the selected player slots
+    /// directly. The regular constructor generates a throwaway map, units and
+    /// cities here, and the native mirror erases them before any order.
+    ///
+    /// `change` gets the board's own rules before anything is worked out from
+    /// them. Changed afterwards, the rules it was made with stayed in memory
+    /// for the whole game, held by what the players keep of them.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    pub(crate) fn empty_mirror(
+        options: GameOptions,
+        change: impl FnOnce(&mut crate::rules::RuleSheet),
+    ) -> Game {
+        let (options, mut rules, majors, city_states) = options.roster_and_rules();
+        change(Rules::edit(&mut rules));
+        let mut map = WorldMap::new(options.width, options.height);
+        let unknown = Name::new("unknown");
+        for tile in map.tiles.values_mut() {
+            tile.terrain = unknown;
+        }
+        let mut game = options.empty_board(rules, map, Rng::new(options.seed));
+        for civ in majors.iter().take(options.players) {
+            game.players
+                .push(Player::new(game.players.len(), civ, false));
+        }
+        for index in city_states.into_iter().take(options.city_states) {
+            let name = &game.rules.city_states.roster[index].name;
+            game.players
+                .push(Player::new(game.players.len(), name, true));
+        }
+        game.ensure_free_city_player();
+        game.loose_the_barbarians();
+        game.open_in_start_era();
+        game.maori_know_the_sea();
+        game.open_age_thresholds();
+        game.pay_start_era();
+        game.refresh_great_person_offers();
+        game
+    }
+
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules =
-            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
-        let options = options.settled(&rules);
-        let majors = options.draw_the_majors(&rules);
-        if majors
-            .iter()
-            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
-        {
-            leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &majors);
-        }
-        let city_states = options.draw_the_city_states(&rules);
+        let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
         let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
         // After the world, deliberately: a ruleset with nothing on the Moon
@@ -78,6 +108,22 @@ impl Game {
 }
 
 impl GameOptions {
+    fn roster_and_rules(self) -> (Self, Arc<Rules>, Vec<String>, Vec<usize>) {
+        let options = self;
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
+        let options = options.settled(&rules);
+        let majors = options.draw_the_majors(&rules);
+        if majors
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        {
+            leader_roster::install_neutral_identities(Rules::edit(&mut rules), &majors);
+        }
+        let city_states = options.draw_the_city_states(&rules);
+        (options, rules, majors, city_states)
+    }
+
     /// These options with every value brought into the range the rules have.
     fn settled(mut self, rules: &Rules) -> Self {
         let script = self.map_script;
@@ -240,6 +286,7 @@ impl GameOptions {
             vision_frames: VisionFrameCache::default(),
             routing: std::cell::RefCell::new(RoutingCache::default()),
             route_scratch: std::cell::RefCell::new(RouteScratch::default()),
+            memo: QueryTables::default(),
             query_memo: QueryCache::default(),
             view_rules: Default::default(),
             attack_reach_cache: Arc::new(std::sync::Mutex::new(AttackReachCache::default())),
@@ -249,11 +296,13 @@ impl GameOptions {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            spy_menus: BTreeMap::new(),
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
+            memory_follows: false,
             rng,
             seed: self.seed,
             difficulty: self.difficulty.clone(),
@@ -335,7 +384,6 @@ impl GameOptions {
             forest_at_start: 0,
             deforestation_points: 0,
             deforestation_turns: 0,
-            meteor_strikes: 0,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: self.game_modes.clone().into(),
@@ -344,6 +392,7 @@ impl GameOptions {
             droughts: Vec::new(),
             fires: Vec::new(),
             black_swans: Vec::new(),
+            lost_wonders: CowSet::new(),
             retired_great_people: CowSet::new(),
             great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),

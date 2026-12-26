@@ -229,7 +229,7 @@ class Graph(unittest.TestCase):
         view = {side: dict(data) for side, (data, _) in SIDES.items()}
         view["6p", "off"]["afresh"] = [[DAYS[3], 10]]
         address = self.written(view)
-        said = "The fit of Dec 13 is from new games only; the one before it pooled 10 older runs. The step there is every change since those runs."
+        said = "The ratings of Dec 13 are from new games only; those before also counted the games of 10 older runs. So the step there shows every change to the agents since."
         for width, words in ((1280, "rated from new games only"), (320, "new games only")):
             opened(self.dev, address, width)
             read = """(() => { const svg = document.querySelector("#elo-plot svg"), line = svg.querySelector(".elo-afresh");
@@ -255,7 +255,7 @@ class Graph(unittest.TestCase):
                     document.getElementById("elo-over-time-note").textContent]; })()""")
             self.assertEqual(lines, 2, width)
             self.assertTrue(boxes and all(one[1] <= two[0] for one, two in zip(boxes, boxes[1:])), (width, boxes))
-            self.assertEqual(note.count("is from new games only"), 2, width)
+            self.assertEqual(note.count("are from new games only"), 2, width)
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):

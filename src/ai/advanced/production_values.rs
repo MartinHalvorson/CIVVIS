@@ -259,7 +259,10 @@ impl AdvancedAi {
                         0.0
                     })
                     * STRATEGIC_WONDER_FREE_UNIT;
-                direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                // Without a religion Kotoku-in brings no Monks.
+                if g.faith_of_new_monks(pid, g.cities[&cid].pos).is_some() {
+                    direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                }
                 direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
                 // A religion the agent does not have is a religious victory it
                 // cannot start, so Stonehenge's Prophet is priced in the same
@@ -448,7 +451,7 @@ impl AdvancedAi {
         let mut value = self.yield_value(ongoing, plan.strategy) * horizon * 4.0
             + self.science_drive_production_bonus(g, pid, cid, &item);
 
-        let gpp_awards = g.project_completion_gpp_awards(pid, cid, project);
+        let gpp_awards = g.project_completion_gpp_awards(pid, project);
         let great_person_lane = self.great_person_lane(g, pid, plan);
         let repeatable_gpp_project = spec.repeatable && !spec.completion_gpp.is_empty();
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
@@ -791,7 +794,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return false;
         }
-        let emergency_fallback = self.victory_planning;
+        let emergency_fallback = self.plays_planning_rules();
 
         // One emergency-purchase option: the sort key (see the push below),
         // the city that would buy it, its name, and the item itself.
@@ -1288,7 +1291,7 @@ impl AdvancedAi {
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
-        let multi_bleed = self.victory_planning;
+        let multi_bleed = self.plays_planning_rules();
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
@@ -2183,7 +2186,7 @@ impl AdvancedAi {
                             && is_amenity_district_family(g.district_family(*district))
                             && may_open_complex(cid, g.district_family(*district)) =>
                     {
-                        (0, shortfall, g.district_amenity(district, *pos))
+                        (0, shortfall, g.district_amenity(*district, *pos))
                     }
                     _ => continue,
                 };

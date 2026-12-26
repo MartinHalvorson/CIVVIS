@@ -22,6 +22,11 @@ name: to-prod-auto-6h
 # something that is not on main. When `/` already serves what /test serves,
 # the run ends in seconds and deploys nothing.
 #
+# While the tag `site-held` exists it promotes nothing. site-back-manual-only
+# puts it there when somebody takes a broken build off `/`, which would
+# otherwise be back within six hours: `/test` contains the older one. The next
+# to-prod-manual-only takes it away.
+#
 # After moving the tag this runs the ordinary to-test-auto-30 job, as
 # to-prod-manual-only does: one code path, no drift.
 #
@@ -77,11 +82,13 @@ jobs:
           # a file of an old revision. With every historical blob the checkout
           # alone took 5 to 10 minutes of this job's ten (270-596 s over
           # 2026-12-01..11) and ran out on 2026-12-12, cancelling a promotion
-          # before it had looked at anything. As quality.yml and
-          # overwrite-guard.yml do: full ancestry, blobs only for the tree
-          # that is checked out.
+          # before it had looked at anything. The filtered fetch keeps all
+          # ancestry. Exclude every path so checkout doesn't then fetch
+          # the 2 GB at HEAD. The deploy job checks out its own source.
           filter: blob:none
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: '!/*'
       - name: Point site-stable at what /test serves
         id: move
         run: |
@@ -102,6 +109,10 @@ jobs:
           known() {
             [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$1^{commit}" 2>/dev/null
           }
+
+          if held="$(git rev-parse --verify --quiet 'refs/tags/site-held^{commit}')"; then
+            stay "${held:0:9} was taken off / with site-back-manual-only; run to-prod-manual-only to publish a repaired commit and start these again"
+          fi
 
           candidate="$(serving test/)"
           front="$(serving "")"

@@ -9,8 +9,9 @@
 //!
 //! What a card pays is data (`PolicySpec::legacy_effects`). `Game::gov_effects`
 //! adds it to the government in power, so every reader of a government's
-//! bonuses sees both. Combat Strength depends on the unit and is added here.
+//! bonuses sees both. Combat Strength depends on the unit and is added up here.
 
+use super::strength_reach::Reach;
 use super::*;
 use crate::rules::GovEffects;
 
@@ -117,19 +118,104 @@ impl Game {
         !player.policies.is_empty() && player.anarchy_turns == 0 && player.policies.contains(&card)
     }
 
-    /// Fascism's card, `FASCISM_LEGACY_ATTACK_BUFF`: like the government's own
-    /// bonus, for the attacker only.
+    /// The sum of `read` over `pid`'s government and the cards of those it has
+    /// left: one number of [`Self::gov_effects`] without the others.
     #[inline]
-    pub(super) fn fascist_legacy_strength(&self, u: &Unit) -> f64 {
-        if self.holds_legacy_card(u.owner, crate::name!("gov_fascism"))
-            && self.reaches(strength_reach::Reach::Card, u)
-        {
-            self.rules.governments["fascism"].effects.combat_strength
-        } else {
-            0.0
+    pub(super) fn government_sum(&self, pid: usize, read: impl Fn(&GovEffects) -> f64) -> f64 {
+        let own = self
+            .player_gov_spec(pid)
+            .map_or(0.0, |spec| read(&spec.effects));
+        if self.query_memo.policy_reads_on.get() {
+            self.note_government_legacy_reads();
         }
+        let player = &self.players[pid];
+        if player.policies.is_empty()
+            || player.anarchy_turns > 0
+            || !self.deck_fact(pid).holds_legacy
+        {
+            return own;
+        }
+        let left = |card: &Name| {
+            self.rules
+                .policies
+                .get_interned(*card)?
+                .legacy_effects
+                .as_deref()
+        };
+        own + player
+            .policies
+            .iter()
+            .filter_map(left)
+            .map(read)
+            .sum::<f64>()
+    }
+
+    /// The units of [`Reach::Card`], and those a government adds to them.
+    fn government_reaches(&self, effects: &GovEffects, u: &Unit) -> bool {
+        self.reaches(Reach::Card, u)
+            || match self.rules.units[u.kind].promotion_class.as_str() {
+                "giant_death_robot" | "warrior_monk" => effects.strength_reaches_robots > 0.0,
+                "naval_carrier" => effects.strength_reaches_carriers > 0.0,
+                _ => false,
+            }
+    }
+
+    /// Combat Strength `u` has of its government and of the cards of those its
+    /// owner has left, whoever attacks.
+    #[inline]
+    pub(super) fn government_strength(&self, u: &Unit) -> f64 {
+        self.government_sum(u.owner, |effects| {
+            let mut strength = 0.0;
+            if effects.combat_strength != 0.0 && self.government_reaches(effects, u) {
+                strength += effects.combat_strength;
+            }
+            if effects.melee_combat_strength != 0.0
+                && Self::oligarchy_applies(&self.rules.units[u.kind])
+            {
+                strength += effects.melee_combat_strength;
+            }
+            if effects.promotion_combat_strength != 0.0 && !u.promotions.is_empty() {
+                let spec = &self.rules.units[u.kind];
+                if spec.class == "military" && spec.promotion_class != "giant_death_robot" {
+                    strength += effects.promotion_combat_strength * u.promotions.len() as f64;
+                }
+            }
+            strength
+        }) + self.previewed_oligarchic_strength(u)
+    }
+
+    /// ... and what it has more when it attacks: Fascism's
+    /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING`.
+    #[inline]
+    pub(super) fn government_attack_strength(&self, u: &Unit) -> f64 {
+        self.government_sum(u.owner, |effects| {
+            if effects.attack_combat_strength != 0.0 && self.government_reaches(effects, u) {
+                effects.attack_combat_strength
+            } else {
+                0.0
+            }
+        })
+    }
+
+    /// ... and in a fight on `ground`, the tile under attack, if that is not its
+    /// owner's own land. An embarked unit has nothing of a card.
+    #[inline]
+    pub(super) fn government_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
+        self.government_sum(u.owner, |effects| {
+            if effects.away_combat_strength != 0.0
+                && self.government_reaches(effects, u)
+                && self.territory_owner_at(ground) != Some(u.owner)
+                && !(ground == u.pos && self.is_embarked(u))
+            {
+                effects.away_combat_strength
+            } else {
+                0.0
+            }
+        })
     }
 }
 
+#[cfg(test)]
+mod league_tests;
 #[cfg(test)]
 mod tests;

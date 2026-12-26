@@ -9,6 +9,58 @@ on:
   pull_request:
     paths:
       - .github/workflows/wasm-qualify.yml
+      # Full replay belongs on changes to the boundary, deployment roster or
+      # release checks. Ordinary strategy work still takes the fast PR gate.
+      - .github/scripts/workshop-worker-ci.sh
+      - src/strategies.rs
+      # Keep each Rust path that switches implementation for the standalone
+      # worker here. test_workshop_worker_ci.py checks for new branches.
+      - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/residues.rs
+      - crates/civvis-foundation/src/shared_sort.rs
+      - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/src/rules.rs
+      - crates/civvis-world/src/world.rs
+      - src/ai.rs
+      - src/ai/advanced.rs
+      - src/ai/advanced/settlement_value.rs
+      - src/ai/advanced/settling.rs
+      - src/bin/civvis_orders.rs
+      - src/bin/civvis_orders/closed_ground.rs
+      - src/bin/civvis_orders/decision.rs
+      - src/bin/civvis_orders/embedded.rs
+      - src/bin/civvis_orders/host_ledgers.rs
+      - src/bin/civvis_orders/host_log.rs
+      - src/bin/civvis_orders/native_aluminum_barter.rs
+      - src/bin/civvis_orders/session.rs
+      - src/game.rs
+      - src/game/new_game.rs
+      - src/game/vision_memo.rs
+      - src/game/vision_memo/**
+      - src/lib.rs
+      - src/mirror.rs
+      - src/mirror/board.rs
+      - src/mirror/climate_history.rs
+      - src/mirror/embedded*.rs
+      - src/mirror/embedded_history/**
+      - src/obs.rs
+      - src/pools.rs
+      - src/server.rs
+      - tools/civ6_embedded_orders.py
+      - tools/civ6_control/planner/**
+      - tools/civ6_control/solo.py
+      - tools/civ6_control/workshop.py
+      - tools/civ6_control/rivals/__init__.py
+      - tools/civ6_control/mod/CivvisSoloEmbedded.lua
+      - tools/civ6_control/rivals/CivvisSetup.sql
+      - tools/workshop_planner.py
+      - tools/workshop_parity.mjs
+      - tools/workshop_sources.py
+      - tools/test_workshop_sources.py
+      - tools/test_workshop_worker_ci.py
+      - tools/test_workshop_planner*.py
+      - tools/test_workshop_parity.py
+      - tests/fixtures/differential/live_mirror*events.jsonl
   workflow_dispatch:
     inputs:
       source_ref:
@@ -45,7 +97,8 @@ jobs:
       # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          # A branch can advance while the dispatch waits for a runner.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source
@@ -53,6 +106,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::The publisher checkout differs from the queued commit"
+            exit 1
+          fi
           wanted="${QUAL_SOURCE_REF:-HEAD}"
           if ! [[ "$wanted" =~ ^[[:alnum:]][[:alnum:]./_-]*$ ]]; then
             echo "::error::source_ref must be a commit, branch or tag"
@@ -64,6 +121,11 @@ jobs:
             git fetch --no-tags --depth=1 origin "$wanted"
             sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
           fi
+          # Preserve the cross-ref test for changes to this workflow. A
+          # planner PR instead needs the site built from that same PR.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet "$sha" HEAD -- .github/workflows/wasm-qualify.yml; then
+            sha="$(git rev-parse HEAD)"
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -73,15 +135,24 @@ jobs:
         run: |
           echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
           echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      # The publish job's own build (to-test-auto-30), read and never written:
+      # the same publisher, the same flags and the same target directory, kept
+      # on `main` every time Cargo.lock changes. This job kept one of its own
+      # for every source it built, 96 MB each under a key no later run asks
+      # for by name. On 2026-12-26 those were 60 caches and 5.75 GB of the
+      # 10 GB a repository may hold, GitHub was dropping whatever had gone a
+      # day unread to make room, and the daily record the engines are compiled
+      # from (engine-profile-auto-daily) is read less often than that. The
+      # paths are the publish job's, in its order: a cache is found by them.
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('beta/publish.sh') }}-${{ steps.source.outputs.sha }}
-          restore-keys: wasm-qualify-${{ runner.os }}-${{ steps.compiler.outputs.version }}-
+          key: cargo-wasm-publish-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-wasm-publish-
       - name: Install the normal publishing tools
         run: |
           bash .github/scripts/install-apt-packages.sh binaryen brotli
@@ -97,7 +168,23 @@ jobs:
           key: engine-profile-${{ steps.compiler.outputs.key }}-
           restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
       - name: Build one lane with its function map
-        run: ./beta/publish.sh --commit "${{ steps.source.outputs.sha }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
+        env:
+          QUAL_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          QUAL_WORKSHOP: ${{ github.event_name == 'pull_request' || inputs.source_ref == '' }}
+        run: |
+          set -euo pipefail
+          build=(./beta/publish.sh --commit "$QUAL_SOURCE_SHA" --out "$PWD/qualification"
+                 --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata")
+          # Keep historical experiments independent of today's planner.
+          if [[ "$QUAL_WORKSHOP" == false ]]; then
+            exec "${build[@]}"
+          fi
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          site=qualification/civvis.wasm
+          if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]; then
+            site=--build-browser
+          fi
+          bash .github/scripts/workshop-worker-ci.sh "$site" "${build[@]}"
       - name: Read back the source and engine identity
         env:
           QUAL_EXPECTED_SHA: ${{ steps.source.outputs.sha }}
@@ -134,6 +221,7 @@ jobs:
             qualification
             wasm-symbols
             qualification-info.json
+            workshop-reports/*.json
             beta/verify-root.png
           if-no-files-found: error
           retention-days: 14

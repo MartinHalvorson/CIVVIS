@@ -23,6 +23,9 @@ local X = ExposedMembers;
 -- a turn left open there, are cleared here too and not only once the interface has loaded
 -- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
+X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
+X.CivvisSoloLoading = {};
+X.CivvisSoloPlans = nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -50,13 +53,25 @@ end
 -- Civ VI's own AI asks this of every player, and makes no plans where the answer is yes
 -- (CivvisSolo.sql). In a game a person set up the seats are found once, as it loads, and
 -- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
--- its plans to settle and to fight. `CivvisAiFixRest` is there only while the program is
--- (CivvisSoloMark.lua, `standIn`, just before each seat's turn).
+-- its plans to settle and to fight. CivvisAiFixRest lists the computers
+-- available for Civ VI while either controller is running.
 GameEvents.CivvisSoloPlays.Add(function(pid)
-	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
+	if not ours(pid) then return false; end
+	if type(X.CivvisSoloSeats) ~= "table" then return true; end
+	-- The built-in engine can stop mid-turn. Keep the marked seat out
+	-- of Civ VI's second pass until the handoff finishes (CivvisSolo.sql).
+	local open = X.CivvisSoloOpen;
+	if X.CivvisSoloPlanner and open and open.seat == pid then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. Give it its operations on that turn too.
+	local rest = X.CivvisAiFixRest;
+	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
+-- A war between engines has no leader screen. Keep each confirmed surprise
+-- inside this game until the defender's first turn, even across the round.
+local surprises = {};
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -101,11 +116,34 @@ X.CivvisSoloRelease = function(expected)
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
-	if ours(pid) then yields(pid, "started"); end
+	-- A turn that has started can no longer be handed to the engine.
+	local loading = X.CivvisSoloLoading;
+	if loading then loading.active, loading.ended = pid, nil; end
+	local mine = ours(pid);
+	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
-	if ours(pid) and Players[pid]:IsHuman() then
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0 };
+	local marked = mine and Players[pid]:IsHuman();
+	local planner = X.CivvisSoloPlanner;
+	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
+		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());
 	end
+	if marked then
+		-- Leave AI fix the same race if the player closes the app. Keep
+		-- existing timing and guard state when the goal has not changed.
+		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
+		if plan then
+			pcall(function()
+				local player = Players[pid];
+				local old = player:GetProperty("CivvisRivalsMemory1") or "";
+				if old:match("^%a+|(%a+)|%d+|%d+$") ~= plan then
+					player:SetProperty("CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0");
+				end
+			end);
+		end
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
+			surprises = surprises[pid] };
+	end
+	surprises[pid] = nil;
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
 	local mine = ours(pid);
@@ -153,7 +191,14 @@ end);
 GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
+	local target = order.Target;
+	local surprise = war ~= nil and order.Statement == "DECLARE_SURPRISE_WAR" and ours(pid) and ours(target)
+		and diplomacy:IsAtWarWith(target) == false;
 	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+	if surprise and diplomacy:IsAtWarWith(target) == true then
+		surprises[target] = surprises[target] or {};
+		surprises[target][pid] = true;
+	end
 end);
 -- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
 -- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).

@@ -102,6 +102,71 @@ fn the_cool_head_waits_for_a_second_reading_and_a_second_clear_one() {
 }
 
 #[test]
+fn cool_head_activates_on_planning_seats_and_stays_off_on_legacy_and_frozen_rivals() {
+    let planning = AdvancedAi::new();
+    let legacy = AdvancedAi::legacy();
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    let mut explicit_legacy = AdvancedAi::legacy();
+    explicit_legacy.enable_napoleon_cool_head();
+
+    assert!(planning.napoleon_cool_head_active());
+    assert!(!legacy.napoleon_cool_head_active());
+    assert!(!frozen.napoleon_cool_head_active());
+    assert!(explicit_legacy.napoleon_cool_head_active());
+
+    let (mut g, centre) = board();
+    g.turn = 10;
+    g.found_city_for(0, centre, None);
+    let cid = g.player_city_ids(0)[0];
+    let ring2: Vec<Pos> = g
+        .wdisk(centre, 2)
+        .into_iter()
+        .filter(|&pos| g.wdist(pos, centre) == 2)
+        .take(2)
+        .collect();
+    g.spawn_unit("swordsman", 1, ring2[0]);
+    g.spawn_unit("swordsman", 1, ring2[1]);
+    assert_eq!(
+        planning.threatened_city(&g, 0),
+        Some(cid),
+        "fixture: distance-2 enemy force triggers raw threat without contact or damage"
+    );
+
+    let mut legacy_ai = AdvancedAi::legacy();
+    legacy_ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(
+        legacy_ai.planned_threatened_city(&g, 0),
+        Some(cid),
+        "legacy controller reads the raw threat immediately"
+    );
+
+    let mut frozen_ai = AdvancedAi::new();
+    frozen_ai.set_rival_rules_frozen();
+    frozen_ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(
+        frozen_ai.planned_threatened_city(&g, 0),
+        Some(cid),
+        "frozen rival chair stays off and reads the raw threat immediately"
+    );
+
+    let mut planning_ai = AdvancedAi::new();
+    planning_ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(
+        planning_ai.planned_threatened_city(&g, 0),
+        None,
+        "planning seat filters the first unconfirmed reading"
+    );
+    g.turn = 11;
+    planning_ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(
+        planning_ai.planned_threatened_city(&g, 0),
+        Some(cid),
+        "planning seat believes the threat on the second consecutive reading"
+    );
+}
+
+#[test]
 fn with_every_gene_off_a_blow_is_unchanged() {
     let (mut g, centre) = board();
     let ours = g.spawn_unit("warrior", 0, centre);

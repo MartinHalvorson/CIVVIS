@@ -1,13 +1,14 @@
-//! The globe's pixels on a page that has no graphics processor.
+//! The globe's pixels without a graphics processor, and the minimap on every page.
 //!
 //! `planetSoftFill` (web/assets/app_setup.js) in vector instructions: four
 //! pixels are placed at once, a pixel's four channels are blended at once, and
 //! four pixels that one face of the ground has are written at once (`together`).
-//! It is no part of the engine. `tools/globe_fill.py` builds it by itself, seven
+//! It is no part of the engine. `tools/globe_fill.py` builds it by itself, eight
 //! kilobytes, and writes it into the script beside the loop it stands in for;
 //! `beta/globe_soft_test.py` holds the two to the same picture. What it reads and
 //! writes is laid out in its memory by `planetSoftRoom`, and `Frame` is filled in
-//! by `planetSoftFillFast`, field for field.
+//! by `planetSoftFillFast`, field for field. The minimap projects two
+//! directions at a time (`mini`, tested in `beta/minimap_look_test.py`).
 #![no_std]
 use core::arch::wasm32::*;
 
@@ -484,6 +485,147 @@ pub unsafe extern "C" fn fill(f: &Frame) {
             }
             x += count;
             at += count as usize;
+        }
+    }
+}
+
+/// The minimap. `ways` holds a direction at the middle of each pixel and
+/// one extra row and column for the four looks around an edge.
+///
+/// # Safety
+/// The page lays out disjoint buffers before calling. `spans` contains
+/// start and end offsets for every row. The directions are triples
+/// of floats on a (width+1) by (height+1) grid. Both colour buffers have
+/// width*height words. Map and shade contain side*side and colors entries
+/// respectively, with positive dimensions. The two output buffers must
+/// be initialized, including pixels outside each row's span.
+#[no_mangle]
+pub unsafe extern "C" fn mini(
+    ways: *const f32,
+    spans: *const u32,
+    middles: *mut u32,
+    out: *mut u32,
+    map: *const u16,
+    shade: *const u32,
+    colors: usize,
+    width: usize,
+    height: usize,
+    side: usize,
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    rx: f64,
+    ry: f64,
+    rz: f64,
+    ux: f64,
+    uy: f64,
+    uz: f64,
+) {
+    let palette = core::slice::from_raw_parts(shade, colors);
+    let half = f64x2_splat((side / 2) as f64);
+    // The two lanes are two adjacent pixels or two samples at a colour
+    // boundary. A change in precision or in the order of operations can
+    // round a direction into a different cell than the script would.
+    let stride = 3 * (width + 1);
+    let look = |d: v128, h: v128, v: v128| -> [u32; 2] {
+        let axis = |o: f64, r: f64, u: f64| {
+            f64x2_add(
+                f64x2_add(f64x2_mul(f64x2_splat(o), d), f64x2_mul(f64x2_splat(r), h)),
+                f64x2_mul(f64x2_splat(u), v),
+            )
+        };
+        let (x, y, z) = (axis(ox, rx, ux), axis(oy, ry, uy), axis(oz, rz, uz));
+        let k = f64x2_div(
+            half,
+            f64x2_add(f64x2_add(f64x2_abs(x), f64x2_abs(y)), f64x2_abs(z)),
+        );
+        let neg = |n: v128| f64x2_lt(n, f64x2_splat(0.0));
+        let back = neg(z);
+        let (a, b) = (f64x2_mul(x, k), f64x2_mul(y, k));
+        // The back of the globe folds over the four corners of the
+        // square map, as in planetMiniLookPixels.
+        let point = |p: v128, q: v128| {
+            let folded = f64x2_sub(half, f64x2_abs(q));
+            let signed = v128_bitselect(f64x2_neg(folded), folded, neg(p));
+            let pos = v128_bitselect(signed, p, back);
+            u32x4_min(
+                u32x4_trunc_sat_f64x2_zero(f64x2_add(pos, half)),
+                u32x4_splat((side - 1) as u32),
+            )
+        };
+        let cell = i32x4_add(
+            point(a, b),
+            i32x4_mul(point(b, a), u32x4_splat(side as u32)),
+        );
+        let ink = |i: u32| {
+            palette
+                .get(*map.add(i as usize) as usize)
+                .copied()
+                .unwrap_or(0)
+        };
+        [
+            ink(u32x4_extract_lane::<0>(cell)),
+            ink(u32x4_extract_lane::<1>(cell)),
+        ]
+    };
+    let at = |i: usize| f64::from(*ways.add(i));
+    let row = |y: usize| *spans.add(2 * y) as usize..*spans.add(2 * y + 1) as usize;
+    for y in 0..height {
+        let pixels = row(y);
+        let mut pixel = pixels.start;
+        while pixel < pixels.end {
+            let i = 3 * (pixel + y);
+            // A direction is three adjacent floats. Read exactly two,
+            // including the extra column if the last pixel is unpaired.
+            let a = v128_load(ways.add(i).cast());
+            let b = v128_load64_zero(ways.add(i + 4).cast());
+            let [one, two] = look(
+                f64x2_promote_low_f32x4(i32x4_shuffle::<0, 3, 0, 0>(a, a)),
+                f64x2_promote_low_f32x4(i32x4_shuffle::<1, 4, 0, 0>(a, b)),
+                f64x2_promote_low_f32x4(i32x4_shuffle::<2, 5, 0, 0>(a, b)),
+            );
+            *middles.add(pixel) = one;
+            if pixel + 1 < pixels.end {
+                *middles.add(pixel + 1) = two;
+            }
+            pixel += 2;
+        }
+    }
+    for y in 0..height {
+        let pixels = row(y);
+        for pixel in pixels.clone() {
+            let own = *middles.add(pixel);
+            if (pixel == pixels.start || own == *middles.add(pixel - 1))
+                && (pixel + 1 == pixels.end || own == *middles.add(pixel + 1))
+                && (y == 0 || own == *middles.add(pixel - width))
+                && (y + 1 == height || own == *middles.add(pixel + width))
+            {
+                *out.add(pixel) = own;
+                continue;
+            }
+            let i = 3 * (pixel + y);
+            // At a colour change, take the same four looks an eighth
+            // of a pixel one way and three the other, turning a quarter
+            // turn each time. Average the packed channels as on the page.
+            let sample = |j: usize, across: v128, down: v128| {
+                let a = at(j);
+                let az = f64x2_splat((at(j + 3) - a) / 8.0);
+                let dz = f64x2_splat((at(j + stride) - a) / 8.0);
+                f64x2_add(
+                    f64x2_add(f64x2_splat(a), f64x2_mul(across, az)),
+                    f64x2_mul(down, dz),
+                )
+            };
+            let (mut odd, mut even) = (0x20002, 2u32);
+            let pair =
+                |a: v128, d: v128| look(sample(i, a, d), sample(i + 1, a, d), sample(i + 2, a, d));
+            let a = f64x2(-1., 3.);
+            let d = f64x2(-3., -1.);
+            for [one, two] in [pair(a, d), pair(f64x2_neg(a), f64x2_neg(d))] {
+                odd += (one & 0xff00ff) + (two & 0xff00ff);
+                even += ((one >> 8) & 255) + ((two >> 8) & 255);
+            }
+            *out.add(pixel) = 0xff000000 | ((odd >> 2) & 0xff00ff) | ((even >> 2) << 8);
         }
     }
 }

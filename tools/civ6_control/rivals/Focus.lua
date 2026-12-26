@@ -32,15 +32,16 @@ local function savesGold(player)
 end
 
 -- `age` counts turns as the Standard speed does.
-local function favorYields(player, age)
-    if age < 60 then return end
+local function favorYields(player, age, choice)
+    if age < 60 and choice.opening ~= "foundry" then return end
+    local industry = choice.lane == "foundry"
     local saving = savesGold(player)
     for _, city in player:GetCities():Members() do
         local citizens, size = city:GetCitizens(), city:GetPopulation()
         local gold = saving and size >= 4
         local busy = citizens:IsYieldFavored(YieldTypes.PRODUCTION)
-        local work = not gold and age >= 90 and size >= 5
-            and city:GetYield(YieldTypes.PRODUCTION) < (busy and 25 or 20)
+        local work = not gold and (industry or age >= 90 and size >= 5
+            and city:GetYield(YieldTypes.PRODUCTION) < (busy and 25 or 20))
         if citizens:IsYieldFavored(YieldTypes.GOLD) ~= gold then citizens:SetFavoredYield(YieldTypes.GOLD, gold) end
         if busy ~= work then citizens:SetFavoredYield(YieldTypes.PRODUCTION, work) end
     end

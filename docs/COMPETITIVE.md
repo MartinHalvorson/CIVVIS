@@ -179,15 +179,16 @@ it on. The numbers are built in from `mods/better-balanced-game/`, which
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 983 changed numbers. It then reads the overlay back through the rules
+writes 1,196 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
 | In the overlay | Not in it yet |
 |---|---|
-| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A belief, a governor, a government with its legacy card, a leader or a Great Person that the mod rebuilds: 1,349 new rows of `Modifiers`, 174 removed and 127 with another value |
-| Every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
-| The amounts of abilities the mod only re-values: beliefs, governors, Great People, promotions, unique units, leaders, city-states | |
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | A governor, a leader or a Great Person that the mod rebuilds: 1,227 new rows of `Modifiers`, 160 removed and 90 with another value |
+| Every government, and every policy card: 38 that do something else than in the game, 14 new ones and one that is gone | Gold for a Neighborhood that replaces a Farm (Public Transport), which the engine does not have for the stock card either |
+| Every belief: 36 that do something else than in the game | What two beliefs give one leader: Kongo's yields from a religion that is not his, and Philip II's cheaper Missionaries |
+| The amounts of abilities the mod only re-values: governors, Great People, promotions, unique units, leaders, city-states | |
 | Costs and prerequisites of technologies, districts, buildings, wonders and projects | |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
 | Eurekas and Inspirations, tribal villages, disasters at each setting (no droughts, tornadoes or meteor showers at any), government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
@@ -196,12 +197,12 @@ except the ones below.
 An ability is carried when the mod gives it another amount and leaves the rest of
 it alone, or takes it away. One that also gets a new part would be stronger or
 weaker here than in either game with only half of it, so it stays as shipped.
-Eleven are carried by the amount although the mod changed something small beside
+Eight are carried by the amount although the mod changed something small beside
 it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
 
-The combat traits of fourteen leaders are carried with their conditions: who has
+The combat traits of fifteen leaders are carried with their conditions: who has
 them, against whom, and which classes of unit. Ba Trieu, Lady Six Sky, Hojo, Philip
 II and Ambiorix have less Strength, Menelik II none, the Mapuche 3 against a Golden
 Age instead of 10; Tomyris has 3 and from the Medieval Era 5, Barbarossa his 7
@@ -223,6 +224,74 @@ Campus) or `foreign_land_heal` (Battlefield Medicine). "Overseas" is a distance 
 the league: Colonial Offices and Colonial Taxes pay in a city 8 or more tiles from
 the Capital, on any continent. That is the mod's database. Its text for Colonial
 Taxes also promises Loyalty, which no modifier of the card gives.
+
+A government is carried whole too, with the card it leaves behind, and the tool
+fails the same way when a part of one is not said:
+
+| Government | What the league changes |
+|---|---|
+| Autocracy | Its +1 to every yield is for the Government Plaza and the Diplomatic Quarter, not for the Palace; a Monument pays +1 Food and +1 Production in a city with a specialty district |
+| Oligarchy | +1 Combat Strength for each promotion in place of +4 for melee units, +40% experience, and +1 Movement for civilians and support units that start at home |
+| Monarchy | Renaissance Walls pay +2 Culture in place of Diplomatic Favor |
+| Merchant Republic | +1 Movement for ships and embarked units |
+| Communism | +1 Production for each Citizen under a Governor; its Science needs a Campus |
+| Democracy | Its Trade Routes carry 5 Food, 2 Production and 4 Gold; no faster alliances; 4% more Gold, Culture and Faith in a city with 8 Amenities to spare |
+| Fascism | +5 Combat Strength for defenders and Giant Death Robots too, without the war weariness; its card pays outside its own territory |
+| Corporate Libertarianism | +5 Combat Strength, 5 Oil, Aluminum and Uranium a turn, +25% Gold with a Commercial Hub and +50% Production toward units with a Harbor, Encampment or Aerodrome |
+| Digital Democracy | +2 Tourism from each district, half the Tourism of others, and no loss of Strength |
+| Synthetic Technocracy | +100% Production toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings, +50% toward the space race, 10 Power |
+
+That is the mod's database. Its text for Fascism also promises 15% less war
+weariness, and the one for Synthetic Technocracy asks a city for an Industrial Zone
+and a Campus: no modifier does either. How little a government tolerates others'
+Tourism is its own number now: 30% for Communism and Fascism, 40% for the first and
+last of the Future era, none for the two democracies.
+
+A belief is carried whole as well, and checked the same way. Nine are the game's with
+another amount, and these do something else:
+
+| Belief | In the league |
+|---|---|
+| Fertility Rites | +1 Food from Wheat, Cattle, Rice and Maize; +2 Housing without fresh water. No Builder and no faster growth |
+| Religious Settlements | +20% Production toward Settlers, 2 more tiles for a new city, borders 50% faster. No Settler |
+| Divine Spark | The Scientist's point comes from the Campus itself, and a Workshop pays an Engineer's |
+| Goddess of the Hunt | +1 Food and +2 Gold from Camps |
+| Stone Circles | +1 Faith and +1 Production from Quarries |
+| Religious Idols | +3 Faith and +3 Gold from Mines over Luxury and Bonus resources |
+| God of Craftsmen | Each improved Strategic source also gives 1 more of the resource a turn |
+| Dance of the Aurora, Sacred Path | Tundra Hills no longer count; Woods and Marsh do |
+| God of War | A point toward a General, Admiral or Merchant for each of six military, harbor and trade buildings. Nothing for a kill |
+| God of Healing | +1 Culture from Fishing Boats. No healing |
+| River Goddess | 1 Amenity and 1 Faith. No Housing |
+| Initiation Rites | A Warrior, and Faith worth 25% of what each military or support unit cost. Nothing for a camp |
+| Lady of the Reeds and Marshes | +1 Production: Marsh, Oasis, three Natural Wonders, and any Floodplains that are improved or under the City Center |
+| Goddess of Fire | 3 Faith from a Geothermal Fissure, 1 from Volcanic Soil, 2 from any plot beside a volcano |
+| Earth Goddess | From Charming Appeal up, but not in the City Center |
+| Tithe, Pilgrimage | 2 a city, and 3 with Theology |
+| World Church, Cross-Cultural Dialogue | 1 for every 3 followers in other civilizations' cities. Followers at home pay nothing |
+| Work Ethic | +2 Production from a Shrine and +4 from a Temple, whatever the adjacency |
+| Religious Community | 5 Gold from a Shrine and 10 from a Temple. Nothing for a Trade Route |
+| Zen Meditation | Asks for one specialty district |
+| Jesuit Education | The Campus and Theater Square buildings cost 15% less to buy, in Gold too |
+| Warrior Monks | Any city of the religion sells them, whoever owns it, and a Shrine is enough |
+| Defender of the Faith | +3, for the unit that is attacked |
+| Holy Waters | 20 more healing for every unit of the founder on the land of a city of the religion |
+
+That is the mod's database. Its text for Initiation Rites says 30%.
+
+The World Congress is the league's too, 16 of its resolutions
+(`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has ours):
+
+| Resolution | What the league changes |
+|---|---|
+| Public Relations, World Religion | Never proposed |
+| Trade Policy | A: a route sent to the player pays its sender 4 Gold and the player 2. B: 4 Gold less from every route to or from the player, below nothing if need be, and no ban |
+| Border Control Treaty | A: tiles cost the player half, and its districts claim no land |
+| Urban Development Treaty | B: half the Production toward the district's buildings, and no ban |
+| Heritage Organization | B: half the Tourism of the kind of work, not none |
+| Mercenary Companies | 50% more or 25% less for soldiers, not double or half |
+| Military Advisory | 3 Combat Strength, not 5 |
+| When they come up | World Ideology from the Medieval Era; Deforestation, Espionage and Global Energy from the Renaissance; Public Works and Heritage from the Industrial; Arms Control from the Modern. Migration ends with the Renaissance, Border Control and Urban Development with the Industrial. Military Advisory, Patronage, Public Works and Deforestation last to the end |
 
 The computer players' plans name the cards they want, and the names are the stock
 game's. In a league game a card the plan does not name keeps its seat while it

@@ -155,14 +155,17 @@ fn air_pillage_land_occupant_rule_does_not_change_ground_pillage() {
 
 #[test]
 fn ground_pillage_requires_its_full_movement_cost_before_doing_damage() {
-    for (depredation, cost, observed) in [
-        (false, 3.0, false),
-        (true, 1.0, false),
-        (false, 3.0, true),
-        (true, 1.0, true),
+    for (kind, depredation, cost, observed) in [
+        ("horseman", false, 3.0, false),
+        ("horseman", true, 1.0, false),
+        ("horseman", false, 3.0, true),
+        ("horseman", true, 1.0, true),
+        // `MALON_RAIDER_LESS_MOVEMENT_PILLAGE`.
+        ("malon_raider", false, 1.0, false),
+        ("malon_raider", false, 1.0, true),
     ] {
         let (mut game, _, target) = fixture(false);
-        let raider = game.spawn_test_unit("horseman", 0, target);
+        let raider = game.spawn_test_unit(kind, 0, target);
         if depredation {
             game.units
                 .get_mut(&raider)

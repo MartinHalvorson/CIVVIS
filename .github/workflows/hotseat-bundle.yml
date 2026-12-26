@@ -69,6 +69,8 @@ on:
       - tools/civvis_play_app.py
       - tools/hotseat_app/**
       - tools/package_hotseat.py
+      - tools/workshop_archive.py
+      - tools/test_workshop_archive.py
       - tools/test_package_hotseat.py
       - tools/test_civvis_hotseat_app.py
       - tools/test_civvis_play_app.py
@@ -120,8 +122,8 @@ jobs:
           # the x86-64 bundle passes `selfcheck` 11 of 11 there, but a turn-200
           # decision costs 20 s cold and 4.2 s warm, and a decider freshly
           # copied into a run directory first starts in 9 s against 1.6 s.
-          # Experimental until its first green run: a failing leg here must
-          # not keep the other two archives off the release.
+          # Optional until this download has shipped. Publication checks
+          # that a failed leg cannot leave an older asset available.
           - os: windows-11-arm
             name: windows-arm64
             python-arch: arm64
@@ -132,15 +134,17 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # Without the evidence archives, 1.8 GB that nothing here opens: 40 to
-      # 56 s of a job on these machines.
+      # The app ships its guide. Windows also tests the install line on
+      # the Battle page. Leave the other pages and reports out.
       - uses: actions/checkout@v4
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/docs/eval/
-            !/docs/gene_screens/
+            !/beta/
+            /beta/battle.html
+            !/docs/
+            /docs/CIV6_HOTSEAT_RELEASE.md
       # The decider for a bundle check is the release profile without its
       # single-unit LTO pass, minutes instead of tens. One that is released is
       # built with the full profile, as Cargo.toml says it.
@@ -256,6 +260,45 @@ jobs:
           $zip = Get-Item target/hotseat-bundle/civvis-hotseat-*.zip
           Expand-Archive -Path $zip.FullName -DestinationPath $env:PLAYER
 
+      # Antivirus programs often take a program packed like this one for
+      # malware, and then a player's Windows removes it. To them every build is
+      # a new file, so every build is asked about. The harmless standard test
+      # file comes first (in two pieces here, so that nobody's copy of this
+      # repository is taken for it): a scanner that misses that says nothing of
+      # ours. Live protection stays off, which froze the ARM runner when it was
+      # switched on (2026-12-26).
+      - name: Microsoft Defender finds nothing in the download (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          PLAYER: ${{ runner.temp }}/player
+        run: |
+          $ErrorActionPreference = 'Continue'; $PSNativeCommandUseErrorActionPreference = $false
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          function Scan($path) { (& $mp -Scan -ScanType 3 -File (Get-Item $path).FullName -DisableRemediation 2>&1 | Out-String) }
+          Set-MpPreference -MAPSReporting Advanced -PUAProtection Enabled -SubmitSamplesConsent NeverSend
+          & $mp -SignatureUpdate | Select-String 'AntiVirus Signature Version|finished|fail'
+          $control = "$env:RUNNER_TEMP\defender-control.com"
+          Set-Content -NoNewline -Path $control -Value ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-' + 'TEST-FILE!$H+H*')
+          $seen = Scan $control
+          Remove-Item -Force -ErrorAction SilentlyContinue $control
+          if ($seen -notmatch 'EICAR') {
+            Write-Host "::warning title=Defender was not asked::It did not find the standard test file on this runner, so this build has no antivirus answer."
+            Write-Host $seen; exit 0
+          }
+          $bad = $false
+          foreach ($what in @((Get-Item target/hotseat-bundle/civvis-hotseat-*.zip).FullName, $env:PLAYER)) {
+            $said = Scan $what; Write-Host $said
+            if ($said -notmatch 'found no threats') { $bad = $true }
+          }
+          if ($bad) {
+            Write-Host "::error title=Microsoft Defender objects to this build::A player's Windows would remove it. Do not publish it. docs/CIV6_HOTSEAT_RELEASE.md says what to do."
+            exit 1
+          }
+          Write-Host "Microsoft Defender finds nothing in the archive or the unpacked app."
+          exit 0
+
       - name: What a player downloads
         shell: bash
         working-directory: ${{ runner.temp }}/player
@@ -327,7 +370,23 @@ jobs:
       - name: civvis-hotseat selfcheck (the frozen worker, end to end)
         shell: bash
         working-directory: ${{ runner.temp }}/player
-        run: ./${{ matrix.program }} selfcheck
+        run: ./${{ matrix.program }} selfcheck | tee ../selfcheck.log
+      - name: Replay the worker in the actual download
+        shell: bash
+        run: python tools/workshop_archive.py capture "${{ matrix.name }}" "$RUNNER_TEMP/player" "$RUNNER_TEMP/selfcheck.log"
+      # Civ VI drops an apostrophe from the path of the file it reads its orders
+      # from, and the player's games are in their home folder unless its name
+      # has one (`folder_civ_can_open`). The other letters need nothing.
+      - name: the same self-check for a player named Jürgen O'Neil 李雷
+        shell: bash
+        working-directory: ${{ runner.temp }}/player
+        run: |
+          home="$PWD/../Jürgen O'Neil 李雷"
+          mkdir -p "$home/tmp"
+          home="$(cd "$home" && pwd)"
+          if [ "$RUNNER_OS" = Windows ]; then home="$(cygpath -m "$home")"; fi
+          HOME="$home" USERPROFILE="$home" TMPDIR="$home/tmp" TEMP="$home/tmp" TMP="$home/tmp" \
+            ./${{ matrix.program }} selfcheck
       # The same program as a mod that starts it (docs/CIV6_ENGINE_ITEM.md), with a
       # stand-in for the game: Civ VI for Windows is an x86-64 program everywhere.
       - name: The CIVVIS Engine item, built and rehearsed (Windows)
@@ -451,25 +510,88 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: civvis-hotseat-${{ matrix.name }}
-          path: target/hotseat-bundle/civvis-hotseat-*.zip
+          path: |
+            target/hotseat-bundle/civvis-hotseat-*.zip
+            target/hotseat-bundle/civvis-hotseat-*.json
           if-no-files-found: error
           retention-days: 14
+
+  # Run once beside the platform builds. Keep the parity check read-only
+  # and off both ordinary app PRs and the release job's write token.
+  workshop-planner:
+    if: github.event_name == 'workflow_dispatch' && inputs.release != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Certify the Workshop planner against the app and site
+        run: |
+          bash .github/scripts/install-apt-packages.sh lua5.1
+          bash .github/scripts/workshop-worker-ci.sh --build-browser
+          python3 tools/workshop_archive.py reference
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workshop-replay
+          path: workshop-reports/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # Keep all executable and ZIP inspection in read-only jobs. Even a bundle
+  # check compares the platforms, but it cannot produce a release approval.
+  archive-parity:
+    needs: [hotseat-bundle, workshop-planner]
+    if: >-
+      !cancelled() && needs.hotseat-bundle.result == 'success' &&
+      (needs.workshop-planner.result == 'success' || github.event_name == 'pull_request' || inputs.release == 'none')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      verified: ${{ steps.check.outputs.verified }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/
+            /tests/fixtures/differential/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: civvis-hotseat-*
+          path: archives
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.release != 'none'
+        with:
+          name: workshop-replay
+          path: workshop-reports
+      - name: Compare every companion with the certified reference on release
+        id: check
+        run: python3 tools/workshop_archive.py compare "${{ inputs.release || 'none' }}"
 
   hotseat-release:
     name: hotseat-release (${{ inputs.release || 'none' }})
     if: github.event_name == 'workflow_dispatch' && inputs.release != 'none'
-    # Both archives, each from a job that unpacked it and passed its self-check
-    # and its window smoke: a release with one platform missing is not made.
-    needs: hotseat-bundle
+    needs: archive-parity
+    # Serialize the inspection and update of this one mutable release tag.
+    concurrency:
+      group: hotseat-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      # The verified archives are all this job reads. Give gh the repository
+      # directly so it can publish without checking out the source again.
+      GH_REPO: ${{ github.repository }}
       TAG: hotseat
+      VERIFIED: ${{ needs.archive-parity.outputs.verified }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: civvis-hotseat-*
@@ -483,8 +605,15 @@ jobs:
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_COMMAND != '' }}
         run: |
           set -euo pipefail
-          public="$(gh release view "$TAG" --json isDraft --jq '.isDraft | not' 2>/dev/null || true)"
-          if [ "${{ inputs.release }}" = "draft" ] && [ "$public" = "true" ]; then
+          # The write-token view includes drafts. Only a successful listing
+          # can tell us there is no previous asset to leave behind.
+          previous="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -cse --arg tag "$TAG" '
+              if length == 0 or any(.[]; type != "array") then error("missing release list") else . end |
+              [.[][] | select(.tag_name == $tag)] |
+              if length > 1 or any(.[]; (.draft | type) != "boolean" or (.assets | type) != "array")
+              then error("invalid hotseat release") else . end')"
+          if [ "${{ inputs.release }}" = "draft" ] && jq -e '.[0].draft == false' <<<"$previous" >/dev/null; then
             echo "::error title=The release is public::a draft run would replace the downloads players use now; run with publish when that is meant"
             exit 1
           fi
@@ -497,9 +626,15 @@ jobs:
             WINDOWS_ARM64=present
           else
             WINDOWS_ARM64=absent
+            if jq -e 'any(.[].assets[]; .name == "civvis-hotseat-windows-arm64.zip")' <<<"$previous" >/dev/null; then
+              echo "::error::The existing Windows ARM64 download would be stale. Retry the Windows ARM64 build before publishing."
+              exit 1
+            fi
             echo "::warning title=No Windows ARM64 archive::the windows-arm64 leg did not pass; Snapdragon PCs keep the x86-64 archive under emulation"
           fi
           (cd archives && sha256sum civvis-hotseat-*.zip) | tee archives/SHA256SUMS.txt
+          test -n "$VERIFIED"
+          echo "$VERIFIED  archives/SHA256SUMS.txt" | sha256sum -c -
           (cd archives && sha256sum -c SHA256SUMS.txt)
           expected_assets=2
           if [ "$WINDOWS_ARM64" = "present" ]; then
@@ -521,9 +656,9 @@ jobs:
               echo "macOS: not signed with a Developer ID, so a browser download is stopped on first open (the guide says what to press, and the README has a terminal line that avoids it)."
             fi
             if [ "$WINDOWS_SIGNED" = "true" ]; then
-              echo "Windows: signed. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: signed. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             else
-              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             fi
             if [ "$WINDOWS_ARM64" = "present" ]; then
               echo "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip, which runs natively; the x86-64 archive also works there, more slowly, under emulation."
@@ -531,7 +666,7 @@ jobs:
             echo
             echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
           } > notes.md
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if [ "$previous" != "[]" ]; then
             gh release edit "$TAG" --notes-file notes.md --prerelease --latest=false \
               --target "$GITHUB_SHA"
           else

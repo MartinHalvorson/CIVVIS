@@ -37,9 +37,24 @@ pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
 /// well so that [`genome_line`] names the agent that will answer.
 pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
     let victory = &options.victory;
-    let mut ai = victory_lane(victory)
-        .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
-    configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+    let mut ai = if let Some(row) = options.workshop {
+        // The roster constructor supplies the target, ballots, fog,
+        // chassis and row-specific switches, including the industry plan.
+        civvis::strategies::planner_named(row.id)?.0
+    } else {
+        let mut ai = victory_lane(victory)
+            .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
+        configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+        ai
+    };
+    // The production-first gene is shared. Only ProdMaxxer delays its
+    // victory choice. Use the same plan as the tournament seat.
+    if options.has("--industry-first") {
+        if victory != "civvis" {
+            return Err("--industry-first requires --victory civvis".into());
+        }
+        civvis::ai::player::SeatPlan::Production.give(&mut ai);
+    }
     // Hold a Settler's site across a turn it could not move. The host stops our
     // Settlers more often than the engine does, for a unit in the way or a step into a
     // captor's reach. `SETTLER_STALL_LIMIT` lets go of a site it comes no closer to,
@@ -57,19 +72,30 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
 /// a build from before a repair shows a shorter list.
 pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Value {
     let forced_on = &options.forced_on;
-    let (treatments, production_on) = configured_live_genome(forced_on, &options.withheld);
+    let (treatments, production_on) = if let Some(row) = options.workshop {
+        let (_, enabled) = civvis::strategies::genes_on(row.id).expect("validated deployment row");
+        enabled
+            .into_iter()
+            .partition(|tag| !civvis::ai::gene(tag).unwrap().production())
+    } else {
+        configured_live_genome(forced_on, &options.withheld)
+    };
     let ledger_withheld: Vec<&str> = civvis::ai::GENES
         .iter()
         .filter(|gene| gene.live())
         .map(|gene| gene.tag)
-        .filter(|tag| civvis::ai::ledger_default_on(tag) == Some(false) && !forced_on.contains(tag))
+        .filter(|tag| {
+            civvis::ai::ledger_default_on(tag) == Some(false)
+                && !forced_on.contains(tag)
+                && (options.workshop.is_none() || !treatments.contains(tag))
+        })
         .collect();
     serde_json::json!({
         "kind": "genome",
         // The league's named genomes are retired (#2357). `civ6_ladder.decider_genome`
         // still reads these keys.
-        "strategy": "stock",
-        "source": "AdvancedAi::new",
+        "strategy": options.workshop.map_or(if options.has("--industry-first") { "foundry" } else { "stock" }, |row| row.id),
+        "source": if options.workshop.is_some() { "strategies::planner_named" } else { "AdvancedAi::new" },
         "civ": null,
         "strength_bound": null,
         "per_civ": null,
@@ -288,5 +314,93 @@ pub(super) fn refuse_retired_strategy_flag(args: &[String]) -> Result<(), String
             "--strategy {want} names a league genome, and the league is retired (#2357); the \
              live seat plays the deployment genome. Drop the flag."
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workshop_uses_each_deployment_planner_and_its_entire_genome() {
+        use civvis::strategies::{genes_on, Chassis, ROSTER};
+        let read = |name: &str| {
+            Options::read(
+                ["--mirror", "/absent", "--workshop-agent", name]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        };
+        for row in ROSTER {
+            let options = read(row.id);
+            if row.chassis != Chassis::Deployment {
+                assert!(options.is_err());
+                continue;
+            }
+            let options = options.unwrap();
+            assert!(options.arm().roster_plan);
+            let ai = live_agent(&options).unwrap();
+            assert_eq!(ai.victory_target(), row.target);
+            let receipt = genome_line(&options, &ai);
+            assert_eq!(receipt["strategy"], row.id);
+            assert_eq!(receipt["source"], "strategies::planner_named");
+            assert_eq!(
+                receipt["victory"],
+                row.target.map_or("civvis", |v| v.as_str())
+            );
+            let mut got: Vec<_> = ["production_on", "treatments"]
+                .iter()
+                .flat_map(|key| receipt[*key].as_array().unwrap())
+                .map(|tag| tag.as_str().unwrap())
+                .collect();
+            let (_, mut expected) = genes_on(row.id).unwrap();
+            expected.sort_unstable();
+            got.sort_unstable();
+            assert_eq!(got, expected);
+        }
+        for invalid in ["jack@science", "unknown", "jack!no-city-limit", ""] {
+            assert!(read(invalid).is_err());
+        }
+        for conflict in [
+            "--industry-first",
+            "--victory",
+            "--with",
+            "--without",
+            "--workshop-agent",
+        ] {
+            assert!(Options::read(
+                [
+                    "--mirror",
+                    "/absent",
+                    "--workshop-agent",
+                    "jack",
+                    conflict,
+                    "holy"
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn industry_first_is_a_plan_and_cannot_displace_an_assigned_victory() {
+        let options = |lane: &str| {
+            Options::read(
+                ["--mirror", "/absent", "--victory", lane, "--industry-first"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let open = options("civvis");
+        let ai = live_agent(&open).unwrap();
+        assert_eq!(ai.victory_target(), None);
+        assert_eq!(genome_line(&open, &ai)["strategy"], "foundry");
+        assert!(live_agent(&options("science")).is_err());
     }
 }

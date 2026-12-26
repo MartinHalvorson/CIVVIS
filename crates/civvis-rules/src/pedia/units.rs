@@ -24,6 +24,8 @@ const WORDS: &[(&str, &str)] = &[
     ("hills_move_cost", "Hills do not slow it"),
     ("ignore_terrain_cost", "No ground slows it"),
     ("ignore_shores", "Going to sea and landing cost it no extra Movement"),
+    ("ignore_rivers", "Crossing a river costs it no extra Movement"),
+    ("jong/escort_mobility", "A unit that sails with it goes as far as it does"),
     ("escort_mobility", "A civilian or support unit that moves with it goes as far as it does"),
     ("force_retreat",
      "Pushes back a defender that survives its attack. One with nowhere to go takes more damage"),
@@ -35,6 +37,8 @@ const WORDS: &[(&str, &str)] = &[
     ("gold_on_kill_strength_pct", "Each kill pays Gold equal to {}% of the loser's Combat Strength"),
     ("culture_on_home_continent_kill_strength_pct",
      "Each kill on your Capital's continent pays Culture equal to {}% of the loser's Combat Strength"),
+    ("kill_general_points", "Each kill earns {} Great General points"),
+    ("pillage_cost", "Pillages for 1 Movement, where others pay 3"),
     ("heal_after_action", "Heals every turn, even one it moved or attacked in"),
     ("attack_after_move", "Can attack on a turn it has moved, as other siege units cannot"),
     ("move_after_attack", "Can move after it attacks, with the Movement it has left"),
@@ -110,6 +114,22 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "Once you have Steam Power, it lays railroads for 1 Iron and 1 Coal a tile. That uses no charge",
         ],
         "naturalist" => &["Creates one National Park, and is used up"],
+        "great_general" => &[
+            "Your land units of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "comandante_general" => &[
+            "Only Simón Bolívar has them: one joins on the first turn of every era from the Classical on, ten in all",
+            "Your land units have +5 Combat Strength within 2 tiles, which adds to a Great General's",
+            "Retiring them uses their charge, and gives what the unit's panel says",
+            "Goes back to your nearest city if an enemy walks onto their tile",
+        ],
+        "great_admiral" => &[
+            "Your ships of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
+            "Goes back to your nearest city if an enemy sails onto their tile",
+        ],
         "archaeologist" => &[
             "Digs up an Artifact at an Antiquity Site or a Shipwreck, for the museum of the city that trained it",
         ],
@@ -157,7 +177,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
             "+10 Combat Strength against a unit whose own Combat Strength is higher",
             "+5 Combat Strength when it attacks a city or an Encampment",
         ],
-        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General on the map"],
+        "hetairoi" => &["+5 Combat Strength when it attacks or defends within 1 tile of a Great General"],
         "highlander" => &["+5 Combat Strength when the fight is on Hills or in Woods"],
         "hulche" => &["+5 Combat Strength when it attacks a wounded unit"],
         "huszar" => &["+3 Combat Strength for each alliance you have"],
@@ -393,7 +413,7 @@ fn words_for(id: &str, key: &str) -> Option<&'static str> {
 }
 
 /// Whether nobody but Barbarians ever has it.
-fn is_barbarian(id: &str) -> bool {
+pub(super) fn is_barbarian(id: &str) -> bool {
     id.starts_with("barbarian_")
 }
 
@@ -403,6 +423,12 @@ fn is_barbarian(id: &str) -> bool {
 fn cost(id: &str, spec: &UnitSpec) -> String {
     if is_barbarian(id) {
         return "None: only Barbarians have it".to_string();
+    }
+    if id == "comandante_general" {
+        return "None: one joins with every era".to_string();
+    }
+    if matches!(id, "great_general" | "great_admiral") {
+        return "Great Person points".to_string();
     }
     let faith = spec.class == "religious"
         || matches!(id, "naturalist" | "rock_band" | "warrior_monk" | "nihang");

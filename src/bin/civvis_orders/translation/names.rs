@@ -191,11 +191,24 @@ pub(crate) fn civ6_build_name(item: &Item) -> Option<String> {
     }
 }
 
-/// [`civ6_build_name`], and repairs: the host repairs a pillaged district when its
-/// type is ordered again, so the type is read from the plot. It has no
-/// `PROJECT_REPAIR_*`.
-pub(crate) fn civ6_live_build_name(item: &Item, game: &Game) -> Option<String> {
+/// [`civ6_build_name`] for city `cid` of this board, and repairs: the host repairs a
+/// pillaged district when its type is ordered again, so the type is read from the
+/// plot. It has no `PROJECT_REPAIR_*`.
+pub(crate) fn civ6_live_build_name(item: &Item, game: &Game, cid: u32) -> Option<String> {
     match item {
+        // A Water Park has rows of its own for these two, and the host offers a city
+        // no other. The two districts never stand in one city.
+        Item::Project { project }
+            if matches!(project.as_str(), "bread_and_circuses" | "carnival")
+                && game.cities.get(&cid).is_some_and(|city| {
+                    game.city_has_district_family(city, civvis::name!("water_park"))
+                }) =>
+        {
+            Some(format!(
+                "PROJECT_WATER_{}",
+                project.as_str().to_ascii_uppercase()
+            ))
+        }
         // The City Center is no `tile.district` on this board: the plot says it.
         Item::Repair { repair, pos } if repair == "district" && game.city_at(*pos).is_some() => {
             Some("DISTRICT_CITY_CENTER".to_string())

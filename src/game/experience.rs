@@ -156,9 +156,7 @@ impl Game {
         };
         let spec = &self.rules.units[kind];
         let mut multiplier = 1.0 + self.handicap_xp_pct(owner) / 100.0;
-        if self.players[owner].government.as_deref() == Some("oligarchy") {
-            multiplier += 0.2;
-        }
+        multiplier += self.government_sum(owner, |effects| effects.unit_xp_pct) / 100.0;
         if spec.promotion_class == "recon" {
             multiplier += self.policy_effect(owner, crate::name!("recon_xp_pct")) / 100.0;
         }

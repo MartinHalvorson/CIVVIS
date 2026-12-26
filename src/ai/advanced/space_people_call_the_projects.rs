@@ -48,6 +48,21 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+fn offered_individual_matches(g: &Game, pid: usize, kind: &str, individual: &str) -> bool {
+    if let Some(live) = g.live_great_person_offer_individual(pid, kind) {
+        return live == individual;
+    }
+    if !g.players[pid]
+        .live_great_person_offer_individuals
+        .is_empty()
+    {
+        return false;
+    }
+    g.current_great_person(kind).is_some_and(|(id, spec)| {
+        id == individual || spec.name.to_ascii_lowercase().replace(' ', "_") == individual
+    })
+}
+
 /// Who the space race wants, the class that earns them and the project that
 /// earns that class. The two doublings come first, then the two lump grants,
 /// then Robert Goddard (+20% Space Race project Production and Rocketry
@@ -168,8 +183,15 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<SpacePersonCall> {
-        if !self.space_people_call_the_projects
-            || self.raced_target() != Some(VictoryTarget::Science)
+        let ext_projects = self.plays_planning_rules();
+        let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
+            || (ext_projects
+                && g.victory_conditions.science
+                && (self.science_endgame_lane_committed(g, pid)
+                    || (self.active_victory_target(g).is_none()
+                        && plan.strategy == GrandStrategy::Science)));
+        if (!self.space_people_call_the_projects && !ext_projects)
+            || !lane_ok
             || plan.strategy == GrandStrategy::Recovery
         {
             return None;
@@ -198,7 +220,11 @@ impl AdvancedAi {
                     return None;
                 }
                 let offered = g.great_person_class_offered_now(pid, kind)
-                    && g.live_great_person_offer_individual(pid, kind) == Some(individual);
+                    && if ext_projects {
+                        offered_individual_matches(g, pid, kind, individual)
+                    } else {
+                        g.live_great_person_offer_individual(pid, kind) == Some(individual)
+                    };
                 if !offered {
                     return None;
                 }
@@ -478,7 +504,7 @@ impl AdvancedAi {
         let best_pos = sites
             .into_iter()
             .filter(|&pos| g.can_produce(pid, cid, &Item::District { district, pos }))
-            .map(|pos| (pos, g.district_amenity(&district, pos)))
+            .map(|pos| (pos, g.district_amenity(district, pos)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
             .map(|(pos, _)| pos)?;
         let item = Item::District {

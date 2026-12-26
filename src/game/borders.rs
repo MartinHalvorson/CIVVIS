@@ -48,6 +48,7 @@ impl Game {
             }
             let claimed = self.map.tiles.get_mut(&position).unwrap();
             claimed.change_hands(Some(cid));
+            claimed.improvement_owner = claimed.improvement.map(|_| owner);
             if !self.cities[&cid].owned_tiles.contains(&position) {
                 self.cities
                     .get_mut(&cid)
@@ -61,7 +62,7 @@ impl Game {
     }
 
     /// `cid` gives up `position`, with what it was building there.
-    fn lose_tile(&mut self, cid: u32, position: Pos) {
+    pub(super) fn lose_tile(&mut self, cid: u32, position: Pos) {
         let foundation = self
             .map
             .tiles
@@ -79,7 +80,7 @@ impl Game {
         }
     }
 
-    pub(super) fn expand_borders(&mut self, cid: u32) {
+    pub(super) fn expand_borders(&mut self, cid: u32) -> bool {
         let city_pos = self.cities[&cid].pos;
         let owned = self.cities[&cid].owned_tiles.clone();
         let mut candidates = BTreeSet::new();
@@ -99,7 +100,7 @@ impl Game {
         }
 
         if candidates.is_empty() {
-            return;
+            return false;
         }
         let owner = self.cities[&cid].owner;
         let mut scored: Vec<(Pos, f64)> = candidates
@@ -126,9 +127,9 @@ impl Game {
             claimed.change_hands(Some(cid));
             let city = self.cities.get_mut(&cid).unwrap();
             city.owned_tiles.push(n);
-            city.border_tiles_grown += 1;
         }
         self.take_sites_inside(cid, &[n]);
+        true
     }
 
     /// Lower is more attractive to Civ VI's cultural tile picker, as `owner`

@@ -35,12 +35,11 @@
 //!   outside their borders — a border watch that sees what comes out. A
 //!   recon unit with nothing left to explore walks to its post and holds it.
 //!   On the way there, a Scout can chart a nearby approach if it reveals new
-//!   ground. Ordinary watches yield to exploration. Only an immediate
-//!   interception of a visible Settler on a narrow approach or a disputed
-//!   city site takes priority over distant scouting.
+//!   ground. A visible Settler can prompt an immediate interception. A
+//!   Scout near our own Settler's destination can also guard its approach
+//!   for the first three turns of the walk. Other posts yield to exploration.
 //!
-//! The gene holds no ground in a war: the step sits on the peacetime tail
-//! alone, and a post is held only by a unit whose alternative was a patrol.
+//! These orders yield to war, escort duties and immediate danger.
 //!
 //! ## Where each hook sits
 //!
@@ -63,6 +62,7 @@ use crate::game::Game;
 use crate::think;
 use crate::Pos;
 
+mod frontier_watch;
 mod intercept;
 
 /// A neighbour is a met major at peace whose nearest city is within this of
@@ -442,6 +442,9 @@ impl AdvancedAi {
     pub(super) fn scout_pass_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
         if !self.pass_picket_2 || self.recon_disruption.turn != Some(g.turn) {
             return None;
+        }
+        if let Some(acted) = self.watch_settlement_pass(g, pid, uid) {
+            return Some(acted);
         }
         let post = *self.recon_disruption.pickets.get(&uid)?;
         let here = g.units.get(&uid)?.pos;

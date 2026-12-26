@@ -39,7 +39,12 @@
 //!   owner raises walls about seven turns into a war) or [`WALLED_WINDOW`]
 //!   for a walled one, calibrated (`calibrated_within`) for its walls.
 //! - **Go:** some city reads at least [`DECLARE_P`], and a walled one has a
-//!   siege gun, or a Ram or Tower that works on its walls, in the corps.
+//!   siege gun, or a Ram or Tower that works on its walls, in the pool. The
+//!   corps search stops at the first corps that reads well enough, so a gun
+//!   it did not need is still a gun in reach. (Until 2026-12-26 the corps
+//!   itself had to hold it: in filmed Game 10 Korea read 81% to 83% on
+//!   Fortaleza for 12 turns, had three Trebuchets within 8 tiles, and was
+//!   held each turn for want of a breaker.)
 //!   A Domination or Score seat must also be able to pay through that same
 //!   window after losing its active trade with the target. A rival on an
 //!   urgent victory clock is exempt from the treasury check.
@@ -424,7 +429,7 @@ impl AdvancedAi {
         let window = if open { OPEN_WINDOW } else { WALLED_WINDOW };
         let AssaultCorps { members, forecast } =
             self.assault_corps_best(g, pid, cid, pool, raw_for(DECLARE_P, walls), window)?;
-        let needs_breaker = !open && !members.iter().any(|uid| opens_walls(g, *uid, cid));
+        let needs_breaker = !open && !pool.iter().any(|uid| opens_walls(g, *uid, cid));
         Some(CaptureReading {
             city: cid,
             pos: city.pos,
@@ -482,7 +487,7 @@ impl AdvancedAi {
             CaptureVerdict::Hold(Some(reading)) => {
                 let short = reading.short_of.map_or("unread", ShortOf::as_str);
                 let breaker = if reading.needs_breaker {
-                    ", and nothing in the corps opens its walls"
+                    ", and nothing in reach opens its walls"
                 } else {
                     ""
                 };

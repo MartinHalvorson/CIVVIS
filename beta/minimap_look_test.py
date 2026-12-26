@@ -163,6 +163,40 @@ for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) {
 assert.ok(seen.size > 20);
 """)
 
+    def test_the_vector_fill_matches_every_pixel_of_the_plain_fill(self):
+        """The shipped module and the script alone, over the same changing worlds."""
+        room = between("app_setup.js", "const PLANET_SOFT_FILL_OF =", "function planetSoftGl(")
+        self.check_js(room + r"""
+for (const _ of planetMiniLookMap(index));
+const wasm = globalThis.WebAssembly;
+const other = {...index, entries:index.entries.slice(0, 13), look:index.look.map(cell => cell % 13)};
+const straight = {out:[0, 0, 1], right:[1, 0, 0], up:[0, 1, 0]};
+const back = {out:[0, 0, -1], right:[-1, 0, 0], up:[0, 1, 0]};
+for (const make of [azimuthalMiniProjection, orthographicMiniProjection]) {
+  for (DPR of [1, 1.25, 2]) for (const [w, h] of [[13, 17], [150, 121], [163, 163]]) {
+    let fast = null, plain = null, frame = 0;
+    for (const axes of [straight, back, basis(), basis(), straight, basis()]) {
+      paint();
+      const show = ++frame === 3 ? other : index;
+      if (frame === 4) for (const entry of show.entries) entry.color = [123, 45, 95];
+      const projection = make(w, h, {basis:axes});
+      PLANET_MINI_LOOK = fast;
+      const got = planetMiniLooked(projection, show, frame);
+      fast = PLANET_MINI_LOOK;
+      assert.equal(typeof fast.room.mini, "function");
+      globalThis.WebAssembly = undefined;
+      PLANET_MINI_LOOK = plain;
+      const wanted = planetMiniLooked(projection, show, frame);
+      plain = PLANET_MINI_LOOK;
+      assert.ok(!plain.room.mini);
+      globalThis.WebAssembly = wasm;
+      const at = wanted.data.findIndex((v, i) => got.data[i] !== v);
+      assert.equal(at, -1, `${make.name}, ${w} by ${h} at ${DPR}, frame ${frame}, channel ${at}`);
+    }
+  }
+}
+""")
+
     def test_the_picture_is_kept_while_nothing_it_shows_has_changed(self):
         self.check_js(r"""
 for (const _ of planetMiniLookMap(index)); const projection = azimuthalMiniProjection(90, 90, {basis:basis()});

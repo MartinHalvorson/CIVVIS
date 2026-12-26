@@ -54,7 +54,15 @@ impl Game {
             abilities.bbg_science_on_kills,
         );
         if self.played_by(pid, "Georgia", "LEADER_TAMAR", true) {
-            self.players[pid].faith += self.one_time_yield(strength * faith_pct / 100.0);
+            let catalog_faith = self.civ_effect(pid, "faith_on_kill_strength_pct");
+            let effective_faith_pct = if (faith_pct - 50.0).abs() > f64::EPSILON {
+                faith_pct
+            } else if catalog_faith > 0.0 {
+                catalog_faith
+            } else {
+                faith_pct
+            };
+            self.players[pid].faith += self.one_time_yield(strength * effective_faith_pct / 100.0);
         } else if self.played_by(pid, "Greece", "LEADER_GORGO", false) {
             self.players[pid].civic_overflow +=
                 self.one_time_yield(strength * CULTURE_KILL_PCT / 100.0);
@@ -74,11 +82,8 @@ impl Game {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
-        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
-        let envoys = &mut self.players[pid].envoys;
-        match envoys.iter_mut().find(|(at, _)| *at == minor) {
-            Some((_, sent)) => *sent += brought,
-            None => envoys.push((minor, brought)),
+        for _ in 0..self.rules.abilities.levy_military_two_free_envoys as usize {
+            self.envoy_arrives(pid, minor);
         }
     }
 

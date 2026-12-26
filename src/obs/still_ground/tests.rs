@@ -170,7 +170,6 @@ fn marks_are_kept_only_from_a_frame_of_the_same_world() {
     }
     assert_eq!(known(&game), 0);
     // Rules of its own are other rules.
-    let rules = (*game.rules).clone();
-    game.rules = Arc::new(rules);
+    game.edit_rules();
     assert_eq!(known(&game), 0);
 }

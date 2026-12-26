@@ -11,6 +11,9 @@ the Plackett-Luce / Bradley-Terry table model ``beta/elo_page.py`` fits.
     python3 tools/scoreboard_scheduler.py --next-policy
     python3 tools/scoreboard_scheduler.py --next-policy --single-player-only
     python3 tools/scoreboard_scheduler.py --next-policy --single-player-only --apply-policy ~/.civvis-verification-policy
+    python3 tools/scoreboard_scheduler.py --next-policy --single-player-only \
+        --refresh-cmd "python3 tools/refresh_scoreboard_snapshot.py --output {scoreboard}" \
+        --apply-policy ~/.civvis-verification-policy
     python3 tools/scoreboard_scheduler.py --hotseat-batch --games 8
     python3 tools/scoreboard_scheduler.py --scoreboard PATH --top 15 --json
 
@@ -1425,7 +1428,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="CMD",
         help=(
             "optional command invoked once if the scoreboard snapshot is missing or stale "
-            "(receives CIVVIS_SCOREBOARD_PATH in env and optional {scoreboard} token)"
+            "(receives CIVVIS_SCOREBOARD_PATH in env and optional {scoreboard} token; "
+            "recommended target: 'python3 tools/refresh_scoreboard_snapshot.py --output {scoreboard}')"
         ),
     )
     parser.add_argument(

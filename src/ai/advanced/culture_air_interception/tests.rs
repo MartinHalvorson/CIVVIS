@@ -192,14 +192,10 @@ fn physical_and_policy_failures_preserve_the_old_target() {
             "hurt" => g.units.get_mut(&bombers[1]).unwrap().hp = 79,
             "one-theater" => g.map.tiles.get_mut(&theaters[1]).unwrap().pillaged = true,
             "no-route" => {
-                Arc::make_mut(&mut g.rules)
-                    .units
-                    .get_mut("bomber")
-                    .unwrap()
-                    .range = 1;
+                g.edit_rules().units.get_mut("bomber").unwrap().range = 1;
             }
             "strong-aa" => {
-                Arc::make_mut(&mut g.rules)
+                g.edit_rules()
                     .units
                     .get_mut("mobile_sam")
                     .unwrap()

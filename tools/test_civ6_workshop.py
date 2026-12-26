@@ -189,7 +189,8 @@ class BuildTest(unittest.TestCase):
         self.assertIn('"appid"\t\t"289070"', text)
         self.assertIn('"publishedfileid"\t"12345"', text)
         self.assertIn('"visibility"\t"2"', text)
-        self.assertIn(str(self.out.resolve()), text)
+        folder = str(self.out.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        self.assertIn(f'"contentfolder"\t"{folder}"', text)
 
 
 @unittest.skipIf(lua51 is None, "lupa is not installed (pip install lupa)")

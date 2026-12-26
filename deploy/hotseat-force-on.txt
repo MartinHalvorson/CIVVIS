@@ -146,3 +146,22 @@ frontier-walls-read-the-massing
 # A coastal Religion founder with a rival still to meet researches Cartography first. The
 # filmed Religion seats learned it on turns 94 to 100 and met their last rivals after it.
 religion-founder-heads-for-the-ocean
+
+# A Settler three turns out goes straight to the best known site near our cities. Ten filmed
+# games to 2026-12-26: 293 Settlers founded, 11 were lost, and the weakest seats' Settlers
+# walked 16 to 22 turns beside open sites, turned back by one caution after another.
+settler-founds-close-to-home
+
+# Republican Legacy (+1 Amenity and +1 Housing in each city with a specialty district) takes
+# the seat of any card worth less. Ten filmed games to 2026-12-26: it was on offer on 3,137
+# seat turns and in the deck on 439, and worth 6.4% of a seat's output from turn 130.
+republican-legacy-claims-its-seat
+
+# A Spy waiting in a space racer's city for its Spaceport steals a technology boost, a Great
+# Work or Gold when the game quotes at least 60% to succeed. Ten filmed games to 2026-12-26:
+# 377 of 944 operations abroad were Listening Posts, 215 of them with a boost on offer.
+racer-spies-steal-while-they-wait
+# JackOfAllTrades aims at Culture at the filmed tables, but the lane's list is not read for
+# it, so the bridge dropped every alliance it asked for (24 of 24 asks of a rival over its
+# first four games). Nothing changes on a seat that does not aim at Culture.
+culture-seat-allies

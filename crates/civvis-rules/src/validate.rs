@@ -15,7 +15,7 @@ use crate::shared_sort::SharedSort;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::rules::{Rules, ERA_NAMES};
+use crate::rules::{RuleSheet, ERA_NAMES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -63,7 +63,7 @@ fn waivers() -> BTreeMap<String, String> {
 }
 
 struct Check<'a> {
-    rules: &'a Rules,
+    rules: &'a RuleSheet,
     findings: Vec<Finding>,
     great_person_kinds: BTreeSet<String>,
     promotion_classes: BTreeSet<String>,
@@ -165,7 +165,7 @@ impl<'a> Check<'a> {
 
 /// Check a ruleset, hardest problems first. An empty result means the data is
 /// internally consistent; see [`Severity`] for what the entries mean.
-pub fn validate(rules: &Rules) -> Vec<Finding> {
+pub fn validate(rules: &RuleSheet) -> Vec<Finding> {
     let great_person_kinds = rules
         .great_people
         .values()
@@ -918,7 +918,7 @@ fn people(check: &mut Check) {
     // engine that reads it, or the civilization silently has no ability at
     // all — a misspelt key is indistinguishable from a fair one until someone
     // measures a whole game against the note in the ruleset.
-    const CIV_EFFECTS: [&str; 39] = [
+    const CIV_EFFECTS: [&str; 40] = [
         "city_food",
         "city_production",
         "city_gold",
@@ -956,6 +956,8 @@ fn people(check: &mut Check) {
         "levied_unit_combat_strength",
         "levied_unit_movement",
         "same_religion_envoy_bonus",
+        // Georgia's Glory of the World, Kingdom and Faith (`TRAIT_LEADER_FAITH_KILLS`).
+        "faith_on_kill_strength_pct",
         // Rome's All Roads Lead to Rome; read by `Game::trading_post_route_gold`.
         "free_trading_posts",
         "own_trading_post_route_gold",
@@ -1155,7 +1157,7 @@ pub fn report(findings: &[Finding]) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::{validate, Severity};
-    use crate::rules::Rules;
+    use crate::rules::{RuleSheet, Rules};
 
     /// The shipped ruleset is internally consistent. A failure here names the
     /// data file and entry to fix.
@@ -1196,7 +1198,7 @@ mod tests {
 
     #[test]
     fn an_effect_that_names_what_it_pays_for_has_to_name_something() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         let effects = &mut rules.policies.get_mut("agoge").unwrap().effects;
         let good = ["city_yield_with:campus:science", "building_yield:*:gold"];
         let bad = [
@@ -1224,7 +1226,7 @@ mod tests {
     /// A broken reference is caught rather than reaching the engine.
     #[test]
     fn a_dangling_reference_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         rules.units.get_mut("warrior").unwrap().tech = Some(crate::name!("nonexistent_tech"));
         let findings = validate(&rules);
         assert!(findings
@@ -1237,7 +1239,7 @@ mod tests {
     /// Difficulty and speed are validated like any other catalogue.
     #[test]
     fn a_broken_difficulty_ladder_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         rules.difficulties.get_mut("deity").unwrap().order = 99;
         rules
             .difficulties
@@ -1257,7 +1259,7 @@ mod tests {
 
     #[test]
     fn malformed_randomized_research_metadata_is_an_error() {
-        let mut rules = Rules::embedded();
+        let mut rules = RuleSheet::clone(&Rules::shared());
         let advanced_ai = rules.techs.get_mut("advanced_ai").unwrap();
         advanced_ai.requires.push(crate::name!("robotics"));
         advanced_ai.random_costs = vec![2300.0, 2200.0];

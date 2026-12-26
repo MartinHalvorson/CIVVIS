@@ -76,11 +76,11 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         // What each Great Person does, a line for each thing.
         "great_people_words": r.great_people.iter()
             .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
+            .chain(crate::great_person_words::COMANDANTES
+                .map(|(id, words)| (id, words.map(String::from).to_vec())))
             .collect::<std::collections::BTreeMap<_, _>>(),
         // What each side of a World Congress resolution does.
-        "congress_words": crate::game::CONGRESS_WORDS.iter()
-            .map(|(id, a, b)| (*id, [*a, *b]))
-            .collect::<std::collections::BTreeMap<_, _>>(),
+        "congress_words": crate::game::congress_words(r),
         // What a Governor, a city project, a city-state and a node of either
         // tree does: the Civilopedia's own lines, for the screens that offer them.
         "governor_words": crate::pedia::governor_words(r),
@@ -118,7 +118,8 @@ const GENE_RANKING_COMPACT: &str =
 
 /// One gene's row of the committed ranking, as the strategy panel reads it.
 struct RankingRow {
-    /// The gene's own sentence, when it has one.
+    /// What the gene does, in a visitor's words (`beta/rule_words.json`),
+    /// else its own sentence, when it has one.
     description: Option<String>,
     rank: Option<u32>,
     /// `P(>0)`: the estimated chance the gene helps, in percent.

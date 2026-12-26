@@ -406,6 +406,7 @@
   "warrior_monk": {
     "cost": 60,
     "cost_progression_max_pct": 1000,
+    "requires_building": "shrine",
     "strength": 32
   },
   "winged_hussar": {

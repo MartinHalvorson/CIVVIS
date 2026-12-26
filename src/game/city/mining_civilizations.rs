@@ -18,7 +18,7 @@ impl Game {
             return self.city_yields(cid).production;
         }
         // The other class is unique for the life of this read-only scope.
-        let memo = &self.query_memo.alternate_production;
+        let memo = &self.memo.alternate_production;
         if let Some((id, rate)) = memo.get() {
             if id == cid {
                 return rate;
@@ -109,13 +109,7 @@ impl Game {
             return 0.0;
         }
         let desert = crate::name!("desert");
-        city.owned_tiles
-            .iter()
-            .filter(|&position| {
-                let tile = &self.map.tiles[position];
-                tile.terrain == desert && !tile.hills
-            })
-            .count() as f64
+        self.count_tiles_in_reach(city, |tile| tile.terrain == desert && !tile.hills)
     }
 }
 

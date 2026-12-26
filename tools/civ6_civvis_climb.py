@@ -2411,6 +2411,10 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
     (`hung_rival_quarantine`), with `--deal-session-peace-quarantine` for the
     shorter hold on peace asks to it (`hold_hung_rival`).
     """
+    level = getattr(args, "cheat_level", None)
+    # Diagnostics can explicitly ask for zero. A fresh batch also uses zero
+    # for an empty policy and omits the flag on all its continuations.
+    pass_level = level is not None if getattr(args, "load_save", None) else bool(level)
     return (
         [sys.executable, "-u", str(HERE / "civ6_play.py"),
          "--tag", tag,
@@ -2425,7 +2429,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         # Read once per attempt (main); a reload must not read the NEXT game's.
         + ([f"--victories-off={','.join(args.victories_off)}"]
            if getattr(args, "victories_off", None) is not None else [])
-        + (["--cheat-level", str(args.cheat_level)] if getattr(args, "cheat_level", None) else [])
+        + (["--cheat-level", str(level)] if pass_level else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3626,9 +3630,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
     ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
-                    help="the AI bonuses our seat plays with (civ6_play.py --cheat-level); default: "
-                         f"the policy file's {ai_bonuses.POLICY_KEY}, none when it names none. Such "
-                         "games are off the record")
+                    help="the AI bonuses our seat plays with. Fresh games default to "
+                         f"{ai_bonuses.POLICY_KEY} in the policy file. With --load-save, repeat "
+                         "the original setting explicitly. Games with bonuses are off the record.")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
@@ -3917,10 +3921,9 @@ def settle_policy(args: argparse.Namespace) -> str:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
-    # Read once a game for the same reason. A saved game keeps the bonuses it has.
-    if args.load_save:
-        args.cheat_level = None
-    elif args.cheat_level is None:
+    # A saved-game diagnostic must retain the original setting supplied on
+    # the command line. Today's bonus policy applies only to fresh games.
+    if not args.load_save and args.cheat_level is None:
         args.cheat_level = ai_bonuses.policy_level(read_policy_value(ai_bonuses.POLICY_KEY))
     # A lane whose victory is off is not played. A saved game's switches are its
     # own and not the policy's, so a diagnostic replay keeps the lane it names.

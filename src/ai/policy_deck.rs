@@ -15,6 +15,7 @@
 //! `pub(super)`.
 
 use super::*;
+use crate::game::QueryTables;
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
@@ -553,8 +554,10 @@ pub(super) struct ReadingParts {
     city_sum: f64,
     shared_reads: PolicyReadSet,
     has_shared_memo: bool,
-    shared_memo: crate::game::PolicyMemoShared,
-    reusable_memo: std::cell::RefCell<crate::game::PolicyMemoReusable>,
+    /// The answers `shared_reads` is about.
+    shared_memo: QueryTables,
+    /// The answers no card has a say in, handed from one reading to the next.
+    deck_free_memo: QueryTables,
     empire: EmpireTerms,
     strength_reads: PolicyReadSet,
     influence_reads: PolicyReadSet,
@@ -996,7 +999,7 @@ impl ReadingParts {
             shared_reads,
             has_shared_memo,
             shared_memo,
-            reusable_memo,
+            deck_free_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1018,7 +1021,7 @@ impl ReadingParts {
                         let _ = probe.city_is_powered(city);
                     }
                 }
-                (trace.finish(), probe.snapshot_policy_memo_shared())
+                (trace.finish(), probe.copy_deck_tables())
             };
             let cities = city_ids
                 .into_iter()
@@ -1026,13 +1029,14 @@ impl ReadingParts {
                 .collect::<Vec<_>>();
             let (empire, strength_reads, influence_reads, maintenance_reads, income_reads) =
                 empire_terms_traced(probe, pid, w, net_maintenance, player_income);
-            let reusable_memo = probe.take_policy_memo_reusable();
+            let deck_free_memo = QueryTables::default();
+            probe.swap_deck_free_tables(&deck_free_memo);
             (
                 cities,
                 shared_reads,
                 true,
                 shared_memo,
-                reusable_memo,
+                deck_free_memo,
                 empire,
                 strength_reads,
                 influence_reads,
@@ -1052,8 +1056,8 @@ impl ReadingParts {
                 cities,
                 PolicyReadSet::default(),
                 false,
-                crate::game::PolicyMemoShared::default(),
-                crate::game::PolicyMemoReusable::default(),
+                QueryTables::default(),
+                QueryTables::default(),
                 empire,
                 strength_reads,
                 influence_reads,
@@ -1075,7 +1079,7 @@ impl ReadingParts {
             shared_reads,
             has_shared_memo,
             shared_memo,
-            reusable_memo: std::cell::RefCell::new(reusable_memo),
+            deck_free_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1109,12 +1113,13 @@ impl ReadingParts {
         income_affected: bool,
         stages: &[CityStage],
     ) -> f64 {
-        let _memo = needs_memo.then(|| g.query_memo());
-        let outermost = _memo.as_ref().is_some_and(|memo| memo.is_outermost());
-        let mut reusable = self.reusable_memo.borrow_mut();
-        let _reusable_guard = g.attach_policy_memo_reusable(&mut reusable, outermost);
-        if outermost && shared_inert && self.has_shared_memo {
-            g.seed_policy_memo_shared(&self.shared_memo);
+        let memo = needs_memo.then(|| g.query_memo());
+        let outermost = memo.as_ref().is_some_and(|memo| memo.is_outermost());
+        if outermost {
+            g.swap_deck_free_tables(&self.deck_free_memo);
+            if shared_inert && self.has_shared_memo {
+                g.start_from_deck_tables(&self.shared_memo);
+            }
         }
 
         let value = if !any_city_affected {
@@ -1157,6 +1162,9 @@ impl ReadingParts {
                 self.empire.income
             },
         };
+        if outermost {
+            g.swap_deck_free_tables(&self.deck_free_memo);
+        }
         empire.finish(w, value)
     }
 }

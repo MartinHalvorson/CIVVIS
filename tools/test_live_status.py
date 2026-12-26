@@ -1236,5 +1236,180 @@ class Outputs(unittest.TestCase):
         self.assertEqual(out["lane_force"]["science"]["unknown"], [])
 
 
+class InlineLiveScreenHealth(unittest.TestCase):
+    """Hermetic tests for inline `live_screen` health surfaced inside `live_status.py`."""
+
+    @staticmethod
+    def _sample_scoreboard(generated_utc: str) -> dict:
+        return {
+            "generated_utc": generated_utc,
+            "columns": [{"key": "continents6", "games": 100, "rated": 100, "days": 30, "to": generated_utc}],
+            "baseline": 4,
+            "days": 30,
+            "rows": [
+                {"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "cheat": 0, "elo": {"continents6": None}},
+            ],
+        }
+
+    def test_idle_slot_and_stale_scoreboard_and_hold_render_inline_above_win_rates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            sb_file = root / "scoreboard.json"
+            hold_file = root / "hold.json"
+
+            # One active rule + one forced (idle) rule -> 1/4 active, 3 open, 1 block.
+            slot_file.write_text("border-cities-wall-against-the-stronger,shooters-man-the-capital\n", encoding="utf-8")
+            repo_force.write_text("shooters-man-the-capital\n", encoding="utf-8")
+
+            now = 1_790_000_000.0
+            stale_iso = dt.datetime.fromtimestamp(now - 72 * 3600, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            sb_file.write_text(json.dumps(self._sample_scoreboard(stale_iso)), encoding="utf-8")
+            os.utime(sb_file, (now - 72 * 3600, now - 72 * 3600))
+            hold_file.write_text(
+                json.dumps({"owner": "hotseat-batch", "expires_epoch": now + 1800}),
+                encoding="utf-8",
+            )
+
+            health = live_status.collect_live_screen_health(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                scoreboard_path=sb_file,
+                hold_path=hold_file,
+                environ={},
+                max_scoreboard_age_s=86400,
+                now=now,
+            )
+            self.assertIsNotNone(health)
+            self.assertEqual(health["occupancy"], "1/4")
+            self.assertEqual(health["open_slots"], 3)
+            self.assertEqual(health["queued_orthogonal_count"], 3)
+            self.assertEqual(health["scoreboard"]["status"], "stale")
+            self.assertIn("hotseat-batch", health["cooldown_or_hold"])
+
+            made = [dict(ROWS[1], tag="civvis-20261201T000000Z", game="civvis-20261201T000000Z",
+                         utc="2026-12-01T00:30:00Z")]
+            state = live_status.status(
+                made,
+                since=None,
+                genes_section=None,
+                read_opponents=lambda at: {"by_key": {"civvis-20261201T000000Z": {}}},
+                live_screen_health=health,
+            )
+            state["source"] = "test"
+            rendered = live_status.text(state)
+            self.assertLess(rendered.index("live screen health:"), rendered.index("Win rate by level"))
+            self.assertIn("LIVE SCREEN SLOT IDLE", rendered)
+            self.assertIn("1/4 slots (3 open)", rendered)
+            self.assertIn("3 queued orthogonal", rendered)
+            self.assertIn("ready:", rendered)
+            self.assertIn("scoreboard STALE (3.0d > 24.0h)", rendered)
+            self.assertIn("block/cooldown:", rendered)
+            self.assertIn("shooters-man-the-capital", rendered)
+            self.assertIn("hotseat-batch", rendered)
+
+    def test_full_four_of_four_slots_and_fresh_scoreboard_render_healthy_without_idle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            sb_file = root / "scoreboard.json"
+            hold_file = root / "missing-hold.json"
+
+            first_four = list(live_status.live_screen.menu())[:4]
+            slot_file.write_text(",".join(first_four) + "\n", encoding="utf-8")
+            repo_force.write_text("", encoding="utf-8")
+
+            now = 1_790_000_000.0
+            fresh_iso = dt.datetime.fromtimestamp(now - 1800, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            sb_file.write_text(json.dumps(self._sample_scoreboard(fresh_iso)), encoding="utf-8")
+            os.utime(sb_file, (now - 1800, now - 1800))
+
+            health = live_status.collect_live_screen_health(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                scoreboard_path=sb_file,
+                hold_path=hold_file,
+                environ={},
+                max_scoreboard_age_s=86400,
+                now=now,
+            )
+            self.assertIsNotNone(health)
+            self.assertEqual(health["status"], "healthy")
+            self.assertEqual(health["occupancy"], "4/4")
+            self.assertEqual(health["open_slots"], 0)
+            self.assertGreaterEqual(len(health["next_wave_candidates"]), 4)
+            self.assertEqual(health["scoreboard"]["status"], "fresh")
+            self.assertEqual(health["blocks"], [])
+
+            state = live_status.status(ROWS, since=None, genes_section=None, live_screen_health=health)
+            state["source"] = "test"
+            rendered = live_status.text(state)
+            self.assertIn("live screen health: HEALTHY 4/4 slots (0 open)", rendered)
+            self.assertIn("4 queued orthogonal next-wave", rendered)
+            self.assertIn("scoreboard fresh (30m old)", rendered)
+            self.assertNotIn("block/cooldown:", rendered)
+            self.assertNotIn("LIVE SCREEN SLOT IDLE", rendered)
+
+    def test_missing_or_corrupt_files_degrade_gracefully_and_preserve_cli_contracts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing_slot = root / "no-slot"
+            missing_sb = root / "no-sb.json"
+            corrupt_sb = root / "corrupt-sb.json"
+            corrupt_sb.write_text("{not valid json", encoding="utf-8")
+            local_force = root / "no-local-force"
+            repo_force = root / "empty-force"
+            repo_force.write_text("", encoding="utf-8")
+
+            h_missing = live_status.collect_live_screen_health(
+                slot_path=missing_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                scoreboard_path=missing_sb,
+                hold_path=root / "no-hold.json",
+                environ={},
+            )
+            self.assertIsNotNone(h_missing)
+            self.assertEqual(h_missing["status"], "idle")
+            self.assertEqual(h_missing["occupancy"], "0/4")
+            self.assertEqual(h_missing["queued_orthogonal_count"], 4)
+            self.assertEqual(h_missing["scoreboard"]["status"], "missing")
+
+            h_corrupt = live_status.collect_live_screen_health(
+                slot_path=missing_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                scoreboard_path=corrupt_sb,
+                hold_path=root / "no-hold.json",
+                environ={},
+            )
+            self.assertIsNotNone(h_corrupt)
+            self.assertEqual(h_corrupt["scoreboard"]["status"], "unreadable")
+            self.assertTrue(any("unreadable" in b for b in h_corrupt["blocks"]))
+
+            # CLI --json includes live_screen_health by default and omits it with --no-screen-health.
+            ledger = root / "results.jsonl"
+            ledger.write_text("".join(json.dumps(row) + "\n" for row in ROWS), encoding="utf-8")
+            with unittest.mock.patch.object(live_status, "collect_live_screen_health", return_value=h_missing):
+                buf_on = io.StringIO()
+                with contextlib.redirect_stdout(buf_on):
+                    self.assertEqual(live_status.main(["--ledger", str(ledger), "--since", "all", "--no-genes", "--json"]), 0)
+                self.assertIn("live_screen_health", json.loads(buf_on.getvalue()))
+
+                buf_off = io.StringIO()
+                with contextlib.redirect_stdout(buf_off):
+                    self.assertEqual(
+                        live_status.main(["--ledger", str(ledger), "--since", "all", "--no-genes", "--no-screen-health", "--json"]),
+                        0,
+                    )
+                self.assertNotIn("live_screen_health", json.loads(buf_off.getvalue()))
+
+
 if __name__ == "__main__":
     unittest.main()

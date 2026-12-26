@@ -262,11 +262,11 @@ fn every_resolution_says_what_each_side_does() {
                 .map(|resolution| resolution.id),
         );
     }
-    let worded: BTreeSet<String> = CONGRESS_WORDS
-        .iter()
-        .map(|(id, a, b)| {
+    let worded: BTreeSet<String> = congress_words(&game.rules)
+        .into_iter()
+        .map(|(id, [a, b])| {
             assert!(a.contains("{}") && b.contains("{}"), "{id} names no target");
-            (*id).to_string()
+            id.to_string()
         })
         .collect();
     assert_eq!(offered, worded);

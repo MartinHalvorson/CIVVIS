@@ -3,7 +3,6 @@ use crate::ai::advanced::GrandStrategy;
 use crate::name::Name;
 use crate::setup::GameSpeed;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 fn district(g: &mut Game, cid: u32, kind: &str) {
     let pos = g.cities[&cid]
@@ -30,9 +29,7 @@ fn board() -> (Game, u32) {
     let pos = g.units[&g.player_unit_ids(0)[0]].pos;
     let cid = g.found_city_for(0, pos, None);
     district(&mut g, cid, "campus");
-    Arc::make_mut(&mut g.rules)
-        .great_people
-        .retain(|id, _| id == "hypatia");
+    g.edit_rules().great_people.retain(|id, _| id == "hypatia");
     let cost = g.gp_cost(0, "scientist");
     g.name_great_person_offer("scientist", Some("hypatia"), cost);
     g.players[0].civ = "Rome".to_string();
@@ -238,7 +235,7 @@ fn a_verified_closer_takes_priority_over_a_stronger_ordinary_purchase() {
     engineer.name = "Clock Engineer".to_string();
     engineer.kind = "engineer".to_string();
     engineer.effects.clear();
-    Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .great_people
         .insert("clock_engineer".to_string(), engineer);
     let cost = g.gp_cost(0, "scientist");

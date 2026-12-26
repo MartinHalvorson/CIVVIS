@@ -174,6 +174,67 @@ def _check_live_mirror_fault_injections(oracle_path: Path, candidate_path: Path)
     return _run_probes(oracle_path, candidate_path, probes)
 
 
+def _check_live_mirror_midgame_fault_injections(
+    oracle_path: Path, candidate_path: Path
+) -> str | None:
+    """Exercise combat HP/XP, envoy, and religion fault probes on the mid-game bridge corpus."""
+
+    def mutate_frame(turn: int, phase: str, fn):
+        def apply(records: list[dict]) -> list[dict]:
+            out = copy.deepcopy(records)
+            for rec in out:
+                if rec.get("turn") == turn and rec.get("phase") == phase:
+                    fn(rec)
+                    return out
+            raise AssertionError(f"missing frame ({turn}, {phase})")
+
+        return apply
+
+    probes = [
+        (
+            "midgame_turn95_combat_hp",
+            mutate_frame(95, "setup", lambda r: r["state"]["units"][0].__setitem__("hp", 17)),
+            "state",
+            95,
+            "setup",
+            "/units/0/hp",
+        ),
+        (
+            "midgame_turn96_combat_xp",
+            mutate_frame(96, "setup", lambda r: r["state"]["units"][0].__setitem__("xp", 99)),
+            "state",
+            96,
+            "setup",
+            "/units/0/xp",
+        ),
+        (
+            "midgame_turn96_religion_followers",
+            mutate_frame(
+                96,
+                "setup",
+                lambda r: r["state"]["cities"][0]["religion_followers"].__setitem__("Buddhism", 13),
+            ),
+            "state",
+            96,
+            "setup",
+            "/cities/0/religion_followers/Buddhism",
+        ),
+        (
+            "midgame_turn97_diplomacy_envoys",
+            mutate_frame(
+                97,
+                "setup",
+                lambda r: r["state"]["diplomacy"]["envoys"].__setitem__("Cardiff", 10),
+            ),
+            "state",
+            97,
+            "setup",
+            "/diplomacy/envoys/Cardiff",
+        ),
+    ]
+    return _run_probes(oracle_path, candidate_path, probes)
+
+
 def _check_cli_fault_injections(oracle_path: Path, candidate_path: Path) -> str | None:
     """Exercise semantic and structural fault injection end-to-end via the CLI.
 
@@ -294,6 +355,67 @@ def _check_cli_fault_injections(oracle_path: Path, candidate_path: Path) -> str 
     return _run_probes(oracle_path, candidate_path, probes)
 
 
+def _check_live_mirror_midgame_fault_injections(
+    oracle_path: Path, candidate_path: Path
+) -> str | None:
+    """Exercise combat HP/XP, envoy, and religion fault probes on the mid-game bridge corpus."""
+
+    def mutate_frame(turn: int, phase: str, fn):
+        def apply(records: list[dict]) -> list[dict]:
+            out = copy.deepcopy(records)
+            for rec in out:
+                if rec.get("turn") == turn and rec.get("phase") == phase:
+                    fn(rec)
+                    return out
+            raise AssertionError(f"missing frame ({turn}, {phase})")
+
+        return apply
+
+    probes = [
+        (
+            "midgame_turn95_combat_hp",
+            mutate_frame(95, "setup", lambda r: r["state"]["units"][0].__setitem__("hp", 17)),
+            "state",
+            95,
+            "setup",
+            "/units/0/hp",
+        ),
+        (
+            "midgame_turn96_combat_xp",
+            mutate_frame(96, "setup", lambda r: r["state"]["units"][0].__setitem__("xp", 99)),
+            "state",
+            96,
+            "setup",
+            "/units/0/xp",
+        ),
+        (
+            "midgame_turn96_religion_followers",
+            mutate_frame(
+                96,
+                "setup",
+                lambda r: r["state"]["cities"][0]["religion_followers"].__setitem__("Buddhism", 13),
+            ),
+            "state",
+            96,
+            "setup",
+            "/cities/0/religion_followers/Buddhism",
+        ),
+        (
+            "midgame_turn97_diplomacy_envoys",
+            mutate_frame(
+                97,
+                "setup",
+                lambda r: r["state"]["diplomacy"]["envoys"].__setitem__("Cardiff", 10),
+            ),
+            "state",
+            97,
+            "setup",
+            "/diplomacy/envoys/Cardiff",
+        ),
+    ]
+    return _run_probes(oracle_path, candidate_path, probes)
+
+
 def main() -> int:
     corpora = discover_corpora()
     if not corpora:
@@ -372,11 +494,18 @@ def main() -> int:
             if problem is not None:
                 return _fail(problem)
             fault_probes_checked += 4
+        elif label == "live_mirror_midgame":
+            problem = _check_live_mirror_midgame_fault_injections(oracle_path, candidate_path)
+            if problem is not None:
+                return _fail(problem)
+            fault_probes_checked += 4
 
         total_frames += actual["records"]
 
-    if fault_probes_checked < 14:
-        return _fail("expected multi_turn and live_mirror corpora for fault-injection probes")
+    if fault_probes_checked < 18:
+        return _fail(
+            "expected multi_turn, live_mirror, and live_mirror_midgame corpora for fault-injection probes"
+        )
 
     print(
         "differential golden ratchet: PASS "

@@ -8,7 +8,8 @@
 //! - the exponent is over the multiplier too, `10 + (6 × grown)^1.3`;
 //! - the price follows the game speed, so it is half of that at Online;
 //! - `grown` is the tiles this city's own Culture has taken. A tile bought
-//!   with Gold does not raise the price of the next one.
+//!   with Gold does not raise the price of the next one, nor does one that came
+//!   free: Russia's opening five, a finished Wonder's two, a Lavra's.
 
 use super::*;
 
@@ -23,7 +24,10 @@ impl Game {
     /// Culture a city pays for its next tile once its Culture has already
     /// taken `grown` of them.
     pub(super) fn border_tile_price(&self, grown: u32) -> f64 {
-        let later = (LATER_PLOT_MULTIPLIER * f64::from(grown)).powf(LATER_PLOT_EXPONENT);
+        let later = crate::math::powf(
+            LATER_PLOT_MULTIPLIER * f64::from(grown),
+            LATER_PLOT_EXPONENT,
+        );
         self.game_speed.scale(FIRST_PLOT + later).floor()
     }
 }

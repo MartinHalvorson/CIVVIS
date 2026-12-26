@@ -139,7 +139,48 @@
 //! Fitting the logit above to the 129 wars in 8,235 live rival-turns, a rival
 //! declares more readily while another is at war with the seat ([`RHAI_ALSO`]).
 //! The fit also asks for fewer wars from turn 76 on (-0.92 log-odds), but the
-//! chairs open the live number then without it and half of it with it.
+//! chairs open the live number then without it and half of it with it. (Two
+//! days of merges later they opened 1.3 where live opens 0.9, and the term is
+//! in: see 2026-12-26 below.)
+//!
+//! **And its odds follow the distance live RHAI keeps (2026-12-26).** The logit
+//! at the top is Firaxis' own AI at Immortal: a city within 7 tiles is worth
+//! +1.53 and one 8 to 10 tiles away +0.24, odds x3.6 across that line. Live
+//! RHAI v5 has no such line. In 47 six-player Deity games (from 12-20; 11,116
+//! rival-turns met and at peace, 145 wars opened on our seat) a rival opened
+//! 2.43 wars per 100 turns with a city of its own that we had seen within 7
+//! tiles of one of ours, 2.54 at 8 to 10 tiles, 1.50 at 11 to 15 and 0.41
+//! beyond; fitted with the terms above, 7 tiles and under is +0.70 and 8 to 10
+//! is +1.09. So a rule that kept our cities eight tiles from a rival's won
+//! simulated games by the old line alone. An RHAI chair now rolls
+//! [`rhai_logit`], a chance per turn fitted on those games with what the live
+//! log can count: the nearest city of the rival's that our seat has seen
+//! ([`RHAI_NEAR`] within [`RHAI_NEAR_TILES`], [`RHAI_UNSEEN`] when it has seen
+//! none), the soldiers it sees near its cities ([`RHAI_SOLDIERS`]), another
+//! major at war with it ([`RHAI_ALSO`]) and the turn: from raw turn 76 to 150
+//! live RHAI opens 1.2 wars per 100 turns in which it could where it opens 2.5
+//! before ([`RHAI_MIDDLE`]), and the chairs kept the early rate. The army ratio
+//! adds nothing (+0.06, standard error 0.11) and is left out. So is a
+//! denouncement (+0.77, standard error 0.18): the chairs do not denounce by the
+//! live record, and the wars it stands for are in the other terms.
+//!
+//! The fit reads only the turns on which a live rival could declare, and the
+//! chair rolls only on those: not a declared friend or ally (no war in 1,980
+//! live turns) and not inside the peace treaty of its last war on the seat (none
+//! in 533). The engine refuses both, and a chair that rolled through its
+//! treaties lost 28 of 140 wars it drew to them.
+//!
+//! One count is not the live one. The chairs keep three soldiers in the seat's
+//! sight near its cities for each one a live rival keeps (0.79, 1.46 and 0.98 a
+//! chair-turn in turns 1-30, 31-60 and 61-100 on 48 maps, against 0.29, 0.42
+//! and 0.43 live), Scouts that never go home among them. Rolled on its own
+//! count a chair had 26% of seats at war by turn 30 against 13% live, so its
+//! soldiers count three to one ([`RHAI_SOLDIERS_SEEN`]).
+//!
+//! `--rival-war-pace 560`, the number every profile and saved command line
+//! carries, plays the fit as it stands ([`RHAI_FITTED_PCT`]); other numbers
+//! scale the odds from there. `python3 tools/rhai_war_fit.py` reads the ledger
+//! again, prints these tables and puts the fit beside the constants here.
 //!
 //! **And it fights the other chairs (2026-12-24).** Live, a rival our seat had
 //! met was at war with another major on 21% of its turns in turns 46-59, on 50%
@@ -162,6 +203,7 @@ use crate::reasoning::Journal;
 
 pub mod rival_army;
 pub mod rival_moods;
+pub mod rival_wonders;
 
 use self::rival_moods::Moods;
 
@@ -266,9 +308,43 @@ const RHAI_WAR_MIN_TURNS: u32 = 15;
 /// The chance a [`Pace::live_army`] chair joins a war that opened on a measured
 /// seat since its last turn, unless its own hazard is higher. See the module.
 const JOINS: f64 = 0.08;
-/// A [`Pace::live_army`] chair's extra log-odds while another major is at war
-/// with the seat (standard error 0.22). See the module.
-const RHAI_ALSO: f64 = 0.58;
+/// A [`Pace::live_army`] chair's log-odds per turn of opening a war on a seat
+/// it has met and may declare on, with no city of its own within
+/// [`RHAI_NEAR_TILES`] of the seat's that the seat has seen, no soldier in the
+/// seat's sight near its cities, no other war on the seat, before raw turn 76
+/// or after 150 (standard error 0.33). Fitted with the terms below on 145 wars
+/// in 8,603 live rival-turns (47 six-player Deity games against RHAI v5; a
+/// friend's turns and those inside a peace treaty left out); errors are
+/// clustered by game. `tools/rhai_war_fit.py` fits them again from the ledger
+/// and reads these constants by name. See the module.
+const RHAI_BIAS: f64 = -4.93;
+/// Tiles between the rival's nearest city the seat has seen and one of the
+/// seat's within which the odds are [`RHAI_NEAR`]. Live they are level out to
+/// here (5 and under +1.21, 6 to 10 +1.13, 11 to 15 +0.94) and drop beyond.
+pub const RHAI_NEAR_TILES: i32 = 15;
+/// See [`RHAI_NEAR_TILES`] (standard error 0.31).
+const RHAI_NEAR: f64 = 1.13;
+/// The seat has seen no city of the rival's (standard error 0.32): 19 of the
+/// 70 live wars to turn 75 came from such rivals.
+const RHAI_UNSEEN: f64 = 0.37;
+/// Four or more of the rival's soldiers in the seat's sight within
+/// [`SOLDIER_TILES`] of its cities; fewer count in proportion (standard error
+/// 0.29).
+const RHAI_SOLDIERS: f64 = 2.06;
+/// The chair's soldiers in the seat's sight near its cities for each one a
+/// live rival keeps there. See the module.
+pub const RHAI_SOLDIERS_SEEN: f64 = 3.0;
+/// Another major is at war with the seat (standard error 0.20).
+const RHAI_ALSO: f64 = 0.46;
+/// From raw turn [`RHAI_MIDDLE_TURNS`]`.0` through `.1` (standard error 0.18).
+/// After it the live odds are the early ones again (-0.19, standard error
+/// 0.29, on 513 rival-turns).
+const RHAI_MIDDLE: f64 = -0.80;
+const RHAI_MIDDLE_TURNS: (u32, u32) = (76, 150);
+/// The `--rival-war-pace` at which a [`Pace::live_army`] chair plays
+/// [`rhai_logit`] as it stands. 560 is what the old shape needed, and what
+/// every profile and saved command line passes.
+pub const RHAI_FITTED_PCT: f64 = 560.0;
 
 /// Live, per band of [`BOND_BANDS`]: the chance that two RHAI rivals at peace
 /// went to war with each other on the next turn (0/69, 10/742, 52/2870,
@@ -298,12 +374,9 @@ impl Pace {
         self.opening && !self.own_wars && !self.live_army
     }
 
-    /// The log-odds the chair adds to the hazard: the Deity opening's lift, or
-    /// an RHAI chair's own term.
-    fn lift(&self, g: &Game, chair: usize, target: usize) -> f64 {
-        if self.live_army && foes_of(g, target).any(|foe| foe != chair) {
-            return RHAI_ALSO;
-        }
+    /// The log-odds the chair adds to the hazard: the Deity opening's lift.
+    /// An RHAI chair rolls [`rhai_turn_chance`] and adds nothing here.
+    fn lift(&self, g: &Game) -> f64 {
         opening_logit(self.lifts_the_opening(), g.turn)
     }
 
@@ -389,6 +462,18 @@ impl PacedSeat {
             moods: Moods::default(),
             befriended: 0,
             bond_census: BTreeMap::new(),
+        }
+    }
+
+    /// Offset this chair's rival-war-pace RNG seed for CRN multi-rollout
+    /// counterfactual evaluation (`decision_corpus --rollout-repeats R`).
+    /// `repeat_index == 0` is an exact no-op so `R = 1` stays bit-identical.
+    pub fn reseed_for_rollout(&mut self, repeat_index: usize) {
+        if repeat_index == 0 {
+            return;
+        }
+        if let Some(pace) = self.pace.as_mut() {
+            pace.seed = rollout_seed_offset(pace.seed, repeat_index);
         }
     }
 }
@@ -689,6 +774,7 @@ impl Ai for PacedSeat {
             }
             if pace.live_army {
                 rival_army::keep(g, pid, pace.seed);
+                rival_wonders::keep(g, pid);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
@@ -724,8 +810,11 @@ impl Ai for PacedSeat {
                     let mood = self.moods.stance(target, g.turn);
                     let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
                     (chance, rival_moods::joins(mood))
+                } else if pace.live_army {
+                    let also = foes_of(g, target).any(|foe| foe != pid);
+                    (rhai_turn_chance(g, pid, target, pace.pct, also), JOINS)
                 } else {
-                    let lift = pace.lift(g, pid, target);
+                    let lift = pace.lift(g);
                     (turn_chance(g, pid, target, pace.pct, lift), JOINS)
                 };
                 let Some(chance) = chance else {
@@ -938,8 +1027,75 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, lift: f64) -
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
     ) + lift
-        + (pct as f64 / 100.0).ln();
+        + crate::math::ln(pct as f64 / 100.0);
     Some(per_turn(logit))
+}
+
+/// This turn's chance that an RHAI chair ([`Pace::live_army`]) opens a war on
+/// `target`, or `None` when no war is on the table (same seat, dead, unmet, at
+/// war, friends, or inside the peace treaty of their last war). `also`:
+/// another major is at war with `target`. `pct` scales the odds from
+/// [`RHAI_FITTED_PCT`]. The chair's soldiers count at [`RHAI_SOLDIERS_SEEN`]
+/// to one. See the module.
+pub fn rhai_turn_chance(
+    g: &Game,
+    rival: usize,
+    target: usize,
+    pct: u32,
+    also: bool,
+) -> Option<f64> {
+    if pct == 0
+        || g.are_friends(rival, target)
+        || g.are_allied(rival, target)
+        || g.peace_treaty_until(rival, target).is_some()
+    {
+        return None;
+    }
+    let (_, soldiers, _) = reach(g, rival, target, true)?;
+    let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
+    let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
+        + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
+    Some(1.0 / (1.0 + crate::math::exp(-logit)))
+}
+
+/// The fitted log-odds per turn that a live RHAI rival opens a war:
+/// `nearest_seen` is [`nearest_seen_city`], `soldiers` those of the rival the
+/// seat sees within [`SOLDIER_TILES`] of its cities as a live rival keeps them,
+/// `also` another major at war with the seat, `turn` the raw turn. See the
+/// module.
+pub fn rhai_logit(nearest_seen: Option<i32>, soldiers: f64, also: bool, turn: u32) -> f64 {
+    let mut logit = RHAI_BIAS;
+    logit += match nearest_seen {
+        Some(tiles) if tiles <= RHAI_NEAR_TILES => RHAI_NEAR,
+        Some(_) => 0.0,
+        None => RHAI_UNSEEN,
+    };
+    logit += RHAI_SOLDIERS * soldiers.min(SOLDIER_CAP as f64) / SOLDIER_CAP as f64;
+    if also {
+        logit += RHAI_ALSO;
+    }
+    if (RHAI_MIDDLE_TURNS.0..=RHAI_MIDDLE_TURNS.1).contains(&turn) {
+        logit += RHAI_MIDDLE;
+    }
+    logit
+}
+
+/// Tiles from the nearest city of `rival`'s that `target` has seen (its tile
+/// is on `target`'s explored map, which is when the live log first lists it) to
+/// one of `target`'s own; `None` when `target` has seen none or holds no city.
+pub fn nearest_seen_city(g: &Game, rival: usize, target: usize) -> Option<i32> {
+    let explored = &g.players.get(target)?.explored;
+    let ours: Vec<_> = g
+        .cities
+        .values()
+        .filter(|city| city.owner == target)
+        .map(|city| city.pos)
+        .collect();
+    g.cities
+        .values()
+        .filter(|city| city.owner == rival && explored.contains(&city.pos))
+        .flat_map(|city| ours.iter().map(move |&pos| g.wdist(city.pos, pos)))
+        .min()
 }
 
 /// How `rival` stands to `target` on the map: the distance from its nearest
@@ -992,7 +1148,8 @@ pub fn reach(
                 && (!seen_only || g.player_can_see(target, unit.pos))
         })
         .count();
-    let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();
+    let ratio =
+        crate::math::ln(g.military_power(rival).max(1.0) / g.military_power(target).max(1.0));
     Some((nearest, soldiers, ratio))
 }
 
@@ -1044,14 +1201,31 @@ pub fn hazard_logit(
 
 /// The per-turn chance from a 10-turn logit.
 pub fn per_turn(logit: f64) -> f64 {
-    let window = 1.0 / (1.0 + (-logit).exp());
-    1.0 - (1.0 - window).powf(1.0 / WINDOW)
+    let window = 1.0 / (1.0 + crate::math::exp(-logit));
+    1.0 - crate::math::powf(1.0 - window, 1.0 / WINDOW)
 }
 
 /// A uniform draw in `[0, 1)` from the game's seed and this rival-target
 /// turn, independent of the game's own RNG (splitmix64).
 pub fn roll(seed: u64, turn: u32, rival: usize, target: usize) -> f64 {
     keyed_roll(seed, turn, rival, target, WAR_SALT)
+}
+
+/// Deterministic splitmix64 seed offset for CRN-paired multi-rollout
+/// counterfactual evaluation (`decision_corpus --rollout-repeats R`).
+///
+/// `repeat_index == 0` returns `base_seed` unchanged so single-rollout runs
+/// (`R = 1`) and `gene_screen` remain bit-for-bit identical.
+pub fn rollout_seed_offset(base_seed: u64, repeat_index: usize) -> u64 {
+    if repeat_index == 0 {
+        return base_seed;
+    }
+    let mut z = base_seed
+        ^ (repeat_index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ 0x524F_4C4C_4F55_5431;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 /// [`roll`] under another `salt`, so the friendship draws never move a war
@@ -1141,7 +1315,7 @@ mod tests {
     #[test]
     fn the_pace_scales_the_odds() {
         let base = hazard_logit(Some(6), 2, false, false, 0.5, false);
-        let doubled = per_turn(base + 2.0f64.ln());
+        let doubled = per_turn(base + crate::math::ln(2.0));
         let plain = per_turn(base);
         assert!(
             doubled > 1.8 * plain && doubled < 2.0 * plain,
@@ -1425,21 +1599,192 @@ mod tests {
 
     #[test]
     fn an_rhai_chair_weighs_the_other_wars() {
+        let alone = rhai_logit(Some(9), 0.0, false, 30);
+        let beside = rhai_logit(Some(9), 0.0, true, 30);
+        assert!(
+            (beside - alone - RHAI_ALSO).abs() < 1e-12,
+            "{beside} v {alone}"
+        );
+        // Who counts as another: any living major at war with the seat but
+        // the chair itself.
         let mut g = Game::new_full(3, 40, 30, 44_800_001, 250, 0, false);
-        let (_, _, pace) = bonded(30, false, 0);
-        let rhai = Pace {
-            live_army: true,
-            ..pace.clone()
-        };
-        assert_eq!(rhai.lift(&g, 1, 0), 0.0);
         g.players[0].met.insert(2);
         g.players[2].met.insert(0);
         g.current = 2;
         g.apply(2, &Action::DeclareWar { player: 0 })
             .expect("fixture: another chair's war");
-        assert_eq!(rhai.lift(&g, 1, 0), RHAI_ALSO);
-        assert_eq!(rhai.lift(&g, 2, 0), 0.0, "its own war is not another's");
-        assert_eq!(pace.lift(&g, 1, 0), 0.0, "RHAI's chairs only");
+        assert!(foes_of(&g, 0).any(|foe| foe != 1), "chair 1 sees it");
+        assert!(
+            !foes_of(&g, 0).any(|foe| foe != 2),
+            "its own is not another's"
+        );
+        assert_eq!(rhai_turn_chance(&g, 2, 0, 560, false), None, "at war");
+    }
+
+    #[test]
+    fn an_rhai_chair_has_no_line_at_seven_tiles() {
+        // Live RHAI opened as many wars with a city 8 to 15 tiles from ours as
+        // with one within 7; the old shape had odds x3.6 across that line.
+        let at = |tiles| rhai_logit(Some(tiles), 0.0, false, 40);
+        assert_eq!(at(3), at(7));
+        assert_eq!(at(7), at(8));
+        assert_eq!(at(8), at(RHAI_NEAR_TILES));
+        let step = at(RHAI_NEAR_TILES) - at(RHAI_NEAR_TILES + 1);
+        assert!((step - RHAI_NEAR).abs() < 1e-12, "{step}");
+        // A rival whose cities the seat has never seen sits between the two.
+        let unseen = rhai_logit(None, 0.0, false, 40);
+        assert!(at(40) < unseen && unseen < at(7));
+        let old = |tiles| hazard_logit(Some(tiles), 0, false, false, 0.0, false);
+        assert!(old(7) - old(8) > 1.2, "the Firaxis shape keeps its line");
+    }
+
+    #[test]
+    fn an_rhai_chair_opens_the_live_wars_per_hundred_turns() {
+        // The live rates the fit came from, per 100 rival-turns in which the
+        // rival could declare: 2.5 to turn 75 and 1.2 from 76 to 150, with a
+        // soldier or more in sight near our cities on a quarter of them.
+        let chance = |tiles, soldiers: f64, turn| {
+            let logit = rhai_logit(tiles, soldiers, false, turn);
+            100.0 / (1.0 + crate::math::exp(-logit))
+        };
+        let far = chance(Some(30), 0.0, 40);
+        let near = chance(Some(9), 0.0, 40);
+        let massed = chance(Some(9), 4.0, 40);
+        assert!((0.5..0.9).contains(&far), "{far}");
+        assert!((1.8..2.6).contains(&near), "{near}");
+        assert!((12.0..18.0).contains(&massed), "{massed}");
+        let middle = chance(Some(9), 0.0, 100);
+        assert!(
+            (0.40..0.50).contains(&(middle / near)),
+            "{middle} against {near}"
+        );
+        assert_eq!(chance(Some(9), 0.0, 75), near);
+        assert_eq!(chance(Some(9), 0.0, 76), middle);
+        assert_eq!(chance(Some(9), 0.0, 150), middle);
+        assert_eq!(chance(Some(9), 0.0, 151), near);
+        // Soldiers count in proportion up to four.
+        assert_eq!(chance(Some(9), 9.0, 40), massed);
+        assert!(chance(Some(9), 2.0, 40) > near && chance(Some(9), 2.0, 40) < massed);
+    }
+
+    #[test]
+    fn an_rhai_chair_reads_only_the_cities_our_seat_has_seen() {
+        let mut g = Game::new_full(2, 40, 30, 44_800_004, 250, 0, false);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        for pid in [0, 1] {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .expect("fixture: a settler");
+            g.current = pid;
+            g.apply(pid, &Action::FoundCity { unit: settler })
+                .expect("fixture: a city");
+        }
+        let their_city = g
+            .cities
+            .values()
+            .find(|city| city.owner == 1)
+            .map(|city| city.pos)
+            .expect("fixture: their city stands");
+        let our_city = g
+            .cities
+            .values()
+            .find(|city| city.owner == 0)
+            .map(|city| city.pos)
+            .expect("fixture: our city stands");
+        let (true_nearest, soldiers, _) = reach(&g, 1, 0, true).expect("met and at peace");
+        assert_eq!(true_nearest, Some(g.wdist(their_city, our_city)));
+        assert!(
+            !g.players[0].explored.contains(&their_city),
+            "fixture: the two capitals start out of each other's sight"
+        );
+        assert_eq!(nearest_seen_city(&g, 1, 0), None, "unseen: no distance");
+        let unseen = rhai_turn_chance(&g, 1, 0, 560, false).expect("met and at peace");
+        let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
+        let logit = rhai_logit(None, soldiers, false, g.turn);
+        assert!(
+            (unseen - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
+            "{unseen}"
+        );
+        g.players[0].explored.insert(their_city);
+        assert_eq!(nearest_seen_city(&g, 1, 0), true_nearest);
+        // Pace 560 is the fit as it stands; half the pace is half the odds.
+        let odds = |p: f64| p / (1.0 - p);
+        let full = rhai_turn_chance(&g, 1, 0, 560, false).expect("met and at peace");
+        let half = rhai_turn_chance(&g, 1, 0, 280, false).expect("met and at peace");
+        let logit = rhai_logit(nearest_seen_city(&g, 1, 0), soldiers, false, g.turn);
+        assert!(
+            (full - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
+            "{full}"
+        );
+        assert!(
+            (odds(half) / odds(full) - 0.5).abs() < 1e-9,
+            "{half} against {full}"
+        );
+        assert_eq!(rhai_turn_chance(&g, 1, 0, 0, false), None);
+        // Inside the peace treaty of their last war it cannot declare, live
+        // or here, and does not roll.
+        g.peace_treaties.insert((0, 1), g.turn + 10);
+        assert_eq!(rhai_turn_chance(&g, 1, 0, 560, false), None);
+        g.turn += 10;
+        assert_eq!(rhai_turn_chance(&g, 1, 0, 560, false), Some(full));
+    }
+
+    #[test]
+    fn an_rhai_chair_counts_three_of_its_soldiers_as_one() {
+        // The chairs keep three soldiers in our sight near our cities for
+        // each one a live rival keeps, so three of theirs are the fit's one.
+        let mut g = Game::new_full(2, 40, 30, 44_800_005, 250, 0, false);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        for pid in [0, 1] {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind == "settler")
+                .expect("fixture: a settler");
+            g.current = pid;
+            g.apply(pid, &Action::FoundCity { unit: settler })
+                .expect("fixture: a city");
+        }
+        let home = g.cities[&g.player_city_ids(0)[0]].pos;
+        let beside = g.nbrs(home);
+        let theirs: Vec<u32> = g
+            .player_unit_ids(1)
+            .into_iter()
+            .filter(|uid| g.rules.units[g.units[uid].kind].strength > 0.0)
+            .collect();
+        assert!(
+            !theirs.is_empty(),
+            "fixture: the chair starts with a soldier"
+        );
+        let before = rhai_turn_chance(&g, 1, 0, 560, false).expect("met and at peace");
+        for (uid, &pos) in theirs.iter().zip(&beside) {
+            g.units.get_mut(uid).expect("fixture: its soldier").pos = pos;
+        }
+        let (_, soldiers, _) = reach(&g, 1, 0, true).expect("met and at peace");
+        assert_eq!(
+            soldiers,
+            theirs.len().min(beside.len()),
+            "seen beside our city"
+        );
+        let after = rhai_turn_chance(&g, 1, 0, 560, false).expect("met and at peace");
+        let logit = rhai_logit(
+            nearest_seen_city(&g, 1, 0),
+            soldiers as f64 / RHAI_SOLDIERS_SEEN,
+            false,
+            g.turn,
+        );
+        assert!(
+            (after - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
+            "{after}"
+        );
+        let odds = |p: f64| p / (1.0 - p);
+        let step = crate::math::ln(odds(after) / odds(before));
+        let want = RHAI_SOLDIERS * soldiers as f64 / RHAI_SOLDIERS_SEEN / SOLDIER_CAP as f64;
+        assert!((step - want).abs() < 1e-9, "{step} against {want}");
     }
 
     #[test]
@@ -1573,5 +1918,23 @@ mod tests {
         // What the roll adds in the opening: the lift, or nothing.
         assert_eq!(opening_logit(pace.lifts_the_opening(), 30), OPENING);
         assert_eq!(opening_logit(own.lifts_the_opening(), 30), 0.0);
+    }
+
+    #[test]
+    fn rollout_seed_offset_preserves_repeat_zero_and_separates_higher_repeats() {
+        let base = 95_210_007_u64;
+        assert_eq!(rollout_seed_offset(base, 0), base);
+        let r1 = rollout_seed_offset(base, 1);
+        let r2 = rollout_seed_offset(base, 2);
+        assert_ne!(r1, base);
+        assert_ne!(r2, base);
+        assert_ne!(r1, r2);
+        assert_eq!(rollout_seed_offset(base, 1), r1);
+
+        let (_, mut seat0, _) = bonded(30, true, base);
+        seat0.reseed_for_rollout(0);
+        assert_eq!(seat0.pace.as_ref().unwrap().seed, base);
+        seat0.reseed_for_rollout(2);
+        assert_eq!(seat0.pace.as_ref().unwrap().seed, r2);
     }
 }

@@ -34,7 +34,7 @@ fn board() -> (Game, u32) {
     g.found_city_for(0, home, None);
     let explored: Vec<Pos> = g.map.tiles.keys().copied().collect();
     g.players[0].explored.extend(explored);
-    Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     (g, settler)
 }
 

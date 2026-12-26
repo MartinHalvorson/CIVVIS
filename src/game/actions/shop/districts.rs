@@ -50,7 +50,7 @@ impl Shop<'_, '_> {
         if currency == Currency::Gold {
             discount += buyer.government_discount(currency);
         }
-        let cost = game.district_cost_for_placement(buyer.pid, &district, true);
+        let cost = game.district_cost_for_placement(buyer.pid, &district);
         Game::round_purchase_cost(
             game.game_speed.scale(cost)
                 * currency.per_production()

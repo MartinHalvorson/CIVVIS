@@ -1,0 +1,185 @@
+"""Every numeric WebAssembly instruction gives Node's result in the Workshop's Lua.
+
+Each instruction becomes small functions of its own: on two registers, on a
+register and a constant, and, for a result that is a truth value, as the
+condition of a branch and its opposite. tools/civ6_control/planner turns them
+into Lua the same way as the planner itself.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import random
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control.planner.wasm import NUMERIC  # noqa: E402
+import test_workshop_planner as bench  # noqa: E402
+from test_workshop_planner import F32, F64, I32, I64, ROOT, const, get, put  # noqa: E402
+
+TYPES = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}
+
+
+def instructions():
+    """Opcode bytes, name, operand type, result type, number of operands."""
+    for code, (arity, name) in NUMERIC.items():
+        kind, op = name.split("_", 1)
+        source = result = kind
+        if op in ("eqz", "eq", "ne") or op[:3] in ("lt_", "gt_", "le_", "ge_") or op in ("lt", "gt", "le", "ge"):
+            result = "i32"
+        for other in TYPES:
+            if f"_{other}" in f"_{op}" and other != kind:
+                source = other
+        encoded = bytes([code]) if code < 256 else b"\xfc" + bytes([code & 255])
+        yield encoded, name, TYPES[source], TYPES[result], arity
+
+
+def float_bits(value: float, width: int) -> int:
+    return int.from_bytes(struct.pack("<f" if width == 32 else "<d", value), "little")
+
+
+def samples(ty: int, rng: random.Random, trials: int) -> list[int]:
+    width = 32 if ty in (I32, F32) else 64
+    if ty in (I32, I64):
+        out = [0, 1, 2, 3, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 2**width - 1, 2**width - 2]
+        for n in (31, 32, 53, 63, *range(4, width)):
+            if n < width:
+                out += [2**n - 1, 2**n, 2**n + 1]
+        if width == 64:         # half way between two floats, and just beside
+            out += [2**n + 2**(n - 24) * k + off for n in (53, 54, 55, 63) for k in (1, 3) for off in (-1, 0, 1)]
+            out.append(2**64 - 2**32)
+    else:
+        out = [float_bits(x, width) for x in (0.0, -0.0, 0.5, -0.5, 1.5, -2.5, float("inf"), -float("inf"), float("nan"))]
+        for x in (1.0, 2.0**31, 2.0**32, 2.0**63, 2.0**64, 2.0**-126):
+            for sign in (1, -1):
+                out += [float_bits(sign * x, width) + off for off in (-1, 0, 1)]
+        out += [1, 2**(width - 1) + 1, float_bits(float("inf"), width) - 1]
+        if width == 64:         # half way between two floats of single precision, and just beside
+            for x in (1 + 2.0**-24, 1 + 3 * 2.0**-24, 2 - 2.0**-24):
+                for n in (0, 127, -125, -126, -127, -128, -130):
+                    step = 2.0**max(n, -126)
+                    out += [float_bits(2.0**n + (x - 1) * step, 64) + off for off in (-1, 0, 1)]
+            out += [float_bits(2.0**-150, 64), 1 << 52]
+    return out + [rng.getrandbits(rng.randint(1, width)) for _ in range(trials)]
+
+
+def number(ty: int, bits: int) -> float:
+    layout = "<f" if ty == F32 else "<d"
+    return struct.unpack(layout, bits.to_bytes(struct.calcsize(layout), "little"))[0]
+
+
+def is_nan(ty: int, bits: int) -> bool:
+    return ty in (F32, F64) and number(ty, bits) != number(ty, bits)
+
+
+def literal(ty: int, bits: int) -> bytes:
+    """A constant instruction. Every NaN becomes the usual one."""
+    if ty in (I32, I64):
+        return const(ty, bits)
+    return const(ty, float("nan") if is_nan(ty, bits) else number(ty, bits))
+
+
+def operand(ty: int, index: int) -> bytes:
+    """Argument 1 or 4 of a root, both of them raw 64-bit words."""
+    word = get(index)
+    if ty in (I32, F32):
+        word += b"\xa7"
+    return word + (b"\xbe" if ty == F32 else b"\xbf" if ty == F64 else b"")
+
+
+def answer(ty: int) -> bytes:
+    """The result on the stack as an i64. A NaN has no bits worth comparing."""
+    if ty == I32:
+        return b"\xad"
+    if ty == I64:
+        return b""
+    t = 5 if ty == F32 else 6
+    same = b"\x5b" if ty == F32 else b"\x61"
+    code = put(t) + get(t) + const(ty, 1.25) + get(t) + get(t) + same + b"\x1b"
+    return code + (b"\xbc\xad" if ty == F32 else b"\xbd")
+
+
+class Numbers(unittest.TestCase):
+    def test_the_list_is_complete(self):
+        self.assertEqual(len(list(instructions())), 136)
+
+    @bench.TOOLS
+    def test_bitwise_masks_in_either_register_and_both_halves(self):
+        # The low byte pair (0, 0) is still read when the upper bytes
+        # are nonzero. Include the opposite table corner and both orders
+        # of the byte/word case. Neither operand is a compile-time mask.
+        words = [0, 1, 255, 256, 0x80000000, 0xFFFFFFFF, 0x00FF0000,
+                 0xAA005500000000FF, 0xFFFFFFFF00000000, 0x8000000080000000]
+        module = bench.Builder()
+        second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
+        asked = []
+        for code, name, source, result, _ in instructions():
+            if name.endswith(("_and", "_or", "_xor")):
+                body = second + operand(source, 1) + operand(source, 4) + code + answer(result)
+                root = module.add(ROOT, I64, [I64], body)
+                for a in words:
+                    for b in words:
+                        asked.append((0, struct.pack("<IIQQ", root + 1, 0, a, b) + bytes(8)))
+        self.assertEqual(len(asked), 6 * len(words) ** 2)
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
+    def test_every_instruction(self):
+        rng = random.Random(0xC1_66)
+        module = bench.Builder()
+        module.more = [0]
+        asked = []
+        extra = [I64, F32, F64]           # locals 4, 5 and 6
+
+        def ask(root, a, b=0):
+            asked.append((0, struct.pack("<IIQQ", root + 1, 0, a, b) + bytes(8)))
+
+        # The second operand comes straight from the request: a Lua number
+        # would not keep the bits of a NaN.
+        second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
+        for code, name, source, result, arity in instructions():
+            one = samples(source, rng, 24)
+            tail = answer(result)
+            if arity == 1:
+                root = module.add(ROOT, I64, extra, operand(source, 1) + code + tail)
+                for a in one:
+                    ask(root, a)
+                for a in rng.sample(one, 8):
+                    ask(module.add(ROOT, I64, extra, literal(source, a) + code + tail), 0)
+                continue
+            clean = b""
+            if name.endswith("copysign"):         # a NaN's sign is not Lua's to see
+                t = 5 if source == F32 else 6
+                same = b"\x5b" if source == F32 else b"\x61"
+                clean = put(t) + get(t) + const(source, 1.5) + get(t) + get(t) + same + b"\x1b"
+            root = module.add(ROOT, I64, extra, second + operand(source, 1) + operand(source, 4) + clean + code + tail)
+            for a in one:
+                ask(root, a, rng.choice(one))
+                ask(root, rng.choice(one[:30]), a)
+                ask(root, a, a if rng.random() < 0.5 else a ^ 1)
+            for _ in range(12):                     # two constants, which nobody may fold wrongly
+                a, b = rng.choice(one[:30]), rng.choice(one)
+                if not (name.endswith("copysign") and is_nan(source, b)):
+                    ask(module.add(ROOT, I64, extra, literal(source, a) + literal(source, b) + code + tail), 0)
+            for b in [*rng.sample(one[:30], 4), *rng.sample(one, 5)]:
+                if name.endswith("copysign") and is_nan(source, b):
+                    continue
+                fixed = literal(source, b)
+                root = module.add(ROOT, I64, extra, operand(source, 1) + fixed + code + tail)
+                for a in rng.sample(one, 24):
+                    ask(root, a)
+                if result == I32 and source != I32 or name[4:6] in ("eq", "ne", "lt", "gt", "le", "ge"):
+                    # if (a op b) 1 else 2, and the same with the opposite condition
+                    for flip in (b"", b"\x45", b"\x45\x45"):
+                        root = module.add(ROOT, I64, extra, operand(source, 1) + fixed + code + flip
+                                          + b"\x04\x7e" + const(I64, 1) + b"\x05" + const(I64, 2) + b"\x0b")
+                        for a in rng.sample(one, 10):
+                            ask(root, a)
+        answers = bench.compare(bench.finish(module), asked)
+        self.assertGreater(len(answers), 20_000)
+        self.assertGreater(answers.count("trap"), 100)
+
+
+if __name__ == "__main__":
+    unittest.main()
