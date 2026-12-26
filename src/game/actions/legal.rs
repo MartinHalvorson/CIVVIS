@@ -1039,6 +1039,7 @@ impl Game {
                     });
                 }
                 acts.extend(self.paradrop_actions(pid, uid));
+                acts.extend(self.jump_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()
@@ -1767,14 +1768,9 @@ impl Game {
             .iter()
             .filter(|deal| deal.to == pid && deal.expires >= self.turn)
         {
-            // A peace clause is only acceptable while the war it settles
-            // is being fought and has run its minimum turns; offering the
-            // acceptance anyway would advertise an action that can only
-            // fail. Rejecting a dead offer stays available either way.
-            let settleable = !deal.peace
-                || (self.is_at_war(deal.from, deal.to)
-                    && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable && self.alliance_still_open(deal) {
+            // The acceptance of an offer that has died would be advertised
+            // only to be refused. Rejecting it stays available either way.
+            if self.deal_still_stands(deal).is_ok() {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });

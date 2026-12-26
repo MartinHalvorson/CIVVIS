@@ -427,6 +427,8 @@ mod league_abilities_tests;
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod orders_on_offer_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -755,6 +757,7 @@ use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
@@ -967,7 +970,7 @@ mod government_runtime_tests;
 mod district_building_wonder_runtime_tests;
 
 pub fn growth_threshold(pop: i32) -> f64 {
-    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).powf(1.5).trunc()
+    15.0 + 8.0 * (pop - 1) as f64 + crate::math::powf((pop - 1) as f64, 1.5).trunc()
 }
 
 /// Gathering Storm victory thresholds on standard speed.
@@ -1410,7 +1413,7 @@ const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
 /// How much harder than an even blow one lands at these strengths.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    ((att - def) * LN_BLOW_STEP).exp()
+    crate::math::exp((att - def) * LN_BLOW_STEP)
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -2002,7 +2005,28 @@ impl Clone for VisionFrameCache {
 }
 
 impl HeightField {
-    const UNKNOWN: i16 = i16::MIN;
+    /// No height yet. Zero, so a new table is zeroed memory and nothing has to
+    /// write it: a board that is being rebuilt moves its geometry with every city
+    /// it places, and each time the tables start over.
+    const UNKNOWN: i16 = 0;
+
+    /// A height as a table holds it, one higher.
+    #[inline]
+    fn slot(height: i32) -> i16 {
+        height as i16 + 1
+    }
+
+    #[inline]
+    fn height(slot: i16) -> i32 {
+        i32::from(slot) - 1
+    }
+
+    #[inline]
+    fn grow(cache: &mut Vec<i16>, tiles: usize) {
+        if cache.len() < tiles {
+            *cache = vec![HeightField::UNKNOWN; tiles];
+        }
+    }
 
     fn none() -> HeightField {
         HeightField {
@@ -2029,9 +2053,7 @@ impl HeightField {
         if tiles == 0 {
             return None;
         }
-        if cache.is_empty() {
-            cache.resize(tiles, HeightField::UNKNOWN);
-        }
+        HeightField::grow(cache, tiles);
         Some(cache)
     }
 }
@@ -2045,13 +2067,60 @@ fn vision_key(parts: &[u64]) -> u64 {
 
 #[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut key = SEED;
+    let mut key = VisionKey::new();
     for part in parts {
-        key = (key ^ part).wrapping_mul(SEED);
-        key ^= key >> 29;
+        key = key.with(part);
     }
-    vision_avalanche(key)
+    key.done()
+}
+
+/// A [`vision_key`] whose parts come one at a time.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+#[derive(Clone, Copy)]
+struct VisionKey(u64);
+
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl VisionKey {
+    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    #[inline]
+    fn new() -> Self {
+        Self(Self::SEED)
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
+        Self(key ^ (key >> 29))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        vision_avalanche(self.0)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[derive(Clone, Copy)]
+struct VisionKey(civvis_foundation::residues::Stamp);
+
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+impl VisionKey {
+    #[inline]
+    fn new() -> Self {
+        Self(civvis_foundation::residues::Stamp::from(1))
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        Self(self.0.with(part))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        self.0.spread()
+    }
 }
 
 /// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
@@ -2064,6 +2133,7 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
 /// the opposite way cancel about once in a million. Twelve-player Pangaea
 /// hit it on turn 160: two Cuirassiers stepped apart and the seat was
 /// handed the sight frame of where they had stood.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
@@ -2071,6 +2141,15 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
     key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     key ^ (key >> 33)
+}
+
+/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub(crate) fn vision_avalanche(key: u64) -> u64 {
+    civvis_foundation::residues::Stamp::from(0)
+        .with(key)
+        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -4920,7 +4999,7 @@ pub struct Unit {
     /// What Natural Wonders and Comandante Generals taught the unit: bits of
     /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
-    pub wonder_lore: u8,
+    pub wonder_lore: u16,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
     /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -5601,7 +5680,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
-    use super::{vision_key, Arc, City, IdMap};
+    use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -5627,45 +5706,33 @@ mod city_roster {
 
         #[inline]
         fn of(city: &City) -> Self {
-            let mut geom = vision_key(&[
-                Self::CITY_GEOM_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.encampment_pillaged as u64,
-                city.districts.len() as u64,
-                city.wonders.len() as u64,
-            ]);
+            let place = |(q, r): Pos| (u64::from(q as u32) << 32) | u64::from(r as u32);
+            let mut geom = VisionKey::new()
+                .with(Self::CITY_GEOM_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(u64::from(city.encampment_pillaged))
+                .with(city.defending_districts.len() as u64)
+                .with(city.districts.len() as u64)
+                .with(city.wonders.len() as u64);
             for state in &city.defending_districts {
-                geom = vision_key(&[
-                    geom,
-                    state.pos.0 as u64,
-                    state.pos.1 as u64,
-                    state.pillaged as u64,
-                ]);
+                geom = geom.with(place(state.pos)).with(u64::from(state.pillaged));
             }
             for (district, position) in city.districts.iter() {
-                geom = vision_key(&[
-                    geom,
-                    district.id() as u64,
-                    position.0 as i64 as u64,
-                    position.1 as i64 as u64,
-                ]);
+                geom = geom.with(u64::from(district.id())).with(place(*position));
             }
-            let mut owned = vision_key(&[
-                Self::CITY_OWNED_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.owned_tiles.len() as u64,
-            ]);
-            for position in &city.owned_tiles {
-                owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
+            let mut owned = VisionKey::new()
+                .with(Self::CITY_OWNED_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(city.owned_tiles.len() as u64);
+            for &position in &city.owned_tiles {
+                owned = owned.with(place(position));
             }
             Self {
                 owner: city.owner,
-                geom,
-                owned,
+                geom: geom.done(),
+                owned: owned.done(),
             }
         }
     }
@@ -7623,6 +7690,16 @@ pub struct HostCompetition {
     pub rival: Option<f64>,
 }
 
+/// A scored competition a live game has finished: the scores at the end, by the
+/// host's player ids, and which of them is ours.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostResult {
+    pub kind: String,
+    pub turn: u32,
+    pub scores: BTreeMap<usize, f64>,
+    pub us: usize,
+}
+
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
 /// evaluate.
 ///
@@ -9271,8 +9348,8 @@ pub struct Player {
     pub empty_roster_places: Vec<u16>,
     /// The plots of other players' land this player's Builders have improved,
     /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
-    /// Ski Resort there goes to the builder's Capital
-    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
     /// counts is asked of the plot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub improved_abroad: Vec<Pos>,
@@ -9717,6 +9794,12 @@ pub enum Action {
     },
     /// Spec Ops jump out of a plane over `to`.
     Paradrop {
+        unit: u32,
+        to: Pos,
+    },
+    /// A Giant Death Robot with Enhanced Mobility jumps to `to`, over whatever
+    /// lies between.
+    Jump {
         unit: u32,
         to: Pos,
     },
@@ -10736,9 +10819,10 @@ pub enum PlayOnMode {
     UntilNextVictory,
     /// Keep the world live no matter which later victory requirements are met.
     Indefinite,
-    /// Every civilization left plays on until only one remains. Nothing else
-    /// can end the world: every other result is refused and no two
-    /// civilizations can be at peace, so the survivor is the only verdict.
+    /// Every civilization left plays on until one owns every city on the map,
+    /// the city-states' and the Free Cities' among them. Nothing else can end
+    /// the world: every other result is refused and no two civilizations can
+    /// be at peace, so the survivor is the only verdict.
     LastCivStanding,
 }
 
@@ -10777,7 +10861,7 @@ pub struct Decided {
     /// The turn the victory was declared on, not the turn play resumed.
     pub turn: u32,
     /// What ends this continuation: the next distinct result, nothing, or
-    /// the last civilization left standing.
+    /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
 }
@@ -10807,7 +10891,7 @@ pub const DRAW_RESULT: &str = "draw";
 /// checkboxes, so it is not one of [`VictoryConditions::NAMES`]: the flag is
 /// an arena objective, and only a battle set up around one can end this way.
 pub const FLAG_VICTORY: &str = "flag";
-/// The result of a world played on until one civilization was left. It is not
+/// The result of a world played on until one civilization owned every city. It is not
 /// one of [`VictoryConditions::NAMES`] either: no lobby checkbox asks for it,
 /// and only playing on to it can lead here.
 pub const LAST_CIV_VICTORY: &str = "last_civ_standing";
@@ -11533,10 +11617,6 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
-    /// The host's own seats play RHAI v5, by the mod id the game reported at
-    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
-    /// reconstruction. Not carried in a save: the run's seat event has it.
-    pub rivals_play_rhai_5: bool,
     /// Civ VI pays computer players Prince yields and combat XP even when
     /// the mirrored seat has yet to meet a human. Self-play leaves this off.
     pub(crate) host_prince_bonuses: bool,
@@ -11817,6 +11897,10 @@ pub struct Game {
     /// maintenance keeps those branches from copying fog memory and doing
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
+    /// The mirror rebuilds this board and writes seat 0's memory of it when it
+    /// stands. What its cities and units see on their way there is explored and
+    /// counted for the turn, but not remembered.
+    memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
     /// Key into `rules.difficulties`. Prince is the unhandicapped reference.
@@ -15383,6 +15467,11 @@ impl Game {
     fn do_move_to(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
         if self.own_unit_ref(pid, uid)?.moves_left <= 0.0 {
             return Err("no moves left".into());
+        }
+        // No route leads into the Bermuda Triangle. A step from beside it does.
+        let closed = self.map.get(to).and_then(|tile| tile.feature);
+        if closed.is_some_and(wonder_visits::closed_to_routes) {
+            return self.do_move(pid, uid, to);
         }
         let path = self
             .path_to(uid, to)

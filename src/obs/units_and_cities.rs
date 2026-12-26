@@ -53,6 +53,9 @@ fn unit_extras(viewer: &Viewer, u: &Unit, out: &mut Fields) {
     // movement actions.
     if u.owner == pid && viewer.interactive {
         out.put("reachable", g.reachable(u.id));
+        // What it has at the start of a turn, with a leader's, a Great
+        // General's or a promotion's share. The type's own Movement read "5/4".
+        out.put("max_moves", g.unit_max_moves(u.id));
         // The per-edge companion: which single steps the remaining
         // movement affords, so a client can draw how the range is
         // entered. Only the engine knows step costs, rivers and ZOC,

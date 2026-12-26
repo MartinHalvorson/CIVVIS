@@ -203,7 +203,7 @@ impl EndgameArmy {
         army
     }
 
-    fn count(&mut self, g: &Game, kind: Name) {
+    pub(super) fn count(&mut self, g: &Game, kind: Name) {
         if matches!(kind.as_str(), "battering_ram" | "siege_tower") {
             return;
         }
@@ -404,7 +404,12 @@ impl AdvancedAi {
     /// Whether `cid` keeps its queue for the governor: the plan's threatened
     /// city, one hit within [`ENDGAME_ATTACK_MEMORY`] turns, or one with a
     /// pillaged district or building to repair.
-    fn endgame_city_keeps_its_queue(g: &Game, pid: usize, cid: u32, plan: &StrategicPlan) -> bool {
+    pub(super) fn endgame_city_keeps_its_queue(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> bool {
         let Some(city) = g.cities.get(&cid) else {
             return true;
         };

@@ -594,13 +594,13 @@ fn apply_city_health(game: &mut crate::game::Game, cid: u32, state: &StateCity) 
     }
 }
 
-/// Restore exact private city facts before deriving host-to-model corrections.
+/// Restore the private city facts and return the acting seat's corrected city total.
 pub(super) fn apply_observed_city_economy(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
     snapshot: Option<&Snapshot>,
     unmapped: &mut Vec<String>,
-) {
+) -> crate::rules::Yields {
     Arc::make_mut(&mut game.observed_city_yield_adjustments).clear();
     // Clear first: the previous correction is part of `city_amenities` and
     // `city_housing`, and using it while deriving this turn's delta would
@@ -884,12 +884,15 @@ pub(super) fn apply_observed_city_economy(
     // What wars and debt take from our cities: the Luxuries go to whoever that
     // leaves short.
     let positive = |amenities: f64| (amenities > 0.0).then_some(amenities.round() as i64);
-    let weary = state
+    let weary: Vec<(u32, i64)> = state
         .cities
         .iter()
-        .filter_map(|city| positive(city.amenities_war_weariness))
-        .sum();
-    game.observe_war_weariness(0, weary);
+        .filter_map(|city| {
+            let cid = game.city_at(crate::hex::offset_to_axial(city.x, city.y))?;
+            Some((cid, positive(city.amenities_war_weariness)?))
+        })
+        .collect();
+    game.observe_war_weariness(0, &weary);
     game.players[0].bankruptcy_amenity_penalty = state
         .cities
         .iter()
@@ -917,6 +920,9 @@ pub(super) fn apply_observed_city_economy(
     // Calibrate the actual happiness band before deriving yield corrections.
     // The correction is a delta, not a host-value override, so a simulated Arena
     // still supplies its modeled Amenities on top of what Firaxis reported now.
+    // All cities ask about the same allocation of the empire's luxuries.
+    let memo = (state.cities.len() > 1).then(|| game.query_memo());
+    let mut amenities = BTreeMap::new();
     for observed in &state.cities {
         let Some(host_surplus) = host_city_amenity_surplus(observed) else {
             continue;
@@ -926,9 +932,12 @@ pub(super) fn apply_observed_city_economy(
             continue;
         };
         let modeled_surplus = game.city_amenity_surplus(&game.cities[&cid]);
-        Arc::make_mut(&mut game.observed_city_amenity_adjustments)
-            .insert(cid, host_surplus - modeled_surplus);
+        // A second observation of the same city sees its previous delta.
+        let delta = amenities.entry(cid).or_insert(0);
+        *delta = host_surplus - (modeled_surplus + *delta);
     }
+    drop(memo);
+    *Arc::make_mut(&mut game.observed_city_amenity_adjustments) = amenities;
 
     // Housing the same way: the host's ceiling is what the city grows against,
     // and the board showed CIVVIS's own derivation beside the host's population
@@ -948,7 +957,11 @@ pub(super) fn apply_observed_city_economy(
             .insert(cid, host_housing - modeled_housing);
     }
 
-    // What remains is a local correction for host rules CIVVIS has not modeled.
+    // The previous corrections are cleared and the new ones are still local.
+    // Keep each model result through the empire sum, then close the memo
+    // before any caller can see the new corrections.
+    let memo = game.query_memo();
+    let mut adjustments = BTreeMap::new();
     for observed in &state.cities {
         let Some(host) = observed.yields else {
             continue;
@@ -970,7 +983,7 @@ pub(super) fn apply_observed_city_economy(
         let Some(cid) = game.city_at(pos) else {
             continue;
         };
-        let model = game.city_yields_model(cid);
+        let model = game.city_yields(cid);
         let adjustment = crate::rules::Yields {
             food: host.food - model.food,
             production: host.production - model.production,
@@ -979,8 +992,23 @@ pub(super) fn apply_observed_city_economy(
             culture: host.culture - model.culture,
             faith: host.faith - model.faith,
         };
-        Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(cid, adjustment);
+        adjustments.insert(cid, adjustment);
     }
+    let mut total = crate::rules::Yields::default();
+    for cid in game.player_city_ids(0) {
+        // Match city_yields after correction, including the order of both
+        // floating point additions. Missing host figures keep the model.
+        let mut yields = game.city_yields(cid);
+        if !game.is_arena() {
+            if let Some(delta) = adjustments.get(&cid) {
+                yields.add(*delta);
+            }
+        }
+        total.add(yields);
+    }
+    drop(memo);
+    *Arc::make_mut(&mut game.observed_city_yield_adjustments) = adjustments;
+    total
 }
 
 /// Keep the banner's religion rows the host showed for this city. They sit

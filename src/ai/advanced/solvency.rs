@@ -195,7 +195,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| {
                         Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation)
                     });
-                (bill - without).max(0.0) - (bill - without - off).max(0.0)
+                Game::upkeep_after(bill, without) - Game::upkeep_after(bill, without + off)
             })
             .sum()
     }
@@ -253,8 +253,9 @@ impl AdvancedAi {
         let discount = g.unit_maintenance_discount(unit.owner);
         // The zero floor applies to EACH bill. Subtracting gross maintenance
         // first overprices upgrades from units already covered by the card.
-        // Both units are military, so their per-unit surcharge cancels.
-        (new - discount).max(0.0) - (old - discount).max(0.0)
+        // A card that adds to upkeep is a discount below zero: it cancels,
+        // except for a free unit that becomes one with a bill.
+        Game::upkeep_after(new, discount) - Game::upkeep_after(old, discount)
     }
 
     /// `bankruptcy-exits-the-drain`: income is negative and the treasury holds
@@ -432,12 +433,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| Game::formation_upkeep(spec, unit.formation))
                     .max(0.0);
                 let discount = g.unit_maintenance_discount(pid);
-                let surcharge = if spec.class == "military" {
-                    g.policy_effect(pid, "unit_maintenance_surcharge")
-                } else {
-                    0.0
-                };
-                let upkeep = (base - discount).max(0.0) + surcharge;
+                let upkeep = Game::upkeep_after(base, discount);
                 let garrison = g
                     .city_at(unit.pos)
                     .is_some_and(|cid| g.cities[&cid].owner == pid);

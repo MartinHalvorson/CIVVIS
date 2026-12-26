@@ -21,26 +21,29 @@ class Bindings(unittest.TestCase):
         self.assertLess(len(names) + 9, 60)
         registers = set(planner._REGISTERS.values())
         self.assertEqual(len(registers), len(planner._REGISTERS))
-        self.assertFalse(registers & set(names + "DFJLMNOPWmnprxyz"))
+        self.assertFalse(registers & (set(names) | set("DFJLMNOPWmnprxyz")))
+        self.assertFalse(registers & planner._REGISTERS.keys())
+        self.assertFalse((registers | set(names)) & {"if", "in", "or", "do"})
 
     def test_only_whole_register_names_are_shortened(self):
-        keep = "v100,v80,s10,s11,v9,s2,q1,q10,t0,w0,xv1,v0x,M.unknown(m)"
+        keep = "v100,v80,v62,s70,s91,q88,t62,w0,xv1,v0x,w11x,at10,M.unknown(m)"
         self.assertEqual(planner._shorten(keep), keep)
+        self.assertEqual(planner._shorten("v61=w61"), "vZ=wZ")
         for name, short in planner._REGISTERS.items():
             self.assertEqual(planner._shorten(f"local {name}={name}+1"), f"local {short}={short}+1")
 
     @bench.TOOLS
     def test_heap_text_survives_binding_and_every_page_loads_independently(self):
-        data = b"M.load32(m,v0) N.band(s1,8) M.tick(m) " * 1600
+        data = b"M.load32(m,v0) N.band(s1,8) M.tick(m) " * 2400
         module = bench.Builder(data)
         # A load, a store and an xor through their short names.
         code = get(0) + get(0) + access(0x28, 0) + get(1) + b"\xa7\x73" + access(0x3A, 0) + const(I64, 5)
         roots = [module.add(ROOT, I64, [], code + b"\xa7\xad") for _ in range(300)]
         binary = bench.finish(module)
-        with patch.object(planner, "MAX_SOURCE", 36000):
+        with patch.object(planner, "MAX_SOURCE", 48000):
             pages = planner.render(binary)
             bench.compare(binary, [(0, bytes([k, 0, 0, 0]) + (DATA + k).to_bytes(4, "little") + bytes([k]) * 24)
-                                   for k in roots[:200]] + [(0, bytes(32))], page=36000)
+                                   for k in roots[:200]] + [(0, bytes(32))], page=48000)
         self.assertGreater(len(pages), 3)
         self.assertTrue(any(data[:70].decode() in body for body in pages.values()))
         text = "".join(body for body in pages.values() if f"F[{roots[0]}]=" in body)

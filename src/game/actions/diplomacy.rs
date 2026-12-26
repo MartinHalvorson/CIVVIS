@@ -781,6 +781,11 @@ impl Game {
         peace: bool,
         alliance: Option<&str>,
     ) -> Result<(), String> {
+        // The host sends a typed Alliance alone (DiplomacyActionView_Expansion1.lua:
+        // 140-217). Remove the model's bundled passage request on that path.
+        // A separate Open Borders proposal still needs its own permission.
+        let open_borders =
+            open_borders && !(alliance.is_some() && self.host_alliances(pid, other).is_some());
         if other == pid
             || other >= self.players.len()
             || !self.players[other].alive
@@ -871,20 +876,9 @@ impl Game {
         })
     }
 
-    pub(in crate::game) fn do_accept_deal(
-        &mut self,
-        pid: usize,
-        deal_id: u32,
-    ) -> Result<(), String> {
-        let index = self
-            .pending_deals
-            .iter()
-            .position(|deal| deal.id == deal_id && deal.to == pid)
-            .ok_or_else(|| "no such incoming deal".to_string())?;
-        // Clone first and validate the live state before removing an offer.
-        // An expired or stale agreement remains rejectable; accepting it must
-        // not make it vanish simply because a precondition changed.
-        let deal = self.pending_deals[index].clone();
+    /// Why `deal` cannot be accepted as things stand, if it cannot. The menu asks
+    /// this too, so that an offer whose terms have died is not still on it.
+    pub(in crate::game) fn deal_still_stands(&self, deal: &DiplomaticDeal) -> Result<(), String> {
         if deal.expires < self.turn
             || !deal.give_gold.is_finite()
             || !deal.give_gpt.is_finite()
@@ -946,9 +940,27 @@ impl Game {
         // Two offers of one kind can be waiting at once. The first one signed
         // closes the other: "You already have an Alliance of this type with
         // another civilization."
-        if !self.alliance_still_open(&deal) {
+        if !self.alliance_still_open(deal) {
             return Err("an alliance already in force leaves no room for this one".into());
         }
+        Ok(())
+    }
+
+    pub(in crate::game) fn do_accept_deal(
+        &mut self,
+        pid: usize,
+        deal_id: u32,
+    ) -> Result<(), String> {
+        let index = self
+            .pending_deals
+            .iter()
+            .position(|deal| deal.id == deal_id && deal.to == pid)
+            .ok_or_else(|| "no such incoming deal".to_string())?;
+        // Clone first and validate the live state before removing an offer.
+        // An expired or stale agreement remains rejectable; accepting it must
+        // not make it vanish simply because a precondition changed.
+        let deal = self.pending_deals[index].clone();
+        self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
         if deal.give_gold > 0.0 {

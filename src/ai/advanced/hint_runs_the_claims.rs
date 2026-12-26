@@ -18,6 +18,10 @@
 //! 170-280 direct `produce` orders, so consumed hints decide about a quarter
 //! of live production choices. The native board has no hint.
 //!
+//! That share is out of date. In 162 recorded games of December 2026 the queue
+//! was empty at the next turn's first frame after 30,156 of 30,326 finished
+//! items, so the main path chose; a hint chose the other 170 (0.6%).
+//!
 //! An earlier version of this note said two thirds, comparing hints issued
 //! with direct orders, and blamed this gap for the Korea-seat sim holding
 //! 7.5 cities at t100 against 5 live. That was wrong: only about 15% of issued
@@ -269,6 +273,9 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/endgame_army_takes_the_queue.rs`.
         self.claim_endgame_army_queues(g, pid, plan);
+        // `duel-grows-first-then-guards`: soldiers while the rival's army is
+        // ahead. No-op with the gene off.
+        self.match_the_rivals_army(g, pid, plan);
     }
 
     /// Keep the capital's assault body or breaker through the peacetime

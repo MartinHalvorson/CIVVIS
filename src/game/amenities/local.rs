@@ -163,7 +163,7 @@ impl<'g> EmpireAmenities<'g> {
 
     fn paid_by_buildings(&self, city: &City, districts: &PlacedDistricts) -> f64 {
         let (game, names) = (self.game, self.names);
-        let (mut paid, mut governed, mut geothermal, mut per_luxury) = (0.0, 0.0, 0.0, 0.0);
+        let (mut paid, mut governed, mut geothermal) = (0.0, 0.0, 0.0);
         for building in &city.buildings {
             let Some(row) = self.tables.buildings.get_interned(*building) else {
                 continue;
@@ -180,7 +180,6 @@ impl<'g> EmpireAmenities<'g> {
             }
             governed += row.governor;
             geothermal += row.geothermal;
-            per_luxury += row.per_luxury;
         }
         if governed != 0.0 && game.city_governor_titles(city) >= 1 {
             paid += governed;
@@ -193,10 +192,7 @@ impl<'g> EmpireAmenities<'g> {
         if geothermal != 0.0 && has_fissure() {
             paid += geothermal;
         }
-        if per_luxury != 0.0 {
-            paid += per_luxury * game.kinds_improved_in(city, "luxury") as f64;
-        }
-        paid
+        paid + game.amenities_of_a_bazaar(city) as f64
     }
 
     fn paid_by_regional_buildings(&self, city: &City) -> f64 {
@@ -348,7 +344,9 @@ impl<'g> EmpireAmenities<'g> {
         paid.count() as f64
     }
 
-    /// A National Park pays its own city, and the few others nearest to it.
+    /// A National Park pays its own city, and the few others nearest to it. The
+    /// game measures from the first of its four tiles (`63d090`), the one that
+    /// lies farthest south: so on all 66 boards of the logs with one park.
     fn paid_by_parks(&self, city: &City, parks: &[Park]) -> f64 {
         if parks.is_empty() {
             return 0.0;
@@ -361,10 +359,7 @@ impl<'g> EmpireAmenities<'g> {
             if host == city.id {
                 return worth("host_city_amenity");
             }
-            let distance = |it: &City| {
-                let distances = plots.iter().map(|&plot| game.wdist(it.pos, plot));
-                (distances.min(), it.id)
-            };
+            let distance = |it: &City| (game.wdist(it.pos, plots[0]), it.roster_place);
             let own = distance(city);
             let others = game.cities.values();
             let others = others.filter(|it| it.owner == self.pid && it.id != host);
