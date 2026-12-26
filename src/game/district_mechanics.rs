@@ -1357,7 +1357,7 @@ fn a_thanh_is_discounted_and_stays_out_of_the_average() {
     game.players[0]
         .techs
         .extend([crate::name!("bronze_working"), crate::name!("writing")]);
-    let tiles: Vec<Pos> = game.cities[&city].owned_tiles.iter().copied().collect();
+    let tiles: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
     let price = |game: &Game, base: f64| {
         (base * (100.0 + 9.0 * game.game_progress_percent(0)) / 100.0).floor()
     };
