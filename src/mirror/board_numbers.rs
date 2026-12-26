@@ -241,12 +241,14 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
         let (supply, required) = state
             .seat
             .displayed_amenities(city, game.city_local_amenities(city));
+        // The game's own page has the Grand Bazaar's among the luxuries.
+        let bazaar = game.amenities_of_a_bazaar(city);
         put(
             "board_amenities_without_luxuries",
             key(),
             (held.amenities_luxuries >= 0.0)
                 .then_some(held.amenities - held.amenities_luxuries + taken),
-            supply as f64,
+            (supply - bazaar) as f64,
         );
         put(
             "board_amenities_needed",

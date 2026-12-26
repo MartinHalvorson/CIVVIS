@@ -60,6 +60,7 @@ trade-production-to-launch
 
 # Diplomatic fallback on tables that leave Diplomatic Victory on.
 favor-bought-before-congress
+science-seat-races-the-congress  # the seat buys the cheap Congress votes and claims the points for itself instead of voting against the leader
 
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn

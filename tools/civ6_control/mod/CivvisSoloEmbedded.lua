@@ -14,6 +14,21 @@ do
 		pcall(function() Automation.Log("CIVVIS_SOLO embedded " .. reason .. "\n"); end);
 	end
 
+	-- The planner has no reader for these. Whatever it is sent stays in its
+	-- journal to the end of the game, in memory and in every search of it.
+	-- test_workshop_planner_events.py fails when a reader asks for one.
+	local unread = {};
+	for kind in ([[await blocked build_hint dismissed end_turn_wait
+			escort_cap_unresolved export_timing operation_refused orders
+			orders_queue policy_deck_readback policy_deck_request
+			queue_move_departure_released queue_move_departure_wait
+			queued_paths replan_frame
+			settler_barbarian_combat_capture_hold tiles_delta turn
+			turn_retry_settled wc_ballot_context wc_ballot_verdict
+			wc_outcome]]):gmatch("%S+") do
+		unread[kind] = true;
+	end
+
 	-- A complete batch or no answer at all. Match the brain's SQLite rows,
 	-- including the per-frame sequence numbers and its government guard.
 	local function number(field)
@@ -82,6 +97,10 @@ do
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
 		local workers, bridge, alive, started = {}, {}, true, false;
+		-- Older saves have no setting. Only an explicit opt-in can skip a look.
+		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
+		local quickTurns = quick == true or quick == 1;
+		local seats = 0;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
 		local function live()
 			return alive and X.CivvisSoloPlanner == bridge;
@@ -185,6 +204,7 @@ do
 			budget, deadline = limit, begin + slice * scale;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then stop("invalid decision"); return; end
+			request.owner.spent = request.owner.spent + limit - budget;
 			if co.status(request.thread) == "dead" then
 				pending = nil;
 				if X.CivvisSoloOpen ~= open or open.close then stop("late decision"); return; end
@@ -201,8 +221,8 @@ do
 		-- A state closes one frame, even when its answer has no orders.
 		function bridge.connect(seat, config)
 			assert(live() and not started and not workers[seat]);
-			local w = { config = config, events = {}, bytes = 0, seen = {} };
-			workers[seat] = w;
+			local w = { config = config, events = {}, bytes = 0, seen = {}, spent = 0 };
+			workers[seat], seats = w, seats + 1;
 			local port = { live = live };
 			function port.loaded() w.loaded = true; end
 			function port.closing(turn)
@@ -249,6 +269,7 @@ do
 					end);
 				end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
+				if unread[kind] then return; end
 				w.bytes = w.bytes + #line;
 				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
 				w.events[#w.events + 1] = line;
@@ -266,12 +287,20 @@ do
 				local current = payload.government;
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
+				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
 				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"workshop:%s","format":"tsv"}',
 					seat, open.turn, frame, w.plan);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
+			end
+			-- Whether a round in which every seat thinks as long as this one
+			-- has on this turn is a long wait: 2.5 seconds of thinking on a
+			-- fast computer. Counted in checkpoints and not by the clock, so
+			-- a game plays the same on every computer.
+			function port.costly(turn)
+				return quickTurns and w.turn == turn and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;

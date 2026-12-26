@@ -11385,6 +11385,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- `can_declare` fallback whenever `diplomatic_state` is absent.
 				diplomatic_state = relationship,
 				alliance_offers = CivvisK.allianceOffers(diplomacy, otherId, relationship),
+				joint_war_targets = CivvisTrade.jointTargets(pid, otherId),
 				our_grievances_against_them = try(function()
 					if not diplomacy.GetGrievancesAgainst then return nil; end
 					local balance = diplomacy:GetGrievancesAgainst(otherId);
@@ -15147,7 +15148,8 @@ CivvisTrade.COUNTER_REFUSE_GRACE_SECONDS = 2;
 -- A `borders` ask (`aid_gift` verb TRIBUTE_BORDERS) is an agreement PROPOSED in
 -- a session like an alliance, so it is held, refused and closed as one.
 CivvisTrade.agreementAsk = function(session)
-	return session.kind == "peace" or session.kind == "alliance" or session.kind == "borders";
+	return session.kind == "peace" or session.kind == "alliance" or session.kind == "borders"
+		or session.kind == "joint_war";
 end;
 CivvisTrade.proposes = function(session)
 	return CivvisTrade.agreementAsk(session)
@@ -15439,7 +15441,105 @@ end;
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
-CivvisTrade.ask = function(pid, subject, action, kind, turn)
+-- DiplomacyDealView.lua:1356-1421,1431-1476,1782-1797. The seat sees
+-- an available agreement, then specific targets and war types. No rival
+-- research or private contacts are needed. Never clear a working deal here.
+--
+-- At a free-for-all table (`HotseatFreeForAll`) every civilization plays for
+-- itself: two CIVVIS seats think alike and would take each other's invitation,
+-- which is a team. They may ask a player of another mod.
+CivvisTrade.playsApart = function(other)
+	return cfg.HotseatFreeForAll == true and CivvisTrade.seatKind(other) == "civvis";
+end;
+CivvisTrade.jointOptions = function(pid, other)
+	local war = DealAgreementTypes and DealAgreementTypes.JOINT_WAR;
+	if not war or not other or pid == other or not Players[other]:IsAlive()
+			or not Players[other]:IsMajor() then return; end
+	if cfg.SoloSeat == true and other ~= CivvisSolo.person() and not CivvisSolo.fellow(other) then return; end
+	if CivvisTrade.playsApart(other) then return; end
+	local player = Players[pid];
+	local foreign = GameInfo.Civics["CIVIC_FOREIGN_TRADE"];
+	if not foreign or not player:GetCulture():HasCivic(foreign.Index) then return; end
+	local diplomacy = player:GetDiplomacy();
+	if not diplomacy:HasMet(other) or diplomacy:IsAtWarWith(other) then return; end
+	if DealManager.HasPendingDeal(pid, other) or DealManager.HasPendingDeal(other, pid) then return; end
+	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+	if not deal or deal:GetItemCount() ~= 0 then return; end
+	local kind, duration = DealItemTypes.AGREEMENTS, nil;
+	for _, item in ipairs(DealManager.GetPossibleDealItems(pid, other, kind, deal) or {}) do
+		if item.SubType == war and item.IsValid ~= false then duration = item.Duration; break; end
+	end
+	if type(duration) ~= "number" or duration < 0 then return; end
+	local options = {};
+	for _, item in ipairs(DealManager.GetPossibleDealItems(pid, other, kind, war, deal) or {}) do
+		local target, how = item.ForType, item.Parameters and item.Parameters.WarType;
+		if item.SubType == war and item.IsValid ~= false and type(how) == "number" and type(target) == "number"
+				and target ~= pid and target ~= other and Players[target]
+				and Players[target]:IsAlive() and Players[target]:IsMajor()
+				and diplomacy:HasMet(target) and diplomacy:IsAtWarWith(target) == false
+				and not CivvisHotseatTeammate(pid, target) and not CivvisHotseatTeammate(other, target) then
+			options[target] = options[target] or { target = target, how = how, duration = duration };
+		end
+	end
+	return options, deal;
+end;
+CivvisTrade.jointTargets = function(pid, other)
+	local ok, options = pcall(CivvisTrade.jointOptions, pid, other);
+	if not ok or not options or not next(options) then return nil; end
+	local targets = {};
+	for target in pairs(options) do targets[#targets + 1] = target; end
+	table.sort(targets);
+	return targets;
+end;
+-- Re-read every term after validation and again if the session opens
+-- later. A counter or a changed target is never accepted by this path.
+CivvisTrade.sameInvitation = function(pid, other, offer)
+	return try(function()
+		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+		if not offer or deal:GetItemCount() ~= 1 or deal:IsValid() ~= true then return false; end
+		for item in deal:Items() do
+			return item:GetFromPlayerID() == pid and item:GetType() == DealItemTypes.AGREEMENTS
+				and item:GetSubType() == DealAgreementTypes.JOINT_WAR
+				and item:GetValueType() == offer.target and item:GetDuration() == offer.duration
+				and item:GetParameterValue("WarType") == offer.how;
+		end
+	end, false) == true;
+end;
+CivvisTrade.invite = function(pid, other, target, turn)
+	local bySeat = cfg.Hotseat == true and (cfg.SoloSeat == true or CivvisTrade.seatKind(other) ~= "ai");
+	if bySeat then
+		local busy = CivvisTrade.peaceSeatBusy(pid, other, turn);
+		if busy then return false, busy; end
+	end
+	if next(CivvisTrade.sessions) then return false, "joint_war_busy"; end
+	local ok, options, deal = pcall(CivvisTrade.jointOptions, pid, other);
+	local offer = ok and options and options[tonumber(target)];
+	if not offer then return false, "joint_war_unavailable"; end
+	local valid = pcall(function()
+		local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
+		item:SetSubType(DealAgreementTypes.JOINT_WAR);
+		item:SetDuration(offer.duration);
+		item:SetValueType(offer.target);
+		item:SetParameterValue("WarType", offer.how);
+		deal:Validate();
+	end);
+	if not valid or not CivvisTrade.sameInvitation(pid, other, offer) then
+		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
+		return false, "joint_war_terms_changed";
+	end
+	if bySeat then
+		-- Another seat answers on its own turn. Close our session after
+		-- the proposal, even when ordinary AI deal sessions are disabled.
+		local opened, why = CivvisTrade.agreementBySeat(pid, other, turn, offer);
+		if not opened then return false, why; end
+	else
+		local sent = CivvisTrade.ask(pid, other, "PROPOSED", "joint_war", turn, offer);
+		if sent == "quarantined" then return false, sent; end
+	end
+	emit("joint_war_request", { turn = turn, partner = other, target = offer.target, war_type = offer.how });
+	return true, "joint_war_asked";
+end;
+CivvisTrade.ask = function(pid, subject, action, kind, turn, invitation)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
 	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
@@ -15459,7 +15559,7 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn)
 		DealManager.SendWorkingDeal(DealProposalAction[action], pid, subject);
 		return "direct";
 	end
-	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false,
+	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
 	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
@@ -16126,6 +16226,10 @@ end;
 -- says the session is live, or from the tick under `DealAskOnTick`.
 CivvisTrade.putQuestion = function(pid, other, session, sessionID, turn)
 	local trade = CivvisTrade;
+	if session.kind == "joint_war" and not trade.sameInvitation(pid, other, session.invitation) then
+		trade.close(pid, other, "joint_war_terms_changed");
+		return;
+	end
 	local pending = trade.pending[other];
 	if cfg.UnansweredProposalWithdraw == true and cfg.DealCounterRefuse == true
 			and session.kind == "peace" and session.action == "PROPOSED" then
@@ -16717,6 +16821,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 				return;
 			end
 		end
+	elseif session.kind == "joint_war" then
+		local accepted = dealAction == DealProposalAction.ACCEPTED;
+		local submitted = accepted and trade.sameInvitation(pid, other, session.invitation)
+			and try(function() return DealManager.AreWorkingDealsEqual(pid, other); end, false) == true
+			and pcall(function() DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other); end);
+		emit("joint_war_response", { turn = turn, partner = other, accepted = accepted, submitted = submitted });
 	elseif session.kind == "alliance" or session.kind == "borders" then
 		-- See `CivvisAllianceStep`. The rival's ACCEPTED is its verdict, and
 		-- it is sent back ACCEPTED only when both working deals are equal,
@@ -16912,6 +17022,9 @@ CivvisTrade.seatItem = function(item)
 		end
 		out.name = out.name or tostring(sub);
 		if out.name == "JOINT_WAR" or out.name == "THIRD_PARTY_WAR" then out.target = value; end
+		if out.name == "JOINT_WAR" then
+			out.war_type = try(function() return item:GetParameterValue("WarType"); end, nil);
+		end
 		return out;
 	elseif kind == DealItemTypes.GREATWORK then
 		local row = sub ~= nil and try(function() return GameInfo.GreatWorks[sub]; end, nil) or nil;
@@ -16937,7 +17050,8 @@ CivvisTrade.seatSides = function(deal, pid)
 		list[#list + 1] = entry;
 		keys[#keys + 1] = table.concat({ ours and "give" or "get", entry.type,
 			tostring(entry.name or ""), tostring(entry.amount or ""), tostring(entry.duration or ""),
-			tostring(entry.instance or entry.city or entry.unit or entry.target or entry.raw or "") }, "|");
+			tostring(entry.instance or entry.city or entry.unit or entry.target or entry.raw or ""),
+			entry.war_type and tostring(entry.war_type) or nil }, "|");
 	end
 	table.sort(keys);
 	local text, h = table.concat(keys, ";"), 7;
@@ -17367,6 +17481,11 @@ CivvisTrade.seatMirror = function(pid, other, id)
 				if sub ~= nil then copy:SetSubType(sub); end
 				local value = try(function() return item:GetValueType(); end, nil);
 				if value ~= nil then copy:SetValueType(value); end
+				if kind == DealItemTypes.AGREEMENTS and sub ~= nil and sub == DealAgreementTypes.JOINT_WAR then
+					local how = item:GetParameterValue("WarType");
+					if type(how) ~= "number" or type(value) ~= "number" then return nil, "joint_war_terms_changed"; end
+					copy:SetParameterValue("WarType", how);
+				end
 			end
 			copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0);
 			local amount = try(function() return item:GetAmount(); end, nil);
@@ -17432,14 +17551,30 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	local id, round, answers = nil, 1, nil;
 	if action == "ACCEPT" or action == "REJECT" or action == "COUNTER" then
 		local theirs, deal = CivvisTrade.seatTheirs(pid, other);
-		local count;
+		local count, giveNow, getNow;
 		if theirs == true and deal ~= nil then
-			_, _, id, count = CivvisTrade.seatSides(deal, pid);
+			giveNow, getNow, id, count = CivvisTrade.seatSides(deal, pid);
 			-- The same deal's id as its proposer reckons it (`seatSaid`).
-			_, _, answers = CivvisTrade.seatSides(deal, other);
+			answers = select(3, CivvisTrade.seatSides(deal, other));
 		end
 		if theirs ~= true or (count or 0) == 0 then return false, "deal_none_incoming"; end
 		if x ~= nil and math.floor(x) ~= id then return false, "deal_changed"; end
+		if action == "ACCEPT" then
+			for _, side in ipairs({ giveNow, getNow }) do
+				for _, term in ipairs(side) do
+					if term.type == "AGREEMENT" and term.name == "JOINT_WAR" then
+						if CivvisTrade.playsApart(other)
+								or count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
+								or type(term.target) ~= "number" or term.target == pid or term.target == other
+								or CivvisHotseatTeammate(pid, term.target) or CivvisHotseatTeammate(other, term.target)
+								or try(function() return diplomacy:HasMet(term.target)
+									and diplomacy:IsAtWarWith(term.target) == false; end, false) ~= true then
+							return false, "joint_war_unavailable";
+						end
+					end
+				end
+			end
+		end
 		local seen = seat.seen[other];
 		round = (seen ~= nil and seen.id == id and seen.round or 1) + 1;
 	end
@@ -17521,15 +17656,16 @@ CivvisTrade.peaceUnasked = function(other, turn, why)
 	emit("deal_session", { turn = turn, target = other, kind = "peace",
 		action = "PROPOSED", phase = "unasked", why = why });
 end;
--- Our OUTGOING working deal with `other` holds the finished peace. True once
+-- Our OUTGOING working deal with `other` holds a peace or Joint War offer. True once
 -- its session is asked for; `seatSend` sends from inside it.
-CivvisTrade.peaceBySeat = function(pid, other, turn)
-	local session = { kind = "hotseat", action = "PROPOSED", verb = "PEACE", round = 1,
+CivvisTrade.agreementBySeat = function(pid, other, turn, invitation)
+	local session = { kind = "hotseat", action = "PROPOSED", round = 1,
+		verb = invitation and "JOINT_WAR" or "PEACE", invitation = invitation,
 		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
 	CivvisTrade.sessions[other] = session;
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
-		verb = "PEACE", phase = "opening" });
+		verb = session.verb, phase = "opening" });
 	if not CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end) then
 		CivvisTrade.sessions[other] = nil;
 		pcall(function() LuaEvents.CivvisDealSession(other, false, 0); end);
@@ -18430,7 +18566,11 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 	local theirItems = try(function()
 		return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid):GetItemCount();
 	end, 0) or 0;
-	if session.verb == "ACCEPT" and (theirItems > 0 or incomingItems == 0) then
+	if session.verb == "JOINT_WAR" then
+		if session.turn ~= turn or not CivvisTrade.sameInvitation(pid, other, session.invitation) then
+			why = "joint_war_terms_changed";
+		end
+	elseif session.verb == "ACCEPT" and (theirItems > 0 or incomingItems == 0) then
 		-- See `seatMirror`: their deal never reached our INCOMING copy.
 		local mirrored, mirrorWhy = CivvisTrade.seatMirror(pid, other, session.id);
 		if mirrored == nil then why = mirrorWhy; else session.mirrored = true; end
@@ -18438,6 +18578,12 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 		pcall(function() DealManager.CopyIncomingToOutgoingWorkingDeal(pid, other); end);
 		if try(function() return DealManager.AreWorkingDealsEqual(pid, other); end, false) ~= true then
 			why = "deals_not_equal";
+		elseif try(function()
+			local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+			local _, _, id = CivvisTrade.seatSides(deal, pid);
+			return id == session.id;
+		end, false) ~= true then
+			why = "deal_changed";
 		end
 	end
 	if why == nil then
@@ -18464,6 +18610,7 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 		session = sessionID or -1, sent = sent, why = why, held_ms = heldMs,
 		incoming_items = incomingItems, mirrored = session.mirrored,
 		pending_from_them = theirs, pending_from_us = ours });
+	if session.verb == "JOINT_WAR" and not sent then session.failed = why or "not_sent"; end
 	if session.verb == "PEACE" and not sent then
 		session.failed = why or "not_sent";
 		CivvisTrade.restoreAskMarker("peace", other);
@@ -20453,7 +20600,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- `DealSessions = false` this is the direct send it used to be.
 		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
 		if bySession then
-			local opened, whyNot = CivvisTrade.peaceBySeat(pid, subject, turn);
+			local opened, whyNot = CivvisTrade.agreementBySeat(pid, subject, turn);
 			if not opened then
 				if whyNot == "deal_throw" then CivvisTrade.peaceUnasked(subject, turn, whyNot); end
 				return false, 0, whyNot;
@@ -21601,6 +21748,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		kind, verb = direction, "FAVOR=" .. tostring(amount);
 	end
 	-- Hotseat deals between seats: see `CivvisTrade.seatOrder`.
+	if kind == "joint_war" then return CivvisTrade.invite(pid, subject, verb, turn); end
 	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
 	if kind == "sell" then
 		if subject < 0 then return false, "sell_target_unmapped"; end
@@ -25580,12 +25728,19 @@ end
 -- final points median 3 (Culture) and 4 (Religious) against 8 on the Science
 -- seats that race, none of them at 16+; the Religious seats cast no join vote
 -- and banked their Favor. Off unless the tag is armed.
+--
+-- `domination-and-adaptive-race-the-congress`: and a seat assigned Domination
+-- or left to choose its own victory (`civvis`), under `OtherCongressRacer`.
+-- Filmed games against RHAI, 2026-12-24 to 12-26: four of these seats' eight
+-- World Leader ballots put 3 votes against the leader with 169 to 325 Favor in
+-- the bank, and none claimed the points. Off unless the tag is armed.
 CivvisCongressRacer = function(config)
 	if CivvisDiploRacer(config) then return true; end
 	if type(config) ~= "table" or config.DiploRacer == false then return false; end
 	local lane = config.VictoryLane;
 	return (lane == "science" and config.ScienceCongressRacer == true)
-		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true);
+		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true)
+		or ((lane == "domination" or lane == "civvis") and config.OtherCongressRacer == true);
 end
 
 -- ★ FOUR COUNTS RE-READ ON THE DEITY LANE (106 live games, 2026-11-12/13;
@@ -33029,6 +33184,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.strikes = 0;
 	CivvisFrames.revealed = 0;
 	CivvisFrames.movers = 0;
+	CivvisFrames.costly = false;
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
@@ -33244,6 +33400,13 @@ CivvisFrames.observe = function(player, pid, turn)
 		if moves > 0 then movers = movers + 1; end
 	end);
 	CivvisFrames.movers = movers;
+	-- The planner inside the game thinks while the player waits. In a recorded
+	-- Deity game the third look at a turn took a fifth of all its thinking to
+	-- turn 142, and in eight such games it gave 3% of the orders. The second
+	-- look always stays, and so does a third one while thinking is short,
+	-- which with five rivals it is for about the first 40 turns.
+	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
+		and CivvisSolo.channel.costly(turn);
 end;
 
 -- Why another frame should open now, or nil: frames are enabled, the cap is
@@ -33255,7 +33418,7 @@ CivvisFrames.why = function()
 	if CivvisFrames.strikes > 0 and current < CivvisFrames.max() then
 		return "strike";
 	end
-	if current < CivvisFrames.replanMax()
+	if current < CivvisFrames.replanMax() and not CivvisFrames.costly
 			and CivvisFrames.revealed > 0 and CivvisFrames.movers > 0 then
 		return "revealed";
 	end

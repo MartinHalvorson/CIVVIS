@@ -4825,12 +4825,18 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The victory this seat was dealt when `keeps_its_assignment` was set. A
+    /// live game's mod reads this one for its Congress ballot
+    /// (`config.VictoryLane`) even after the planner took another lane.
+    dealt_lane: Option<VictoryTarget>,
     /// `diplomat-founds-for-the-mahabodhi`: see
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
     diplomat_founds_for_the_mahabodhi: bool,
-    /// Whether that rule holds the Religion target for a seat assigned
-    /// Diplomacy.
+    /// Whether that rule holds the Religion target for the seat.
     diplomat_founding: bool,
+    /// Whether that rule has given the seat Diplomacy, after which it leaves
+    /// the seat's lane alone.
+    diplomacy_taken: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -4872,9 +4878,14 @@ pub struct AdvancedAi {
     culture_and_religion_build_the_statue: bool,
     /// `culture-and-religion-race-the-congress`: a Culture or Religious
     /// seat's Diplomatic Victory ballot runs the racer too. Live only, like
-    /// `science_seat_races_the_congress`: the simulator never reads it.
+    /// `science_seat_races_the_congress`.
     #[allow(dead_code)]
     culture_and_religion_race_the_congress: bool,
+    /// `domination-and-adaptive-race-the-congress`: the racer's ballot for a
+    /// Domination seat and for one that chooses its own victory. Live only,
+    /// like `science_seat_races_the_congress`.
+    #[allow(dead_code)]
+    domination_and_adaptive_race_the_congress: bool,
     /// `domination-seat-appoints-pingala-first`: a Domination target spends
     /// its first Governor titles on Pingala in its largest city and her
     /// Researcher promotion instead of the opening's Magnus, and keeps her
@@ -5796,6 +5807,11 @@ pub struct AdvancedAi {
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.
     defender_gold_outlasts_the_full_garrison: bool,
+    /// `duel-grows-first-then-guards`: a seat with one rival builds no Walls to
+    /// turn 60, gives one city the Colosseum from turn 85, and from turn 110
+    /// keeps its army close to the rival's. See
+    /// `advanced/duel_grows_first_then_guards.rs`. Off by default.
+    duel_grows_first_then_guards: bool,
     /// `duel-lead-holds-the-handed-lane`: a two-civilization Domination seat
     /// that has handed Expansion to its lane on a quarter's lead keeps the
     /// lane while it still leads by a tenth. See
@@ -8116,8 +8132,9 @@ pub struct AdvancedAi {
     science_seat_builds_the_statue: bool,
     /// `science-seat-races-the-congress`: a Science seat's Diplomatic Victory
     /// ballot runs the racer. Live only: `tools/civ6_play.py` reads the armed
-    /// tag and the agent's `CivvisCongressRacer` casts the ballot, so the
-    /// simulator never reads this field.
+    /// tag and the agent's `CivvisCongressRacer` casts the ballot, so no
+    /// tournament game reads this field. A bench seat that plays as a live one
+    /// does (`diplomacy/live_world_leader.rs`).
     #[allow(dead_code)]
     science_seat_races_the_congress: bool,
     /// `settler-shelters-from-the-war-2`: version two, which shelters only
@@ -9650,6 +9667,13 @@ mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
+/// Free what the settling sites of the last board were priced with. For a
+/// caller whose next board is a new one, as in the Workshop mod.
+#[cfg(feature = "embedded-orders")]
+pub fn forget_settling_boards() {
+    settling::forget_boards();
+    settlement_value::forget_boards();
+}
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
@@ -9936,6 +9960,10 @@ mod duel_capital_ring_holds_the_one_blow_tests;
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod duel_grows_first_then_guards;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11765,8 +11793,10 @@ impl AdvancedAi {
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
+            diplomacy_taken: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            domination_and_adaptive_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -12166,8 +12196,11 @@ impl AdvancedAi {
     /// It also opens an unassigned seat as a live one and leaves out the wars on a
     /// stronger founder or Culture leader, which no live seat has
     /// (`AdvancedAi::plays_as_a_live_seat`).
+    ///
+    /// Call it once the seat has its victory: that one is the lane it was dealt.
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
+        self.dealt_lane = self.victory_target;
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {
@@ -19352,6 +19385,9 @@ impl AdvancedAi {
                 .or_default()
                 .insert(key.to_owned());
         }
+        // `duel-grows-first-then-guards`: a hint names no early Walls either.
+        // The board is thrown away, so nothing is given back.
+        let _ = preview.hold_the_early_walls(&mut board, pid);
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
@@ -20257,6 +20293,7 @@ impl AdvancedAi {
                 let from_idx = s.queue[cursor];
                 cursor += 1;
                 let next_distance = s.dist[from_idx] + 1;
+                let from_tile = &tiles[from_idx];
                 for &nb_u32 in g.map.neighbor_indices(from_idx).as_slice() {
                     let nb_idx = nb_u32 as usize;
                     if s.seen_gen[nb_idx] == cur_gen {
@@ -20272,7 +20309,7 @@ impl AdvancedAi {
                     } else {
                         true
                     };
-                    if !traversable {
+                    if !traversable || g.cliff_stands_between(from_tile, tile) {
                         continue;
                     }
                     if let Some(owner) = tile
@@ -20298,7 +20335,7 @@ impl AdvancedAi {
     }
 
     /// Static future-route distances for a land Settler leaving `origin`.
-    /// Occupancy is deliberately ignored — units move — while terrain,
+    /// Occupancy is deliberately ignored — units move — while terrain, cliffs,
     /// embarkation, Ocean access, city centers, wars and borders are facts the
     /// eventual walker cannot wish away.
     fn future_settler_routes(&self, g: &Game, pid: usize, origin: Pos) -> BTreeMap<Pos, usize> {
@@ -21750,7 +21787,7 @@ impl AdvancedAi {
             return false;
         }
         let needed = if stand.is_finite() && stand > 0.0 {
-            stand * per_turn * (turns as f64).powf(1.5)
+            stand * per_turn * crate::math::powf(turns as f64, 1.5)
         } else {
             0.0
         };

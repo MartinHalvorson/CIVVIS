@@ -104,7 +104,7 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                if g.players[city.owner].is_minor {
+                if g.players[city.owner].is_minor && !final_war_enemy(g, pid, city.owner) {
                     return None;
                 }
                 // People and districts lost do not end a war; the city does.

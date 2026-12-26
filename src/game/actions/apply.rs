@@ -38,6 +38,7 @@ impl Action {
                 | Action::Ranged { .. }
                 | Action::AirRebase { .. }
                 | Action::Paradrop { .. }
+                | Action::Jump { .. }
                 | Action::AirStrike { .. }
                 | Action::AirPatrol { .. }
                 | Action::ContributeProject { .. }
@@ -191,6 +192,7 @@ impl Game {
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
+            | Action::Jump { unit, .. }
             | Action::AirStrike { unit, .. }
             | Action::AirPillage { unit, .. }
             | Action::PriorityTarget { unit, .. }
@@ -323,6 +325,7 @@ impl Game {
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
             Action::Paradrop { unit, to } => self.do_paradrop(pid, *unit, *to),
+            Action::Jump { unit, to } => self.do_jump(pid, *unit, *to),
             Action::AirStrike { unit, target } => self.do_air_strike(pid, *unit, *target),
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
