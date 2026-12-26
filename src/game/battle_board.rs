@@ -85,7 +85,7 @@ impl Game {
             + self.siege_trait_bonus(unit)
             + self.ground_strength(unit, city.pos)
             + self.vs_bonus(unit, city.owner)
-            + self.matchup_bonus_against_player(unit, city.owner)
+            + self.matchup_bonus_against_player(unit.owner, city.owner)
             - self.ranged_district_penalty(unit);
         Some((melee, ranged))
     }

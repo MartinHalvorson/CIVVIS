@@ -170,15 +170,21 @@ fn cyber_warfare_is_for_neither_aircraft_nor_robots() {
         ("bomber", 0.0),
         ("giant_death_robot", 0.0),
     ] {
-        let given = gives(kind, |game| {
-            game.players[1].techs.insert(crate::name!("computers"));
-            game.players[1]
-                .techs
-                .insert(crate::name!("telecommunications"));
-            assert!(game.player_era(1) >= 7);
-            hold(game, "cyber_warfare");
-        });
-        assert_eq!(given, [bonus; 2], "{kind}");
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("modern_armor", 1, THEIRS);
+        let read = |game: &Game| {
+            let foe = &game.units[&foe];
+            [true, false].map(|attacking| game.matchup_bonus(ours, foe, attacking))
+        };
+        let plain = read(&game);
+        hold(&mut game, "cyber_warfare");
+        let held = read(&game);
+        assert_eq!(
+            [held[0] - plain[0], held[1] - plain[1]],
+            [bonus; 2],
+            "{kind}"
+        );
     }
 }
 

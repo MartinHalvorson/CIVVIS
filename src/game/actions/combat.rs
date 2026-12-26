@@ -20,6 +20,9 @@ use crate::game::combat_ledger::EdgeBlow;
 use crate::game::strength_reach::Reach;
 use crate::shared_sort::SharedSort;
 
+/// `ERA_INFORMATION`, counted from the Ancient Era.
+const INFORMATION_ERA: usize = 7;
+
 /// `CLASS_ANTI_AIR`. The Giant Death Robot shoots at aircraft too, but its one
 /// tag is its own.
 fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
@@ -246,17 +249,15 @@ impl Game {
     /// Expansion2/Data/Expansion1_Leaders.xml:781-788: the major-civilization
     /// unit modifier is Amount=3 with DeltaWithOpponent=true. It applies on
     /// defense against a ranged shot too, before the wound penalty.
-    pub(in crate::game) fn matchup_bonus_against_player(&self, u: &Unit, opponent: usize) -> f64 {
-        let owner = u.owner;
+    pub(in crate::game) fn matchup_bonus_against_player(
+        &self,
+        owner: usize,
+        opponent: usize,
+    ) -> f64 {
         let mut bonus = 0.0;
         bonus += self.betrayal_strength_against(owner, opponent);
         bonus += self.visibility_combat_bonus(owner, opponent);
         bonus += self.wars_of_religion_strength(owner, opponent);
-        // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
-        // civilization in the Information Era or later.
-        if self.player_era(opponent) >= 7 && self.reaches(Reach::SurfaceCard, u) {
-            bonus += self.policy_effect(owner, crate::name!("combat_vs_information_era"));
-        }
         bonus
     }
 
@@ -264,8 +265,18 @@ impl Game {
         let u = &self.units[&uid];
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
-        let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
-            + self.matchup_bonus_against_player(u, opponent.owner)
+        // `CYBER_WARFARE_INFO_FUTURE_BUFF` asks the era of the unit it meets, not
+        // of its owner, and a city or an Encampment has none.
+        let cyber = if self.unit_era(opponent.kind.as_str()) >= INFORMATION_ERA
+            && self.reaches(Reach::SurfaceCard, u)
+        {
+            self.policy_effect(u.owner, crate::name!("combat_vs_information_era"))
+        } else {
+            0.0
+        };
+        let mut bonus = cyber
+            + self.gaesatae_unit_bonus(u, opponent.kind)
+            + self.matchup_bonus_against_player(u.owner, opponent.owner)
             + self.emergency_strength_against_units(u.owner, opponent.owner);
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
@@ -797,7 +808,7 @@ impl Game {
         let attack_base = self.unit_ranged_attack_strength(&attacker)
             + self.ground_strength(&attacker, target)
             + self.vs_bonus(&attacker, defender)
-            + self.matchup_bonus_against_player(&attacker, defender)
+            + self.matchup_bonus_against_player(attacker.owner, defender)
             + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
             + self.siege_trait_bonus(&attacker)
             - self.ranged_district_penalty(&attacker);
@@ -1645,7 +1656,7 @@ impl Game {
             .map_or(0.0, |owner| {
                 let aircraft = &self.units[&uid];
                 self.vs_bonus(aircraft, owner)
-                    + self.matchup_bonus_against_player(aircraft, owner)
+                    + self.matchup_bonus_against_player(aircraft.owner, owner)
                     + self.ground_strength(aircraft, target)
             });
         let district_attack = effective_strength(
@@ -2367,7 +2378,7 @@ impl Game {
             + self.siege_trait_bonus(shooter)
             + self.ground_strength(shooter, city.pos)
             + self.vs_bonus(shooter, city.owner)
-            + self.matchup_bonus_against_player(shooter, city.owner)
+            + self.matchup_bonus_against_player(shooter.owner, city.owner)
             - self.ranged_district_penalty(shooter);
         Some((
             effective_strength(attack, shooter.hp),

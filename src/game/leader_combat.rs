@@ -344,7 +344,7 @@ impl Game {
     /// give no more than one.
     #[inline]
     fn enkidu_strength(&self, owner: usize, foe: usize) -> f64 {
-        if self.comrades_against(owner, foe).next().is_some() {
+        if self.is_a_common_foe(owner, foe) && self.comrades_against(owner, foe).next().is_some() {
             ENKIDU
         } else {
             0.0

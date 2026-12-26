@@ -3879,7 +3879,10 @@ fn military_alliance_shares_war_production_vision_and_promotions() {
     game.at_war.insert(pair(1, 2));
     assert_eq!(game.item_prod_mult(0, city, Some(&item)), baseline + 0.15);
     let warrior = game.spawn_test_unit("warrior", 0, position);
-    assert_eq!(game.vs_bonus(&game.units[&warrior], 2), 5.0);
+    let against = |game: &Game| game.vs_bonus(&game.units[&warrior], 2);
+    assert_eq!(against(&game), 0.0, "the ally's war alone");
+    game.at_war.insert(pair(0, 2));
+    assert_eq!(against(&game), 5.0);
     game.remove_unit(warrior);
 
     let first_sight = *game.map.tiles.keys().next().unwrap();
