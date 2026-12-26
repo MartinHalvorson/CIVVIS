@@ -610,6 +610,7 @@ impl Game {
             (c.wall_hp, self.city_max_wall_hp(c))
         };
         let c = self.cities.get_mut(&cid).unwrap();
+        let last_struck = c.last_attacked;
         c.last_attacked = self.turn;
         let before_hp = c.hp;
         if wall > 0 && max > 0 {
@@ -624,6 +625,14 @@ impl Game {
             c.hp -= dmg;
         }
         let (after_hp, after_wall) = (c.hp, c.wall_hp);
+        self.tally_city_blow(
+            attacker,
+            cid,
+            last_struck,
+            wall > 0 && max > 0,
+            before_hp.max(0) - after_hp.max(0),
+            wall - after_wall,
+        );
         self.chronicle.siege.blows += 1;
         self.chronicle.siege.damage += i64::from(before_hp - after_hp);
         if wall > 0 && after_wall == 0 {
