@@ -44,7 +44,7 @@
 
 use super::siege_production::{BREAKER_MATCH_CITY_HEAL, BREAKER_MATCH_DEFAULT_TURNS};
 use super::*;
-use crate::game::{effective_strength, expected_damage, Unit};
+use crate::game::{expected_damage, Unit};
 
 impl AdvancedAi {
     /// Whether `pid` has unlocked the Giant Death Robot's Particle Beam Siege
