@@ -4411,6 +4411,12 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // 43 live six-player Deity games against RHAI v5 (2026-12-16 to 12-24): a
+    // healthy field soldier of ours stood next to an unguarded enemy Builder
+    // or Settler, at war with its owner, on 46 unit-turns and took it on 4.
+    // The capture came after the unit's post, healing and scouting. Opt-in;
+    // see `advanced/free_capture_comes_first.rs`.
+    Gene { tag: "free-capture-comes-first", field: "free_capture_comes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_free_capture_comes_first, disable: AdvancedAi::disable_free_capture_comes_first },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers

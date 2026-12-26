@@ -543,6 +543,9 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `free-capture-comes-first`; see
+        /// `advanced/free_capture_comes_first.rs`.
+        free_capture_comes_first => enable_free_capture_comes_first, disable_free_capture_comes_first;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

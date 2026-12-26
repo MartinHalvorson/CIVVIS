@@ -6554,6 +6554,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `free-capture-comes-first`: at war, a soldier beside an unguarded
+    /// enemy Settler or Builder takes it before its other orders when no
+    /// enemy soldier is near. See `advanced/free_capture_comes_first.rs`.
+    /// Off by default.
+    free_capture_comes_first: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -9573,6 +9578,10 @@ mod doomed_capture_reads_the_host;
 /// `founding-waits-out-the-raiders`: see
 /// `advanced/founding_waits_out_the_raiders.rs`.
 mod founding_waits_out_the_raiders;
+/// `free-capture-comes-first`: a free enemy Settler or Builder one step away
+/// is taken before the unit's other orders. See
+/// `advanced/free_capture_comes_first.rs`.
+mod free_capture_comes_first;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
@@ -11772,6 +11781,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            free_capture_comes_first: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------

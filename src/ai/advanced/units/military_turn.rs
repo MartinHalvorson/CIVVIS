@@ -151,6 +151,13 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         decline_settlers: bool,
     ) -> bool {
+        // `free-capture-comes-first`: an unguarded enemy Settler or Builder
+        // one step away, with no enemy soldier near, is taken before the
+        // unit's post, its healing or its scouting. `None` with the gene off.
+        // See `advanced/free_capture_comes_first.rs`.
+        if let Some(acted) = self.free_capture_first_step(g, pid, uid, decline_settlers) {
+            return acted;
+        }
         if let Some(acted) = self.keeps_its_post(g, pid, uid, plan) {
             return acted;
         }
@@ -384,7 +391,12 @@ impl AdvancedAi {
         None
     }
 
-    fn assigned_to_a_siege(&self, g: &Game, pid: usize, uid: u32) -> bool {
+    pub(in crate::ai::advanced) fn assigned_to_a_siege(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+    ) -> bool {
         (self.siege_train || self.siege_positive_damage_budget)
             && self.force_groups.iter().any(|group| {
                 group.domain == ForceDomain::Land
