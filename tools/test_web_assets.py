@@ -3040,7 +3040,7 @@ Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], polic
   policies: ["discipline"], available_policies: ["discipline", "survey"]});
 assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
 state.me.civics.push("political_philosophy");
-assert.match(empireGovernment(), /cannot be changed right now/);
+assert.match(empireGovernment(), /on a turn you finish a civic/);
 over = true;
 assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
