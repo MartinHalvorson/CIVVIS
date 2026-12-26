@@ -2,7 +2,7 @@
 //! when nothing it reads has moved, so a game plays exactly as it did when
 //! every restart started empty.
 use super::super::*;
-use super::{ground_change_reach, SettlementAtlasTest, SETTLEMENT_ATLAS_TEST};
+use super::{ground_change_reach, growth_reach, SettlementAtlasTest, SETTLEMENT_ATLAS_TEST};
 use crate::ai::run_game;
 use crate::game::GameOptions;
 use crate::world::Tile;
@@ -74,7 +74,7 @@ fn every_kept_site_derives_what_it_kept() {
 }
 
 /// Change one plot at a time and value every site around it: none moves
-/// beyond `ground_change_reach`.
+/// beyond `ground_change_reach`, nor its growth part beyond `growth_reach`.
 #[test]
 fn no_site_reads_ground_beyond_its_reach() {
     let (game, _) = played(3_770_003, SettlementAtlasTest::default());
@@ -110,18 +110,21 @@ fn no_site_reads_ground_beyond_its_reach() {
         }),
         ("sailable", &|t| t.assumed_navigable = !t.assumed_navigable),
     ];
-    let read = |game: &Game, at: Pos| -> Vec<(Pos, u64, u64)> {
+    let read = |game: &Game, at: Pos| -> Vec<(Pos, u64, [u64; 2])> {
         let sites = game.wdisk(at, 6).into_iter();
         let sites = sites.filter(|&site| game.map.tiles.contains_key(&site));
-        let value = |site| {
-            let value = ai.settlement_static_value_uncached(game, 0, site);
+        let sites: Vec<(Pos, Option<f64>)> = sites.map(|site| (site, None)).collect();
+        let values = ai.settlement_static_values_uncached(game, 0, &sites);
+        let read = |(site, value): (Pos, super::SiteValue)| {
             let score = ai.settlement_prefilter_score_with_water_science_wonder(game, 0, site);
-            (site, value.to_bits(), score.to_bits())
+            let rest = [value.whole.to_bits(), score.to_bits()];
+            (site, value.growth.to_bits(), rest)
         };
-        sites.map(value).collect()
+        values.into_iter().map(read).collect()
     };
     let plots: Vec<Pos> = game.map.tiles.keys().copied().step_by(23).collect();
     let mut moved = 0;
+    let mut growth_moved = 0;
     for &at in &plots {
         let before = read(&game, at);
         let old = game.map.tiles[&at];
@@ -143,9 +146,34 @@ fn no_site_reads_ground_beyond_its_reach() {
                     );
                     moved += 1;
                 }
+                if was.1 != is.1 {
+                    let away = game.wdist(at, is.0);
+                    assert!(
+                        reach.is_some_and(|reach| away <= growth_reach(reach)),
+                        "{name} at {at:?} moves the growth at {:?}, {away} tiles away",
+                        is.0
+                    );
+                    growth_moved += 1;
+                }
             }
             *game.map.tiles.get_mut(&at).unwrap() = old;
         }
     }
     assert!(moved > 1_000, "only {moved} values moved");
+    assert!(growth_moved > 500, "only {growth_moved} growths moved");
+}
+
+/// A growth part handed back in gives the value the site derives whole.
+#[test]
+fn a_kept_growth_part_gives_the_same_value() {
+    let (game, _) = played(3_770_004, SettlementAtlasTest::default());
+    let ai = AdvancedAi::new();
+    let bare: Vec<(Pos, Option<f64>)> = game.map.tiles.keys().map(|&at| (at, None)).collect();
+    let whole = ai.settlement_static_values_uncached(&game, 0, &bare);
+    let grown: Vec<_> = whole.iter().map(|(at, v)| (*at, Some(v.growth))).collect();
+    let again = ai.settlement_static_values_uncached(&game, 0, &grown);
+    assert!(whole.len() > 1_000);
+    for ((at, first), (_, second)) in whole.iter().zip(&again) {
+        assert_eq!(first.whole.to_bits(), second.whole.to_bits(), "{at:?}");
+    }
 }
