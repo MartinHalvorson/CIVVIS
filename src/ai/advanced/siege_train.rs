@@ -2526,7 +2526,7 @@ impl AdvancedAi {
                 if spec.ranged_strength > 0.0 {
                     strength -= 17.0;
                 }
-                expected_damage(effective_strength(strength, unit.hp), defense)
+                expected_damage(g.shot_strength(unit, strength), defense)
                     * if spec.siege { 1.0 } else { 0.5 }
             })
             .sum()

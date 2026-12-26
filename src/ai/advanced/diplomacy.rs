@@ -232,10 +232,12 @@ impl AdvancedAi {
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
         // Likewise, never accept a friendship or alliance with a rival an
-        // active `city_campaign` plan already targets, nor with anybody where
-        // only conquest wins.
+        // active `city_campaign` plan already targets, nor with a stronger
+        // rival tourists have begun to visit, nor with anybody where only
+        // conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
+                || self.culture_leader_bars_pact(g, pid, partner)
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
@@ -725,6 +727,9 @@ impl AdvancedAi {
                     // `faith-war-at-match-point-2`: nor a founder whose faith
                     // threatens our religious veto. Never off.
                     && !self.faith_war_v2_bars_pact(g, pid, other.id)
+                    // Nor a stronger rival tourists have begun to visit. See
+                    // `advanced/culture_leader_war.rs`.
+                    && !self.culture_leader_bars_pact(g, pid, other.id)
             })
             .max_by(|left, right| {
                 let score = |other: usize| {
@@ -1834,6 +1839,9 @@ impl AdvancedAi {
                             // `advanced/faith_war_before_the_flip.rs`.
                             || (deal.peace
                                 && self.faith_war_keeps_the_war(g, pid, deal.from))
+                            // See `advanced/culture_leader_war.rs`.
+                            || (deal.peace
+                                && self.culture_leader_war_is_kept(g, pid, deal.from))
                             // `open-city-is-the-objective`: see
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
@@ -2028,6 +2036,7 @@ impl AdvancedAi {
         // `faith-war-before-the-flip`: see
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
+        self.culture_leader_war_track(g, pid);
         for other in &rivals {
             // Nothing ends the war a world plays out to its last
             // civilization, so nobody asks.
@@ -2169,6 +2178,10 @@ impl AdvancedAi {
                 // `advanced/faith_war_before_the_flip.rs`.
                 if self.faith_war_keeps_the_war(g, pid, *other) {
                     self.journal_faith_war_keeps(g, pid, *other, false);
+                    continue;
+                }
+                // See `advanced/culture_leader_war.rs`.
+                if self.culture_leader_war_is_kept(g, pid, *other) {
                     continue;
                 }
                 // `open-city-is-the-objective`: no peace while an open city
@@ -2361,6 +2374,11 @@ impl AdvancedAi {
         // turn several of its spreaders can be condemned at once. The turn's
         // one declaration. See `advanced/faith_strike.rs`.
         if self.faith_strike_opening(g, pid) {
+            return;
+        }
+        // The war on a stronger rival that is winning by Culture. The turn's one
+        // declaration. See `advanced/culture_leader_war.rs`.
+        if self.culture_leader_war_opening(g, pid) {
             return;
         }
         // `faith-war-before-the-flip`: a defensive war on a founder whose

@@ -28291,6 +28291,33 @@ CivvisQueue.warPending = function(player, pid, row, turn)
 		or CivvisQueue.strikeWarPending(player, pid, row, turn);
 end;
 
+-- A Guru's patient can be on the way. In single-20261225T185725Z-p3
+-- t126 the host refused the heal, then reported the wounded Inquisitor's
+-- two steps to the adjacent plot. Only wait on an earlier accepted walk
+-- of our own. A legal heal always goes first. Never keep a unit handle.
+CivvisQueue.waitForPatient = function(pid, guru)
+	local heal = OP.UNITOPERATION_RELIGIOUS_HEAL;
+	if not guru or not heal or canOperate(guru, heal) then return false; end
+	return try(function()
+		local faith = guru:GetReligionType();
+		if type(faith) ~= "number" or faith < 0 or (guru:GetReligiousHealCharges() or 0) <= 0
+				or (guru:GetMovesRemaining() or 0) <= 0 then return false; end
+		local x, y = guru:GetX(), guru:GetY();
+		for _, id in ipairs(CivvisQueue.order) do
+			local walk = CivvisQueue.pending[id];
+			local to = walk and walk.opening_verb == "MOVE_TO" and walk.expect;
+			if to and Map.GetPlotDistance(x, y, to.x, to.y) == 1 then
+				local other = liveUnit(pid, id);
+				if other and (other:GetDamage() or 0) > 0 and other:GetReligionType() == faith
+						and Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) > 1 then
+					return true;
+				end
+			end
+		end
+		return false;
+	end, false);
+end;
+
 -- Native 131233 t68 and 2026-12-20/21 live games: an awake ranged unit shared
 -- its city with a land-combat unit whose MOVE_TO was in the same batch (either
 -- earlier or later). Because UnitManager.RequestOperation(MOVE_TO) is
@@ -29644,6 +29671,16 @@ CivvisQueue.drain = function(player, pid, turn)
 						emit("queue_war_wait_released", { turn = turn, unit = subject,
 							waited = entry.war_wait });
 						entry.war_wait = nil;
+					end
+				end
+				-- At the ordinary grace limit, let applyOrder ask the host
+				-- one last time. A refusal still cancels the Guru's tail.
+				if ready and entry.patient_wait then
+					if entry.wait < grace and CivvisQueue.waitForPatient(pid, unit) then
+						ready = false;
+					else
+						emit("queue_guru_wait_ended", { turn = turn, unit = subject, waited = entry.wait });
+						entry.patient_wait = nil;
 					end
 				end
 				if ready and entry.departure_wait ~= nil and entry.departure_wait.move then
@@ -33467,6 +33504,14 @@ local function applyOrders(player, pid, turn, rows)
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
 				end
+			elseif queueOn and isUnit and row.verb == "RELIGIOUS_HEAL"
+					and CivvisQueue.waitForPatient(pid, liveUnit(pid, subject)) then
+				ordered[index] = true;
+				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.pending[subject].patient_wait = true;
+				CivvisQueue.pending[subject].paced_first = true;
+				firstRun[subject] = {};
+				emit("queue_guru_wait", { turn = turn, unit = subject });
 			elseif sentryWake ~= nil then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);

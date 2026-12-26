@@ -157,15 +157,21 @@ class _LogReader:
         self.delivered: str | None = None
         self._draining = False
 
-    def _blocks(self, *, quiet_open=False):
+    # A reader with an outer retry loop can recover from refused calls even
+    # before the first game. A missing log is normal until that game starts.
+    retry_errors = False
+
+    def _blocks(self, *, quiet_open=False, require_log=False):
         # One stat per pump even on Windows, where each stat opens the file.
         try:
             status = self.path.stat()
-        except OSError:
-            if self._draining:
+        except OSError as error:
+            if self._draining or require_log or (self.retry_errors and not isinstance(error, FileNotFoundError)):
                 raise
             return
         if not stat.S_ISREG(status.st_mode):
+            if self.retry_errors or require_log:
+                raise OSError(f"Expected a regular log file at {self.path}")
             return
         end = status.st_size
         if end < self.offset:  # The game restarted and truncated the log.
@@ -179,11 +185,11 @@ class _LogReader:
                     handle.seek(self.offset)
                     raw = handle.read(min(_READ_BYTES, end - self.offset))
             except OSError:
-                if quiet_open and not self._draining:
+                if quiet_open and not (self._draining or self.retry_errors or require_log):
                     return
                 raise
             if not raw:
-                if self._draining:
+                if self._draining or require_log:
                     raise OSError("Automation.log shortened during a relay")
                 return
             # A refused read, including another refusal on retry, must not
@@ -459,8 +465,10 @@ class HotseatLogDemux(_LogReader):
         if self.on_move is not None:
             self.on_move(before, moved)
 
-    def pump(self) -> int:
-        """Copy what the game wrote since the last pump. Windows can refuse any
+    def pump(self, *, require_log: bool = False) -> int:
+        """A companion with a running game can retry a refused or missing log.
+
+        Copy what the game wrote since the last pump. Windows can refuse any
         call while memory is short (WinError 1450, 2026-12-25), so a pump that
         raises loses nothing: the next one first writes what this one could not,
         or reads again what this one had not finished reading."""
@@ -469,7 +477,7 @@ class HotseatLogDemux(_LogReader):
             self._follow()
         total = 0
         stamp = None
-        for raw, last in self._blocks(quiet_open=True):
+        for raw, last in self._blocks(quiet_open=True, require_log=require_log):
             before = self.offset, self.partial, self.delivered, self._decoder.getstate()
             try:
                 copied, stamp = self._read(raw, last, stamp)
