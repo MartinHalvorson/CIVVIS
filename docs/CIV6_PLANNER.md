@@ -92,3 +92,29 @@ A game can reject or defer an individual move even when the code matches.
 Check the [site and companion artifacts](CIV6_WORKSHOP.md#compare-the-three-builds-before-publishing)
 separately. A passing check on one revision says nothing about an older
 copy still installed by Steam.
+## Isolated game check on macOS
+
+On a Mac with Civ VI installed and closed, run from the checkout that
+built the candidate. Allow a few minutes for each launch. This command
+validates the staged files, plays five rounds with three computer rivals,
+then loads the penultimate autosave in another profile and plays two rounds.
+
+```sh
+python3 tools/workshop_trial.py /tmp/CivvisRelease --turns 5 --reload
+```
+
+The lab uses its game lock and fresh homes. Only the lab controller plays
+the human slot. The mod keeps its real ID and all its bytes. When this Mac
+subscribes to an older version, a read restriction on the child process
+hides just that item from the test game. The installed copy stays in place.
+The check requires the staged gameplay script path, the planner import,
+the selected ruleset and lineup, and complete in-game dispatch receipts
+for every CIVVIS seat. With the default lineup it compares the active draw
+with the save property and requires the same assignments on reload. Only
+aggregate results leave the scratch profiles.
+
+Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
+or `--lineup split` to check the other rulesets and alternating opponents.
+This check covers the opening while all computer players are alive.
+Use a short run. Winning or eliminating a rival early makes the test
+inconclusive.
