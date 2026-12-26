@@ -57,6 +57,8 @@ do
 		assert(co.resume(test) and co.status(test) == "suspended");
 		local ok, returned = co.resume(test);
 		assert(ok and returned == true and co.status(test) == "dead");
+		-- A failed include cannot reuse an image left by another load.
+		CivvisPlanner = nil;
 		include("CivvisPlanner");
 		local code = CivvisPlanner;
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
@@ -193,7 +195,17 @@ do
 			return port;
 		end
 
+		-- UI contexts load in either order. Invite this game's agents
+		-- synchronously once all contexts are present. Only a successfully
+		-- included body can acknowledge the invitation.
+		local wanted;
+		function bridge.wants(id) return live() and wanted and wanted[id]; end
 		local function start(list)
+			if started or not live() then return false; end
+			wanted = {};
+			for _, id in ipairs(list) do wanted[id] = true; end
+			pcall(function() LuaEvents.CivvisSoloPlannerReady(); end);
+			wanted = nil;
 			local assigned = {};
 			for _, id in ipairs(list) do
 				local w = workers[id];
