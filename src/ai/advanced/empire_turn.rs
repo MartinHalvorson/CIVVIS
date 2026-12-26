@@ -1512,6 +1512,7 @@ impl AdvancedAi {
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
         self.scratch_crew(g, pid);
+        self.scratch_colosseum(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
