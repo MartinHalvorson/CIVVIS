@@ -1392,8 +1392,7 @@ impl Game {
                 continue;
             };
             let partnership_bonus = |member: usize| {
-                if self.players[member].government.as_deref() == Some("democracy")
-                    || self.has_policy(member, "gov_democracy")
+                if self.government_sum(member, |effects| effects.alliance_points) > 0.0
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25

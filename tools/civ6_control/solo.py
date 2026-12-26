@@ -317,6 +317,8 @@ def build(target: Path, *, supplement: bool = False) -> Path:
 def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     """Every script's settings by seat, `workshop.BASE_SEAT` for the turn scripts."""
     base = {key: config.get(key) for key in ("RunTag", "HarnessRun", "OrdersDb", "HarnessFreshSeconds")}
+    # An older app would silently deal the mixed roster for the new options.
+    base["SoloRoster"] = config.get("SoloRoster", False)
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)

@@ -27,6 +27,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
@@ -489,6 +490,10 @@ impl CityYieldNames {
         })
     }
 }
+
+/// Amenities over a city's need at which it is Euphoric, a level the league's
+/// rules add over Ecstatic. Its yields are Ecstatic's.
+const EUPHORIC_AMENITIES: i64 = 8;
 
 const WYT_T_WATER: u8 = 1;
 const WYT_T_PASSABLE: u8 = 2;
@@ -7417,6 +7422,7 @@ impl Game {
                 let government = self.gov_effects(route.owner);
                 iys.food += government.allied_suzerain_trade_food;
                 iys.production += government.allied_suzerain_trade_production;
+                iys.gold += government.allied_suzerain_trade_gold;
                 // ...and the destination half, paid to the city receiving it.
                 iys.food += self.policy_effect(route.owner, names.allied_suzerain_trade_food);
                 iys.production +=
@@ -7675,7 +7681,6 @@ impl Game {
     fn add_government_building_yields(
         &self,
         city: &City,
-        has_palace: bool,
         names: &CityYieldNames,
         per_building: Yields,
         ys: &mut Yields,
@@ -7695,10 +7700,63 @@ impl Game {
                     && !city.pillaged_buildings.contains(*building)
                     && self.building_district_is_active(city, building)
             })
-            .count()
-            + usize::from(has_palace);
+            .count();
         for _ in 0..government_buildings {
             ys.add(per_building);
+        }
+    }
+
+    /// What a government of the league's rules pays a city for its districts
+    /// and buildings, flat.
+    #[cold]
+    #[inline(never)]
+    fn add_government_holding_yields(
+        &self,
+        city: &City,
+        eff: &crate::rules::GovEffects,
+        ys: &mut Yields,
+    ) {
+        for district in [
+            crate::name!("government_plaza"),
+            crate::name!("diplomatic_quarter"),
+        ] {
+            if self.city_has_active_district_family(city, district) {
+                ys.add(eff.government_district_yields);
+            }
+        }
+        if eff.monument_yields != Yields::default()
+            && self.city_has_active_building_family(city, crate::name!("monument"))
+            && self.city_specialty_district_count(city) > 0
+        {
+            ys.add(eff.monument_yields);
+        }
+        if eff.renaissance_walls_culture != 0.0
+            && self.city_has_active_building_family(city, crate::name!("renaissance_walls"))
+        {
+            ys.culture += eff.renaissance_walls_culture;
+        }
+    }
+
+    /// ... and in percent, for its districts and its Amenities.
+    #[cold]
+    #[inline(never)]
+    fn add_government_holding_pct(
+        &self,
+        city: &City,
+        eff: &crate::rules::GovEffects,
+        names: &CityYieldNames,
+        pct: &mut Yields,
+    ) {
+        if self.city_has_active_district_family(city, names.campus) {
+            pct.science += eff.campus_science_pct;
+        }
+        if self.city_has_active_district_family(city, names.commercial_hub) {
+            pct.gold += eff.commercial_hub_gold_pct;
+        }
+        if eff.euphoric_yield_pct != 0.0 && self.city_amenity_surplus(city) >= EUPHORIC_AMENITIES {
+            pct.gold += eff.euphoric_yield_pct;
+            pct.culture += eff.euphoric_yield_pct;
+            pct.faith += eff.euphoric_yield_pct;
         }
     }
 
@@ -8169,11 +8227,14 @@ impl Game {
         if eff.government_building_yields != Yields::default() {
             self.add_government_building_yields(
                 city,
-                has_palace,
                 names,
                 eff.government_building_yields,
                 &mut ys,
             );
+        }
+        let by_holdings = eff.pays_a_city_by_what_it_holds();
+        if by_holdings {
+            self.add_government_holding_yields(city, &eff, &mut ys);
         }
         // `CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION` and
         // `_ENCAMPMENT_PRODUCTION`: two rows, and a city with both has both.
@@ -8191,6 +8252,9 @@ impl Game {
         pct.production += eff.production_pct + district_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
+        if by_holdings {
+            self.add_government_holding_pct(city, &eff, names, &mut pct);
+        }
         if let Some(gov) = est_gov {
             pct.gold += eff.governor_gold_pct;
             pct.science += gov.science_pct;
@@ -9307,44 +9371,32 @@ impl Game {
         Some(improvement.to_string())
     }
 
-    /// Exact completion awards for a district project in this city. Keeping
-    /// this calculation shared lets AI search value the same whole-percent
-    /// progression, Governor, government, and Congress modifiers that the
-    /// authoritative completion path will eventually apply.
+    /// The Great Person points a district project pays when it is finished, the
+    /// one figure the completion and the AI's price of the project read. They
+    /// grow with the game's progress and with nothing else: no government,
+    /// Governor or Patronage resolution raises them (`docs/FIDELITY.md`, "Great
+    /// Person bonuses add up").
     pub(crate) fn project_completion_gpp_awards(
         &self,
         pid: usize,
-        cid: u32,
         project: &str,
     ) -> BTreeMap<String, f64> {
         let Some(spec) = self.rules.projects.get(project) else {
             return BTreeMap::new();
         };
         let progress = self.game_progress_ratio(pid);
-        let city_multiplier =
-            1.0 + self.governor_effect(pid, cid, crate::name!("great_people_pct")) / 100.0;
-        let empire_multiplier = 1.0
-            + (self.gov_effects(pid).great_people_pct
-                + self.policy_effect(pid, crate::name!("great_people_pct")))
-                / 100.0;
         spec.completion_gpp
             .iter()
             .map(|(kind, base_points)| {
-                // PointProgressionParam1=800: interpolate from the base
-                // award to eight times that award, then floor before local
-                // and empire modifiers.
-                let points = (base_points * (1.0 + 7.0 * progress)).floor();
-                let congress_multiplier = if self.congress_effect_active("patronage", "A", kind) {
-                    2.0
-                } else if self.congress_effect_active("patronage", "B", kind) {
+                // PointProgressionParam1=800: from the base award to eight
+                // times it, a whole number. No log shows a project finished
+                // under the resolution's other half, which stops the class.
+                let points = if self.congress_effect_active("patronage", "B", kind) {
                     0.0
                 } else {
-                    1.0
+                    (base_points * (1.0 + 7.0 * progress)).floor()
                 };
-                (
-                    kind.clone(),
-                    points * city_multiplier * empire_multiplier * congress_multiplier,
-                )
+                (kind.clone(), points)
             })
             .collect()
     }

@@ -1,7 +1,7 @@
 -- What a rival's cities build next. Civ VI's own AI holds an auction between
 -- armies, walls, wonders and everything else, and schools often lose it: at turn
 -- 100 of our Deity test games a third of its cities had no Campus and half had no
--- University. Here schools go first, and the auction decides the rest.
+-- University. Give each specialty its own priorities before the common schools.
 --
 -- An order is the one the production panel gives a player (ProductionPanel.lua:
 -- 334-420 and 2119-2135). It is only for something the game says this city can
@@ -32,12 +32,14 @@ end
 -- What to look for in a city that has nothing under way, by the rival's lane.
 local schools = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"}
 local cityPlans = {
+    foundry = {"BUILDING_WORKSHOP", "BUILDING_FACTORY", "DISTRICT_INDUSTRIAL_ZONE"},
+    swing = {"BUILDING_CONSULATE", "BUILDING_CHANCERY", "DISTRICT_DIPLOMATIC_QUARTER"},
+    siege = {"BUILDING_ARMORY", "BUILDING_MILITARY_ACADEMY", "BUILDING_BARRACKS", "DISTRICT_ENCAMPMENT"},
     tourist = {"BUILDING_AMPHITHEATER", "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "DISTRICT_THEATER",
-        "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_BROADCAST_CENTER", "BUILDING_RESEARCH_LAB",
-        "BUILDING_WORKSHOP"},
-    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS",
-        "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP"},
+        "BUILDING_BROADCAST_CENTER"},
+    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "DISTRICT_HOLY_SITE"},
 }
+local airPlan = {"BUILDING_HANGAR", "BUILDING_AIRPORT", "DISTRICT_AERODROME"}
 local otherPlan = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
     "BUILDING_WORKSHOP", "BUILDING_FACTORY"}
 local neighborYield = {
@@ -122,18 +124,31 @@ local function plazaWorth(plot)
     end
     return score
 end
+
+-- Placing a district takes the tile out of use. Among equally good sites
+-- spare the tile a citizen works or a Builder improved (PlotToolTip.lua:652,670).
+local function unusedSite(plot)
+    return read(plot, "GetWorkerCount", 0) == 0 and read(plot, "GetImprovementType", -1) < 0
+end
+
 local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
     local yieldRow = yield and GameInfo.Yields and GameInfo.Yields[yield]
-    local best, highest, most
+    local best, highest, most, unused
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot and (not fits or fits(plot, player)) then
             local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index)
                 or row.DistrictType == "DISTRICT_GOVERNMENT" and plazaWorth(plot) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
-            if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
-                best, highest, most = plot, height, worth
+            if not best or height > highest or height == highest and worth > most then
+                best, highest, most, unused = plot, height, worth, nil
+            elseif height == highest and worth == most then
+                if unused == nil then unused = unusedSite(best) end
+                local free = unusedSite(plot)
+                if free and not unused or free == unused and index < best:GetIndex() then
+                    best, unused = plot, free
+                end
             end
         end
     end
@@ -164,14 +179,14 @@ local function plannedDistrict(player, city, queue, row, yield, district, idle)
     end
 end
 
-local function nextOrder(player, city, queue, plan, settled, idle)
+local function nextOrder(player, city, queue, plan, settled, idle, skip)
     local has = {}
     for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = district end
     for _, name in ipairs(plan) do
         for _, choice in ipairs(cityChoices[name] or {}) do
             if choice.kind == "BUILDING" then
                 if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
-            elseif settled then
+            elseif settled and choice.row ~= skip then
                 local order = plannedDistrict(player, city, queue, choice.row, neighborYield[name], has[name], idle)
                 if order then return order end
             end
@@ -182,19 +197,19 @@ end
 -- Work that can wait for a school: walls, wonders, Encampments, city projects and,
 -- in peace, soldiers. The game keeps what a city has already put into it. The Statue
 -- of Liberty never waits: its four points can win the game.
-local function canWait(hash, atWar)
+local function canWait(hash, atWar, keepArmy)
     local row = GameInfo.Buildings[hash]
     if row and row.BuildingType == "BUILDING_STATUE_LIBERTY" then return false end
     if row then
         if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end
-        return row.PrereqDistrict == "DISTRICT_ENCAMPMENT"
+        return not keepArmy and row.PrereqDistrict == "DISTRICT_ENCAMPMENT"
     end
     row = GameInfo.Districts[hash]
-    if row then return row.DistrictType == "DISTRICT_ENCAMPMENT" end
+    if row then return not keepArmy and row.DistrictType == "DISTRICT_ENCAMPMENT" end
     row = GameInfo.Projects[hash]
     if row then return not row.SpaceRace end
     row = GameInfo.Units[hash]
-    return row ~= nil and not atWar and (row.Combat or 0) > 0
+    return row ~= nil and not atWar and not keepArmy and (row.Combat or 0) > 0
 end
 
 -- A completed but pillaged Spaceport needs work before it can launch.
@@ -444,16 +459,31 @@ local function firstTemple(player, taken, atWar)
     local faith = own >= 0 and GameInfo.Religions[own]
     if not faith or faith.Pantheon then return end
     local best, order, pace = nil, nil, -1
+    local damaged = false
     for _, city in player:GetCities():Members() do
         local queue, buildings = city:GetBuildQueue(), city:GetBuildings()
         local current = queue:GetCurrentProductionTypeHash()
+        local idle = not current or current == 0
         for _, choice in ipairs(cityChoices.BUILDING_TEMPLE or {}) do
             local row = choice.row
-            if current == row.Hash or read(buildings, "HasBuilding", false, row.Index) then return end
-            local free = not current or current == 0 or canWait(current, atWar)
-            local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
-            if free and not taken[city:GetID()] and rate > pace and canMake(queue, row) then
-                best, order, pace = city, buildOrder(row, "BUILDING"), rate
+            if current == row.Hash then return end
+            if read(buildings, "HasBuilding", false, row.Index) then
+                if not read(buildings, "IsPillaged", false, row.Index) then return end
+                -- A damaged Temple rules out a new one. An idle city can
+                -- restore it in one turn. Its Apostles follow the city's
+                -- majority religion (ProductionPanel.lua:1284-1290, 2073).
+                if not damaged then best, order = nil, nil end
+                damaged = true
+                if idle and not taken[city:GetID()] and (not best or city:GetID() < best:GetID())
+                        and read(read(city, "GetReligion"), "GetMajorityReligion", -1) == own
+                        and canMake(queue, row) and read(queue, "GetTurnsLeft", 0, row.Hash) == 1 then
+                    best, order = city, buildOrder(row, "BUILDING")
+                end
+            elseif not damaged and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
+                local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+                if rate > pace and canMake(queue, row) then
+                    best, order, pace = city, buildOrder(row, "BUILDING"), rate
+                end
             end
         end
     end
@@ -875,7 +905,9 @@ local function directCities(id, lane, job, support)
     if settled and not guard and job ~= "LASER" then
         local short, own = votesLeft(player, diplo)
         local finish = job == "STATUE" and own <= 4
-        if finish or (short < own and short <= 12) then claimStatue(player, taken, atWar, finish) end
+        if finish or (job == "CONGRESS" and own <= 12) or (short < own and short <= 12) then
+            claimStatue(player, taken, atWar, finish)
+        end
         if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
@@ -887,6 +919,12 @@ local function directCities(id, lane, job, support)
         science, engineer = peopleForSpace()
         science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
     end
+    -- Civ VI applies these orders after the callback. Ask for a single
+    -- Diplomatic Quarter even if several cities offer it on the same turn.
+    local quarter = GameInfo.Districts.DISTRICT_DIPLOMATIC_QUARTER
+    local quarterOrdered = false
+    local specialty = lane == "siege" and job == "AIR" and airPlan or cityPlans[lane]
+    if job == "INDUSTRY" and lane == "moonshot" then specialty = cityPlans.foundry end
     -- With a soldier for every city the next one can wait too.
     local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
@@ -909,10 +947,20 @@ local function directCities(id, lane, job, support)
         local here = city:GetID() == site
         local unit = here and current and GameInfo.Units[current]
         local others = unit and (unit.UnitType == "UNIT_BUILDER" or unit.UnitType == "UNIT_MILITARY_ENGINEER")
-        if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar)) then
+        -- A conqueror keeps its military queue even at peace. Otherwise
+        -- the very next turn could replace its new Encampment with a school.
+        if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar, lane == "siege")) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
-                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled, idle)
+            if not order and idle and specialty then
+                -- Start a Prophet bid as soon as the second city is in.
+                local ready = settled or job == "FOUND" and player:GetCities():GetCount() >= 2
+                order = nextOrder(player, city, queue, specialty, ready, true, quarterOrdered and quarter)
+                if order and quarter and order[CityOperationTypes.PARAM_DISTRICT_TYPE] == quarter.Hash then
+                    quarterOrdered = true
+                end
+            end
+            order = order or nextOrder(player, city, queue, idle and otherPlan or schools, settled, idle)
                 or here and nextOrder(player, city, queue, sitePlan, settled, idle)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
