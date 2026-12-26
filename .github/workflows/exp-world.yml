@@ -1,0 +1,146 @@
+name: exp-world
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): how soon a first visit draws its world from the lighter file
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-world.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-world-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          BRANCH: 'agent/win-arm-4gb/claude-weak-laptop/lighter-first-world-20261226T044430Z-6259'
+          ROUNDS: '4'
+          JOBS: 'phone:,laptop:,fast:,slowphone:'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Linux runner. First visits over one shared slow line to the live /test files: as they are, and with the lighter world file of a branch, by turns."""
+          import collections, http.server, json, os, pathlib, re, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, hashlib
+          BRANCH = os.environ["BRANCH"]; HOST = "www.civvis.ai"; SITE = "https://" + HOST
+          def sh(line, **k): return subprocess.run(line, shell=True, capture_output=True, text=True, **k)
+          r = sh(f"git sparse-checkout disable; git fetch -q --depth 1 origin {BRANCH} && git checkout -q FETCH_HEAD -- beta tools"); print("branch", r.returncode, r.stderr[-200:], flush=True)
+          sys.path.insert(0, "beta"); import headless
+          if not shutil.which("brotli"): sh("sudo apt-get install -y -q brotli")
+          def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
+          page = get(SITE + "/test/").read().decode(); live = get(SITE + "/test/" + re.search(r"shim\.js\?v=\w+", page).group(0)).read().decode()
+          def once(text, a, b): assert text.count(a) == 1, (text.count(a), a[:90]); return text.replace(a, b)
+          def pack(b):
+              n = threading.get_ident(); pathlib.Path(f"p{n}").write_bytes(b); subprocess.run(["brotli", "-q", "11", "--lgwin=24", "-f", "-o", f"p{n}.br", f"p{n}"], check=True); return pathlib.Path(f"p{n}.br").read_bytes()
+          source = pathlib.Path("beta/shim.js").read_text(); grid = source[source.index("// <globe-grid>"):source.index("// </globe-grid>")]
+          small = sh("npx --yes esbuild --minify-whitespace --minify-syntax", input=grid).stdout.strip(); assert "function globeGrid" in small, small[:300]
+          # How long the grid takes in the visit, kept where the report is.
+          light = once(live, "opening=>opening&&opening.state&&opening.rules&&opening.gene_program?opening:null", "opening=>{if(!opening||!opening.state||!opening.rules)return null;const map=opening.state.map;if(map?.planet?.seams){const t=performance.now();map.planet=globeGrid(map.planet);window.__grid=performance.now()-t}return opening}")
+          light = once(light, 'left:new Set(["state","rules","gene_program"])', 'left:new Set(["state","rules"])'); light = once(light, 'url.pathname==="/gene-program"&&!url.search?name="gene_program":', "")
+          light = light.replace('(function(){"use strict";', '(function(){"use strict";' + small + ";", 1); assert "function globeGrid" in light
+          app_at = re.search(r"assets/app\.js\?v=\w+", page).group(0); app = get(SITE + "/test/" + app_at).read().decode()
+          now_app = app; e = re.search(r'const (\w+)=fetchJSON\("/gene-program"\)\.catch\(\(\)=>null\),', app); wait = f",GENE_PROGRAM=await {e.group(1)};"
+          app = once(app, e.group(0), 'fetchJSON("/gene-program").then(g=>{GENE_PROGRAM=g;const k=document.getElementById("geneprogramtrack");state&&k&&!inClosedSidebarSection(k)&&drawGeneProgram()}).catch(()=>{});const '); app = once(app, wait, ";")
+          JS = "text/javascript; charset=utf-8"; over = {"now": {"/test/shim.js": (JS, pack(live.encode())), "/test/assets/app.js": (JS, pack(now_app.encode()))}, "light": {"/test/shim.js": (JS, pack(light.encode())), "/test/assets/app.js": (JS, pack(app.encode()))}}
+          print("shim", len(over["now"]["/test/shim.js"][1]), "->", len(over["light"]["/test/shim.js"][1]), "| app", len(over["now"]["/test/assets/app.js"][1]), "->", len(over["light"]["/test/assets/app.js"][1]), "| parts on the live lane:", "engine-halves" in live, flush=True)
+          pathlib.Path("relight.mjs").write_text("""import fs from 'node:fs'; import {globeGridOf, withSeams} from './beta/bake_openings.mjs';
+          const grid = globeGridOf(fs.readFileSync('beta/shim.js', 'utf8')); for (const f of process.argv.slice(2)) { const t = fs.readFileSync(f, 'utf8'), rules = t.lastIndexOf(',"rules":{'), genes = t.lastIndexOf(',"gene_program":');
+            const state = Buffer.from(t.slice('{"state":'.length, rules)), out = withSeams(state, grid), back = JSON.parse(out); const cells = !!back.map?.planet?.seams; if (cells) back.map.planet = grid(back.map.planet);
+            const text = '{"state":' + out + t.slice(rules, genes) + '}'; JSON.parse(text); fs.writeFileSync(f, text); console.log(f, t.length, '->', text.length, 'seams', cells, 'same', JSON.stringify(back) === JSON.stringify(JSON.parse(state))); }""")
+          import concurrent.futures, gzip
+          def world(at):
+              b = get(SITE + "/test/" + at).read(); b = gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b; f = re.sub(r"\W", "_", at.split("?")[0]); pathlib.Path(f).write_bytes(b); r = get(SITE + "/test/" + at, "br"); assert r.headers.get("Content-Encoding") == "br", r.headers; return at, f, (r.headers.get("Content-Type"), r.read())
+          def seeds(bank): return [f"assets/openings/{w.get('at', '')}{s}.json.gz?v={v}" for w in [bank, *bank.get("modes", {}).values()] for s, v in w["seeds"].items()]
+          pathlib.Path("bank.js").write_text(live[re.search(r"OPENING_BANK\s*=\s*", live).end():]); pathlib.Path("bank_read.js").write_text(r"""const s = require('fs').readFileSync('bank.js', 'utf8'); let d = 0, q = '', i = 0; for (; i < s.length; i++) { const c = s[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; } else if ('"\'`'.includes(c)) q = c; else if (c === '{') d++; else if (c === '}' && --d === 0) break; } console.log(JSON.stringify(eval('(' + s.slice(0, i + 1) + ')')));""")
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              worlds = list(pool.map(world, dict.fromkeys(seeds(json.loads(sh("node bank_read.js").stdout))))); made = sh("node relight.mjs " + " ".join(f for _, f, _ in worlds)); print(made.stdout, made.stderr[-900:], flush=True)
+              for (at, _, was), body in zip(worlds, pool.map(lambda w: pack(pathlib.Path(w[1]).read_bytes()), worlds)): over["now"]["/test/" + at.split("?")[0]] = was; over["light"]["/test/" + at.split("?")[0]] = (was[0], body); print(f"  {at.split('/')[-1][:40]} {len(was[1])} -> {len(body)} bytes sent", flush=True)
+          KINDS = {"slowphone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=44), "phone": dict(cpu=4, down=5e6, ms=.08, w=412, h=823, mobile=True, wait=18), "fast": dict(cpu=4, down=6e7, ms=.03, w=1366, h=720, mobile=False, wait=12), "laptop": dict(cpu=2, down=1e7, ms=.05, w=1366, h=720, mobile=False, wait=12)}
+          kept, lock, line, rate, sent, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], [], ["now"]
+          def published(status, kind, coded, body):
+              """A page of the site says by its host's name that it is the site's (web/index.html); this one is told so."""
+              if "text/html" not in kind: return status, kind, coded, body
+              if coded == "br": pathlib.Path("h.br").write_bytes(body); body = subprocess.run(["brotli", "-d", "-c", "h.br"], capture_output=True, check=True).stdout
+              elif coded == "gzip": import gzip; body = gzip.decompress(body)
+              text, n = re.subn(r"/\(\^\|\\\.\)civvis\\\.ai\$[^/]*/\.test\(location\.hostname\)", "true", body.decode()); print("  page told it is the site's:", n, flush=True)
+              return status, kind, "br", pack(text.encode())
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  path = self.path.split("?")[0]
+                  if path in over[arm[0]]: status, kind, coded, body = 200, over[arm[0]][path][0], "br", over[arm[0]][path][1]
+                  else:
+                      with lock:
+                          if self.path not in kept:
+                              try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = published(r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read())
+                              except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
+                      status, kind, coded, body = kept[self.path]
+                  began = time.time(); time.sleep(rate[1])
+                  try:
+                      self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+                      if coded: self.send_header("Content-Encoding", coded)
+                      self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path and path != "/test/shim.js" else "no-cache"); self.end_headers()
+                      for i in range(0, len(body), 4096):
+                          piece = body[i:i + 4096]
+                          with line: time.sleep(max(0, len(piece) * 8 / rate[0] - .00007))
+                          self.wfile.write(piece)
+                      sent.append((path.split("/")[-1], len(body), began, time.time()))
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True; request_queue_size = 128
+              def handle_error(self, *_): pass
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://127.0.0.1:{port}"
+          WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
+            window.__wf = setInterval(() => { if (window.CIVVIS_WORLD_FILE) { clearInterval(window.__wf); CIVVIS_WORLD_FILE.then(() => { m.world = now(); }); } }, 5); const step = () => { const told = window.__civvisBeta; m.grid = window.__grid; at('drawn', document.documentElement?.classList.contains('seat-known')); at('engine', told?.ready); at('rest', told?.rest?.held); if (told?.restWanted) at('wanted', true); if (told?.error) m.error = told.error; for (const n of [2, 5, 10, 20]) at('turn ' + n, (told?.lastTurn || 0) >= n); m.last = told?.lastTurn; m.baked = told?.opening?.baked; m.differed = told?.opening?.differed; setTimeout(step, 20); }; step(); })()"""
+          rows = collections.defaultdict(list); BIN = headless.find_chrome()
+          def visit(kind, page_, which, again=False, prof=None):
+              k = KINDS[kind]; arm[0] = which; keep = prof is not None; prof = prof or tempfile.mkdtemp(prefix="exp-"); dp = headless.free_port()
+              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: tab = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{dp}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  dev = headless.Devtools(tab["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); went = dev.call("Page.navigate", {"url": base + "/test/" + page_ + os.environ.get("QUERY", "")}); m = {}
+                  if went and went.get("errorText"): print("  navigation:", went, flush=True)
+                  while time.time() - start < k["wait"]:
+                      time.sleep(1); m = dev.evaluate("window.__m || {}")
+                      if m.get("engine") and (m.get("turn 5") or time.time() - start > k["wait"] - 4): break
+                  m["files"] = [(n, s // 1000, round(a - start, 1), round(b - start, 1)) for n, s, a, b in list(sent) if s > 200000]; m["store"] = dev.evaluate("location.origin === 'null' ? [location.href, document.body?.innerText.slice(0, 200)] : [localStorage.getItem('civvis-engine-seen'), localStorage.getItem('civvis-engine-parts')].map(v => v && v.slice(0, 60))")
+                  if again: time.sleep(1.5); dev.call("Browser.close", wait=False) if again else None; time.sleep(1.5)
+                  return m, prof
+              finally:
+                  run.terminate(); time.sleep(.5); run.kill(); sh(f"pkill -9 -f remote-debugging-port={dp}")
+                  if not again: shutil.rmtree(prof, ignore_errors=True)
+          KEYS = ("first", "world", "grid", "drawn", "engine", "turn 2", "turn 5"); JOBS = [tuple(j.split(":")) for j in os.environ["JOBS"].split(",")]
+          for page_ in dict.fromkeys(p for _, p in JOBS): visit("laptop", page_, "now"); visit("laptop", page_, "light")
+          for round_ in range(int(os.environ.get("ROUNDS", "3"))):
+              for kind, page_ in JOBS:
+                  rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
+                  for which in (("now", "light") if round_ % 2 == 0 else ("light", "now")):
+                      m, _ = visit(kind, page_, which); rows[kind, page_, which].append(m)
+                      print(f"  {kind} /{page_} {which}: " + ", ".join(f"{q} {m[q]:.0f}" for q in KEYS if m.get(q)) + f", baked {m.get('baked')}, last turn {m.get('last')}{' ERROR ' + m['error'] if m.get('error') else ''} | " + ", ".join(f"{n} {s} KB {a}-{b}" for n, s, a, b in m["files"] if "wasm" in n) + f", differed {m.get('differed')}", m["store"] if round_ == 0 else "", flush=True)
+                  rate[:] = [1e9, 0]
+          for (kind, page_, which), r in sorted(rows.items()): print(f"== {kind} /{page_} {which} ({len(r)}): " + ", ".join(f"{q} {statistics.median(v):.0f} ({min(v):.0f}-{max(v):.0f})" for q in KEYS if (v := [x[q] for x in r if x.get(q)])), flush=True)
+          EOF_PY
+          python "$RUNNER_TEMP/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
