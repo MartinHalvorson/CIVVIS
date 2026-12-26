@@ -2233,6 +2233,16 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
+    /// [`Self::can_produce`] for one unit after another, asked of one menu.
+    pub(crate) fn can_train(&self, pid: usize, cid: u32) -> impl Fn(Name) -> bool + '_ {
+        let may_build = !(self.is_arena() && self.tactics.production == 0);
+        let menu = may_build.then(|| Menu::of(self, pid, cid));
+        move |unit| {
+            menu.as_ref()
+                .is_some_and(|menu| menu.offers(&Item::Unit { unit }))
+        }
+    }
+
     /// The wall the city could build now: none while the one it has is damaged. Each tier
     /// stands on the one below it, so there is never a choice of two.
     pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
