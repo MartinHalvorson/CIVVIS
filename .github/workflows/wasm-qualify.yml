@@ -1,5 +1,5 @@
 name: wasm-qualify
-# TEMPORARY, on this branch only: one revision's engine built four ways.
+# TEMPORARY, on this branch only: one revision's engine under one changed setting each.
 on:
   workflow_dispatch:
     inputs:
@@ -8,18 +8,25 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
 jobs:
-  four-ways:
+  settings:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
-        flags: [last, every]
-        lto: [thin, fat]
+        include:
+          - {name: simd, guided: '-Ctarget-feature=+simd128'}
+          - {name: savings8, drop: 'inline-savings-(multiplier|profitable-multiplier)=1'}
+          - {name: hotcall3000, limits: 'hot-callsite-threshold=250 hot-callsite-threshold=3000'}
+          - {name: calls100, limits: 'inline-threshold=30 inline-threshold=100'}
+          - {name: nosplit, drop: 'hot-cold-split=true|hotcoldsplit-max-params=24'}
+          - {name: preinline, record: 'yes', every: '-Cllvm-args=-preinline-threshold=900'}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto }}
+      CARGO_PROFILE_RELEASE_LTO: thin
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/scripts/publish-fetch.sh
@@ -29,23 +36,54 @@ jobs:
           targets: wasm32-unknown-unknown
           components: llvm-tools
       - run: bash .github/scripts/install-apt-packages.sh binaryen brotli
-      - if: matrix.flags == 'last'
+      - if: matrix.record != 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-every-thin
+          path: before
+          run-id: 51885075874
+          github-token: ${{ github.token }}
+      - name: The one setting
+        env:
+          GUIDED: ${{ matrix.guided }}
+          DROP: ${{ matrix.drop }}
+          LIMITS: ${{ matrix.limits }}
+          EVERY: ${{ matrix.every }}
         run: |
-          git fetch --no-tags --depth=1 origin main
-          git checkout FETCH_HEAD -- beta/publish.sh tools/engine_profile.py tools/engine_cache.py
+          python3 - <<'PY'
+          import os, re, pathlib
+          p = pathlib.Path('tools/engine_profile.py'); s = p.read_text(); was = s
+          if os.environ['GUIDED']:
+              s = s.replace('GUIDED = (', 'GUIDED = ("%s", ' % os.environ['GUIDED'], 1)
+          if os.environ['DROP']:
+              at = s.index('GUIDED = ('); end = s.index(')\n', at)
+              s = s[:at] + re.sub(r'"-Cllvm-args=-(%s)",?\s*' % os.environ['DROP'], '', s[at:end]) + s[end:]
+          p.write_text(s)
+          q = pathlib.Path('beta/publish.sh'); t = q.read_text(); then = t
+          if os.environ['LIMITS']:
+              a, b = os.environ['LIMITS'].split()
+              t = re.sub(r'(?<![\w-])' + re.escape(a) + r'(?!\d)', b, t)
+          if os.environ['EVERY']:
+              t = t.replace('inline_args+=(-C "llvm-args=-${knob', 'inline_args+=(-C "llvm-args=-${knob', 1)
+              t = t.replace('\nengine_build=(', '\ninline_args+=(%s)\nengine_build=(' % os.environ['EVERY'], 1)
+          q.write_text(t)
+          assert s != was or t != then
+          PY
+          git diff -- tools beta
+          if [ -d before ]; then mv before/engine-profile engine-profile; fi
       - name: The record
+        if: matrix.record == 'yes'
         run: |
           time ./beta/publish.sh --commit "${{ inputs.source_ref }}" --make-engine-profile "$PWD/engine-profile/engine.profdata"
           cat engine-profile/engine.profdata.json
       - name: The engine
         run: |
           time ./beta/publish.sh --commit "${{ inputs.source_ref }}" --out "$PWD/qualification" --symbols-out "$PWD/wasm-symbols" --engine-profile "$PWD/engine-profile/engine.profdata"
-          ls -l qualification/*.wasm* "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/civvis.wasm"
+          ls -l qualification/*.wasm*
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-${{ matrix.flags }}-${{ matrix.lto }}
+          name: engine-${{ matrix.name }}
           path: |
             qualification/civvis*.wasm
             wasm-symbols
-            engine-profile
           retention-days: 7

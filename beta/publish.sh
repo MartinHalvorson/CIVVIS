@@ -290,12 +290,18 @@ if command -v wasm-opt >/dev/null; then
   # unchanged (-0.00/-0.06/+0.03% on seeds 7/11/23), CPU fully compiled
   # -3.4% and compile time -13%, every game identical (watched, played and
   # save/load answer hashes).
+  #
+  # `--low-memory-unused` lets a constant added to an address go into the load
+  # or store itself. It holds of this module: its first 1,024 bytes are the far
+  # end of the stack, a megabyte deep. Without it Binaryen must allow for an
+  # address that wraps round to them.
+  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused --optimize-added-constants-propagate "$raw_wasm")
   if [ -n "$symbols_out" ]; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
+    "${shrink[@]}" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
   else
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
+    "${shrink[@]}" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
