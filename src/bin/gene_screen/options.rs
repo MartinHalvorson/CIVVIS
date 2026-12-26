@@ -302,6 +302,7 @@ impl Profile {
             handicap_rivals: false,
             journal_seeds: BTreeSet::new(),
             journal_base: String::new(),
+            journal_detail: false,
         }
     }
 
@@ -419,6 +420,14 @@ impl Profile {
                     })
                 })
                 .collect();
+        }
+        // `--journal-detail`: those journals keep the working under each
+        // decision as well.
+        self.journal_detail = present(args, "--journal-detail");
+        if self.journal_detail && self.journal_seeds.is_empty() {
+            refuse(
+                "--journal-detail says how much --journal SEED,... keeps: name the seeds".into(),
+            );
         }
     }
 

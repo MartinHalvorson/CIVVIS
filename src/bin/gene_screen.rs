@@ -3437,6 +3437,9 @@ struct Profile {
     journal_seeds: BTreeSet<u64>,
     /// The `--out` path the journal files are named after.
     journal_base: String,
+    /// `--journal-detail`: the journal keeps the working under each decision
+    /// too (`Level::Detail`: the candidates scored, each unit's steps).
+    journal_detail: bool,
 }
 
 /// ⭐ WHICH MAJOR SEATS THE FIELD PINS, AND TO WHAT — one entry per major
@@ -8538,7 +8541,7 @@ mod tests {
             None,
         );
         let mut lines = Vec::new();
-        let cursor = drain_journal(&journal, 0, &mut lines);
+        let cursor = drain_journal(&journal, 0, Level::Decision, &mut lines);
         assert_eq!(
             lines,
             [
@@ -8547,11 +8550,25 @@ mod tests {
             ]
         );
         assert_eq!(cursor, 3, "the cursor also passes filtered detail");
-        assert_eq!(drain_journal(&journal, cursor, &mut lines), cursor);
+        assert_eq!(
+            drain_journal(&journal, cursor, Level::Decision, &mut lines),
+            cursor
+        );
         assert_eq!(
             lines.len(),
             2,
             "the next drain must not duplicate a decision"
+        );
+        // `--journal-detail` keeps the working too, each line of it marked.
+        let mut working = Vec::new();
+        drain_journal(&journal, 0, Level::Detail, &mut working);
+        assert_eq!(
+            working,
+            [
+                "t123 p4 Research Researching satellites | the next launch technology",
+                "t123 p4 Research · candidate scores",
+                "t123 p4 Policies Slotted bastions",
+            ]
         );
     }
 
