@@ -2318,6 +2318,11 @@ impl Game {
                     Some(Item::Project { project }) => {
                         ch.u64(7);
                         ch.u64(u64::from(project.id()));
+                        // It pays for the work that goes into it this turn: see
+                        // `Game::project_work_this_turn`.
+                        ch.u64(Self::leftover_production(c).to_bits());
+                        let project = Item::Project { project: *project };
+                        ch.u64(self.item_cost_for_city(c.owner, cid, &project).to_bits());
                     }
                     Some(Item::Product { product }) => {
                         ch.u64(8);
