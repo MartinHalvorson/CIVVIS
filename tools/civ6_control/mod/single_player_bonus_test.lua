@@ -183,7 +183,14 @@ for _, after in ipairs({ false, true }) do
 	founds(0, 1);
 	eq(heard(0, after and "city_units" or "city_pending"), 1);
 	UnitManager.InitUnitValidAdjacentHex = original;
-	turn, game.HotseatAgentCheatNewGame = 2, false;
+	game.HotseatAgentCheatNewGame = false;
+	-- A same-turn reload must remember the debt without another attempt.
+	load(game, { [0] = p });
+	activate(0);
+	activate(0);
+	eq(heard(0, "city_pending"), after and 0 or 1);
+	eq(p.count, after and 8 or 7);
+	turn = 2;
 	load(game, { [0] = p });
 	activate(0);
 	activate(0);
@@ -238,10 +245,57 @@ load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = false, HotseatAge
 activate(0);
 eq(#kept.mods, 0);
 eq(heard(0, "carried"), 1);
+
+-- With no capital a Warrior is still due. Even a request for Settler
+-- cannot erase the saved Deity grant or repeat its modifiers.
+local site;
+function kept:GetCities() return { GetCapitalCity = function() return site end }; end
+kept.properties.CivvisHandicapOpeningWarriors = 1;
+load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = false,
+	HandicapHumanDifficulty = 1, HotseatAgentCheatLevels = { ["0"] = -3 } }, { [0] = kept });
+activate(0);
+eq(heard(0, "kept"), 1);
+eq(heard(0, "warriors"), 1);
+local reports = ExposedMembers.CivvisHandicapReports;
+eq(reports[#reports].pending, 1);
+eq(reports[#reports].added, 0);
+turn, site = turn + 1, start;
+activate(0);
+activate(0);
+eq(reports[#reports].pending, 0);
+eq(reports[#reports].added, 1);
+eq(kept.count, 3);
+eq(#kept.mods, 0);
+eq(kept.properties.CivvisHandicapLevel, 4);
 load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = false, HotseatAgentCheatLevels = { ["0"] = 4 } });
 activate(0);
 eq(#Players[0].mods, 0);
 eq(heard(0, "refused"), 1);
+
+-- Identical bonuses in a split game still identify each opponent.
+turn, difficulty = 1, "DIFFICULTY_DEITY";
+GlobalParameters = { CIVVIS_EXACT_OPENING = 1 };
+GameInfo.Modifiers = setmetatable({}, { __index = function() return true end });
+local split = { HandicapSinglePlayer = true, HandicapExact = true, HotseatAgentCheatNewGame = true,
+	HotseatFiraxisCheatLevels = { ["1"] = 4, ["2"] = "stock" } };
+load(split);
+begin();
+for _, status in ipairs({ "applied", "carried" }) do
+	if status == "carried" then
+		turn, split.HotseatAgentCheatNewGame = 2, false;
+		load(split, Players);
+		activate(1);
+		activate(2);
+	end
+	eq(heard(1, status), 1);
+	eq(heard(2, status), 1);
+	for _, entry in ipairs(ExposedMembers.CivvisHandicapReports) do
+		if entry.status == status then
+			eq(entry.level, 4);
+			eq(entry.stock, entry.seat == 2);
+		end
+	end
+end
 
 -- Without the Single Player setting the script still sits out a game that is no Hot Seat one.
 load({ HotseatAgentCheatNewGame = true, HotseatAgentCheatLevels = { ["0"] = 4 } });
