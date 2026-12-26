@@ -20,7 +20,7 @@ const LAUNCHES: [&str; 4] = [
 impl AdvancedAi {
     fn native_royal_society_lane(&self, g: &Game, pid: usize) -> bool {
         pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.difficulty == "deity"
             && crate::mirror::modeled_major_player_count(g) == 6
             && self.victory_target == Some(VictoryTarget::Science)

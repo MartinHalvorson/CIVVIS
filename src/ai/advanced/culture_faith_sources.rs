@@ -778,7 +778,7 @@ impl AdvancedAi {
             || !self.culture_faith_site_per_theater_3
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || !g.victory_conditions.science
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.turn > g.standard_duration(200)
             || g.max_turns.saturating_sub(g.turn) < g.standard_duration(50)
         {

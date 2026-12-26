@@ -175,7 +175,7 @@ impl AdvancedAi {
     /// Whether `pid` began this native game at sea, as Kupe does. Without the
     /// voyage nothing brings such a seat to land, so it is not a gene's choice.
     pub(super) fn opened_at_sea(g: &Game, pid: usize) -> bool {
-        g.host_observed.is_empty() && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
+        g.no_face(file!()) && crate::mapgen::starts_at_sea(&g.rules, &g.players[pid].civ)
     }
 
     /// Version one's step: see the module.

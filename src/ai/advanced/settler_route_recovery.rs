@@ -37,7 +37,7 @@ impl AdvancedAi {
         target: Pos,
         reach: &BarbarianReach,
     ) -> RaiderLeg {
-        if g.host_observed.is_empty()
+        if g.no_face(file!())
             || !self.settler_routing_recovery_on()
             || next == target
             || self.settler_targets.get(&uid) != Some(&target)

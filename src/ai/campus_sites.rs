@@ -23,7 +23,7 @@ impl BasicAi {
         sites: Option<&[Pos]>,
     ) -> Pos {
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !g.volcanoes_erupt()
             || !g.host_observed.contains(&best)
             || !Self::exposed_to_eruption(g, best)

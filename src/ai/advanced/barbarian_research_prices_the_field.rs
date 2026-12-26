@@ -108,7 +108,7 @@ impl AdvancedAi {
             return None;
         }
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !g.host_research_quotes.contains_key(&pid)
         {
             return BasicAi::barbarian_military_upgrade_goal(g, pid);

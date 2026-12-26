@@ -57,7 +57,7 @@ impl AdvancedAi {
             && g.map_script == MapScript::Pangaea;
         if pid != MIRRORED_SEAT
             || g.turn < 16
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !(duel || early_three)
             || g.game_speed != GameSpeed::Online
             || !v.domination

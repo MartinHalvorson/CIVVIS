@@ -617,7 +617,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         let city = &g.cities[&cid];
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Pangaea

@@ -173,7 +173,7 @@ impl FlipRows {
     /// Whether `g` is a simulated game. A live board always carries what the
     /// host showed; a city without rows there is unknown, not free of faith.
     pub(super) fn simulated(g: &Game) -> bool {
-        g.host_observed.is_empty() && g.observed_city_faiths.is_empty()
+        g.no_face(file!()) && g.observed_city_faiths.is_empty()
     }
 
     /// The rows a spreader may price `city` by: the host's on a live board,
@@ -402,7 +402,7 @@ impl AdvancedAi {
     ) -> Option<(Pos, u32)> {
         if !offensive
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !self.religion_seat_counts_the_pressure
         {
             return None;
@@ -458,7 +458,7 @@ impl AdvancedAi {
             || !self.religion_seat_counts_the_pressure
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.players[pid].team.is_some()
         {
             return None;
@@ -712,7 +712,7 @@ impl AdvancedAi {
         charges_left: u32,
         allow_war: bool,
     ) -> i32 {
-        if (g.host_observed.is_empty() && !FlipRows::simulated(g))
+        if (g.no_face(file!()) && !FlipRows::simulated(g))
             || (!allow_war && g.is_at_war(pid, city.owner))
             || g.civ_follows_religion(city.owner, religion)
         {

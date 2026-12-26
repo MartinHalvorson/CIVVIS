@@ -82,7 +82,7 @@ impl AdvancedAi {
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
-        let native = !g.host_observed.is_empty();
+        let native = !g.no_face(file!());
         let (paid, eta) = if native {
             (
                 *g.host_saved_work
@@ -126,7 +126,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        if g.host_observed.is_empty() {
+        if g.no_face(file!()) {
             g.item_invested_production(cid, item) <= free_overflow
         } else {
             g.host_saved_work
@@ -355,7 +355,7 @@ impl AdvancedAi {
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.is_arena()
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online

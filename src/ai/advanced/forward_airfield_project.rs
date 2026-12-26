@@ -204,7 +204,7 @@ impl AdvancedAi {
                 danger.extend(g.threat_reach(unit.id));
                 // The Native controller's capture fallback is geometric when
                 // its path query cannot answer for a civilian destination.
-                if !g.host_observed.is_empty() {
+                if !g.no_face(file!()) {
                     danger.extend(g.wdisk(unit.pos, g.unit_max_moves(unit.id).ceil() as i32));
                 }
             }
@@ -273,7 +273,7 @@ impl AdvancedAi {
             };
             let turns = match g.host_production_turns(city, &item) {
                 Some(turns) => turns,
-                None if g.host_observed.is_empty() => {
+                None if g.no_face(file!()) => {
                     self.production_build_turns(g, pid, city, &item)
                 }
                 None => continue,

@@ -195,7 +195,7 @@ impl AdvancedAi {
         walked: u32,
     ) -> Option<bool> {
         if !self.live_settler_capture_lessons
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || self.hostile_last_seen.is_empty()
         {
             return None;

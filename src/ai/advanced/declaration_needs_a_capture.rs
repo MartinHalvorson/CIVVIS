@@ -251,8 +251,7 @@ impl AdvancedAi {
                     .get(&(route.origin, route.dest))
                     .map(|yields| yields.gold)
                     .or_else(|| {
-                        g.host_observed
-                            .is_empty()
+                        g.no_face(file!())
                             .then(|| g.trade_route_yields(pid, route.dest).gold)
                     })
             })

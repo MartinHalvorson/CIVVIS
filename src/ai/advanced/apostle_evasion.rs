@@ -466,7 +466,7 @@ impl AdvancedAi {
         let faith = g.players[pid].religion.as_deref()?;
         if stop_range != 1
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
             || unit.owner != pid

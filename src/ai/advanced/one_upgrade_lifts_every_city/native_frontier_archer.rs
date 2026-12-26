@@ -14,7 +14,7 @@ impl AdvancedAi {
     pub(super) fn upgrade_native_frontier_slinger(&self, g: &mut Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         if pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != GameSpeed::Online
             || g.map_script != MapScript::Pangaea

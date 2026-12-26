@@ -163,7 +163,7 @@ impl AdvancedAi {
     fn native_short_reserve_shooter(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || g.game_speed != crate::setup::GameSpeed::Online
@@ -258,7 +258,7 @@ impl AdvancedAi {
             return None;
         }
         {
-            if g.host_observed.is_empty() {
+            if g.no_face(file!()) {
                 return None;
             }
             let capital = Self::capital_watch_city(g, pid)?;

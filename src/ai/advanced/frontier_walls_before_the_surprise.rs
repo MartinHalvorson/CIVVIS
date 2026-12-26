@@ -57,7 +57,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         self.capital_walls_before_the_surprise
             && pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.game_speed == crate::setup::GameSpeed::Online
             && v.domination
             && v.score

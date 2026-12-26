@@ -132,7 +132,7 @@ impl AdvancedAi {
     pub(super) fn exhaustion_prefers_seen_ground(&self, g: &Game, pid: usize) -> bool {
         self.settler_fallback_takes_seen_ground
             || (pid == crate::game::MIRRORED_SEAT
-                && !g.host_observed.is_empty()
+                && !g.no_face(file!())
                 && g.game_speed == GameSpeed::Online
                 && g.map_script == MapScript::Continents
                 && g.difficulty == "deity"
@@ -187,7 +187,7 @@ impl AdvancedAi {
         cache: &mut SettlerDecisionCache,
     ) -> Option<Pos> {
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !self.exhaustion_prefers_seen_ground(g, pid)
             || self.settler_relaxed_targets.get(&uid) != Some(&target)
             || !Self::plot_is_unseen(g, target)

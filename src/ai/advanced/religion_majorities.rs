@@ -105,7 +105,7 @@ impl AdvancedAi {
         if !self.religion_finishes_majorities
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || !g.victory_conditions.religious
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.players[pid].religion.as_deref() != Some(faith)
             || g.majority_religion_of(pid) != Some(faith)
         {
@@ -251,7 +251,7 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<bool> {
         if !self.religion_finishes_majorities
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.units
                 .get(&uid)
                 .is_none_or(|u| u.kind != "missionary" || u.charges != 1)

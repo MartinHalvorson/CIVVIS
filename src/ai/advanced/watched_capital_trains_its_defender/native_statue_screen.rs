@@ -42,7 +42,7 @@ impl AdvancedAi {
     fn native_statue_screen_choice(&self, g: &Game, pid: usize) -> Option<(u32, usize, Name, f64)> {
         if pid != crate::game::MIRRORED_SEAT
             || !self.watched_capital_trains_its_defender
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Continents

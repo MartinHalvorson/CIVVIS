@@ -305,7 +305,7 @@ impl BasicAi {
     /// The district (Aztec) or early Wonder (Qin) beside or under a Builder
     /// that its next charge should pay for.
     pub(super) fn charge_job(g: &Game, pid: usize, uid: u32) -> Option<(u32, Pos)> {
-        let live = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let live = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
         if g.owns_civ_unique(pid, "Aztec") {
             // This priority was measured against native Aztec play. Keep the
             // standalone and frozen controllers' existing job order. The shared

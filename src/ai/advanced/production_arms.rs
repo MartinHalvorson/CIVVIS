@@ -163,7 +163,7 @@ impl AdvancedAi {
         } = *frame;
         let victories = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Pangaea

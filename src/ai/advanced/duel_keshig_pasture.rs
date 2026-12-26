@@ -23,7 +23,7 @@ impl AdvancedAi {
     fn native_duel_keshig_needs_horses(&self, g: &Game, pid: usize) -> bool {
         let victory = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Pangaea
             || !victory.domination

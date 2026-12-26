@@ -190,7 +190,7 @@ impl AdvancedAi {
         only: Option<u32>,
         require_capital_runway: bool,
     ) -> Option<(u32, Item)> {
-        if plan.strategy != GrandStrategy::Recovery || g.host_observed.is_empty() {
+        if plan.strategy != GrandStrategy::Recovery || g.no_face(file!()) {
             return None;
         }
         let deadline = g.game_speed.scale(4.0).ceil().max(1.0);

@@ -203,7 +203,7 @@ impl AdvancedAi {
             || v.culture
             || v.religious
             || v.diplomatic
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || crate::mirror::modeled_major_player_count(g) != 2
             || city.is_capital
             || g.observed_city_max_wall_hp.get(&cid) != Some(&0)

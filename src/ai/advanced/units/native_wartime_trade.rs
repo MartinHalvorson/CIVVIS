@@ -187,7 +187,7 @@ impl AdvancedAi {
         chosen: u32,
         strategy: GrandStrategy,
     ) -> Option<u32> {
-        if pid != MIRRORED_SEAT || g.host_observed.is_empty() {
+        if pid != MIRRORED_SEAT || g.no_face(file!()) {
             return None;
         }
         let chosen_city = g.cities.get(&chosen).filter(|city| city.owner == pid)?;

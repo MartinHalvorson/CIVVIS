@@ -77,7 +77,7 @@ impl AdvancedAi {
     /// the host's own quote on a mirrored board, else the rest of the cost
     /// over the city's Production. `None` when the city produces nothing.
     fn banked_turns_left(g: &Game, pid: usize, cid: u32, item: &Item, banked: f64) -> Option<f64> {
-        let quote = (!g.host_observed.is_empty())
+        let quote = (!g.no_face(file!()))
             .then(|| g.host_production_turns(cid, item))
             .flatten();
         if let Some(turns) = quote {

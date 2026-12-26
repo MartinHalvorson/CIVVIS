@@ -9,7 +9,7 @@ impl AdvancedAi {
         self.chop_feeds_the_space_race
             && !self.chop_feeds_the_long_build
             && pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
     }
 
     /// Capture the authoritative queue before any simulated production writer

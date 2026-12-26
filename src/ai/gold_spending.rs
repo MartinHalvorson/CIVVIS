@@ -31,7 +31,7 @@ impl BasicAi {
         let v = &g.victory_conditions;
         let read_quote = self.gold_unit_buys_read_the_host_quote
             || (pid == crate::game::MIRRORED_SEAT
-                && !g.host_observed.is_empty()
+                && !g.no_face(file!())
                 && g.difficulty == "deity"
                 && g.game_speed == crate::setup::GameSpeed::Online
                 && g.map_script == crate::setup::MapScript::Pangaea

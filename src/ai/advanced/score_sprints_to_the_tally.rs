@@ -349,7 +349,7 @@ impl AdvancedAi {
         // The host tallies this turn's acquisitions before the next
         // production tick. In 20261214T045741Z the Venetian Arsenal
         // appeared on turn 251, but the final score rose by only three.
-        let mirrored = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let mirrored = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
         let left = turns.saturating_sub(u32::from(mirrored));
         if left == 0 {
             return;

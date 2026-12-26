@@ -124,7 +124,7 @@ impl BasicAi {
         // Builder's work in `host_saved_work` (the build menu's own row), not
         // in the city's bank; the engine's own games keep it in the bank.
         let key = Game::item_progress_key(&builder);
-        let banked = if g.host_observed.is_empty() {
+        let banked = if g.no_face(file!()) {
             city.production_progress.get(&key).copied()
         } else {
             g.host_saved_work

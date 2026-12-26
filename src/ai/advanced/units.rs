@@ -1559,7 +1559,7 @@ impl AdvancedAi {
         }
         // The capital's posts get first choice. One unclaimed frontier
         // defender can then walk early enough to meet a visible prewar mass.
-        let frontier_post = if !g.host_observed.is_empty()
+        let frontier_post = if !g.no_face(file!())
             && g.turn >= 16
             && (g.turn <= 44 || crate::mirror::modeled_major_player_count(g) == 2)
         {

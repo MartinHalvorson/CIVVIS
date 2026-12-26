@@ -186,7 +186,7 @@ impl AdvancedAi {
     /// every hostile major. In Neribtum the new declarer's land units
     /// were 18 tiles away, with a different enemy's Frigate four away.
     fn fresh_war_faces_land(&self, g: &Game, pid: usize, at: Pos) -> bool {
-        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+        if pid != crate::game::MIRRORED_SEAT || g.no_face(file!()) {
             return false;
         }
         let visible = self.battlefront_visibility(g, pid);

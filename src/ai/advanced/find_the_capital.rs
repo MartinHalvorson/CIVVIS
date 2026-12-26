@@ -222,7 +222,7 @@ impl AdvancedAi {
         let win = &g.victory_conditions;
         if !self.find_the_capital
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || g.game_speed != crate::setup::GameSpeed::Online

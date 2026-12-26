@@ -5778,7 +5778,7 @@ impl BasicAi {
                 let displaced = g.cities[cid].queue.first().cloned();
                 let displaces_settler =
                     matches!(&displaced, Some(Item::Unit { unit }) if unit == "settler");
-                let live = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+                let live = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
                 // `opening-defense-spares-the-holy-site`: see
                 // `holy_site_holds_the_opening_defense` in `ai/barbarians.rs`.
                 if self.holy_site_holds_the_opening_defense(g, pid, *cid) {
@@ -7298,7 +7298,7 @@ impl BasicAi {
         if !self.charts_rival_majorities
             || range != 1
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
         {
             return false;
         }

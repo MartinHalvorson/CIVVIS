@@ -7,7 +7,7 @@ pub(super) fn prefer_active_route_on_tie(g: &Game, pid: usize, offered: &mut [Na
     const INDUSTRIAL: usize = 4;
     let p = &g.players[pid];
     if g.world_era != INDUSTRIAL
-        || g.host_observed.is_empty()
+        || g.no_face(file!())
         || !matches!(p.age.as_str(), "normal" | "dark")
         || offered.first().is_none_or(|d| d != "heartbeat_of_steam")
         || g.projected_dedication_score(pid, "heartbeat_of_steam") != 0

@@ -22,7 +22,7 @@ impl AdvancedAi {
     fn screened_campus_opening_context(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || g.game_speed != crate::setup::GameSpeed::Online

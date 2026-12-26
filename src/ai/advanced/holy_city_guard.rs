@@ -105,7 +105,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         // Native majority labels are not pressure. When playing a host board,
         // demand a real banner reading as well as the real spreader sighting.
-        let (own, threat, pressure) = if g.host_observed.is_empty() {
+        let (own, threat, pressure) = if g.no_face(file!()) {
             let own = city.pressure.get(religion).copied()?;
             let (threat, pressure) = city
                 .pressure

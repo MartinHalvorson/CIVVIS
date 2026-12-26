@@ -15,7 +15,7 @@ impl AdvancedAi {
         uid: u32,
         target: Name,
     ) -> bool {
-        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+        if pid != crate::game::MIRRORED_SEAT || g.no_face(file!()) {
             return false;
         }
         let unit = &g.units[&uid];

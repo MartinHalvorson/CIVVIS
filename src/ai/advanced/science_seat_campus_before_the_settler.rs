@@ -115,7 +115,7 @@ impl AdvancedAi {
                 .or_else(|| {
                     // A native menu must quote both items. The simulator
                     // can read its own bank and the item's production rate.
-                    if !g.host_observed.is_empty() {
+                    if !g.no_face(file!()) {
                         return None;
                     }
                     let work = g.item_cost_for_city(pid, cid, item)

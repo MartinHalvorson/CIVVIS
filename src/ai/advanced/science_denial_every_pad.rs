@@ -251,7 +251,7 @@ impl AdvancedAi {
     /// contradictory quotes leave the old ambiguous candidates intact.
     fn native_spy_quotes_by_pad(g: &Game, pid: usize) -> BTreeMap<Pos, Option<u32>> {
         let mut by_pad = BTreeMap::new();
-        if g.host_observed.is_empty() {
+        if g.no_face(file!()) {
             return by_pad;
         }
         for agent in g.spies.values().filter(|spy| {

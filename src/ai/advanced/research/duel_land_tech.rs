@@ -26,7 +26,7 @@ impl AdvancedAi {
             goal,
             "shipbuilding" | "celestial_navigation" | "cartography"
         ) || pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.map_script != MapScript::Pangaea
             || g.game_speed != GameSpeed::Online
             || !rules.domination

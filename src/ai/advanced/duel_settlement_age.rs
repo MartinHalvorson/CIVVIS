@@ -42,7 +42,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if !self.frontier_loyalty
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != GameSpeed::Online
             || g.map_script != MapScript::Pangaea
             || g.difficulty != "deity"
@@ -99,7 +99,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if !self.frontier_loyalty
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || !v.domination
             || !v.score

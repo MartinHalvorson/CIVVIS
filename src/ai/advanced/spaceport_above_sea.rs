@@ -23,7 +23,7 @@ impl AdvancedAi {
         };
         let pad = crate::name!("spaceport");
         let barrier = crate::name!("flood_barrier");
-        if !g.host_observed.is_empty()
+        if !g.no_face(file!())
             || !g.victory_conditions.science
             || city.owner != pid
             || city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier)

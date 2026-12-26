@@ -26,7 +26,7 @@ impl AdvancedAi {
         let rules = &g.victory_conditions;
         if !self.air_surge_enabled()
             || pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.map_script != MapScript::Pangaea
             || g.game_speed != GameSpeed::Online

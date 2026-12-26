@@ -130,7 +130,7 @@ impl AdvancedAi {
             return None;
         };
         let native_denial = pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && self.denial_racer(g, pid) == Some(rival);
         // `duel-scout-charts-the-rival`: the duel rival's unseen cities.
         let duel_chart = self.duel_rival_to_chart(g, pid) == Some(rival);
@@ -214,7 +214,7 @@ impl AdvancedAi {
     ) -> Option<bool> {
         if !self.find_the_capital
             || !self.objective_board
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !super::find_the_capital::NATIVE_FINISH_SIGHT_WINDOW
                 .contains(&g.max_turns.saturating_sub(g.turn))
         {

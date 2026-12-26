@@ -47,7 +47,7 @@ impl AdvancedAi {
         faith: &str,
     ) -> bool {
         let unit = &g.units[&uid];
-        if unit.charges <= 1 || g.host_observed.is_empty() {
+        if unit.charges <= 1 || g.no_face(file!()) {
             return false;
         }
         let Some((cid, rows)) = self.adjacent_one_charge_conversion(g, pid, uid, true) else {
@@ -147,7 +147,7 @@ impl AdvancedAi {
     /// and no earlier charge this turn already covers it.
     fn spread_worth_taking_here(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !g.victory_conditions.religious
         {
             return None;
@@ -193,7 +193,7 @@ impl AdvancedAi {
     ) -> BTreeSet<u32> {
         if campaigns.is_empty()
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !g.victory_conditions.religious
             || !self.religion_seat_counts_the_pressure
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)

@@ -209,7 +209,7 @@ impl AdvancedAi {
         let temple = crate::name!("temple");
         if !g.building_is_family(*building, temple)
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.is_arena()
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Continents

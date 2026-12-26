@@ -117,7 +117,7 @@ impl BasicAi {
             return None;
         }
         let target_trip = trip(g, target)?;
-        *ordered = !g.host_observed.is_empty();
+        *ordered = !g.no_face(file!());
         if self.rock_band_native_short_tour(g, pid, uid, here, target, target_trip, ranked) {
             return Some(true);
         }
@@ -200,7 +200,7 @@ impl BasicAi {
         ranked: &[Pos],
     ) -> bool {
         if trip_turns > SAME_LEVEL_TRIP_TURNS
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.host_unit_facts
                 .get(&uid)
                 .and_then(|fact| fact.concert_plots.as_ref())

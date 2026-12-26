@@ -1845,7 +1845,7 @@ impl BasicAi {
             && !removed
             && store.len() == store_len_before
             && !Self::envelope_audit_enabled()
-            && g.host_observed.is_empty();
+            && g.no_face(file!());
         let has_delta = delta.is_some();
         with_envelope_unit_flags(&g.rules, |table| {
             let uflags = table.flags.as_slice();
@@ -2497,7 +2497,7 @@ impl BasicAi {
             && store.len() == store_len_before
             && !any_stealth_enemy
             && !Self::envelope_audit_enabled()
-            && g.host_observed.is_empty()
+            && g.no_face(file!())
         {
             if let Some(prior_out) = prior_envelopes {
                 *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {
@@ -2872,7 +2872,7 @@ impl BasicAi {
             && store.len() == store_len_before
             && !any_stealth_enemy
             && !Self::envelope_audit_enabled()
-            && g.host_observed.is_empty()
+            && g.no_face(file!())
         {
             if let Some(prior_out) = prior_envelopes {
                 *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {

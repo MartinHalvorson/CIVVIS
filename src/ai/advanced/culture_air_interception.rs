@@ -78,7 +78,7 @@ impl AdvancedAi {
     }
 
     fn culture_air_visible(g: &Game, pid: usize, target: Pos) -> bool {
-        if pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty() {
+        if pid == crate::game::MIRRORED_SEAT && !g.no_face(file!()) {
             g.host_observed.contains(&target)
         } else {
             g.player_can_see(pid, target)

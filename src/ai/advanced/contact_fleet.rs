@@ -190,7 +190,7 @@ impl AdvancedAi {
     /// ask production for another ship or raise the existing fleet target.
     pub fn native_unlocated_launch_needs_contact_hull(&self, g: &Game, pid: usize) -> bool {
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.is_arena()
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online

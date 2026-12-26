@@ -17,7 +17,7 @@ impl AdvancedAi {
     pub(super) fn hold_native_capital_battery_garrison(&self, g: &Game, pid: usize) -> Option<u32> {
         let wins = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Pangaea

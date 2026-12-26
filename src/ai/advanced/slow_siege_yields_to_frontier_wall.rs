@@ -49,7 +49,7 @@ impl AdvancedAi {
         let wall = Item::Building {
             building: crate::name!("walls"),
         };
-        let native = !g.host_observed.is_empty();
+        let native = !g.no_face(file!());
         let quote = |item| {
             let turns = if native {
                 g.host_production_turns(cid, item)?

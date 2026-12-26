@@ -53,7 +53,7 @@ impl OrdinaryStageEvidence<'_> {
     /// other bands instead. A known building can corroborate a peer miss,
     /// since peers may already have used that stage.
     fn for_promotion(g: &Game, pid: usize, uid: u32) -> Option<OrdinaryStageEvidence<'_>> {
-        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+        if pid != crate::game::MIRRORED_SEAT || g.no_face(file!()) {
             return None;
         }
         let offered = |unit| {

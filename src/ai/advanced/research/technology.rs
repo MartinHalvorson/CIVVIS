@@ -732,7 +732,7 @@ impl AdvancedAi {
         // and earlier defense priorities still have first call.
         if goals.religious_crossing
             && pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.available_techs(pid)
                 .contains(&crate::name!("cartography"))
             && !Self::barbarian_field_attack_is_imminent(g, pid)

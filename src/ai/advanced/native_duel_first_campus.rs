@@ -30,7 +30,7 @@ impl AdvancedAi {
     ) -> NativeDuelFirstCampusQueues {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !matches!(g.difficulty.as_str(), "deity" | "immortal")
             || g.game_speed != crate::setup::GameSpeed::Online
             || crate::mirror::modeled_major_player_count(g) != 2

@@ -21,7 +21,7 @@ impl AdvancedAi {
     ) -> bool {
         if !self.victory_planning
             || self.victory_target.is_some()
-            || !g.host_observed.is_empty()
+            || !g.no_face(file!())
             || !g.victory_conditions.diplomatic
             || g.turn >= session.closes
         {

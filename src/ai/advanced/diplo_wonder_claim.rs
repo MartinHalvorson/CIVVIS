@@ -685,7 +685,7 @@ impl AdvancedAi {
         let production = || g.city_yields(cid).production.max(0.5);
         let modeled_turns =
             |work: &Item| g.item_remaining_cost_for_city(pid, cid, work) / production();
-        let finishes = if g.host_observed.is_empty() {
+        let finishes = if g.no_face(file!()) {
             g.item_invested_production(cid, item) > 0.0
                 && modeled_turns(item) <= DIPLO_FINISHER_HOLD_TURNS
         } else {

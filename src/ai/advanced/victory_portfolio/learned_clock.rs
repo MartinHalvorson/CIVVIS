@@ -716,7 +716,7 @@ fn shared(g: &Game, pid: usize, rivals: &[usize]) -> [f64; 4] {
 fn is_mirror(g: &Game) -> bool {
     !g.observed_public_empire_stats.is_empty()
         || !g.observed_score.is_empty()
-        || !g.host_observed.is_empty()
+        || !g.no_face(file!())
 }
 
 /// Whether a table is one a mirrored game is read at by the fit of the

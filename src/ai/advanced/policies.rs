@@ -437,7 +437,7 @@ impl AdvancedAi {
         if !held && !g.policy_available(pid, limes) {
             return None;
         }
-        if !g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true) {
+        if !g.no_face(file!()) && g.host_policy_change_window(pid) != Some(true) {
             return None;
         }
         // Only activate for a real major-civ war or a stronger major neighbor

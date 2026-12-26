@@ -141,7 +141,7 @@ impl AdvancedAi {
     /// visible major assault units are at the gate. A linked or immobile
     /// weaker unit is not freed by this exception; it can leave a stack.
     fn native_capital_stack_keeper(g: &Game, pid: usize, tile: Pos, layer: &[u32]) -> Option<u32> {
-        if g.host_observed.is_empty()
+        if g.no_face(file!())
             || g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)

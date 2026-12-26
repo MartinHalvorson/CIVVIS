@@ -541,7 +541,7 @@ impl BasicAi {
         };
         // The observed native seat needs shortest routes for its walking budget.
         // Headless reference games keep their recorded depth-first traversal.
-        let shortest_routes = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let shortest_routes = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
 
         #[derive(Clone, Copy, PartialEq, Eq)]
         struct PracticalSettleBaseKey {

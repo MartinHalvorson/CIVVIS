@@ -7,7 +7,7 @@ pub(super) fn prefer_spy_on_tie(g: &Game, pid: usize, offered: &mut [Name]) {
     // mission. Automaton Warfare requires a kill by a Giant Death Robot.
     // Only break the all-zero tie while a Future Age is still ahead.
     if g.world_era != 7
-        || g.host_observed.is_empty()
+        || g.no_face(file!())
         || !matches!(g.players[pid].age.as_str(), "normal" | "dark")
         || offered
             .first()

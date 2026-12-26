@@ -24,7 +24,7 @@ impl AdvancedAi {
             || pid != crate::game::MIRRORED_SEAT
             || !self.culture_faith_site_per_theater_3
             || !g.victory_conditions.science
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || g.players[pid].techs.contains(&crate::name!("flight"))
             || g.item_invested_production(cid, item) > 0.0

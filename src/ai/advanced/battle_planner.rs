@@ -369,7 +369,7 @@ pub(super) fn wounded_penalty(hp: i32) -> f64 {
 /// has shown the seat what it can see. Empty everywhere else, including every
 /// arena and screen board, so a rule keyed on it is inert there.
 pub(super) fn mirrored_board(g: &Game, pid: usize) -> bool {
-    pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty()
+    pid == crate::game::MIRRORED_SEAT && !g.no_face(file!())
 }
 
 /// `strike-reach`: every tile the hostile `uid` could strike on its next
@@ -1163,7 +1163,7 @@ impl DangerField {
     pub(super) fn native_duel_city_trade(g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.game_speed == crate::setup::GameSpeed::Online
             && v.domination
             && v.score
@@ -2549,7 +2549,7 @@ impl AdvancedAi {
                 .map(|id| {
                     let Ok(at) = envelopes.binary_search_by_key(&id, |(hostile, _)| *hostile)
                     else {
-                        let flood = if g.host_observed.is_empty() {
+                        let flood = if g.no_face(file!()) {
                             empty_pos_arc()
                         } else {
                             let _ = memo.get_or_insert_with(|| g.movement_query_memo());

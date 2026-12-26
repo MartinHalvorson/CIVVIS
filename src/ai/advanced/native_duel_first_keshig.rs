@@ -37,7 +37,7 @@ impl AdvancedAi {
         let victory = &g.victory_conditions;
         let unit = crate::name!("keshig");
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.host_unit_resource_prices.is_empty()
             || g.difficulty != "deity"
             || !g.owns_civ_unique(pid, "Mongolia")

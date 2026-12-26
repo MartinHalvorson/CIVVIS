@@ -273,7 +273,7 @@ impl AdvancedAi {
     ) -> bool {
         if !self.world_religion_condemns_the_faith_2
             || !g.victory_conditions.religious
-            || !g.host_observed.is_empty()
+            || !g.no_face(file!())
             || self.active_victory_target(g) == Some(VictoryTarget::Religion)
             || strategy == GrandStrategy::Religion
         {

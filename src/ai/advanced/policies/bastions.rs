@@ -125,7 +125,7 @@ impl AdvancedAi {
         let card = crate::name!("bastions");
         let free_change = g.host_policy_change_window(pid) == Some(true);
         if (!g.players[pid].policies.contains(&card) && !g.policy_available(pid, card))
-            || (!g.host_observed.is_empty() && !free_change)
+            || (!g.no_face(file!()) && !free_change)
             || !g.at_war_with_a_major(pid)
         {
             return None;

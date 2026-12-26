@@ -85,7 +85,7 @@ impl AdvancedAi {
 
     fn overdue_prefers_seen_ground(&self, g: &Game, pid: usize) -> bool {
         pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && self.exhaustion_prefers_seen_ground(g, pid)
     }
 

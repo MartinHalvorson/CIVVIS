@@ -15,7 +15,7 @@ impl AdvancedAi {
     fn unfunded_city_strike(&self, g: &Game, pid: usize) -> Option<f64> {
         if !self.one_upgrade_lifts_every_city
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || !g.at_war_with_a_major(pid)
             || !g
                 .player_city_ids(pid)

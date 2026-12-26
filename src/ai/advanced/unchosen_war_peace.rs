@@ -219,7 +219,7 @@ impl AdvancedAi {
         // A live frame's board holds no war record until a blow of the frame
         // opens one at the current turn; the seat's own record is the clock
         // there. See the module.
-        let host_frame = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let host_frame = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
         let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
         // On a Culture seat not running an intentional counter-war against this
         // rival, every turn at war costs Open Borders, Trade Route Tourism,

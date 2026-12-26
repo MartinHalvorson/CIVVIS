@@ -62,7 +62,7 @@ impl AdvancedAi {
             return false;
         }
         let native_menu = pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && !g.host_purchasable.is_empty();
         if threatened_city.is_none() && !native_menu {
             return false;

@@ -46,7 +46,7 @@ impl AdvancedAi {
                 .congress
                 .as_ref()
                 .is_some_and(|s| board.turn < s.closes && s.resolutions.iter().any(missing))
-            || !board.host_observed.is_empty()
+            || !board.no_face(file!())
             || board.is_arena()
             || !board.players[pid].alive
             || !board.players[pid].is_major()
@@ -342,7 +342,7 @@ impl AdvancedAi {
         culture_threats: &BTreeSet<usize>,
         science_threats: &BTreeSet<usize>,
     ) {
-        let live = !g.host_observed.is_empty();
+        let live = !g.no_face(file!());
         if !self.victory_planning || self.base.minor || self.base.barb || live {
             return;
         }
@@ -405,7 +405,7 @@ impl AdvancedAi {
         let surplus_turn = self.victory_planning
             && !self.base.minor
             && !self.base.barb
-            && g.host_observed.is_empty()
+            && g.no_face(file!())
             && g.turn % 2 == pid as u32 % 2;
         let can_keep_borders_open = objective == GrandStrategy::Culture
             && (self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
@@ -1750,7 +1750,7 @@ impl AdvancedAi {
                     && self.world_religion_v2_native_override(g, pid, strategy);
                 if free_vote
                     && !wr_v2_native
-                    && (!self.tournament_ballots || !g.host_observed.is_empty())
+                    && (!self.tournament_ballots || !g.no_face(file!()))
                 {
                     continue;
                 }

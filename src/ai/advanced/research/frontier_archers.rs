@@ -22,7 +22,7 @@ impl AdvancedAi {
         if !self.frontier_walls_before_the_surprise
             || !self.victory_planning
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || crate::mirror::modeled_major_player_count(g) < 3
             || player.research.is_some()
             || player.techs.contains(&goal)

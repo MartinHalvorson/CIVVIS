@@ -32,7 +32,7 @@ impl AdvancedAi {
     fn native_duel_wall_profile(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         pid == MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.game_speed == crate::setup::GameSpeed::Online
             && v.domination
             && v.score

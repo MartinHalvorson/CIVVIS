@@ -20,7 +20,7 @@ pub(super) fn detour(
     const NEAR: i32 = 2 * crate::game::CITY_WORK_RANGE;
     const LIMIT: i32 = 2 * NEAR;
     if pid != crate::game::MIRRORED_SEAT
-        || g.host_observed.is_empty()
+        || g.no_face(file!())
         || first == job
         || !g.host_observed.contains(&job)
         || !g

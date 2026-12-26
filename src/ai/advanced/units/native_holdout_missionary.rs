@@ -13,7 +13,7 @@ impl AdvancedAi {
     ) -> bool {
         if !offensive
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.observed_city_faiths.is_empty()
             || !g.victory_conditions.religious
             || !self.last_charge_joins_the_army

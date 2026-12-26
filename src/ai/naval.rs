@@ -81,7 +81,7 @@ impl BasicAi {
         let victories = &g.victory_conditions;
         if !self.open_water_navy
             || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || !victories.domination
             || !victories.score

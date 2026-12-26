@@ -29,7 +29,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         let center = &g.cities[&cid];
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || !v.domination
             || !v.score

@@ -97,7 +97,7 @@ impl AdvancedAi {
             return None;
         }
         let lane = self.active_victory_target(g);
-        let native = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let native = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
         let native_science = native && lane == Some(VictoryTarget::Science);
         if !native_science
             && !matches!(

@@ -15214,6 +15214,25 @@ impl Game {
         visible
     }
 
+    /// SCRATCH: `host_observed.is_empty()` as `file` of the AI is to see it: with
+    /// `CIVVIS_FACEFILES` only the files it lists see the test's live board.
+    pub(crate) fn no_face(&self, file: &'static str) -> bool {
+        static FILES: std::sync::OnceLock<Option<std::collections::HashSet<String>>> =
+            std::sync::OnceLock::new();
+        if self.host_observed.is_empty() {
+            return true;
+        }
+        if !self.live_face {
+            return false;
+        }
+        let files = FILES.get_or_init(|| {
+            let list = std::env::var("CIVVIS_FACEFILES").ok()?;
+            let text = std::fs::read_to_string(list).expect("CIVVIS_FACEFILES");
+            Some(text.lines().map(str::to_string).collect())
+        });
+        files.as_ref().is_some_and(|files| !files.contains(file))
+    }
+
     /// SCRATCH: Civilization VI plays this board's rules, not we.
     pub fn host_plays(&self) -> bool {
         !self.host_observed.is_empty() && !self.live_face

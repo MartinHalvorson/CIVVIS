@@ -23,7 +23,7 @@ fn land_line(spec: &crate::rules::UnitSpec) -> bool {
 
 impl AdvancedAi {
     pub(super) fn claim_native_capital_elite_defense(&mut self, g: &mut Game, pid: usize) {
-        if g.host_observed.is_empty() {
+        if g.no_face(file!()) {
             return;
         }
         let Some(cid) = Self::capital_watch_city(g, pid) else {

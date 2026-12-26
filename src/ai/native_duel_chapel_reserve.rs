@@ -18,7 +18,7 @@ impl BasicAi {
     pub(super) fn native_duel_chapel_reserves_faith(g: &Game, pid: usize) -> bool {
         let victory = &g.victory_conditions;
         if pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != GameSpeed::Online
             || g.map_script != MapScript::Pangaea

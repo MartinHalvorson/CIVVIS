@@ -147,7 +147,7 @@ impl AdvancedAi {
         let rules = &g.victory_conditions;
         if !self.capital_campus_before_the_plaza
             || pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.difficulty != "deity"
             || g.game_speed != GameSpeed::Online
             || g.map_script != MapScript::Pangaea

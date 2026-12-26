@@ -19,7 +19,7 @@
 //!    does not walk off them.
 //! 3. **Opportunistic 1-turn land raiding** (`Action::MoveTo` onto a safe,
 //!    high-value reachable hostile tile) for spare healthy non-siege land
-//!    units; on a live host board (`!g.host_observed.is_empty()`), a walk
+//!    units; on a live host board (`!g.no_face(file!())`), a walk
 //!    emits only `MoveTo` on the current frame and waits for the next frame or
 //!    turn to pillage from the tile, matching `air_surge/raids.rs`.
 
@@ -455,7 +455,7 @@ impl AdvancedAi {
         // queue `PILLAGE` behind `MOVE_TO` in the same host frame. On a native
         // simulator board (`host_observed.is_empty()`), execute immediately if
         // movement remains; otherwise reserve the unit on its prize.
-        if g.host_observed.is_empty()
+        if g.no_face(file!())
             && g.units
                 .get(&uid)
                 .is_some_and(|u| g.can_unit_pillage(pid, u))

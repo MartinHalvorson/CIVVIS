@@ -300,7 +300,7 @@ impl AdvancedAi {
         // Keep pressure on equally advanced rivals rather than sending the
         // next ready agent down the same circuit of pads.
         if pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && co_leaders.len() > 1
             && co_leaders.contains(&stock.1)
         {

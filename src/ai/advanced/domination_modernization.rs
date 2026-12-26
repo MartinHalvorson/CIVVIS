@@ -467,7 +467,7 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || self.native_duel_emergency_upgrade_turn == Some(g.turn)
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || !v.domination
             || !v.score

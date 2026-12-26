@@ -16,7 +16,7 @@ impl AdvancedAi {
         pid: usize,
     ) -> Option<(u32, Item)> {
         if pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.is_arena()
             || g.difficulty != "deity"
             || g.map_script != MapScript::Continents

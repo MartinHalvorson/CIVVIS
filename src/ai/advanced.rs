@@ -21629,7 +21629,7 @@ impl AdvancedAi {
             // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
             // and the Settler. Check the hit against remaining HP as well.
             if self.live_settler_capture_lessons
-                && !g.host_observed.is_empty()
+                && !g.no_face(file!())
                 && guard.hp < 100
                 && distance == 1
                 && !water
@@ -22737,7 +22737,7 @@ impl AdvancedAi {
     fn advanced_formations(&self, g: &mut Game, pid: usize) {
         // The native bridge uses the shared action's actual civilization
         // and domain unlocks. Preserve the standalone planning anchor.
-        let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let native_rules = pid == crate::game::MIRRORED_SEAT && !g.no_face(file!());
         let reserve = (g.player_city_ids(pid).len() + 3).max(5);
         let military: Vec<u32> = g
             .player_unit_ids(pid)
@@ -23556,7 +23556,7 @@ impl AdvancedAi {
             && g.players[city.owner].is_free_city
             && g.is_at_war(pid, city.owner)
             && pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty()
+            && !g.no_face(file!())
             && g.game_speed == crate::setup::GameSpeed::Online
             && v.domination
             && v.score

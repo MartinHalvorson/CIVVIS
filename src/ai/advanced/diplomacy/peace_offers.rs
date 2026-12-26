@@ -298,7 +298,7 @@ impl AdvancedAi {
         // require tribute, so its next exported war state must end the war.
         // The turn's report carries the offer, and this speculative pass does
         // not turn the army's threat field off.
-        if pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty() {
+        if pid == crate::game::MIRRORED_SEAT && !g.no_face(file!()) {
             return;
         }
         // Peace between majors takes both, a threatened Science defender's

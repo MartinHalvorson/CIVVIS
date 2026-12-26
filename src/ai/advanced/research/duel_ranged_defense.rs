@@ -14,7 +14,7 @@ impl AdvancedAi {
     pub(super) fn native_duel_ranged_defense_goal(&self, g: &Game, pid: usize) -> Option<Name> {
         let victory = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
+            || g.no_face(file!())
             || g.game_speed != crate::setup::GameSpeed::Online
             || !victory.domination
             || !victory.score

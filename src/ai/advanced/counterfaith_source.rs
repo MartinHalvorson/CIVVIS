@@ -69,7 +69,7 @@ impl AdvancedAi {
         uid: u32,
         faith: &str,
     ) -> bool {
-        if !g.host_observed.is_empty()
+        if !g.no_face(file!())
             || !self.founder_keeps_two_sources
             || !self.founder_holds_the_holy_city
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
@@ -179,7 +179,7 @@ impl AdvancedAi {
         if !self.founder_holds_the_holy_city
             || !self.religion_seat_or_domination(g)
             || !g.victory_conditions.religious
-            || !g.host_observed.is_empty()
+            || !g.no_face(file!())
             || g.players[pid].religion.as_deref() != Some(faith)
         {
             return None;
@@ -267,7 +267,7 @@ impl AdvancedAi {
     pub(super) fn founder_reopens_before_planning(&self, g: &mut Game, pid: usize) -> bool {
         if g.current != pid
             || g.winner.is_some()
-            || !g.host_observed.is_empty()
+            || !g.no_face(file!())
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {
             return false;

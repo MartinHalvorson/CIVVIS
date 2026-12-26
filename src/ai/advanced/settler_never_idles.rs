@@ -998,7 +998,7 @@ impl AdvancedAi {
     ) -> Option<(Pos, Option<u32>)> {
         let unit = &g.units[&uid];
         let here = unit.pos;
-        if g.host_observed.is_empty()
+        if g.no_face(file!())
             || !self.settler_routing_recovery_on()
             || unit.kind != "settler"
             || unit.linked_to.is_some()
