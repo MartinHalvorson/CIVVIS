@@ -107,7 +107,7 @@ class ScreensTest(unittest.TestCase):
 
         for level, name in enumerate(window.ai_bonuses.PICKER_NAMES, 1):
             self.assertIn("Checking " + name, show({"1": level}, level).body)
-            self.assertIn("confirmed at " + name,
+            self.assertIn("bonus level confirmed at " + name,
                           show({"1": level, "3": level, "5": 2}, level).body)
         self.assertNotIn("Checking", show({}, None).body)
         for flagged in (False, True):
@@ -1366,6 +1366,7 @@ class SessionTest(unittest.TestCase):
             self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
         self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
         self.assertIn("retry", self.session.view().body)
+        self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
         self.assertEqual(self.session.view().tone, "warn")
         self.assertNotIn("confirmed", self.session.view().body)

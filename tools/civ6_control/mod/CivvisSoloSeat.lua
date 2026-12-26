@@ -16,14 +16,24 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- is a person reading an offer (single-20261224T091016Z t30 took one off their screen),
 	-- and what else is left open CivvisSoloMark.lua sees to.
 	CivvisControlConfig.OrphanSessionSeconds = math.huge;
+	-- While loading, this rival receives no ticks. Its first activated
+	-- turn can publish the board immediately. Survey the seat on that
+	-- same call so the first decision has the ruleset and player id.
+	CivvisControlConfig.StartAfterTicks = CivvisControlConfig.StartAfterTicks or 1;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
-	-- Its turn is open for us: the gameplay side says so, on the core's clock
-	-- (the interface's own copy of `IsTurnActive` runs behind it).
-	function CivvisSolo.open()
+	-- The gameplay side reserves the seat on PlayerTurnStarted. The interface
+	-- can still be on the previous turn. On two openings a tick in this gap
+	-- spent the entire first turn on refused orders, including the Settler's.
+	function CivvisSolo.reserved()
 		local open = ExposedMembers.CivvisSoloOpen;
 		return type(open) == "table" and open.seat == CivvisSolo.seat;
+	end
+	-- Wait for the same activation the shipped UnitPanel hears (UnitPanel.lua:4251).
+	-- Keep checking the core as well. It can move on before deactivation arrives.
+	function CivvisSolo.open()
+		return CivvisSolo.played == true and CivvisSolo.reserved();
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
@@ -363,7 +373,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		return CivvisSolo.events[key] or CivvisSolo.shipped.Events[key];
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
-		if pid ~= CivvisSolo.seat or not CivvisSolo.open() then return; end
+		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end

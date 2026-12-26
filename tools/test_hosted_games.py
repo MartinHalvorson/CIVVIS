@@ -357,6 +357,39 @@ class TheTurn(Folder):
                 arm.join(30)
         self.assertEqual(most, [hosted.BATCHES] * 3)
 
+    def waited(self, least, *looks):
+        """How often a batch that needs `least` waited, when each look at
+        GitHub finds the batches of `looks`: what they need, None if unsaid."""
+        looks, slept = iter(looks), []
+        titles = lambda needs: ["games abc-1" + (f"-needs{n}" if n else "") for n in needs]
+        with mock.patch.object(hosted, "api", lambda *_: {"workflow_runs": [
+                {"status": "queued", "display_title": title} for title in titles(next(looks))]
+                + [{"status": "completed", "display_title": "games old-needs10"}]}), \
+                mock.patch.object(hosted.time, "sleep", slept.append), \
+                mock.patch.object(hosted.time, "monotonic", lambda: sum(slept)), \
+                mock.patch.object(hosted, "say"):
+            hosted.my_turn(least)
+        return len(slept)
+
+    def test_large_batches_take_turns_and_small_ones_go_beside_them(self):
+        self.assertEqual(self.waited(10, []), 0, "nobody plays")
+        self.assertEqual(self.waited(3, [7]), 0)
+        self.assertEqual(self.waited(1, [7, 2]), 0)
+        self.assertEqual(self.waited(7, [7], [7], [3]), 2)
+        self.assertEqual(self.waited(1, [1, 1, 1], [1, 1]), 1, "three at a time, small or not")
+        self.assertEqual(self.waited(9, [None]), 0, "a batch that does not say counts as one")
+
+    def test_a_large_batch_does_not_wait_for_good(self):
+        hour = hosted.LONGEST_WAIT // 30
+        self.assertEqual(self.waited(10, *[[1]] * (hour + 9)), hour + 1)
+        self.assertEqual(self.waited(10, *[[1, 1, 1]] * (hour + 9), [1, 1]), hour + 9, "but for a place it does")
+
+    def test_a_batch_says_what_it_needs_where_the_next_one_reads_it(self):
+        with FakeGitHub(self) as github, mock.patch.object(hosted.time, "sleep"):
+            hosted.start("plan", "c" * 40, 10, 7, "gene_screen")
+            title = f"games {github.sent['inputs']['batch']}"
+            self.assertEqual(hosted.needed_by({"display_title": title}), 7)
+
 
 class TheCommit(unittest.TestCase):
     def answers(self, dirty="", commit="c" * 40, knows=0):
@@ -403,6 +436,32 @@ class TheWorkflow(unittest.TestCase):
         # A plan is a writer's text: read from the environment, never pasted into the script.
         self.assertEqual(text.count("${{ inputs.plan }}"), 1)
         self.assertIn("          PLAN: ${{ inputs.plan }}\n", text)
+
+    def test_exact_hit_skips_sources_but_still_distributes_the_program_and_counts_runners(self):
+        build = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", re.sub(r"(?m)^ *#.*$", "", build))[1:]
+        miss = "        if: steps.kept.outputs.cache-hit != 'true'\n"
+        hit = [step for step in steps if miss not in step]
+        restore, upload, reader, share = hit
+        self.assertIn("id: kept", restore)
+        self.assertIn("uses: actions/cache/restore@v4", restore)
+        self.assertIn("uses: actions/upload-artifact@v4", upload)
+        self.assertIn("uses: actions/checkout@v4", reader)
+        self.assertNotIn("restore-keys:", restore)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("sparse-checkout: tools/hosted_games.py", reader)
+        self.assertIn("of-main/tools/hosted_games.py share", share)
+        self.assertEqual(steps[0], restore)
+        sources, compile_step, save = (next(step for step in steps if marker in step)
+                                       for marker in ("ref: ${{ inputs.commit }}", "cargo build", "actions/cache/save@"))
+        self.assertLess(steps.index(sources), steps.index(compile_step))
+        self.assertLess(steps.index(compile_step), steps.index(save))
+        self.assertLess(steps.index(save), steps.index(upload))
+        self.assertIn('strip --strip-all -o "$PROGRAM" "target/release/$PROGRAM"', compile_step)
+        for step in (restore, save, upload):
+            self.assertIn("path: ${{ inputs.program }}", step)
+        for step in (restore, save):
+            self.assertIn("key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}", step)
 
     def test_the_rows_name_the_commit_that_played_and_not_mains(self):
         play = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[1]

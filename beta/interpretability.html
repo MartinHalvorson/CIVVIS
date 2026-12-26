@@ -781,9 +781,9 @@
           <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
         </ul>
       </div>
-      <!-- The home page files a report itself, from a dialog; here the same
-           button is GitHub's own form, which needs no script on this page. -->
-      <a class="utility-link" href="https://civvis.ai/github/issues/new/choose" target="_blank" rel="noreferrer">
+      <!-- The home page's own form, opened by its name: it needs no GitHub
+           account, and this page needs no script for it. -->
+      <a class="utility-link" href="../../home/#report">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -850,10 +850,10 @@
            newest finished tournament batch recorded it. -->
       <section class="res-section" id="int-plans" aria-labelledby="int-plans-title" hidden>
         <h2 class="rank-title" id="int-plans-title">Top down: the plan through a game</h2>
-        <p class="rank-sub">Each seat is one civilization. The AI chooses a victory to pursue and updates its immediate plan, called its posture, every few turns.</p>
+        <p class="rank-sub">Every player in these games is a CIVVIS AI. It chooses a victory to pursue and updates its immediate plan, called its posture, every few turns.</p>
         <div class="res-controls">
-          <div class="res-control" role="group" aria-label="Seats counted">
-            <span>The seat aims for</span>
+          <div class="res-control" role="group" aria-label="Players counted">
+            <span>Aiming for</span>
             <div class="res-seg" id="int-target"></div>
           </div>
           <div class="res-control" id="int-rules-control" role="group" aria-label="Victories allowed" hidden>
@@ -887,7 +887,7 @@
             <summary>The same as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="int-aims-table">
-                <thead><tr><th scope="col">The seat aims for</th><th scope="col">Seats</th><th scope="col">Won</th><th scope="col">Win rate</th><th scope="col">95% range</th></tr></thead>
+                <thead><tr><th scope="col">Aiming for</th><th scope="col">Players</th><th scope="col">Won</th><th scope="col">Win rate</th><th scope="col">95% range</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -897,22 +897,22 @@
           <h3 class="res-kind-title">The empire it builds, at every 25th turn</h3>
           <p class="int-genes-say" id="int-smalls-say"></p>
           <p class="int-kind-sub">Lines show the median for civilizations still playing, grouped by their target victory. A dashed line means fewer than half remain.</p>
-          <ul class="res-legend" id="int-smalls-key" aria-label="What the seat aims for"></ul>
+          <ul class="res-legend" id="int-smalls-key" aria-label="What the player aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
         </div>
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
-            One tournament batch of self-play: six seats a game, a Continents map, Online speed, 250 turns.
-            A seat aims for one of the six victories, either told which or left to choose.
-            Six seats share a game, so an even share of the wins is one in six.
+            One tournament batch of self-play: six players a game, a Continents map, Online speed, 250 turns.
+            A player aims for one of the six victories, either told which or left to choose.
+            Six players share a game, so an even share of the wins is one in six.
           </p>
         </details>
         <div class="rank-note">
           <p>
             <a href="https://civvis.ai/github/blob/main/data/interpretability/self_play_plans.json" target="_blank" rel="noreferrer">The counts</a> ·
-            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/victory_portfolio.rs" target="_blank" rel="noreferrer">How a seat forecasts its victory</a> ·
+            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/victory_portfolio.rs" target="_blank" rel="noreferrer">How the AI forecasts its victory</a> ·
             <a href="../win-analytics/">Who wins, how and when: Win Analytics</a>
           </p>
         </div>
@@ -936,11 +936,11 @@
           <p class="int-genes-say" id="int-genes-say"></p>
           <p class="int-kind-sub">Each dot is a rule. Dots to the right of zero indicate more wins with the rule on. Larger dots show clearer results. <span id="int-genes-games"></span></p>
           <div class="int-tools" id="int-genes-tools"></div>
-          <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
+          <ul class="res-legend" id="int-genes-key" aria-label="On, off and how clear"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
           <div class="res-scroll" id="int-genes-matches" hidden>
             <table class="rank-table int-rules" id="int-genes-filtered">
-              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -951,7 +951,7 @@
             <p class="int-kind-sub" id="int-genes-best-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-best">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -961,7 +961,7 @@
             <p class="int-kind-sub" id="int-genes-worst-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -983,19 +983,19 @@
             these same games, so one that only just stands clear is
             likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
             is under one subject, by what it changes, and a rule taken out of the code is not counted. The last three batches
-            propose a change to the best genome, and it is made when these same games show it beyond a 95% margin. A rule can
-            help and be off: another version of it is on, or it is held off by hand. A rule that costs wins stays in the pool,
-            switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
-            genome is on for about three seats in four, any other for about one in four. Every batch is six CIVVIS seats
-            against each other at Prince, where such a table hands no seat anything; the live seat plays one CIVVIS agent
-            against five Firaxis AIs at Deity, so these prices are not evidence against the Firaxis AI.
+            propose a change to which rules are on, and it is made when these same games show it beyond a 95% margin. A rule can
+            help and be off: another version of it is on, or it is held off by hand. A rule that costs wins stays in the list,
+            switched off, as the record of what was tried. In a tournament every player has a random mix: a rule that is on by
+            default is on for about three players in four, any other for about one in four. These games are six CIVVIS AI
+            against each other at Prince, with no bonuses. In the real game one CIVVIS AI plays five Firaxis AI, often at Deity,
+            so a rule that wins here may not win there.
           </p>
         </details>
         <div class="rank-note">
           <p>
-            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer" title="Over the last three batches">Every gene as a table</a> ·
-            <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a tournament prices a gene</a> ·
-            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/genes.rs" target="_blank" rel="noreferrer">The gene pool in the source</a>
+            <a href="https://civvis.ai/github/blob/main/GENE_HEURISTIC_RANKING.md" target="_blank" rel="noreferrer" title="Over the last three batches">Every rule as a table</a> ·
+            <a href="https://civvis.ai/github/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a tournament tests a rule</a> ·
+            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/genes.rs" target="_blank" rel="noreferrer">The rules in the source</a>
           </p>
         </div>
       </section>
@@ -1082,9 +1082,9 @@
     const tiles = [];
     if (turn && turn.code) tiles.push([fmt(turn.code.lines), "lines of Rust", fmt(turn.code.files) + " files, tests not counted"]);
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
-    if (genes) tiles.push([fmt(genes.rows.length), "genes", "each a switch on one rule"]);
-    if (genes) tiles.push([fmt(genes.on), "genes switched on", "in the best combination tested so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats in the largest test of a rule", "one seat is one civilization in a Prince self-play game"]);
+    if (genes) tiles.push([fmt(genes.rows.length), "rules", "each can be switched on or off"]);
+    if (genes) tiles.push([fmt(genes.on), "rules switched on", "the best combination tested so far"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "AI players in the largest test of a rule", "six in each self-play game, at Prince"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
@@ -1194,7 +1194,7 @@
     const VICTORIES = ["science", "culture", "diplomatic", "religious", "domination", "score"];
     const VICTORY = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
     const AIMS = ["civvis", "science", "culture", "diplomatic", "religious", "domination", "score", "production"];
-    const AIM = { all: "Every seat", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score", production: "Production" };
+    const AIM = { all: "Every player", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score", production: "Production" };
     // The sets of victories a batch's games are dealt, by what is off.
     const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
     const MEASURE = { cities: "Cities", science: "Science a turn", culture: "Culture a turn", military: "Military strength" };
@@ -1223,7 +1223,7 @@
       const inside = (label) => (/^\S+ [A-Z]/.test(label) ? label : label[0].toLowerCase() + label.slice(1));
       const listed = (words) => (words.length > 1 ? words.slice(0, -1).join(", ") + " and " + words[words.length - 1] : words.join(""));
       const aimed = (a) => (a === "civvis" ? inside(AIM[a]) : AIM[a]);
-      const seatOf = (a) => (a === "civvis" ? "a seat of " + inside(AIM[a]) : "a " + AIM[a] + " seat");
+      const aiming = (a) => (a === "civvis" ? "choosing their own victory" : "aiming for " + (a === "production" ? AIM[a] : "a " + AIM[a] + " victory"));
 
       const seg = $("int-target");
       for (const a of ["all", ...aims]) {
@@ -1246,7 +1246,7 @@
         $("int-aims-key").append(item);
       }
       const even = el("li");
-      even.append(el("i", "int-even-key"), "An even share, 1 seat in 6");
+      even.append(el("i", "int-even-key"), "An even share, 1 in 6");
       const ranged = el("li");
       ranged.append(el("i", "int-range-key"), "95% range");
       $("int-aims-key").append(even, ranged);
@@ -1258,12 +1258,12 @@
 
       const drawCounted = () => {
         const t = target(), line = $("int-counted");
-        line.replaceChildren(el("b", "", fmt(t.seats) + " seats"));
+        line.replaceChildren(el("b", "", fmt(t.seats) + " players"));
         if (state.target === "all") line.append(" in " + fmt(counted().games) + " Prince self-play games");
         else if (state.target === "civvis") line.append(" told no victory: each chooses its own");
         else if (state.target === "production") line.append(" told to build industry first and name a victory late");
         else line.append(" told to aim for the " + AIM[state.target] + " victory" + (split && state.rule.split("+").includes(state.target) ? ", which these games do not allow" : ""));
-        if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "), par " + pct(1 / 6));
+        if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "); an even share is " + pct(1 / 6));
         if (plans.began) line.append(" · snapshot " + plans.began);
       };
 
@@ -1324,7 +1324,7 @@
           const since = axis.from(r.from);
           return (k ? (led[k - 1].p === r.p ? " and again" : " and on " + name) : name) + " from " + (r.to === last ? axis.when(since) : axis.between(since, axis.to(r.to + 1, spans)));
         });
-        return [led.length && "Most of these seats are on " + told.join("") + ".",
+        return [led.length && "Most of these players are on " + told.join("") + ".",
           !held[held.length - 1] && axis.end(axis.to(last + 1, spans)) + " no posture has half: " + POSTURE[top][0] + " leads, with " + (pct(share(top, last), 0) === "50%" ? "just under half" : pct(share(top, last), 0)) + "."].filter(Boolean).join(" ");
       };
       const drawPosture = (kind = "turn") => {
@@ -1359,7 +1359,7 @@
         const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0" });
         const said = (c) => POSTURES.filter((p) => c.by[p] / c.playing >= 0.1).map((p) => POSTURE[p][0] + " " + pct(c.by[p] / c.playing, 0)).join(", ");
         const mid = axis.mid(drawn, group);
-        root.setAttribute("aria-label", "The share of " + AIM[state.target].toLowerCase() + " seats in each posture, " + axis.by + ". "
+        root.setAttribute("aria-label", "The share of " + (state.target === "all" ? "all players" : "players " + aiming(state.target)) + " in each posture, " + axis.by + ". "
           + axis.name(drawn[0]) + ": " + said(drawn[0]) + ". " + axis.name(mid) + ": " + said(mid) + ". Use left and right arrow keys to inspect columns.");
         const grid = svg("g", { class: "res-grid" });
         for (const share of [0, 0.25, 0.5, 0.75, 1]) {
@@ -1396,7 +1396,7 @@
           hover.setAttribute("visibility", "visible");
           const rows = POSTURES.slice().reverse().filter((p) => c.by[p] > 0)
             .map((p) => ({ colour: pcol(p), value: pct(c.by[p] / c.playing), name: POSTURE[p][0] + ": " + POSTURE[p][1] }));
-          showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " seats playing", rows);
+          showTip(event, axis.name(c) + " · " + fmt(Math.round(axis.seats(c, group))) + " players still in", rows);
         };
         const clearCol = () => { keyPos = -1; hover.setAttribute("visibility", "hidden"); hideTip(); };
         const hit = svg("rect", { x: m.l, y: m.t, width: inner, height: height - m.t - m.b, fill: "transparent" });
@@ -1434,7 +1434,7 @@
         if (kind !== "turn") return;
         const thin = $("int-posture-thin"), cut = cols.find((c) => !drawn.includes(c));
         thin.hidden = !cut;
-        if (cut) thin.textContent = "From turn " + cut.from + " fewer than 3 seats in 100 are still playing: their games have ended. The columns stop there.";
+        if (cut) thin.textContent = "From turn " + cut.from + " fewer than 3 players in 100 are still playing: the other games have ended. The columns stop there.";
       };
       // The chart by how far through the game is there when the snapshot
       // counted it.
@@ -1530,7 +1530,7 @@
             const parts = VICTORIES.filter((v) => (t.won_by || {})[v] > 0)
               .map((v) => ({ colour: vcol(v), value: pct(t.won_by[v] / t.seats), name: "won by " + VICTORY[v], n: fmt(t.won_by[v]) }));
             const others = rules.filter((r) => r !== state.rule).map((r) => pct(rate(plans.rules[r].targets[a])) + " with " + ruled(r));
-            showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", parts, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + "."
+            showTip(event, AIM[a] + " · " + fmt(t.seats) + " players", parts, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + "."
               + (had(then, a) ? " In the batch of " + past.began + " it was " + pct(was(a)) + "." : "") + (others.length ? " It is " + listed(others) + "." : ""));
           });
           row.addEventListener("pointerleave", hideTip);
@@ -1556,7 +1556,7 @@
         const turned = then ? apart(ends[top] || 0, games(ends), then.ends[top] || 0, games(then.ends)) : 0;
         const byRate = aims.slice().sort((a, b) => rate(now[b]) - rate(now[a]));
         const over = byRate.filter((a) => range(now[a].wins, now[a].seats)[0] > 1 / 6), under = byRate.filter((a) => range(now[a].wins, now[a].seats)[1] < 1 / 6);
-        const share = " an even share, one seat in six: ";
+        const share = " an even share, one in six: ";
         const beats = [over.length && "Above" + share + listed(over.map(aimed)) + ".", under.length && "Below" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
         const aimBar = clearOf(aims.length);
         const moved = then ? aims.filter((a) => had(then, a)).map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
@@ -1570,20 +1570,20 @@
         // From 2026-12-24 the votes stay put again, and the step is down.
         const why = held && (held.until ? big : top === "diplomatic") ? held : null;
         const did = why && big && (why.until || past.began < why.since);
-        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every seat moved them to the winning side, from " + why.since + ", "
-          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
+        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from " + why.since + ", "
+          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + why.since + " every player moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. Played without it, "
           + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
         // With Diplomatic off a Diplomatic seat's wins are mostly Culture: a
         // seat with no victory to play for opens on it.
         const loose = plans.culture_since && state.rule !== "none" ? aims.filter((a) => a === "civvis" || state.rule.split("+").includes(a)) : [];
         const won = Object.fromEntries(VICTORIES.map((v) => [v, loose.reduce((sum, a) => sum + (Number((now[a].won_by || {})[v]) || 0), 0)]));
         const turnedTo = VICTORIES.every((v) => won[v] <= won.culture) && won.culture
-          ? "Since " + plans.culture_since + " a seat with no victory to play for opens on Culture, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
+          ? "Since " + plans.culture_since + " a player with no victory to play for opens on Culture, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
           + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
         cause + turnedTo + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
-          : "no kind of seat has changed by more than chance.")));
+          : "no aim has changed by more than chance.")));
       };
       $("int-rules").addEventListener("click", (event) => {
         const button = event.target.closest("button");
@@ -1615,8 +1615,8 @@
         if (spreads.length < 2) return answer("int-smalls-say", "");
         const [most, least] = [spreads[0], spreads[spreads.length - 1]], named = (k) => (k === "cities" || k === "military" ? inside(MEASURE[k]) : MEASURE[k]);
         const [low, high] = [least.low, least.high].map(([, v]) => fmt(Math.round(v)));
-        answer("int-smalls-say", "At turn " + MARKS[at] + " they differ most in " + named(most.k) + ": " + fmt(Math.round(most.high[1])) + " for " + seatOf(most.high[0]) + ", "
-          + fmt(Math.round(most.low[1])) + " for " + seatOf(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + (low === high ? low + " for every kind" : low + " to " + high) + ".");
+        answer("int-smalls-say", "At turn " + MARKS[at] + " they differ most in " + named(most.k) + ": " + fmt(Math.round(most.high[1])) + " for players " + aiming(most.high[0]) + ", "
+          + fmt(Math.round(most.low[1])) + " for those " + aiming(most.low[0]) + ".", "They differ least in " + named(least.k) + ", " + (low === high ? low + " for every aim" : low + " to " + high) + ".");
       };
       const smalls = $("int-smalls"), boxes = {};
       for (const k of measures) {
@@ -1642,7 +1642,7 @@
           const y = (v) => m.t + (1 - (max > 0 ? v / max : 0)) * (height - m.t - m.b);
           const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0" });
           const end = kept[kept.length - 1];
-          root.setAttribute("aria-label", MEASURE[k] + " of the middle seat at turn " + MARKS[end] + ": "
+          root.setAttribute("aria-label", MEASURE[k] + " of the middle player at turn " + MARKS[end] + ": "
             + aims.filter((a) => value(a, k, end) != null).map((a) => AIM[a] + " " + fmt(value(a, k, end))).join(", ") + ". Use left and right arrow keys to inspect turns.");
           const grid = svg("g", { class: "res-grid" });
           for (const t of marks) {
@@ -1691,7 +1691,7 @@
             const rows = aims.map((a) => [a, value(a, k, kept[n])]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])
               .map(([a, v]) => ({ colour: vcol(a), shape: "linekey", value: fmt(v), name: AIM[a] }));
             const left = 100 * kinds().all.at_marks[kept[n]] / kinds().all.seats;
-            showTip(event, MEASURE[k] + " · turn " + MARKS[kept[n]], rows, left < 99.5 ? left.toFixed(0) + "% of the seats still playing" : "");
+            showTip(event, MEASURE[k] + " · turn " + MARKS[kept[n]], rows, left < 99.5 ? left.toFixed(0) + "% of the players still playing" : "");
           };
           const clearMark = () => { keyMark = -1; cross.setAttribute("visibility", "hidden"); hideTip(); };
           hit.addEventListener("pointermove", (event) => {
@@ -1731,7 +1731,7 @@
       });
       const COMMIT = /^[0-9a-f]{7,40}$/;
       const note = $("int-plans-note");
-      note.append("The seats are those of the tournament batch begun " + plans.began + ", " + fmt(plans.games) + " games");
+      note.append("The players are those of the tournament batch begun " + plans.began + ", " + fmt(plans.games) + " games");
       if (COMMIT.test(String(plans.commit))) {
         const link = el("a", "", plans.commit);
         link.href = "https://civvis.ai/github/commit/" + plans.commit;
@@ -1739,12 +1739,12 @@
         link.rel = "noreferrer";
         note.append(" of build ", link);
       }
-      note.append(". A seat holds a posture from the turn it writes it down until it writes the next, and is counted until its game ends or it is out of it."
-        + " By how far through the game, a game that ended on turn 110 and one that ended on turn 250 are both cut into 50 parts, and a seat counts once in each part it played through."
-        + " In a tournament each seat also plays its own draw of genes, so these are the plans of many slightly different agents, not of one."
-        + (rules.length > 1 ? " The batch's games are dealt their victories in turn: " + listed(rules.map(ruled)) + ". " + (split ? "Each chart counts one set at a time." : "The other charts count them together.") : "")
+      note.append(". A player has a posture from the turn it writes it down until it writes the next, and is counted until its game ends or it is out of it."
+        + " By how far through the game, a game that ended on turn 110 and one that ended on turn 250 are both cut into 50 parts, and a player counts once in each part it played through."
+        + " In a tournament each player also has its own random mix of rules, so these are the plans of many slightly different agents, not of one."
+        + (rules.length > 1 ? " The batch's games take turns at which victories are allowed: " + listed(rules.map(ruled)) + ". " + (split ? "Each chart counts one set at a time." : "The other charts count them together.") : "")
         + (past ? " The batch of " + past.began + " is " + fmt(past.games) + " games of build " + past.commit
-          + "; it is compared only with games that allowed the same victories, and a change is told when it is clear of chance among all " + aims.length + " kinds of seat." : ""));
+          + "; it is compared only with games that allowed the same victories, and a change is told when it is clear of chance among all " + aims.length + " aims." : ""));
       $("int-plans").hidden = false;
       drawPlans = () => { drawPostures(); drawSmalls(); };
       pick("all");
@@ -1831,13 +1831,13 @@
         spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
         const on = rows.filter((r) => r[1]).length;
         $("int-genes-games").textContent = at >= 0 ? "The " + fmt(SETS[at].games) + " games with " + SETS[at].words + ", " + split.from + " to " + split.to + "."
-          : genes.games ? "The newest " + fmt(genes.games) + " games, which decide the best genome." : "";
+          : genes.games ? "The newest " + fmt(genes.games) + " games, which decide which rules are on." : "";
         $("int-genes-key").replaceChildren();
         if (spread.length) {
           $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? " (all but one of those " + fmt(hurt) + " are switched off)." : " (" + (hurt === 2 ? "both" : "all " + fmt(hurt)) + " are switched off).") : ".")),
             " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
         }
-        for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
+        for (const [colour, text] of [["var(--g-on)", "On (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
           const item = el("li");
           item.append(key("dotkey", colour), text);
           $("int-genes-key").append(item);
@@ -1875,7 +1875,7 @@
       const gTools = $("int-genes-tools");
       const statusSeg = el("div", "res-seg");
       statusSeg.setAttribute("role", "group");
-      statusSeg.setAttribute("aria-label", "Filter genes by best genome status");
+      statusSeg.setAttribute("aria-label", "Show rules that are on, or off");
       const statusChoices = [["all", "All"], ["on", "On"], ["off", "Off"]];
       if (SETS.length > 1 && pooled.some((r) => turns(prices.get(r[0])))) statusChoices.push(["conflict", "Depends on the victories"]);
       for (const [id, label] of statusChoices) {
@@ -1998,7 +1998,7 @@
             track.append(zero, range, dot);
             const figure = el("b", "", points(k.worth));
             figure.append(el("span", "int-margin", margin(k.se)));
-            const clearLabel = k.pos && k.neg ? "+" + fmt(k.pos) + " / −" + fmt(k.neg) + " clear" : k.sure ? fmt(k.sure) + " clear of chance" : "";
+            const clearLabel = [k.pos ? fmt(k.pos) + " clearly help" + (k.pos === 1 ? "s" : "") : "", k.neg ? fmt(k.neg) + (k.pos ? "" : " clearly") + " hurt" + (k.neg === 1 ? "s" : "") : ""].filter(Boolean).join(", ");
             row.append(name, track, figure, el("small", "", clearLabel));
             row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.pos) + " clearly add wins, " + fmt(k.neg) + " clearly cost wins");
             row.addEventListener("click", () => {
@@ -2090,7 +2090,7 @@
               allowed.style.left = at(a);
               track.append(zero, way, off, rel, allowed);
               figures.append(el("b", "", points(a)), " / ", el("em", "", points(b)), " / " + points(c));
-              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with all victories, " + points(b) + " " + margin(be) + " with Diplomatic off (Religious on), " + points(c) + " " + margin(ce) + " with Diplomatic and Religious off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with all victories, " + points(b) + " " + margin(be) + " with Diplomatic off (Religious on), " + points(c) + " " + margin(ce) + " with Diplomatic and Religious off. " + (r[1] ? "On" : "Off") + " now.";
             } else {
               const [a, ae, b, be] = r[7];
               const off = el("i", "int-subject-dot is-off"), allowed = el("i", "int-subject-dot");
@@ -2100,7 +2100,7 @@
               allowed.style.left = at(a);
               track.append(zero, way, off, allowed);
               figures.append(el("b", "", points(a)), " / " + points(b));
-              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " in the best genome.";
+              row.title = r[0] + ": " + points(a) + " " + margin(ae) + " with a Diplomatic victory allowed, " + points(b) + " " + margin(be) + " with it off. " + (r[1] ? "On" : "Off") + " now.";
             }
             row.append(name, track, figures);
             return row;

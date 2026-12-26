@@ -1683,8 +1683,9 @@
        name or stays anonymous and the site files the issue itself through
        `POST ../report`, the lane's own address (beta/_worker.js: /report
        from the front page, /test/report from the test lane, so the issue
-       names the build it was filed from). An unconfigured one answers 503
-       and the dialog falls back to offering the prefilled form. -->
+       names the build it was filed from). One that is not configured, or
+       that GitHub refuses, answers 5xx and the dialog falls back to offering
+       the prefilled form. -->
   <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-dialog-title">
     <form class="report-form" id="report-form" novalidate>
       <div class="report-heading">
@@ -1824,6 +1825,18 @@
       say("");
       dialog.showModal();
     });
+    // Every other page's button is a link to this form by its name.
+    const byName = () => {
+      if (location.hash !== "#report" || dialog.open || typeof dialog.showModal !== "function") return;
+      say("");
+      dialog.showModal();
+    };
+    addEventListener("hashchange", byName);
+    byName();
+    // Closed, the name goes too: a reload or a copied link is the page's.
+    dialog.addEventListener("close", () => {
+      if (location.hash === "#report") history.replaceState(null, "", location.pathname + location.search);
+    });
     field("report-close").addEventListener("click", () => dialog.close());
     // A click on the backdrop lands on the dialog element itself.
     dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
@@ -1859,7 +1872,7 @@
           say("Filed — thank you.", filed.url ? { href: filed.url, text: `Issue #${Number(filed.number) || ""}`.trim() } : null);
           field("report-title").value = "";
           field("report-details").value = "";
-        } else if (answer.status === 503) {
+        } else if (answer.status >= 500) {
           say("The site cannot file this itself right now —", { href: prefilled(), text: "open GitHub’s form with it instead" });
         } else {
           say(filed.error ? `Not filed: ${filed.error}.` : "Not filed — something went wrong.");

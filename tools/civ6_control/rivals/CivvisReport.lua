@@ -299,6 +299,8 @@ local function drawClock()
     Controls.Caption:SetText("Middle 50% of wins    /    Gold marks turn " .. turn .. " at your speed")
 end
 
+local elo = {} -- PlayerElo.lua, in the interface only
+
 local function collect()
     pages = {}
     local open = GameConfiguration.GetValue("CIVVIS_OPEN_BOOK")
@@ -334,6 +336,10 @@ local function collect()
             end
         end
     end
+    if elo.page then
+        local page = elo.page(id)
+        if page then pages[#pages+1] = page end
+    end
     pages[#pages+1] = {"Victory pace", clock=true}
     for _, book in ipairs(books) do pages[#pages+1] = book end
 end
@@ -343,14 +349,16 @@ local function display(direction)
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])
-    Controls.Title:SetToolTipString(page[1])
+    Controls.Title:SetToolTipString(page.tip or page[1])
     Controls.Page:SetText(index .. "  /  " .. #pages)
-    Controls.Guide:SetHide(page.clock == true)
+    Controls.Guide:SetHide(page.clock == true or page.elo == true)
+    Controls.EloTable:SetHide(not page.elo)
     Controls.Summary:SetHide(page.clock == true)
     Controls.ClockRows:SetHide(not page.clock)
     if page.clock then drawClock() return end
     Controls.Status:SetText(page[2])
     Controls.Summary:SetText(page[3])
+    if page.elo then elo.draw(page) return end
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."

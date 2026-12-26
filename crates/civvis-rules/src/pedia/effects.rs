@@ -58,7 +58,7 @@ const WORDS: &[(&str, &str)] = &[
     ("governor_city_housing", "+{} Housing in each city with a Governor"),
     ("governor_city_amenity", "+{} Amenit{ies} in each city with a Governor"),
     ("no_governor_loyalty", "{} Loyalty a turn in each city without a Governor"),
-    ("improvement_amenity_range", "+1 Amenity from each Camp, Pasture and Plantation within {} tiles"),
+    ("improvement_amenity_range", "+1 Amenity from each Camp, Pasture and Plantation within {} tiles, for the city that owns it"),
     ("adjacent_lake_amenity", "+{} Amenit{ies} for each Lake tile beside it"),
     ("city_luxury_amenity", "+{} Amenit{ies} for each Luxury this city has improved"),
     ("powered_amenity", "+{} Amenit{ies} while the city has the Power it needs"),
@@ -248,6 +248,11 @@ const PLACES: &[(&str, &str)] = &[
         "on each Trade Route from this city to another civilization",
     ),
     ("citizen", "from each specialist in this district"),
+    ("building", "from each building in it"),
+    (
+        "foreign_continent",
+        "if it is on another continent than your first Capital",
+    ),
     ("powered", "while the city has the Power it needs"),
     ("electricity", "once you have Electricity"),
     (
@@ -297,21 +302,43 @@ pub(super) fn requirement_words(effects: &EffectMap) -> Vec<String> {
         .collect()
 }
 
-/// Every sentence for these effects, in the order of the tables above. A mod's
-/// effect that has none is left out.
-pub(super) fn effect_words(effects: &EffectMap, regional_range: i32) -> Vec<String> {
-    let mut lines: Vec<String> = PLACES
+/// The words for an effect that means the same wherever it stands.
+pub(super) fn words_for(key: &str) -> Option<&'static str> {
+    WORDS
+        .iter()
+        .find(|(known, _)| *known == key)
+        .map(|(_, words)| *words)
+}
+
+/// `words` with its marks filled in: `figure` is the effect's own, `other`
+/// looks up the rest.
+pub(super) fn fill(words: &str, figure: f64, other: &dyn Fn(&str) -> Option<f64>) -> String {
+    let one = figure.abs() == 1.0;
+    let mut line = words
+        .replace("{}", &number(figure))
+        .replace("{s}", if one { "" } else { "s" })
+        .replace("{ies}", if one { "y" } else { "ies" });
+    while let Some((before, rest)) = line.split_once('{') {
+        let Some((key, after)) = rest.split_once('}') else {
+            break;
+        };
+        line = format!("{before}{}{after}", number(other(key).unwrap_or(0.0)));
+    }
+    line
+}
+
+/// The sentences of the effects that are a yield and a place.
+pub(super) fn place_words(effect: &dyn Fn(&str) -> Option<f64>) -> Vec<String> {
+    PLACES
         .iter()
         .filter_map(|(place, words)| {
             let figure = |kind: &str| {
                 let key = format!("{place}_{kind}");
                 // A key with words of its own is no place's.
-                WORDS
-                    .iter()
-                    .all(|(known, _)| *known != key)
-                    .then(|| effects.get(&key).copied())
-                    .flatten()
-                    .unwrap_or(0.0)
+                match words_for(&key) {
+                    Some(_) => 0.0,
+                    None => effect(&key).unwrap_or(0.0),
+                }
             };
             yields_summary(Yields {
                 food: figure("food"),
@@ -323,7 +350,13 @@ pub(super) fn effect_words(effects: &EffectMap, regional_range: i32) -> Vec<Stri
             })
             .map(|yields| format!("{yields} {words}"))
         })
-        .collect();
+        .collect()
+}
+
+/// Every sentence for these effects, in the order of the tables above. A mod's
+/// effect that has none is left out.
+pub(super) fn effect_words(effects: &EffectMap, regional_range: i32) -> Vec<String> {
+    let mut lines = place_words(&|key| effects.get(key).copied());
     for (key, words) in WORDS {
         let Some(&figure) = effects.get(key) else {
             continue;
@@ -331,20 +364,13 @@ pub(super) fn effect_words(effects: &EffectMap, regional_range: i32) -> Vec<Stri
         if words.is_empty() {
             continue;
         }
-        let one = figure.abs() == 1.0;
-        let mut line = words
-            .replace("{}", &number(figure))
-            .replace("{s}", if one { "" } else { "s" })
-            .replace("{ies}", if one { "y" } else { "ies" })
-            .replace("{regional_range}", &regional_range.to_string());
-        while let Some((before, rest)) = line.split_once('{') {
-            let Some((other, after)) = rest.split_once('}') else {
-                break;
-            };
-            let other = number(effects.get(other).copied().unwrap_or(0.0));
-            line = format!("{before}{other}{after}");
-        }
-        lines.push(line);
+        lines.push(fill(words, figure, &|key| {
+            if key == "regional_range" {
+                Some(f64::from(regional_range))
+            } else {
+                effects.get(key).copied()
+            }
+        }));
     }
     lines
 }

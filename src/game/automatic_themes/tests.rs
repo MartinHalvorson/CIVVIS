@@ -113,14 +113,15 @@ fn a_full_archaeological_museum_is_doubled_once() {
     assert_eq!(extras(&game, city), paid(1, 9.0, 0.0, 9.0));
 }
 
+/// Pillage leaves the works in a hall as they were.
 #[test]
-fn a_pillaged_hall_themes_nothing() {
+fn a_pillaged_hall_stays_themed() {
     let (mut game, city) = capital(&["art_museum"]);
     grant(&mut game, &[("art", "Andrei Rublev"); 3]);
     let museum = crate::name!("art_museum");
     let built = game.cities.get_mut(&city).unwrap();
     built.pillaged_buildings.insert(museum);
-    assert_eq!(extras(&game, city).themed, 0);
+    assert_eq!(extras(&game, city).themed, 1);
 }
 
 #[test]

@@ -64,6 +64,9 @@ def citing(kind: str, ref) -> list[dict]:
             if any(source["kind"] == kind and source["ref"] == ref for source in milestone["sources"])]
 
 
+worded = chronology_page.worded
+
+
 def one(title: str) -> dict:
     found = [milestone for milestone in MILESTONES if milestone["title"] == title]
     assert len(found) == 1, f"{len(found)} milestones are titled {title!r}"
@@ -111,6 +114,14 @@ class TheFile(unittest.TestCase):
                 self.assertLessEqual(len(milestone["detail"]), 330)
                 self.assertTrue(milestone["detail"].endswith("."))
 
+    def test_a_day_is_in_words(self):
+        """`11-05` is 5 November to one reader and 11 May to the next."""
+        said = [milestone[field] for milestone in MILESTONES for field in ("title", "detail")]
+        said += [figure["span"] for figure in DATA["progress"]] + [DATA["checked"]]
+        for text in said:
+            with self.subTest(text=text):
+                self.assertNotRegex(text, r"(?<![\w-])(\d{4}-)?(0[1-9]|1[0-2])-[0-3]\d(?![\w-])")
+
     def test_the_timeline_names_only_a_few_and_names_them_shortly(self):
         major = [milestone for milestone in MILESTONES if milestone.get("major")]
         self.assertTrue(2 <= len(major) <= 8, len(major))
@@ -133,7 +144,8 @@ class TheFile(unittest.TestCase):
                 self.assertTrue((ROOT / path).is_file())
 
     def test_it_says_when_the_ledger_was_read(self):
-        self.assertRegex(DATA["checked"], r"results\.jsonl.*2026-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+        self.assertRegex(DATA["checked"], r"read from those records on [A-Z][a-z]{2} \d+, 2026")
+        self.assertTrue(any(re.search(r"results\.jsonl.*2026-\d\d-\d\dT\d\d:\d\d:\d\dZ", line) for line in DATA["about"]))
         self.assertTrue(any("checked" in line and "ledger" in line for line in DATA["about"]))
 
     def test_the_progress_row_restates_milestones(self):
@@ -165,7 +177,7 @@ class TheFacts(unittest.TestCase):
                 day = win["utc"][:10]
                 # Its own day, or, where one milestone tells several wins,
                 # the day said in its sentence.
-                self.assertTrue(milestone["date"] == day or f"({day[5:]})" in milestone["detail"], day)
+                self.assertTrue(milestone["date"] == day or f"({worded(day)})" in milestone["detail"], day)
                 self.assertGreaterEqual(milestone["date"], day)
                 level = chronology_page_level(difficulty)
                 self.assertIn(level, milestone["title"] + " " + milestone["detail"])
@@ -192,28 +204,28 @@ class TheFacts(unittest.TestCase):
         by = {video["seconds"]: video["posted"] for video in videos.values()}
         self.assertIn("14 seconds two days later", one("A whole game in 52 seconds, on video")["detail"])
         self.assertEqual((chronology_page.day(by[14]) - chronology_page.day(by[52])).days, 2)
-        self.assertIn(f"9 seconds on {by[9][5:]}", one("A whole game in under 6 seconds")["detail"])
+        self.assertIn(f"9 seconds on {worded(by[9])}", one("A whole game in under 6 seconds")["detail"])
 
     def test_the_self_play_times_are_the_batches(self):
         batches = load("data/performance/self_play_times.json")["batches"]
         first, newest = batches[0], batches[-1]
         base = one("The baseline: ten minutes a self-play game")
         self.assertEqual(base["date"], first["ended"])
-        for said in (f"{first['games']:,} ", f"{first['began'][5:]} to {first['ended'][5:]}", f"{round(first['p'][2])} s", f"{first['a_turn']:.1f} s a turn"):
+        for said in (f"{first['games']:,} ", f"{worded(first['began'])} to {worded(first['ended'])}", f"{round(first['p'][2])} s", f"{first['a_turn']:.1f} s a turn"):
             self.assertIn(said, base["detail"])
         faster = one("A self-play game in under two and a half minutes")
         batch = next(batch for batch in batches if batch["ended"] == faster["date"] and f"{batch['games']:,} " in faster["detail"])
         self.assertLess(batch["p"][2], 150)
-        for said in (f"{batch['began'][5:]} to {batch['ended'][5:]}", f"{round(batch['p'][2])} s", f"{batch['a_turn']:.2f} s a turn",
+        for said in (f"{worded(batch['began'])} to {worded(batch['ended'])}", f"{round(batch['p'][2])} s", f"{batch['a_turn']:.2f} s a turn",
                      f"{first['p'][2] / batch['p'][2]:.1f} times faster"):
             self.assertIn(said, faster["detail"])
         latest = one("Games per minute: 18 on one machine")
         self.assertEqual(latest["date"], newest["ended"])
-        self.assertIn(f"from {newest['began'][5:]} to {newest['ended'][5:]}, the median game takes {round(newest['p'][2])} s", latest["detail"])
+        self.assertIn(f"from {worded(newest['began'])} to {worded(newest['ended'])}, the median game takes {round(newest['p'][2])} s", latest["detail"])
         figure = next(figure for figure in DATA["progress"] if figure["label"] == "A self-play game, the median")
         self.assertEqual((figure["was"], figure["now"]), (f"{round(first['p'][2])} s", f"{round(newest['p'][2])} s"))
-        self.assertIn(f"{first['began']} to {first['ended'][5:]}", figure["span"])
-        self.assertIn(f"{newest['began'][5:]} to {newest['ended'][5:]}", figure["span"])
+        self.assertIn(f"{worded(first['began'])} to {worded(first['ended'])}", figure["span"])
+        self.assertIn(f"{worded(newest['began'])} to {worded(newest['ended'])}", figure["span"])
 
     def test_the_games_per_minute_are_the_runs(self):
         runs = load("data/performance/games_per_minute.json")["runs"]
@@ -280,9 +292,9 @@ class TheFacts(unittest.TestCase):
         deity = one("First win at Lv 8 Deity")
         first_run = one("CIVVIS takes a seat in the real Civilization VI")
         self.assertIn(f"{(day(deity['date']) - day(first_win['date'])).days} days after the first win at Lv 1", deity["detail"])
-        self.assertIn(f"{(day(first_win['date']) - day(first_run['date'])).days} days after the first run", first_win["detail"])
+        self.assertIn(f"{(day(first_win['date']) - day(first_run['date'])).days} days after the first game", first_win["detail"])
         figure = next(figure for figure in DATA["progress"] if figure["label"] == "Highest level beaten in Civilization VI")
-        self.assertEqual(figure["span"], f"{(day(deity['date']) - day(first_win['date'])).days} days: {first_win['date']} to {deity['date'][5:]}")
+        self.assertEqual(figure["span"], f"{(day(deity['date']) - day(first_win['date'])).days} days: {worded(first_win['date'])} to {worded(deity['date'])}")
         start, last = MILESTONES[0], one("Pull request 6,000")
         self.assertEqual(start["title"], "The project starts")
         self.assertIn(f"{(day(last['date']) - day(start['date'])).days} days in", last["detail"])
@@ -322,12 +334,12 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(set(live), set(chronology_page.LIVE))
         self.addCleanup(chronology_page.LIVE.update, dict(chronology_page.LIVE))
         shown = lambda key: next(figure for figure in chronology_page.record(ROOT)["progress"] if figure["label"] == live[key]["label"])
-        chronology_page.LIVE.update(deity=lambda tree: ("31%", "50 of 160 in the 30 days to 01-05"), self_play=lambda tree: None)
+        chronology_page.LIVE.update(deity=lambda tree: ("31%", "50 of 160 in the 30 days to Jan 5"), self_play=lambda tree: None)
         self.assertEqual((shown("deity")["now"], shown("deity")["was"]), ("31%", "0.7%"))
         # Its label says which games: over every kind of Deity game the rate is
         # half this, and Win Analytics has that one.
         self.assertIn("every victory allowed", shown("deity")["label"])
-        self.assertEqual(shown("deity")["span"], "The first 766, to 2026-11-15: 5 won, then 50 of 160 in the 30 days to 01-05")
+        self.assertEqual(shown("deity")["span"], "5 of the first 766, to Nov 15, then 50 of 160 in the 30 days to Jan 5")
         # What cannot be read stands as the file has it, and costs no publish.
         self.assertEqual({field: shown("self_play")[field] for field in ("now", "span")}, {field: live["self_play"][field] for field in ("now", "span")})
 
@@ -348,8 +360,8 @@ class TheRecord(unittest.TestCase):
         windows = [{"days": 7, "games": 38, "wins": 7}, {"days": 30, "games": 312, "wins": 84}, {"days": None, "games": 900, "wins": 90}]
         home_rankings.benchmark = lambda tree: {"to": "2026-12-16 12:24Z", "tables": {"on": {"levels": [{"level": 7, "windows": []}, {"level": 8, "windows": windows}]}}}
         performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4]}
-        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16"))
-        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22"))
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to Dec 16"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "11,105 in one hour on Dec 22"))
         # When Diplomatic-off 30d data and worker counts are present, both are disclosed.
         off_windows = [{"days": 30, "games": 100, "wins": 15}]
         home_rankings.benchmark = lambda tree: {
@@ -360,8 +372,8 @@ class TheRecord(unittest.TestCase):
             },
         }
         performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4], "workers": 16}
-        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16 (15% Diplo off)"))
-        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22, 16 workers"))
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to Dec 16 (Diplomatic victory off: 15%)"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "11,105 in one hour on Dec 22, 16 at once"))
         # A handful of games is no rate, and no hour is no reading.
         windows[1].update(games=12, wins=6)
         performance_page.newest_hour = lambda tree: None

@@ -304,7 +304,8 @@ impl Game {
 
     /// Before wounds or a landing penalty. City Centers and freestanding
     /// defending districts share the opponent-is-district rule. Never also
-    /// add the stronger-unit bonus for the unit stationed inside.
+    /// add the stronger-unit bonus for the unit stationed inside. Marauding and
+    /// Urban Warfare ask only that the tile attacked has a district.
     pub(super) fn melee_strength_against_district(
         &self,
         unit: &Unit,
@@ -316,6 +317,8 @@ impl Game {
             + self.vs_bonus(unit, owner)
             + self.matchup_bonus_against_player(unit.owner, owner)
             + self.ability_against_district(unit)
+            + self.promotion_effect(unit, crate::name!("vs_unit_in_district"))
+            + self.promotion_effect(unit, crate::name!("district_melee"))
             - self.enemy_beside_penalty(unit)
     }
 

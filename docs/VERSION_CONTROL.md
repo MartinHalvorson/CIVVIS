@@ -743,7 +743,10 @@ at opt-level 1, which is a minute and a half sooner (below; on `main`,
 tests, the integration tests, the doc-tests and the developer tools' tests,
 all from one build with the `developer-tools` feature on and without
 optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
-runner, though the tests themselves take 32 s and not 5); `rust-warnings`
+runner, though the tests themselves take 32 s and not 5). It also runs the
+tests of the crates under `crates/`, and those it does optimise, as the
+library's unit tests are (level 1; the shipping level on `main`): the map tests
+take six times as long without. `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
@@ -1047,8 +1050,9 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
   for as few as the games need, ten at most, and lets three batches go at a
   time. When its build is done a batch gets what is free beyond ten runners
   for the gate. In a busy hour that is nothing, and it gets the fewest that
-  finish within 40 minutes: one, for up to that much play. Do not start the
-  workflow (`games-manual-only.yml`) around it.
+  finish within 40 minutes: one, for up to that much play. The batches under
+  way may need ten between them; one that needs more waits, an hour at most.
+  Do not start the workflow (`games-manual-only.yml`) around it.
 - Only the games are the same: the times on the rows are the runner's, and
   runners differ by a third. A question about speed goes to one machine.
 - Play a test there, not self-play for the ledger, which has its own hosts
