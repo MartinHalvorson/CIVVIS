@@ -396,16 +396,19 @@ impl Game {
         for wonder in city.wonders.keys() {
             self.lose_wonder(*wonder);
         }
-        for position in &city.owned_tiles {
-            if let Some(tile) = self.map.tiles.get_mut(position) {
-                if tile.owner_city == Some(cid) {
-                    tile.change_hands(None);
-                    // Its improvements go with the city. Roads, features and
-                    // resources stay.
-                    tile.improvement = None;
-                    tile.improvement_owner = None;
-                    tile.pillaged = false;
-                }
+        // Every tile that names the city, and not the city's own list of
+        // them: a seat's view keeps a rival city it remembers with its
+        // centre alone on that list (`player_view::public_city`), while the
+        // tiles it saw still name the city. A tile left naming a city the
+        // board no longer holds ends the game at the next `cities[&id]`.
+        for tile in self.map.tiles.values_mut() {
+            if tile.owner_city == Some(cid) {
+                tile.change_hands(None);
+                // Its improvements go with the city. Roads, features and
+                // resources stay.
+                tile.improvement = None;
+                tile.improvement_owner = None;
+                tile.pillaged = false;
             }
         }
         for (_, position) in city.districts.iter() {
