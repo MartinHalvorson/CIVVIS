@@ -1146,6 +1146,46 @@ do
     assert(not deal(true, function() return "2=jack" end))
 end
 
+-- A verified package sends one complete draw to the app. A saved goal
+-- carries its guard state across the boundary, even on an older named app.
+do
+	local function deal(mode, shared, names)
+		local h = game(0, { age = 1, lineup = mode })
+		local cfg = h.shared.CivvisControlConfig
+		cfg.SoloNamed, cfg.SoloRoster, cfg.SoloSharedDeal = true, true, shared
+		cfg.SoloDeploymentLanes = { moonshot = "science", siege = "domination", holy = "religious",
+			swing = "diplomatic", jack = "civvis" }
+		h.X.CivvisRivalsAgent = function(id, order)
+			local seats = mode == "split" and "1,3,5" or "1,2,3,4,5"
+			assert(table.concat(order, ",") == seats and names[id], id)
+			return names[id], true
+		end
+		h.saved = "holy|moonshot|34|0"
+		h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return h.saved end end
+		h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then h.saved = v end end
+		fire(h.hooks.loaded)
+		return h, table.concat(h.log)
+	end
+	for _, version in ipairs({ "legacy", "current" }) do
+		local shared = version == "current" or nil
+		local h, log = deal("mixed", shared, { "moonshot", "siege", "holy", "swing", "moonshot" })
+		assert(log:find('"lineup":"mixed"', 1, true), log)
+		assert(log:find('"complete_plans":true,"saved_plans":{"1":"moonshot","2":"siege","3":"holy","4":"swing","5":"moonshot"}', 1, true), log)
+		assert(h.X.CivvisSoloPlans[1] == "moonshot")
+		h.open(0); h.close(0); h.open(1)
+		assert(h.saved == "holy|moonshot|34|0", h.saved)
+		h, log = deal("split", shared, { "jack", [3] = "siege", [5] = "jack" })
+		assert(log:find('"seats":[1,3,5],"lineup":"' .. (shared and "split" or "site") .. '"', 1, true), log)
+		local key = shared and '"complete_plans":true,"saved_plans":' or '"selected_lineup":"split","site_agents":'
+		assert(log:find(key .. '{"1":"jack","3":"siege","5":"jack"}', 1, true), log)
+		assert(not h.X.CivvisSoloSeats[2] and not h.X.CivvisSoloSeats[4] and h.X.CivvisAiFixRest == ",2,4,")
+		assert(not h.X.CivvisSoloPlans[1] and h.X.CivvisSoloPlans[3] == "siege" and not h.X.CivvisSoloPlans[2])
+		h, log = deal("split", shared, { "jack", [3] = "siege" })
+		assert(h.X.CivvisRivalsEngine == "missing plan" and not next(h.X.CivvisSoloSeats))
+		assert(log:find("missing Workshop assignment", 1, true) and not log:find('"solo_game"', 1, true), log)
+	end
+end
+
 -- A mixed save keeps its current goal in both directions across the app boundary.
 do
 	local h = game(0, { age = 1, lineup = "mixed", bonuses = "fair4" })
