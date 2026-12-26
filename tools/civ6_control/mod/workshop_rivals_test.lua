@@ -64,11 +64,11 @@ local function player(id, human, minor)
     return p
 end
 
-local function world(mode, multiplayer, hotseat)
+local function world(mode, multiplayer, hotseat, humanId)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
     for id = 0, 6 do
-        players[id] = player(id, id == 0, id == 6)
+        players[id] = player(id, id == (humanId or 0), id == 6)
         if id < 6 then majors[#majors+1] = players[id] end
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
@@ -193,6 +193,31 @@ local function checkHotSeat()
     assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
 end
 checkHotSeat()
+-- Autoplay can take the human seat between the opening grants and
+-- the first strategy request. It must not move any opponent to the
+-- other half of a split or add an extra CIVVIS seat to a mixed game.
+do
+    for _, mode in ipairs({"split", "mixed", "strong", "firaxis"}) do
+        for _, person in ipairs({0, 3}) do
+            local row = world(mode, false, false, person)
+            row.env.LuaEvents = {NewGameInitialized=signal()}
+            row:load()
+            row.env.LuaEvents.NewGameInitialized()
+            row.players[person].IsHuman = constant(false)
+            row.env.LuaEvents.NewGameInitialized() -- A second callback must not deal the seats again.
+            local computer = 0
+            for id=0,5 do
+                if id~=person then computer = computer + 1 end
+                local plays = id~=person and mode~="firaxis" and (mode~="split" or computer%2==1)
+                local signed = false
+                for key in pairs(ids) do if row:active(id,key) then signed = true end end
+                assert(signed==plays, mode.." autoplay seat "..person.." changed strategy at "..id)
+                row:start(id)
+                assert((row.players[id].properties.CivvisRivalsMemory1~=nil)==plays)
+            end
+        end
+    end
+end
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -283,6 +308,9 @@ for _, mode in ipairs({"mixed", "split"}) do
     if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
     shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
     row.players[1].IsHuman = constant(true)
+    row.env.LuaEvents = {NewGameInitialized=signal()}
+    row:load()
+    row.env.LuaEvents.NewGameInitialized()
     for id=1,5 do
         row:start(id)
         if shared.CivvisSoloSeats[id] then
