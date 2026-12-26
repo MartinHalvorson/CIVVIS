@@ -29,6 +29,10 @@
 //! from turn 50 to 70 it stood at the live number with 13% to 15% less than the
 //! live strength. Now it trains the best it can until it has that too, and its
 //! weakest go the turn after.
+//!
+//! **A duel has its own army (2026-12-26).** With two civilizations the chair
+//! keeps [`DUEL_ARMY`]: read off the six-player tables it had 40% more than the
+//! live rival at King to turn 100.
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -103,6 +107,68 @@ const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
     (175, 18.5),
 ];
 
+/// The turns [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are read at.
+const DUEL_TURNS: [u32; 14] = [1, 20, 30, 40, 50, 60, 80, 100, 125, 150, 175, 200, 225, 249];
+
+/// The mean army of a live RHAI v5 rival in a two-player game, Prince to
+/// Deity: its strength without the treasury in 15, 15, 28, 25 and 45 duels of
+/// 2026-12-01..22 (Pangaea, Duel size, Online), over the games still played on
+/// that turn. The first point is extrapolated, and where the Prince mean falls
+/// again late (6 of 15 games left) it is held level. A duel's rival arms less
+/// than one of six at Prince and King, and far more late at Deity.
+const DUEL_ARMY: [[f64; 14]; 5] = [
+    [
+        30., 62., 94., 147., 189., 241., 327., 405., 516., 490., 707., 713., 713., 713.,
+    ],
+    [
+        50., 120., 135., 191., 214., 282., 479., 566., 763., 882., 1257., 1257., 1556., 1747.,
+    ],
+    [
+        70., 146., 225., 264., 358., 509., 739., 1101., 1227., 1795., 2430., 2514., 3457., 4299.,
+    ],
+    [
+        85., 213., 296., 362., 455., 582., 968., 1259., 1724., 2401., 3622., 4468., 6235., 9462.,
+    ],
+    [
+        100., 223., 349., 451., 603., 829., 1237., 1582., 2073., 3369., 4307., 7947., 10453.,
+        14447.,
+    ],
+];
+
+/// The soldiers of [`DUEL_ARMY`], by the rival's own public count.
+const DUEL_SOLDIERS: [[f64; 14]; 5] = [
+    [
+        2.0, 4.0, 6.3, 8.8, 10.2, 10.9, 11.9, 12.7, 13.2, 13.2, 13.2, 13.2, 13.2, 13.2,
+    ],
+    [
+        3.0, 7.2, 7.9, 9.7, 9.7, 11.4, 15.5, 15.7, 17.9, 17.9, 19.1, 19.1, 19.1, 21.1,
+    ],
+    [
+        4.0, 9.0, 12.2, 13.1, 14.4, 17.8, 21.6, 25.5, 25.5, 26.6, 32.0, 32.0, 36.9, 46.1,
+    ],
+    [
+        5.0, 11.7, 15.5, 17.1, 18.4, 20.2, 24.9, 27.3, 28.1, 32.1, 39.8, 48.4, 66.1, 100.3,
+    ],
+    [
+        6.0, 12.5, 17.2, 19.7, 23.1, 27.4, 30.7, 32.0, 32.0, 42.5, 46.8, 86.9, 110.5, 148.8,
+    ],
+];
+
+/// Whether two civilizations started this game: [`DUEL_ARMY`]'s setup.
+pub(super) fn is_a_duel(g: &Game) -> bool {
+    g.players.iter().filter(|player| player.is_major()).count() == 2
+}
+
+/// A duel table's row for `order` (Prince 3, Deity 7) on raw `turn`.
+pub(super) fn in_a_duel(table: &[[f64; 14]; 5], order: usize, turn: u32) -> f64 {
+    let row = &table[order.clamp(3, 7) - 3];
+    let mut points = [(0, 0.0); 14];
+    for (point, at) in points.iter_mut().zip(DUEL_TURNS.into_iter().zip(*row)) {
+        *point = at;
+    }
+    on_the_line(&points, turn)
+}
+
 /// The live army on raw `turn` at `order` on the ladder (Prince 3, Deity 7).
 pub fn live_army(order: usize, turn: u32) -> f64 {
     at_level(order, &LIVE_ARMY_PRINCE, &LIVE_ARMY, turn)
@@ -142,8 +208,16 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 /// the module.
 pub fn keep(g: &mut Game, pid: usize, seed: u64) {
     let order = g.difficulty_spec().order;
-    let want = live_army(order, g.turn);
-    if hold_to(g, pid, live_soldiers(order, g.turn)) && army(g, pid) >= want {
+    let (want, most) = if is_a_duel(g) {
+        let most = in_a_duel(&DUEL_SOLDIERS, order, g.turn);
+        (
+            in_a_duel(&DUEL_ARMY, order, g.turn),
+            most.round().max(3.0) as usize,
+        )
+    } else {
+        (live_army(order, g.turn), live_soldiers(order, g.turn))
+    };
+    if hold_to(g, pid, most) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
         raise_to(g, pid, seed, want);
@@ -311,6 +385,19 @@ mod tests {
         }
         assert_eq!(live_army(5, 100), (557.0 + 1265.0) / 2.0);
         assert_eq!((live_soldiers(3, 100), live_soldiers(7, 100)), (16, 27));
+    }
+
+    #[test]
+    fn a_duel_reads_its_own_curve() {
+        for (order, army, soldiers) in [(3, 405.0, 12.7), (4, 566.0, 15.7), (7, 1582.0, 32.0)] {
+            assert_eq!(in_a_duel(&DUEL_ARMY, order, 100), army);
+            assert_eq!(in_a_duel(&DUEL_SOLDIERS, order, 100), soldiers);
+        }
+        assert_eq!(in_a_duel(&DUEL_ARMY, 4, 35), (135.0 + 191.0) / 2.0);
+        assert_eq!(in_a_duel(&DUEL_ARMY, 7, 400), 14447.0);
+        assert!(is_a_duel(&chair_with_a_city(1)));
+        let six = Game::new_full(6, 40, 30, 44_800_000, 250, 0, false);
+        assert!(!is_a_duel(&six));
     }
 
     #[test]
