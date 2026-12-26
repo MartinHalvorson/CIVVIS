@@ -662,6 +662,28 @@ class Reload(unittest.TestCase):
         lines = (self.root / f"t-p{seat}" / f"{name}.jsonl").read_text().splitlines()
         return [(event["kind"], event.get("turn")) for event in map(json.loads, lines)]
 
+    def test_the_log_can_appear_late_but_a_refused_read_reaches_the_retry_loop(self):
+        self.assertEqual(self.relay.pump(), 0)
+        self.log.write_text("starting game\n")
+        for operation in ("stat", "open"):
+            with self.subTest(operation=operation), mock.patch.object(Path, operation, side_effect=PermissionError("busy")):
+                with self.assertRaisesRegex(PermissionError, "busy"):
+                    self.relay.pump()
+        self.send(self.loaded(1), self.game(1), self.board(1, 3))
+        offset = self.relay.offset
+        with self.log.open("a") as log:
+            log.write("CIVVISJSON " + json.dumps(self.board(1, 4)) + "\n")
+        for operation in ("stat", "open"):
+            with self.subTest(operation=operation), mock.patch.object(Path, operation, side_effect=OSError(1450, "busy")):
+                with self.assertRaisesRegex(OSError, "busy"):
+                    self.relay.pump()
+                self.assertEqual(self.relay.offset, offset)
+        self.relay.pump()
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 3), ("state", 4)])
+        self.log.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.relay.pump()
+
     def test_a_new_agent_keeps_its_first_board_even_in_the_same_log_read(self):
         self.send(self.game())
         self.send(self.loaded(1), self.game(1), self.board(1, 12))
@@ -894,6 +916,46 @@ class Sessions(unittest.TestCase):
         ended = json.loads((run / solo.STATUS).read_text())
         self.assertEqual(ended["phase"], "ended")
         return code, ended
+
+    def test_a_stale_heartbeat_ends_play_even_when_the_log_is_quiet(self) -> None:
+        self.enterContext(mock.patch.object(solo, "PATIENCE_S", 0.0))
+        original = solo.hotseat.HarnessBeat.beat
+
+        def lose_beat(beat):
+            return original(beat) if beat.last is None else False
+
+        reads = []
+        def on_read(*_args):
+            reads.append(True)
+            if len(reads) > 1:  # bound the session even if it ignores the failed beat
+                (self.root / "mine" / "stop.json").touch()
+            return 0
+
+        self.enterContext(mock.patch.object(solo.hotseat.HarnessBeat, "beat", lose_beat))
+        code, ended = self.play_with(on_read)
+        self.assertEqual(code, 1)
+        self.assertIn("heartbeat", ended["reason"])
+
+    def test_retry_the_first_heartbeat_before_advertising_readiness(self) -> None:
+        original = solo.hotseat.HarnessBeat.beat
+        attempts = []
+
+        def refused(beat):
+            run = self.root / "mine"
+            attempts.append(((run / solo.STATUS).exists(), (run / "config.json").exists()))
+            return len(attempts) > 1 and original(beat)
+
+        def on_read(*_args):
+            (self.root / "mine" / "stop.json").touch()
+            return 0
+
+        self.enterContext(mock.patch.object(solo.hotseat.HarnessBeat, "beat", refused))
+        self.enterContext(mock.patch.object(solo.time, "sleep"))
+        code, ended = self.play_with(on_read)
+        self.assertEqual((code, ended["reason"]), (0, "stopped"))
+        self.assertEqual(attempts[:2], [(False, False)] * 2)
+        self.assertTrue((self.root / "mine" / "config.json").exists())
+        self.assertIn("goes on after", (self.root / "test.log").read_text())
 
     def test_a_lasting_failure_ends_the_session_and_closes_its_log(self) -> None:
         self.enterContext(mock.patch.object(solo, "PATIENCE_S", 0.0))

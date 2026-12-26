@@ -470,6 +470,8 @@ class Table:
 class SoloRelay(watch.HotseatLogDemux):
     """Seat the new game before waking workers, even on a backlog of several games."""
 
+    retry_errors = True
+
     def __init__(self, table: Table, status: Status, *, log_path: Path | None = None):
         self.table, self.status = table, status
         self.seat_of = {install.hotseat_seat_tag(table.tag, seat): seat for seat in solo.SEATS}
@@ -498,7 +500,9 @@ class SoloRelay(watch.HotseatLogDemux):
         # The demultiplexer writes the whole batch before running its callbacks.
         # Reset here, outside their exception handlers, before the next read. What is
         # refused (`keep_going`) stays in `games` or `wakes` for the next pump.
-        copied = super().pump()
+        # Before the game starts, the file need not exist yet. After a game
+        # announces itself, a broken log must reach the session retry loop.
+        copied = super().pump(require_log=bool(self.table.games or self.games))
         if self.games:
             event, loaded = self.games[-1]
             # The batch may end between the next game's agent scripts and
@@ -630,41 +634,50 @@ def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat
         settings = persons_own(settings)
         import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
         civ6_brain.connect(orders_db).close()
-        beat.beat()
         _folder, changed = mod_in_place(log)
         config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
                       AgentBodySha256=solo.body_sha256())
-        solo.publish(config, settings)
         table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
         relay = SoloRelay(table, status)
-        (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
-        hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
         # A game that was open when its mod folder changed has not read it.
         blind = set(env.game_pids()) if changed else set()
-        status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
-        log("ready: start or load a Single Player game in Civ VI" if not blind else
-            "quit Civ VI and start it again, so that it sees the mod")
+        ready = False
         # Started by the game, it ends with that game, whether or not its mod folder is new.
         seen, looked = args.from_game and bool(env.game_pids()), 0.0
 
         def one_pass() -> str | None:
-            nonlocal blind, seen, looked
+            nonlocal blind, seen, looked, ready
             if (run_dir / "stop.json").is_file():
                 return "stopped"
-            beat.beat()
-            watch.relay_for([relay], 0.5, READ_S)
-            if table.brains is not None:
-                table.brains.keep_alive()
             if time.monotonic() - looked >= GAME_LOOK_S:
                 looked = time.monotonic()
                 pids = set(env.game_pids())
                 if blind and not blind & pids:
                     blind = set()
-                    status.say(phase="ready")
+                    if ready:
+                        status.say(phase="ready")
                 if args.with_game and seen and not pids:
                     return "Civ VI closed"
                 seen = seen or bool(pids - blind)
+            # The scripts hand back the rivals if this row expires. Only
+            # advertise the session once Civ VI can see its first heartbeat.
+            if not beat.beat():
+                raise OSError("Could not update the Single Player heartbeat in orders.sqlite")
+            if not ready:
+                solo.publish(config, settings)
+                hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
+                status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
+                # The window launches Civ VI as soon as it sees config.json.
+                draft = run_dir / "config.tmp"
+                draft.write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
+                draft.replace(run_dir / "config.json")
+                log("ready: start or load a Single Player game in Civ VI" if not blind else
+                    "quit Civ VI and start it again, so that it sees the mod")
+                ready = True
+            watch.relay_for([relay], 0.5, READ_S)
+            if table.brains is not None:
+                table.brains.keep_alive()
             with contextlib.suppress(OSError):
                 status.say()  # again, if the window's file was refused
             return None
