@@ -892,6 +892,9 @@ mod pillaged_neighbour_tests;
 mod belief_runtime_tests;
 
 #[cfg(test)]
+mod league_belief_tests;
+
+#[cfg(test)]
 mod one_time_yields_tests;
 
 #[cfg(test)]
@@ -1128,23 +1131,28 @@ pub const TOURISM_PER_VISITOR: f64 = 200.0;
 /// here for the whole project.
 pub const PANTHEON_FAITH_STANDARD: f64 = 25.0;
 
-/// The pantheons that pay a Holy Site for the ground around it, and the plot
-/// each one is paid for.
+/// The pantheons that pay a Holy Site for the ground around it: the effect, the
+/// plot each row is paid for, and whether it asks for Hills or for flat land.
 ///
 /// Every row is the same shipped modifier — `DISTRICT_HOLY_SITE`,
 /// `YIELD_FAITH`, `Amount 1`, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS` —
 /// differing only in its `TerrainType`/`FeatureType`, which is why the engine
-/// carries one predicate and three rows rather than three branches. The plot
+/// carries one predicate and a table rather than a branch each. The plot
 /// name is matched against a terrain OR a feature so both shipped modifier
 /// types (`MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` and
 /// `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY`) read the same way.
-const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str); 3] = [
+const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str, Option<bool>); 6] = [
     // DESERT_FOLKLORE_FAITHDESERT{,HILLS}ADJACENCY
-    ("holy_site_desert_faith", "desert"),
-    // DANCE_OF_THE_AURORA_FAITHTUNDRA{,HILLS}ADJACENCY
-    ("holy_site_tundra_faith", "tundra"),
+    ("holy_site_desert_faith", "desert", None),
+    // DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY, and its HILLS row, which the
+    // league's rules leave out.
+    ("holy_site_tundra_faith", "tundra", Some(false)),
+    ("holy_site_tundra_hills_faith", "tundra", Some(true)),
     // SACRED_PATH_FAITHFEATUREADJACENCY, FEATURE_JUNGLE
-    ("holy_site_jungle_faith", "jungle"),
+    ("holy_site_jungle_faith", "jungle", None),
+    // BBG_SACRED_PATH_{WOODS,MARSHES}_FAITH_ADJACENCY, the league's.
+    ("holy_site_forest_faith", "forest", None),
+    ("holy_site_marsh_faith", "marsh", None),
 ];
 
 /// How far from a Holy Site a kill still pays God of War.
@@ -1607,7 +1615,8 @@ impl Game {
             return Ok(());
         }
         let base = self.rules.clone();
-        let mut observed = (*base).clone();
+        let mut rules = Arc::clone(&base);
+        let observed = Rules::edit(&mut rules);
         for (node, parents) in changes {
             observed.techs.get_mut(&node).unwrap().requires = parents;
         }
@@ -1616,13 +1625,13 @@ impl Game {
         observed.index_tech_ancestors();
         // The ancestry walk follows each node at most once, including in a
         // cycle. A node in its own ancestry is exactly a cycle member.
-        let cyclic = |rules: &Rules| {
+        let cyclic = |rules: &crate::rules::RuleSheet| {
             rules
                 .tech_ancestors
                 .iter()
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
-        if cyclic(&observed) {
+        if cyclic(observed) {
             // A revealed technology can name a still hidden parent. The
             // simulator may have drawn the opposite order for those two
             // random nodes. Discard only a guessed edge that closes a loop
@@ -1638,13 +1647,13 @@ impl Game {
                 });
             }
             observed.index_tech_ancestors();
-            if cyclic(&observed) {
+            if cyclic(observed) {
                 return Err("cyclic prerequisites".into());
             }
         }
         self.host_research_base_rules = Some(base);
         self.host_revealed_research = Arc::new(revealed);
-        self.rules = Arc::new(observed);
+        self.rules = rules;
         Ok(())
     }
 
@@ -3578,7 +3587,7 @@ struct TerritoryAccessStamp {
     turn: u32,
     n_players: usize,
     deals_sig: u64,
-    rules_ptr: usize,
+    rules_id: u64,
 }
 
 #[derive(Clone)]
@@ -12862,6 +12871,11 @@ pub(crate) enum Entry {
 }
 
 impl Game {
+    /// This game's rules, to be changed, in this game alone ([`Rules::edit`]).
+    pub fn edit_rules(&mut self) -> &mut crate::rules::RuleSheet {
+        Rules::edit(&mut self.rules)
+    }
+
     /// Remove the generated settlements before a foreign authoritative board is
     /// planted. Map generation seats city-states immediately; a mirror needs their
     /// player slots but must not retain their invented cities or borders.
@@ -13888,7 +13902,7 @@ impl Game {
             turn: self.turn,
             n_players: n,
             deals_sig,
-            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            rules_id: self.rules.id(),
         }
     }
 
@@ -13917,10 +13931,7 @@ impl Game {
             return access.clone();
         }
         let n = self.players.len();
-        let use_stable = key.1 == 0
-            && mover < n
-            && !self.query_memo.policy_reads_on.get()
-            && Arc::strong_count(&self.rules) > 1;
+        let use_stable = key.1 == 0 && mover < n && !self.query_memo.policy_reads_on.get();
         let stable_key = use_stable.then(|| {
             (
                 self.territory_access_stable_stamp(n),
@@ -15835,6 +15846,7 @@ impl Game {
             let power = UnitPowerTable::get(&self.rules);
             // `unit_unembarked_strength` is the attack-side value.
             s -= self.government_attack_strength(u);
+            s += self.belief_defense_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.

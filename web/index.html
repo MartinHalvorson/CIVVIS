@@ -7680,6 +7680,13 @@
     // the deck's own width, before anything in it is drawn.
     (() => {
       const side = document.getElementById("side");
+      // At 18vw the default desktop deck stays below 330px through
+      // 1833px. Avoid laying out the map mid-parse just to learn that.
+      // Phones, floating decks and the breakpoint still use the real box.
+      if (!window.CIVVIS_PHONE && matchMedia("(min-width: 721px) and (max-width: 1833px)").matches) {
+        side.dataset.typeSize = "compact";
+        return;
+      }
       const width = side.getBoundingClientRect().width;
       if (width > 0) side.dataset.typeSize = width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";
     })();

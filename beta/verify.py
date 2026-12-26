@@ -1357,15 +1357,22 @@ def check_pictures(lane: Lane) -> None:
     # atlases. Reference-driven rather than a pinned filename list, because
     # each lane carries its own revision's art.
     home_page = lane.read("home/index.html") if "home" in lane.pages else ""
-    # cache_bust.prefetch_engine joins these addresses to "../" at run time.
-    # Only that script may name the two files check_engine_halves verified
-    # at the lane root. An image with the very same URL still needs home/assets.
+    # Home sits one level below the lane root. Older prefetch scripts
+    # prepend that step in JS, newer ones include it in both addresses.
+    # In either case the shim names the exact pair, in fetch order.
     prefetch = re.search(r"<script data-engine-prefetch>(.*?)</script>", home_page, re.DOTALL)
     if prefetch:
-        hints = asset.findall(prefetch.group(1))
+        script = prefetch.group(1)
+        try:
+            hints = shim_constants(script, "parts")
+        except ValueError as error:
+            raise Refused("the landing page has unreadable engine parts") from error
         if hints:
-            parts = lane.shim_table("ENGINE_HALVES", "the landing page expects an engine in two parts")
-            if not parts or hints != [parts.get("first"), parts.get("second")]:
+            parts = (lane.shim_table("ENGINE_HALVES", "the landing page expects an engine in two parts")
+                     if "ENGINE_HALVES" in lane.shim else None)
+            up = "" if 'new URL("../" + part,' in script else "../"
+            expected = [up + parts[name] for name in ("first", "second")] if parts else []
+            if hints != [expected]:
                 raise Refused("the landing page prefetches different engine parts from its shim")
         home_page = home_page[:prefetch.start()] + home_page[prefetch.end():]
     for asset_url in asset.findall(home_page):

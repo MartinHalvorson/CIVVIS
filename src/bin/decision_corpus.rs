@@ -599,7 +599,7 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
         }
     }
     if profile == DeityProfile::Rhai5Live {
-        let rules = Arc::make_mut(&mut world.rules);
+        let rules = world.edit_rules();
         if let Some(rung) = rules.difficulties.get_mut("deity") {
             rung.ai_combat_strength += RHAI_LIVE_EDGE;
         }

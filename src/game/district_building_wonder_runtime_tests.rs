@@ -1990,7 +1990,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
 
     // The worst flood, made certain to pillage what it reaches.
     let mut rng = crate::rng::Rng::new(1);
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("river_flood")
         .unwrap()

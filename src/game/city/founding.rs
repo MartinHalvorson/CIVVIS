@@ -99,7 +99,7 @@ impl Game {
         let is_minor = self.players[pid].is_minor;
         let cid = self.stand_city(pid, pos);
         self.cities.get_mut(&cid).unwrap().name = name.clone();
-        self.claim_mother_russia_tiles(cid);
+        self.claim_opening_tiles(cid);
         let opening = self.cities[&cid].owned_tiles.clone();
         self.take_sites_inside(cid, &opening);
         if self.cities[&cid].is_capital {
