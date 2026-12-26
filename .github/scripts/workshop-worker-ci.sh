@@ -1,58 +1,31 @@
 #!/usr/bin/env bash
-# Run the same certification as a Workshop build on an isolated CI checkout.
-# Compare a supplied same-revision browser build, or build one here. No Steam,
-# Civ VI installation, desktop app, account or downloaded engine is needed.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-jobs=${WORKSHOP_JOBS:-2}
-site=${1:?supply a matching browser module or --build-browser}
-shift
-scratch=$(mktemp -d)
-publisher=
-cleanup() {
-  # Reap the other build even if certification fails first.
-  if [[ -n "$publisher" ]]; then wait "$publisher" || true; fi
-  rm -rf "$scratch"
+# Not for merge. Builds the planner's module from three commits, with the
+# function names the translator needs, and leaves them in the artifact.
+set -uo pipefail
+main() {
+  cd "$(dirname "$0")/../.."
+  mkdir -p workshop-reports
+  local pair name sha
+  for pair in both:HEAD base:a4744f380fe6183e48f337b2d05b3cb5acb82ee2 speed:01eb42ce98ade613b2940bd7b7cf617b3c775748; do
+    name=${pair%%:*}
+    sha=${pair#*:}
+    if [[ "$sha" != HEAD ]]; then
+      git fetch -q --depth=1 origin "$sha" && git checkout -q -f "$sha" || return 1
+    fi
+    echo "== $name $(git rev-parse HEAD)"
+    python3 - "$name" <<'PY'
+import gzip, sys
+from pathlib import Path
+sys.path.insert(0, 'tools')
+import civ6_embedded_orders as worker
+out = Path('/tmp/worker.wasm')
+worker.build(out, 4, symbols=True)
+Path('workshop-reports', sys.argv[1] + '.json').write_bytes(gzip.compress(out.read_bytes(), 9))
+PY
+  done
+  ls -l workshop-reports
+  # The artifact is all this is for: skip the site build and its checks.
+  return 1
 }
-trap cleanup EXIT
-
-# Qualification can pass the publisher command as the remaining arguments.
-# Cargo keeps its own target lock. Lua translation and replay can overlap
-# the site build, and both must succeed before we compare their output.
-if (( $# )); then
-  "$@" &
-  publisher=$!
-fi
-
-# The native reference needs the same code and release assertions. Skip LTO
-# and optimization for this short replay. The embedded builder supplies its
-# own production flags, just as it does when packaging the mod.
-CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
-CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 \
-  python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
-python3 -m unittest discover -s tools -p 'test_workshop_*.py'
-
-# Package the exact certified pages and exercise the release verifier, which
-# checks that no controller, policy or generated page changed in staging.
-python3 tools/civ6_control/workshop.py build "$scratch/content"
-python3 tools/civ6_control/workshop.py verify "$scratch/content"
-
-if [[ -n "$publisher" ]]; then
-  wait "$publisher"
-  publisher=
-fi
-
-if [[ "$site" == --build-browser ]]; then
-  CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off \
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-    cargo rustc --lib --target wasm32-unknown-unknown --release --locked \
-      --crate-type cdylib --jobs "$jobs" --target-dir "$PWD/target"
-  site=target/wasm32-unknown-unknown/release/civvis.wasm
-fi
-node tools/workshop_parity.mjs "$site" target/release/civvis_orders "$scratch/content" \
-  | tee "$scratch/parity.json"
-
-# The site workflow caches target/ between unrelated builds. Publish only
-# completed reports from this run and keep them out of that cache.
-mkdir -p workshop-reports
-cp "$scratch/planner.json" "$scratch/parity.json" workshop-reports/
+main "$@"
+exit 1
