@@ -441,7 +441,7 @@ impl Game {
                 .into_iter()
                 .any(|position| {
                     self.map.get(position).is_some_and(|tile| {
-                        tile.district.is_some_and(|district| {
+                        tile.working_district().is_some_and(|district| {
                             self.district_is_family(district, crate::name!("holy_site"))
                         })
                     })

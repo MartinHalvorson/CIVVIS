@@ -701,7 +701,10 @@ impl Game {
             self.note(
                 pid,
                 "Culture",
-                format!("adopted {}", crate::pedia::title_in("civics", &node)),
+                match crate::pedia::title_in("civics", &node) {
+                    name if name.starts_with("The ") => format!("completed {name} civic"),
+                    name => format!("completed the {name} civic"),
+                },
                 None,
             );
             self.apply_tree_completion(pid, false, &node, first);

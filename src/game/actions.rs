@@ -414,8 +414,13 @@ impl Game {
     /// turn. See `Game::blocked_strikes`: one refusal is enough — the host has
     /// already answered this (unit, target) pair for this turn, and asking it
     /// again in a later frame can only be refused again.
+    /// A simultaneous BBG team planner also spares city-states after its
+    /// first conquest. This never restricts the authoritative game.
     pub fn strike_blocked(&self, uid: u32, target: Pos) -> bool {
-        !self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target))
+        (!self.blocked_strikes.is_empty() && self.blocked_strikes.contains(&(uid, target)))
+            || (self.planning_role == PlanningRole::Seat
+                && self.base_ruleset == BaseRuleset::Bbg
+                && self.league_city_state_strike_spent(uid, target))
     }
 
     /// The host's own simulation of `uid` striking `target` this turn, if a
@@ -2629,7 +2634,7 @@ impl Game {
         for tpos in claim {
             if let Some(t) = self.map.tiles.get_mut(&tpos) {
                 if t.owner_city.is_none() {
-                    t.owner_city = Some(cid);
+                    t.change_hands(Some(cid));
                     city.owned_tiles.push(tpos);
                 }
             }
@@ -5046,12 +5051,7 @@ impl Game {
             .place_bought_unit(cid, unit)
             .ok_or_else(|| "no space to place unit".to_string())?;
 
-        self.set_unit_formation(placed, formation);
-        self.apply_training_district_effects(cid, placed);
-        if unit == crate::name!("builder") {
-            self.units.get_mut(&placed).unwrap().charges +=
-                self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
-        }
+        self.finish_new_unit(pid, cid, placed, formation);
         if self.rules.units[unit].class == "religious" || unit == crate::name!("warrior_monk") {
             self.units.get_mut(&placed).unwrap().religion =
                 self.city_religion(&self.cities[&cid]).map(str::to_string);
@@ -5062,16 +5062,6 @@ impl Game {
             let left = self.strategic_stockpile(pid, resource) - amount;
             self.players[pid].strategic_resources.insert(resource, left);
         }
-        if unit == crate::name!("settler") && self.settler_consumes_population(pid, cid) {
-            self.cities.get_mut(&cid).unwrap().pop -= 1;
-        }
-        self.janissary_takes_a_citizen(pid, cid, unit.as_str());
-
-        bump(&mut self.players[pid], &format!("trained:{unit}"));
-        if formation == 1 {
-            bump(&mut self.players[pid], "corps");
-        }
-        self.note_formation_moment(pid, placed);
         if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
             bump(&mut self.players[pid], &format!("purchased:{unit}"));
         }
@@ -5276,7 +5266,8 @@ impl Game {
             return Err("cannot afford".into());
         }
         self.players[pid].gold -= cost;
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let bought = self.map.tiles.get_mut(&pos).unwrap();
+        bought.change_hands(Some(cid));
         let city = self.cities.get_mut(&cid).unwrap();
         if !city.owned_tiles.contains(&pos) {
             city.owned_tiles.push(pos);

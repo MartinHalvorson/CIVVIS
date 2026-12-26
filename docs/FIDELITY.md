@@ -2668,6 +2668,46 @@ In 330 logged games, districts of ours other than City Centers:
 The logs do not say what struck. The first figure holds disasters, stormed
 Encampments and nuclear strikes together.
 
+## Closed: what a pillaged district is still worth (2026-12-25)
+
+The library's own tests say when a bonus wants a district or a building that works:
+
+| Test | A pillaged one |
+|---|---|
+| `CITY_HAS_DISTRICT`, `PLOT_DISTRICT_TYPE_MATCHES` | fails, unless the row sets `MustBeFunctioning` to 0 |
+| `CITY_HAS_BUILDING` | fails |
+| `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `PLOT_ADJACENT_BUILDING_TYPE_MATCHES`, `PLOT_ADJACENT_IMPROVEMENT_TYPE_MATCHES` | fails |
+| `Improvement_Adjacencies` | pays nothing: it is the routine that pays a district for its neighbours |
+| `PLAYER_HAS_BUILDING` | passes |
+| `DISTRICT_TYPE_MATCHES` (Tata's Campuses, Ibuka's Industrial Zones, Holy Waters) | passes: it reads the type alone, once |
+
+CIVVIS asked only whether the district or building was there in these, and now asks
+whether it works:
+
+- improvements beside a district: the Mission, Mahavihara, Pairidaeza, Stepwell, Nubian
+  Pyramid, Batey, Golf Course, Ice Hockey Rink, Monastery, Mound and Terrace Farm;
+- farms and mines beside a Seowon or an Observatory, and Khmer farms beside an Aqueduct
+  or a Holy Site;
+- God of Healing beside a Holy Site, and God of War within 8 tiles of one;
+- Preslav's Loyalty for a Barracks or Stable, an Armory and a Military Academy;
+- the Stadium and Aquatics Center in the Tourism of a World Games host;
+- the boosts Macedon takes from a captured city's districts.
+
+Two of the rows were read wrongly in another way as well:
+
+- `FUTURE_VICTORY_SCIENCE` (Aerospace Contractors) attaches to every city with a
+  Spaceport. Each pays 3 Aluminum and 3 Power; CIVVIS paid the Aluminum once.
+- Stockholm and Bologna name one building for each kind of Great Person: Barracks or
+  Stable, Lighthouse, Workshop, Market, Shrine, Library, Amphitheater. CIVVIS took any
+  building of the district, so a University paid while its Library lay pillaged.
+
+The logs export each plot's yields. In 330 games a district was pillaged or repaired
+beside an improvement of ours that its row names 37 times, with nothing else about the
+tile changed. The improvement lost the row's yield and got it back each time. In four of
+them the tile was logged without it before the district was logged as pillaged. These were
+Farms and Mines beside a Seowon or Observatory, Mahaviharas, Pairidaezas, Missions and a
+Golf Course; the other rows rest on the library alone.
+
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
 The base game's Theocracy buys land combat units with Faith. Gathering Storm's
@@ -6084,6 +6124,31 @@ become coastal water tiles", the Civilopedia). In four Single Player games of
 2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
 a district or a Wonder there. Before, it listed the tile and refused the order.
 
+### Sunk land is still walked (2026-12-25)
+
+A submerged tile is coast in everything but this: land units go on walking it,
+without embarking, until it changes hands. From then on it is sea to them. Ships may
+enter at once. A unit standing there when it sinks is neither hurt nor embarked: of
+143 in the logs, 142 were alive a turn later, 139 of them with the hit points they
+had. CIVVIS drowned every one.
+
+The game keeps for every tile which kinds of unit may enter it, and works it out
+again when the tile changes owner. It does so for a sinking tile too, but before it
+turns the terrain to Coast, so the answer is still the one for land. This was read
+in the installed library and then looked for in 330 logged games:
+
+| One step of a land unit onto sunk land | walked | embarked |
+|---|---:|---:|
+| the tile has the owner it sank with, or still none | 1,464 | 2 |
+| it has another owner, or was claimed since | 0 | 111 |
+
+Ships took 431 steps onto tiles of the first kind. CIVVIS embarked every land unit
+there, which cost it more of its move, and turned away those that could not embark.
+The code is `Tile::still_walked` and `Tile::change_hands`.
+
+🟡 On a live board every sunk tile is taken for one that has not changed hands,
+because the host does not say.
+
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
 engine burns fuel in its own turn (`Game::process_power` fills
@@ -8097,6 +8162,14 @@ special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_
 In 149 live games our own seat, which calls nothing, had a request for aid waiting for
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
+
+**Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
+the peaceful competitions only. In 435 games there were 714 hostile Emergencies
+(Military 279, City-State 188, Religious 161, Nuclear 64, Betrayal 22) and it voted on
+none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
+with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
+12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
+calls no Special Session and votes on aid alone.
 
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live

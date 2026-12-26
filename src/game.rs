@@ -864,6 +864,9 @@ mod natural_wonder_permanence_tests;
 mod national_park_tests;
 
 #[cfg(test)]
+mod pillaged_neighbour_tests;
+
+#[cfg(test)]
 mod belief_runtime_tests;
 
 #[cfg(test)]
@@ -11769,8 +11772,9 @@ pub struct HostMirror {
     /// host reads their selections off `GetReview`; a native game resolves
     /// the session itself, so the self-play harness names the seats our
     /// strategies play and [`Game::join_the_cast`] does the same move at
-    /// resolution. Empty everywhere else: nothing changes. Not carried in a
-    /// save.
+    /// resolution. The control mod calls no Special Session and votes on no
+    /// hostile Emergency, so these seats do neither. Empty everywhere else:
+    /// nothing changes. Not carried in a save.
     pub congress_host_joiners: BTreeSet<usize>,
     /// Seats that sign no friendship and no alliance with each other, as the
     /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen
@@ -12896,7 +12900,7 @@ impl Game {
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         for tile in self.map.tiles.values_mut() {
             if tile.owner_city == Some(cid) {
-                tile.owner_city = None;
+                tile.change_hands(None);
             }
         }
         for position in infrastructure {
@@ -18073,6 +18077,7 @@ impl Game {
             .collect();
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
+            let era_name = pretty(era_name);
             self.note(pid, "General", format!("entered the {era_name} era"), None);
             self.a_comandante_joins(pid);
         }
