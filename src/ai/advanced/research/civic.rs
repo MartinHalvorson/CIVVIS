@@ -10,7 +10,7 @@ use super::*;
 impl AdvancedAi {
     /// The civic to start now that the slot is free, or `None` when nothing is
     /// on offer.
-    pub(super) fn civic_to_adopt(
+    pub(in crate::ai::advanced) fn civic_to_adopt(
         &self,
         g: &Game,
         pid: usize,

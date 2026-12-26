@@ -39,7 +39,7 @@ fn off_by_default_and_legacy_and_frozen_rival_stay_unchanged() {
     assert_eq!(legacy.feudalism_before_second_government_goal(&g, 0), None);
 
     let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
-    frozen.set_rival_rules_frozen(true);
+    frozen.set_rival_rules_frozen();
     assert_eq!(frozen.feudalism_before_second_government_goal(&g, 0), None);
 }
 
