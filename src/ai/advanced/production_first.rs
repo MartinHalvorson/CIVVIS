@@ -50,9 +50,9 @@
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
 //! until the opening closes and names its victory then. At Prince and below, among
-//! three or four civilizations, it names Culture at turn 75 and plays for it
-//! beside the industry ([`AdvancedAi::industry_feeds_culture`]). Its queues and
-//! citizens then stay with the industry to the end of the game.
+//! four civilizations or three with Diplomacy open, it names Culture at turn 75
+//! and plays for it beside the industry ([`AdvancedAi::industry_feeds_culture`]).
+//! Its queues and citizens then stay with the industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
@@ -191,17 +191,22 @@ impl AdvancedAi {
     }
 
     /// Whether ProdMaxxer has begun on Culture while its industry goes on: at
-    /// Prince with three or four civilizations. On the same 300 maps with four it
-    /// won 59 this way and 39 by turning to Science on turn 120; with three 32 of
-    /// 93 against 18 of 98. With six it won 35 of 250 and 45, so larger tables keep
-    /// Science. Turning to Culture on turn 120 comes too late, with hardly a
-    /// Theater Square by then. On level terms only (Prince was measured, the levels
-    /// below it were not), off a live Civilization VI board.
+    /// Prince with four civilizations, and with three while Diplomacy is open. With
+    /// three it won 86 of 300 this way and 44 by turning to Science on turn 120, on
+    /// the same maps; with Diplomacy closed 82 and 75, so there it keeps Science. So
+    /// do larger tables: with six it won 35 of 250 and 45. Turning to Culture on
+    /// turn 120 comes too late, with hardly a Theater Square by then. On level terms
+    /// only (Prince was measured, the levels below it were not), off a live
+    /// Civilization VI board.
     fn industry_feeds_culture(&self, g: &Game, pid: usize) -> bool {
         self.plays_industry_first
             && g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && matches!(Self::rivals_without_teams(g, pid), Some(2 | 3))
+            && match Self::rivals_without_teams(g, pid) {
+                Some(2) => g.victory_conditions.diplomatic,
+                Some(3) => true,
+                _ => false,
+            }
             && !super::battle_planner::mirrored_board(g, pid)
             && self
                 .production_first_elapsed(g)

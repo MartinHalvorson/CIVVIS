@@ -489,12 +489,19 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
         assert_eq!(named(&game).victory_target, None, "too early");
     }
 
+    let mut four = table(4, "prince");
+    four.victory_conditions.diplomatic = false;
+    assert_eq!(named(&four).victory_target, Some(VictoryTarget::Culture));
+    let mut three = table(3, "prince");
+    three.victory_conditions.diplomatic = false;
+
     let mut closed = table(4, "prince");
     closed.victory_conditions.culture = false;
     let mut live = table(4, "prince");
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
         (table(6, "prince"), "six players"),
+        (three, "three players with Diplomacy closed"),
         (table(4, "king"), "above Prince"),
         (closed, "Culture is closed"),
         (live, "a live board"),
