@@ -292,6 +292,53 @@ impl AdvancedAi {
         self.masonry_step_over_the_tech_under_way(g, pid)
     }
 
+    /// Mining, or Masonry once Mining is known, where it may replace the
+    /// technology under way, which keeps the work put into it. `None` while
+    /// that technology leads to Masonry or to Archery, or has at most
+    /// [`POST_PEACE_KEEP_TURNS`] turns left, and where the live host has not
+    /// confirmed the switch. `frontier_walls_research_switch` reads it too.
+    pub(super) fn masonry_step_over_the_tech_under_way(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<Name> {
+        let masonry = crate::name!("masonry");
+        let current = g.players[pid].research.as_deref()?;
+        if current == masonry.as_str()
+            || self.tech_leads_to(g, current, masonry.as_str())
+            || current == "archery"
+            || (current == "animal_husbandry"
+                && !g.players[pid].techs.contains(&crate::name!("archery")))
+        {
+            return None;
+        }
+        let science = Self::war_science_per_turn(g, pid);
+        let left = g
+            .host_remaining_research_cost(pid, Name::new(current))
+            .unwrap_or_else(|| (g.tech_cost(current) - g.players[pid].research_progress).max(0.0));
+        if left <= science * POST_PEACE_KEEP_TURNS {
+            return None;
+        }
+        let step = if g.players[pid].techs.contains(&crate::name!("mining")) {
+            masonry
+        } else {
+            crate::name!("mining")
+        };
+        if !g.available_techs(pid).contains(&step) {
+            return None;
+        }
+        if g.host_research_quotes.contains_key(&pid)
+            && (!g.host_research_prerequisites_revealed(step)
+                || g.host_can_research(pid, step) != Some(true)
+                || g.host_remaining_research_cost(pid, Name::new(current))
+                    .is_none()
+                || g.host_remaining_research_cost(pid, step).is_none())
+        {
+            return None;
+        }
+        Some(step)
+    }
+
     fn post_peace_head_keeps_over_walls(
         g: &Game,
         pid: usize,
