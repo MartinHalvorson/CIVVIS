@@ -249,11 +249,16 @@ impl Game {
     pub fn unit_turn_moves_model(&self, uid: u32) -> f64 {
         let unit = &self.units[&uid];
         let policy = |effect| self.policy_effect(unit.owner, effect);
+        let unarmed = if self.rules.units[unit.kind].class == "military" {
+            0.0
+        } else {
+            self.government_sum(unit.owner, |effects| effects.civilian_home_start_movement)
+        };
         self.unit_base_max_moves_for(unit, unit.pos)
             + self.start_territory_movement(
                 unit.owner,
                 &self.map.tiles[&unit.pos],
-                policy(crate::name!("friendly_start_movement")),
+                unarmed + policy(crate::name!("friendly_start_movement")),
                 policy(crate::name!("enemy_start_movement")),
             )
     }
@@ -277,6 +282,10 @@ impl Game {
             } else {
                 (0.0, 0.0)
             };
+            // Civilians, religious units, support units and Spies: every
+            // `FORMATION_CLASS_CIVILIAN` and `_SUPPORT`.
+            let unarmed_start_bonus =
+                self.government_sum(pid, |effects| effects.civilian_home_start_movement);
             let heal_after_attack_name = crate::name!("heal_after_attack");
             let heal_on_patrol_name = crate::name!("heal_on_patrol");
             let war_mask = self.war_mask_cached(pid);
@@ -295,6 +304,13 @@ impl Game {
                         let u = &self.units[&uid];
                         let pos_index = self.map.tiles.index_of(u.pos);
                         let pos_tile = pos_index.map(|i| &map_tiles[i]);
+                        let friendly_start_bonus = if unarmed_start_bonus != 0.0
+                            && self.rules.units[u.kind].class != "military"
+                        {
+                            friendly_start_bonus + unarmed_start_bonus
+                        } else {
+                            friendly_start_bonus
+                        };
                         let territory_bonus =
                             if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
                                 0.0

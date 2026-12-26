@@ -209,10 +209,47 @@ class CardsAndTheirConditions(unittest.TestCase):
         pair = values.by("SHARED")
         database = tables({"SHARED": CARD}, {"SHARED": {"Amount": "4"}})
         for card, amount in (("POLICY_LIMES", 4), ("POLICY_RAJ", 0)):
+            card = "PolicyModifiers", card
             have = values.worth(database, values.attachments(database), pair, ERAS, card)
             self.assertEqual(have, amount, card)
-        self.assertEqual(values.card_of("policies/limes/effects/x"), "POLICY_LIMES")
+        self.assertEqual(
+            values.card_of("policies/limes/effects/x"), ("PolicyModifiers", "POLICY_LIMES")
+        )
+        self.assertEqual(
+            values.card_of("governments/fascism/effects/x"),
+            ("GovernmentModifiers", "GOVERNMENT_FASCISM"),
+        )
         self.assertIsNone(values.card_of("beliefs/founder/tithe/effects/x"))
+
+    def test_a_government_is_paid_for_the_abilities_it_hands_out(self):
+        database = tables(
+            {
+                "BUFF": ("UnitAbilityModifiers", "ABILITY_BUFF"),
+                "HANDS_OUT": ("GovernmentModifiers", "GOVERNMENT_FASCISM"),
+            },
+            {"BUFF": {"Amount": "5"}, "HANDS_OUT": {"AbilityType": "ABILITY_BUFF"}},
+        )
+        held = values.attachments(database)
+        pair = values.by("BUFF", given_by="HANDS_OUT")
+        for government, amount in (("FASCISM", 5), ("MONARCHY", 0)):
+            of = "GovernmentModifiers", f"GOVERNMENT_{government}"
+            self.assertEqual(values.worth(database, held, pair, ERAS, of), amount)
+
+    def test_one_name_for_favor_and_then_for_culture(self):
+        favor = tables({"WALLS": CARD}, {"WALLS": {"Amount": "2"}})
+        culture = tables(
+            {"WALLS": CARD}, {"WALLS": {"Amount": "3", "YieldType": "YIELD_CULTURE"}}
+        )
+        for pays, amounts in (("", (2, 0)), ("YIELD_CULTURE", (0, 3)), ("YIELD_FAITH", (0, 0))):
+            have = tuple(worth(database, "WALLS", pays=pays) for database in (favor, culture))
+            self.assertEqual(have, amounts, pays)
+
+    def test_a_strength_with_a_condition_and_one_without(self):
+        always = tables({"A": CARD}, {"A": {"Amount": "5"}})
+        attacking = tables({"A": CARD}, {"A": {"Amount": "5"}}, {"A": (values.ATTACKING, {})})
+        self.assertEqual(worth(always, "A", unasked=True), 5)
+        self.assertEqual(worth(attacking, "A", unasked=True), 0)
+        self.assertEqual(worth(attacking, "A", whom=values.ATTACKING), 5)
 
     def hurried(self, *rows):
         database = tables(
@@ -256,16 +293,27 @@ class CardsAndTheirConditions(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no effect hurries .'air_bomber'. alone"):
             values.write_unit_production({}, {"air_bomber": [50, [6]]})
 
-    def test_a_part_of_a_card_nothing_of_ours_says_is_reported(self):
+    def test_a_part_of_a_card_or_a_government_nothing_of_ours_says_is_reported(self):
         limes = values.KEYED["policies/limes/effects/wall_production_pct"].modifiers[0]
         before = tables({limes: CARD}, {limes: {"Amount": "100"}})
         after = tables(
-            {limes: CARD, "EXTRA": CARD, "LEGACY": ("PolicyModifiers", "POLICY_GOV_DEMOCRACY")},
-            {name: {"Amount": "50"} for name in (limes, "EXTRA", "LEGACY")},
+            {
+                limes: CARD, "EXTRA": CARD,
+                "LEGACY": ("PolicyModifiers", "POLICY_GOV_DEMOCRACY"),
+                "OFFICE": ("GovernmentModifiers", "GOVERNMENT_DEMOCRACY"),
+                "DEMOCRACY_ALLIANCEPOINTS": ("GovernmentModifiers", "GOVERNMENT_DEMOCRACY"),
+                f"{values.FOR_GORGO}DEMOCRACY": ("GovernmentModifiers", "GOVERNMENT_DEMOCRACY"),
+                f"{values.FOR_PROMOTIONS}AMBUSH_GIVER":
+                    ("GovernmentModifiers", "GOVERNMENT_OLIGARCHY"),
+            },
+            {name: {"Amount": "50"} for name in (limes, "EXTRA", "LEGACY", "OFFICE")},
         )
         self.assertEqual(
             values.card_parts_left_out(before, after, fidelity.load_ours),
-            {("POLICY_LIMES", "EXTRA")},
+            {
+                ("POLICY_LIMES", "EXTRA"), ("POLICY_GOV_DEMOCRACY", "LEGACY"),
+                ("GOVERNMENT_DEMOCRACY", "OFFICE"),
+            },
         )
         self.assertEqual(
             values.card_parts_left_out(before, before, fidelity.load_ours), set()

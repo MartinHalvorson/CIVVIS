@@ -2700,7 +2700,6 @@ pub(crate) struct UnitPowerTable {
     defend_promo_slot: Vec<u8>,
     defend_promo_rows: Vec<[f64; 4]>,
     era_embarked_strength: [f64; 9],
-    fascism_combat_strength: f64,
     deity_yield_pct: Option<Yields>,
 }
 
@@ -2768,10 +2767,6 @@ impl UnitPowerTable {
                 era_embarked_strength[i] = spec.embarked_strength;
             }
         }
-        let fascism_combat_strength = rules
-            .governments
-            .get("fascism")
-            .map_or(0.0, |spec| spec.effects.combat_strength);
         let deity_yield_pct = rules
             .difficulties
             .get("deity")
@@ -2785,7 +2780,6 @@ impl UnitPowerTable {
             defend_promo_slot,
             defend_promo_rows,
             era_embarked_strength,
-            fascism_combat_strength,
             deity_yield_pct,
         }
     }
@@ -3575,6 +3569,9 @@ struct NavalMoveTerms {
     /// Hic Sunt Dracones in a Golden or Heroic Age.
     exploration_age: f64,
     /// Letters of Marque's, for a naval raider.
+    /// Its government's, for a ship and for an embarked unit.
+    naval_government: f64,
+    embarked_government: f64,
     raider_card: f64,
 }
 
@@ -13093,6 +13090,14 @@ impl Game {
 
     /// Projects.SpaceRace includes the four launches and both laser stations.
     /// Train Astronauts uses the same district but has SpaceRace = 0.
+    /// The districts the league's Synthetic Technocracy hurries.
+    fn is_works_district(family: Name) -> bool {
+        matches!(
+            family.as_str(),
+            "campus" | "harbor" | "industrial_zone" | "spaceport"
+        )
+    }
+
     pub(crate) fn is_space_race_project(project: &str) -> bool {
         Self::is_space_project(project)
             || matches!(
@@ -15765,7 +15770,20 @@ impl Game {
         match item {
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
                 let spec = &self.rules.units[unit];
-                bonus += self.gov_effects(pid).unit_production_pct / 100.0;
+                let government = self.gov_effects(pid);
+                bonus += government.unit_production_pct / 100.0;
+                if government.armed_city_unit_production_pct != 0.0
+                    && spec.class == "military"
+                    && [
+                        crate::name!("harbor"),
+                        crate::name!("encampment"),
+                        crate::name!("aerodrome"),
+                    ]
+                    .into_iter()
+                    .any(|family| self.city_has_active_district_family(city, family))
+                {
+                    bonus += government.armed_city_unit_production_pct / 100.0;
+                }
                 // Flower Power's ADJUST_UNIT_PRODUCTION_MODIFIER (-100).
                 bonus += self.policy_effect(pid, crate::name!("unit_production_pct")) / 100.0;
                 if has_economic {
@@ -15980,6 +15998,10 @@ impl Game {
                 if spec.is_wall() {
                     bonus += self.policy_effect(pid, crate::name!("wall_production_pct")) / 100.0;
                 }
+                if Self::is_works_district(district) {
+                    bonus +=
+                        self.government_sum(pid, |effects| effects.works_production_pct) / 100.0;
+                }
                 if matches!(district.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
@@ -15996,7 +16018,11 @@ impl Game {
                         self.governor_effect(pid, cid, crate::name!("district_production_pct"))
                             / 100.0;
                 }
-                bonus += self.gov_effects(pid).district_production_pct / 100.0;
+                let government = self.gov_effects(pid);
+                bonus += government.district_production_pct / 100.0;
+                if Self::is_works_district(family) {
+                    bonus += government.works_production_pct / 100.0;
+                }
                 // City Patron Goddess: CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER,
                 // `EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER` Amount 25,
                 // subject `CITY_HAS_0_SPECIALTY_DISTRICTS_REQUIREMENTS` — which
@@ -16098,7 +16124,11 @@ impl Game {
                     bonus += self.station_production_bonus(pid);
                 }
                 // A Spaceport alone grants no Production, at any speed.
-                bonus += self.gov_effects(pid).project_production_pct / 100.0;
+                let government = self.gov_effects(pid);
+                bonus += government.project_production_pct / 100.0;
+                if race_project {
+                    bonus += government.space_project_production_pct / 100.0;
+                }
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
                 }
@@ -16287,10 +16317,6 @@ impl Game {
         }
         let mut s = self.unit_unembarked_strength_with_tables(u, tables);
         if defending {
-            // `unit_unembarked_strength` is the attack-side value, so the
-            // attacking-only half of the government bonus comes back off.
-            // FASCISM_ATTACK_BUFF carries FASCISM_REQUIREMENTS, a single
-            // REQUIREMENT_PLAYER_IS_ATTACKING.
             struct DefendStrengthNames {
                 forest: Name,
                 jungle: Name,
@@ -16303,17 +16329,9 @@ impl Game {
                 jungle: crate::name!("jungle"),
                 marsh: crate::name!("marsh"),
             });
-            let owner = &self.players[u.owner];
             let power = UnitPowerTable::get(&self.rules);
-            if owner
-                .government
-                .as_deref()
-                .is_some_and(|gov| gov.len() == 7 && gov == "fascism")
-                && self.reaches(strength_reach::Reach::Card, u)
-            {
-                s -= power.fascism_combat_strength;
-            }
-            s -= self.fascist_legacy_strength(u);
+            // `unit_unembarked_strength` is the attack-side value.
+            s -= self.government_attack_strength(u);
             s += self.gdr_armor_bonus(u);
             s += self.ground_strength(u, u.pos);
             // Montezuma's is for attacks.

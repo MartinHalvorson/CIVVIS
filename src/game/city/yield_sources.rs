@@ -1721,6 +1721,7 @@ impl Game {
                 if self.government_trade_partner(owner, dc.owner) {
                     rys.food += government.allied_suzerain_trade_food;
                     rys.production += government.allied_suzerain_trade_production;
+                    rys.gold += government.allied_suzerain_trade_gold;
                     // Wisselbanken is Democracy's policy twin at half rate: it
                     // ships the same eight rows, ORIGIN and DESTINATION halves
                     // of _FOR_ALLY_ROUTE and _FOR_SUZERAIN_ROUTE. This is the

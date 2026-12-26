@@ -490,6 +490,10 @@ impl CityYieldNames {
     }
 }
 
+/// Amenities over a city's need at which it is Euphoric, a level the league's
+/// rules add over Ecstatic. Its yields are Ecstatic's.
+const EUPHORIC_AMENITIES: i64 = 8;
+
 const WYT_T_WATER: u8 = 1;
 const WYT_T_PASSABLE: u8 = 2;
 const WYT_T_COAST_OR_LAKE: u8 = 4;
@@ -7416,6 +7420,7 @@ impl Game {
                 let government = self.gov_effects(route.owner);
                 iys.food += government.allied_suzerain_trade_food;
                 iys.production += government.allied_suzerain_trade_production;
+                iys.gold += government.allied_suzerain_trade_gold;
                 // ...and the destination half, paid to the city receiving it.
                 iys.food += self.policy_effect(route.owner, names.allied_suzerain_trade_food);
                 iys.production +=
@@ -7677,7 +7682,6 @@ impl Game {
     fn add_government_building_yields(
         &self,
         city: &City,
-        has_palace: bool,
         names: &CityYieldNames,
         per_building: Yields,
         ys: &mut Yields,
@@ -7697,10 +7701,63 @@ impl Game {
                     && !city.pillaged_buildings.contains(*building)
                     && self.building_district_is_active(city, building)
             })
-            .count()
-            + usize::from(has_palace);
+            .count();
         for _ in 0..government_buildings {
             ys.add(per_building);
+        }
+    }
+
+    /// What a government of the league's rules pays a city for its districts
+    /// and buildings, flat.
+    #[cold]
+    #[inline(never)]
+    fn add_government_holding_yields(
+        &self,
+        city: &City,
+        eff: &crate::rules::GovEffects,
+        ys: &mut Yields,
+    ) {
+        for district in [
+            crate::name!("government_plaza"),
+            crate::name!("diplomatic_quarter"),
+        ] {
+            if self.city_has_active_district_family(city, district) {
+                ys.add(eff.government_district_yields);
+            }
+        }
+        if eff.monument_yields != Yields::default()
+            && self.city_has_active_building_family(city, crate::name!("monument"))
+            && self.city_specialty_district_count(city) > 0
+        {
+            ys.add(eff.monument_yields);
+        }
+        if eff.renaissance_walls_culture != 0.0
+            && self.city_has_active_building_family(city, crate::name!("renaissance_walls"))
+        {
+            ys.culture += eff.renaissance_walls_culture;
+        }
+    }
+
+    /// ... and in percent, for its districts and its Amenities.
+    #[cold]
+    #[inline(never)]
+    fn add_government_holding_pct(
+        &self,
+        city: &City,
+        eff: &crate::rules::GovEffects,
+        names: &CityYieldNames,
+        pct: &mut Yields,
+    ) {
+        if self.city_has_active_district_family(city, names.campus) {
+            pct.science += eff.campus_science_pct;
+        }
+        if self.city_has_active_district_family(city, names.commercial_hub) {
+            pct.gold += eff.commercial_hub_gold_pct;
+        }
+        if eff.euphoric_yield_pct != 0.0 && self.city_amenity_surplus(city) >= EUPHORIC_AMENITIES {
+            pct.gold += eff.euphoric_yield_pct;
+            pct.culture += eff.euphoric_yield_pct;
+            pct.faith += eff.euphoric_yield_pct;
         }
     }
 
@@ -8177,11 +8234,14 @@ impl Game {
         if eff.government_building_yields != Yields::default() {
             self.add_government_building_yields(
                 city,
-                has_palace,
                 names,
                 eff.government_building_yields,
                 &mut ys,
             );
+        }
+        let by_holdings = eff.pays_a_city_by_what_it_holds();
+        if by_holdings {
+            self.add_government_holding_yields(city, &eff, &mut ys);
         }
         // `CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION` and
         // `_ENCAMPMENT_PRODUCTION`: two rows, and a city with both has both.
@@ -8199,6 +8259,9 @@ impl Game {
         pct.production += eff.production_pct + district_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
+        if by_holdings {
+            self.add_government_holding_pct(city, &eff, names, &mut pct);
+        }
         if let Some(gov) = est_gov {
             pct.gold += eff.governor_gold_pct;
             pct.science += gov.science_pct;

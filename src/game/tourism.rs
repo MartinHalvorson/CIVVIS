@@ -815,17 +815,8 @@ impl Game {
     }
 
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
-        match self.players[pid].government.as_deref() {
-            Some(
-                "communism"
-                | "democracy"
-                | "fascism"
-                | "corporate_libertarianism"
-                | "digital_democracy"
-                | "synthetic_technocracy",
-            ) => 20.0,
-            _ => 0.0,
-        }
+        self.player_gov_spec(pid)
+            .map_or(0.0, |government| government.tourism_intolerance)
     }
 
     pub(super) fn tourism_open_borders(&self, source: usize, target: usize) -> bool {
@@ -872,7 +863,8 @@ impl Game {
         target: usize,
         religious: bool,
     ) -> f64 {
-        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"));
+        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"))
+            + self.government_sum(target, |effects| effects.incoming_tourism_pct);
         if self.tourism_open_borders(source, target) {
             percent += 25.0;
         }
@@ -2172,6 +2164,7 @@ impl Game {
             None
         };
         let is_gaul = self.owns_civ_unique(pid, "Gaul");
+        let per_district = self.government_sum(pid, |effects| effects.tourism_per_district);
         let counters = &player.counters;
         let (campus, industrial, venue) = if counters.is_empty() {
             (0, 0, 0)
@@ -2302,6 +2295,18 @@ impl Game {
                                 pos,
                                 amount as f64,
                             );
+                        }
+                    }
+                    if per_district != 0.0 {
+                        for (district, &pos) in city.districts.iter() {
+                            if self.district_family(*district) != crate::name!("city_center") {
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    pos,
+                                    per_district,
+                                );
+                            }
                         }
                     }
                     if city.keepsakes.adjacency_tourism != 0 {

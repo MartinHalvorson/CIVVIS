@@ -186,6 +186,7 @@ impl Game {
             + self.ability_ground_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
             + self.home_ground_cards(u, ground)
+            + self.government_ground_strength(u, ground)
     }
 
     #[cold]
