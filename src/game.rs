@@ -6586,6 +6586,9 @@ mod city_roster {
         /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
         /// every mutable roster access so wonderless seats skip all-city scans.
         wonder_owners: std::cell::Cell<Option<u64>>,
+        /// Where the working Temple of Artemis stands: read by every city
+        /// with a Camp, a Pasture or a Plantation. Set with `wonder_owners`.
+        temple_of_artemis: std::cell::Cell<Option<crate::Pos>>,
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
         /// bit `pid`; any `pid >= 63` sets bit `63`). Cleared on every mutable
         /// roster access so peacetime ZOC skips adjacent city & district reads.
@@ -6792,18 +6795,34 @@ mod city_roster {
                 Some(mask) => mask,
                 None => {
                     let mut mask = 0u64;
+                    let artemis = crate::name!("temple_artemis");
+                    let mut temple = None;
                     for city in self.map.values() {
                         if !city.wonders.is_empty() {
+                            if city.wonder_works(&artemis) {
+                                temple = city.wonders.get(&artemis).copied();
+                            }
                             let bit = if city.owner < 63 { city.owner } else { 63 };
                             mask |= 1u64 << bit;
                         }
                     }
+                    self.temple_of_artemis.set(temple);
                     self.wonder_owners.set(Some(mask));
                     mask
                 }
             };
             let bit = if pid < 63 { pid } else { 63 };
             (mask & (1u64 << bit)) != 0
+        }
+
+        /// Where the Temple of Artemis stands, if it is built and not in
+        /// ruins. Whose it is does not matter to those that ask.
+        #[inline]
+        pub(crate) fn temple_of_artemis(&self) -> Option<crate::Pos> {
+            if self.wonder_owners.get().is_none() {
+                self.player_has_any_wonder(0);
+            }
+            self.temple_of_artemis.get()
         }
 
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
@@ -7016,6 +7035,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                temple_of_artemis: std::cell::Cell::new(self.temple_of_artemis.get()),
                 city_owners: std::cell::Cell::new(self.city_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
@@ -7058,6 +7078,7 @@ mod city_roster {
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
+                temple_of_artemis: std::cell::Cell::new(None),
                 city_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
                 palace_by_owner: std::cell::RefCell::new(None),
