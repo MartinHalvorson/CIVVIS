@@ -2655,6 +2655,25 @@ class Civ6PlayTest(unittest.TestCase):
                 self.assertTrue(config["CheckSavedController"])
                 self.assertEqual(config.get("HotseatAgentCheatLevels", {}).get("0"), expected)
 
+    def test_preinstalled_recovery_checks_the_bonus_rules_before_launch(self) -> None:
+        def config(*flags):
+            args = civ6_play.build_parser().parse_args(
+                ["--tag", "recovery", "--orders-db", "orders.db", *flags])
+            return civ6_play.build_config(args)
+
+        load = ("--load-save", "original.Civ6Save")
+        assisted = config(*load, "--civvis-difficulty", "4")
+        plain = config(*load)
+        self.assertTrue(civ6_play._preinstalled_matches(dict(assisted), assisted))
+        self.assertTrue(civ6_play._preinstalled_matches(dict(plain), plain))
+        for installed in (None, plain, config("--civvis-difficulty", "4"),
+                          config(*load, "--civvis-difficulty", "8"),
+                          dict(assisted, RunTag="other"), dict(assisted, OrdersDb="stale.db"),
+                          dict(assisted, DealSessions=True)):
+            self.assertFalse(civ6_play._preinstalled_matches(installed, assisted))
+        self.assertFalse(civ6_play._preinstalled_matches(assisted, plain))
+        self.assertFalse(civ6_play._preinstalled_matches(config(), plain))
+
     def test_a_mismatched_save_is_refused_and_kept_off_the_ladder(self) -> None:
         reload = args(load_save="original.Civ6Save")
         seat = dict(difficulty=reload.difficulty, size=reload.map_size, speed=reload.speed,

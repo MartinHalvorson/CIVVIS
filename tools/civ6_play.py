@@ -6334,6 +6334,26 @@ def play(args: argparse.Namespace) -> int:
                 gamelock.release()
 
 
+_INSTALLED_BONUS_FIELDS = (
+    "CheckSavedController", "HandicapSinglePlayer", "HandicapExact", "HandicapHumanDifficulty",
+    "HotseatAgentCheatLevels", "HotseatAgentCheatNewGame", "HotseatFiraxisCheatLevels",
+    "HotseatFiraxisBaseLevel", "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup",
+    "AiFixStockBonuses",
+)
+
+
+def _preinstalled_matches(installed: dict | None, config: dict) -> bool:
+    """A preinstalled recovery starts a game with the requested rules.
+
+    Unlike attaching to an already running game, it must reject stale
+    settings before launching. The installed mod supplies the SQL as well
+    as the controller that reads the save.
+    """
+    return (installed is not None
+            and all(installed.get(key) == config[key] for key in ("RunTag", "DealSessions", "OrdersDb"))
+            and all(installed.get(key) == config.get(key) for key in _INSTALLED_BONUS_FIELDS))
+
+
 def _attach_running_game(args: argparse.Namespace) -> int:
     """Attach the log relay and CIVVIS brain to an already-loaded save.
 
@@ -6366,9 +6386,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
     # The running mod owns the levels even when the attaching command omits them.
-    for key in ("HandicapSinglePlayer", "HandicapExact", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
-                "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
-                "HandicapHumanDifficulty"):
+    for key in _INSTALLED_BONUS_FIELDS:
         if key in installed:
             config[key] = installed[key]
         else:
@@ -7536,6 +7554,13 @@ def _play(args: argparse.Namespace,
     # identity and inbound channel that make a stale control mod dangerous.
     preinstalled_mod = os.environ.get("CIVVIS_PREINSTALLED_CONTROL_MOD") == "1"
 
+    if preinstalled_mod:
+        target = modinstall.install_dir()
+        if not target.is_dir() or not _preinstalled_matches(modinstall.installed_config(), config):
+            print("preinstalled control mod does not match this recovery run. "
+                  "Reinstall it with the same save and bonus flags.", file=sys.stderr)
+            return 3
+
     # ★ NEW GAME BY RESTART: the run before this one may have left Civilization
     # VI up with its game parked for us (`civ6_control.restart_handoff`). Taken
     # or not, the handoff is gone after this; a refusal says why and the game
@@ -7563,15 +7588,6 @@ def _play(args: argparse.Namespace,
         # back: an attached SQLite handle would keep reading the old inode.
         reset_orders_db(orders_db)
     if preinstalled_mod:
-        target = modinstall.install_dir()
-        installed = modinstall.installed_config()
-        if (not target.is_dir() or installed is None
-                or installed.get("RunTag") != config["RunTag"]
-                or installed.get("DealSessions") != config["DealSessions"]
-                or installed.get("OrdersDb") != config["OrdersDb"]):
-            print("preinstalled control mod does not match this recovery run",
-                  file=sys.stderr)
-            return 3
         print(f"using preinstalled {target}")
     else:
         target = modinstall.install(config, drop_index=handoff is None)
