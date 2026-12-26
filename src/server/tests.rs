@@ -8249,7 +8249,7 @@ fn unit_health_bars_only_label_damage() {
     assert!(EMBEDDED_INDEX.contains("<span class=\"ubar-health\""));
     assert!(EMBEDDED_INDEX.contains("⚑<b>capturable</b>"));
     assert!(EMBEDDED_INDEX.contains(
-        "const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : \"capturable\";"
+        "const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : unit.person ? greatPersonName(unit.person) : \"capturable\";"
     ));
     assert_eq!(
         EMBEDDED_INDEX.matches("drawStrategicUnitHealth(").count(),
@@ -14116,7 +14116,7 @@ fn resting_over_a_tile_delays_details_survives_a_pan_and_tracks_new_turns() {
     }
     assert!(details.contains("${civPossessive(civ)} ${titleCase(unit.type)} - "));
     assert!(details.contains(
-        "const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : \"capturable\";"
+        "const unitStatus = unitHasHealth(unit) ? `${fmtYield(unit.hp)} HP` : unit.person ? greatPersonName(unit.person) : \"capturable\";"
     ));
     assert!(details.contains("unitStatus + \"</span>\""));
     assert!(details.contains("? (tileImpassable(t) ? \"Impassable\" : \"Unknown\")"));

@@ -134,6 +134,13 @@ document.addEventListener("pointerdown", event => {
   if (event.target.closest?.(SOUND_CONTROLS)) try { audioReady(); } catch (_) {}
 }, true);
 
+// Where a Great General or Admiral can retire (great_person_words/places.rs).
+// The Retire button is there only on such a tile, so the unit panel names it.
+function retirePlace(unit) {
+  const place = greatPersonWords(unit.person).find(line => line.startsWith("Retires "));
+  return place && (unit.moves_left > 0 ? place : `${place}, if there is Movement left`);
+}
+
 // ---------------------------------------------------------------- moments
 // One line per kind of payoff, in the order they deserve a player's attention
 // when a turn has more than it can show.

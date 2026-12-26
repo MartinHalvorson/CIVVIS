@@ -10,6 +10,8 @@ use crate::rules::{
     ERA_NAMES,
 };
 
+mod places;
+
 /// "1 Envoy", "3 Envoys".
 fn count(amount: f64, one: &str) -> String {
     format!(
@@ -310,7 +312,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
     let mut said = Vec::new();
     match gifts.errand {
         Some(GreatPersonErrand::AdjacentBarbarians) => {
-            said.push("Every Barbarian unit beside one of your land units joins you".into());
+            said.push("Every Barbarian unit next to this person joins you".into());
         }
         Some(GreatPersonErrand::BecomeSuzerain) => {
             said.push(
@@ -328,7 +330,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
             if let Some(unit) = &gifts.unit {
                 let unit = title(unit);
                 said.push(format!(
-                    "A free {unit} on each empty, undefended district of an enemy city your troops have entered"
+                    "A free {unit} on each empty, undefended district of an enemy city"
                 ));
             }
         }
@@ -374,6 +376,7 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
         .filter_map(|(key, amount)| effect(key, *amount, spec))
         .collect();
     said.extend(spec.gifts.as_deref().map(gifts).unwrap_or_default());
+    said.extend(places::place(spec));
     if spec.charges > 1 {
         said.push(format!(
             "{} charges: each one does all of this",
@@ -411,7 +414,10 @@ mod tests {
             says("john_a_roebling"),
             "One of your cities gets 2 Housing and 1 Amenity · 2 charges: each one does all of this"
         );
-        assert_eq!(says("gustavus_adolphus"), "A free Bombard with a promotion");
+        assert_eq!(
+            says("gustavus_adolphus"),
+            "A free Bombard with a promotion · Retires on a tile with no military unit"
+        );
         assert_eq!(
             says("stamford_raffles"),
             "A city-state you are Suzerain of joins your empire, and gets 10 Loyalty a turn"

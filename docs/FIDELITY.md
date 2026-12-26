@@ -2351,8 +2351,8 @@ How each is read:
 - **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
   city, and under a city's or an aircraft's fire. The modifier names no
   opponent. Only a fight with another unit asked before.
-- **The Hetairoi's +5 needs a general on the map**, and only a live board has
-  one. A simulated game keeps generals as `data/great_people.json` charges.
+- **The Hetairoi's +5 needs a general on the map**. A simulated game has had
+  them there since #10610.
 
 The Conquistador's conversion of a captured city came later: "Which religion is a
 player's" below. So did four abilities that are not strength (2026-12-26):
