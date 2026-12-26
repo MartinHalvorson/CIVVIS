@@ -6,9 +6,9 @@ local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
 local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"), "expected the Workshop game fixture before its first match")
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
-local picks = assert(report:match("(local settleOrders, openPlaces\ndo\n.-\nfunction settleOrders%(id%).-\nend\nend\n)"))
+local picks = assert(report:match("(local settleOrders, openPlaces\ndo\n.-\nfunction settleOrders%(id, denied%).-\nend\nend\n)"))
 local does = assert(script:match("(local function stepCost%(from, to%).-\n)local workKey"))
-    .. assert(script:match("(local function leadSettlers%(player%).-\nend\n)"))
+    .. assert(script:match("(local barred = {}\nlocal function leadSettlers%(player%).-\nend\n)"))
 local stands = assert(report:match("(local function enemyNear%(player, plot.-\nend\n)")) .. assert(report:match("(local function occupied%(id, plot%).-\nend\n)"))
 local escorts = picks:find("local function freeSoldiers", 1, true)
 if escorts then stands = stands .. assert(report:match("(local peril, holds, refuge\ndo\n.-\nend\nend\n)")) end
@@ -254,14 +254,14 @@ local function world(lines, more)
     end
     h.settle, h.places, h.peril = setfenv(assert(loadstring(reads .. stands .. picks .. "return settleOrders, openPlaces, peril", "=Settle.lua")), env)()
     local settle = h.settle
-    h.settle = function(id)
+    h.settle = function(id, denied)
         h.asks = true
-        local orders = settle(id)
+        local orders = settle(id, denied)
         h.asks = false
         return orders
     end
     -- What the game half was told this turn stays readable.
-    env.ExposedMembers.CivvisRivalsSettle = function(id) h.told = h.settle(id) return h.told end
+    env.ExposedMembers.CivvisRivalsSettle = function(id, denied) h.told = h.settle(id, denied) return h.told end
     h.lead = setfenv(assert(loadstring(does .. "return leadSettlers", "=Work.lua")), env)()
     -- Some turns of seat 1.
     function h:go(turns, each)

@@ -151,6 +151,7 @@ function Plot:GetY() return self.y end
 function Plot:GetIndex() return self.index end
 function Plot:GetOwner() return self.owner end
 function Plot:IsWater() return self.sea end
+function Plot:GetAreaID() return self.sea and 2 or 1 end -- all land hangs together, and so does the sea
 function Plot:IsCoastalLand() return not self.sea and (self.x == SHORE - 1 or self.x % 2 == 0) end
 function Plot:IsImpassable() return self.terrain.TerrainType:find("_MOUNTAIN") ~= nil end
 function Plot:IsHills() return self.terrain.Hills == true end
@@ -179,6 +180,22 @@ local function newUnit(id, name, x, y)
     return setmetatable({id = serial, owner = id, kind = kind, x = x, y = y, moves = kind.BaseMoves or 2, left = kind.BaseMoves or 2, born = turn, kept = {}}, {__index = Unit})
 end
 function Unit:GetID() return self.id end
+-- In every second game Civ VI knows better than our own look at one tile in six: a city it has not shown stands near, or a unit it
+-- does not see. A Settler or Builder that keeps coming back to such a tile walks to and fro for the rest of the game.
+local function refuses(plot, id, kind)
+    if options.seed % 2 == 1 or (5 * plot.x + 3 * plot.y + options.seed) % 6 > 0 then return false end
+    for _, unit in ipairs(players[id].units) do
+        if unit.x == plot.x and unit.y == plot.y and (unit.kind[kind] == true or tonumber(unit.kind[kind]) and unit.kind[kind] > 0) then
+            unit.visits = unit.visits or {}
+            local seen = unit.visits[plot.index] or {}
+            unit.visits[plot.index] = seen
+            if seen[#seen] ~= turn then seen[#seen+1] = turn end
+            count("refused")
+            if #seen > 2 and turn - seen[#seen-2] < 10 then problem("a unit goes back to a tile the game refuses: " .. unit.kind.UnitType) end
+        end
+    end
+    return true
+end
 function Unit:GetOwner() return self.owner end
 function Unit:GetType() return self.kind.Index end
 Unit.GetUnitType = Unit.GetType
@@ -511,6 +528,7 @@ local function newPlayer(id, seat)
     function cities:IsValidFoundLocation(x, y)
         local plot = plotAt(x, y)
         if not plot or plot.sea or plot:IsImpassable() or plot.owner ~= -1 and plot.owner ~= id or plot.district then return false end
+        if refuses(plot, id, "FoundCity") then return false end
         for other = 0, 2 do
             for _, city in ipairs(players[other] and players[other].cities or {}) do
                 if far(x, y, city.x, city.y) <= 3 then return false end
@@ -933,7 +951,9 @@ local game = setmetatable({
     UnitOperationTypes = {BUILD_IMPROVEMENT = "improve", PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "improvement"},
     UnitOperationResults = {IMPROVEMENTS = "improvements", BEST_IMPROVEMENT = "best"}, MapLayers = {ANY = -1},
     ImprovementBuilder = {
-        CanHaveImprovement = function(plot, index, team) return fits(players[team], plot, byIndex("Improvements", index, "CanHaveImprovement")) == true end,
+        CanHaveImprovement = function(plot, index, team)
+            return fits(players[team], plot, byIndex("Improvements", index, "CanHaveImprovement")) == true and not refuses(plot, team, "BuildCharges")
+        end,
         SetImprovementType = function(plot, index, id)
             local kind = byIndex("Improvements", index, "SetImprovementType")
             assert(playing == id and fits(players[id], plot, kind), "an improvement that cannot be there: " .. kind.ImprovementType)
@@ -1173,6 +1193,18 @@ for current = 1, options.turns do
         end
         for _, unit in ipairs(me.units) do
             if unit.done and unit.done >= unit:GetBuildCharges() then problem("a Builder without charges that goes on") end
+            -- The AI has its turn after our orders, and leads elsewhere what still has moves.
+            if options.seed % 4 == 0 and unit.x >= 0 and unit.moves > 0 and (unit.kind.FoundCity or unit.kind.UnitType == "UNIT_BUILDER") then
+                for step = 0, 5 do
+                    local side = SIDES[(turn + unit.id + step) % 6]
+                    local plot = plotAt(unit.x + side[1], unit.y + side[2])
+                    if plot and not plot.sea and not plot:IsImpassable() and #standing(plot) == 0 then
+                        unit.x, unit.y, unit.moves = plot.x, plot.y, 0
+                        count("astray")
+                        break
+                    end
+                end
+            end
         end
         if me.founder and me.founder.x >= 0 then problem("a Settler that founded a city and goes on") end
         me.founder = nil

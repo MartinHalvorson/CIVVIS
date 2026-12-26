@@ -5,7 +5,7 @@
 -- up to three turns for a way that is closed, or goes around. Work.lua leads it and founds the city.
 local settleOrders, openPlaces
 do
-local goals, stuck, spoiled, tired, arrived, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}, {}
+local goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
 local atSea = GameInfo.Technologies.TECH_SHIPBUILDING
 
 local function knownCities(player)
@@ -272,14 +272,16 @@ local function stepsNow(player, unit, goal, busy, guard)
     return steps[1] and steps or nil
 end
 
-function settleOrders(id)
+-- `denied`: the places where the game refused a city last turn, say beside one that the rival has not seen.
+function settleOrders(id, denied)
     local player, orders, busy, turn = Players[id], {}, {}, Game.GetCurrentGameTurn()
     if not eligible(player) then return orders end
+    for _, index in ipairs(denied or {}) do spoiled[index] = true end
     -- The first city is Civ VI's own affair, unless it does not come: the Maori start at sea, and on two of twenty maps their
     -- Settler stayed there until the game took them out of it.
     if player:GetCities():GetCount() == 0 and turn - GameConfiguration.GetStartTurn() < 4 then return orders end
     local held, now, cities, free = goals[id] or {}, {}, nil, {}
-    goals[id], stuck[id], tired[id], arrived[id], shunned[id] = now, stuck[id] or {}, tired[id] or {}, arrived[id] or {}, shunned[id] or {}
+    goals[id], stuck[id], tired[id], shunned[id] = now, stuck[id] or {}, tired[id] or {}, shunned[id] or {}
     homeless[id], trails[id] = homeless[id] or {}, trails[id] or {}
     local before, side = guards[id] or {}, {}
     guards[id], led[id] = side, behind(player)
@@ -301,9 +303,6 @@ function settleOrders(id)
             if one.index == here and not one.taken and (not guard or one.fit and not guard.fit or one.id == before[uid] and one.fit == guard.fit) then guard = one end
         end
         local fit = guard and guard.fit
-        -- It stood there a turn ago and has no city: the game does not allow one, say beside a city the rival has not seen. By now
-        -- Civ VI's AI may have led it away again.
-        if goal and (arrived[id][uid] or turn) < turn then spoiled[goal] = true end
         if goal and not canSettle(player, Map.GetPlotByIndex(goal), cities, now) then goal = nil end
         -- The way has been closed for three turns: another place, and neither this one nor those beside it again for a while.
         if goal and (stuck[id][uid] or 0) >= 3 then
@@ -330,7 +329,7 @@ function settleOrders(id)
             if worth and worth >= 10 and (not goal or worth >= 0.6 * (placeWorth(player, Map.GetPlotByIndex(goal), cities, {}) or 0)) then goal, steps = here, {} end
         end
         if goal or led[id] and danger then
-            now[uid], arrived[id][uid] = goal, here == goal and (arrived[id][uid] or turn) or nil
+            now[uid] = goal
             local moves = goal and (steps[1] or here == goal)
             -- The tiles where it has stood on its way there. Back on one of them it is no nearer: around an enemy that stays beside
             -- the way it would go to and fro for good.

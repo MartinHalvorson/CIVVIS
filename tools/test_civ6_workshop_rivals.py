@@ -84,8 +84,7 @@ class RivalsBuild(unittest.TestCase):
             "local due = math.max(0, had - cost) - unit:GetMovesRemaining()",
             "unit:ChangeMovesRemaining(due)",
             # An improvement only where the game lets this rival build it, for one charge of the Builder.
-            "if plot and ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then\n"
-            "            ImprovementBuilder.SetImprovementType(plot, job.build, id)",
+            "if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end",
             "if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end",
             # A city only where the game allows one, for the Settler.
             "and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then",

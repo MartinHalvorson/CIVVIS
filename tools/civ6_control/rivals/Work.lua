@@ -151,10 +151,14 @@ local function foundPantheon(player, lane)
 end
 
 -- Leads the rival's Settlers where Settle.lua says, at the start of its turn, and founds the city: the game keeps
--- that order, too, for a unit's own player. It takes the Settler and a move it still has, as the button does.
+-- that order, too, for a unit's own player. It takes the Settler and a move it still has, as the button does. A place that the
+-- game refuses is told to Settle.lua the next turn.
+local barred = {}
 local function leadSettlers(player)
-    local ask = ExposedMembers and ExposedMembers.CivvisRivalsSettle
-    for _, job in ipairs(ask and ask(player:GetID()) or {}) do
+    local id, ask = player:GetID(), ExposedMembers and ExposedMembers.CivvisRivalsSettle
+    local before, now = barred[id], {}
+    barred[id] = now
+    for _, job in ipairs(ask and ask(id, before) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
         if unit then walk(unit, job.steps) end
         local guard = unit and job.guard and player:GetUnits():FindID(job.guard)
@@ -167,13 +171,17 @@ local function leadSettlers(player)
             walk(guard, way)
             if guard:GetMovesRemaining() > 0 then UnitManager.FinishMoves(guard) end
         end
-        local goal, cities = Map.GetPlotByIndex(job.goal), player:GetCities()
-        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0
-            and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
-            local before = cities:GetCount()
-            cities:Create(goal:GetX(), goal:GetY())
-            if cities:GetCount() > before then UnitManager.Kill(unit) end
+        local goal, cities, founded = Map.GetPlotByIndex(job.goal), player:GetCities(), false
+        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
+            if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
+                local before = cities:GetCount()
+                cities:Create(goal:GetX(), goal:GetY())
+                founded = cities:GetCount() > before
+                if founded then UnitManager.Kill(unit) end
+            end
+            if not founded then now[#now+1] = job.goal end
+        end
         -- What is left of its moves must not take it back again: Civ VI's AI has its turn after this one.
-        elseif unit and (job.steps[1] or job.wait) and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
+        if unit and not founded and (job.steps[1] or job.wait) and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
     end
 end

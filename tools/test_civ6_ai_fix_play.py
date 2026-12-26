@@ -374,6 +374,9 @@ end)
                     ("CivvisRivals.lua", "local due = math.max(0, had - cost) - unit:GetMovesRemaining()", "local due = had - unit:GetMovesRemaining()"),
                     # A Builder that never leaves.
                     ("CivvisRivals.lua", "local used = (unit:GetProperty(workKey) or 0) + 1", "local used = 0"),
+                    # A Builder, and a Settler, that forget at once which tile the game refused.
+                    ("CivvisRivals.lua", "else now[#now+1] = job.plot end", "end"),
+                    ("CivvisRivals.lua", "if not founded then now[#now+1] = job.goal end", ""),
                     # A Settler that founds one city after the other.
                     ("CivvisRivals.lua", "if cities:GetCount() > before then UnitManager.Kill(unit) end", ""),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
