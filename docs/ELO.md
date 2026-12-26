@@ -355,6 +355,17 @@ of 150 Elo, and the leader of the duel fit is the rival that `--agents
 strongest` seats (`tools/civ6_hotseat.py`). A run now seats as many players in
 a duel setup as in a six-player one.
 
+**On GitHub's runners.** `tools/elo_run.py play --hosted` plays the same run
+without this machine: the rater here lists the tables the run still lacks
+(`strategy_elo --list`, a stretch of one series to a line), runners play the
+stretches at this checkout's commit (`--series`, through
+`tools/hosted_games.py`), and their rows go into the logs here, so `publish`
+follows as after any run. The commit has to be on GitHub. The tables go in
+batches of what one runner plays in 100 minutes, each batch in the logs when it
+is back; the same command goes on after a stop. A table is the table this
+machine would have played but for about one in a hundred
+(docs/FLOAT_DETERMINISM.md), which a rating does not notice.
+
 What nine days of new defaults did to the four-player ratings, every victory on.
 The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
 1201 since 2026-11-28, and this run leaves the upper rungs where they were:
