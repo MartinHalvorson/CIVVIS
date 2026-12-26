@@ -489,7 +489,7 @@ fn a_bonus_a_district_counts_the_specialty_districts_that_work() {
             disabled_until: 0,
             promotions: Default::default(),
         };
-        (game.players[0].governor_roster).insert(crate::name!("moksha"), state);
+        (game.players[0].governor_roster).insert("moksha".to_string(), state);
         game.turn = 10;
         game.sync_governor_cities(0);
     };
@@ -517,11 +517,14 @@ fn a_bonus_a_district_counts_the_specialty_districts_that_work() {
         assert_eq!(game.working_specialty_districts(pillaged) as f64, working);
         assert_eq!(game.city_specialty_district_count(pillaged), 3);
     }
-    // Digital Democracy: 2 Culture each, beside 2 Amenities.
+    // Digital Democracy: 2 Culture each, beside 2 Amenities that make the
+    // city happy.
     game.players[0].government = Some("digital_democracy".to_string());
+    let happy = game.amenity_yield_mult(&game.cities[&city]);
     let pillaged = read(&game).0;
     game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
-    assert_eq!(read(&game).0, pillaged + 2.0);
+    assert_eq!(game.amenity_yield_mult(&game.cities[&city]), happy);
+    assert!((read(&game).0 - pillaged - 2.0 * happy).abs() < 1e-9);
 }
 
 #[test]
