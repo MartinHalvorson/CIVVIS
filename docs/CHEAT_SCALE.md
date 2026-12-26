@@ -15,6 +15,14 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 ## What each level hands an AI
 
+In [CIVVIS AI fix version 10](CIV6_WORKSHOP.md#choosing-an-ai-difficulty),
+**Lv 4 (Prince) - No bonuses** gives CIVVIS opponents no difficulty bonuses
+at all. The Prince row below describes Civ VI's own AI. Select **Prince with
+Firaxis bonuses** to reproduce that row independently of the game difficulty.
+Older Prince saves and the launcher's numeric native difficulty keep that row.
+The unit counts below are extras for an Ancient start. Later starts use
+the military unit specified by the active ruleset for that era.
+
 | Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | Lv 1–3 Settler to Warlord | none | none | none | 0 | 0 | 0 | 0 |

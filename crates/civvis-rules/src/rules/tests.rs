@@ -692,9 +692,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and the amounts that stood in code.
     // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
     // ability and one for their leader's.
+    // 2026-12-25, words only: the policy cards say what they pay, and to whom.
+    // 2026-12-26: promoted `ADJUST_UNIT_IGNORE_RIVERS`, `ADJUST_UNIT_POST_COMBAT_YIELD`,
+    // and Natural Wonder proximity unit abilities (`matterhorn`, `mount_everest`,
+    // `giants_causeway`) into `data/modifiers.json` (`86 -> 101` bundles).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3551e7fdc8345ed6"
+        "fnv1a64:dc1016076e8f0a8a"
     );
 }
 
@@ -1084,6 +1088,15 @@ fn rules_objects_cannot_attach_an_unknown_modifier() {
         error.contains("wonders.json.mont_st_michel attaches missing contextual modifier missing"),
         "{error}"
     );
+
+    let mut bad_feature = Rules::shipped_values();
+    bad_feature.get_mut("features").unwrap()["matterhorn"]["contextual_modifiers"] =
+        json!(["missing"]);
+    let error = Rules::from_values(bad_feature).err().unwrap();
+    assert!(
+        error.contains("features.json.matterhorn attaches missing contextual modifier missing"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -1157,6 +1170,93 @@ fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
         unit_kind: Some("warrior"),
         unit_class: Some("military"),
         unit_domain: Some("land"),
+        ..ModifierContext::default()
+    }));
+}
+
+#[test]
+fn river_post_combat_and_wonder_proximity_modifiers_compile_and_match() {
+    let rules = Rules::shipped();
+    // ADJUST_UNIT_IGNORE_RIVERS: Amphibious promotion & Helicopter innate ability.
+    assert_eq!(rules.promotions["amphibious"].effects["ignore_rivers"], 1.0);
+    assert_eq!(rules.units["helicopter"].effects["ignore_rivers"], 1.0);
+
+    // ADJUST_UNIT_POST_COMBAT_YIELD: 6 modelled-owner bundles folded cleanly.
+    assert_eq!(
+        rules.promotions["boarding"].effects["gold_from_naval_kill_pct"],
+        100.0
+    );
+    assert_eq!(
+        rules.promotions["trehsool_mukh"].effects["faith_on_kill_strength_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.units["mandekalu_cavalry"].effects["gold_on_kill_strength_pct"],
+        100.0
+    );
+    assert_eq!(
+        rules.units["rough_rider"].effects["culture_on_home_continent_kill_strength_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.policies["native_conquest"].effects["earlier_era_kill_gold_pct"],
+        50.0
+    );
+    assert_eq!(
+        rules.civs["Georgia"].effects["faith_on_kill_strength_pct"],
+        50.0
+    );
+
+    // Natural Wonder proximity abilities (`GameModifiers` + `COLLECTION_ALL_UNITS`).
+    let matterhorn = &rules.modifiers["matterhorn_adjacent_units_grant_ability"];
+    assert_eq!(matterhorn.collection, ModifierCollection::AllUnits);
+    assert_eq!(
+        matterhorn.effects[&grant_ability_effect_key("alpine_training")],
+        1.0
+    );
+    assert!(matterhorn.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_melee"),
+        plot_adjacent_feature: Some("matterhorn"),
+        ..ModifierContext::default()
+    }));
+    assert!(!matterhorn.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_religious_all"),
+        plot_adjacent_feature: Some("matterhorn"),
+        ..ModifierContext::default()
+    }));
+
+    let everest = &rules.modifiers["everest_adjacent_units_grant_ability"];
+    assert_eq!(everest.collection, ModifierCollection::AllUnits);
+    assert_eq!(
+        everest.effects[&grant_ability_effect_key("altitude_training")],
+        1.0
+    );
+    assert!(everest.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_class: Some("religious"),
+        unit_tag: Some("class_religious_all"),
+        plot_adjacent_feature: Some("mount_everest"),
+        ..ModifierContext::default()
+    }));
+    assert!(!everest.requirements.matches(&ModifierContext {
+        unit_domain: Some("land"),
+        unit_tag: Some("class_melee"),
+        plot_adjacent_feature: Some("mount_everest"),
+        ..ModifierContext::default()
+    }));
+
+    let alpine_combat = &rules.modifiers["alpine_training_combat_hills"];
+    assert_eq!(alpine_combat.effects["hills_combat_strength"], 3.0);
+    assert!(alpine_combat.requirements.matches(&ModifierContext {
+        unit_abilities: Some(&["alpine_training"]),
+        plot_is_hills: Some(true),
+        ..ModifierContext::default()
+    }));
+    assert!(!alpine_combat.requirements.matches(&ModifierContext {
+        unit_abilities: Some(&["alpine_training"]),
+        plot_is_hills: Some(false),
         ..ModifierContext::default()
     }));
 }
