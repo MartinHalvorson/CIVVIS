@@ -31485,13 +31485,30 @@ CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
 					and row.UnitAbilityType ~= "ABILITY_ANTI_CAVALRY"
 					and row.UnitAbilityType ~= "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF") then return false; end
 		end
-		local function ground(px, py)
+		local function unroadedLand(px, py)
 			if not visible(px, py) then return nil; end
 			local plot = Map.GetPlot(px, py);
-			if plot and plot:IsWater() == false and plot:IsImpassable() == false
-					and plot.GetRouteType and plot:GetRouteType() == -1 then return plot; end
+			if plot and plot:IsWater() == false and plot.GetRouteType
+					and plot:GetRouteType() == -1 then return plot; end
 		end
-		if not ground(x, y) or not ground(threat.x, threat.y) then return false; end
+		local start, finish = unroadedLand(threat.x, threat.y), unroadedLand(x, y);
+		if not start or not finish or start:IsImpassable() ~= false
+				or finish:IsImpassable() ~= false then return false; end
+		-- Builder 2228243 waited twice at (18,35). The only first step
+		-- toward its destination (19,36) was a mountain at (18,37).
+		-- Check for a tunnel before ruling out that approach. Neither an
+		-- unknown obstacle nor a missing host answer proves it is closed.
+		local function blocked(step)
+			local plot = unroadedLand(step.x, step.y);
+			if not plot then return false; end
+			local impassable = plot:IsImpassable();
+			if impassable == true then
+				return plot.IsMountain and plot:IsMountain() == true
+					and plot.GetImprovementType and plot:GetImprovementType() == -1;
+			end
+			local cost = plot.GetMovementCost and plot:GetMovementCost();
+			return impassable == false and type(cost) == "number" and cost >= 2;
+		end
 		local steps = CivvisBoard.adjacentPlots(threat.x, threat.y);
 		if #steps ~= 6 then return false; end
 		local ways = 0;
@@ -31499,9 +31516,7 @@ CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
 			local distance = Map.GetPlotDistance(step.x, step.y, x, y);
 			if type(distance) ~= "number" or distance < 1 then return false; end
 			if distance == 1 then
-				local plot = ground(step.x, step.y);
-				local cost = plot and plot.GetMovementCost and plot:GetMovementCost();
-				if type(cost) ~= "number" or not (cost >= 2) then return false; end
+				if not blocked(step) then return false; end
 				ways = ways + 1;
 			end
 		end
