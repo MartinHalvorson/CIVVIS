@@ -482,6 +482,12 @@ instructions (standard error 0.05) and 1.1% fewer cycles (0.4) than on `main`:
 also served a stale menu: its key left out that a calibrated rival takes up an
 aid request once it contests the leader.
 
+**2026-12-26: the two luxury caches are gone as well.** `EMPIRE_LUXURY_NAMES_TLS`
+and `LUXURY_ALLOC_BOARD_CACHE` cost more to key than to replace once an empire's
+resources were counted in one place (`src/game/holdings.rs`), which keeps only
+what each seat has connected on its land. 48 games, each played on both builds at
+once: 0.07% more instructions (standard error 0.02) and 1.0% fewer cycles (0.2).
+
 ## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
