@@ -12006,7 +12006,7 @@ fn the_civ6_endpoints_answer_on_any_host() {
     for piece in [
         "id=\"livepause\" hidden",
         "await fetchJSON(\"/live-pause\", {}, 3000)",
-        "button.textContent = asked ? \"▶ Resume game\" : \"⏸ Pause game\";",
+        "button.textContent = asked ? \"▶ Resume game\" : \"⏸\\uFE0E Pause game\";",
         "document.getElementById(\"livepause-button\").onclick = toggleLivePause;",
         "<button id=\"livenewgame-button\" type=\"button\">↻ New game</button>",
         "postLiveControl(\"/live-new-game\", {confirm: true}, 20000)",
