@@ -717,6 +717,7 @@ fn main() {
     // Without them the board lacks what they left behind, Tesla's Production
     // and reach or Einstein's Science, and the report blames the model for it.
     let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
+    let mut competitions = mirror::CompetitionResults::before(std::path::Path::new(&path));
     let mut eras = mirror::EraClock::default();
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
@@ -790,6 +791,8 @@ fn main() {
                 // The cities in it are the ones the next person used is used for.
                 great_people.observe(line);
                 great_people.record_on(&mut state);
+                competitions.observe(line);
+                competitions.record_on(&mut state);
                 eras.record_on(&mut state);
                 // `state_from_events` reads this off the log for a live board.
                 climates.retain(|(turn, _)| *turn + 1 >= state.turn);

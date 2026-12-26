@@ -7690,6 +7690,16 @@ pub struct HostCompetition {
     pub rival: Option<f64>,
 }
 
+/// A scored competition a live game has finished: the scores at the end, by the
+/// host's player ids, and which of them is ours.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostResult {
+    pub kind: String,
+    pub turn: u32,
+    pub scores: BTreeMap<usize, f64>,
+    pub us: usize,
+}
+
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
 /// evaluate.
 ///
