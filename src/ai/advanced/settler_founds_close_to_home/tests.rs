@@ -199,9 +199,13 @@ fn in_reach(ai: &AdvancedAi, game: &Game, pos: Pos) -> bool {
 }
 
 /// Stands a barbarian Warrior two tiles from `target` and two from `seen_from`
-/// (a unit of ours sees two tiles), where the seat reads `target` as inside
-/// its reach. It stands beside neither, and not beside `clear`.
-fn raider_reaching(game: &mut Game, ai: &AdvancedAi, target: Pos, seen_from: Pos, clear: Pos) {
+/// (a unit of ours sees two tiles), on the first such tile where `holds`. It
+/// stands beside neither, and not beside `clear`.
+fn raider_two_tiles_from(
+    game: &mut Game,
+    (target, seen_from, clear): (Pos, Pos, Pos),
+    holds: impl Fn(&Game) -> bool,
+) {
     let tiles: Vec<Pos> = game
         .wring(target, 2)
         .into_iter()
@@ -210,7 +214,7 @@ fn raider_reaching(game: &mut Game, ai: &AdvancedAi, target: Pos, seen_from: Pos
         .collect();
     for tile in tiles {
         let raider = game.spawn_test_unit("warrior", 1, tile);
-        if in_reach(ai, game, target) {
+        if holds(game) {
             return;
         }
         game.remove_unit(raider);
@@ -218,10 +222,10 @@ fn raider_reaching(game: &mut Game, ai: &AdvancedAi, target: Pos, seen_from: Pos
     panic!("no tile from which a seen raider reaches {target:?}");
 }
 
-/// A Settler with one step of movement, the tile its walk takes next, and a
-/// barbarian Warrior in sight two tiles from that tile: not beside it, and
-/// able to walk onto it. Returns the board, the rule's agent, the Settler and
-/// that tile.
+/// A Settler with the movement for one step, the tile its walk takes next,
+/// and a barbarian Warrior in sight two tiles from that tile: not beside it,
+/// and able to walk onto it. Returns the board, the rule's agent, the Settler
+/// and that tile.
 fn raider_two_tiles_from_the_next_step() -> (Game, AdvancedAi, u32, Pos) {
     let (mut game, _, settler) = board();
     the_rival_seat_is_the_barbarians(&mut game);
@@ -231,9 +235,12 @@ fn raider_two_tiles_from_the_next_step() -> (Game, AdvancedAi, u32, Pos) {
     let start = game.units[&settler].pos;
     assert!(game.wdist(start, site) >= 2, "a walk of two tiles or more");
     let step = game.route_step(settler, site, 0).expect("a first step");
-    assert!(game.step_cost_for(settler, start, step) <= 1.0);
-    raider_reaching(&mut game, &ai, step, start, site);
-    game.units.get_mut(&settler).unwrap().moves_left = 1.0;
+    raider_two_tiles_from(&mut game, (step, start, site), |game| {
+        in_reach(&ai, game, step) && game.route_step(settler, site, 0) == Some(step)
+    });
+    // The movement for that step and no more, whatever the ground charges.
+    let cost = game.step_cost_for(settler, start, step);
+    game.units.get_mut(&settler).unwrap().moves_left = cost;
     (game, ai, settler, step)
 }
 
@@ -256,15 +263,16 @@ fn the_walk_keeps_out_of_a_raiders_reach() {
     ai.enable_near_home_walk_keeps_out_of_reach();
     let start = game.units[&settler].pos;
     let acted = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
-    let end = game.units[&settler].pos;
-    assert_ne!(end, step, "the tile the raider can take");
+    // A Settler that is gone has founded its city.
+    let end = game.units.get(&settler).map(|unit| unit.pos);
+    assert_ne!(end, Some(step), "the tile the raider can take");
     assert!(
-        end == start || !in_reach(&ai, &game, end),
+        end.is_none_or(|end| end == start || !in_reach(&ai, &game, end)),
         "it holds or sidesteps to open ground, and ended at {end:?}"
     );
     assert_eq!(
         acted.is_none(),
-        end == start,
+        end == Some(start),
         "a held turn is the routine's"
     );
 }
@@ -283,7 +291,9 @@ fn the_walk_still_founds_inside_a_raiders_reach() {
     let mut ai = waiting(&game, settler, patience(&game));
     ai.enable_near_home_walk_keeps_out_of_reach();
     ai.settler_home_sites.insert(settler, site);
-    raider_reaching(&mut game, &ai, site, beside, beside);
+    raider_two_tiles_from(&mut game, (site, beside, beside), |game| {
+        in_reach(&ai, game, site)
+    });
     assert_eq!(
         ai.settler_founds_close_to_home_step(&mut game, 0, settler),
         Some(true)
