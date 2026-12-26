@@ -25,13 +25,10 @@ fn frontier_terrain_names() -> &'static FrontierTerrainNames {
     })
 }
 
-/// The most that [`frontier_terrain_value`] gives.
-const BEST_FRONTIER_TERRAIN: i32 = 3;
-
 #[inline]
 fn frontier_terrain_value(t: crate::name::Name, names: &FrontierTerrainNames) -> i32 {
     if t == names.grassland || t == names.plains {
-        BEST_FRONTIER_TERRAIN
+        3
     } else if t == names.ocean {
         -4
     } else if t == names.coast {
@@ -164,20 +161,6 @@ impl<'a> RivalFrontierContext<'a> {
         }
     }
 
-    fn spacing(&self, g: &Game, target: Pos) -> i32 {
-        self.home
-            .map_or(0, |home| (self.dist_to(g, home, target) - 5).clamp(-5, 5))
-    }
-
-    /// What [`Self::prior`] can come to at the most, found without a look at the ground
-    /// around `target`.
-    pub(super) fn prior_at_most(&self, g: &Game, target: Pos) -> i32 {
-        if self.is_sea {
-            return 0;
-        }
-        2 * BEST_FRONTIER_TERRAIN + self.spacing(g, target)
-    }
-
     pub(super) fn prior(&self, g: &Game, pid: usize, target: Pos) -> i32 {
         if self.is_sea {
             return 0;
@@ -278,7 +261,9 @@ impl<'a> RivalFrontierContext<'a> {
             });
         }
         let terrain = if weight > 0 { evidence * 2 / weight } else { 0 };
-        let spacing = self.spacing(g, target);
+        let spacing = self
+            .home
+            .map_or(0, |home| (self.dist_to(g, home, target) - 5).clamp(-5, 5));
         let known_rival = self
             .rival_cities
             .iter()
