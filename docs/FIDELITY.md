@@ -9961,6 +9961,14 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+**One citizen at a time, and the rest is cut** (2026-12-26). The shipped library puts
+all Food in a city's box through one function (`2e8118`), the turn's surplus and a
+Builder's harvest alike. A full box grows the city by one citizen, and if what is left
+would fill the next growth too it is set to one less than that. So a harvest grows a city
+at once, not at the end of the turn. Two cities of 300 logged games had lost citizens and
+held more than two growths: Pella went from 45 of 12 to 15 of 16, and Arretium from 23
+of 7 to 11 of 12. CIVVIS kept all of it and grew the city turn after turn.
+
 ## Improvements that house more later (2026-12-25)
 
 Six improvements carry a row of `MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`, each for 1
