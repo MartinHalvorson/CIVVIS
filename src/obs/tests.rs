@@ -25,7 +25,7 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
         "observation[\"units\"] = units.answer(\"units\");",
         "observation[\"cities\"] = cities.answer(\"cities\");",
         "observation[\"visible\"] = visible;",
-        "observation[\"turn_visible\"] = if",
+        "observation[\"turn_visible\"] = turn_visible;",
     ] {
         assert!(source.contains(assignment), "missing {assignment}");
     }
@@ -2240,6 +2240,52 @@ fn a_tactics_draw_is_published_as_finished_without_a_winner() {
     assert_eq!(result["victory_type"], json!(crate::game::DRAW_RESULT));
     assert_eq!(result["victory_label"], json!(crate::game::DRAW_RESULT));
     assert_eq!(result["victory_turn"], json!(50));
+}
+
+/// The page works out how many turns its research has left from the seat's own
+/// `yields`, which left out what an arena pays each side: a battle's research
+/// never had a turn to finish on.
+#[test]
+fn an_arena_seat_reads_the_same_yields_as_the_standings_show_of_it() {
+    let game = Game::new_with(crate::game::GameOptions {
+        map_script: crate::setup::MapScript::Battlefield,
+        tactics: crate::setup::TacticsRules {
+            turns_per_tech: 5,
+            ..crate::setup::TacticsRules::default()
+        },
+        ..crate::game::GameOptions::new(2, 10, 10, 19_071, 50, 0)
+    });
+    let granted = game.arena_side_yields(0);
+    assert!(granted.science > 0.0, "the arena pays for research");
+
+    let view = observation(&game, 0);
+    assert_eq!(view["me"]["yields"], view["players"][0]["yields"]);
+    assert_eq!(
+        view["me"]["yields"]["science"],
+        json!(round1(granted.science))
+    );
+}
+
+/// A fighter on patrol is over the tile it patrols: a rival sees it there, and
+/// not by looking at its base.
+#[test]
+fn a_rivals_fighter_is_seen_where_it_patrols() {
+    let mut game = Game::new_full(2, 24, 16, 19_072, 100, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let (base, patrolled) = ((4, 8), (16, 8));
+    let fighter = game.spawn_unit("biplane", 1, base);
+    game.units.get_mut(&fighter).unwrap().air_patrol_pos = Some(patrolled);
+    let sees_it_from = |watch: Pos| {
+        let mut game = game.clone();
+        game.spawn_unit("warrior", 0, watch);
+        let view = observation(&game, 0);
+        let mut units = view["units"].as_array().unwrap().iter();
+        units.any(|unit| unit["id"] == json!(fighter))
+    };
+    assert!(sees_it_from((17, 8)), "beside the tile it patrols");
+    assert!(!sees_it_from((3, 8)), "beside its base");
 }
 
 /// The Mercy Rule's notation is composed once, in the engine, so the

@@ -60,6 +60,7 @@ mod era_history;
 pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
+mod emergencies;
 mod great_commanders;
 mod great_people_used;
 mod host_deaths;
@@ -7510,6 +7511,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
             ("great_commanders", BOTH, great_commanders::apply),
+            ("emergencies", BOTH, emergencies::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),

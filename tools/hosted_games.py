@@ -40,6 +40,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import shlex
 import subprocess
@@ -70,6 +71,17 @@ MOST_INPUT = 60_000
 #: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
 BATCHES = 3
+#: The most runners all batches under way may *need* between them. A large
+#: batch needs seven to ten to finish in time, however long the gate's queue
+#: is, and three of them held 24 of the forty (2026-12-26 02:22Z): in those two
+#: hours the gate's jobs waited .9 minutes (the middle one) while games held
+#: four to nine runners, 2.0 while they held 10 to 15, and 6.3 beyond that.
+MOST_NEEDED = MOST_RUNNERS
+#: What a batch needs, at the end of its name, where the next one reads it.
+NEEDS = re.compile(r"-needs(\d+)$")
+#: After an hour a batch waits for a free place only: small ones started on
+#: other computers could go before a large one for good.
+LONGEST_WAIT = 3600
 #: How many jobs run at a time for the whole account, and how many of them stay
 #: free for the gate: a pull request with Rust in it asks for about ten at once.
 ALL_RUNNERS = 40
@@ -399,22 +411,33 @@ def one_start_at_a_time():
         yield
 
 
-def my_turn() -> None:
-    """Wait until fewer than `BATCHES` batches play."""
-    told = False
+def needed_by(run: dict[str, Any]) -> int:
+    """The runners a batch under way said it needs."""
+    said = NEEDS.search(run.get("display_title") or "")
+    return int(said[1]) if said else 1
+
+
+def my_turn(least: int) -> None:
+    """Wait until fewer than `BATCHES` batches play, and those leave the
+    `least` runners this one needs within `MOST_NEEDED`."""
+    told, began = False, time.monotonic()
     while True:
-        runs = api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
-        if sum(run["status"] != "completed" for run in runs) < BATCHES:
+        runs = [run for run in api(f"actions/workflows/{WORKFLOW}/runs?per_page=30")["workflow_runs"]
+                if run["status"] != "completed"]
+        needed = sum(map(needed_by, runs))
+        if len(runs) < BATCHES and (needed + least <= MOST_NEEDED
+                                    or time.monotonic() - began > LONGEST_WAIT):
             return
         if not told:
-            say(f"{BATCHES} batches are playing: this one waits for its turn")
+            say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
+                f"{least}: it waits for its turn")
             told = True
         time.sleep(30)
 
 
 def start(plan: str, commit: str, runners: int, least: int, program: str) -> int:
     """Start the workflow and say which run it is."""
-    batch = f"{commit[:10]}-{secrets.token_hex(4)}"
+    batch = f"{commit[:10]}-{secrets.token_hex(4)}-needs{least}"
     inputs = {"batch": batch, "commit": commit, "program": program, "least": str(least),
               "runners": json.dumps(list(range(runners))), "plan": plan}
     api(f"actions/workflows/{WORKFLOW}/dispatches", "--method", "POST", "--input", "-",
@@ -466,10 +489,11 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
         count = max(1, min(runners, MOST_RUNNERS))
     # Each runner then has a game of the longest run, so none sends nothing.
     count = min(count, max(games_of(args) for args in runs))
+    least = min(least, count)
     began = time.monotonic()
     with one_start_at_a_time():
-        my_turn()
-        run = start(plan, commit, count, min(least, count), program)
+        my_turn(least)
+        run = start(plan, commit, count, least, program)
     state = {"run": run, "runs": [{"out": str(Path(value_of(args, "--out") or "").resolve()),
                                    "games": games_of(args),
                                    "first_seed": first_seed_of(args, program)} for args in runs]}
