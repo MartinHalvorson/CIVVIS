@@ -686,9 +686,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: a government says in numbers what its Strength is for, what its
     // Palace pays and how little it tolerates others: amounts it had in code.
     // 2026-12-25: Brazil's Carnival (`PROJECT_CARNIVAL`, `PROJECT_WATER_CARNIVAL`).
+    // 2026-12-25: words only: each leader's agenda has its own name and says what
+    // the leader goes by, here and in the game; four beliefs' sentences.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c9a453ea6dcf536f"
+        "fnv1a64:f9fb2b87e100bcb6"
     );
 }
 
