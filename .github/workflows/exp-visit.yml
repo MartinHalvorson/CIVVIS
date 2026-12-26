@@ -1,0 +1,127 @@
+name: exp-visit
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): first visits over a slow line, the engine whole and in two parts
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-visit.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-visit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          ROUNDS: '3'
+          AGAIN: '1'
+          BRANCH: 'agent/win-arm-4gb/claude-weak-laptop/engine-in-two-halves-20261226T024550Z-77c1'
+          JOBS: 'phone:,laptop:,slowphone:,phone:doctor-strange'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Linux runner. First visits over one shared slow line to the live /test files, with the page script and engine thread of a branch: the engine whole, and in its two parts, by turns."""
+          import collections, http.server, json, os, pathlib, re, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, hashlib
+          BRANCH = os.environ["BRANCH"]; HOST = "www.civvis.ai"; SITE = "https://" + HOST
+          def sh(line, **k): return subprocess.run(line, shell=True, capture_output=True, text=True, **k)
+          r = sh(f"git sparse-checkout disable; git fetch -q --depth 1 origin {BRANCH} && git checkout -q FETCH_HEAD -- beta tools"); print("branch", r.returncode, r.stderr[-200:], flush=True)
+          sys.path.insert(0, "beta"); import headless
+          if not shutil.which("brotli"): sh("sudo apt-get install -y -q brotli")
+          def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
+          page = get(SITE + "/test/").read().decode(); live = get(SITE + "/test/" + re.search(r"shim\.js\?v=\w+", page).group(0)).read().decode(); wasm = re.search(r"civvis\.wasm\?v=(\w+)", live); engine = get(SITE + "/test/" + wasm.group(0)).read()
+          pathlib.Path("bank.js").write_text(live[re.search(r"OPENING_BANK\s*=\s*", live).end():])
+          bank = json.loads(sh("node bank_read.js").stdout) if pathlib.Path("bank_read.js").write_text(r"""const s = require('fs').readFileSync('bank.js', 'utf8'); let d = 0, q = '', i = 0; for (; i < s.length; i++) { const c = s[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; } else if ('"\'`'.includes(c)) q = c; else if (c === '{') d++; else if (c === '}' && --d === 0) break; } console.log(JSON.stringify(eval('(' + s.slice(0, i + 1) + ')')));""") else None
+          def pack(b):
+              pathlib.Path("p").write_bytes(b); subprocess.run(["brotli", "-q", os.environ.get("Q", "11"), "--lgwin=24", "-f", "-o", "p.br", "p"], check=True); return pathlib.Path("p.br").read_bytes()
+          lane = pathlib.Path("lane"); lane.mkdir(exist_ok=True); (lane / "civvis.wasm").write_bytes(engine); worker = pathlib.Path("beta/worker.js").read_text(); (lane / "worker.js").write_text(worker)
+          shim = pathlib.Path("beta/shim.js").read_text().replace("const OPENING_BANK = null;", "const OPENING_BANK = " + json.dumps(bank) + ";").replace('new URL("civvis.wasm", here)', f'new URL("{wasm.group(0)}", here)').replace("const WORKER_SOURCE = null;", "const WORKER_SOURCE = " + json.dumps(worker) + ";")
+          (lane / "shim.js").write_text(shim); made = sh("node --max-old-space-size=6000 beta/engine_halves.mjs lane"); print(made.stdout, made.stderr[-900:], flush=True)
+          parted = (lane / "shim.js").read_text(); assert parted != shim, "no parts"; over = {arm: {"/test/shim.js": ("text/javascript; charset=utf-8", pack(text.encode()))} for arm, text in (("whole", shim), ("parts", parted))}
+          for f in (lane / "assets/engine-halves").glob("*.wasm"): over["parts"]["/test/assets/engine-halves/" + f.name] = ("application/wasm", pack(f.read_bytes())); print(f"  part {f.name}: {f.stat().st_size / 1e6:.2f} MB, packed {len(over['parts']['/test/assets/engine-halves/' + f.name][1]) / 1e3:.0f} KB", flush=True)
+          KINDS = {"slowphone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=44), "phone": dict(cpu=4, down=5e6, ms=.08, w=412, h=823, mobile=True, wait=18), "laptop": dict(cpu=2, down=1e7, ms=.05, w=1366, h=720, mobile=False, wait=12)}
+          kept, lock, line, rate, sent, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], [], ["whole"]
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  path = self.path.split("?")[0]
+                  if path in over[arm[0]]: status, kind, coded, body = 200, over[arm[0]][path][0], "br", over[arm[0]][path][1]
+                  else:
+                      with lock:
+                          if self.path not in kept:
+                              try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read()
+                              except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
+                      status, kind, coded, body = kept[self.path]
+                  began = time.time(); time.sleep(rate[1])
+                  try:
+                      self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+                      if coded: self.send_header("Content-Encoding", coded)
+                      self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path and path != "/test/shim.js" else "no-cache"); self.end_headers()
+                      for i in range(0, len(body), 4096):
+                          piece = body[i:i + 4096]
+                          with line: time.sleep(max(0, len(piece) * 8 / rate[0] - .00007))
+                          self.wfile.write(piece)
+                      sent.append((path.split("/")[-1], len(body), began, time.time()))
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True; request_queue_size = 128
+              def handle_error(self, *_): pass
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://{HOST}:{port}"
+          WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
+            const step = () => { const told = window.__civvisBeta; at('drawn', document.documentElement?.classList.contains('seat-known')); at('engine', told?.ready); at('rest', told?.rest?.held); if (told?.restWanted) at('wanted', true); if (told?.error) m.error = told.error; for (const n of [2, 5, 10, 20]) at('turn ' + n, (told?.lastTurn || 0) >= n); m.last = told?.lastTurn; m.baked = told?.opening?.baked; m.differed = told?.opening?.differed; setTimeout(step, 20); }; step(); })()"""
+          rows = collections.defaultdict(list); BIN = headless.find_chrome()
+          def visit(kind, page_, which, again=False, prof=None):
+              k = KINDS[kind]; arm[0] = which; keep = prof is not None; prof = prof or tempfile.mkdtemp(prefix="exp-"); dp = headless.free_port()
+              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--host-resolver-rules=MAP {HOST} 127.0.0.1", f"--unsafely-treat-insecure-origin-as-secure={base}", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: tab = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{dp}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  dev = headless.Devtools(tab["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); dev.call("Page.navigate", {"url": base + "/test/" + page_ + os.environ.get("QUERY", "")}); m = {}
+                  while time.time() - start < k["wait"]:
+                      time.sleep(1); m = dev.evaluate("window.__m || {}")
+                      if m.get("rest" if which == "parts" else "engine") and (m.get("turn 20") or time.time() - start > k["wait"] - 4): break
+                  m["files"] = [(n, s // 1000, round(a - start, 1), round(b - start, 1)) for n, s, a, b in list(sent) if s > 200000]; m["store"] = dev.evaluate("[localStorage.getItem('civvis-engine-seen'), localStorage.getItem('civvis-engine-parts')].map(v => v && v.slice(0, 60))")
+                  if again: time.sleep(1.5); dev.call("Browser.close", wait=False) if again else None; time.sleep(1.5)
+                  return m, prof
+              finally:
+                  run.terminate(); time.sleep(.5); run.kill(); sh(f"pkill -9 -f remote-debugging-port={dp}")
+                  if not again: shutil.rmtree(prof, ignore_errors=True)
+          KEYS = ("first", "drawn", "engine", "turn 2", "turn 5", "turn 10", "turn 20", "rest", "wanted"); JOBS = [tuple(j.split(":")) for j in os.environ["JOBS"].split(",")]
+          for page_ in dict.fromkeys(p for _, p in JOBS): visit("laptop", page_, "whole"); visit("laptop", page_, "parts")
+          for round_ in range(int(os.environ.get("ROUNDS", "3"))):
+              for kind, page_ in JOBS:
+                  rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
+                  for which in (("whole", "parts") if round_ % 2 == 0 else ("parts", "whole")):
+                      m, _ = visit(kind, page_, which); rows[kind, page_, which].append(m)
+                      print(f"  {kind} /{page_} {which}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", baked {m.get('baked')}, last turn {m.get('last')}{' ERROR ' + m['error'] if m.get('error') else ''} | " + ", ".join(f"{n} {s} KB {a}-{b}" for n, s, a, b in m["files"] if "wasm" in n), m["store"] if round_ == 0 else "", flush=True)
+                  rate[:] = [1e9, 0]
+          for (kind, page_, which), r in sorted(rows.items()): print(f"== {kind} /{page_} {which} ({len(r)}): " + ", ".join(f"{q} {statistics.median(v):.0f} ({min(v)}-{max(v)})" for q in KEYS if (v := [x[q] for x in r if x.get(q)])), flush=True)
+          if os.environ.get("AGAIN"):
+              for which in ("whole", "parts"):
+                  _, prof = visit("phone", "", which, again=True); rate[:] = [KINDS["phone"]["down"], KINDS["phone"]["ms"]]
+                  for n in range(3): m, _ = visit("phone", "", which, again=True, prof=prof); print(f"== visit {n + 2} of one browser, {which}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", baked {m.get('baked')} | " + ", ".join(f"{x[0]} {x[1]} KB" for x in m["files"] if "wasm" in x[0]), m["store"], flush=True)
+                  rate[:] = [1e9, 0]; shutil.rmtree(prof, ignore_errors=True)
+          EOF_PY
+          python "$RUNNER_TEMP/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
