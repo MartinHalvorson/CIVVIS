@@ -535,7 +535,6 @@ struct CachedObservedLoyalty {
 
 type PerCityYieldRecord = (u32, u64, i64, crate::rules::Yields);
 type PartialCitySlot = (u32, u64, i64, Option<crate::rules::Yields>);
-type OwnModeledWithLux = (Vec<(u32, crate::rules::Yields)>, Option<BTreeMap<u32, i64>>);
 
 struct CachedViewOwnModeled {
     rules_ptr: usize,
@@ -5038,108 +5037,6 @@ impl Game {
         h.finish()
     }
 
-    /// True when empire-wide inputs to `pid`'s own city yields match between
-    /// `self` and `view` (modulo per-city luxury allotment, routes, and local tiles).
-    fn can_bridge_own_yields_to_view(
-        &self,
-        view: &Game,
-        pid: usize,
-        any_hidden_unit_on_own_tile: bool,
-    ) -> bool {
-        if any_hidden_unit_on_own_tile || self.game_mode("monopolies") {
-            return false;
-        }
-        // It pays the Camps of every empire, and the view may not know of it.
-        if self.cities.temple_of_artemis() != view.cities.temple_of_artemis() {
-            return false;
-        }
-        let player = &self.players[pid];
-        if player.alliances.values().any(|a| a.ends > self.turn) {
-            return false;
-        }
-        for m in self.players.iter() {
-            if !m.is_city_state() {
-                continue;
-            }
-            let s_suz = self.suzerain_of(m.id);
-            let v_suz = view.suzerain_of(m.id);
-            if (s_suz == Some(pid) || v_suz == Some(pid))
-                && (s_suz != v_suz || m.alive != view.players[m.id].alive)
-            {
-                return false;
-            }
-            let s_env = self.envoys_at(pid, m.id);
-            let v_env = view.envoys_at(pid, m.id);
-            if s_env != v_env
-                || (s_env > 0 && self.is_at_war(pid, m.id) != view.is_at_war(pid, m.id))
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// True when `view` sees identical local tile and route inputs to `self` for
-    /// `pid`'s own city `cid`, guaranteeing `view.city_yields(cid) == self.city_yields(cid)`.
-    fn own_city_view_equiv(
-        &self,
-        view: &Game,
-        pid: usize,
-        cid: u32,
-        need_route_walk: bool,
-    ) -> bool {
-        let city = &self.cities[&cid];
-        for r in &self.routes {
-            if r.dest == cid && r.owner != pid {
-                return false;
-            }
-            if r.origin == cid && (need_route_walk || view.cities.owner_of(r.dest) != Some(pid)) {
-                return false;
-            }
-        }
-        let src_tiles = self.map.tiles.values().as_slice();
-        let view_tiles = view.map.tiles.values().as_slice();
-        if src_tiles.len() != view_tiles.len() {
-            return false;
-        }
-        let Some(adj) = self.map.cached_neighbor_indices() else {
-            return false;
-        };
-        let check_with_nbrs = |pos: Pos| -> bool {
-            let Some(idx) = self.map.tiles.index_of(pos) else {
-                return false;
-            };
-            if !src_tiles[idx].same_contents(&view_tiles[idx]) {
-                return false;
-            }
-            for &nb in adj[idx].as_slice() {
-                let nb = nb as usize;
-                if !src_tiles[nb].same_contents(&view_tiles[nb]) {
-                    return false;
-                }
-            }
-            true
-        };
-        for &pos in &city.owned_tiles {
-            if !check_with_nbrs(pos) {
-                return false;
-            }
-        }
-        for (_, positions) in &city.districts.0 {
-            for &dpos in positions {
-                if !check_with_nbrs(dpos) {
-                    return false;
-                }
-            }
-        }
-        for &wpos in city.wonders.values() {
-            if !check_with_nbrs(wpos) {
-                return false;
-            }
-        }
-        true
-    }
-
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn compute_or_reuse_view_modeled(
@@ -5236,56 +5133,10 @@ impl Game {
         {
             if carry_yields {
                 if let Some((kept, kept_stamp)) = cached_kept {
-                    view.query_memo
-                        .kept_answer_for_epoch(view.map.tiles.epoch());
-                    *view.query_memo.own_yields.borrow_mut() = kept;
-                    view.query_memo.own_yields_stamp.set(kept_stamp);
+                    view.hold_own_derivations(kept, kept_stamp);
                 }
             }
-            if public_rate_audit_enabled() {
-                let mut check = view.clone();
-                if carry_yields {
-                    check.keep_rival_yields(true);
-                    check.keep_own_yields(true);
-                }
-                let _m = check.query_memo();
-                for &(cid, y) in &cached_own {
-                    let fresh = check.city_yields(cid);
-                    assert_eq!(
-                        (
-                            y.food.to_bits(),
-                            y.production.to_bits(),
-                            y.gold.to_bits(),
-                            y.science.to_bits(),
-                            y.culture.to_bits(),
-                            y.faith.to_bits(),
-                        ),
-                        (
-                            fresh.food.to_bits(),
-                            fresh.production.to_bits(),
-                            fresh.gold.to_bits(),
-                            fresh.science.to_bits(),
-                            fresh.culture.to_bits(),
-                            fresh.faith.to_bits(),
-                        ),
-                        "CIVVIS_PUBLIC_RATE_AUDIT view modeled_own mismatch on turn {} seat {} city {}",
-                        self.turn,
-                        pid,
-                        cid
-                    );
-                }
-                if carry_yields {
-                    let fresh_lux = check.luxury_amenity_allocations_uncached(pid);
-                    let got = view.query_memo.own_yields.borrow();
-                    let exp = check.query_memo.own_yields.borrow();
-                    if let Some(got_lux) = got.luxuries.get(&pid) {
-                        assert_eq!(*got_lux, fresh_lux);
-                    } else {
-                        assert!(exp.luxuries.is_empty());
-                    }
-                    assert_eq!(got.plans.len(), exp.plans.len());
-                }
-            }
+            self.audit_own_yields(view, pid, &cached_own, carry_yields);
             cached_own
         } else if own_cities.is_empty() {
             Vec::new()
@@ -5328,322 +5179,79 @@ impl Game {
                         .unwrap_or_default()
                 }
             };
-            let has_partial = own_stamps
-                .filter(|_| !sigs.is_empty() && !view.game_mode("monopolies"))
-                .is_some_and(|(shared_stamp, _)| {
+            let _memo = view.query_memo();
+            let signed = sigs.iter().map(|(cid, _)| cid).eq(own_cities);
+            let last = own_stamps
+                .filter(|_| signed && !view.game_mode("monopolies"))
+                .and_then(|(shared_stamp, _)| {
                     let cache = self.query_memo.public_city_rates.borrow();
-                    cache
-                        .view_modeled
-                        .get(pid)
-                        .and_then(Option::as_ref)
-                        .and_then(|vm| vm.own.as_ref())
-                        .is_some_and(|e| {
-                            e.rules_ptr == rules_ptr
-                                && e.shared_empire_stamp == shared_stamp
-                                && e.per_city.len() == sigs.len()
-                                && (!carry_yields || e.own_kept.is_some())
-                                && e.per_city.iter().zip(&sigs).all(|(a, b)| a.0 == b.0)
-                        })
+                    let e = cache.view_modeled.get(pid)?.as_ref()?.own.as_ref()?;
+                    (e.rules_ptr == rules_ptr
+                        && e.shared_empire_stamp == shared_stamp
+                        && (!carry_yields || e.own_kept.is_some())
+                        && e.per_city.iter().map(|(cid, ..)| cid).eq(own_cities))
+                    .then(|| (e.per_city.clone(), e.own_kept.clone()))
                 });
-            let (own, view_lux_opt): OwnModeledWithLux = if has_partial {
-                let _memo = view.query_memo();
-                let view_lux = view
-                    .memo
-                    .lux_alloc
-                    .remembered(pid, || view.luxury_amenity_allocations_uncached(pid));
-                let shared_stamp = own_stamps.unwrap().0;
-                let partial = {
-                    let cache = self.query_memo.public_city_rates.borrow();
-                    cache
-                        .view_modeled
-                        .get(pid)
-                        .and_then(Option::as_ref)
-                        .and_then(|vm| vm.own.as_ref())
-                        .filter(|e| {
-                            e.rules_ptr == rules_ptr
-                                && e.shared_empire_stamp == shared_stamp
-                                && e.per_city.len() == sigs.len()
-                        })
-                        .map(|e| {
-                            let mut slots = Vec::with_capacity(sigs.len());
-                            let mut changed_cids = Vec::new();
-                            for (i, &(cid, csig)) in sigs.iter().enumerate() {
-                                let cur_lux = view_lux.get(&cid).copied().unwrap_or(0);
-                                let prev = e.per_city[i];
-                                if prev.0 == cid && prev.1 == csig && prev.2 == cur_lux {
-                                    slots.push((cid, Some(prev.3)));
-                                } else {
-                                    slots.push((cid, None));
-                                    changed_cids.push(cid);
-                                }
-                            }
-                            (slots, changed_cids, e.own_kept.clone())
-                        })
-                };
-                if let Some((slots, changed_cids, kept_opt)) = partial {
-                    let mut had_lux_seeded = false;
-                    if carry_yields {
-                        if let Some((mut kept, kept_stamp)) = kept_opt {
-                            for &cid in &changed_cids {
-                                kept.yields.remove(&cid);
-                                kept.plans.remove(&cid);
-                                kept.housing.remove(&cid);
-                                kept.district_yields.remove(&cid);
-                                kept.local_amenities.remove(&cid);
-                            }
-                            kept.luxuries.insert(pid, view_lux.clone());
-                            // The empire's luxury names are the empire's, not
-                            // a city's: a changed city can add one (a new
-                            // Quarry on Gypsum), so the cached set goes with
-                            // the split it was derived beside.
-                            kept.luxury_names.clear();
-                            had_lux_seeded = true;
-                            for &(cid, _) in &sigs {
-                                if let Some(am) = view.memo.amenities.get(&cid) {
-                                    kept.local_amenities.insert(cid, am);
-                                }
-                            }
-                            view.query_memo
-                                .kept_answer_for_epoch(view.map.tiles.epoch());
-                            *view.query_memo.own_yields.borrow_mut() = kept;
-                            view.query_memo.own_yields_stamp.set(kept_stamp);
-                        }
-                    }
-                    let can_bridge_emp = !changed_cids.is_empty()
-                        && self.can_bridge_own_yields_to_view(
-                            view,
-                            pid,
-                            any_hidden_unit_on_own_tile,
-                        );
-                    let self_lux_ref = can_bridge_emp.then(|| {
-                        self_lux_for_bridge.cloned().unwrap_or_else(|| {
-                            self.memo
-                                .lux_alloc
-                                .remembered(pid, || self.luxury_amenity_allocations_uncached(pid))
-                        })
-                    });
-                    let mut bridged_any_partial = false;
-                    let own: Vec<(u32, crate::rules::Yields)> = slots
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, (cid, cached_y))| {
-                            if let Some(y) = cached_y {
-                                return (cid, y);
-                            }
-                            if let Some(self_lux) = self_lux_ref.as_ref() {
-                                let same_lux = self_lux.get(&cid).copied().unwrap_or(0)
-                                    == view_lux.get(&cid).copied().unwrap_or(0);
-                                let kept_ready = !carry_yields
-                                    || self_kept_opt
-                                        .as_deref()
-                                        .is_some_and(|(k, _)| k.plans.contains_key(&cid));
-                                if same_lux
-                                    && kept_ready
-                                    && self.own_city_view_equiv(view, pid, cid, need_route_walk)
-                                {
-                                    bridged_any_partial = true;
-                                    if carry_yields {
-                                        if let Some((sk, sk_stamp)) = self_kept_opt.as_deref_mut() {
-                                            view.query_memo
-                                                .kept_answer_for_epoch(view.map.tiles.epoch());
-                                            let mut vk = view.query_memo.own_yields.borrow_mut();
-                                            if let Some(v) = sk.yields.remove(&cid) {
-                                                vk.yields.insert(cid, v);
-                                            }
-                                            if let Some(v) = sk.plans.remove(&cid) {
-                                                vk.plans.insert(cid, v);
-                                            }
-                                            if let Some(v) = sk.housing.remove(&cid) {
-                                                vk.housing.insert(cid, v);
-                                            }
-                                            if let Some(v) = sk.local_amenities.remove(&cid) {
-                                                vk.local_amenities.insert(cid, v);
-                                            }
-                                            if let Some(v) = sk.district_yields.remove(&cid) {
-                                                vk.district_yields.insert(cid, v);
-                                            }
-                                            view.query_memo.own_yields_stamp.set(*sk_stamp);
-                                        }
-                                    }
-                                    return (cid, observed_own[i]);
-                                }
-                            }
-                            (cid, view.city_yields(cid))
-                        })
-                        .collect();
-                    if carry_yields && bridged_any_partial && !had_lux_seeded {
-                        view.query_memo
-                            .own_yields
-                            .borrow_mut()
-                            .luxuries
-                            .insert(pid, view_lux.clone());
-                    }
-                    if public_rate_audit_enabled() {
-                        let mut check = view.clone();
-                        if carry_yields {
-                            check.keep_rival_yields(true);
-                            check.keep_own_yields(true);
-                        }
-                        let _m = check.query_memo();
-                        for &(cid, y) in &own {
-                            let fresh = check.city_yields(cid);
-                            assert_eq!(
-                                (
-                                    y.food.to_bits(),
-                                    y.production.to_bits(),
-                                    y.gold.to_bits(),
-                                    y.science.to_bits(),
-                                    y.culture.to_bits(),
-                                    y.faith.to_bits(),
-                                ),
-                                (
-                                    fresh.food.to_bits(),
-                                    fresh.production.to_bits(),
-                                    fresh.gold.to_bits(),
-                                    fresh.science.to_bits(),
-                                    fresh.culture.to_bits(),
-                                    fresh.faith.to_bits(),
-                                ),
-                                "CIVVIS_PUBLIC_RATE_AUDIT partial view modeled_own mismatch on turn {} seat {} city {}",
-                                self.turn,
-                                pid,
-                                cid
-                            );
-                        }
-                    }
-                    (own, Some(view_lux))
-                } else {
-                    let own = own_cities
-                        .iter()
-                        .map(|id| (*id, view.city_yields(*id)))
-                        .collect();
-                    (own, Some(view_lux))
+            // The last view's yield of every city that still has the same
+            // signature and the same share of the luxuries.
+            let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
+            let mut view_lux = None;
+            if let Some((per_city, own_kept)) = last {
+                let lux = view.luxury_split_in_memo(pid);
+                for ((known, last), &(cid, csig)) in known.iter_mut().zip(&per_city).zip(&sigs) {
+                    let share = lux.get(&cid).copied().unwrap_or(0);
+                    *known = (last.1 == csig && last.2 == share).then_some(last.3);
                 }
-            } else {
-                let _memo = view.query_memo();
-                let can_bridge_emp =
-                    self.can_bridge_own_yields_to_view(view, pid, any_hidden_unit_on_own_tile);
-                let (view_lux_opt_pre, self_lux_pre) = if can_bridge_emp {
-                    let vl = view
-                        .memo
-                        .lux_alloc
-                        .remembered(pid, || view.luxury_amenity_allocations_uncached(pid));
-                    let sl = self_lux_for_bridge.cloned().unwrap_or_else(|| {
-                        self.memo
-                            .lux_alloc
-                            .remembered(pid, || self.luxury_amenity_allocations_uncached(pid))
-                    });
-                    (Some(vl), Some(sl))
-                } else {
-                    (None, None)
-                };
-                let mut any_bridged = false;
-                let own: Vec<(u32, crate::rules::Yields)> = own_cities
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &cid)| {
-                        if let (Some(vl), Some(sl)) =
-                            (view_lux_opt_pre.as_ref(), self_lux_pre.as_ref())
-                        {
-                            let same_lux = sl.get(&cid).copied().unwrap_or(0)
-                                == vl.get(&cid).copied().unwrap_or(0);
-                            let kept_ready = !carry_yields
-                                || self_kept_opt
-                                    .as_deref()
-                                    .is_some_and(|(k, _)| k.plans.contains_key(&cid));
-                            if same_lux
-                                && kept_ready
-                                && self.own_city_view_equiv(view, pid, cid, need_route_walk)
-                            {
-                                any_bridged = true;
-                                if carry_yields {
-                                    if let Some((sk, sk_stamp)) = self_kept_opt.as_deref_mut() {
-                                        view.query_memo
-                                            .kept_answer_for_epoch(view.map.tiles.epoch());
-                                        let mut vk = view.query_memo.own_yields.borrow_mut();
-                                        if let Some(v) = sk.yields.remove(&cid) {
-                                            vk.yields.insert(cid, v);
-                                        }
-                                        if let Some(v) = sk.plans.remove(&cid) {
-                                            vk.plans.insert(cid, v);
-                                        }
-                                        if let Some(v) = sk.housing.remove(&cid) {
-                                            vk.housing.insert(cid, v);
-                                        }
-                                        if let Some(v) = sk.local_amenities.remove(&cid) {
-                                            vk.local_amenities.insert(cid, v);
-                                        }
-                                        if let Some(v) = sk.district_yields.remove(&cid) {
-                                            vk.district_yields.insert(cid, v);
-                                        }
-                                        view.query_memo.own_yields_stamp.set(*sk_stamp);
-                                    }
-                                }
-                                return (cid, observed_own[i]);
-                            }
+                if let Some((mut kept, kept_stamp)) = own_kept.filter(|_| carry_yields) {
+                    for (known, &(cid, _)) in known.iter().zip(&sigs) {
+                        if known.is_none() {
+                            kept.forget_city(cid);
                         }
-                        (cid, view.city_yields(cid))
-                    })
-                    .collect();
-                if carry_yields {
-                    if let Some(vl) = view_lux_opt_pre.as_ref() {
-                        view.query_memo
-                            .own_yields
-                            .borrow_mut()
-                            .luxuries
-                            .insert(pid, vl.clone());
                     }
-                }
-                if any_bridged && public_rate_audit_enabled() {
-                    let mut check = view.clone();
-                    if carry_yields {
-                        check.keep_rival_yields(true);
-                        check.keep_own_yields(true);
-                    }
-                    let _m = check.query_memo();
-                    for &(cid, y) in &own {
-                        let fresh = check.city_yields(cid);
-                        assert_eq!(
-                            (
-                                y.food.to_bits(),
-                                y.production.to_bits(),
-                                y.gold.to_bits(),
-                                y.science.to_bits(),
-                                y.culture.to_bits(),
-                                y.faith.to_bits(),
-                            ),
-                            (
-                                fresh.food.to_bits(),
-                                fresh.production.to_bits(),
-                                fresh.gold.to_bits(),
-                                fresh.science.to_bits(),
-                                fresh.culture.to_bits(),
-                                fresh.faith.to_bits(),
-                            ),
-                            "CIVVIS_PUBLIC_RATE_AUDIT bridged view modeled_own mismatch on turn {} seat {} city {}",
-                            self.turn,
-                            pid,
-                            cid
-                        );
-                    }
-                    if carry_yields {
-                        let fresh_lux = check.luxury_amenity_allocations_uncached(pid);
-                        let got = view.query_memo.own_yields.borrow();
-                        let exp = check.query_memo.own_yields.borrow();
-                        if let Some(got_lux) = got.luxuries.get(&pid) {
-                            assert_eq!(*got_lux, fresh_lux);
-                        } else {
-                            assert!(exp.luxuries.is_empty());
+                    kept.luxuries.insert(pid, lux.clone());
+                    // The empire's luxury names are the empire's, not a
+                    // city's: a changed city can add one (a new Quarry on
+                    // Gypsum), so the cached set goes with the split it was
+                    // derived beside.
+                    kept.luxury_names.clear();
+                    for (cid, _) in &sigs {
+                        if let Some(amenities) = view.memo.amenities.get(cid) {
+                            kept.local_amenities.insert(*cid, amenities);
                         }
-                        assert_eq!(got.plans, exp.plans);
-                        assert_eq!(got.housing, exp.housing);
-                        assert_eq!(got.local_amenities, exp.local_amenities);
-                        assert_eq!(got.district_yields, exp.district_yields);
                     }
+                    view.hold_own_derivations(kept, kept_stamp);
                 }
-                let lux = view_lux_opt_pre.or_else(|| view.memo.lux_alloc.get(&pid));
-                (own, lux)
-            };
+                view_lux = Some(lux);
+            }
+            if known.iter().any(Option::is_none) {
+                let bridge = OwnCityBridge::open(
+                    self,
+                    view,
+                    pid,
+                    any_hidden_unit_on_own_tile,
+                    need_route_walk,
+                    self_lux_for_bridge,
+                );
+                if let Some(bridge) = bridge {
+                    let lux = view_lux.get_or_insert_with(|| view.luxury_split_in_memo(pid));
+                    let board_kept = self_kept_opt.as_deref_mut().map(|(kept, _)| kept);
+                    bridge.take_the_boards_answers(
+                        view,
+                        own_cities,
+                        observed_own,
+                        lux,
+                        board_kept,
+                        &mut known,
+                    );
+                }
+            }
+            let own: Vec<(u32, crate::rules::Yields)> = own_cities
+                .iter()
+                .zip(known)
+                .map(|(&cid, known)| (cid, known.unwrap_or_else(|| view.city_yields(cid))))
+                .collect();
+            self.audit_own_yields(view, pid, &own, carry_yields);
+            let view_lux_opt = view_lux.or_else(|| view.memo.lux_alloc.get(&pid));
             if let Some((shared_stamp, full_stamp)) = own_stamps {
                 let per_city: Vec<PerCityYieldRecord> = own
                     .iter()
@@ -6566,6 +6174,8 @@ mod concert_halls;
 mod deal_quotes;
 mod decision_view;
 use decision_view::{CachedOwnRedactedAside, CachedStrategicIncome};
+mod own_city_bridge;
+use own_city_bridge::OwnCityBridge;
 mod rival_seats;
 use rival_seats::{CachedRedactedRival, CachedRivalPublicStats, RivalReader};
 mod treaty_terms;

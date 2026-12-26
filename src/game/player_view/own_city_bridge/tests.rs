@@ -1,0 +1,133 @@
+use super::*;
+
+/// Two civilizations that have met, on grass and out of each other's sight, a
+/// city each. Seat 0 is to act.
+fn two_empires() -> (Game, u32, u32) {
+    let mut game = Game::new_full(2, 40, 24, 86_943, 200, 0, false);
+    for pid in 0..2 {
+        for unit in game.player_unit_ids(pid) {
+            game.remove_unit(unit);
+        }
+    }
+    for tile in game.map.tiles.values_mut() {
+        let mut grass = crate::world::Tile::new(tile.pos);
+        grass.terrain = crate::name!("grassland");
+        *tile = grass;
+    }
+    let home = game.found_city_for(0, (8, 12), None);
+    let abroad = game.found_city_for(1, (26, 12), None);
+    game.record_contact(0, 1);
+    game.board_written();
+    (game, home, abroad)
+}
+
+fn plot_of(game: &Game, city: u32) -> Pos {
+    let city = &game.cities[&city];
+    *city.owned_tiles.iter().find(|&&at| at != city.pos).unwrap()
+}
+
+/// Whether seat 0's view takes the yields of `city` from the board. Where it
+/// does, they must be the view's own.
+fn takes(game: &Game, view: &Game, city: u32) -> bool {
+    let bridge = OwnCityBridge::open(game, view, 0, false, false, None);
+    let takes = bridge.is_some_and(|bridge| bridge.pays_the_same(view, city));
+    if takes {
+        assert_eq!(game.city_yields_model(city), view.city_yields_model(city));
+    }
+    takes
+}
+
+#[test]
+fn a_resource_nobody_has_discovered_does_not_part_the_two() {
+    let (mut game, home, _) = two_empires();
+    let plot = plot_of(&game, home);
+    game.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("oil"));
+    assert!(!game.resource_visible_to(0, "oil"));
+    let mut view = game.player_decision_view(0);
+    assert_eq!(view.map.tiles[&plot].resource, None);
+    assert!(takes(&game, &view, home));
+
+    // A plot the view has otherwise wrong parts them.
+    view.map.tiles.get_mut(&plot).unwrap().hills = true;
+    assert!(!takes(&game, &view, home));
+}
+
+#[test]
+fn a_resource_the_view_should_show_parts_the_two() {
+    let (mut game, home, _) = two_empires();
+    let plot = plot_of(&game, home);
+    game.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("wheat"));
+    let mut view = game.player_decision_view(0);
+    assert!(takes(&game, &view, home));
+    view.map.tiles.get_mut(&plot).unwrap().resource = None;
+    assert!(!takes(&game, &view, home));
+}
+
+#[test]
+fn a_temple_out_of_sight_parts_only_the_city_it_reaches() {
+    let (mut game, home, abroad) = two_empires();
+    let plot = plot_of(&game, home);
+    game.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("farm"));
+    let far = game.cities[&abroad].pos;
+    for (temple, reached) in [(far, false), (plot, true)] {
+        let wonders = &mut game.cities.get_mut(&abroad).unwrap().wonders;
+        wonders.insert(crate::name!("temple_artemis"), temple);
+        let view = game.player_decision_view(0);
+        assert_eq!(game.cities.temple_of_artemis(), Some(temple));
+        assert_eq!(view.cities.temple_of_artemis(), None);
+        assert_eq!(takes(&game, &view, home), !reached);
+    }
+}
+
+#[test]
+fn an_alliance_parts_the_two_only_where_it_pays_a_city() {
+    let (mut game, home, abroad) = two_empires();
+    for (kind, level, open) in [
+        ("research", 3, true),
+        ("economic", 2, true),
+        ("economic", 3, false),
+    ] {
+        let alliance = AllianceState {
+            kind: kind.to_string(),
+            points: 0.0,
+            level,
+            ends: game.turn + 30,
+        };
+        game.players[0].alliances.insert(1, alliance);
+        let view = game.player_decision_view(0);
+        assert_eq!(takes(&game, &view, home), open, "{kind} {level}");
+    }
+
+    // A Trade Route brings the alliance's pay, whoever sent it.
+    game.players[0].alliances.get_mut(&1).unwrap().level = 1;
+    for (origin, dest, owner) in [(home, abroad, 0), (abroad, home, 1)] {
+        game.routes = vec![TradeRoute {
+            origin,
+            dest,
+            owner,
+            ends: game.turn + 20,
+        }];
+        let view = game.player_decision_view(0);
+        assert!(!takes(&game, &view, home));
+    }
+}
+
+#[test]
+fn the_view_takes_over_what_the_board_kept_of_the_city() {
+    let (mut game, home, _) = two_empires();
+    game.keep_rival_yields(true);
+    game.keep_own_yields(true);
+    let yields = game.city_yields(home);
+    let plan = game.city_citizen_plan(home);
+    let mut view = game.player_decision_view(0);
+    view.keep_rival_yields(true);
+    view.keep_own_yields(true);
+    let bridge = OwnCityBridge::open(&game, &view, 0, false, false, None).unwrap();
+    let mut known = [None];
+    let split = view.luxury_split_in_memo(0);
+    bridge.take_the_boards_answers(&view, &[home], &[yields], &split, None, &mut known);
+    assert_eq!(known, [Some(yields)]);
+    let held = view.query_memo.own_yields.borrow();
+    assert_eq!(held.yields.get(&home), Some(&yields));
+    assert_eq!(held.plans.get(&home), Some(&plan));
+}
