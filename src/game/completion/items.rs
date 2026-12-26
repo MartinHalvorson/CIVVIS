@@ -324,6 +324,13 @@ impl Game {
         if !self.begin_wonder(cid, wonder, pos) || !self.wonder_sites(cid, &wonder).contains(&pos) {
             return false;
         }
+        self.stand_wonder(pid, cid, wonder, pos);
+        true
+    }
+
+    /// `wonder` now stands at `pos` in `cid`, with everything its completion
+    /// gives `pid`. The caller has cleared the ground and checked the site.
+    pub(in crate::game) fn stand_wonder(&mut self, pid: usize, cid: u32, wonder: Name, pos: Pos) {
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
@@ -343,7 +350,6 @@ impl Game {
         for _ in 0..WONDER_FREE_TILES {
             self.expand_borders(cid);
         }
-        true
     }
 
     fn complete_repair(&mut self, cid: u32, repair: Name, pos: Pos) -> bool {
