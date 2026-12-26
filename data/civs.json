@@ -891,6 +891,9 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
+    "modifiers": [
+      "trait_leader_faith_kills"
+    ],
     "note": "Strength in Unity: +50% Production toward walls. In a Golden or Heroic Age, Dedications also earn the Era Score they would in a Normal Age.\nGlory of the World, Kingdom and Faith: Killing a unit pays Faith worth 50% of its Combat Strength. An Envoy to a city-state of Georgia's religion counts as two.",
     "traits": [
       "religious_major_civ"

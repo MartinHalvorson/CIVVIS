@@ -1404,13 +1404,15 @@ impl Game {
         } else {
             (southern, northern)
         };
-        let ways = [straight, leaning, straight, leaning, other];
-        let ways = if belt < 5.0 { &ways[..2] } else { &ways[..] };
+        let to = |heading| self.map.compass_step(position, heading);
+        let own = [to(straight), to(leaning)];
         // A storm at the edge of the map takes one of the ways still open.
-        ways.iter()
-            .copied()
-            .filter_map(|heading| self.map.compass_step(position, heading))
-            .collect()
+        if belt < 5.0 {
+            own.into_iter().flatten().collect()
+        } else {
+            let all = [own[0], own[1], own[0], own[1], to(other)];
+            all.into_iter().flatten().collect()
+        }
     }
 
     /// What a step onto this tile takes from a storm's Movement.
@@ -1469,10 +1471,15 @@ impl Game {
         // when every leg into it is known.
         let mut ahead = BTreeMap::from([((0, storm.pos), 0)]);
         let mut legs: Vec<Leg> = Vec::new();
+        // The storm can come to one place with more or less Movement left.
+        let mut blows: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
         while let Some(((spent, at), from)) = ahead.pop_first() {
-            let mut winds = self.winds(at);
+            let winds = blows.entry(at).or_insert_with(|| {
+                let mut winds = self.winds(at);
+                winds.sort_unstable();
+                winds
+            });
             let share = 1.0 / winds.len() as f64;
-            winds.sort_unstable();
             for ways in winds.chunk_by(|a, b| a == b) {
                 let next = ways[0];
                 let fresh = places.len();

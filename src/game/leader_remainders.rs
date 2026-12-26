@@ -54,7 +54,15 @@ impl Game {
             abilities.bbg_science_on_kills,
         );
         if self.played_by(pid, "Georgia", "LEADER_TAMAR", true) {
-            self.players[pid].faith += self.one_time_yield(strength * faith_pct / 100.0);
+            let catalog_faith = self.civ_effect(pid, "faith_on_kill_strength_pct");
+            let effective_faith_pct = if (faith_pct - 50.0).abs() > f64::EPSILON {
+                faith_pct
+            } else if catalog_faith > 0.0 {
+                catalog_faith
+            } else {
+                faith_pct
+            };
+            self.players[pid].faith += self.one_time_yield(strength * effective_faith_pct / 100.0);
         } else if self.played_by(pid, "Greece", "LEADER_GORGO", false) {
             self.players[pid].civic_overflow +=
                 self.one_time_yield(strength * CULTURE_KILL_PCT / 100.0);

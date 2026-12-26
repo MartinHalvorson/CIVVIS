@@ -139,7 +139,9 @@ class SetupPage(unittest.TestCase):
         main, details = card.split('<details class="bt-ai-help">', 1)
         tips = said(details.split("</details>", 1)[0])
         for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
-                     "experimental", "Internet, LAN and Play by Cloud"):
+                     "experimental", "Internet, LAN and Play by Cloud", "Firaxis is the default",
+                     "the host can opt into", "version 10", "Version 9", "Ancient Era starts",
+                     "Advanced Setup → CIVVIS bonuses", "Lv 4 (Prince) - No bonuses", "Lv 8 (Deity)"):
             self.assertIn(fact, tips)
             self.assertNotIn(fact, said(main))
 
