@@ -249,6 +249,15 @@ impl Game {
         }
     }
 
+    /// The city of `owner` nearest to `pos`, where a village's units appear.
+    fn city_nearest_to(&self, owner: usize, pos: Pos) -> Option<Pos> {
+        self.cities
+            .values()
+            .filter(|city| city.owner == owner)
+            .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
+            .map(|city| city.pos)
+    }
+
     pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
@@ -357,13 +366,7 @@ impl Game {
                             (era, spec.cost as i64, *name)
                         })
                         .map(|(name, _)| *name);
-                    let home = self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == owner)
-                        .min_by_key(|city| (self.wdist(city.pos, pos), city.id))
-                        .map(|city| city.pos);
-                    if let (Some(kind), Some(home)) = (best, home) {
+                    if let (Some(kind), Some(home)) = (best, self.city_nearest_to(owner, pos)) {
                         for _ in 0..*amount as usize {
                             if let Some(id) = self.place_new_unit(&kind, owner, home) {
                                 self.units.get_mut(&id).unwrap().free_upkeep = true;
@@ -373,10 +376,17 @@ impl Game {
                 }
                 unit if unit.starts_with("unit:") => {
                     let kind = &unit["unit:".len()..];
-                    // The unit that found the village stands on it, so one of
-                    // its own layer arrives beside it.
+                    let class = self.rules.units[kind].promotion_class.clone();
+                    let Some(home) = self.city_nearest_to(owner, pos) else {
+                        continue;
+                    };
                     for _ in 0..*amount as usize {
-                        self.place_new_unit(kind, owner, pos);
+                        if class.is_empty() {
+                            self.place_new_unit(kind, owner, home);
+                        } else {
+                            // The shipped row for the Scout names its class.
+                            self.grant_strongest(owner, home, |of| of == class);
+                        }
                     }
                 }
                 _ => {}

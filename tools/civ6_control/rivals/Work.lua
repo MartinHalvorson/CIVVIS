@@ -55,8 +55,9 @@ end
 
 -- Builders. Crew.lua says what each one is to do this turn and this does it, because Civ VI ignores a player's own orders
 -- to a rival's Builder. An improvement costs the Builder one of its charges and the rest of its turn. The game has no call
--- that takes a charge, so the unit keeps count of them and leaves with the last one.
-local workKey = "CivvisRivalsWork1"
+-- that takes a charge, so the unit keeps count of them and leaves with the last one. What the game refuses is told to Crew.lua
+-- the next turn, wherever Civ VI's AI has taken the Builder by then.
+local workKey, denied = "CivvisRivalsWork1", {}
 local function putToWork(player)
     local ask, builder = ExposedMembers and ExposedMembers.CivvisRivalsCrew, GameInfo.Units.UNIT_BUILDER
     if not ask or not builder then return end
@@ -69,7 +70,9 @@ local function putToWork(player)
         end
     end
     for _, unit in ipairs(spent) do UnitManager.Kill(unit) end
-    for _, job in ipairs(any and ask(id, ready) or {}) do
+    local before, now = denied[id], {}
+    denied[id] = now
+    for _, job in ipairs(any and ask(id, ready, before) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
         -- One that has just left stays in the lists until the end of the turn, on no tile.
         if unit and not Map.GetPlot(unit:GetX(), unit:GetY()) then unit = nil end
@@ -80,13 +83,13 @@ local function putToWork(player)
             if plot and (unit:GetX() ~= plot:GetX() or unit:GetY() ~= plot:GetY() or unit:GetMovesRemaining() <= 0) then plot = nil end
             if not plot and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
         end
-        if plot and ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then
-            ImprovementBuilder.SetImprovementType(plot, job.build, id)
+        if plot then
+            if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end
             if plot:GetImprovementType() == job.build then
                 local used = (unit:GetProperty(workKey) or 0) + 1
                 unit:SetProperty(workKey, used)
                 if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end
-            end
+            else now[#now+1] = job.plot end
         end
     end
 end
@@ -148,10 +151,14 @@ local function foundPantheon(player, lane)
 end
 
 -- Leads the rival's Settlers where Settle.lua says, at the start of its turn, and founds the city: the game keeps
--- that order, too, for a unit's own player. It takes the Settler and a move it still has, as the button does.
+-- that order, too, for a unit's own player. It takes the Settler and a move it still has, as the button does. A place that the
+-- game refuses is told to Settle.lua the next turn.
+local barred = {}
 local function leadSettlers(player)
-    local ask = ExposedMembers and ExposedMembers.CivvisRivalsSettle
-    for _, job in ipairs(ask and ask(player:GetID()) or {}) do
+    local id, ask = player:GetID(), ExposedMembers and ExposedMembers.CivvisRivalsSettle
+    local before, now = barred[id], {}
+    barred[id] = now
+    for _, job in ipairs(ask and ask(id, before) or {}) do
         local unit = player:GetUnits():FindID(job.unit)
         if unit then walk(unit, job.steps) end
         local guard = unit and job.guard and player:GetUnits():FindID(job.guard)
@@ -164,13 +171,17 @@ local function leadSettlers(player)
             walk(guard, way)
             if guard:GetMovesRemaining() > 0 then UnitManager.FinishMoves(guard) end
         end
-        local goal, cities = Map.GetPlotByIndex(job.goal), player:GetCities()
-        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0
-            and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
-            local before = cities:GetCount()
-            cities:Create(goal:GetX(), goal:GetY())
-            if cities:GetCount() > before then UnitManager.Kill(unit) end
+        local goal, cities, founded = Map.GetPlotByIndex(job.goal), player:GetCities(), false
+        if unit and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
+            if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
+                local before = cities:GetCount()
+                cities:Create(goal:GetX(), goal:GetY())
+                founded = cities:GetCount() > before
+                if founded then UnitManager.Kill(unit) end
+            end
+            if not founded then now[#now+1] = job.goal end
+        end
         -- What is left of its moves must not take it back again: Civ VI's AI has its turn after this one.
-        elseif unit and (job.steps[1] or job.wait) and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
+        if unit and not founded and (job.steps[1] or job.wait) and unit:GetMovesRemaining() > 0 then UnitManager.FinishMoves(unit) end
     end
 end

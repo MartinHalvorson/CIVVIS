@@ -77,11 +77,13 @@ local function proven(s)
     if s.mode == "strong" and not s.duel and (s.enabled.moonshot or s.enabled.tourist) then return record end
 end
 
--- Close enough to another victory to finish that one first.
-local function finishing(s, lane)
-    if lane == "swing" then return s.dvp >= 0.7 * s.goal end
-    if lane == "tourist" then return (s.tourOwn or 0) >= 0.7 end
-    return lane == "holy" and s.majors ~= nil and 3 * (s.faithOwn or 0) >= 2 * s.majors
+-- Close enough to another victory to finish that one first. `nearly`: a step away from it, with one civilization left to
+-- convert, one session of the World Congress to go or nine tenths of the visitors.
+local function finishing(s, lane, nearly)
+    if lane == "swing" then return s.dvp >= (nearly and s.goal - 3 or 0.7 * s.goal) end
+    if lane == "tourist" then return (s.tourOwn or 0) >= (nearly and 0.9 or 0.7) end
+    local won = s.faithOwn or 0
+    return lane == "holy" and s.majors ~= nil and 3 * won >= 2 * s.majors and (not nearly or won >= s.majors - 1)
 end
 
 -- adaptive_early_victory.rs, split_opening. Only the public roster
@@ -192,7 +194,8 @@ local function choose(s, old)
         return "moonshot", opening
     end
     if old.lane and score[old.lane] then
-        if s.age < old.since + 18 or top < score[old.lane] + 14 then return old.lane, opening end
+        -- From a Spaceport it is fifty turns to the win, so a victory that is only a step away comes first.
+        if s.age < old.since + 18 or top < score[old.lane] + 14 or finishing(s, old.lane, true) then return old.lane, opening end
     end
     return best, opening
 end
@@ -379,12 +382,13 @@ local function plan(s, old)
     local settling = support ~= "GUARD" and canTravel(s) and s.places ~= 0 and (s.walkers > 0 or s.queuedSettler
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
-    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger.
-    local calm = lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
+    local target = now and attacks(s, rival, support) and rival or nil
+    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger or it is time to stop a winner.
+    local calm = not target and lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
         and s.troops >= math.max(3, s.cities) and s.neighbour ~= nil and 4 * s.strength >= 3 * s.neighbour
     return {
         calm = calm,
-        fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        fears = rival, urgent = now, attacks = target,
         full = s.places == 0,
         -- A separate offensive must never divert a counter-war or a home defence.
         campaign = lane == "siege" and not now and not s.launched and not s.atWar

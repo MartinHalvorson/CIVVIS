@@ -712,10 +712,10 @@ impl Game {
     }
 
     /// Only the turn processing that finished a district holds it back from
-    /// the discount's total (`refresh_district_tally`).
+    /// the discount's total (`compare_every_district_family`).
     fn forget_districts_finished(&mut self, pid: usize) {
-        if self.players[pid].districts_finished_now != 0 {
-            self.players[pid].districts_finished_now = 0;
+        if !self.players[pid].district_families_finished_now.is_empty() {
+            self.players[pid].district_families_finished_now.clear();
         }
     }
 
