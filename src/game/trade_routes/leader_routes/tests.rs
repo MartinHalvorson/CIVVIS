@@ -249,19 +249,109 @@ fn cleopatra_gains_gold_both_ways_and_feeds_who_trades_with_her() {
 }
 
 /// Mistawasis had one Camp and a route from each of four Cree cities at t112:
-/// "+4 from Incoming Trade Routes" of Gold, and a Food for each sender.
+/// "+4 from Incoming Trade Routes" of Gold, and a Food for each sender. In 26
+/// other Cree games the Gold came with foreign routes to them as well, for
+/// pillaged Camps too, and for none more than 3 tiles from the city.
 #[test]
-fn a_cree_route_pays_both_ends_for_camps_and_pastures() {
-    let (mut g, home, second, _) = three_cities("Cree");
-    change_land(&mut g, home, 3, |tile| {
-        tile.improvement = Some(crate::name!("camp"))
-    });
-    let broken = g.nbrs(g.cities[&home].pos)[0];
-    g.map.tiles.get_mut(&broken).unwrap().pillaged = true;
+fn poundmakers_cities_are_paid_for_camps_and_pastures_by_every_route() {
+    let camps = |g: &mut Game, city: u32| {
+        change_land(g, city, 3, |tile| {
+            tile.improvement = Some(crate::name!("camp"))
+        });
+        let broken = g.nbrs(g.cities[&city].pos)[0];
+        g.map.tiles.get_mut(&broken).unwrap().pillaged = true;
+    };
+    let (mut g, home, second, abroad) = three_cities("Cree");
+    camps(&mut g, home);
     // The second city's own yields are cut a tenth: too few Amenities.
-    assert_eq!(extra(&g, second, home).food, 2.0);
+    assert_eq!(extra(&g, second, home).food, 3.0);
     let (_, dest) = sent(&mut g, 0, second, home);
-    assert_eq!(dest, pays(0.0, 0.0, 2.0, 0.0, 0.0, 0.0));
+    assert_eq!(dest, pays(0.0, 0.0, 3.0, 0.0, 0.0, 0.0));
+    let (_, dest) = sent(&mut g, 1, abroad, home);
+    assert_eq!(dest, pays(0.0, 0.0, 3.0, 0.0, 0.0, 0.0), "a Roman route");
+
+    let (mut g, home, _, abroad) = three_cities("Cree");
+    camps(&mut g, abroad);
+    let (_, dest) = sent(&mut g, 0, home, abroad);
+    assert_eq!(dest, Yields::default(), "Rome is not Poundmaker");
+}
+
+/// A tile the citizens cannot reach adds nothing to a route: Poundmaker's
+/// Camps, the Incan Mountains and Mansa Musa's Desert.
+#[test]
+fn a_route_counts_no_tile_more_than_three_away() {
+    let (mut g, home, _, _) = three_cities("Cree");
+    let at = g.cities[&home].pos;
+    let camp = Some(crate::name!("camp"));
+    let ring = |g: &Game, away: i32| {
+        let mut ring: Vec<Pos> = (g.map.tiles.keys())
+            .filter(|&&tile| g.wdist(at, tile) == away)
+            .copied()
+            .collect();
+        ring.sort_unstable();
+        ring[0]
+    };
+    for (away, food) in [(4, 0.0), (3, 1.0)] {
+        let tile = ring(&g, away);
+        g.map.tiles.get_mut(&tile).unwrap().improvement = camp;
+        g.cities.get_mut(&home).unwrap().owned_tiles.push(tile);
+        let city = &g.cities[&home];
+        let camps = |tile: &Tile| tile.improvement == camp;
+        assert_eq!(g.count_tiles_in_reach(city, camps), food, "{away} away");
+    }
+}
+
+/// `civvis-t12-20261215T153034Z`, Nagano: one route from a Gold paid 2 less a
+/// quarter. Portugal's cities had 3 from Zhang Qian's 2, and 6 from an
+/// Economic ally's 4.
+#[test]
+fn a_city_is_paid_by_its_own_owners_percent_for_the_routes_that_reach_it() {
+    for (civ, leader, gold) in [
+        ("Portugal", None, 3.0),
+        ("Japan", Some("LEADER_TOKUGAWA"), 1.5),
+        ("Rome", None, 2.0),
+    ] {
+        let (mut g, home, _, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, 0, leader);
+        }
+        let city = g.cities.get_mut(&home).unwrap();
+        city.great_person_foreign_route_gold = 2.0;
+        assert_eq!(sent(&mut g, 1, abroad, home).1.gold, gold, "{civ}");
+        let (mut g, home, _, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, 0, leader);
+        }
+        let city = g.cities.get_mut(&abroad).unwrap();
+        city.great_person_foreign_route_gold = 2.0;
+        assert_eq!(sent(&mut g, 0, home, abroad).1.gold, 2.0, "Rome, by {civ}");
+    }
+    let (mut g, home, _, abroad) = three_cities("Rome");
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .great_person_foreign_route_gold = 2.0;
+    (g.players[0].policies).insert(crate::name!("letters_of_marque"));
+    assert_eq!(sent(&mut g, 1, abroad, home).1.gold, 1.0);
+}
+
+/// `SANKORE_TRADE_DOMESTIC_SCIENCE` is the sender's and
+/// `SANKORE_TRADE_GAIN_SCIENCE` asks for a foreign route. Đồng Hới, t206 to
+/// t238 of civvis-t12-20261215T144144Z: 2 Science for a foreign route and 0
+/// for two of its own cities', which had 2 Science and 1 Faith each.
+#[test]
+fn sankore_pays_its_city_for_foreign_routes_and_the_sender_at_home() {
+    let (mut g, home, second, abroad) = three_cities("Vietnam");
+    let at = *g.cities[&home].owned_tiles.iter().next().unwrap();
+    let sankore = crate::name!("university_of_sankore");
+    g.map.tiles.get_mut(&at).unwrap().wonder = Some(sankore);
+    g.cities.get_mut(&home).unwrap().wonders.insert(sankore, at);
+    let (_, dest) = sent(&mut g, 0, second, home);
+    assert_eq!(dest, Yields::default());
+    let whole = g.whole_route_yields(&g.routes[0]);
+    assert_eq!((whole.science, whole.faith), (2.0, 1.0));
+    let (_, dest) = sent(&mut g, 1, abroad, home);
+    assert_eq!(dest, pays(0.0, 0.0, 0.0, 2.0, 0.0, 0.0));
 }
 
 /// What the AI compares and what the city is paid are one figure.
@@ -377,7 +467,8 @@ fn cleopatras_trade_with_an_ally_counts_twice() {
 }
 
 /// `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`: half of all six yields, at home
-/// and abroad, and it adds to what a leader's own percent does.
+/// and abroad. A leader's own percent is of what is left: `adf1cc` multiplies
+/// by the one and then by the other.
 #[test]
 fn letters_of_marque_halves_what_our_routes_pay() {
     let plain = pays(4.0, 2.0, 6.0, 2.0, 2.0, 2.0);
@@ -392,6 +483,7 @@ fn letters_of_marque_halves_what_our_routes_pay() {
     let half = pays(-2.0, -1.0, -3.0, -1.0, -1.0, -1.0);
     assert_eq!(paid("Greece", true), half);
     assert_eq!(paid("Greece", false), half);
-    // João III: +50% abroad, so nothing is lost there.
-    assert_eq!(paid("Portugal", false), Yields::default());
+    // João III: half as much again of the half, so a quarter is lost.
+    let quarter = pays(-1.0, -0.5, -1.5, -0.5, -0.5, -0.5);
+    assert_eq!(paid("Portugal", false), quarter);
 }
