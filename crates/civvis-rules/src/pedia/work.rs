@@ -16,6 +16,7 @@ const PROJECT_WORDS: &[(&str, &str)] = &[
     ("citizen_loyalty_pressure",
      "Each Citizen here puts {} more Loyalty pressure on this city and those nearby while the city works on this"),
     ("completion_loyalty", "+{} Loyalty in the city when it is done"),
+    ("amenity_while_active", "+{} Amenity in the city while it works on this"),
     ("nuclear_devices", "+{} Nuclear Device{s}"),
     ("thermonuclear_devices", "+{} Thermonuclear Device{s}"),
     ("diplomatic_favor", "+{} Diplomatic Favor"),
@@ -199,8 +200,9 @@ pub(super) fn projects(rules: &Rules, b: &mut Builder) {
         if id == "repair_outer_defenses" {
             say("Requires", "No attack on the city for 3 turns".to_string());
         }
-        if id == "cothon_capital_move" {
-            say("Only for", "Phoenicia".to_string());
+        let home = spec.district.and_then(|id| rules.districts.get(&id));
+        if let Some(civ) = home.and_then(|district| district.unique_to.as_ref()) {
+            say("Only for", title(civ));
         }
         let mut hosts = spec.host_competition_kinds();
         if let Some(kind) = hosts.next() {
@@ -558,6 +560,10 @@ mod tests {
             "+5 Great Artist, +5 Great Musician and +5 Great Writer points when it is done, rising to 40 each as you gain technologies and civics"
         );
         assert_eq!(words["build_nuclear_device"], ["+1 Nuclear Device"]);
+        assert_eq!(
+            words["carnival"][1],
+            "+1 Amenity in the city while it works on this"
+        );
         assert_eq!(
             words["carbon_recapture"][0],
             "Takes 50K off the CO₂ you have given off"

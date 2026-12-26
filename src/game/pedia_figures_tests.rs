@@ -132,7 +132,7 @@ fn a_district_projects_page_has_its_price_and_its_points() {
     let paying: Vec<_> = projects
         .filter(|(_, spec)| !spec.completion_gpp.is_empty())
         .collect();
-    assert_eq!(paying.len(), 7);
+    assert_eq!(paying.len(), 8);
     for done in [false, true] {
         if done {
             game.players[0].techs = rules.techs.keys().copied().collect();
@@ -152,10 +152,7 @@ fn a_district_projects_page_has_its_price_and_its_points() {
             };
             let project = Item::Project { project: **id };
             assert_eq!(game.item_cost_for(0, &project), read(&cost), "{id}");
-            for award in game
-                .project_completion_gpp_awards(0, city, id.as_str())
-                .values()
-            {
+            for award in game.project_completion_gpp_awards(0, id.as_str()).values() {
                 assert_eq!(*award, read(points), "{id}");
             }
         }
