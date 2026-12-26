@@ -77,6 +77,10 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "great_people_words": r.great_people.iter()
             .map(|(id, person)| (id.as_str(), crate::great_person_words::great_person_words(person)))
             .collect::<std::collections::BTreeMap<_, _>>(),
+        // What each side of a World Congress resolution does.
+        "congress_words": crate::game::CONGRESS_WORDS.iter()
+            .map(|(id, a, b)| (*id, [*a, *b]))
+            .collect::<std::collections::BTreeMap<_, _>>(),
         "map_sizes": CIV6_MAP_SIZES,
         "difficulties": r.difficulties, "speeds": r.speeds,
         "base_rulesets": BASE_RULESETS,
