@@ -7779,7 +7779,9 @@ fn browser_key_bindings_match_the_requested_set() {
     assert_eq!(legend.matches("<kbd>").count(), 48);
     assert_eq!(EMBEDDED_INDEX.matches("<kbd>").count(), 48);
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>"));
-    assert!(legend.contains("<span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span>"));
+    assert!(legend.contains(
+        "<span><kbd>Enter</kbd><kbd>1</kbd>End turn, or go to what still needs you</span>"
+    ));
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>"));
     assert!(EMBEDDED_INDEX.contains(
         "return myCities().slice().sort((left, right) => Number(left.id) - Number(right.id));"
