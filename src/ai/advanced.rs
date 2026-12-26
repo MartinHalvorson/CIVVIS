@@ -15216,6 +15216,9 @@ impl AdvancedAi {
     }
 
     fn strategic_government(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        if !g.government_is_free_to_change(pid) {
+            return;
+        }
         let objective = self.decision_objective(strategy);
         let unlocked = |government: &str| {
             g.rules.governments.get(government).is_some_and(|spec| {

@@ -65,6 +65,10 @@ impl Game {
         // each hold a policy slot, and the card in it goes with the city.
         if !self.cities[&cid].wonders.is_empty() {
             self.trim_policies_to_slots(old);
+            let held: Vec<Name> = self.cities[&cid].wonders.keys().copied().collect();
+            for wonder in held {
+                self.note_wonder_slots(new_owner, wonder);
+            }
         }
         if !conquest {
             self.players[new_owner].alive = true;

@@ -67,10 +67,11 @@ impl Game {
         &mut self,
         pid: usize,
         cid: u32,
-        _wonder: &str,
+        wonder: &str,
         position: Pos,
         spec: &crate::rules::WonderSpec,
     ) {
+        self.note_wonder_slots(pid, Name::new(wonder));
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;

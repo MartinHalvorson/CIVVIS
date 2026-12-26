@@ -1531,6 +1531,7 @@ impl AdvancedAi {
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
         self.battlefront_frame = None;

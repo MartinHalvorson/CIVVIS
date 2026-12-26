@@ -628,6 +628,10 @@ impl Game {
             self.relocate(aircraft, to);
         }
         if let Some(peer) = linked {
+            self.units.update_in_place(&peer, |passenger| {
+                passenger.fortified = false;
+                passenger.fortify_turns = 0;
+            });
             self.relocate(peer, to);
             let escort_speed = self.unit_shares_escort_movement(&self.units[&uid]);
             let peer_cost = if escort_speed {
@@ -1644,6 +1648,7 @@ impl Game {
                 t.feature = None;
             }
             if !excavates_artifact {
+                self.shelter_units_at(at);
                 self.note_improved_abroad(pid, at);
             }
             self.note_built_on_resource(pid, Name::new(imp), at);
@@ -4314,7 +4319,15 @@ impl Game {
         if p.government.as_deref() == Some(g) {
             return Err("already that government".into());
         }
-        if p.past_governments.contains(g) {
+        let past = p.past_governments.contains(g);
+        let Some(price) = self.government_change_cost(pid) else {
+            return Err("a government changes on a turn a civic is completed".into());
+        };
+        if price > 0.0 {
+            self.open_policy_deck(pid)?;
+        }
+        self.players[pid].policy_clock.governed = Some(self.turn);
+        if past {
             self.players[pid].anarchy_turns = GOVERNMENT_BASE_ANARCHY_TURNS;
             self.players[pid].pending_government = Some(g.to_string());
             self.players[pid].government = None;
