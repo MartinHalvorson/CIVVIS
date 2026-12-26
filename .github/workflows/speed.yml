@@ -179,7 +179,8 @@ jobs:
 
       # The baseline was built beside this. Its job has usually finished by
       # now; when it has not, this waits for it, and a baseline that failed to
-      # build fails this check rather than leaving it to measure nothing.
+      # build fails this check rather than leaving it to measure nothing. The
+      # one exception is a `main` that does not compile, two steps down.
       - name: The baseline build passed
         if: steps.scope.outputs.measure == 'true'
         env:
@@ -190,11 +191,26 @@ jobs:
         with:
           name: paired-cost-baseline
           path: /tmp/paired-cost-baseline
+      # Whether there is a speed to compare with. The candidate has compiled
+      # above, and every other check still reads it.
+      - name: Does main compile?
+        id: main
+        if: steps.scope.outputs.measure == 'true'
+        env:
+          BASELINE: ${{ steps.scope.outputs.base }}
+          BUILT: /tmp/paired-cost-baseline
+        run: |
+          compiles=true
+          if [ -e "$BUILT/main-does-not-compile" ]; then
+            compiles=false
+            echo "::warning title=paired-cost::main ($BASELINE) does not compile, so there is no speed to compare this change with. Its cost was not measured."
+          fi
+          echo "compiles=$compiles" >> "$GITHUB_OUTPUT"
       # One compiler built both arms. The two jobs install `stable` within
       # seconds of each other, but one of them re-run alone after a release
       # would not, and then this check would be measuring the compiler.
       - name: Put the baseline beside the candidate
-        if: steps.scope.outputs.measure == 'true'
+        if: steps.scope.outputs.measure == 'true' && steps.main.outputs.compiles == 'true'
         run: |
           if ! diff <(rustc -Vv) /tmp/paired-cost-baseline/civvis.rustc; then
             echo "::error::the baseline was built by a different rustc: re-run every job of this run"
@@ -245,7 +261,7 @@ jobs:
       # body arrives through `env:` rather than through the command line, which
       # is the documented safe way to hand untrusted text to a step.
       - name: Paired cost against the main this pull request is merged with
-        if: steps.scope.outputs.measure == 'true'
+        if: steps.scope.outputs.measure == 'true' && steps.main.outputs.compiles == 'true'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
@@ -344,8 +360,24 @@ jobs:
           cp tools/speed_program.py "$RUNNER_TEMP/speed_program.py"
           git checkout --detach "$BASELINE"
           python3 "$RUNNER_TEMP/speed_program.py" "$PWD"
-          cargo build --profile ci --bin civvis --locked
-          rustc -Vv > target/ci/civvis.rustc
+          if cargo build --profile ci --bin civvis --locked; then
+            rustc -Vv > target/ci/civvis.rustc
+            exit 0
+          fi
+          # ⚠ A `main` THAT DOES NOT COMPILE HAS NO SPEED. This check failed
+          # for want of a baseline, and so stopped the pull request that
+          # repairs `main` as well (#10760). It is `main` only if its own
+          # sources, without the rewrite above, are refused by the compiler:
+          # a runner out of memory or of network says no "due to N errors".
+          git checkout --force --detach "$BASELINE"
+          if cargo check --bin civvis --locked 2> "$RUNNER_TEMP/main.log"; then
+            echo "::error::main compiles, and the program tools/speed_program.py makes of it does not"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/main.log"
+          grep -q -E '^error: could not compile .* due to [0-9]+ previous errors?' "$RUNNER_TEMP/main.log"
+          mkdir -p target/ci
+          cp "$RUNNER_TEMP/main.log" target/ci/main-does-not-compile
       # `overwrite`: a re-run of this job uploads under the same name again.
       - uses: actions/upload-artifact@v4
         if: steps.scope.outputs.measure == 'true'
@@ -354,6 +386,7 @@ jobs:
           path: |
             target/ci/civvis
             target/ci/civvis.rustc
+            target/ci/main-does-not-compile
           if-no-files-found: error
           retention-days: 1
           overwrite: true

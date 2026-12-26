@@ -949,6 +949,56 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertIn("if-no-files-found: error", baseline)
         self.assertEqual(collab.FOLDED_CHECKS.get("paired-cost-baseline"), "paired-cost")
 
+    def test_only_a_main_that_does_not_compile_leaves_nothing_to_compare(self):
+        """The baseline's own script, with programs that answer as told: the
+        pull request that repairs `main` is let through, and no other fault of
+        a build is taken for `main`'s."""
+        script = self.body.split("- name: Build the baseline")[1].split("run: |\n")[1].split("\n      - ")[0]
+        refused = "error: could not compile `civvis-world` (lib) due to 1 previous error"
+        killed = "error: could not compile `civvis` (bin)\n\nCaused by:\n  (signal: 9, SIGKILL: kill)"
+        cases = (("it builds", 0, 0, "", 0, "civvis.rustc"),
+                 ("main is refused", 101, 101, refused, 0, "main-does-not-compile"),
+                 ("only the rewritten program is refused", 101, 0, "", 1, None),
+                 ("the runner killed the compiler", 101, 101, killed, 1, None))
+        for name, build, check, said, status, left in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                tools = Path(folder) / "bin"
+                tools.mkdir()
+                (Path(folder) / "tools").mkdir()
+                (Path(folder) / "tools/speed_program.py").write_text("", encoding="utf-8")
+                (Path(folder) / "target/ci").mkdir(parents=True)
+                for program, text in (
+                        ("git", "exit 0"), ("python3", "exit 0"), ("rustc", "echo rustc"),
+                        ("cargo", f'if [ "$1" = build ]; then exit {build}; fi\n'
+                                  f"cat >&2 <<'END'\n{said}\nEND\nexit {check}")):
+                    (tools / program).write_text(f"#!/bin/bash\n{text}\n", encoding="utf-8")
+                    (tools / program).chmod(0o755)
+                done = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True,
+                                      env={"PATH": f"{tools}:/usr/bin:/bin", "BASELINE": "main",
+                                           "RUNNER_TEMP": folder})
+                self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                self.assertEqual([file.name for file in (Path(folder) / "target/ci").iterdir()],
+                                 [left] if left else [])
+
+    def test_a_main_without_a_speed_is_said_and_skips_only_the_comparison(self):
+        step = self.body.split("- name: Does main compile?\n")[1]
+        script = step.split("run: |\n")[1].split("\n      - ")[0]
+        for broken in (False, True):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as folder:
+                if broken:
+                    (Path(folder) / "main-does-not-compile").write_text("error\n", encoding="utf-8")
+                out = Path(folder) / "out"
+                done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                                      env={"PATH": "/usr/bin:/bin", "BASELINE": "abc", "BUILT": folder,
+                                           "GITHUB_OUTPUT": str(out)})
+                self.assertEqual((done.returncode, out.read_text(encoding="utf-8")),
+                                 (0, f"compiles={'false' if broken else 'true'}\n"))
+                self.assertEqual("was not measured" in done.stdout, broken)
+        asked = "steps.main.outputs.compiles == 'true'"
+        self.assertEqual([part.splitlines()[0] for part in self.body.split("\n      - name: ")[1:] if asked in part],
+                         ["Put the baseline beside the candidate",
+                          "Paired cost against the main this pull request is merged with"])
+
     def test_it_is_required_and_this_file_knows_it(self):
         """⚠ Advisory, it could not do the job it exists for.
 
