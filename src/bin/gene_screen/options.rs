@@ -425,9 +425,7 @@ impl Profile {
         // decision as well.
         self.journal_detail = present(args, "--journal-detail");
         if self.journal_detail && self.journal_seeds.is_empty() {
-            refuse(
-                "--journal-detail says how much --journal SEED,... keeps: name the seeds".into(),
-            );
+            refuse("--journal-detail says how much --journal SEED,... keeps: name the seeds");
         }
     }
 
