@@ -176,7 +176,7 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)
-            self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "mixed"))
+            self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "site"))
             self.assertLess(choice[4], 50)
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
@@ -185,7 +185,8 @@ class RivalsBuild(unittest.TestCase):
                 """)), [("CIVVIS_LINEUP", "GameOptions", "firaxis"), ("CIVVIS_BONUSES", "GameOptions", "difficulty")])
             modes = list(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex",
                                     (choice[2],)))
-            self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
+            self.assertEqual(modes[:4], [("site", "CIVVIS - civvis.ai lineup"),
+                                        ("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
             # Check the picker against the source roster, including rows
             # without a victory contract and any future deployment agents.
@@ -194,8 +195,14 @@ class RivalsBuild(unittest.TestCase):
             deployed = dict(re.search(r'id: "(\w+)",\s+handle: "(\w+)"', row).groups()
                             for row in rows if "chassis: Chassis::Deployment" in row)
             self.assertTrue(deployed)
-            self.assertEqual(dict(modes[3:]), {"strong": "Strongest", **deployed})
-            self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", *deployed})
+            self.assertEqual(dict(modes[4:]), {"strong": "Strongest", **deployed})
+            self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", "site", *deployed})
+            # Same order as the deployment roster at equal Elo. Jack
+            # and Forward share one seat in the watched table.
+            ratings = json.loads((rivals.DATA / "strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
+            expected = sorted((k for k in deployed if k != "forward"), key=lambda k: -ratings[k]["elo"])
+            self.assertEqual(rivals.site_ranks(), expected)
+            self.assertIn("local siteRanks = " + install.lua_value(expected), payload["CivvisRivals.lua"])
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
             rule, picked, opening = mod.findall("./ActionCriteria/Criteria")

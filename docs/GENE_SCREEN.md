@@ -3557,17 +3557,30 @@ duels of December (these screen games had the goal `civvis`):
 | First war, turn | 86 | 58 | 76 |
 | Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
 
-**Screen at King.** The seat wins 60 of 100 there and next to nothing from
-Emperor up (Deity: 0 of 40). Growth moves the wins at once. The same 100 maps,
-goal `civvis`: 61 as the seat is, 77 with one free Settler at turn 10, 92 with
-20% more Production. A game costs about 4.5 core-seconds.
+**The rival's army and wonders (2026-12-26).** In a two-player game
+`rhai-5-live` now keeps the army of a live duel's rival and races for wonders as
+it does (`rival_army`'s `DUEL_ARMY`, `rival_wonders`). It read its army off the
+six-player tables before, and at King it hardly built a wonder, so the seat won
+most of the games that went to the tally. King, against 15 live duels:
+
+| King | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
+| The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
+| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 54 of 150 (36%) |
+
+**Screen at King.** The seat won 0 of 60 at Emperor and 0 of 60 at Deity, as
+live (0 of 28 and 0 of 45). A game costs about 4.5 core-seconds. Growth moved
+the wins at once in the field before this one: on the same 100 maps, goal
+`civvis`, 61 as the seat is, 77 with one free Settler at turn 10, 92 with 20%
+more Production.
 
 ⚠ Still off:
 
-- King is too easy. Live the seat won 5 of 15, and 8 of its 10 losses were on
-  Score, where most of the screen's are conquests. The King rival's army is
-  also about 60% too strong at turn 100 (785 against 498). Compare two arms
-  here; do not read a win rate off it.
+- At Prince the seat wins 50 of 60, live 9 of 15.
+- At King 69 of its 96 losses are conquests, live 2 of 10. The chair goes for
+  the capital, where the live RHAI takes the outer cities and leaves it. Do not
+  judge a rule that defends the capital here.
 - Give the goal `domination`, as the live duels had. `civvis` and `science`
   turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
   where 105 live duels for Domination had 0.01.

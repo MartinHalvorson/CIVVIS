@@ -48,6 +48,18 @@ fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
 }
 
 #[test]
+fn an_ikanda_adds_to_each_building_in_it_while_it_works() {
+    let (mut game, id, site) = city_with_building("ikanda", "barracks");
+    let mut expected = game.rules.buildings["barracks"].yields;
+    expected.gold += 2.0;
+    expected.science += 1.0;
+    assert_eq!(income(&game, id), expected);
+
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(income(&game, id), Yields::default());
+}
+
+#[test]
 fn powered_income_depends_on_the_effect_even_for_a_custom_building() {
     let (mut game, id, _) = city_with_building("campus", "library");
     let mut expected = income(&game, id);

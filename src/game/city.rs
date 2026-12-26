@@ -45,26 +45,27 @@ mod parks;
 /// Canals and the two Wonders that cut a ship passage. See
 /// `game/city/passages.rs`.
 mod passages;
+/// The districts of one city, looked up once. See `game/city/placed_districts.rs`.
+pub(in crate::game) mod placed_districts;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
+/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
+mod leader_yields;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
-mod wonder_ground;
-/// The two longest sources of a city's yields: its buildings and its trade
-/// routes. See `game/city/yield_sources.rs`.
-mod yield_sources;
-pub(crate) use yield_sources::BuildingYieldTable;
-/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
-mod leader_yields;
 /// What a tile pays, with all that its owner and its city add. See
 /// `game/city/tile_yields.rs`.
 mod tile_yields;
 /// What a unique improvement would pay on a plot. See
 /// `game/city/unique_improvement_pay.rs`.
 mod unique_improvement_pay;
+mod wonder_ground;
+/// The two longest sources of a city's yields: its buildings and its trade
+/// routes. See `game/city/yield_sources.rs`.
+mod yield_sources;
 use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
 
@@ -5844,9 +5845,10 @@ impl Game {
         if iys != Yields::default() {
             ys.add(self.with_arrival_percents(city.owner, iys));
         }
-        if incoming_foreign_routes > 0.0 {
-            if let Some(gov) = est_gov {
-                ys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
+        if let Some(gov) = est_gov {
+            if gov.incoming_foreign_trade_gold != 0.0 {
+                let passing = incoming_foreign_routes + self.foreign_routes_through(city);
+                ys.gold += passing * gov.incoming_foreign_trade_gold;
             }
         }
         if !player.is_minor {
@@ -6884,7 +6886,7 @@ impl Game {
                     if appeal < 4
                         || !nbrs!()
                             .iter()
-                            .any(|&idx| self.rules.is_water(&map_tiles[idx as usize]))
+                            .any(|&idx| self.makes_a_coast(&map_tiles[idx as usize]))
                     {
                         continue;
                     }
@@ -7053,7 +7055,7 @@ impl Game {
         let Some(spec) = self.rules.projects.get(project) else {
             return BTreeMap::new();
         };
-        let progress = self.game_progress_ratio(pid);
+        let percent = self.game_progress_percent(pid);
         spec.completion_gpp
             .iter()
             .map(|(kind, base_points)| {
@@ -7063,7 +7065,7 @@ impl Game {
                 let points = if self.congress_effect_active("patronage", "B", kind) {
                     0.0
                 } else {
-                    (base_points * (1.0 + 7.0 * progress)).floor()
+                    (base_points * (100.0 + 7.0 * percent) / 100.0).floor()
                 };
                 (kind.clone(), points)
             })
@@ -7088,6 +7090,13 @@ impl Game {
     pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
         self.player_fast_progress(pid)
             .unwrap_or_else(|| self.count_progress(&self.players[pid]))
+    }
+
+    /// [`Self::game_progress_ratio`] as the whole percent it is. A price that is cut to a
+    /// whole number multiplies by this one: 58 times 14 is exact and 0.58 times 14 is a
+    /// little under, which took 1 off the project that costs 114 there.
+    pub(super) fn game_progress_percent(&self, pid: usize) -> f64 {
+        (100.0 * self.game_progress_ratio(pid)).round()
     }
 
     /// [`Self::game_progress_ratio`], counted. Every plot price and district

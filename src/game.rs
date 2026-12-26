@@ -524,7 +524,7 @@ use actions::Currency;
 mod build_speed;
 mod built_from_beside;
 mod city;
-pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
+pub(crate) use city::CITY_WORK_RANGE;
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -557,7 +557,6 @@ pub(crate) use route_avoidance::RouteReach;
 /// Amenities: luxuries, required and local amenities, war weariness. See
 /// `game/amenities.rs`.
 mod amenities;
-pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;

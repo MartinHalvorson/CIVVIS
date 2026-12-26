@@ -53,20 +53,21 @@ TOOLS = REPO / "tools"
 #: which suites count as wired into CI.
 PATTERN = "test_*.py"
 
-#: The files that take longest, started first so that none of them is the
-#: last thing running on an otherwise idle machine. Order of starting only:
-#: a name that is missing here costs seconds, never a test. The eight slowest
-#: on the hosted runner on 2026-12-13 (the run prints the current ten);
-#: `tools/test_run_tool_tests.py` fails on a name that no longer exists.
+#: Start long files while other workers still have work. In 16 hosted runs
+#: on 2026-12-26 the ranker was among the two slowest every time, yet it
+#: started 306th of 315. Refresh from the individual file timings printed
+#: by run_all. These are the eight longest by median plus the web asset
+#: tests, which would otherwise start 313th of 315.
 START_FIRST = (
+    "test_train_decision_ranker.py",
+    "test_mutate.py",
     "test_ops_win_clips.py",
-    "test_gene_fires.py",
-    "test_treatment_append_points.py",
-    "test_build_script_invalidation.py",
-    "test_genes.py",
-    "test_civvis_hotseat_app.py",
-    "test_civ6_ladder.py",
-    "test_civ6_hotseat.py",
+    "test_harness_share.py",
+    "test_civvis_collab.py",
+    "test_wasm_gene_prune.py",
+    "test_silent_genes.py",
+    "test_live_status.py",
+    "test_web_assets.py",
 )
 
 #: unittest's exit status when a run collected nothing (Python 3.12 and later).
@@ -160,7 +161,8 @@ def start_order(names: Iterable[str]) -> list[str]:
     names = list(names)
     present = set(names)
     first = [name for name in START_FIRST if name in present]
-    return first + [name for name in names if name not in set(first)]
+    scheduled = set(first)
+    return first + [name for name in names if name not in scheduled]
 
 
 def run_one(name: str, *, tools: Path = TOOLS, timeout: float = 480.0) -> Result:

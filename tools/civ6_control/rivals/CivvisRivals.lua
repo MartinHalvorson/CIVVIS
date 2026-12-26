@@ -32,14 +32,23 @@ local function excluded(id)
     return exclusions[id]
 end
 
+-- A direct local start can skip the setup screen and have no setting
+-- at all. Only start a new deal on the opening turn. A later save with
+-- no choice and no deal keeps its original Mixed policy.
+local function siteLineup()
+    if lineup then return lineup == "site" end
+    return localGame and (read(Game, "GetProperty", nil, siteKey) ~= nil
+        or Game.GetCurrentGameTurn() <= GameConfiguration.GetStartTurn())
+end
+
 local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
-    local mode = lineup
+    local mode = siteLineup() and "site" or lineup
     -- ForwardSettle and JackOfAllTrades have the same deployment plan.
     if mode == "forward" then mode = "jack" end
     if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
-        and mode ~= "foundry" then mode = "mixed" end
+        and mode ~= "foundry" and mode ~= "site" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -49,7 +58,7 @@ local function getSettings()
         end
     end
     local seats, order, duel = 0, {}
-    if not localGame or (mode == "strong" and (enabled.moonshot or enabled.tourist)) then
+    if not localGame or mode == "site" or (mode == "strong" and (enabled.moonshot or enabled.tourist)) then
         -- The app can hand back a game after a rival has fallen. Count
         -- its place in the Science and Culture rotation, as the app did.
         local roster = originalMajors()
@@ -67,15 +76,27 @@ local function getSettings()
     table.sort(order)
     local seat = {}
     for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
+    -- Simulator difficulty order is zero-based. Use the game setting,
+    -- not a per-rival bonus or an observation of another civilization.
+    local hash = GameConfiguration.GetValue("GAME_HANDICAP")
+    local row = hash and GameInfo.Difficulties and GameInfo.Difficulties[hash]
+    local high = {DIFFICULTY_EMPEROR=5, DIFFICULTY_IMMORTAL=6, DIFFICULTY_DEITY=7}
     local config = {
+        originalMajors = #originalMajors(), difficulty = row and high[row.DifficultyType] or 0,
+        scoreEnabled = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE"),
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
-        duel = duel, seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
+        duel = duel, seed = tonumber((GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED"))) or 0,
         speed = speed and speed.CostMultiplier or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }
     config.openings = mixedOpenings(config, order, excluded)
-    settings = config
-    return settings
+    if mode == "site" then
+        config.agents, config.deal = siteTable(config, order, excluded, read(Game, "GetProperty", nil, siteKey))
+    end
+    -- A save can load with temporary human marks still on. Wait until
+    -- the interface has cleared them before caching the original seats.
+    if seats > 0 or mode ~= "site" then settings = config end
+    return config
 end
 
 -- A Prophet can be taken turns before the religion is founded. The
@@ -166,9 +187,12 @@ local function assess(player, turn, entry)
     s.founded, s.canFound = religion ~= nil, canFound
     s.statueOpen = GameInfo.Buildings.BUILDING_STATUE_LIBERTY ~= nil and not Game:GetProperty(statueKey)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
+    if config.agents then s.mode = config.agents[id] or "jack" end
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
+    s.originalMajors, s.difficulty, s.scoreEnabled = config.originalMajors, config.difficulty, config.scoreEnabled
     local choice = plan(s, old)
+    choice.mode = s.mode
     -- A Temple lets a founder buy Apostles. World Rankings counts every
     -- converted civilization, but the rival must have met the founder.
     choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
@@ -230,6 +254,11 @@ if civvisGame then
             return settings and settings.mode, answered, failed
         end
         ExposedMembers.CivvisAiFixBuild = build
+        -- Only the local companion reads the deal. Never share a mutable
+        -- plan table or any information about the board.
+        ExposedMembers.CivvisRivalsSite = localGame and (not lineup or lineup == "site") and function()
+            return getSettings().deal
+        end or nil
         ExposedMembers.CivvisRivalsComing = coming
     end
     GameEvents.CivvisRivalsActive.Add(active)
@@ -243,6 +272,10 @@ if civvisGame then
         end
     end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
+        if siteLineup() and Game.SetProperty and not read(Game, "GetProperty", nil, siteKey) then
+            local deal = getSettings().deal
+            if deal and deal ~= "" then Game:SetProperty(siteKey, deal) end
+        end
         if not localGame then
             -- Strategy polls can arrive at different times on different
             -- peers. Only this gameplay event can write a network plan.
@@ -266,7 +299,7 @@ if civvisGame then
         if not choice then return end
         remember(player, turn, choice)
         local enabled = getSettings().enabled
-        order(player, turn, "direct research", directResearch, player, choice, enabled, getSettings().mode)
+        order(player, turn, "direct research", directResearch, player, choice, enabled, choice.mode)
         order(player, turn, "direct civics", directCivics, player, choice)
         order(player, turn, "fear a winner", fear, player, choice, turn)
         order(player, turn, "go to war", joinWar, player, choice)
@@ -283,7 +316,7 @@ if civvisGame then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
-            getSettings().mode == choice.lane or getSettings().mode == "foundry")
+            choice.mode == choice.lane or choice.mode == "foundry")
         order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
         order(player, turn, "lead Settlers", leadSettlers, player)
         order(player, turn, "put Builders to work", putToWork, player)
@@ -300,6 +333,7 @@ if civvisGame then
 else
     if ExposedMembers then
         ExposedMembers.CivvisRivalsStatus = nil
+        ExposedMembers.CivvisRivalsSite = nil
         ExposedMembers.CivvisAiFixBuild = nil
         ExposedMembers.CivvisRivalsComing = nil
     end

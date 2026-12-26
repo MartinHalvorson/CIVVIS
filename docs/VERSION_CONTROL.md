@@ -959,6 +959,13 @@ name, less what they only cite (`CITED` in `tools/test_ci_checkouts.py`), so an
 `include_str!` of a new document adds its line in the same pull request: the
 test prints the line.
 
+The same rule applies to the seven release and queue workflows listed in
+`RELEASE_AND_QUEUE_WORKFLOWS`. Editing a checkout or an upload there still
+runs the repository, site and mod checks, plus the companion build or site
+rehearsal when their paths match. Rust sources, build inputs, the merge
+gate workflows and unknown paths still trigger the full Rust suite, even
+in the same change. The audit above covers those seven workflow files too.
+
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
 through in a browser may ask `beta/changed_paths.py` whether the pull request
@@ -1102,6 +1109,12 @@ after creation and becomes overdue at six hours. Further pushes do not reset
 the clock. Ship useful work through `ship` and review obsolete work for
 closure. The timer never merges, closes or edits a PR. It closes its own issue
 when the queue clears and reopens it when the next PR needs review.
+
+The same issue lists the open reports from people, by number: those from the
+site's form (`from-site`) and those written with somebody's own account. The
+form files through the owner's account, and GitHub tells nobody of what they
+did themselves, so the workflow answers each new one once; that comment is how
+the owner hears of it.
 
 Both `cargo-test` and `collaboration-policy` are required checks. The latter
 rejects ambiguous branch names, missing or mismatched machine/agent identity,

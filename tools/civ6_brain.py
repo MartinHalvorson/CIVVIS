@@ -774,8 +774,12 @@ class Decider:
         # ★★★★ KEEP CIVVIS'S REASONING when explain is on (the default for
         # ladder/CLI runs). Casual player-app hotseat runs can opt into
         # `--no-explain` to skip line-buffered stderr disk I/O every frame.
-        if self.explain:
-            self.why = (self.run_dir / "why.log").open("a", buffering=1)
+        named = self.victory.startswith("workshop:")
+        if self.explain or named:
+            # The quiet app still needs the actual planner's startup
+            # genome. No per-frame explanations. Keep the latest launch.
+            filename = "why.log" if self.explain else "planner.log"
+            self.why = (self.run_dir / filename).open("a" if self.explain else "w", buffering=1)
             stderr_target = self.why
         else:
             stderr_target = subprocess.DEVNULL
@@ -813,8 +817,9 @@ class Decider:
         ).start()
         detail = (f"explaining into {self.run_dir / 'why.log'}"
                   if self.explain else "quiet (--no-explain)")
+        strategy = self.victory if named else self.strategy or "stock"
         print("[brain] decider server up (fresh board, persistent agent, "
-              f"strategy={self.strategy or 'stock'} civ={self.civ or 'unknown'}, "
+              f"strategy={strategy} civ={self.civ or 'unknown'}, "
               f"{detail})", flush=True)
 
     def _readline(self, deadline: float) -> tuple[str | None, bool]:
