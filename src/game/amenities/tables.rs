@@ -96,20 +96,6 @@ pub(super) struct RegionalBuilding {
     pub(super) uses_power: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ResourceClass {
-    Luxury,
-    Bonus,
-    Other,
-}
-
-pub(super) struct ResourceEntry {
-    pub(super) class: ResourceClass,
-    pub(super) needs_unlock: bool,
-    /// The improvements that connect it.
-    pub(super) connected_by: Box<[Name]>,
-}
-
 #[derive(Clone, Copy)]
 pub(in crate::game) struct DistrictEntry {
     pub(in crate::game) family: Name,
@@ -148,7 +134,6 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
     /// The buildings that bear on how an empire's luxuries are shared out.
     pub(super) luxury_buildings: SpecMap<()>,
-    pub(super) resources: SpecMap<ResourceEntry>,
     pub(in crate::game) districts: SpecMap<DistrictEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
@@ -222,7 +207,6 @@ impl AmenityRuleTables {
             building_housing: building_housing(rules),
             regional_buildings: regional_buildings(rules),
             luxury_buildings: luxury_buildings(rules),
-            resources: resources(rules),
             districts: districts(rules),
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
@@ -399,27 +383,6 @@ fn luxury_buildings(rules: &Rules) -> SpecMap<()> {
             || spec.effects.keys().any(bears_on_amenities)
     });
     rows.map(|(&building, _)| (building, ())).collect()
-}
-
-fn resources(rules: &Rules) -> SpecMap<ResourceEntry> {
-    let rows = rules.resources.iter().map(|(&resource, spec)| {
-        let own = (!spec.improvement.is_empty()).then(|| Name::new(&spec.improvement));
-        let others = (rules.improvements.iter())
-            .filter(|(&improvement, _)| own != Some(improvement))
-            .filter(|(_, at)| at.resources.contains(&resource))
-            .map(|(&improvement, _)| improvement);
-        let row = ResourceEntry {
-            class: match spec.class.as_str() {
-                "luxury" => ResourceClass::Luxury,
-                "bonus" => ResourceClass::Bonus,
-                _ => ResourceClass::Other,
-            },
-            needs_unlock: spec.tech.is_some() || spec.civic.is_some(),
-            connected_by: own.into_iter().chain(others).collect(),
-        };
-        (resource, row)
-    });
-    rows.collect()
 }
 
 fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {

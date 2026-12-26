@@ -698,6 +698,7 @@ mod governor_posts;
 mod healing;
 /// Housing: a city's housing, its sources, and its effect on growth. See
 /// `game/housing.rs`.
+mod holdings;
 mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
@@ -3842,15 +3843,6 @@ struct PlannedRoute {
     /// stopping tile. Looking up the unit's live position makes repeated
     /// calls before a move harmless and advances naturally after one.
     path: Vec<Pos>,
-}
-
-/// Everything a player's luxury access is counted from, taken once rather
-/// than once per luxury: their own connected resources, those of the
-/// city-states they are suzerain of, and those of an Amani host.
-struct LuxuryHoldings {
-    own: crate::fast_map::FastMap<Name, i32>,
-    clients: Vec<crate::fast_map::FastMap<Name, i32>>,
-    amani: Option<crate::fast_map::FastMap<Name, i32>>,
 }
 
 /// Everything one Loyalty tick needs to apply atomically. Free Cities keep
@@ -14978,6 +14970,10 @@ impl Game {
     /// works it out once rather than re-deciding every city-state's patron for
     /// each luxury in the ruleset.
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
+        let player = &self.players[pid];
+        if player.envoys.is_empty() && player.governor_roster.is_empty() {
+            return Vec::new();
+        }
         self.players
             .iter()
             .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))

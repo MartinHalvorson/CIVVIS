@@ -273,20 +273,14 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .resources
         .contains(&crate::name!("oil")));
     assert_eq!(game.connected_resource_count(0, "oil"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 1);
     let on_routes = game.route_resources(&game.cities[&city], "strategic");
     assert_eq!(on_routes, 1.0);
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     assert_eq!(game.connected_resource_count(0, "oil"), 0);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        None
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 0);
     let on_routes = game.route_resources(&game.cities[&city], "strategic");
     assert_eq!(on_routes, 1.0, "pillaged or not");
     assert_eq!(game.strategic_resource_rate(0, "oil"), 0.0);
@@ -297,10 +291,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .unwrap();
     assert_eq!(game.units[&builder].charges, charges);
     assert_eq!(game.connected_resource_count(0, "oil"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 1);
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
 
     set_resource_tile(&mut game, position, "amber", "fishing_boats", false);
@@ -308,10 +299,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .resources
         .contains(&crate::name!("amber")));
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     assert_eq!(game.empire_luxuries(0), 1);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
@@ -322,10 +310,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .unwrap();
     assert_eq!(game.units[&builder].charges, charges);
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     assert_eq!(game.empire_luxuries(0), 1);
 }
 
@@ -430,16 +415,10 @@ fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches
 
     set_resource_tile(&mut game, position, "amber", "mine", false);
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     set_resource_tile(&mut game, position, "amber", "farm", false);
     assert_eq!(game.connected_resource_count(0, "amber"), 0);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        None
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 0);
 
     // The Grand Bazaar counts a Luxury under an improvement of any sort, and
     // not a pillaged one.

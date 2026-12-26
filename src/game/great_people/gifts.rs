@@ -265,7 +265,7 @@ impl Game {
     /// only that they stand on it, in anybody's land or none.
     pub(super) fn luxury_to_send_home(&self, pid: usize) -> Option<Name> {
         let home = self.home_capital(pid)?.pos;
-        let held = self.empire_luxury_names_uncached(pid);
+        let held = self.holdings(pid);
         let explored = &self.players[pid].explored;
         (self.map.tiles.values())
             .filter(|tile| explored.contains(&tile.pos))
@@ -275,7 +275,7 @@ impl Game {
                         && self.resource_visible_to(pid, *resource)
                 })?;
                 let away = self.wdist(home, tile.pos);
-                Some((held.contains(&luxury), away, tile.pos, luxury))
+                Some((held.copies(luxury) > 0, away, tile.pos, luxury))
             })
             .min_by_key(|&(held, away, pos, _)| (held, away, pos))
             .map(|(_, _, _, luxury)| luxury)
