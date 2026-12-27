@@ -253,10 +253,10 @@ impl AdvancedAi {
                 .wonders
                 .values()
                 .filter(|pos| {
-                    g.map.tiles.get(*pos).is_some_and(|t| {
+                    g.map.tiles.get(pos).is_some_and(|t| {
                         matches!(t.terrain.as_str(), "coast" | "ocean")
                             || g.nbrs(**pos).iter().any(|n| {
-                                g.map.tiles.get(&n).is_some_and(|nt| {
+                                g.map.tiles.get(n).is_some_and(|nt| {
                                     matches!(nt.terrain.as_str(), "coast" | "ocean")
                                 })
                             })
