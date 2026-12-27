@@ -12,7 +12,7 @@ fn science_seat_with_production_first(yield_gene: bool) -> AdvancedAi {
 }
 
 fn industrial_test_empire(seed: u64) -> (Game, Vec<u32>) {
-    let (mut game, ranked) = producer_empire("PRODFIRSTYIELD", seed, 1);
+    let (mut game, ranked) = producer_empire("PRODFIRSTYIELD", seed, 2);
     game.players[0]
         .techs
         .insert(crate::name!("industrialization"));
@@ -33,6 +33,8 @@ fn war_pauses_production_first_queues_and_tech_when_armed() {
     let (mut game, ranked) = industrial_test_empire(11);
     game.at_war.insert((0, 1));
     game.at_war.insert((1, 0));
+    game.board_written();
+    assert!(game.at_war_with_a_major(0), "fixture: at war with a major");
 
     let off = science_seat_with_production_first(false);
     let on = science_seat_with_production_first(true);
@@ -44,7 +46,7 @@ fn war_pauses_production_first_queues_and_tech_when_armed() {
     assert!(
         ranked
             .iter()
-            .any(|cid| off_game.cities[cid].queue.first().is_some()),
+            .any(|cid| !off_game.cities[cid].queue.is_empty()),
         "baseline production-first claims queues even at major war"
     );
     assert!(!off.production_first_tech_yields(&game, 0, &plan));
@@ -84,7 +86,7 @@ fn spaceport_city_is_spared_after_rocketry_while_other_cities_still_invest() {
     assert!(
         ranked[1..]
             .iter()
-            .any(|cid| game.cities[cid].queue.first().is_some()),
+            .any(|cid| !game.cities[cid].queue.is_empty()),
         "Non-Spaceport peacetime cities still benefit from production-first"
     );
 }
