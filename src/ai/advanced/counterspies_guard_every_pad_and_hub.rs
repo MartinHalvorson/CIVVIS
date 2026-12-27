@@ -40,8 +40,8 @@ impl AdvancedAi {
         };
         let adjacent_districts = city
             .districts
-            .values()
-            .filter(|pos| g.wdist(**pos, target) <= 1)
+            .iter()
+            .filter(|(_, pos)| g.wdist(*pos, target) <= 1)
             .count()
             + usize::from(g.wdist(city.pos, target) <= 1);
         let pad_covered = city
