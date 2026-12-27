@@ -275,9 +275,12 @@ mod tests {
 
     fn frontline_swap_fixture() -> (Game, Pos, Pos, u32, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_936, 200, 0, false);
+        g.units.clear();
         g.turn = 40;
-        let cap = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cap].pos;
+        let cap_pos = crate::hex::offset_to_axial(8, 8);
+        let cap = g.found_city_for(0, cap_pos, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(18, 8), None);
+        let _ = cap;
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
         g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
