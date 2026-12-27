@@ -169,7 +169,8 @@ class EmbeddedController(unittest.TestCase):
                                 for i=1,38000 do checkpoint() end
                                 local plan = extra and "production" or "workshop:foundry"
                                 assert(id == 1 and input:find('"plan":"' .. plan .. '"', 1, true))
-                                return "4\t0\t1\nunit\t8\tMOVE_TO\t4\t7\n"
+                                return "4\t0\t3\nunit\t8\tMOVE_TO\t0\t7\nunit\t9\tMOVE_TO\t4\t0\n"
+                                    .. "war\t0\tDECLARE_FORMAL_WAR\t\t\n"
                             end}
                         end}
                         return
@@ -208,9 +209,15 @@ class EmbeddedController(unittest.TestCase):
                 mark.CivvisEmbedded.advance(X.CivvisSoloOpen,0.01)
                 if a.CivvisOrdersReady(4) then break end
             end
-            assert(a.CivvisOrdersReady(4) == 1 and not b.CivvisOrdersReady(4))
-            local row = a.CivvisFetchOrders(4)[1]
-            assert(row.kind == "unit" and row.verb == "MOVE_TO" and row.subject == 8)
+            assert(a.CivvisOrdersReady(4) == 3 and not b.CivvisOrdersReady(4))
+            -- Player zero and the map edges must survive decoding. Empty fields stay absent.
+            local rows = a.CivvisFetchOrders(4)
+            local west, south, war = rows[1], rows[2], rows[3]
+            assert(west.kind == "unit" and west.verb == "MOVE_TO" and west.subject == 8)
+            assert(south.kind == "unit" and south.verb == "MOVE_TO" and south.subject == 9)
+            assert(west.x == 0 and west.y == 7 and south.x == 4 and south.y == 0)
+            assert(war.kind == "war" and war.subject == 0 and war.verb == "DECLARE_FORMAL_WAR")
+            assert(war.x == nil and war.y == nil)
 
             -- The app can replan twice. Quick Turns may skip a costly second
             -- replan for new ground, but a strike must still open frame 2.
@@ -230,7 +237,7 @@ class EmbeddedController(unittest.TestCase):
 
             -- Both transports share the seat defaults. If NeverWar is omitted,
             -- both can agree yet refuse every declaration between rivals.
-            local function declare(agent, from, target)
+            local function declare(agent, from, target, order)
                 local cfg = agent.CivvisControlConfig
                 assert(cfg.HotseatFreeForAll and cfg.HotseatSeat == from)
                 assert(cfg.HotseatFellowSeats == false and cfg.HotseatSpiesSpareSeats == false)
@@ -250,7 +257,7 @@ class EmbeddedController(unittest.TestCase):
                 end
                 X.CivvisSoloOpen = {seat=from, turn=4, person=0}
                 agent.CivvisSolo.played = true
-                local order = {kind="war", subject=target, verb="DECLARE_FORMAL_WAR"}
+                order = order or {kind="war", subject=target, verb="DECLARE_FORMAL_WAR"}
                 local ok, why = agent.CivvisApplyOrder(player, from, order, 4)
                 assert(not ok and why == "cannot_declare" and #sent == 0, why)
                 allowed = true
@@ -260,6 +267,7 @@ class EmbeddedController(unittest.TestCase):
                 local args = sent[1].args
                 assert(args.OnStart == "CivvisSoloWar" and args.Target == target and args.Statement == order.verb)
             end
+            declare(a, 1, 0, war)
             declare(a, 1, 2)
             declare(b, 2, 1)
         """)

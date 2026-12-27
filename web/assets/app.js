@@ -8771,7 +8771,7 @@ function nuclearLaunchButtons() {
     const city = state.cities.find(candidate => key(candidate.pos) === key(a.target));
     const place = city ? escapeAttr(city.name) : a.target.join(",");
     html += `<button class="danger" title="Launch from the nearest silo, submarine or bomber in range" ` +
-      `onclick='send(${JSON.stringify(a)})'>☢ ${a.thermonuclear ? "Thermonuclear" : "Nuclear"} @ ${place}</button>`;
+      `onclick='send(${JSON.stringify(a)})'>☢ ${a.thermonuclear ? "Thermonuclear" : "Nuclear"} Device at ${place}</button>`;
   }
   return html;
 }
@@ -29666,17 +29666,17 @@ function dealTerms(items, kind) {
   if (!items) return [];
   const terms = [];
   if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold)} Gold</span>`);
-  if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} / turn ×30</span>`);
+  if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} Gold a turn for 30 turns</span>`);
   if (+items.diplomatic_favor > 0) terms.push(`<span class="term ${kind}">⚜ ${compactStat(items.diplomatic_favor)} Favor</span>`);
   for (const [resource, amount] of Object.entries(items.resources || {})) {
     const resourceClass = (state?.me?.resources || []).find(entry => entry.id === resource)?.class;
-    const duration = resourceClass === "strategic" ? "" : " ×30";
+    const duration = resourceClass === "strategic" ? "" : " for 30 turns";
     terms.push(`<span class="term ${kind}">${tradeItemIcon(resource)} ${amount} ${titleCase(resource)}${duration}</span>`);
   }
   for (const [work, amount] of Object.entries(items.great_works || {})) {
-    terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${titleCase(work)} Great Work</span>`);
+    terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${workKindWords(work, amount)}</span>`);
   }
-  if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders ×30</span>`);
+  if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders for 30 turns</span>`);
   return terms;
 }
 
@@ -29736,7 +29736,7 @@ function drawQuickDeals() {
     const direction = deal.direction === "sell" ? "Sell" : "Buy";
     return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
-      <div class="deal-main"><div class="deal-name">${direction} ${titleCase(deal.item)}</div>
+      <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join("")}<span class="term-arrow">→</span>${get.join("")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
@@ -31251,11 +31251,12 @@ function drawDiplomacy() {
     const from = pending && state.players[pending.from]
       ? state.players[pending.from] : null;
     const expiry = pending && pending.expires > state.turn
-      ? ` · expires turn ${pending.expires}` : "";
+      ? `Expires turn ${pending.expires}` : "";
+    const stuck = actions.some(action => action.type === "accept_deal") ? "" : ". You cannot accept it as things stand.";
     inbox += `<div class="diplo-proposal">` +
       `<div class="diplo-proposal-title">${from ? `${from.civ} proposes` : `Proposal #${id}`}` +
       `<span class="diplo-subtitle" style="margin-left:8px">${expiry}</span></div>` +
-      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true))}</div>` : "") +
+      (pending ? `<div class="leader-agenda">${escapeAttr(dealWords(pending, true) + stuck)}</div>` : "") +
       `<div class="leader-actions">` +
       actions.map(action => diploButton(action,
         action.type === "accept_deal" ? "✔ Accept" : "✕ Reject",
@@ -31324,13 +31325,13 @@ function drawDiplomacy() {
           ? [`<button disabled title="They answer on their turn">🕊 Peace offered</button>`] : [])
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
+            `${warWords("surprise_war", player)}${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            `A justified war carries far fewer grievances than a surprise one${joined}`)))
+            `${warWords(action.casus_belli, player)}${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
-            "Say publicly what you think of them. A war declared after this is not a surprise war")));
+            denounceWords())));
       const meter = (label, value, tone = "") =>
         `<div class="leader-meter"><span>${label}</span><b class="${tone}">${value}</b></div>`;
       const missionName = mission => mission ? titleCase(mission.kind || "delegation") : "none";
@@ -32313,6 +32314,7 @@ function unitPlaque(u, {linked, escortName}) {
 }
 function drawUbar() {
   syncSettlerLens();
+  dropStaleForecast();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
   if (sel && cityScreenOpen()) closeCityScreen();
@@ -32582,7 +32584,7 @@ const PROMISE_WORDS = {
 };
 const COMPETITION_NAMES = {
   EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
-  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "International Space Station",
   EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
   EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
 };
@@ -34573,7 +34575,8 @@ function drawSide(force = true) {
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}` +
+            `<small>${escapeAttr(sessionWords(request))}</small></button>`;
         }).join("");
     }
     if (!SPEC && aidActions.length) {
@@ -34592,11 +34595,12 @@ function drawSide(force = true) {
         levies.map(a => `<button title="${LEVY_WORDS}" onclick='send(${JSON.stringify(a)})'>⚔ Levy ${(state.players[a.player] || {}).civ || `city-state #${a.player}`}${levyPrice(a)}</button>`).join("");
     }
     if (!SPEC && dealReplies.length) {
-      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
+      politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${new Set(dealReplies.map(a => a.deal)).size}</b></div>` +
         dealReplies.map((a, index) => {
           const deal = (state.pending_deals || []).find(pending => pending.id === a.deal);
           const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
-          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}</div>` : "") +
+          return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}${dealReplies.some(other => other.deal === a.deal && other.type === "accept_deal")
+            ? "" : ". You cannot accept it as things stand."}</div>` : "") +
             `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
         }).join("");
     }
@@ -37278,6 +37282,8 @@ cv.addEventListener("dblclick", ev => {
 cv.addEventListener("click", ev => {
   if (suppressControlClick) { suppressControlClick = false; ev.preventDefault(); return; }
   if (dragMoved) { dragMoved = false; return; }
+  const aimed = tapAim;
+  tapAim = null;
   const r = cv.getBoundingClientRect();
   const sx = ev.clientX - r.left, sy = ev.clientY - r.top;
   // Armed map verbs and tack mode take precedence over the sky's direct-travel
@@ -37353,10 +37359,23 @@ cv.addEventListener("click", ev => {
   // A tile the selected unit could go to or strike, clicked. A mouse orders
   // with the right button, as Civ 6 does, so a stray click cannot march an army;
   // it keeps the selection and says how. A touch screen has no right button, so
-  // a tap there is the order.
+  // a tap there is the order. It has no hover either: the first tap on an enemy
+  // shows what the blow would do, and the card's button or a second tap strikes.
   if (sel && !here.length && !ours && unitCanBeOrderedTo(k)) {
     if (mapPointerType === "touch") {
       clearUnitIntel();
+      const blow = attackAt(k);
+      if (blow && aimed !== aimOf(blow)) {
+        tapAim = aimOf(blow);
+        tapAimAt = pos;
+        // An Encampment and a preacher have no card, so the words come alone.
+        showForecastAt(pos).then(() => forecastCache.get(forecastShown)).then(answer => {
+          if (tapAim === aimOf(blow) && !answer?.forecast)
+            showMapHint(ev.clientX, ev.clientY, "Tap again to attack");
+        });
+        draw(); drawSide(); drawUbar();
+        return;
+      }
       issueSelectedUnitOrder(pos);
     } else {
       showMapHint(ev.clientX, ev.clientY, strikeAt(pos) ? "Right-click to attack" : "Right-click to move here");
@@ -37395,11 +37414,18 @@ cv.addEventListener("pointerdown", event => { mapPointerType = event.pointerType
 let mapPressAt = null; // where an order was last given, for the words it gets (`sayAtPress`)
 for (const type of ["pointerdown", "pointerup"])
   addEventListener(type, event => { mapPressAt = [event.clientX, event.clientY]; }, true);
-function unitCanBeOrderedTo(tile) {
-  return (sel.reachable || []).some(reachable => key(reachable) === tile) ||
-    state.legal_actions.some(action => action.unit === sel.id && action.target &&
-      ["attack", "ranged", "theological_attack"].includes(action.type) && key(action.target) === tile);
+// The blow the selected unit can strike at a tile, if it can.
+function attackAt(tile) {
+  return state.legal_actions.find(action => action.unit === sel.id && action.target &&
+    ["attack", "ranged", "theological_attack"].includes(action.type) && key(action.target) === tile);
 }
+function unitCanBeOrderedTo(tile) {
+  return (sel.reachable || []).some(reachable => key(reachable) === tile) || !!attackAt(tile);
+}
+// The blow a first tap showed, which a second tap strikes. Any other tap, and
+// anything that changes the unit, the turn or its health, asks again.
+let tapAim = null, tapAimAt = null;
+const aimOf = blow => `${blow.unit}|${key(blow.target)}|${state.turn}|${sel?.hp}`;
 let mapHintTimer = null;
 function showMapHint(x, y, text) {
   const hint = document.getElementById("map-hint");
@@ -37417,10 +37443,8 @@ function issueSelectedUnitOrder(pos) {
   if (!sel || SPEC || !state) return false;
   const k = key(pos);
   if (key(sel.pos) === k) { draw(); return false; }
-  const attack = state.legal_actions.find(action => action.unit === sel.id &&
-    ["attack", "ranged", "theological_attack"].includes(action.type) &&
-    key(action.target) === k);
-  if (attack) { send(attack); return true; }
+  const attack = attackAt(k);
+  if (attack) { hideForecast(); send(attack); return true; }
   if ((sel.reachable || []).some(reachable => key(reachable) === k)) {
     send({type: "move_to", unit: sel.id, to: [pos[0], pos[1]]});
     return true;
@@ -37917,7 +37941,25 @@ function paintForecast(answer) {
       forecastBar("health", forecast.defender_hp, dealt,
         forecast.dealt_low, forecast.dealt_high, defenderMax)) +
     `</div><div class="cf-verdict tone-${verdict[0]}">${escapeAttr(verdict[1])}</div>`;
+  // Under a finger the card stands over the map, so it takes the taps that
+  // land on it, and has the order as a button.
+  const byFinger = mapPointerType === "touch";
+  card.classList.toggle("by-finger", byFinger);
+  if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike">Attack</button>`);
   card.hidden = false;
+}
+document.getElementById("combat-forecast")?.addEventListener("click", event => {
+  if (!event.target.closest(".cf-strike")) return;
+  const blow = sel && tapAimAt && attackAt(key(tapAimAt));
+  const meant = blow && tapAim === aimOf(blow);
+  tapAim = null;
+  if (meant) issueSelectedUnitOrder(tapAimAt); else hideForecast();
+});
+// The card belongs to one unit in one state: another in hand, a new turn or a
+// wound, and it is about a blow nobody is weighing.
+function dropStaleForecast() {
+  if (forecastShown && !(sel && forecastShown.startsWith(`${sel.id}|`) &&
+      forecastShown.endsWith(`|${state?.turn}|${sel.hp}`))) hideForecast();
 }
 async function showForecastAt(pos) {
   const strike = strikeAt(pos);
@@ -38058,7 +38100,11 @@ cv.addEventListener("mousemove", ev => {
     hideRoute();
   }
 });
-cv.addEventListener("mouseleave", () => { hideTileTip(true); hideForecast(); hideRoute(); });
+cv.addEventListener("mouseleave", () => {
+  hideTileTip(true); hideRoute();
+  // A finger on the card has left the map too, and the card must stay under it.
+  if (mapPointerType !== "touch") hideForecast();
+});
 window.addEventListener("blur", () => { hideTileTip(true); hideForecast(); hideRoute(); });
 
 // ----------------------------------------------------------- the turn loop
