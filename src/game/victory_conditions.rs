@@ -4750,7 +4750,6 @@ fn every_game_holds_its_competitions_and_a_mirror_leaves_them_to_the_host() {
         .collect();
     for pid in 0..game.players.len() {
         game.score_great_person_point_competition(pid, 100.0);
-        game.score_favor_competition(pid, 100.0);
         game.score_competition_holdings(pid);
     }
     assert!(
@@ -4782,8 +4781,8 @@ fn the_climate_accords_score_co2_under_the_biggest_polluter() {
     assert!(members.len() >= 3, "the fixture seats three majors");
     let (polluter, light, clean) = (members[0], members[1], members[2]);
 
-    game.players[polluter].co2_this_turn = 50.0;
-    game.players[light].co2_this_turn = 7.0;
+    game.players[polluter].co2_this_turn = 50.0 * Game::CO2_PER_POINT;
+    game.players[light].co2_this_turn = 7.0 * Game::CO2_PER_POINT;
     game.open_competition("EMERGENCY_CLIMATE_ACCORDS", BTreeSet::new());
 
     for _ in 0..2 {
@@ -4876,13 +4875,6 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
     city.districts.insert(crate::name!("industrial_zone"), pos);
     city.buildings.push(crate::name!("coal_power_plant"));
 
-    // No Sweden on this board, so the Nobel Peace Prize does not exist and the
-    // Industrial era has nothing else to offer.
-    for player in game.players.iter_mut() {
-        if player.civ == "Sweden" {
-            player.civ = "Rome".to_string();
-        }
-    }
     let on_offer = |game: &Game| -> Vec<&str> {
         let offered = game.competitions_on_offer();
         offered.iter().map(|competition| competition.kind).collect()
@@ -4939,92 +4931,26 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
     assert_eq!(on_offer(&game).len(), 2);
 }
 
-/// The seventh competition: Sweden's Nobel Peace Prize, scored from Favor.
-///
-/// ★★★★★ THE LAST DIPLOMATIC VICTORY POINT SOURCE GATHERING STORM HAS.
-/// `EmergencyRewards` gives a `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` to four
-/// competitions — the World's Fair, the World Games, the International Space
-/// Station and **the Nobel Peace Prize** — and the aid requests and the Climate
-/// Accords take the other two modifiers. Peace is the only Nobel that pays a
-/// point: Literature's first place takes cheaper Rock Bands and Physics' a
-/// technology boost, so neither belongs in this table at all.
-///
-/// Two shipped rules decide when it can run, and both are read off the install
-/// rather than chosen here:
-///
-/// - `NOBEL_PRIZE_TARGET_REQUIREMENTS` requires the game era to be at least
-///   `ERA_INDUSTRIAL`, which is the earliest era any scored competition opens
-///   in; and
-/// - the same set requires `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`
-///   for `TRAIT_CIVILIZATION_NOBEL_PRIZE`, which `CivilizationTraits` gives to
-///   `CIVILIZATION_SWEDEN` and to nothing else. **A game without Sweden in it
-///   never sees a Nobel prize.** That makes this the rarest of the seven rather
-///   than a route every empire has, and it is the shipped rule; loosening it so
-///   the lane completes more often would be inventing one.
-///
-/// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR` is `FromFavor="true" ScoreAmount="1"`,
-/// described "Generating [ICON_Favor] Diplomatic Favor" — the same "Generating
-/// … Per Turn" cadence the World's Fair uses, so it counts the favor an empire
-/// *generates*, which is what `process_diplomacy` computes each turn. It is not
-/// the balance, and a congress refund, a trade or an emergency award is not
-/// favor the empire generated.
+/// The game never calls a Nobel Prize, not even with Sweden in it: 92 logged games had
+/// Sweden, and none of the 60 competitions they name is one. So the Industrial era has
+/// no competition at all.
 #[test]
-fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates() {
+fn sweden_brings_no_nobel_prize_to_the_congress() {
     let mut game = game_with_capitals(3, 64_000, 400);
     game.native_competitions = true;
-    game.world_era = 4;
-    for player in game.players.iter_mut() {
-        if player.civ == "Sweden" {
-            player.civ = "Rome".to_string();
-        }
-    }
-
-    assert!(
-        game.competitions_on_offer().is_empty(),
-        "no Sweden, no Nobel prize: the emergency requires \
-         TRAIT_CIVILIZATION_NOBEL_PRIZE to be in the game at all"
-    );
-
+    let offered = |game: &mut Game, era: usize| -> Vec<&str> {
+        game.world_era = era;
+        let offered = game.competitions_on_offer();
+        offered.iter().map(|spec| spec.kind).collect()
+    };
+    let eras = |game: &mut Game| (0..9).map(|era| offered(game, era)).collect::<Vec<_>>();
+    game.players[1].civ = "Rome".to_string();
+    let without = eras(&mut game);
     game.players[1].civ = "Sweden".to_string();
-    assert!(
-        game.has_ability(1, "nobelinstitution"),
-        "Sweden carries the Nobel Institution in civs.json"
-    );
-    game.world_era = 3;
-    assert!(
-        game.competitions_on_offer().is_empty(),
-        "and not before the Industrial era, whoever is playing"
-    );
-
-    game.world_era = 4;
-    let kind = "EMERGENCY_NOBEL_PRIZE_PEACE";
-    let offered = game.competitions_on_offer();
-    assert!(offered.len() == 1 && offered[0].kind == kind);
-    game.open_competition(kind, BTreeSet::new());
-
-    // Favor generated scores; the class of every other source does not.
-    game.score_favor_competition(0, 7.0);
-    game.score_great_person_point_competition(0, 30.0);
-    assert_eq!(
-        game.competition.as_ref().unwrap().scores[&0],
-        7.0,
-        "Peace counts Favor, and Great Person Points score the World's Fair"
-    );
-
-    let dvp = game.players[0].dvp;
-    let favor = game.players[0].diplomatic_favor;
-    game.turn = game.competition.as_ref().unwrap().ends;
-    game.close_native_competition();
-    assert_eq!(
-        game.players[0].dvp - dvp,
-        1,
-        "NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT is worth one point"
-    );
-    assert_eq!(
-        game.players[0].diplomatic_favor, favor,
-        "and no Favor: the Nobel prizes pay their tiers in Great People, not \
-         Favor, so EmergencyRewards has no favor row for this one"
-    );
+    assert!(game.has_ability(1, "nobelinstitution"));
+    assert_eq!(eras(&mut game), without);
+    assert!(without[4].is_empty());
+    assert_eq!(without[5], ["EMERGENCY_WORLDS_FAIR"]);
 }
 
 #[test]
@@ -5069,7 +4995,6 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.players[2].alive = false;
     game.score_great_person_point_competition(2, 500.0);
-    game.score_favor_competition(2, 500.0);
     game.score_competition_holdings(2);
     assert!(
         !game.competition.as_ref().unwrap().scores.contains_key(&2),
@@ -5190,7 +5115,6 @@ fn a_mirrored_competition_pays_nothing_natively() {
         .map(|player| player.diplomatic_favor)
         .collect();
     game.score_great_person_point_competition(0, 40.0);
-    game.score_favor_competition(0, 40.0);
     game.score_competition_holdings(0);
     assert!(
         game.competition.is_none(),
@@ -5219,18 +5143,13 @@ fn a_mirrored_competition_pays_nothing_natively() {
 /// about nine points across a 250-turn game and the congress resolution ±2 from
 /// the Modern era; the rest of a Diplomatic victory is meant to come from
 /// competitions, which recur for the whole second half. Joining the shipped
-/// `EmergencyRewards` to `ModifierArguments` names exactly seven of them:
+/// `EmergencyRewards` to `ModifierArguments` names seven of them, and the game calls six:
 ///
 /// | modifier | Amount | emergencies |
 /// |---|---|---|
-/// | `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | Nobel Peace, World's Fair, Space Station, World Games |
+/// | `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | World's Fair, Space Station, World Games, and Nobel Peace, which is never called |
 /// | `AID_REQUEST_FIRST_PLACE_VICTORY_POINT` | 2 | Send Aid, Send Military Aid |
 /// | `CLIMATE_ACCORDS_FIRST_PLACE_VICTORY_POINT` | 2 | Climate Accords |
-///
-/// ⚠ Nobel **Literature** and Nobel **Physics** are scored competitions and are
-/// deliberately not here: `EmergencyRewards` gives neither a victory-point row
-/// at all. Adding them because they look like their sibling would invent two
-/// points a game.
 ///
 /// ⚠ The Favor is the emergency's own top-tier amount, not a shared constant. A
 /// flat 25 shipped here until #2379 and appears in no shipped table.
@@ -5253,7 +5172,6 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
         sorted,
         vec![
             ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0, 50.0),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0, 0.0),
             ("EMERGENCY_SEND_AID", 2, 100.0, 50.0),
             ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0, 50.0),
             ("EMERGENCY_SPACE_STATION", 1, 50.0, 0.0),
@@ -5292,10 +5210,7 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
             ("EMERGENCY_CLIMATE_ACCORDS", 7, None),
             ("EMERGENCY_WORLD_GAMES", 6, None),
             ("EMERGENCY_WORLDS_FAIR", 5, Some(5)),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 4, None),
         ],
-        "newest era first, so the latest competition an era has unlocked takes \
-         the seat and the Nobel Peace Prize takes the Industrial era and the \
-         gaps another kind's lockout leaves"
+        "newest era first"
     );
 }

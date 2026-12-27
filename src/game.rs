@@ -7795,9 +7795,6 @@ pub enum CompetitionScoreSource {
     /// The eight `WORLDS_FAIR_SCORE_GPP_*` rows, `ScoreAmount="1"` for every
     /// class: one point per Great Person Point generated, each turn.
     GreatPersonPointsPerTurn,
-    /// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR`, `FromFavor="true"`
-    /// `ScoreAmount="1"`: one point per Diplomatic Favor generated, each turn.
-    DiplomaticFavorPerTurn,
     /// `FromDistrict`: `amount` each turn for every city holding the district.
     DistrictPerTurn { district: &'static str, amount: f64 },
     /// `FromBuilding`: `amount` each turn for every city holding the building.
@@ -7806,7 +7803,7 @@ pub enum CompetitionScoreSource {
     /// `ScoreAmount="1"`, "Having CO2 emissions much lower than the biggest
     /// CO2 polluter"): each turn, one point for every unit of CO2 the member
     /// that emitted the most this turn emitted over this one, so the biggest
-    /// polluter scores nothing.
+    /// polluter scores nothing. The library reads the same (`50c294`).
     ///
     /// The data never says how much lower, so it was read off the live
     /// host's own scores (2026-12-15). In the one live Climate Accords whose
@@ -7823,6 +7820,11 @@ pub enum CompetitionScoreSource {
     /// war lost exactly the shipped 30 (Send Aid) or 200 (Send Military Aid) a
     /// turn, from the turn the war began; see `docs/FIDELITY.md`.
     WarWithTargetPerTurn { cost: f64 },
+    /// `FromBadCO2Footprint`, "Generating CO2 will reduce your score": each turn, `cost`
+    /// for every point of CO2 the member emitted over the average civilization, cut to
+    /// a whole number. The row says -400, and the library takes a thousandth of it
+    /// (`50c450`).
+    Co2AboveTheAverage { cost: f64 },
 }
 
 /// The event that seats a native scored competition.
@@ -7855,10 +7857,6 @@ struct NativeCompetitionSpec {
     lockout: u32,
     minimum_world_era: usize,
     maximum_world_era: Option<usize>,
-    /// A civilization ability the game must contain before this competition
-    /// exists at all — the emergency's
-    /// `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`.
-    required_civilization_ability: Option<&'static str>,
 }
 
 impl NativeCompetitionSpec {

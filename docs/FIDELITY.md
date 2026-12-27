@@ -188,23 +188,34 @@ the installed ruleset gives the whole list:
 
 | award | amount | competitions |
 |---|---:|---|
-| `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | Nobel **Peace**, World's Fair, Space Station, World Games |
+| `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | World's Fair, Space Station, World Games, and Nobel Peace, which is never called |
 | `AID_REQUEST_FIRST_PLACE_VICTORY_POINT` | 2 | Send Aid, Send Military Aid |
 | `CLIMATE_ACCORDS_FIRST_PLACE_VICTORY_POINT` | 2 | Climate Accords |
 
-**Seven competitions, and all seven are modelled** (`Game::NATIVE_COMPETITIONS`).
+**Six competitions, and all six are modelled** (`Game::NATIVE_COMPETITIONS`).
 Until #2379 a competition existed only while a live host named one
-(`Game::replace_host_competitions`), then in stages — #2169 seated the first
+(`Game::replace_host_competitions`), then in stages: #2169 seated the first
 two, #2171 gave them a switch, #2173 added the World's Fair, #2177 the World
-Games and the era gates, #2181 the aid requests — and #2379 added the last,
-Nobel Peace.
+Games and the era gates, #2181 the aid requests.
 
-⚠ **Nobel Literature and Nobel Physics are absent and that is not a gap.** They
-are scored competitions like the rest, but `EmergencyRewards` gives neither a
-victory-point row at all: Literature's first place takes cheaper Rock Bands and
-Physics' a technology boost. Peace is the only Nobel that pays a point. (An
-earlier note here said the other two were "commented out of `EmergencyRewards`";
-they are not — they have rows, and none of those rows is a victory point.)
+### The Nobel Prizes are never called
+
+The files have three more: Peace, Literature and Physics. Their
+`NOBEL_PRIZE_TARGET_REQUIREMENTS` ask for the Industrial era and for
+`REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`, a trait of Sweden's alone. That
+test (`d4e2f4`) starts from a player and answers no when it is given none. A session of
+the World Congress hands its competitions to the common check with player -1 (`50eb1c`),
+so what is tested is the game itself (`508134`). The other competitions ask for an era
+alone, which needs no player. For a Nobel Prize the answer is always no.
+
+| Logged games | Competitions named in them | Nobel Prizes |
+|---|---:|---:|
+| 60 played as Sweden, the longest | 26 | 0 |
+| 32 with Sweden as a rival, of the newest 450 | 34 | 0 |
+
+CIVVIS called Nobel Peace whenever Sweden played, from the Industrial era on, and paid
+a Diplomatic Victory Point for it. It no longer does. Sweden's own ability is as before:
+Diplomatic Favor for a Great Person, and points from Universities and Factories.
 
 ### What each one is, off the install
 
@@ -219,11 +230,10 @@ counts; `EmergencyRewards` joined to `ModifierArguments` for the award.
 |---|---|---|---|
 | World's Fair | `ERA_MODERN` only (at-least **and** at-most) | Great Person **Points** per turn | 1 point, 50 Favor |
 | World Games | `ERA_ATOMIC`+ | athletes project (50), Stadiums and Aquatics Centers 1/turn | 1 point, 50 Favor |
-| Climate Accords | `ERA_INFORMATION`+ | the three decommissioning projects (100 each) | 2 points, 100 Favor |
+| Climate Accords | `ERA_INFORMATION`+ | CO2 under the biggest polluter's each turn, the three decommissioning projects (100 each) | 2 points, 100 Favor |
 | International Space Station | `ERA_FUTURE`+ | astronauts project (30), Spaceports 5/turn, Campuses 1/turn | 1 point, 50 Favor |
-| Nobel Peace Prize | `ERA_INDUSTRIAL`+ **and Sweden in the game** | Diplomatic Favor per turn | 1 point |
-| Send Aid | none | the aid project (200) | 2 points, 100 Favor |
-| Send Military Aid | none | the aid project (200) | 2 points, 100 Favor |
+| Send Aid | none | the aid project (200), Gold gifts, less 30 a turn at war with the target and CO2 over the average | 2 points, 100 Favor |
+| Send Military Aid | none | the aid project (200), Gold gifts, less 200 a turn at war with the target | 2 points, 100 Favor |
 
 **International Space Station and flight speed.** First place attaches
 `ISS_FIRST_PLACE_SPACESHIP_SPEED`. Its `Amount` is 3 light-years per turn.
@@ -250,21 +260,11 @@ separate from the first-place flight reward. For repeated awards the
 model retains the strongest bonus. The 16 recipients in the additional
 sample on ledger `1ea1114e` each received the award once.
 
-⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
-`REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
-`TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
-`CIVILIZATION_SWEDEN` and to nothing else. A game with no Sweden on the board
-never sees a Nobel prize. That makes Peace the rarest of the seven rather than a
-route every empire has, and loosening it because the lane needs points would be
-inventing a rule.
-
 ⚠ **The World's Fair counts points, not people, and that was wrong here until
 #2379.** All eight rows are `WORLDS_FAIR_SCORE_GPP_<class>` with
 `ScoreAmount="1"`, and their shared description is `LOC_EMERGENCY_SCORE_GPP_DESC`
-— "Generating [ICON_GREATPERSON] Great People Points **Per Turn**". The two
-Nobel `FromGreatPerson` groups are described the same way ("Generating Great
-Writer, Artist, and Musician **Points**"), so `FromGreatPerson` is a point, not a
-recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
+— "Generating [ICON_GREATPERSON] Great People Points **Per Turn**". So
+`FromGreatPerson` is a point, not a recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
 competition that is two orders of magnitude too small, and it decides the race
 on whether two empires each happened to claim one person. That can create
 an artificial tie for first.
@@ -338,7 +338,6 @@ bottom one and the last two nothing. `ModifierArguments` supplies the amounts.
 |---|---:|---:|---:|
 | Aid requests and Climate Accords | 2 | 100 | 50 |
 | World's Fair, World Games and International Space Station | 1 | 50 | 0 |
-| Nobel Peace Prize | 1 | 0 | 0 |
 
 The compiled tier rules were checked against the recorded host standings
 at ledger `7d682d80dcabce28d395ad43c11832cada64c123`. After developing
@@ -370,12 +369,43 @@ until turn 88, fell by 30 on turn 89, the first turn the target was at war with
 us, and kept falling by 30. In `civvis-20261223T052403Z` one rival went from
 -200 on turn 157 to -1,000 on turn 162 of a Military Aid request, 200 at a time.
 
-The third row, `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
-`FromBadCO2Footprint`), is not modelled. Live members lost 0 to 14 a turn to it,
-against 200 for one Send Aid project. In that second game our own seat lost 1 or
-2 on some of the turns it made about a fifth of the world's CO2, and nothing
-when it made less. That is too little to give the rule, and the logs do not
-carry the rivals' emissions.
+The third row is `SEND_AID_SCORE_FROM_POLLUTION_REQUEST_AID` (-400,
+`FromBadCO2Footprint`), and Send Aid alone has it. Each turn the game counts what
+every civilization emitted and keeps the average, a whole number (`5745f8`). A member
+above it loses a thousandth of the 400 for each point over (`50c450`), so 0.4 a point,
+and the loss is cut to a whole number.
+
+Our seat's score was checked on 2,332 turns without a gift, a project or a war with the
+target, in 420 logged games. The log has our emissions and the world's, not each
+rival's, and in some games the world's is more than the average counts. So the loss must
+lie between the one with all of the world's in the average and the one with ours alone:
+it does on 2,294 turns, and on 238 of the 241 that lost anything. With all of the
+world's it is exact on 2,217.
+
+The Climate Accords count the other way: a member scores what the biggest polluter
+emitted over it (`50c294`), a point for each point on the climate screen. CIVVIS kept a
+turn's emissions in thousandths of a point and paid those, so a simulated game's Accords
+went to 1,000 times the score, and a decommissioned plant's 100 points were nothing.
+
+### What the Send Aid project brings the one who asked (2026-12-26)
+
+Finishing the project is worth 200 points, and it also puts 200 Gold into the
+target's treasury (`PROJECT_COMPLETION_SEND_AID_TO_AID_REQUESTS` and its military
+twin, Amount 200). The library (`d94218`) goes through the running requests, takes
+those the sender has joined, and adds the Gold to each target. It takes nothing from
+the sender, and the game's speed does not enter.
+
+Aid Requests in 420 logged games, each turn's change in the target's Gold less its
+income:
+
+| The turn | Turns | 100 Gold or more over the income |
+|---|---:|---:|
+| no member's score rose by a project | 2,419 | 42 |
+| a member's score rose by 180 or more | 365 | 154 |
+
+A rise in score can also be a gift of Gold. On the 59 turns with one project of our own
+and no Gold gone from us, the commonest change was 200, on 16 of them; without a
+project it was nought. CIVVIS paid the points alone.
 
 ### What the World's Fair pays
 

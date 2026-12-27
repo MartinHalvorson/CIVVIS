@@ -1495,7 +1495,6 @@ impl Game {
             .counters
             .entry("diplomatic_favor".to_string())
             .or_insert(0) += favor.max(0.0).floor() as i64;
-        self.score_favor_competition(pid, favor.max(0.0));
     }
 
     pub(in crate::game) fn cancel_trade_deals_with(&mut self, first: usize, second: usize) {

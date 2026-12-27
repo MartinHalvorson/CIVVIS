@@ -27,10 +27,13 @@ fn whole_lumps(burnt: f64) -> f64 {
     (burnt + 1e-9).floor()
 }
 
-/// What a lifetime total grew by from `before` to `now`, in the climate screen's whole
-/// points.
+/// `co2` in the climate screen's whole points.
+fn points(co2: f64) -> f64 {
+    (co2 / Game::CO2_PER_POINT).trunc()
+}
+
+/// What a lifetime total grew by from `before` to `now`, in whole points.
 fn grown(before: f64, now: f64) -> f64 {
-    let points = |total: f64| (total / Game::CO2_PER_POINT).trunc();
     (points(now) - points(before)) * Game::CO2_PER_POINT
 }
 
@@ -100,29 +103,34 @@ impl Game {
     /// A mirrored rival burns nothing on our board, so there the rivals' share
     /// is what the host's world total grew by without us.
     pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let points = |emitted: f64| (emitted / Self::CO2_PER_POINT).trunc();
+        ((self.points_emitted(pid) - self.average_points_emitted()) / 3.0)
+            .trunc()
+            .clamp(0.0, 20.0)
+    }
+
+    /// The whole points `pid` emitted on its last turn.
+    pub(super) fn points_emitted(&self, pid: usize) -> f64 {
+        points(self.players[pid].co2_this_turn)
+    }
+
+    /// The average of [`Game::points_emitted`] over the civilizations, a whole number.
+    pub(super) fn average_points_emitted(&self) -> f64 {
         let majors = self.players.iter().filter(|player| player.is_major());
         let (mut civilizations, mut emitted) = (0, 0.0);
         for player in majors {
             civilizations += 1;
             if player.alive {
-                emitted += points(player.co2_this_turn);
+                emitted += self.points_emitted(player.id);
             }
-        }
-        if civilizations == 0 {
-            return 0.0;
         }
         if let Some(rivals) = self
             .observed_climate
             .as_ref()
             .and_then(|climate| climate.co2_rivals_per_turn)
         {
-            emitted = points(self.players[0].co2_this_turn) + points(rivals);
+            emitted = self.points_emitted(0) + points(rivals);
         }
-        let average = (emitted / f64::from(civilizations)).trunc();
-        ((points(self.players[pid].co2_this_turn) - average) / 3.0)
-            .trunc()
-            .clamp(0.0, 20.0)
+        (emitted / f64::from(civilizations.max(1))).trunc()
     }
 }
 

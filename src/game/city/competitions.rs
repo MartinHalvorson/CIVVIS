@@ -28,8 +28,7 @@ fn competition_title(kind: &str) -> &'static str {
         "EMERGENCY_WORLDS_FAIR" => "World's Fair",
         "EMERGENCY_WORLD_GAMES" => "World Games",
         "EMERGENCY_CLIMATE_ACCORDS" => "Climate Accords",
-        "EMERGENCY_SPACE_STATION" => "International Space Station",
-        _ => "Nobel Peace Prize",
+        _ => "International Space Station",
     }
 }
 
@@ -202,16 +201,14 @@ impl Game {
     /// | World Games | Atomic+ | athletes project, Stadiums and Aquatics Centers per turn | 1 point, 50 Favor |
     /// | Climate Accords | Information+ | CO2 under the biggest polluter's each turn, and the three decommissioning projects | 2 points, 100 Favor |
     /// | International Space Station | Future+ | astronauts project, Spaceports and Campuses per turn | 1 point, 50 Favor |
-    /// | Nobel Peace Prize | Industrial+, Sweden in the game | Diplomatic Favor per turn | 1 point |
-    /// | Send Aid | any | the aid project, Gold gifts, less 30 a turn at war with the target | 2 points, 100 Favor |
-    /// | Send Military Aid | any | the same, less 200 a turn at war with the target | 2 points, 100 Favor |
+    /// | Send Aid | any | the aid project, Gold gifts, less 30 a turn at war with the target and 0.4 a point of CO2 over the average | 2 points, 100 Favor |
+    /// | Send Military Aid | any | the aid project, Gold gifts, less 200 a turn at war with the target | 2 points, 100 Favor |
     ///
-    /// ⚠ **The Nobel prizes for Literature and Physics are deliberately absent
-    /// and are not a gap.** They are scored competitions like the rest, but
-    /// `EmergencyRewards` gives neither of them a
-    /// `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` row — Literature's first place
-    /// takes cheaper Rock Bands and Physics' a technology boost — so neither is
-    /// a source of a Diplomatic Victory Point at all. Only Peace is.
+    /// ⚠ **The three Nobel Prizes are absent because the game never calls one.**
+    /// They ask for Sweden in the game, and that test looks for a player. A session
+    /// of the Congress tests its competitions without one (`50eb1c` hands the check
+    /// player -1), so the answer is always no: `docs/FIDELITY.md`, "The Nobel Prizes
+    /// are never called".
     ///
     /// `lockout` counts real turns at every speed. World Games and Climate
     /// Accords that passed on Online came back after 80 turns 135 times and
@@ -239,7 +236,6 @@ impl Game {
             lockout: 60,
             minimum_world_era: 8,
             maximum_world_era: None,
-            required_civilization_ability: None,
         },
         NativeCompetitionSpec {
             kind: "EMERGENCY_CLIMATE_ACCORDS",
@@ -255,7 +251,6 @@ impl Game {
             lockout: 60,
             minimum_world_era: 7,
             maximum_world_era: None,
-            required_civilization_ability: None,
         },
         NativeCompetitionSpec {
             kind: "EMERGENCY_WORLD_GAMES",
@@ -278,7 +273,6 @@ impl Game {
             lockout: 60,
             minimum_world_era: 6,
             maximum_world_era: None,
-            required_civilization_ability: None,
         },
         NativeCompetitionSpec {
             kind: "EMERGENCY_WORLDS_FAIR",
@@ -291,25 +285,6 @@ impl Game {
             lockout: 60,
             minimum_world_era: 5,
             maximum_world_era: Some(5),
-            required_civilization_ability: None,
-        },
-        // Sweden's `TRAIT_CIVILIZATION_NOBEL_PRIZE` is the whole reason the
-        // Nobel prizes exist in a game: `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
-        // `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for it. Without
-        // Sweden on the board the congress never offers one, which is why this
-        // competition is rare rather than a route every empire has.
-        NativeCompetitionSpec {
-            kind: "EMERGENCY_NOBEL_PRIZE_PEACE",
-            diplomatic_victory_points: 1,
-            top_tier_favor: 0.0,
-            bottom_tier_favor: 0.0,
-            scoring: &[CompetitionScoreSource::DiplomaticFavorPerTurn],
-            trigger: NativeCompetitionTrigger::Congress,
-            duration: 29,
-            lockout: 60,
-            minimum_world_era: 4,
-            maximum_world_era: None,
-            required_civilization_ability: Some("nobelinstitution"),
         },
         NativeCompetitionSpec {
             kind: "EMERGENCY_SEND_AID",
@@ -320,13 +295,13 @@ impl Game {
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
                 CompetitionScoreSource::WarWithTargetPerTurn { cost: 30.0 },
+                CompetitionScoreSource::Co2AboveTheAverage { cost: 0.4 },
             ],
             trigger: NativeCompetitionTrigger::RandomDisasterPopulationLoss,
             duration: 30,
             lockout: 30,
             minimum_world_era: 0,
             maximum_world_era: None,
-            required_civilization_ability: None,
         },
         NativeCompetitionSpec {
             kind: "EMERGENCY_SEND_MILITARY_AID",
@@ -343,7 +318,6 @@ impl Game {
             lockout: 30,
             minimum_world_era: 0,
             maximum_world_era: None,
-            required_civilization_ability: None,
         },
     ];
 
@@ -451,7 +425,6 @@ impl Game {
             .filter(|competition| {
                 competition.trigger == NativeCompetitionTrigger::Congress
                     && competition.offered_in_world_era(self.world_era)
-                    && self.game_meets_competition_trait(competition)
                     && self
                         .competition_lockout_until
                         .get(competition.kind)
@@ -534,26 +507,6 @@ impl Game {
         self.query_memo.producible.borrow_mut().clear();
     }
 
-    /// Whether the game contains the civilization a competition's emergency
-    /// requires before it exists at all.
-    ///
-    /// `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
-    /// `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
-    /// `TRAIT_CIVILIZATION_NOBEL_PRIZE`, which `CivilizationTraits` gives to
-    /// `CIVILIZATION_SWEDEN` alone. A game with no Sweden in it never sees a
-    /// Nobel prize, and that is the shipped rule rather than a simplification.
-    pub(in crate::game) fn game_meets_competition_trait(
-        &self,
-        competition: &NativeCompetitionSpec,
-    ) -> bool {
-        let Some(ability) = competition.required_civilization_ability else {
-            return true;
-        };
-        self.players
-            .iter()
-            .any(|player| self.has_ability(player.id, ability))
-    }
-
     /// Add `amount` to this seat's score, if the running competition counts
     /// `source`.
     ///
@@ -593,7 +546,10 @@ impl Game {
         }
     }
 
-    /// A finished project counts in every competition that lists it.
+    /// A finished project counts in every competition that lists it. Aid also reaches
+    /// whoever asked for it: `PROJECT_COMPLETION_SEND_AID_TO_AID_REQUESTS` puts 200 Gold
+    /// into the target's treasury for each request the sender joined, and takes none
+    /// from the sender (`d94218` in the installed library).
     pub(in crate::game) fn score_competition_project(
         &mut self,
         pid: usize,
@@ -611,6 +567,9 @@ impl Game {
                     .any(|kind| kind == running.kind)
             {
                 *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
+                if let Some(target) = running.target {
+                    self.players[target].gold += spec.gold_to_the_target;
+                }
             }
         }
     }
@@ -637,20 +596,6 @@ impl Game {
         );
     }
 
-    /// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR`: one point per Diplomatic Favor
-    /// generated this turn.
-    ///
-    /// The score source is described "Generating [ICON_Favor] Diplomatic
-    /// Favor", the same "Generating … Per Turn" cadence the World's Fair uses,
-    /// so it is this turn's favor *income* — what `process_diplomacy` computes
-    /// and banks in the `diplomatic_favor` counter. It is deliberately not the
-    /// balance, and deliberately not favor that merely arrives: a congress
-    /// refund, a trade, or an emergency award is not favor the empire
-    /// generated.
-    pub(in crate::game) fn score_favor_competition(&mut self, pid: usize, favor: f64) {
-        self.score_native_competition(pid, CompetitionScoreSource::DiplomaticFavorPerTurn, favor);
-    }
-
     /// The `FromDistrict` and `FromBuilding` rows, which pay for *maintaining*
     /// what they name and therefore accrue every turn the competition runs.
     ///
@@ -662,8 +607,8 @@ impl Game {
     /// The World Games awards one point per Stadium or Aquatics Center.
     /// These holdings can earn a prize even when nobody trains athletes.
     ///
-    /// War with an Aid Request's target is charged here too, and can take a
-    /// score below zero.
+    /// War with an Aid Request's target and CO2 over the average are charged here too,
+    /// and can take a score below zero.
     pub(in crate::game) fn score_competition_holdings(&mut self, pid: usize) {
         // ⚠ Majors only. `begin_turn` runs for every seat, and a city-state
         // holds Campuses like anyone else — but an emergency's members are the
@@ -732,7 +677,11 @@ impl Game {
                 amount * cities as f64
             }
             CompetitionScoreSource::Co2BelowThePolluter => {
-                (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
+                (self.co2_polluter_rate() - self.points_emitted(pid)).max(0.0)
+            }
+            CompetitionScoreSource::Co2AboveTheAverage { cost } => {
+                let over = self.points_emitted(pid) - self.average_points_emitted();
+                -(cost * over.max(0.0)).trunc()
             }
             CompetitionScoreSource::WarWithTargetPerTurn { cost }
                 if target.is_some_and(|target| self.is_at_war(pid, target)) =>
@@ -743,14 +692,14 @@ impl Game {
         }
     }
 
-    /// `CLIMATE_ACCORDS_SCORE_CO2`: the most CO2 any competing major emitted
+    /// `CLIMATE_ACCORDS_SCORE_CO2`: the most points of CO2 any competing major emitted
     /// on its last turn. The members are the majors still in the race; the
     /// competition's target, if any, is one of them as for every other row.
     pub(in crate::game) fn co2_polluter_rate(&self) -> f64 {
         self.players
             .iter()
             .filter(|player| self.victory_eligible(player.id))
-            .map(|player| player.co2_this_turn)
+            .map(|player| self.points_emitted(player.id))
             .fold(0.0, f64::max)
     }
 
