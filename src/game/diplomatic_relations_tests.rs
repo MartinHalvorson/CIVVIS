@@ -540,11 +540,12 @@ fn taking_ones_own_city_back_costs_nothing_and_refunds_nothing() {
     assert!(!game.wars.contains_key(&pair(0, 1)));
 }
 
-/// Stoke-upon-Trent and three more (23T082112Z, turn 174): at the peace London's old owner
-/// held 350 more against us, the 100, 100, 50 and 100 it had been charged, and its ally 84
-/// more, its own 24, 24, 12 and 24.
+/// Each civilization is charged its own amount again for a ceded city, and loses it when the
+/// city is handed over in a deal. In 23T082112Z (turn 174) the owner of four ceded cities
+/// went up by 350, the 100, 100, 50 and 100 it had been charged, and its ally by 84, its own
+/// 24, 24, 12 and 24. A civilization's fall cedes what is still occupied from it.
 #[test]
-fn everybody_charged_for_a_city_is_charged_again_when_its_taker_keeps_it() {
+fn everybody_charged_for_a_city_is_charged_again_when_it_is_ceded() {
     let mut game = game_with_contacts(4, 911_023);
     let mut sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
     sites.sort_unstable();
@@ -571,8 +572,20 @@ fn everybody_charged_for_a_city_is_charged_again_when_its_taker_keeps_it() {
     befriend(&mut game, 1, 3, until);
     assert!(!game.are_friends(1, 2) && game.are_friends(1, 3));
     let mut returned = game.clone();
-    game.cede_occupied_city(target);
-    assert_eq!(held(&game, 1), 2.0 * charges[&1]);
+    let mut at_peace = game.clone();
+    at_peace.at_war.insert(pair(0, 1));
+    at_peace.conclude_peace(0, 1, Vec::new());
+    assert_eq!(at_peace.cities[&target].occupied_from, None);
+    assert_eq!(held(&at_peace, 1), 2.0 * charges[&1]);
+    assert_eq!(held(&at_peace, 2), 2.0 * charges[&2]);
+    assert_eq!(held(&at_peace, 3), 0.0);
+
+    let last = game.player_city_ids(1)[0];
+    assert_eq!(game.cities[&target].occupied_from, Some(1));
+    game.capture_city(last, 3);
+    game.do_keep_city(3, last).unwrap();
+    assert!(!game.players[1].alive);
+    assert_eq!(game.cities[&target].occupied_from, None);
     assert_eq!(held(&game, 2), 2.0 * charges[&2]);
     assert_eq!(held(&game, 3), 0.0);
 
@@ -691,7 +704,10 @@ fn a_small_city_costs_its_share_of_the_average_city() {
     game.cities.get_mut(&foreign).unwrap().pop = 40;
     game.cities.get_mut(&target).unwrap().pop = 3;
     // 23 Citizens in three cities: 7 on average, and 4 of 7 of the 50 are taken off.
-    assert_eq!(game.city_capture_base_grievances(target), 50.0 - 28.0);
+    assert_eq!(
+        game.city_taking_grievances(target, CITY_CAPTURE_GRIEVANCES),
+        50.0 - 28.0
+    );
 }
 
 /// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25, asked of one player after the other: a

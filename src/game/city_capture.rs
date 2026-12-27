@@ -184,11 +184,6 @@ impl Game {
         )
     }
 
-    /// The capture charge of a Formal War, 50 at the most.
-    pub(super) fn city_capture_base_grievances(&self, cid: u32) -> f64 {
-        self.city_taking_grievances(cid, CITY_CAPTURE_GRIEVANCES)
-    }
-
     /// `full` for a city with the average population of all the cities of the
     /// civilizations still in the game, and in proportion less for a smaller one.
     /// Captures call this after the standard conquest population loss, matching the
@@ -354,8 +349,8 @@ impl Game {
         true
     }
 
-    /// `cid` stays with its taker for good: the peace leaves it there, or its former owner
-    /// has fallen. Everybody who was charged for its taking is charged the same again
+    /// `cid` is ceded to its taker, at the peace (`41e5b8`) or when its former owner falls
+    /// (`af0ba0`). Everybody who was charged for its taking is charged the same again
     /// (`919b3c`).
     pub(super) fn cede_occupied_city(&mut self, cid: u32) {
         let city = self.cities.get_mut(&cid).unwrap();

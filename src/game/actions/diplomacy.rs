@@ -1574,9 +1574,9 @@ impl Game {
 
     /// A peace agreement in this compact diplomacy model accepts the current
     /// borders: cities held by either signatory are ceded, ending Occupation's
-    /// ungarrisoned -5 Loyalty pressure. Civ VI charges the population- and
-    /// casus-adjusted capture value once when the city falls and once again
-    /// when a peace treaty recognizes that possession.
+    /// ungarrisoned -5 Loyalty pressure. The game's own peace item puts every city
+    /// occupied between the two into the deal as ceded (`41d0dc`), and taking that out puts
+    /// it in as returned (`41faec`): there is no third way. Ceding one charges for it again.
     pub(in crate::game) fn conclude_peace(
         &mut self,
         first: usize,

@@ -9559,7 +9559,7 @@ and each war that followed was one we or a rival declared for its own reasons.
 |---|---|---|
 | Holding a city taken in war | `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3 or `GRIEVANCES_POSSESS_NON_CAPITAL_PER_TURN` 1, one term of the change each turn. Live: a balance of 6 a turn's fading moved by -3 with an original Capital held, and by nothing at 3 | taken off the fading and then added again, so a held Capital could make Grievances grow from the Industrial era on |
 | A city that came over by Loyalty or a trade | not occupied: in `civvis-t12-20261222T085007Z` one gained on turn 110 left the fading at the plain 7 | slowed the fading like a captured one |
-| A captured city at the end of the war | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city". Everybody charged for it gets their own charge again, or back. See "Kept, returned or taken back" below | doubled when kept, never refunded |
+| A captured city at the end of the war | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city", and everybody charged for it gets their own charge again, or back. See "Kept, returned or taken back" below | doubled when kept, never refunded |
 | A civilization's last city | twice what a Surprise War charges for that city, with every major that has met the taker; razed, the razing price once. See "When the last city falls" below | 150 with everybody, whatever the city, the casus belli and who was fighting |
 | Razing a city-state | 100, twice the 50 of keeping it (`WARMONGER_RAZE_PENALTY_PERCENT` 200) | could not be done at all; it said 140 here until 2026-12-27, from games with RHAI, which asks 280 percent |
 | Bringing a civilization back | `FAVOR_FOR_LIBERATE_PLAYER_CITY` 100 and `FAVOR_FOR_REVIVE_PLAYER` 200 (`RazeCity_Expansion2.lua:42`) | 200 in all |
@@ -9622,13 +9622,22 @@ whole numbers.
 civilization was charged for its taking (`city+0x348`): the former owner, and its friends
 and allies with their own shares.
 
-- **The peace that leaves it with its taker** charges every one of them the same again
-  (`919b3c`). On turn 174 of `23T082112Z` a war of ours ended with four occupied cities.
-  Their owner went from 546 to 896, the 100, 100, 50 and 100 it had been charged; an ally
-  that was not in the war went from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged
-  the friends and allies of that day a share instead.
-- **The fall of a civilization** does the same for all cities still occupied from it
-  (`af0ba0`). 🟡 Read, not seen.
+- **At the peace a city is ceded or returned**, and nothing else. The deal's peace item puts
+  every city occupied between the two into the deal as ceded, whoever makes it (`41d0dc`);
+  taking that out puts the city in as returned (`41faec`). A ceded city charges every one of
+  them the same again (`919b3c`). On turn 174 of `23T082112Z` a deal ceded four cities:
+  their owner went from 546 to 896, the 100, 100, 50 and 100 it had been charged, and an
+  ally that was not in the war from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged the
+  friends and allies of that day a share instead. Of 53 counter-offers that ceded towns of
+  ours, 39 moved by what the cities had cost. 🟡 Four computer players' offers named no
+  town and charged nothing; how they leave it out is not read. 🟡 Not modelled: a peace of
+  ours cannot return a city.
+- Peaces that we had asked for ourselves moved by *twice* the price in 37 of 49 games: our
+  live mod had them enacted twice. An offer sent as PROPOSED is carried out as soon as a
+  computer player accepts it (`428350`), and the mod then accepted it again, which it no
+  longer does. Five of seven such offers also took twice the Gold they named.
+- **The fall of a civilization** cedes all cities still occupied from it (`af0ba0`).
+  🟡 Read, not seen.
 - **Handing the city over in a deal** takes each one's charge off (`919f58`). The charges
   stay with the city, so a later deal takes them off once more. 🟡 Read, not seen: no
   logged peace returned a city.
