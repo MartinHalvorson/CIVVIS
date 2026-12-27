@@ -66,7 +66,7 @@ impl AdvancedAi {
             let total_food: f64 = cids
                 .iter()
                 .map(|other| {
-                    let c = &g.cities[*other];
+                    let c = &g.cities[other];
                     (g.city_yields(*other).food - 2.0 * (c.pop as f64)).max(0.0)
                 })
                 .sum();
@@ -385,7 +385,7 @@ impl AdvancedAi {
             let clean_tiles: f64 = cids
                 .iter()
                 .map(|other| {
-                    g.cities[*other]
+                    g.cities[other]
                         .owned_tiles
                         .iter()
                         .filter(|&&pos| {
