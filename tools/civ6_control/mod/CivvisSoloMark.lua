@@ -329,6 +329,7 @@ end
 local function waitForPerson(open, dt)
 	local session = talking();
 	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
+	open.checkingMark = nil;
 	open.ending = 0;
 	talked = talked + dt;
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
@@ -678,10 +679,28 @@ local function finish(open, dt)
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
-		if ready(open) then return; end
+		if ready(open) then
+			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
+				open.checkingMark = open.marked;
+			end
+			return;
+		end
 	elseif open.ending < 0.15 then
-		return;
+		-- On the six opening turns of a Tiny save the core confirmed all
+		-- twelve marks in about 25 ms each. Ask once, on a later frame.
+		-- A dropped check never holds up the original 150 ms deadline.
+		if not open.checkingMark then return; end
+		if not open.askedMark then
+			open.askedMark = true;
+			pcall(function()
+				UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloCheckMark", Turn = open.turn, Target = open.checkingMark });
+			end);
+			return;
+		end
+		if not open.markConfirmed or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return; end
 	end
+	open.checkingMark = nil;
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
