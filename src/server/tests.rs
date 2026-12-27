@@ -345,6 +345,21 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
     let (done, hurried) = super::offered_work(&session.game, city, train);
     assert_eq!((done, hurried), (12.0, 1.5));
 
+    // A unit that takes a resource says how much, until it has been paid.
+    let swordsman = crate::game::Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("swordsman"),
+        },
+    };
+    let crate::game::Action::Produce { ref item, .. } = swordsman else {
+        unreachable!("the Swordsman is an order to produce");
+    };
+    let asked = session.game.unit_resource_cost(city, item);
+    assert!(asked > 0.0);
+    assert_eq!(session.game.resource_still_to_pay(&swordsman), asked);
+    assert_eq!(session.game.resource_still_to_pay(&settler), 0.0);
+
     // The trees are priced on the page by era, and come out as the engine's.
     for world_era in [0, 3] {
         session.game.world_era = world_era;
@@ -12374,7 +12389,7 @@ fn browser_has_a_city_screen_that_can_spend() {
         "function drawCityScreen()",
         "function openCityScreen(id)",
         "function sendFromCity(action)",
-        "function itemNote(item)",
+        "function itemNote(item, takes = 0)",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(piece),
