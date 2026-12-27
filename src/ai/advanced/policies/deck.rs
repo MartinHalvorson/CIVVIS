@@ -838,6 +838,7 @@ impl AdvancedAi {
         // emergency cards. No change with the gene off. See
         // `advanced/retainers_leads_an_amenity_crisis.rs`.
         self.retainers_lead_the_crisis(g, now.pid, now.at_major_war, &mut deck.cards);
+        self.promote_ecstatic_amenity_cards(g, now.pid, &now.cities, &mut deck.cards);
         // `culture-keeps-its-aesthetics`: read after the Liberalism repair so
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.

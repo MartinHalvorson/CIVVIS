@@ -1440,6 +1440,8 @@ impl AdvancedAi {
         amenity_project_preemption => enable_amenity_project_preemption, disable_amenity_project_preemption;
         /// Price an amenity district by the building it will hold, and a regional
         /// amenity building by every city it reaches. See `amenity_district_path`.
+        /// Opt-in `amenity-cards-chase-ecstatic-tiers`; see `advanced/amenity_cards_chase_ecstatic_tiers.rs`.
+        amenity_cards_chase_ecstatic_tiers => enable_amenity_cards_chase_ecstatic_tiers, disable_amenity_cards_chase_ecstatic_tiers;
         amenity_district_path => enable_amenity_district_path, disable_amenity_district_path;
         /// Make the settlement-gap redirect and the Settler ranking read the same
         /// city target as the baseline cascade. See `settlement_target`.

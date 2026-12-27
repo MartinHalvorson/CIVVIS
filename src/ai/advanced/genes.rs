@@ -388,6 +388,8 @@ pub const GENES: &[Gene] = &[
     // and the rest of the Science queue while the district/building chain
     // completes.
     Gene { tag: "amenity-project-preemption", field: "amenity_project_preemption", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_project_preemption, disable: AdvancedAi::disable_amenity_project_preemption },
+    // Opt-in; see `advanced/amenity_cards_chase_ecstatic_tiers.rs`.
+    Gene { tag: "amenity-cards-chase-ecstatic-tiers", field: "amenity_cards_chase_ecstatic_tiers", kind: Kind::OptIn, enable: AdvancedAi::enable_amenity_cards_chase_ecstatic_tiers, disable: AdvancedAi::disable_amenity_cards_chase_ecstatic_tiers },
     Gene { tag: "amenity-district-path", field: "amenity_district_path", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_district_path, disable: AdvancedAi::disable_amenity_district_path },
     // ⚠ PENDING MEASUREMENT. First arm at deployment shape (74x46, 9 city-states,
     // 16 games, 200 turns) read +35 Elo (CI -61..+130), direction 7-2, sign

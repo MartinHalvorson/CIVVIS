@@ -2968,6 +2968,8 @@ pub struct AdvancedAi {
     /// reaches, not one. Off for ordinary and frozen controllers; part of the
     /// live bridge and the native repair bundle — the engine's own amenity
     /// rules are the ones being under-read.
+    /// Opt-in `amenity-cards-chase-ecstatic-tiers`: see `advanced/amenity_cards_chase_ecstatic_tiers.rs`.
+    amenity_cards_chase_ecstatic_tiers: bool,
     pub amenity_district_path: bool,
     /// Let the strategic governor run the cities under an adaptive Recovery
     /// plan — the one lane where it decides production for the SHIPPED agent.
@@ -9764,6 +9766,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `amenity-cards-chase-ecstatic-tiers`: see `advanced/amenity_cards_chase_ecstatic_tiers.rs`.
+mod amenity_cards_chase_ecstatic_tiers;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
