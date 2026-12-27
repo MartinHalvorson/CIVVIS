@@ -426,16 +426,24 @@ local function lay(from, to, items)
 	DealManager.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
 	for _, term in ipairs(items) do
-		local item = deal:AddItemOfType(term.kind, term.from);
+		local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+		local item;
+		if city then
+			if type(term.sub) ~= "number" or type(term.value) ~= "number" then return false; end
+			local receiver = term.from == from and to or from;
+			item = deal:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+		else
+			item = deal:AddItemOfType(term.kind, term.from);
+		end
 		if item == nil then return false; end
 		if term.kind ~= DealItemTypes.GOLD and term.kind ~= DealItemTypes.FAVOR then
 			if term.sub ~= nil then item:SetSubType(term.sub); end
 			if term.value ~= nil then item:SetValueType(term.value); end
 		end
-		item:SetDuration(term.duration);
+		if not city then item:SetDuration(term.duration); end
 		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
 		if term.locked and item.SetLocked ~= nil then item:SetLocked(true); end
-		if (term.amount or 0) > 0 then
+		if not city and (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end
 		end

@@ -18501,12 +18501,21 @@ CivvisTrade.seatMirror = function(pid, other, id)
 		if ours == nil then return nil, "deal_no_working_deal"; end
 		for item in theirs:Items() do
 			local kind = item:GetType();
-			local copy = ours:AddItemOfType(kind, item:GetFromPlayerID());
+			local owner = item:GetFromPlayerID();
+			local city = DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES;
+			local sub = not plain[kind] and try(function() return item:GetSubType(); end, nil) or nil;
+			local value = not plain[kind] and try(function() return item:GetValueType(); end, nil) or nil;
+			local copy;
+			if city then
+				if type(sub) ~= "number" or type(value) ~= "number" then return nil, "mirror_item_refused"; end
+				local receiver = owner == pid and other or pid;
+				copy = ours:AddItemOfType(kind, owner, receiver, sub, value);
+			else
+				copy = ours:AddItemOfType(kind, owner);
+			end
 			if copy == nil then return nil, "mirror_item_refused"; end
 			if not plain[kind] then
-				local sub = try(function() return item:GetSubType(); end, nil);
 				if sub ~= nil then copy:SetSubType(sub); end
-				local value = try(function() return item:GetValueType(); end, nil);
 				if value ~= nil then copy:SetValueType(value); end
 				if kind == DealItemTypes.AGREEMENTS and sub ~= nil and sub == DealAgreementTypes.JOINT_WAR then
 					local how = item:GetParameterValue("WarType");
@@ -18514,8 +18523,11 @@ CivvisTrade.seatMirror = function(pid, other, id)
 					copy:SetParameterValue("WarType", how);
 				end
 			end
-			copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0);
-			local amount = try(function() return item:GetAmount(); end, nil);
+			if not city then copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0); end
+			if try(function() return item:IsLocked(); end, false) == true and copy.SetLocked ~= nil then
+				copy:SetLocked(true);
+			end
+			local amount = not city and try(function() return item:GetAmount(); end, nil) or nil;
 			if type(amount) == "number" and amount > 0 then copy:SetAmount(amount); end
 		end
 		ours:Validate();
@@ -19174,14 +19186,22 @@ CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
 		local plain = { [DealItemTypes.GOLD] = true };
 		if DealItemTypes.FAVOR ~= nil then plain[DealItemTypes.FAVOR] = true; end
 		for _, term in ipairs(terms) do
-			local copy = offer:AddItemOfType(term.kind, term.from);
+			local city = DealItemTypes.CITIES ~= nil and term.kind == DealItemTypes.CITIES;
+			local copy;
+			if city then
+				if type(term.sub) ~= "number" or type(term.value) ~= "number" then return "term_refused"; end
+				local receiver = term.from == pid and subject or pid;
+				copy = offer:AddItemOfType(term.kind, term.from, receiver, term.sub, term.value);
+			else
+				copy = offer:AddItemOfType(term.kind, term.from);
+			end
 			if copy == nil then return "term_refused"; end
 			if not plain[term.kind] then
 				if term.sub ~= nil then copy:SetSubType(term.sub); end
 				if term.value ~= nil then copy:SetValueType(term.value); end
 			end
-			copy:SetDuration(term.duration);
-			if type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
+			if not city then copy:SetDuration(term.duration); end
+			if not city and type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
 		end
 		offer:Validate();
 		if not offer:IsValid() then return "invalid_deal"; end
