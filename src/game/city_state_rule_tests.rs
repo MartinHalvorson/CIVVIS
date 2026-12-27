@@ -231,3 +231,41 @@ fn city_states_need_no_strategic_resource_for_their_units() {
     let (into, _, iron) = game.unit_upgrade_price(0, "warrior").unwrap();
     assert_eq!((into, iron), (swordsman, 0.0));
 }
+
+/// `CanRaze` (`af0d1c`): a city-state's only city may be razed, and a city that `pid` or
+/// an ally founded or held before the war may not.
+#[test]
+fn whose_city_it_was_decides_whether_it_can_be_razed() {
+    let mut game = Game::new_full(4, 32, 20, 551_022, 120, 0, false);
+    for pid in 0..4 {
+        let settler = game.player_unit_ids(pid)[0];
+        let spot = game.units[&settler].pos;
+        game.found_city_for(pid, spot, None);
+    }
+    let city = game.player_city_ids(1)[0];
+    // Seat 1's original Capital, and the same as a city-state's.
+    assert!(!game.city_could_be_razed_by(0, &game.cities[&city]));
+    game.players[1].is_minor = true;
+    assert!(game.city_could_be_razed_by(0, &game.cities[&city]));
+    game.players[1].is_minor = false;
+    // Another city of seat 1's, taken by seat 2, and then by its old owner, who still
+    // could not raze it had somebody else founded it.
+    let open = |game: &Game, spot: Pos| {
+        let free = |other: &City| game.wdist(other.pos, spot) > 3;
+        !game.rules.is_water(&game.map.tiles[&spot]) && game.cities.values().all(free)
+    };
+    let mut spots = game.map.tiles.keys().copied().collect::<Vec<_>>();
+    spots.sort_unstable();
+    let spot = spots.into_iter().find(|spot| open(&game, *spot)).unwrap();
+    let city = game.found_city_for(1, spot, None);
+    game.capture_city(city, 2);
+    assert!(game.city_can_be_razed_by(2, &game.cities[&city]));
+    game.do_keep_city(2, city).unwrap();
+    assert!(!game.city_could_be_razed_by(1, &game.cities[&city]));
+    game.cities.get_mut(&city).unwrap().original_owner = 3;
+    assert!(!game.city_could_be_razed_by(1, &game.cities[&city]));
+    game.capture_city(city, 1);
+    assert_eq!(game.cities[&city].held_before, Some(1));
+    assert!(!game.city_can_be_razed_by(1, &game.cities[&city]));
+    assert!(game.do_raze_city(1, city).is_err());
+}

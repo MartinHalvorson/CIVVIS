@@ -80,10 +80,9 @@ fn an_occupied_city_goes_back_to_the_one_it_was_taken_from_first() {
     assert!(game.do_restore_city(0, city).is_err());
 }
 
-/// Off what each other major holds against the liberator: 96 for a city-state
-/// (710 to 614, 704 to 608, 563 to 467, and 138 to 42 out of the Free Cities), 32
-/// for a major's city (150 to 118), and nothing for one of those out of the Free
-/// Cities (95 and 95).
+/// Off what each other major holds against the liberator: 32, whoever's city it was.
+/// Chuncheon (civvis-t12-20261215T073116Z, turn 168): 322 to 290 with one at war, 286 to
+/// 252 with its owner, whose Grievances also fade by 2 a turn.
 #[test]
 fn freeing_a_city_takes_a_flat_sum_off_every_grievance() {
     let relief = |from_free_cities: bool, minor: bool| {
@@ -108,9 +107,9 @@ fn freeing_a_city_takes_a_flat_sum_off_every_grievance() {
         150.0 - game.players[3].grievances.get(&0).copied().unwrap_or(0.0)
     };
     assert_eq!(relief(false, false), 32.0);
-    assert_eq!(relief(false, true), 96.0);
-    assert_eq!(relief(true, true), 96.0);
-    assert_eq!(relief(true, false), 0.0);
+    assert_eq!(relief(false, true), 32.0);
+    assert_eq!(relief(true, true), 32.0);
+    assert_eq!(relief(true, false), 32.0);
 }
 
 /// `not localPlayer:GetStats():GetHasRevivedPlayer(eOriginalOwner)`.

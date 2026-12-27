@@ -23799,10 +23799,7 @@ impl AdvancedAi {
             return true;
         }
         let city = &g.cities[&city_id];
-        let razable = !city.is_capital
-            && !g.players[city.original_owner].is_minor
-            && city.original_owner != pid
-            && !g.are_allied(pid, city.original_owner);
+        let razable = g.city_could_be_razed_by(pid, city);
         let liberatable = city.original_owner != pid
             && city.owner != city.original_owner
             && g.players

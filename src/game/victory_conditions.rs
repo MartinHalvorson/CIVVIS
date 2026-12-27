@@ -2127,6 +2127,7 @@ fn razing_removes_the_city_and_triples_capture_grievances() {
 #[test]
 fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     let mut g = game_with_capitals(3, 423, 300);
+    introduce_everyone(&mut g);
     let position = g
         .map
         .tiles
@@ -2320,39 +2321,111 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
 
 #[test]
 fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
-    let mut g = game_with_capitals(5, 4_242, 300);
+    let mut g = game_with_capitals(7, 4_242, 300);
+    introduce_everyone(&mut g);
+    // Player 6 knows the fallen leader and not the conqueror.
+    g.players[0].met.remove(&6);
+    g.players[6].met.remove(&0);
     let city = g.player_city_ids(1)[0];
-    // Player 3 fights the fallen leader too, and player 4 has denounced it.
+    // Player 3 fights the fallen leader too, player 4 has denounced it, and it has
+    // denounced player 5.
     g.at_war.insert(pair(1, 3));
     g.players[4].denounced_until.insert(1, g.turn + 20);
+    g.players[1].denounced_until.insert(5, g.turn + 20);
     let worth = |g: &Game, observer: usize| {
-        g.players[observer]
-            .grievances
-            .get(&0)
-            .copied()
-            .unwrap_or(0.0)
+        let held = g.players[observer].grievances.get(&0);
+        held.copied().unwrap_or(0.0)
     };
     let mut razed = g.clone();
+    // A Golden Age War asks half for a city, and its last one the same as any war's.
+    let mut golden = g.clone();
+    golden.at_war.insert(pair(0, 1));
+    golden.open_war_front(
+        0,
+        1,
+        WarDeclaration {
+            conflict: 1,
+            declarer: 0,
+            target: 1,
+            declared_front: true,
+            casus_belli: Some("golden_age_war".to_string()),
+            joint_war_until: None,
+        },
+    );
 
-    g.capture_city(city, 0);
-    let charge = g.city_capture_base_grievances(city);
-    assert!(charge > 0.0 && charge <= 50.0);
-    g.do_keep_city(0, city).unwrap();
-    assert!(!g.players[1].alive);
-    for (observer, share) in [(2, 1.0), (3, 0.6), (4, 0.8)] {
-        assert!(
-            (worth(&g, observer) - 2.0 * charge * share).abs() < 1e-9,
-            "observer {observer}"
-        );
+    // `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200 of a Surprise War's 75, with a fifth
+    // off for a denunciation and nothing off for a war of one's own.
+    for g in [&mut g, &mut golden] {
+        g.capture_city(city, 0);
+        let whole = g.city_taking_grievances(city, 75.0) * 2.0;
+        assert!(whole > 0.0 && whole <= 150.0);
+        g.do_keep_city(0, city).unwrap();
+        assert!(!g.players[1].alive);
+        let less = whole - (whole * 0.2).floor();
+        for (observer, charge) in [(2, whole), (3, whole), (4, less), (5, less), (6, 0.0)] {
+            assert_eq!(worth(g, observer), charge, "observer {observer}");
+        }
     }
 
-    // Razing costs three times the city's worth and is not doubled.
+    // Razing costs three times a Formal War's price with everybody, and is not doubled.
     razed.cities.get_mut(&city).unwrap().is_capital = false;
     razed.capture_city(city, 0);
-    let charge = razed.city_capture_base_grievances(city);
+    let charge = razed.city_taking_grievances(city, 150.0);
     razed.do_raze_city(0, city).unwrap();
     assert!(!razed.players[1].alive);
-    assert!((worth(&razed, 2) - 3.0 * charge).abs() < 1e-9);
+    for observer in 2..6 {
+        assert_eq!(worth(&razed, observer), charge, "observer {observer}");
+    }
+    assert_eq!(worth(&razed, 6), 0.0);
+}
+
+/// `91940c` passes over the one who signed for the war on the fallen leader.
+#[test]
+fn a_joint_war_partner_does_not_mind_the_last_city() {
+    let mut g = game_with_capitals(4, 4_242, 300);
+    introduce_everyone(&mut g);
+    for ally in [0, 2] {
+        g.at_war.insert(pair(1, ally));
+        g.open_war_front(
+            ally,
+            1,
+            WarDeclaration {
+                conflict: 1,
+                declarer: 0,
+                target: 1,
+                declared_front: ally == 0,
+                casus_belli: Some("joint_war".to_string()),
+                joint_war_until: Some(g.turn + 20),
+            },
+        );
+    }
+    let city = g.player_city_ids(1)[0];
+    g.capture_city(city, 0);
+    g.do_keep_city(0, city).unwrap();
+    assert!(!g.players[1].alive);
+    assert_eq!(g.players[2].grievances.get(&0), None);
+    assert!(g.players[3].grievances[&0] > 0.0);
+}
+
+/// 50 for keeping a city-state's city, with whoever knew it; `WARMONGER_RAZE_PENALTY_PERCENT`
+/// 200 of that for razing it, with whoever knows the one who did (`919c18`).
+#[test]
+fn a_finished_city_state_is_charged_by_what_became_of_it() {
+    let mut kept = game_with_capitals(4, 4_242, 300);
+    kept.players[1].is_minor = true;
+    for (one, other) in [(0, 1), (0, 2), (1, 3)] {
+        kept.record_contact(one, other);
+    }
+    let city = kept.player_city_ids(1)[0];
+    let held = |g: &Game, observer: usize| g.players[observer].grievances.get(&0).copied();
+    let mut razed = kept.clone();
+    kept.capture_city(city, 0);
+    kept.do_keep_city(0, city).unwrap();
+    assert_eq!((held(&kept, 2), held(&kept, 3)), (None, Some(50.0)));
+    razed.cities.get_mut(&city).unwrap().is_capital = false;
+    razed.capture_city(city, 0);
+    razed.do_raze_city(0, city).unwrap();
+    assert_eq!((held(&razed, 2), held(&razed, 3)), (Some(100.0), None));
 }
 
 #[test]
@@ -2520,7 +2593,8 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     g.record_contact(1, minor);
     let city = g.player_city_ids(minor)[0];
     g.capture_city(city, 0);
-    assert!(!g
+    // Only a major's original Capital is safe from the torch.
+    assert!(g
         .pending_city_capture_actions(0)
         .contains(&Action::RazeCity { city }));
     g.do_keep_city(0, city).unwrap();
