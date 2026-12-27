@@ -8431,6 +8431,19 @@ fn the_vanguard_stays_in_place_and_counts_for_the_same_city() {
     assert_eq!(ai.staged_campaign_units(&g, 0, 1, at).len(), 3);
     assert!(ai.campaign_staged_for_war(&g, 0, 1, at, true));
     assert!(!ai.campaign_staging_position(&g, 0, 1, rear, at, near[5]));
+    // The deployment also waits for a first-turn strike. An army too
+    // weak to do that should keep moving. With the same ground and
+    // troops, an already battered city presents a real opening.
+    ai.enable_unwalled_target_declares_into_the_strike();
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    assert!(!prepares_war(ai.clone()));
+    let mut opportunity = g.clone();
+    opportunity.cities.get_mut(&cid).unwrap().hp = 20;
+    assert!(ai.campaign_staged_for_war(&opportunity, 0, 1, at, true));
+    let mut commander = ai.clone();
+    commander.advanced_diplomacy(&mut opportunity, 0, &plan);
+    assert!(opportunity.players[0].denounced_until.contains_key(&1));
+    g.cities.get_mut(&cid).unwrap().hp = 20;
     assert_eq!(
         ai.campaign_staging_step(&mut g, 0, sword, &plan),
         Some(false)

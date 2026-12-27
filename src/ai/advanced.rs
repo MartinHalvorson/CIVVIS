@@ -15533,10 +15533,24 @@ impl AdvancedAi {
             || self.capital_staging_garrison(g, pid, uid).is_some()
             || g.is_at_war(pid, target)
             || !g.sees(&self.battlefront_visibility(g, pid), objective)
-            || !g.city_at(objective).is_some_and(|cid| {
-                let city = &g.cities[&cid];
-                city.owner == target && city.wall_hp <= 0
-            })
+        {
+            return false;
+        }
+        let Some(cid) = g.city_at(objective) else {
+            return false;
+        };
+        let city = &g.cities[&cid];
+        if city.owner != target || city.wall_hp > 0 {
+            return false;
+        }
+        // At Nishapur the army could deal only 37 of 200 damage. Holding
+        // its lead Crossbowman there left the column short of the strike
+        // and blocked the next march. Use the declaration's own forecast,
+        // without advancing its patience clock while scanning stands.
+        if self.unwalled_target_declares_into_the_strike
+            && self
+                .first_strike_blows(g, pid, cid)
+                .is_none_or(|blows| blows < f64::from(city.hp) * siege_train::FIRST_STRIKE_SHARE)
         {
             return false;
         }
