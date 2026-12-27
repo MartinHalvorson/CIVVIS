@@ -35,12 +35,8 @@ impl AdvancedAi {
         if original == pid || original >= g.players.len() {
             return 0.0;
         }
-        // Never give away an original major capital on Domination, nor break a
-        // stepping-stone city-state keep.
+        // Never give away an original major capital on Domination.
         if city.is_capital && strategy == GrandStrategy::Conquest {
-            return 0.0;
-        }
-        if self.city_state_stone_keeps(city.pos) {
             return 0.0;
         }
 
