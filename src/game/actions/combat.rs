@@ -1665,7 +1665,10 @@ impl Game {
         target: Pos,
         thermonuclear: bool,
     ) -> Vec<WmdPlatform> {
-        let device_range = self.wmd_spec(thermonuclear).icbm_strike_range;
+        let spec = self.wmd_spec(thermonuclear);
+        let device_range = spec.icbm_strike_range;
+        // Nothing launches from inside its own blast (`be7d98`, `2c9f1c`).
+        let too_near = spec.blast_radius;
         let mut platforms = Vec::new();
         for owned in self
             .cities
@@ -1677,7 +1680,7 @@ impl Game {
                     tile.improvement.as_deref() == Some("missile_silo") && !tile.pillaged
                 });
                 let distance = self.wdist(*position, target);
-                if working_silo && distance <= device_range {
+                if working_silo && distance > too_near && distance <= device_range {
                     platforms.push(WmdPlatform {
                         kind: crate::name!("missile_silo"),
                         from: *position,
@@ -1689,7 +1692,7 @@ impl Game {
         }
         for (uid, from, reach) in self.wmd_carriers(pid, thermonuclear) {
             let distance = self.wdist(from, target);
-            if distance <= reach {
+            if distance > too_near && distance <= reach {
                 platforms.push(WmdPlatform {
                     kind: self.units[&uid].kind,
                     from,
@@ -1715,6 +1718,18 @@ impl Game {
         !self
             .wmd_platforms(pid, None, target, thermonuclear)
             .is_empty()
+    }
+
+    /// Whether a device of `pid`'s going off on `blast` hits nobody it is at peace with:
+    /// neither units nor cities nor empty land (`adc710`, asked of every tile).
+    pub(in crate::game) fn blast_spares_the_peaceful(&self, pid: usize, blast: &[Pos]) -> bool {
+        let fair = |owner: usize| {
+            owner == pid || self.players[owner].is_barbarian || self.is_at_war(pid, owner)
+        };
+        blast.iter().all(|pos| {
+            self.territory_owner_at(*pos).is_none_or(fair)
+                && (self.unit_ids_at(*pos).iter()).all(|uid| fair(self.units[uid].owner))
+        })
     }
 
     /// Launch a stockpiled device. Range, blast radius and fallout duration
@@ -1770,6 +1785,9 @@ impl Game {
         let launched_from = carrier.from;
         // Nuking a major you are at peace with is not a legal order.
         let blast: Vec<Pos> = self.wdisk(target, spec.blast_radius);
+        if !self.blast_spares_the_peaceful(pid, &blast) {
+            return Err("cannot nuke a civilization you are at peace with".into());
+        }
         let mut targeted_owners = BTreeSet::new();
         for position in &blast {
             let victims = self
@@ -1782,11 +1800,7 @@ impl Game {
                         .map(|c| self.cities[&c].owner),
                 );
             for owner in victims {
-                let victim = &self.players[owner];
-                if owner != pid && !victim.is_barbarian && !self.is_at_war(pid, owner) {
-                    return Err("cannot nuke a civilization you are at peace with".into());
-                }
-                if owner != pid && !victim.is_barbarian {
+                if owner != pid && !self.players[owner].is_barbarian {
                     targeted_owners.insert(owner);
                 }
             }
