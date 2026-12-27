@@ -12523,6 +12523,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
+	-- All three Great People fields describe this one board. Discard the
+	-- timeline with the export, including on a mid-turn combat replan.
+	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
 	emit(eventKind or "state", {
 		turn = turn,
 		-- The final scoreboard still belongs in the spectator journal, but
@@ -13139,17 +13142,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- outright, and as a LIST: an empty list encodes as `[]`, which is a
 		-- real answer here ("everyone still available"), unlike the maps.
 		great_person_exhausted = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local available = {};
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry) then
-					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
-					if info ~= nil and info.GreatPersonClassType ~= nil then
-						available[info.GreatPersonClassType] = true;
-					end
+			for _, entry in ipairs(greatPeopleNow) do
+				local info = GameInfo.GreatPersonIndividuals[entry.Individual];
+				if info ~= nil and info.GreatPersonClassType ~= nil then
+					available[info.GreatPersonClassType] = true;
 				end
 			end
 			local out = {};
@@ -13172,15 +13170,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- ⚠⚠ Same serde trap as great_person_points above: RETURN nil, NEVER
 		-- an empty table — `{}` encodes as `[]` and kills the whole snapshot.
 		great_person_costs = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local out = {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil then
@@ -13212,16 +13206,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- distinction prevents the local fallback roster from claiming a class
 		-- after Firaxis has exhausted every offer.
 		great_person_offers = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
+			local greatPeople = greatPeopleNow.manager;
 			local excluded = CivvisLedger.greatPersonExclusions(pid);
 			local out, costs = {}, {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil and not excluded[class] then
@@ -19273,6 +19264,23 @@ CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	end, false) == true;
 end;
 
+-- GetTimeline returns the whole history. A claimed entry needs a native
+-- CanRecruitPerson read to distinguish a reservation from a past recruit.
+-- Keep the original order for ties. Recruitment and passing recheck the
+-- current offer independently when an order actually goes to the host.
+CivvisLedger.greatPersonTimeline = function(pid)
+	local manager = Game.GetGreatPeople();
+	local entries = manager and manager:GetTimeline();
+	if entries == nil then return nil; end
+	local current = { manager = manager };
+	for _, entry in ipairs(entries) do
+		if CivvisLedger.greatPersonAvailable(manager, pid, entry) then
+			current[#current + 1] = entry;
+		end
+	end
+	return current;
+end;
+
 -- The global timeline includes people whose class this seat cannot
 -- recruit, even after it banks enough points. Match the acting player's
 -- two trait lists as in Base/Assets/UI/Scripts/GameCapabilities.lua:16.
@@ -19938,7 +19946,7 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 	if CivvisFrames ~= nil and combat.attacker ~= nil and combat.defender ~= nil
 			and combat.attacker.type == "unit" then
 		CivvisFrames.finishStrikeCombat(combat.attacker.player, combat.attacker.id,
-			combat.turn, combat.defender.x, combat.defender.y);
+			combat.turn, combat.defender.x, combat.defender.y, combat.defender);
 	end
 	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
 	if CivvisFrames ~= nil and combat.our_turn == true
@@ -24045,12 +24053,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local fromY = tonumber(try(function() return unit:GetY(); end, nil));
 			local movesBefore = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
 			-- Identified land volleys enroll melee in the same settlement
-			-- receipts as ranged requests. The last native duel frame also
-			-- watches an adjacent city blow before it can let the turn end.
+			-- receipts as ranged requests. Solo and the native duel also
+			-- watch a final adjacent city blow before the turn can end.
 			local strikeTicket;
 			if verb == "ATTACK" and row._civvis_strike_group ~= nil and row._civvis_strike_reserve ~= true then
 				strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group, true);
-			elseif verb == "ATTACK" and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+			elseif verb == "ATTACK" and (cfg.SoloSeat == true
+					or (type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-"))) then
 				strikeTicket = CivvisFrames.startCityBlow(pid, subject, turn, fromX, fromY, x, y);
 			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
@@ -33334,10 +33343,12 @@ CivvisFrames.finishStrike = function(ticket)
 	end
 end;
 
-CivvisFrames.finishStrikeCombat = function(pid, subject, turn, x, y)
+CivvisFrames.finishStrikeCombat = function(pid, subject, turn, x, y, defender)
 	local first = nil;
 	for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
 		if shot.player == pid and shot.unit == subject and shot.turn == turn
+				and (shot.city_owner == nil or (defender and defender.type == "district"
+					and defender.player == shot.city_owner and defender.id == shot.city_district))
 				and shot.x == x and shot.y == y and (first == nil or ticket < first) then
 			first = ticket;
 		end
@@ -33641,13 +33652,21 @@ end;
 -- components after combat) releases it. A refused request reserves nothing.
 CivvisFrames.CITY_BLOW_SETTLE_SECONDS = 1.25;
 CivvisFrames.startCityBlow = function(pid, subject, turn, fromX, fromY, x, y)
-	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
-			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or CivvisFrames.current < CivvisFrames.max() then return nil; end
+	if cfg.CivvisDecides ~= true or CivvisFrames.current < CivvisFrames.max() then return nil; end
+	local solo = cfg.SoloSeat == true;
+	if not solo and (cfg.Hotseat == true or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
+			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE") then return nil; end
+	local cityOwner, district;
 	if not try(function()
-		if UI.HasSentTurnComplete() == true or Map.GetPlotDistance(fromX, fromY, x, y) ~= 1
-				or #PlayerManager.GetAliveMajorIDs() ~= 2
+		if UI.HasSentTurnComplete() == true or Map.GetPlotDistance(fromX, fromY, x, y) ~= 1 then return false; end
+		-- Solo's first End Turn closes its channel. Check the acting seat's
+		-- sight before reading the target, like WorldInput.lua:2066.
+		if solo then
+			local person = CivvisSolo.person();
+			if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true
+					or type(person) ~= "number" or person < 0 or person == pid
+					or PlayersVisibility[pid]:IsVisible(x, y) ~= true then return false; end
+		elseif #PlayerManager.GetAliveMajorIDs() ~= 2
 				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
 				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
 				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
@@ -33657,12 +33676,22 @@ CivvisFrames.startCityBlow = function(pid, subject, turn, fromX, fromY, x, y)
 		local plot = Map.GetPlot(x, y);
 		if plot:IsCity() ~= true then return false; end
 		local owner = plot:GetOwner();
-		return type(owner) == "number" and owner >= 0 and owner ~= pid;
+		if type(owner) ~= "number" or owner < 0 or owner == pid then return false; end
+		if solo then
+			if Players[pid]:GetDiplomacy():IsAtWarWith(owner) ~= true then return false; end
+			cityOwner = owner;
+			-- CityBannerManager.lua:2286. A missing district id leaves
+			-- ownership and the timeout as independent ways to settle.
+			local id = try(function() return CityManager.GetDistrictAt(x, y):GetID(); end);
+			if type(id) == "number" and id >= 0 then district = id; end
+		end
+		return true;
 	end, false) then return nil; end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or not (now >= 0 and now < math.huge) then return nil; end
 	local ticket = CivvisFrames.startStrike(pid, subject, turn, x, y);
-	CivvisFrames.pendingStrikes[ticket].city_blow_at = now;
+	local shot = CivvisFrames.pendingStrikes[ticket];
+	shot.city_blow_at, shot.city_owner, shot.city_district = now, cityOwner, district;
 	CivvisFrames.cityBlowTurn = turn;
 	return ticket;
 end;
@@ -33673,7 +33702,19 @@ CivvisFrames.awaitCityBlow = function(turn)
 	local now = CivvisClock.now();
 	for ticket, shot in pairs(CivvisFrames.pendingStrikes) do
 		if shot.turn == turn and shot.city_blow_at ~= nil then
-			if type(now) == "number" and now >= shot.city_blow_at
+			-- The person may see no animation at all. Once our city list
+			-- includes the target the production pass below can see it too.
+			local captured = false;
+			if shot.city_owner ~= nil then
+				eachCity(Players[shot.player], function(city)
+					if city:GetX() == shot.x and city:GetY() == shot.y then captured = true; end
+				end);
+			end
+			shot.city_polls = (shot.city_polls or 0) + 1;
+			if captured then
+				CivvisFrames.finishStrike(ticket);
+			elseif type(now) == "number" and now >= shot.city_blow_at
+					and (shot.city_owner == nil or shot.city_polls < 240)
 					and now - shot.city_blow_at < CivvisFrames.CITY_BLOW_SETTLE_SECONDS then
 				pending = true;
 			else
