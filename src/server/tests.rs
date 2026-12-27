@@ -12356,6 +12356,7 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "make_peace",
         "denounce",
         "propose_deal",
+        "peace_terms",
         "send_delegation",
         "send_embassy",
         "propose_joint_war",

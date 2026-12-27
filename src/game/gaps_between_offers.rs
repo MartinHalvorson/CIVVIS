@@ -13,6 +13,8 @@ use super::*;
 const BETWEEN_FRIENDSHIP_OFFERS: u32 = 5;
 /// `AI_TURNS_BETWEEN_PEACE_OFFERS`
 const BETWEEN_PEACE_OFFERS: u32 = 3;
+/// A Delegation and an Embassy go by the number for peace, and ask for more than that many.
+const BETWEEN_MISSIONS: u32 = 3 + 1;
 /// `AI_TURNS_BETWEEN_TRADES`, and the installed game asks for more than that many.
 const BETWEEN_TRADES: u32 = 10 + 1;
 
@@ -27,12 +29,14 @@ impl Action {
                 player,
                 peace: true,
                 ..
-            } => Some((*player, BETWEEN_PEACE_OFFERS)),
+            }
+            | Self::PeaceTerms { player, .. } => Some((*player, BETWEEN_PEACE_OFFERS)),
+            Self::SendDelegation { player } | Self::SendEmbassy { player } => {
+                Some((*player, BETWEEN_MISSIONS))
+            }
             Self::ProposeDeal { player, .. }
             | Self::ProposeJointWar { player, .. }
-            | Self::DemandGold { player, .. }
-            | Self::SendDelegation { player }
-            | Self::SendEmbassy { player } => Some((*player, BETWEEN_FRIENDSHIP_OFFERS)),
+            | Self::DemandGold { player, .. } => Some((*player, BETWEEN_FRIENDSHIP_OFFERS)),
             _ => None,
         }
     }
@@ -140,6 +144,14 @@ mod tests {
             Action::offer_peace(0).offer_and_gap(),
             Some((0, BETWEEN_PEACE_OFFERS))
         );
+        // In 738 logged games 111 missions came on the fourth turn after another offer, and
+        // none sooner but two after a trade.
+        for mission in [
+            Action::SendDelegation { player: 0 },
+            Action::SendEmbassy { player: 0 },
+        ] {
+            assert_eq!(mission.offer_and_gap(), Some((0, 4)));
+        }
     }
 
     #[test]

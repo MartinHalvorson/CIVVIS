@@ -145,16 +145,11 @@ class ComparedPlanner(worker.PackagedPlanner):
         self.digest.update(answer)
 
 
-def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+def expected_agents(draw: str | None, report: dict) -> dict[int, str]:
     """A fixed plan comes from setup. A site draw must match the saved and active seats."""
-    lanes = solo.planner_lanes()
-
-    def worker_plan(name: str) -> str:
-        return lanes[name] if report.get("live_rules") is True else "workshop:" + name
-
     seats, lineup = report["seats"], report["lineup"]
-    if lineup in lanes and draw is None:
-        return {seat: worker_plan(lineup) for seat in seats}
+    if lineup in solo.planner_lanes() and draw is None:
+        return dict.fromkeys(seats, lineup)
     if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
         raise ValueError("invalid saved lineup")
     entries = draw.split(",")
@@ -169,12 +164,28 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
             and set(plans.values()) != ranked):
         raise ValueError("missing ranked strategy in the saved lineup")
-    return {seat: worker_plan(name) for seat, name in plans.items()}
+    return plans
+
+
+def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
+    lanes = solo.planner_lanes()
+    return {seat: lanes[name] if report.get("live_rules") is True else "workshop:" + name
+            for seat, name in expected_agents(draw, report).items()}
+
+
+def told_table(request: bytes, agents: dict[int, str], seat: int) -> str:
+    """What this seat's engine heard of the others. The game alone knows whose civilization
+    can recruit no Great Prophet. The names have to be those of the saved draw."""
+    from civ6_solo import told
+    table = json.loads(request.partition(b"\n")[0]).get("table") or ""
+    if table.replace(":no-prophet", "") != told(agents, seat):
+        raise ValueError(f"seat {seat} heard of another table: {table}")
+    return table
 
 
 def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:
     """Every actual request must use its independently selected strategy."""
-    plans = expected_plans(draw, report)
+    agents, plans = expected_agents(draw, report), expected_plans(draw, report)
     streams = capture(log, report["seats"])
     handoff = dispatch.verify(log, streams)
     frames = replans = 0
@@ -187,7 +198,8 @@ def verify(log: Path, content: Path, native: Path, draw: str | None, report: dic
             with events.open("wb") as out:
                 for request, _ in lua.pending:
                     out.write(request.partition(b"\n")[2])
-            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv")[plan]
+            table = told_table(lua.pending[0][0], agents, seat)
+            result = worker.verify_worker(lua, native, events, [plan], 0, "tsv", table)[plan]
             if lua.pending:
                 raise ValueError(f"unreplayed game decisions for seat {seat}")
             frames += result["frames"]

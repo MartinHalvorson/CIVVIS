@@ -156,7 +156,8 @@ impl BasicAi {
                 .find(|deal| deal.id == deal_id)
                 .is_some_and(|deal| {
                     if let Some(worth) = g.trade_offer_worth(deal) {
-                        return worth > 0.25;
+                        // Peace itself is worth something, and not everything it could ask.
+                        return worth > if deal.peace { -320.0 } else { 0.25 };
                     }
                     let partner_power = g.military_power(deal.from);
                     let grievance = g.players[pid]
