@@ -10284,6 +10284,18 @@ pub enum Action {
     BuildRoad {
         unit: u32,
     },
+    /// A soldier wrecks the road under it, for the Movement of any pillage and no loot.
+    PillageRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge mends the pillaged road under it and keeps the charge.
+    RepairRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge clears the improvement under it and keeps the charge.
+    RemoveImprovement {
+        unit: u32,
+    },
     EncampmentStrike {
         city: u32,
         target: Pos,

@@ -11631,9 +11631,14 @@ Military Engineer with a Railroad.
 
 **A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
 
-**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
-pillage a road and another repair it. The rows name neither the units nor a price, and no
-log shows either for certain.
+**A unit may pillage a road and another repair it (2026-12-27).** The rows name neither the
+units nor a price; the library's own functions do. `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`):
+any unit that pillages, for the same Movement, on the land of an enemy or of nobody, where no
+district stands. It brings no loot. `UNITOPERATION_REPAIR_ROUTE` (`bd8ed8`): any unit with a
+build charge, on anybody's land; the charge stays and the Movement goes. The same units clear
+an improvement away for nothing (`UNITOPERATION_REMOVE_IMPROVEMENT`, `fc05d8`), on land they
+may build on, but no Feitoria and nothing contaminated or flooded. CIVVIS had none of the
+three orders. 🟡 No log shows any of them for certain, and our own controllers give none.
 
 ## Artifacts lie where history happened (2026-12-25)
 

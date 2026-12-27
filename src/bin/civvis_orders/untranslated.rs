@@ -83,6 +83,9 @@ fn reason(
         | Action::PlunderTradeRoute { unit }
         | Action::BuildRailroad { unit }
         | Action::BuildRoad { unit }
+        | Action::PillageRoad { unit }
+        | Action::RepairRoad { unit }
+        | Action::RemoveImprovement { unit }
         | Action::Swap { unit, .. }
         | Action::AirStrike { unit, .. }
         | Action::AirPillage { unit, .. }

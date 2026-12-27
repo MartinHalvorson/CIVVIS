@@ -108,5 +108,8 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::Upgrade { .. } => "upgrade",
         Action::BuildRailroad { .. } => "build_railroad",
         Action::BuildRoad { .. } => "build_road",
+        Action::PillageRoad { .. } => "pillage_road",
+        Action::RepairRoad { .. } => "repair_road",
+        Action::RemoveImprovement { .. } => "remove_improvement",
     }
 }

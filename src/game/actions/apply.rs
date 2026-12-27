@@ -54,6 +54,9 @@ impl Action {
                 | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
                 | Action::BuildRoad { .. }
+                | Action::PillageRoad { .. }
+                | Action::RepairRoad { .. }
+                | Action::RemoveImprovement { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
                 | Action::CondemnHeretic { .. }
@@ -190,6 +193,11 @@ impl Game {
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
             | Action::ClearContamination { unit }
+            | Action::BuildRailroad { unit }
+            | Action::BuildRoad { unit }
+            | Action::PillageRoad { unit }
+            | Action::RepairRoad { unit }
+            | Action::RemoveImprovement { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
@@ -476,6 +484,9 @@ impl Game {
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
             Action::BuildRoad { unit } => self.do_build_road(pid, *unit),
+            Action::PillageRoad { unit } => self.do_pillage_road(pid, *unit),
+            Action::RepairRoad { unit } => self.do_repair_road(pid, *unit),
+            Action::RemoveImprovement { unit } => self.do_remove_improvement(pid, *unit),
             Action::EncampmentStrike { city, target } => {
                 self.do_encampment_strike(pid, *city, *target)
             }

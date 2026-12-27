@@ -1166,6 +1166,15 @@ impl Game {
             if self.can_unit_pillage(pid, u) {
                 acts.push(Action::Pillage { unit: uid });
             }
+            if self.can_pillage_road(pid, u) {
+                acts.push(Action::PillageRoad { unit: uid });
+            }
+            if self.can_repair_road(pid, u) {
+                acts.push(Action::RepairRoad { unit: uid });
+            }
+            if self.can_remove_improvement(pid, u) {
+                acts.push(Action::RemoveImprovement { unit: uid });
+            }
             for target in self.coastal_raid_targets(pid, u) {
                 acts.push(Action::CoastalRaid { unit: uid, target });
             }

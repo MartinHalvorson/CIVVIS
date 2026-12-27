@@ -3024,6 +3024,64 @@ impl Game {
         Ok(())
     }
 
+    /// `UNITOPERATION_REPAIR_ROUTE` (`bd8ed8`): a build charge, Movement and a pillaged
+    /// road, on anybody's land.
+    pub(super) fn can_repair_road(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        unit.owner == pid
+            && Self::has_a_build_charge(unit)
+            && unit.moves_left > 0.0
+            && tile.pillaged_road > 0
+    }
+
+    pub(super) fn do_repair_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_repair_road(pid, &unit) {
+            return Err("the unit cannot repair a road here".into());
+        }
+        let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
+        tile.build_road(tile.pillaged_road);
+        self.ends_its_turn_at_work(uid);
+        Ok(())
+    }
+
+    /// `UNITOPERATION_REMOVE_IMPROVEMENT` (`fc05d8`): a build charge, Movement and an
+    /// improvement that may go, on land its owner may build on or where the improvement is
+    /// its own. Not on contaminated or flooded ground.
+    pub(super) fn can_remove_improvement(&self, pid: usize, unit: &Unit) -> bool {
+        let tile = &self.map.tiles[&unit.pos];
+        let may_go = |improvement: Name| improvement.as_str() != "feitoria";
+        unit.owner == pid
+            && Self::has_a_build_charge(unit)
+            && unit.moves_left > 0.0
+            && tile.improvement.is_some_and(may_go)
+            && !tile.flooded
+            && !self.fallout_at(unit.pos)
+            && (tile.improvement_owner == Some(pid)
+                || (self.territory_owner_at(unit.pos))
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner)))
+    }
+
+    /// The land under it is bare again. No charge is spent (`bd7f70`).
+    pub(super) fn do_remove_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        if !self.can_remove_improvement(pid, &unit) {
+            return Err("the unit cannot remove an improvement here".into());
+        }
+        let tile = self.map.tiles.get_mut(&unit.pos).unwrap();
+        tile.improvement = None;
+        tile.improvement_owner = None;
+        tile.pillaged = false;
+        self.ends_its_turn_at_work(uid);
+        Ok(())
+    }
+
+    fn ends_its_turn_at_work(&mut self, uid: u32) {
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = 0.0;
+        unit.acted = true;
+    }
+
     /// `UNITOPERATION_CLEAR_CONTAMINATION`: "Nuclear contamination can be
     /// cleaned from affected tiles by Builder and Military Engineer units.
     /// Cleaning a contaminated tile takes 1 build charge."
