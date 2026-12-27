@@ -100,6 +100,9 @@ mod exalted_goddess_buys_the_coastal_guard;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
+/// `production-first-yields-to-war-and-victory`: see
+/// `advanced/production_first_yields_to_war_and_victory.rs`.
+mod production_first_yields_to_war_and_victory;
 /// Production values: the values `production_value` reads, defensive items,
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
@@ -7502,6 +7505,13 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `production-first-yields-to-war-and-victory`: pause `production-first`
+    /// during major war / Recovery / Conquest, yield its tech goal to
+    /// wartime modernization and Celestial Navigation (Statue Harbor), and
+    /// run victory-chain queue claims ahead of it while sparing Spaceport
+    /// cities. See `advanced/production_first_yields_to_war_and_victory.rs`.
+    /// Opt-in.
+    production_first_yields_to_war_and_victory: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11844,6 +11854,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            production_first_yields_to_war_and_victory: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,

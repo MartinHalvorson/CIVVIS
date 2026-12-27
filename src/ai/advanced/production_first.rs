@@ -235,7 +235,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.production_first_open(g) {
+        if !self.production_first_open(g) || self.production_first_paused_for_war(g, pid, plan) {
             return;
         }
         let builder = Item::Unit {
@@ -282,11 +282,16 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
+        if self.production_first_paused_for_war(g, pid, plan) {
+            return;
+        }
         let Some(learning) = self.production_first_learning(g) else {
             return;
         };
         for city in g.player_city_ids(pid) {
-            if !Self::production_first_city_free(g, city, plan) {
+            if !Self::production_first_city_free(g, city, plan)
+                || self.production_first_spares_spaceport_city(g, pid, city)
+            {
                 continue;
             }
             if let Some(item) = Self::production_first_choice(g, pid, city, learning) {

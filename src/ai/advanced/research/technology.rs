@@ -341,8 +341,9 @@ impl AdvancedAi {
             .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
             .map(Name::as_str);
         let wartime_defense_lifeline = self.wartime_defense_lifeline_goal(g, pid, plan);
-        let production = self
-            .production_first_tech_goal(g, pid)
+        let production = (!self.production_first_tech_yields(g, pid, plan))
+            .then(|| self.production_first_tech_goal(g, pid))
+            .flatten()
             .or_else(|| self.named_production_technology_goal(g, pid, plan));
         let domination_campus = self.domination_campus_unlock_goal(g, pid);
         let domination_education = self.domination_education_goal(g, pid);

@@ -126,6 +126,17 @@ impl AdvancedAi {
         // claims. Exact no-op while the gene is off. See
         // `advanced/backlog_builder_takes_the_queue.rs`.
         self.claim_backlog_builder(g, pid, plan);
+        // `production-first-yields-to-war-and-victory`: victory-chain idle
+        // claims (Royal Society, Statue of Liberty Harbor, Diplomatic-point
+        // wonders, and winnable competitions) inspect idle queues ahead of
+        // `production-first`'s generic economic payback claim. Exact no-op off.
+        if self.production_first_yields_victory_claims_first() {
+            self.claim_native_royal_society(g, pid, plan);
+            self.claim_royal_society_launch(g, pid, plan);
+            self.claim_statue_harbor(g, pid, plan);
+            self.claim_diplo_wonder(g, pid, plan);
+            self.claim_diplo_competition(g, pid, plan);
+        }
         // `production-first`: every other idle, safe city builds what pays for
         // itself soonest. Exact no-op while the gene is off. See
         // `advanced/production_first.rs`.

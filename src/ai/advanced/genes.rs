@@ -4756,6 +4756,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `production-first-yields-to-war-and-victory`: pause `production-first`
+    // during major wars, Recovery, and Conquest, yield its tech goal to
+    // wartime modernization and Statue Harbor's Celestial Navigation, and run
+    // victory-chain claims ahead of it while sparing Spaceport cities. See
+    // `advanced/production_first_yields_to_war_and_victory.rs`.
+    Gene { tag: "production-first-yields-to-war-and-victory", field: "production_first_yields_to_war_and_victory", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first_yields_to_war_and_victory, disable: AdvancedAi::disable_production_first_yields_to_war_and_victory },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

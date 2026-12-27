@@ -781,6 +781,13 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `production-first-yields-to-war-and-victory`: pause
+        /// `production-first` during major wars/Recovery/Conquest, yield its
+        /// tech goal to wartime modernization and Statue Harbor's Celestial
+        /// Navigation, and let victory-chain claims run first while sparing
+        /// Spaceport cities. See
+        /// `advanced/production_first_yields_to_war_and_victory.rs`.
+        production_first_yields_to_war_and_victory => enable_production_first_yields_to_war_and_victory, disable_production_first_yields_to_war_and_victory;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
