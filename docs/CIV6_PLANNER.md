@@ -360,6 +360,45 @@ This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
 
+### Check the trial set for one release
+
+Run these checks on an idle Mac with Civ VI closed, from the checkout
+that built the release. Keep a new directory for each build. For example,
+set `stage` to the unpacked `CivvisRivals` directory. The first command
+plays unmodified files. The remaining games also compare the actual
+requests and dispatched rows against the native worker.
+
+```sh
+set -e
+worker=target/release/civvis_orders
+reports=$(mktemp -d)
+play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
+compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
+play_civvis_trial --lineup split --reload > "$reports/plain.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
+compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
+  --map InlandSea.lua --reload > "$reports/edges.json"
+compare_civvis_trial --ruleset RULESET_STANDARD --lineup siege > "$reports/standard.json"
+compare_civvis_trial --ruleset RULESET_EXPANSION_1 --lineup siege > "$reports/rise.json"
+python3 tools/workshop_coverage.py "$stage" "$worker" "$reports"/*.json
+```
+
+The summary requires both ranked draws, every named plan and experimental
+profile, the three rulesets, both kinds of map edge, ancient and later
+starts, a native comparison after reloading and an unmodified game.
+It checks the hash of **all** staged files and of the worker used for
+comparisons. Changing only the controller invalidates previous reports.
+Keep the JSON from trusted, fresh runs. A timing run from an existing
+opening cannot substitute for a new game.
+
+The summary lists missing optional modes separately. With the DLC
+installed, save one comparison per mode, plus one enabling them together,
+in the same directory. Give the summary command `--require-modes` to
+also fail on missing mode coverage. Each reload contributes another set
+of observations. A dispatched row can still be refused by Civ VI.
+
 ## Timing the packaged planner
 
 Each `tools/workshop_planner.py` report includes `planner_size`. It counts
@@ -372,6 +411,10 @@ A fresh build also records `lua_cpu_us` during the existing decision
 comparisons. Find it in `workshop-reports/planner.json` from qualification
 or run the build command above with `--refresh`. Each recording has one
 entry per Lua process. Page loading is shared by that process's seats.
+Each worker starts with the shipped Lua text (`loader: source`). Later
+recordings start fresh processes with bytecode from the same Lua interpreter
+and the same pages (`loader: bytecode`). Use the source samples for startup
+timing. Only the temporary build directory holds the bytecode.
 Each seat reports initialization, genome lookup, all decisions and its
 slowest turn in CPU microseconds. A turn includes its replans. These are
 short recorded samples, excluding rendering and the rest of the game.

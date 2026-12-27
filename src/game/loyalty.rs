@@ -1208,6 +1208,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1245,7 +1246,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };

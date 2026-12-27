@@ -9660,6 +9660,8 @@ mod futile_siege;
 mod great_person_housing;
 /// `great-works-never-wait`: see `advanced/great_works_never_wait.rs`.
 mod great_works_never_wait;
+#[cfg(test)]
+mod host_competition_lead_tests;
 mod host_war_losses;
 mod live_gp_commitment;
 /// The opportunistic war: a surprise war priced on what the board exposes —
@@ -15016,11 +15018,28 @@ impl AdvancedAi {
         }
         let deficit = (competition.leader - competition.ours).max(0.0);
         let after = competition.ours + score_gain;
+        // `competition.leader` includes `ours`, so our real lead over every
+        // rival comes from `competition.rival` when known (falling back to
+        // `ours - leader` when rival scores are absent).
+        let lead = competition
+            .rival
+            .map_or((competition.ours - competition.leader).max(0.0), |rival| {
+                (competition.ours - rival).max(0.0)
+            });
         // The closer the host clock, the less opportunity remains to replace
         // this move. The clamp prevents a final-turn score from becoming an
         // unbounded override while still making a 29-turn competition matter.
         let urgency = (1.0 + 10.0 / remaining.max(1.0)).min(3.5);
-        let base = score_gain * 38.0 * urgency;
+        // Once we hold a decisive lead over every rival (`>= 1.5 * score_gain`),
+        // taper the base score down to zero so we stop pinning every city to
+        // repeatable World Games / Aid projects after the competition is won.
+        let base_scale = if self.plays_planning_rules() && deficit <= f64::EPSILON && lead > 0.0 {
+            let cushion = (score_gain * 1.5).max(1.0);
+            (1.0 - lead / cushion).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let base = score_gain * 38.0 * urgency * base_scale;
         let race_swing = if deficit > f64::EPSILON && after + f64::EPSILON >= competition.leader {
             // Catching the current leader is where the tier and its victory
             // rewards change hands; carry a concrete tempo premium rather than
@@ -15033,7 +15052,12 @@ impl AdvancedAi {
         } else {
             // A narrow lead must be defended; a decisive lead does not justify
             // pinning every city to the same repeatable project.
-            (score_gain - (competition.ours - competition.leader).max(0.0)).max(0.0) * 14.0
+            let effective_lead = if self.plays_planning_rules() {
+                lead
+            } else {
+                (competition.ours - competition.leader).max(0.0)
+            };
+            (score_gain - effective_lead).max(0.0) * 14.0
         };
         base + race_swing
     }
@@ -18277,6 +18301,17 @@ impl AdvancedAi {
         let Some((turns, city, unit)) = best else {
             return;
         };
+        // Match `claim_queue_for_the_missing_land_eye` and `land_eye_keeps_its_queue`:
+        // once the opening has passed, never lock a slow newly founded city on a
+        // 40-100 turn Skirmisher/Ranger while satisfying `recon_is_the_missing_arm`
+        // and blocking a fast core city from claiming the eye in a few turns.
+        if self.plays_planning_rules()
+            && g.turn >= g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
+            && turns
+                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD))
+        {
+            return;
+        }
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
@@ -19727,7 +19762,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy

@@ -250,16 +250,18 @@ impl<'a> Attractions<'a> {
         }
     }
 
-    /// Kenzo Tange's, in the city he retired in.
+    /// Kenzo Tange's, for the districts that were finished when he acted.
     fn district_adjacency(&self, city: &City, draw: &mut Draw) {
-        let uses = city.keepsakes.adjacency_tourism;
-        if uses == 0 {
+        if city.keepsakes.adjacency_tourism == 0 {
             return;
         }
         for (district, &plot) in &city.districts {
-            let game = self.game;
-            let beside = game.district_adjacency_tourism(city, *district, plot, uses);
-            draw.add(plot, beside);
+            let uses = city.tourism_charges_at(plot);
+            if uses != 0 {
+                let game = self.game;
+                let beside = game.district_adjacency_tourism(city, *district, plot, uses);
+                draw.add(plot, beside);
+            }
         }
     }
 

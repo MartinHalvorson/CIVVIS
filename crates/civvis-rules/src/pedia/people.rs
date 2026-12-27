@@ -461,7 +461,7 @@ const SUZERAIN_WORDS: &[(&str, &str)] = &[
     ),
     (
         "Kabul",
-        "Your units earn double experience in battles they start.",
+        "Your units earn +100% experience in battles they start.",
     ),
     (
         "Kandy",

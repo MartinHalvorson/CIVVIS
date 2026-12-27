@@ -158,8 +158,8 @@ impl AdvancedAi {
     /// A partner's Open Borders grant priced as one lump of Gold at the
     /// midpoint of the two sides' own valuations (`Game::trade_utilities`),
     /// each side keeping at least two. `Game::quick_deals` quotes the same
-    /// midpoint but pays its fraction as 0.1 Gold a turn, and that remainder is
-    /// checked against `empire_gold_per_turn` — a liquidity proxy of 4 Gold a
+    /// midpoint but pays its fraction as 0.1 Gold a turn, and that remainder was
+    /// checked, until 2026-12-27, against a liquidity proxy of 4 Gold a
     /// city less every building's upkeep, which a built-up culture empire
     /// drives to zero while its real income is 100+ a turn. Every renewal
     /// after the first grant expired was refused that way in a traced game,

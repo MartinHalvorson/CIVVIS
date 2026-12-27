@@ -10,7 +10,7 @@
    "bonus": "kabul",
    "implemented": true,
    "shipped": true,
-   "effect": "Units earn double experience in battles they start."
+   "effect": "Units earn +100% experience in battles they start."
   },
   {
    "name": "Geneva",

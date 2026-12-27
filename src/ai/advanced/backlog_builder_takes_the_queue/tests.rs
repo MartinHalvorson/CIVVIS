@@ -950,3 +950,68 @@ fn backlog_builder_skips_bound_granary_reclaim_city_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix selection"
     );
 }
+
+#[test]
+fn backlog_builder_skips_science_road_eureka_build_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    for tech in [
+        "animal_husbandry",
+        "archery",
+        "bronze_working",
+        "iron_working",
+        "wheel",
+        "engineering",
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let home = game.cities[&capital].pos;
+    game.spawn_unit("archer", 0, home);
+    game.spawn_unit("archer", 0, home);
+    let archer = unit("archer");
+    game.cities.get_mut(&capital).unwrap().queue = vec![archer.clone()];
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&second).unwrap().queue = vec![unit("warrior")];
+    // Make `capital` clearly faster so it would otherwise win the 1/turn
+    // backlog Builder claim, while still needing >1 turn on the Archer.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Science);
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_science_road_builds_its_eurekas();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.science_road_build_holds(&game, 0, capital, &plan, &archer),
+        "fixture: capital holds the last Machinery Eureka Archer"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&archer),
+        "backlog Builder leaves the Science-road Eureka Archer intact instead of bouncing"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn backlog Builder routes cleanly to the second city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
