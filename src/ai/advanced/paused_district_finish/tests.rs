@@ -310,6 +310,20 @@ fn paused_district_yields_to_pillaged_repair_and_keeps_frozen_parity() {
     let tile = g.map.tiles.get_mut(&site).unwrap();
     tile.district = Some(crate::name!("holy_site"));
     tile.pillaged = true;
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&repair),
+            HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(1.0),
+            },
+        );
 
     ai.enable_pillaged_districts_repair_first();
     assert!(
