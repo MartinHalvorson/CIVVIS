@@ -7365,6 +7365,37 @@ river the same turn, 10 of 10. The engine left the river running along the sea.
 `civvis-t11-20261212T093252Z` kept 7, and (63, 7) in `civvis-t12-20261213T164909Z` had 5
 again after four turns.
 
+### Sunk land and what was handed out before (2026-12-27)
+
+A bonus for tiles of one terrain asks a tile for its terrain when it is handed out, and
+does not ask again when the sea takes the tile. So whatever a city had before the flood
+goes on seeing the land, and whatever comes later sees Coast. CIVVIS asked every turn.
+
+Bare sunk tiles worked by our cities, in two samples of 330 logged games:
+
+| Bonus | It was there first | It came after the sea |
+|---|---|---|
+| Russia's tundra, 1 Faith and 1 Production | goes on, 338 of 338 and 360 of 360 | |
+| Petra's desert, 2 Food, 2 Gold and 1 Production | goes on, 73 of 73 and 4 of 4 | |
+| A Lighthouse, 1 Food on Coast | not paid, 847 and 692 readings | paid every time |
+| Auckland, Production on Coast | not paid, 0 of 5 and 0 of 87 | paid, 1,206 of 1,206 and 218 of 218 |
+
+A Lighthouse that is pillaged and mended is handed out anew: it paid on 59 of 59 readings
+after that. 65 of the 87 readings under Auckland did have 1 Production. All are of
+`civvis-t7-20261128T035625Z` and from turn 173 on, when the city finished a Shipyard and
+its ordinary Coast went from 2 to 3: the Shipyard is the newer one, and pays.
+
+The same modifier carries the Seaport's Gold, the Shipyard's Production, the Stave
+Church's and the Aquarium's yields from sea resources, the Mausoleum's yields and
+St. Basil's tundra, so CIVVIS treats them alike. Each city keeps a list of the land it
+lost, what that was and what is older (`City::sunk_land`). A building, a Wonder or a
+Suzerainty that stops working comes off the list, and the tile does when it changes hands.
+
+🟡 Some tiles with an older Lighthouse do pay 2 Food. Those of the first sample had extra
+soil or had changed hands; those of the second were not looked at one by one. The other bonuses named here are in no logged game with a
+sunk tile. Whether loading a saved game asks again is not known. A live board does not
+know what came first; there the host's own yields correct the sum.
+
 ### Sunk land is still walked (2026-12-25)
 
 A submerged tile is coast in everything but this: land units go on walking it,
