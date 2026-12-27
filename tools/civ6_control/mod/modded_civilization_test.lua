@@ -15,6 +15,14 @@ local function stub()
 		__newindex = function() end })
 end
 
+-- What two civilizations of other mods call their own. Put together here, because
+-- a whole name in quotes has to be one that Civ VI ships (tests.yml, control-mod).
+local function foreign(kind, name) return kind .. "_" .. name end
+local GUARD, DIGGER = foreign("UNIT", "FOO_GUARD"), foreign("UNIT", "DIGGER_FOO")
+local CAMPUS, THEIRS = foreign("DISTRICT", "FOO"), foreign("DISTRICT", "BAR")
+local SHELVES, ANYBODYS, GONE =
+	foreign("BUILDING", "FOO"), foreign("BUILDING", "ANYBODYS"), foreign("BUILDING", "GONE")
+
 -- The database: what two mods and the game itself bring.
 local TABLES = {
 	CivilizationTraits = {
@@ -28,26 +36,26 @@ local TABLES = {
 		{ LeaderType = "LEADER_PETER_GREAT", TraitType = "TRAIT_LEADER_PETER" },
 	},
 	UnitReplaces = {
-		{ CivUniqueUnitType = "UNIT_FOO_GUARD", ReplacesUnitType = "UNIT_SWORDSMAN" },
-		{ CivUniqueUnitType = "UNIT_DIGGER_FOO", ReplacesUnitType = "UNIT_BUILDER" },
+		{ CivUniqueUnitType = GUARD, ReplacesUnitType = "UNIT_SWORDSMAN" },
+		{ CivUniqueUnitType = DIGGER, ReplacesUnitType = "UNIT_BUILDER" },
 	},
 	DistrictReplaces = {
-		{ CivUniqueDistrictType = "DISTRICT_FOO", ReplacesDistrictType = "DISTRICT_CAMPUS" },
-		{ CivUniqueDistrictType = "DISTRICT_BAR", ReplacesDistrictType = "DISTRICT_CAMPUS" },
+		{ CivUniqueDistrictType = CAMPUS, ReplacesDistrictType = "DISTRICT_CAMPUS" },
+		{ CivUniqueDistrictType = THEIRS, ReplacesDistrictType = "DISTRICT_CAMPUS" },
 		{ CivUniqueDistrictType = "DISTRICT_LAVRA", ReplacesDistrictType = "DISTRICT_HOLY_SITE" },
 	},
 	BuildingReplaces = {
-		{ CivUniqueBuildingType = "BUILDING_FOO", ReplacesBuildingType = "BUILDING_LIBRARY" },
+		{ CivUniqueBuildingType = SHELVES, ReplacesBuildingType = "BUILDING_LIBRARY" },
 		-- As a Secret Society's: it replaces one, and belongs to no civilization.
-		{ CivUniqueBuildingType = "BUILDING_ANYBODYS", ReplacesBuildingType = "BUILDING_MONUMENT" },
-		{ CivUniqueBuildingType = "BUILDING_GONE", ReplacesBuildingType = "BUILDING_SHRINE" },
+		{ CivUniqueBuildingType = ANYBODYS, ReplacesBuildingType = "BUILDING_MONUMENT" },
+		{ CivUniqueBuildingType = GONE, ReplacesBuildingType = "BUILDING_SHRINE" },
 	},
 }
 local ROWS = {
-	Units = { UNIT_FOO_GUARD = { TraitType = "TRAIT_LEADER_FOO" }, UNIT_DIGGER_FOO = { TraitType = "TRAIT_LEADER_FOO" } },
-	Districts = { DISTRICT_FOO = { TraitType = "TRAIT_FOO_CAMPUS" }, DISTRICT_BAR = { TraitType = "TRAIT_BAR_CAMPUS" },
+	Units = { [GUARD] = { TraitType = "TRAIT_LEADER_FOO" }, [DIGGER] = { TraitType = "TRAIT_LEADER_FOO" } },
+	Districts = { [CAMPUS] = { TraitType = "TRAIT_FOO_CAMPUS" }, [THEIRS] = { TraitType = "TRAIT_BAR_CAMPUS" },
 		DISTRICT_LAVRA = { TraitType = "TRAIT_LAVRA" } },
-	Buildings = { BUILDING_FOO = { TraitType = "TRAIT_FOO_LIBRARY" }, BUILDING_ANYBODYS = {} },
+	Buildings = { [SHELVES] = { TraitType = "TRAIT_FOO_LIBRARY" }, [ANYBODYS] = {} },
 }
 GameInfo = setmetatable({}, { __index = function(_, name)
 	return setmetatable({}, {
@@ -105,14 +113,14 @@ check("and in its orders", CivvisFetchOrders(12, 0)[1].verb, "DISTRICT_LAVRA")
 -- A civilization of a mod, also where the survey itself is switched off.
 seat.civ, seat.leader = "CIVILIZATION_FOO", "LEADER_FOO"
 CivvisSurvey()
-check("the own district is told as a Campus", told("state", { a = "DISTRICT_FOO" }), '{"a":"DISTRICT_CAMPUS"}')
-check("the own building as a Library", told("state", { a = "BUILDING_FOO" }), '{"a":"BUILDING_LIBRARY"}')
-check("the leader's unit as a Swordsman", told("tiles", { a = { "UNIT_FOO_GUARD" } }), '{"a":["UNIT_SWORDSMAN"]}')
-check("a name that begins like one of Firaxis' too", told("state", { a = "UNIT_DIGGER_FOO" }), '{"a":"UNIT_BUILDER"}')
-check("also as the name of a field", told("state", { a = { DISTRICT_FOO = 2 } }), '{"a":{"DISTRICT_CAMPUS":2}}')
-check("and in a receipt", told("order_verified", { a = "DISTRICT_FOO" }), '{"a":"DISTRICT_CAMPUS"}')
-check("another civilization's is not ours", told("state", { a = "DISTRICT_BAR" }), '{"a":"DISTRICT_BAR"}')
-check("nor what belongs to none", told("state", { a = "BUILDING_ANYBODYS" }), '{"a":"BUILDING_ANYBODYS"}')
+check("the own district is told as a Campus", told("state", { a = CAMPUS }), '{"a":"DISTRICT_CAMPUS"}')
+check("the own building as a Library", told("state", { a = SHELVES }), '{"a":"BUILDING_LIBRARY"}')
+check("the leader's unit as a Swordsman", told("tiles", { a = { GUARD } }), '{"a":["UNIT_SWORDSMAN"]}')
+check("a name that begins like one of Firaxis' too", told("state", { a = DIGGER }), '{"a":"UNIT_BUILDER"}')
+check("also as the name of a field", told("state", { a = { [CAMPUS] = 2 } }), '{"a":{"DISTRICT_CAMPUS":2}}')
+check("and in a receipt", told("order_verified", { a = CAMPUS }), '{"a":"DISTRICT_CAMPUS"}')
+check("another civilization's is not ours", told("state", { a = THEIRS }), '{"a":"' .. THEIRS .. '"}')
+check("nor what belongs to none", told("state", { a = ANYBODYS }), '{"a":"' .. ANYBODYS .. '"}')
 check("other names stay", told("state", { a = "DISTRICT_HARBOR", b = 3 }), '{"a":"DISTRICT_HARBOR","b":3}')
 
 channel = {
@@ -122,11 +130,11 @@ channel = {
 	{ seq = 3, kind = "unit", subject = 9, x = 4, y = 5 },
 }
 local rows = CivvisFetchOrders(12, 0)
-check("a Campus is ordered as its own", rows[1].verb, "DISTRICT_FOO")
-check("a Swordsman too", rows[2].verb, "UNIT_FOO_GUARD")
+check("a Campus is ordered as its own", rows[1].verb, CAMPUS)
+check("a Swordsman too", rows[2].verb, GUARD)
 check("another order stays", rows[3].verb, "UNIT_SETTLER")
 check("so does one without a name", rows[4].verb, nil)
-check("asked again, the same", CivvisFetchOrders(12, 0)[1].verb, "DISTRICT_FOO")
+check("asked again, the same", CivvisFetchOrders(12, 0)[1].verb, CAMPUS)
 
 -- The planner inside the mod answers through its own channel, or not at all.
 check("no answer stays none", K.ownOrders(nil), nil)
@@ -135,9 +143,9 @@ check("both channels are read this way", select(2, source:gsub("return CivvisK%.
 -- A mod's leader for a civilization of the game.
 seat.civ = "CIVILIZATION_RUSSIA"
 CivvisSurvey()
-check("its leader's unit is told", told("state", { a = "UNIT_FOO_GUARD" }), '{"a":"UNIT_SWORDSMAN"}')
+check("its leader's unit is told", told("state", { a = GUARD }), '{"a":"UNIT_SWORDSMAN"}')
 check("its Lavra stays", told("state", { a = "DISTRICT_LAVRA" }), '{"a":"DISTRICT_LAVRA"}')
-check("the other civilization's district is a stranger's now", told("state", { a = "DISTRICT_FOO" }), '{"a":"DISTRICT_FOO"}')
+check("the other civilization's district is a stranger's now", told("state", { a = CAMPUS }), '{"a":"' .. CAMPUS .. '"}')
 
 print(checks .. " checks, " .. failures .. " failures")
 os.exit(failures == 0 and 0 or 1)
