@@ -1092,6 +1092,20 @@ fn site_bench_command(args: Vec<String>) {
     standings(&report.session.game);
 }
 
+/// Seat what civvis.ai seats, unless `--genome stock` asks for the bare controller. Until
+/// 2026-12-27 `simulate` and `soak` had only that one, so whoever tried the simulator from
+/// the command line watched a much weaker AI than the website's.
+fn seat_the_shipped_ai(args: &[String], g: &Game, ais: &mut [AdvancedAi]) {
+    match arg_text(args, "--genome", "deployment").as_str() {
+        "stock" => {}
+        "deployment" => AdvancedAi::enable_site_deployment_for_all(g, ais),
+        other => {
+            eprintln!("--genome takes deployment or stock, got {other:?}");
+            std::process::exit(2);
+        }
+    }
+}
+
 /// `civvis simulate`: play one game and print the standings.
 fn simulate_command(args: Vec<String>) {
     let players = arg(&args, "--players", 4);
@@ -1117,10 +1131,12 @@ fn simulate_command(args: Vec<String>) {
     let census = if g.turn_structure == setup::TurnStructure::Simultaneous {
         let jobs = jobs_arg(&args);
         let mut ais = AdvancedAi::fleet(&g);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured_jobs(&mut g, &mut ais, jobs)
     } else {
         let jobs = single_simulation_jobs_arg(&args);
         let mut ais = AdvancedAi::fleet_parallel(&g, jobs);
+        seat_the_shipped_ai(&args, &g, &mut ais);
         civvis::simultaneous::run_structured(&mut g, &mut ais)
     };
     println!("[{:.3}s]", g0.elapsed().as_secs_f64());
@@ -1245,6 +1261,7 @@ fn soak_command(args: Vec<String>) {
             }
             let mut g = Game::new_with(options);
             let mut ais = AdvancedAi::fleet(&g);
+            seat_the_shipped_ai(&args, &g, &mut ais);
             let simultaneous = if g.turn_structure == setup::TurnStructure::Simultaneous {
                 // Spread a non-divisible budget across the first live
                 // games; later replacements get the base share, so
@@ -2312,6 +2329,7 @@ fn usage() -> &'static str {
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
               [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \
               [--tactics-fog on|off] [--tactics-flag on|off] [--tactics-heal on|off] \
+              [--genome deployment|stock (simulate, soak: the AI the website seats, or the bare one)] \
               [--jobs N (games at once, or a single game's workers)] \
               [--start-seed N (the first seed of soak, chaos-monkey and odds-audit)] \
               [--spectate (play; --watch is the same)] [--paused (play)] [--supervised] \

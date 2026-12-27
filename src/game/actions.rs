@@ -3000,6 +3000,15 @@ impl Game {
         if !tile.pillaged || tile.flooded {
             return false;
         }
+        // Respect host-refused REPAIR on this plot (e.g., an active drought
+        // omitted from the live plot export) before planning spends the turn.
+        if self
+            .blocked_improvements
+            .get(&position)
+            .is_some_and(|refused| refused.contains(&Name::new("repair")))
+        {
+            return false;
+        }
         // "This improvement cannot be repaired while a drought is in progress."
         !tile.drought
             || (self.what_a_drought_plunders()).is_none_or(|names| !names.contains(&improvement))
