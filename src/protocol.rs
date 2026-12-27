@@ -183,6 +183,8 @@ pub fn saved_from(value: Value) -> Result<Saved, String> {
 }
 
 #[cfg(test)]
+mod plays_on_tests;
+#[cfg(test)]
 mod released_saves_tests;
 
 #[cfg(test)]
