@@ -158,7 +158,7 @@ impl AdvancedAi {
 
     /// How close `city.pop` is to the Pop 10 / 13 / 15 thresholds.
     fn pop_threshold_urgency(pop: i32) -> f64 {
-        if pop < CORE_HOUSING_MIN_POP || pop >= MULTIPLIER_POP_THRESHOLD {
+        if !(CORE_HOUSING_MIN_POP..MULTIPLIER_POP_THRESHOLD).contains(&pop) {
             return 0.0;
         }
         if pop >= 12 {
@@ -322,7 +322,6 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::City;
 
     fn core_campus_city_fixture(pop: i32) -> (Game, u32, Pos, Pos) {
         let mut g = Game::new_full(2, 24, 16, 42_964, 220, 0, false);
