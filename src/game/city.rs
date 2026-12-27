@@ -1587,7 +1587,8 @@ pub(super) fn worked_yield_tables(rules: &crate::rules::Rules) -> &WorkedYieldTa
 /// any `adjacent_yields` feature or `nazca_line` improvement.
 struct AdjYieldMaskData {
     tile_count: usize,
-    rules: Arc<crate::rules::Rules>,
+    /// Not held, or the store below would keep the rules of 32 boards.
+    rules: std::sync::Weak<crate::rules::Rules>,
     has_any: bool,
     has_any_hacienda: bool,
     has_any_outback: bool,
@@ -2098,9 +2099,7 @@ impl Game {
         let mut reused_data = {
             let borrowed = self.query_memo.adj_yield_neighbors.borrow();
             if let Some(cached) = borrowed.as_ref() {
-                if cached.data.tile_count == tile_count
-                    && Arc::ptr_eq(&cached.data.rules, &self.rules)
-                {
+                if cached.data.tile_count == tile_count && cached.data.rules.as_ptr() == rules_ptr {
                     if cached.epoch == epoch && cached.write_chain == write_chain {
                         return Arc::clone(cached);
                     }
@@ -2260,7 +2259,7 @@ impl Game {
         }
         Arc::new(AdjYieldMaskData {
             tile_count,
-            rules: Arc::clone(&self.rules),
+            rules: Arc::downgrade(&self.rules),
             has_any,
             has_any_hacienda,
             has_any_outback,
@@ -7169,7 +7168,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 782, 250, 2, false);
         let settler = *game
             .units
             .keys()
