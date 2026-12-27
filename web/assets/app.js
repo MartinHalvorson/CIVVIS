@@ -31099,6 +31099,33 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
+// What the open city sells for more Gold or Faith than the player has. The legal
+// orders cannot name it, so a player could not learn what a Missionary costs until
+// they could pay for one. The engine is asked once for each new list of orders.
+let dearGoods = {city: null, orders: null, offers: []};
+function goodsOutOfReach(cityId) {
+  if (dearGoods.city !== cityId) dearGoods = {city: cityId, orders: null, offers: []};
+  const held = dearGoods, orders = state.legal_actions;
+  if (gameFinished()) return [];
+  if (held.orders !== orders) {
+    held.orders = orders;
+    fetchJSON("/shop", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({city: cityId})})
+      .then(answer => {
+        const offers = answer?.offers || [];
+        if (held !== dearGoods || held.orders !== orders || JSON.stringify(offers) === JSON.stringify(held.offers)) return;
+        held.offers = offers;
+        if (cityScreenOpen() && cityScreenId === cityId) drawCityScreen();
+      }).catch(() => {});
+  }
+  return held.offers;
+}
+// How much is wanting, and when this turn's income will have brought it.
+function wantingWords(cost, currency) {
+  const me = state.me || {}, purse = Number(me[currency]) || 0;
+  const rate = Number(currency === "gold" ? me.gold_per_turn : me.yields?.[currency]) || 0;
+  const wanting = Math.max(1, Math.ceil(cost - purse)), turns = rate > 0 ? Math.ceil((cost - purse) / rate) : Infinity;
+  return `${wanting} more ${titleCase(currency)}${turns <= 99 ? `, in about ${turnsWord(Math.max(1, turns))}` : ""}`;
+}
 // A Missionary spreads the religion of the city that sells it, a rival's too.
 function soldFaithNote(unit, city) {
   const spec = RULES?.units?.[unit], own = state.me?.religion;
@@ -31326,12 +31353,12 @@ function toggleCityDetails() { cityDetailsOpen = !cityDetailsOpen; drawCityScree
 const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy · Gold"],
                          ["faith", "☼ Buy · Faith"]];
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
-  return `<button class="build-item${current ? " current" : ""}" type="button" ` +
-    `title="${escapeAttr(title)}" onclick='${onclick}'>` +
+  return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
+    `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
     `<span class="build-glyph">${glyph}</span>` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
     (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
-    `<span class="build-cost">${cost}</span></button>`;
+    `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
@@ -31490,11 +31517,12 @@ function drawCityScreen() {
   for (const action of produce) {
     const key = itemKey(action.item);
     if (!entries.has(key)) {
-      entries.set(key, {item: action.item, category: itemCategory(action.item), sites: [], buys: []});
+      entries.set(key, {item: action.item, category: itemCategory(action.item), sites: [], buys: [], dear: []});
     }
     entries.get(key).sites.push(action);
   }
-  for (const action of buys) {
+  const dear = goodsOutOfReach(city.id);
+  for (const action of buys.concat(dear)) {
     const item = action.unit ? {unit: action.unit, formation: action.formation || 0}
       : action.building ? {building: action.building}
       : action.district ? {district: action.district, pos: action.pos}
@@ -31502,16 +31530,16 @@ function drawCityScreen() {
     if (!item) continue;
     const key = itemKey(item);
     if (!entries.has(key)) {
-      entries.set(key, {item, category: itemCategory(item), sites: [], buys: []});
+      entries.set(key, {item, category: itemCategory(item), sites: [], buys: [], dear: []});
     }
-    entries.get(key).buys.push(action);
+    entries.get(key)[dear.includes(action) ? "dear" : "buys"].push(action);
   }
 
-  // The Faith page exists once Faith can buy something here; a page that
+  // The Faith page exists once something here is sold for Faith; a page that
   // could never hold a row is a tab nobody should have to open to find out.
   const paidIn = action => action.currency || "gold";
   const tabs = CITY_BUILD_TABS.filter(([tab]) =>
-    tab !== "faith" || buys.some(action => paidIn(action) === "faith"));
+    tab !== "faith" || buys.concat(dear).some(action => paidIn(action) === "faith"));
   if (!tabs.some(([tab]) => tab === cityBuildTab)) cityBuildTab = "production";
   const purchasing = cityBuildTab !== "production";
   const order = ["Repairs", "Districts", "Buildings", "Wonders", "Units", "Projects"];
@@ -31556,12 +31584,12 @@ function drawCityScreen() {
   let listed = 0;
   for (const category of order) {
     const group = [...entries.values()].filter(entry => entry.category === category &&
-      (purchasing ? entry.buys.some(action => paidIn(action) === cityBuildTab)
+      (purchasing ? entry.buys.concat(entry.dear).some(action => paidIn(action) === cityBuildTab)
         : entry.sites.length));
     if (!group.length) continue;
     listed += group.length;
     const priced = entry => purchasing
-      ? entry.buys.find(action => paidIn(action) === cityBuildTab)?.cost ?? itemCost(entry.item)
+      ? entry.buys.concat(entry.dear).find(action => paidIn(action) === cityBuildTab)?.cost ?? itemCost(entry.item)
       : entry.sites.length ? orderCost(entry.sites[0]) : itemCost(entry.item);
     // An order with no stated cost sorts last instead of scrambling the rest.
     const ranked = entry => Number.isFinite(priced(entry)) ? priced(entry) : Infinity;
@@ -31589,16 +31617,21 @@ function drawCityScreen() {
         const itemId = JSON.stringify(itemKey(entry.item));
         const name = escapeAttr(itemPlainName(entry.item));
         const glyph = entry.item.unit ? "⚔" : prodGlyph(entry.item);
-        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0])?.takes);
+        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0] || entry.dear[0])?.takes);
         if (purchasing) {
           const offers = entry.buys.filter(action => paidIn(action) === cityBuildTab);
           // A district is bought onto a tile, and which tile is chosen where
           // tiles are: on the map.
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
-          const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name,
-            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
+          const price = (offers[0] || entry.dear.find(action => paidIn(action) === cityBuildTab)).cost;
+          const about = [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · ");
+          if (!offers.length) {
+            const wanting = wantingWords(price, cityBuildTab);
+            return lead + cityBuildRow({glyph, name, note: `${about}<span class="build-wanting">${wanting}</span>`,
+              cost: `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`, title: `You need ${wanting}`});
+          }
+          return lead + cityBuildRow({glyph, name, note: about,
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1

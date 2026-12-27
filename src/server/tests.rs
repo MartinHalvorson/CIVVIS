@@ -8473,6 +8473,10 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
+    // A city's purchase menu asks its own question in each of the three too.
+    assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("../../beta/shim.js").contains("\"/shop\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
         .split_once("async function showForecastAt(pos) {")
@@ -15849,7 +15853,9 @@ fn a_purchase_row_prints_the_price_it_was_quoted() {
     // The Buy pages of the production panel said "Buy" and nothing else. Each
     // row now prints the engine's quote, cheapest first, and a server that
     // predates the quote still gets a row that says what it is for.
-    assert!(EMBEDDED_APP_JS.contains("const price = offers[0].cost;"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "const price = (offers[0] || entry.dear.find(action => paidIn(action) === cityBuildTab)).cost;"
+    ));
     assert!(EMBEDDED_APP_JS.contains("cost: price === undefined ? `<b>Buy</b>`"));
     assert!(EMBEDDED_APP_JS
         .contains(": `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,"));
@@ -15876,7 +15882,8 @@ fn a_building_is_listed_under_the_district_it_stands_in() {
         EMBEDDED_APP_JS
             .matches("return lead + cityBuildRow({")
             .count(),
-        2
+        3,
+        "to build, to buy, and what is too dear for now"
     );
     assert!(EMBEDDED_INDEX.contains("  .build-sub {\n"));
 }
