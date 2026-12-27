@@ -587,6 +587,37 @@ A match identifies the common source before browser optimizations.
 It cannot establish identical outcomes in two different games. Also
 check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
 
+### Check the installed item after a website update
+
+Keep a trusted copy of the approved release. After a later deployment,
+compare that copy with both Steam's installed files and the public browser
+module. This reads the download in place. It never opens Steam or Civ VI,
+changes the subscription or executes scripts from the installed folder.
+
+```sh
+python3 tools/workshop_status.py STAGE/content
+python3 tools/workshop_status.py STAGE --installed ITEM_FOLDER --site-wasm civvis.wasm
+python3 tools/workshop_status.py STAGE/upload-BUILD.json
+```
+
+The default folder is Steam's macOS copy of item 3859997201. Pass
+`--installed` for another library. The default site is the current
+public `civvis.wasm`. With `--site-wasm` the result covers only the supplied
+artifact. Use trusted inputs. The command runs the approved planner on a
+temporary copy with Lua 5.1 and reads the browser module with Node.js.
+The site's stamped commit must be available in the local Git clone.
+
+`installed.exact` compares every filename and SHA-256. A completed upload
+receipt suffices for this check, including version 12. To compare the
+planner, supply the release directory or its `content` folder.
+`approved_vs_site` separates the picker, enabled settings, tested deals
+and shared source fingerprint. A null field means unverified. Version 12
+and earlier have no built-in planner to compare. Exit zero requires an
+exact installation and all four comparisons to pass. Even then
+`gameplay` is `not_checked`. Use `workshop.py check-subscription` with
+fresh logs to verify what the game loaded, and the isolated game check
+above to verify real orders and handoffs.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
