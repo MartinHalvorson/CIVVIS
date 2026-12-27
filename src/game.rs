@@ -12702,6 +12702,19 @@ impl Game {
         let ours: Vec<(Pos, usize)> = self.player_city_ids(pid).iter().map(|c| (self.cities[c].pos, self.cities[c].original_owner)).collect();
         let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
         let majors: Vec<Pos> = self.cities.values().filter(|c| c.owner != pid && !self.players[c.owner].is_minor).map(|c| c.pos).collect();
+        // The real board, not the seat's: free ground 10 tiles from every rival city and 11 from ours.
+        let settlers: Vec<(u32, Pos)> = self.units.values().filter(|u| u.owner == pid && u.kind == "settler").map(|u| (u.id, u.pos)).collect();
+        if self.turn % 5 == 0 && self.turn >= 60 && self.planning_role == PlanningRole::Off && !ours.is_empty() && std::env::var_os("REFUGE").is_some() {
+            let homes: Vec<Pos> = ours.iter().map(|(at, _)| *at).collect();
+            let ground: Vec<Pos> = self.map.tiles.iter().filter(|(at, tile)| {
+                tile.owner_city.is_none() && self.terrain_allows_founding(tile) && least(&homes, **at) >= 11 && least(&majors, **at) >= 10 && !self.within_city_range(**at)
+            }).map(|(at, _)| *at).collect();
+            let charted: Vec<Pos> = ground.iter().copied().filter(|at| self.players[pid].explored.contains(at)).collect();
+            let near = |from: Pos, of: &[Pos]| of.iter().map(|at| (self.wdist(from, *at), *at)).min();
+            let each: Vec<String> = settlers.iter().map(|(id, at)| format!("{id} {at:?} any {:?} charted {:?}", near(*at, &ground), near(*at, &charted))).collect();
+            let home = homes.iter().filter_map(|at| near(*at, &ground)).min();
+            eprintln!("REFUGE truth {} turn {} cities {} ground {} charted {} from-home {home:?} settlers {each:?}", self.players[pid].civ, self.turn, ours.len(), ground.len(), charted.len());
+        }
         let mut facts: Vec<(String, i64)> = Vec::new();
         if self.turn >= 45 && !self.players[pid].counters.contains_key("refuge:turn") {
             let far = ours.iter().find(|(at, founder)| {
