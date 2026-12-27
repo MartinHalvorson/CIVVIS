@@ -539,7 +539,8 @@ impl AdvancedAi {
                         // Campus, Library or University goes first.
                         || self.campus_and_library_holds(g, pid, cid, plan, item)
                         || (self.plays_planning_rules()
-                            && self.stuck_trade_slot_market_holds(g, pid, cid, plan, item))
+                            && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.near_done_head_holds(g, pid, cid, plan, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))
                 {
                     continue;
