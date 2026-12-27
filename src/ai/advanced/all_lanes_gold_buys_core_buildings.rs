@@ -55,6 +55,9 @@ impl AdvancedAi {
         else {
             return true;
         };
+        if parent_family == "city_center" {
+            return true;
+        }
         city.districts.iter().any(|(d, pos)| {
             g.district_family(*d) == parent_family
                 && g.map.get(*pos).is_none_or(|tile| !tile.pillaged)
