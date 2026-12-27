@@ -556,12 +556,51 @@ impl Game {
             .map(|spy| spy.id)
     }
 
-    /// The levels an active Counterspy takes off an intruder before its own level.
-    /// Every offensive row of Civ VI's `UnitOperations` carries
-    /// `EnemyProbChange="3"` and `EnemyLevelProbChange="1"`, and the game counts a
-    /// Spy's level from 1 where this engine counts from 0: a fresh Counterspy
-    /// costs 3 + 1 = 4 levels, one more per level after.
-    const COUNTERSPY_LEVELS: i64 = 4;
+    /// The levels an active Counterspy takes off an intruder: `EnemyProbChange` 3, and
+    /// `EnemyLevelProbChange` 1 for each level it has gained (`ae82ac` in the shipped
+    /// library multiplies by its level less 1). Fabricate Scandal has neither in its
+    /// row. Surveillance adds a level beside the post, and Seduction 2 to the six
+    /// missions that its rows name.
+    fn counterspy_levels(&self, guard: &Spy, mission: &SpyMission) -> i64 {
+        let seduced = matches!(
+            mission.kind.as_str(),
+            "disrupt_rocketry"
+                | "great_work_heist"
+                | "recruit_partisans"
+                | "sabotage_production"
+                | "siphon_funds"
+                | "steal_tech_boost"
+        );
+        let seduction = if seduced {
+            self.spy_promotion_effect(guard, "counterspy_defense_level") as i64
+        } else {
+            0
+        };
+        if mission.kind == "fabricate_scandal" {
+            return seduction;
+        }
+        let near = guard.mission.as_ref().is_some_and(|post| {
+            post.target == mission.target || self.nbrs(post.target).contains(&mission.target)
+        });
+        let watch = self.spy_promotion_effect(guard, "counterspy_entire_city") as i64;
+        3 + guard.level + seduction + if near { watch } else { 0 }
+    }
+
+    /// Whether the police wait at the City Center, the way out every Spy of ours takes.
+    /// They pick one finished exit of the city, each as often as 5 less its
+    /// `Districts.TravelTime` (`ae7d54` in the shipped library, "Police Exit Covered").
+    pub(super) fn police_cover_the_center(&mut self, city: u32) -> bool {
+        let city = &self.cities[&city];
+        let others: usize = [("aerodrome", 4), ("harbor", 3), ("commercial_hub", 2)]
+            .into_iter()
+            .filter(|(family, _)| {
+                self.city_district_family_position(city, Name::new(family))
+                    .is_some()
+            })
+            .map(|(_, weight)| weight)
+            .sum();
+        self.rng.below(others + 1) == 0
+    }
 
     /// Net offensive level after sources, promotions, policy/building hooks,
     /// governors, Diplomatic Quarter defenses, and active Counterspies.
@@ -594,9 +633,7 @@ impl Game {
         level -= self.spy_defense_level(city.id, mission.target);
         level -= self.counterspy_promotion_effect(city.owner, "enemy_spy_level") as i64;
         if let Some(counterspy) = self.defending_counterspy(city.owner, city.id, mission.target) {
-            let defender = &self.spies[&counterspy];
-            level -= Self::COUNTERSPY_LEVELS + defender.level;
-            level -= self.spy_promotion_effect(defender, "counterspy_defense_level") as i64;
+            level -= self.counterspy_levels(&self.spies[&counterspy], mission);
         }
         level
     }
@@ -607,10 +644,10 @@ impl Game {
         spy.level.max(0) + self.spy_promotion_effect(spy, "escape_level") as i64
     }
 
-    /// The odds a detected Spy gets out of the city it was caught in.
+    /// The odds a detected Spy gets out where the police wait at another exit.
     #[cfg(test)]
     pub(crate) fn spy_escape_chance(&self, spy: &Spy) -> f64 {
-        operation_odds::escape_chance(self.spy_escape_levels(spy))
+        operation_odds::escape_chance(self.spy_escape_levels(spy), false)
     }
 
     /// The strongest value of one effect carried by an active Counterspy of
@@ -1195,8 +1232,9 @@ impl Game {
                 return;
             }
             Outcome::SuccessMustEscape | Outcome::FailMustEscape => {
+                let police = self.police_cover_the_center(mission.city);
                 let roll = self.roll_three_dice();
-                match operation_odds::escape(self.spy_escape_levels(&spy), roll) {
+                match operation_odds::escape(self.spy_escape_levels(&spy), police, roll) {
                     Escape::Escaped => {
                         self.spy_return_home(spy_id, ESCAPE_ON_FOOT_TURNS);
                         return;
@@ -1208,6 +1246,9 @@ impl Game {
             Outcome::Captured => true,
             Outcome::Killed => false,
         };
+        // A city-state takes no prisoners: the game turns either capture into a kill.
+        let host = &self.players[defender];
+        let captured = captured && (!host.is_city_state() || host.is_free_city);
         self.break_promises_on_spying(spy.owner, defender);
         let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
         self.reward_defending_spy(defender, counterspy, spy.level);

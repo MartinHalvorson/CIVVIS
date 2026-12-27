@@ -965,12 +965,10 @@ fn cultural_dominance_uses_both_public_counters_and_the_actual_target() {
 }
 
 /// A Counterspy costs an intruder what Civ VI's `UnitOperations` charges:
-/// `EnemyProbChange` 3 plus `EnemyLevelProbChange` 1 per level, the game
-/// counting levels from 1. So a fresh one takes four levels, not one, and each
-/// level after takes one more. A fresh Spy siphoning against a fresh
-/// Counterspy succeeds 20 times in 216 in the game.
+/// `EnemyProbChange` 3, and `EnemyLevelProbChange` 1 for each level it has gained.
+/// Fabricate Scandal has neither in its row.
 #[test]
-fn a_counterspy_costs_three_levels_plus_its_own_counted_from_one() {
+fn a_counterspy_costs_three_levels_and_one_for_each_it_gained() {
     let (mut game, _home, target, district) = game_with_spy_cities(774_272);
     let plain = spy_with(&mut game, 0, target, "");
     let mission = SpyMission {
@@ -983,9 +981,89 @@ fn a_counterspy_costs_three_levels_plus_its_own_counted_from_one() {
     let open = game.spy_effective_level(plain, &mission);
     let guard = counterspy_with(&mut game, 1, target, district, "");
     assert_eq!(game.spies[&guard].level, 0, "a fresh Counterspy");
-    assert_eq!(game.spy_effective_level(plain, &mission), open - 4);
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 3);
     game.spies.get_mut(&guard).unwrap().level = 2;
-    assert_eq!(game.spy_effective_level(plain, &mission), open - 6);
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 5);
+
+    let of = |kind: &str| SpyMission {
+        kind: kind.to_string(),
+        ..mission.clone()
+    };
+    let scandal = of("fabricate_scandal");
+    assert_eq!(game.spy_effective_level(plain, &scandal), open);
+    // Seduction names six missions, and this is none of them.
+    let promote = |game: &mut Game, name: &str| {
+        let guard = game.spies.get_mut(&guard).unwrap();
+        guard.promotions.insert(name.to_string());
+    };
+    promote(&mut game, "seduction");
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
+    let unrest = of("foment_unrest");
+    assert_eq!(game.spy_effective_level(plain, &unrest), open - 5);
+    // Surveillance is worth a level more at the post and beside it.
+    promote(&mut game, "surveillance");
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 8);
+    assert_eq!(game.spy_effective_level(plain, &scandal), open);
+    let post = game.cities[&target].owned_tiles.iter().copied();
+    let far = post
+        .into_iter()
+        .find(|tile| game.wdist(*tile, district) >= 2)
+        .unwrap();
+    let guard = game.spies.get_mut(&guard).unwrap();
+    guard.mission.as_mut().unwrap().target = far;
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
+}
+
+/// The police wait at one finished exit, and the City Center is the only one here
+/// until the city has a Harbor.
+#[test]
+fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
+    let (mut game, _home, target, _) = game_with_spy_cities(774_293);
+    let city = game.cities.get_mut(&target).unwrap();
+    for exit in ["aerodrome", "harbor", "commercial_hub"] {
+        city.districts.remove(Name::new(exit));
+    }
+    let site = city.owned_tiles[0];
+    let waits = |game: &mut Game| {
+        (0..4_000)
+            .filter(|_| game.police_cover_the_center(target))
+            .count()
+    };
+    assert_eq!(waits(&mut game), 4_000);
+    for (exit, share) in [("commercial_hub", 3), ("harbor", 6), ("aerodrome", 10)] {
+        let city = game.cities.get_mut(&target).unwrap();
+        city.districts.insert(Name::new(exit), site);
+        let seen = waits(&mut game);
+        let expected = 4_000 / share;
+        assert!(seen.abs_diff(expected) < 120, "{exit}: {seen} of 4,000");
+    }
+}
+
+/// A city-state kills a Spy that anybody else would have captured.
+#[test]
+fn a_city_state_takes_no_prisoners() {
+    let (mut game, _home, target, district) = game_with_spy_cities(774_294);
+    let mut held = [0, 0];
+    for minor in [false, true] {
+        game.players[1].is_minor = minor;
+        for _ in 0..200 {
+            let spy = spy_with(&mut game, 0, target, "");
+            game.spies.get_mut(&spy).unwrap().mission = Some(SpyMission {
+                kind: "fabricate_scandal".to_string(),
+                city: target,
+                target: district,
+                started: game.turn,
+                ends: game.turn,
+            });
+            game.resolve_spy_mission(spy);
+            let caught = game.spies.get(&spy);
+            held[usize::from(minor)] +=
+                u32::from(caught.is_some_and(|spy| spy.captured_by.is_some()));
+            game.spies.remove(&spy);
+        }
+    }
+    assert!(held[0] > 0, "a major civilization holds some");
+    assert_eq!(held[1], 0);
 }
 
 fn counterspy_with(game: &mut Game, owner: usize, city: u32, target: Pos, promotion: &str) -> u32 {

@@ -14,8 +14,26 @@ do
     end
     function M.new()
         local m = { size=initial, limit=initial*65536, fuel=1024 }
-        for i=0,initial*16384-1 do m[i]=0 end
-        for _, part in ipairs(start) do M.write(m,part[1],part[2]) end
+        -- A complete word can go straight into the array. Fill the gap
+        -- before it, including the destination for a partial write that
+        -- needs to read its neighbors. Segments may overlap or go back.
+        local filled = 0
+        for _, part in ipairs(start) do
+            local a, s = part[1], part[2]
+            local stop = a+#s
+            if stop>m.limit then trap() end
+            local need, done
+            if a%4==0 and stop%4==0 then
+                need, done = a/4, stop/4
+            else
+                need = floor((stop+3)/4)
+                done = need
+            end
+            for i=filled,need-1 do m[i]=0 end
+            M.write(m,a,s)
+            if done>filled then filled = done end
+        end
+        for i=filled,initial*16384-1 do m[i]=0 end
         return m
     end
 
