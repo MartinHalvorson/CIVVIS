@@ -5057,6 +5057,11 @@ pub const GENES: &[Gene] = &[
     // were Listening Posts, 215 of them with a technology boost to steal on the
     // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
     Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
+    // 300-map live baseline boosted only 42.8% of techs and 32.7% of civics
+    // because in-progress study never parks at the 60% boost line when an
+    // Eureka or Inspiration is visibly imminent. Opt-in; see
+    // `advanced/research_parks_at_boost_line.rs`.
+    Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
