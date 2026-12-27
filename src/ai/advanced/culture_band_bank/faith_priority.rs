@@ -35,8 +35,7 @@ impl AdvancedAi {
             && g.players.iter().any(|player| {
                 player.id != pid
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && player.religion.is_some()
                     && self.faith_at_match_point(g, player.id)
             })
