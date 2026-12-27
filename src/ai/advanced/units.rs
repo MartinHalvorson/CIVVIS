@@ -1130,6 +1130,11 @@ impl AdvancedAi {
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
+                "great_general" | "great_admiral" | "comandante_general"
+                    if self.commanders_lead_the_frontline =>
+                {
+                    self.commander_frontline_step(g, pid, uid, plan)
+                }
                 "great_general" | "great_admiral" | "comandante_general" => {
                     self.base.commander_step(g, pid, uid)
                 }

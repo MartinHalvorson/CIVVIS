@@ -73,6 +73,7 @@ mod purchases_and_founds_go_once_a_turn;
 
 /// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+mod commanders_lead_the_frontline;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -4825,6 +4826,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `commanders-lead-the-frontline`: keep era-matched Great Generals, Great
+    /// Admirals, and Comandante Generals actively leading the frontline army
+    /// or fleet (`+5` CS and `+1` Movement within 2 tiles) while retiring
+    /// obsolete, duplicate, or peacetime-economic commanders. See
+    /// `advanced/commanders_lead_the_frontline.rs`. Opt-in.
+    commanders_lead_the_frontline: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11830,6 +11837,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            commanders_lead_the_frontline: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
