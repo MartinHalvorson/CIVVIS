@@ -80,9 +80,9 @@ impl AdvancedAi {
         if !self.envoy_holder_is_runaway(g, pid, holder) {
             return 0;
         }
-        let type_weight: i64 = match g.players[minor_id].city_state_type.as_deref() {
-            Some("scientific" | "industrial") => 60,
-            Some("cultural" | "trade") => 40,
+        let type_weight: i64 = match g.cs_type(&g.players[minor_id].civ) {
+            "scientific" | "industrial" => 60,
+            "cultural" | "trade" => 40,
             _ => 0,
         };
         (RUNAWAY_SUZ_SWING_PRIZE + type_weight) / needed
