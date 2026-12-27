@@ -5787,10 +5787,28 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
         g.unit_ids_at(defender_now).contains(&defender),
         "the occupancy index moves with it, or `units_at` hands out a stale id"
     );
+    assert_eq!(g.units[&hussar].pos, target, "and the Hussar follows");
 }
 
-/// A linked pair is pushed back as one. Where no tile takes both, the soldier
-/// goes and the link ends with it.
+/// Straight away first, else the tile clockwise of it, else the other.
+#[test]
+fn a_unit_pushed_back_goes_straight_away_if_it_can() {
+    let (g, target, ring) = controlled_game(5101);
+    let toward = g.map.direction_to(target, ring[0]).unwrap();
+    let ways = [3, 2, 4].map(|turn| g.map.step(target, toward + turn).unwrap());
+    for taken in 0..3 {
+        let mut g = g.clone();
+        let defender = g.spawn_unit("musketman", 1, target);
+        for pos in &ways[..taken] {
+            g.spawn_unit("musketman", 1, *pos);
+        }
+        assert!(g.force_retreat(defender, ring[0]));
+        assert_eq!(g.units[&defender].pos, ways[taken], "{taken} taken");
+    }
+}
+
+/// A linked pair is pushed back as one. Where no tile takes both, they stay, and the
+/// soldier pays for it.
 #[test]
 fn a_winged_hussar_pushes_a_linked_pair_back_together() {
     for room in [true, false] {
@@ -5808,14 +5826,10 @@ fn a_winged_hussar_pushes_a_linked_pair_back_together() {
         g.do_attack(0, hussar, target).expect("the attack resolves");
 
         let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
-        assert_ne!(soldier.pos, target);
-        if room {
-            assert_eq!(support.pos, soldier.pos);
-            assert_eq!(support.linked_to, Some(defender));
-        } else {
-            assert_eq!(support.pos, target);
-            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
-        }
+        assert_eq!(soldier.pos != target, room);
+        assert_eq!(support.pos, soldier.pos);
+        assert_eq!(support.linked_to, Some(defender));
+        assert_eq!(g.units[&hussar].pos == target, room);
         assert!(g.unit_ids_at(support.pos).contains(&tower));
     }
 }

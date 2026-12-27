@@ -14,6 +14,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
@@ -970,26 +971,18 @@ impl Game {
             }
         });
         let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
-        let mut plant_emissions = SmallList::<f64, 16>::filled(0.0, resources.len());
-        let emissions = self.emissions_factor();
         for (i, &resource) in resources.iter().enumerate() {
             accumulated[i] = (self.strategic_stockpile(pid, resource)
                 + self.strategic_resource_rate(pid, resource.as_str()))
             .min(capacity);
-            plant_emissions[i] = self
-                .fuel_resource_profile(resource.as_str())
-                .map_or(0.0, |(_, power, co2, _)| power * co2 * emissions);
         }
-        let unit_co2_mult =
-            (1.0 - self.tree_effect(pid, "unit_co2_reduction_pct") / 100.0).max(0.0);
-        let player = &mut self.players[pid];
-        let mut maintenance_emissions = 0.0;
-        player.strategic_resource_shortages.clear();
+        self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {
             let acc = accumulated[i];
             let demand = demands[i];
             let paid = acc.min(demand);
-            maintenance_emissions += paid * plant_emissions[i] * 0.5 * unit_co2_mult;
+            self.give_off_carbon(pid, resource, paid, Burner::Unit);
+            let player = &mut self.players[pid];
             player.strategic_resources.insert(resource, acc - paid);
             let penalty = fuel_shortage::unpaid_fuel_penalty(paid, demand);
             if penalty > 0 {
@@ -998,7 +991,6 @@ impl Game {
                     .insert(resource, penalty);
             }
         }
-        player.co2_emissions += maintenance_emissions;
         self.process_power(pid);
     }
 }

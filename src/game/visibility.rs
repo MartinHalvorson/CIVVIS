@@ -650,14 +650,13 @@ impl Game {
             return;
         }
         // Reaching for a seat mutably copies it, so ask before taking.
-        // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
-        // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
         let major = |player: &Player| player.is_major();
         let living_major = |player: &Player| player.alive && player.is_major();
         let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
+        let mut introduced = Vec::new();
         for (observer, subject) in [(first, second), (second, first)] {
             if self.has_met(observer, subject) {
                 continue;
@@ -708,30 +707,36 @@ impl Game {
             }
             self.players[observer].met.insert(subject);
             if between_majors {
-                self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
-                self.note_met_all_majors(observer);
+                introduced.push(observer);
             }
         }
+        self.note_meeting_moments(&introduced);
     }
 
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS`, +3, or +5 as
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD`.
-    pub(super) fn note_met_all_majors(&mut self, pid: usize) {
-        if self.players[pid].counters.contains_key("met_all_majors") {
+    /// Two civilizations have met (`60b714`). Each has a Moment for the other, or, once it
+    /// knows every living civilization, the one for that in its place: the first in the world
+    /// unless somebody else already knows them all.
+    fn note_meeting_moments(&mut self, introduced: &[usize]) {
+        if introduced.is_empty() {
             return;
         }
-        let outstanding = self.players.iter().any(|other| {
-            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
-        });
-        if outstanding {
-            return;
+        let majors: Vec<usize> = (self.players.iter())
+            .filter(|player| player.alive && player.is_major())
+            .map(|player| player.id)
+            .collect();
+        let knows_all =
+            |pid: usize| (majors.iter()).all(|&other| other == pid || self.has_met(pid, other));
+        let beaten = (majors.iter()).any(|pid| !introduced.contains(pid) && knows_all(*pid));
+        let moments: Vec<&str> = (introduced.iter())
+            .map(|&pid| match (knows_all(pid), beaten) {
+                (false, _) => "MOMENT_PLAYER_MET_MAJOR",
+                (true, true) => "MOMENT_PLAYER_MET_ALL_MAJORS",
+                (true, false) => "MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD",
+            })
+            .collect();
+        for (&pid, moment) in introduced.iter().zip(moments) {
+            self.add_historic_moment(pid, moment);
         }
-        self.first_historic_moment(
-            pid,
-            "met_all_majors",
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS"),
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD"),
-        );
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
