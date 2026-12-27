@@ -75,6 +75,14 @@ The check reports the difference explicitly:
 While your PR is a **draft**, a collision is reported as a notice and does not
 fail the run. It only blocks once you mark the PR ready.
 
+A draft titled `Experiment` collides with nobody. It is made to measure
+something and is closed, never merged (`docs/VERSION_CONTROL.md`, "An
+experiment on a runner"), so no PR has to name it and it needs no note. Two of
+them, open over 357 and 450 files, were named by at least 42 refused ships in
+ten hours of 2026-12-26. Marked ready, or under another title, it is compared
+like any other PR, and when it is the PR being checked it is compared with
+every other one.
+
 ### Resolving a collision
 
 Coordinate in the **older** PR — its author started first. Then either:

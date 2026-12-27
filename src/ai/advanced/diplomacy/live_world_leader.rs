@@ -26,14 +26,20 @@
 //!   claims `A` only with [`CLAIM_VOTES`] votes, or [`OUTVOTE_VOTES`] from the
 //!   floor on.
 //!
-//! The mod also reads the last session's votes and buys votes on the other
-//! resolutions of a racer. Neither is modelled, so a racer earns less here than
-//! in a real game.
+//! **The other resolutions.** With `racer-spends-its-idle-favor` a racing seat
+//! splits the Favor that ballot left evenly over them
+//! ([`AdvancedAi::racer_splits_its_favor`]) and repeats the option and target
+//! that won a kind of resolution earlier in the game
+//! ([`AdvancedAi::vote_that_won_before`]); without it a seat that does not play
+//! for Diplomacy casts its one free vote on each. In a real game the mod also
+//! buys a few counts read off older games and sizes a World Leader claim from
+//! the last session. Neither is modelled.
 //!
 //! Off a bench seat that plays as a live one this does nothing: a tournament
 //! seat keeps the planner's ballots, and a real game keeps the mod's.
 
 use super::*;
+use crate::game::CongressResolution;
 
 /// From here on the rivals vote as one against the leader of the race.
 const GANGED_DVP: i64 = 16;
@@ -65,6 +71,57 @@ impl AdvancedAi {
             Some(VictoryTarget::Science) => self.science_seat_races_the_congress,
             _ => self.domination_and_adaptive_race_the_congress,
         }
+    }
+
+    /// `racer-spends-its-idle-favor`: whether this bench seat splits what its
+    /// World Leader ballot left over the session's other resolutions, as the
+    /// mod does for a racing seat (`CivvisRacerIdleVotes`). The votes are
+    /// [`AdvancedAi::diplomat_budget_congress_votes`]'s: an even share of the
+    /// bank each, at most one vote more than there are rivals.
+    pub(in crate::ai::advanced) fn racer_splits_its_favor(&self) -> bool {
+        self.racer_spends_its_idle_favor && self.keeps_its_assignment && self.races_the_congress()
+    }
+
+    /// Keep what the last session decided: each law in force, which every
+    /// player is shown. A law outlasts the session after its own by a turn, so
+    /// a seat that looks each turn misses none.
+    pub(super) fn note_congress_results(&mut self, g: &Game) {
+        if !self.racer_splits_its_favor() {
+            return;
+        }
+        for law in &g.active_congress_effects {
+            self.congress_results.insert(
+                law.resolution.clone(),
+                format!("{}:{}", law.outcome, law.target),
+            );
+        }
+    }
+
+    /// The option and target that won this kind of resolution the last time
+    /// this game voted on it, where a racing seat repeats it
+    /// (`CivvisRacerLastWinner`). Not a penalty on ourselves, a target no longer
+    /// offered, or a World Religion vote for a rival's faith or against our own.
+    pub(in crate::ai::advanced) fn vote_that_won_before(
+        &self,
+        g: &Game,
+        pid: usize,
+        resolution: &CongressResolution,
+    ) -> Option<String> {
+        if !self.racer_splits_its_favor() {
+            return None;
+        }
+        let won = self.congress_results.get(&resolution.id)?;
+        let (outcome, target) = Game::congress_choice_parts(won);
+        if outcome == "B" && *target == pid.to_string() {
+            return None;
+        }
+        if resolution.id == "world_religion" {
+            let ours = g.players[pid].religion.as_deref() == Some(target);
+            if (outcome == "A") != ours {
+                return None;
+            }
+        }
+        resolution.choices.contains(won).then(|| won.clone())
     }
 
     /// `(choice, votes)` the live seat's mod would cast on World Leader now, or
@@ -160,7 +217,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{CongressResolution, CongressSession};
+    use crate::game::{CongressEffect, CongressSession};
 
     /// Six players at Quick speed, one World Leader vote and one other, with
     /// our seat's `points` and `favor` and the best rival's `lead`.
@@ -251,6 +308,77 @@ mod tests {
             arm(&mut ai);
             assert_eq!(ballot(&ai, &g), claims, "{target:?} with its rule");
         }
+    }
+
+    #[test]
+    fn a_racer_spends_what_the_claim_left_on_the_other_resolutions() {
+        let trade_votes = |armed: bool, races: bool, points: i64, favor: f64| {
+            let mut g = session(points, favor, 9);
+            let mut ai = seat(Some(VictoryTarget::Domination));
+            if races {
+                ai.enable_domination_and_adaptive_race_the_congress();
+            }
+            if armed {
+                ai.enable_racer_spends_its_idle_favor();
+            }
+            ai.vote_in_congress(&mut g, 0, GrandStrategy::Conquest);
+            let session = g.congress.as_ref().expect("the session is open");
+            session.resolutions[0]
+                .ballots
+                .get(&0)
+                .map_or(0, |(_, votes)| *votes)
+        };
+        // No claim to make with 100 Favor: six votes, one more than there are
+        // rivals, for 90. The claim of a leader at 14 takes 330 of its 400.
+        assert_eq!(trade_votes(true, true, 8, 100.0), 6);
+        assert_eq!(trade_votes(true, true, 14, 400.0), 5);
+        // Without the rule, or for a seat that does not race: the free vote.
+        for (armed, races) in [(false, true), (true, false)] {
+            assert!(trade_votes(armed, races, 8, 100.0) <= 1, "{armed} {races}");
+        }
+    }
+
+    #[test]
+    fn a_racer_repeats_the_vote_that_won() {
+        let again = |armed: bool, id: &str, outcome: &str, target: &str, ours: Option<&str>| {
+            let mut g = session(8, 100.0, 9);
+            g.players[0].religion = ours.map(Into::into);
+            g.active_congress_effects = vec![CongressEffect {
+                resolution: id.into(),
+                outcome: outcome.into(),
+                target: target.into(),
+                expires: 201,
+            }];
+            let mut ai = seat(Some(VictoryTarget::Culture));
+            ai.enable_culture_and_religion_race_the_congress();
+            if armed {
+                ai.enable_racer_spends_its_idle_favor();
+            }
+            ai.note_congress_results(&g);
+            g.active_congress_effects.clear();
+            let ballot = CongressResolution {
+                id: id.into(),
+                title: String::new(),
+                choices: ["A:0", "B:0", "A:3", "B:3", "A:Islam", "B:Islam"]
+                    .map(String::from)
+                    .to_vec(),
+                ballots: Default::default(),
+            };
+            ai.vote_that_won_before(&g, 0, &ballot)
+        };
+        let vote = |choice: &str| Some(choice.to_string());
+        assert_eq!(again(true, "trade_policy", "B", "3", None), vote("B:3"));
+        assert_eq!(again(true, "trade_policy", "A", "0", None), vote("A:0"));
+        assert_eq!(again(false, "trade_policy", "B", "3", None), None);
+        // A penalty on ourselves, and a player no longer on the ballot.
+        assert_eq!(again(true, "trade_policy", "B", "0", None), None);
+        assert_eq!(again(true, "trade_policy", "A", "5", None), None);
+        // A faith is strengthened if it is ours and condemned if it is not.
+        let faith = |outcome, ours| again(true, "world_religion", outcome, "Islam", ours);
+        assert_eq!(faith("A", Some("Islam")), vote("A:Islam"));
+        assert_eq!(faith("B", Some("Islam")), None);
+        assert_eq!(faith("A", None), None);
+        assert_eq!(faith("B", None), vote("B:Islam"));
     }
 
     #[test]

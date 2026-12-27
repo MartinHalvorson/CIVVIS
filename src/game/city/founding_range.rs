@@ -84,7 +84,7 @@ pub(in crate::game) struct LandAreas {
 }
 
 /// Room for every major's view and the board itself, on each thread.
-const AREAS_KEPT: usize = 16;
+const AREAS_KEPT: usize = crate::game::vision_memo::BOARDS_KEPT;
 
 thread_local! {
     /// Each with the state of the tiles it was last asked for. The most
