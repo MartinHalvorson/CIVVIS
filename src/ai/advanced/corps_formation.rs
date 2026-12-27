@@ -114,11 +114,23 @@ impl AdvancedAi {
             })
             .map(|u| u.pos)
             .min()
+            .or_else(|| {
+                g.cities
+                    .values()
+                    .filter(|c| {
+                        c.owner != pid
+                            && g.is_at_war(pid, c.owner)
+                            && g.players[pid].explored.contains(&c.pos)
+                    })
+                    .map(|c| c.pos)
+                    .min()
+            })
     }
 
     /// Order `(survivor, consumed)` so the merged formation stays on the better
-    /// tactical plot (friendly city garrison first, then closer to the active
-    /// front, then higher HP/promotions).
+    /// tactical plot during an active war or threat (friendly city garrison
+    /// first, then closer to the active front, then higher HP/promotions). At
+    /// peace with no active front, keep deterministic `min(id)` order.
     fn planning_formation_order(
         &self,
         g: &Game,
@@ -127,21 +139,20 @@ impl AdvancedAi {
         first: u32,
         second: u32,
     ) -> (u32, u32) {
+        let Some(front) = focus else {
+            return (first.min(second), first.max(second));
+        };
         let key = |uid: u32| {
             let u = &g.units[&uid];
             let in_friendly_city = g
                 .city_at(u.pos)
                 .is_some_and(|cid| g.cities[&cid].owner == pid);
-            let front_proximity = focus.map_or(0, |f| -g.wdist(u.pos, f));
-            let active_tie = if focus.is_some() {
-                (u.promotions.len(), u.hp)
-            } else {
-                (0, 0)
-            };
+            let front_proximity = -g.wdist(u.pos, front);
             (
                 in_friendly_city,
                 front_proximity,
-                active_tie,
+                u.promotions.len(),
+                u.hp,
                 std::cmp::Reverse(uid),
             )
         };
