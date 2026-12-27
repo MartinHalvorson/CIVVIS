@@ -207,7 +207,7 @@ impl AdvancedAi {
         homes.sort_unstable();
         let (home, mut next) = homes.into_iter().take(8).find_map(|(_, home)| {
             let distance = g.route_distance(uid, home, 0)?;
-            if distance == 0 || distance > max_dist {
+            if distance == 0 || distance > max_dist as usize {
                 return None;
             }
             g.route_step(uid, home, 0)
