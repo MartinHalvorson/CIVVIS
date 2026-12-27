@@ -198,6 +198,138 @@ fn a_guru_can_heal_before_the_apostles_attack_is_checked() {
 }
 
 #[test]
+fn a_promotion_can_hide_an_offscreen_crossbow_hit() {
+    // Rome's Heavy Chariot, T70. PROMOTION_CHARGE took it from 42 to
+    // 92 before the Crossbowman's next turn.
+    let before: StateSnapshot = serde_json::from_value(json!({
+        "turn":70, "seat":{"local_player":3},
+        "units":[{"id":1_507_343,"kind":"UNIT_CROSSBOWMAN","x":13,"y":13,
+                  "hp":100,"attacks_remaining":1}],
+        "rivals":[{"player":1,"at_war":true,"units":[
+            {"id":1_966_083,"kind":"UNIT_HEAVY_CHARIOT","x":13,"y":11,"hp":84}
+        ]}]
+    }))
+    .unwrap();
+    let mut during = before.clone();
+    during.frame = 1;
+    during.units[0].attacks_remaining = Some(0);
+    during.rivals[0].units[0].hp = 42.0;
+    let mut after = before.clone();
+    after.turn += 1;
+    after.rivals[0].units[0].hp = 92.0;
+    let order = IssuedOrder {
+        subject: Some(1_507_343),
+        pos: Some((13, 11)),
+        ..shot()
+    };
+    let evidence = [
+        own_move(70, false),
+        json!({"kind":"strike","turn":70,"unit":1_507_343,"verb":"RANGE_ATTACK","x":13,"y":11}),
+    ];
+    let check = |states: &[StateSnapshot], events: &[serde_json::Value], orders: &[IssuedOrder]| {
+        verify_order_later(
+            &order,
+            70,
+            &before,
+            &after,
+            &Snapshot::from_chunks(&[]),
+            events,
+            Later {
+                states,
+                same_turn_orders: orders,
+                ..Default::default()
+            },
+        )
+    };
+    let states = std::slice::from_ref(&during);
+    let orders = std::slice::from_ref(&order);
+    let observed = check(states, &evidence, orders);
+    assert_eq!(observed, Verdict::Unverifiable);
+    let miss = failed("target_unharmed");
+    assert_eq!(check(&[], &evidence, orders), miss);
+    assert_eq!(check(states, &evidence, &[]), miss);
+    assert_eq!(
+        check(&[during.clone(), during.clone()], &evidence, orders),
+        miss
+    );
+    assert_eq!(check(states, &evidence[..1], orders), miss);
+    assert_eq!(check(states, &evidence[1..], orders), miss);
+    let unrelated = |change: fn(&mut StateSnapshot)| {
+        let mut other = during.clone();
+        change(&mut other);
+        assert_eq!(check(&[other], &evidence, orders), miss);
+    };
+    unrelated(|s| s.frame += 1);
+    unrelated(|s| s.turn += 1);
+    unrelated(|s| s.seat.local_player += 1);
+    unrelated(|s| s.units[0].attacks_remaining = Some(1));
+    unrelated(|s| s.units[0].attacks_remaining = None);
+    unrelated(|s| s.units[0].kind = "UNIT_ARCHER".into());
+    unrelated(|s| s.units[0].x += 1);
+    unrelated(|s| s.rivals[0].at_war = false);
+    unrelated(|s| s.rivals[0].units[0].hp = 84.0);
+    unrelated(|s| s.rivals[0].units[0].hp = 0.0);
+    unrelated(|s| s.rivals[0].units[0].id += 1);
+    unrelated(|s| s.rivals[0].units[0].kind = "UNIT_WARRIOR".into());
+    unrelated(|s| s.rivals[0].units[0].y += 1);
+    unrelated(|s| s.rivals[0].units.clear());
+    unrelated(|s| {
+        // The injured namesake belongs to a third player.
+        let mut other = s.rivals[0].clone();
+        other.player = 2;
+        s.rivals[0].units[0].hp = 84.0;
+        s.rivals[0].units[0].x += 1;
+        s.rivals.push(other);
+    });
+    for other in [
+        order.clone(),
+        IssuedOrder {
+            subject: Some(9),
+            ..order.clone()
+        },
+        IssuedOrder {
+            pos: Some((14, 11)),
+            ..order.clone()
+        },
+        IssuedOrder {
+            kind: "city_strike".into(),
+            subject: Some(3),
+            verb: None,
+            pos: order.pos,
+        },
+    ] {
+        assert_eq!(check(states, &evidence, &[order.clone(), other]), miss);
+    }
+    let extra = |event| {
+        check(
+            states,
+            &[evidence[0].clone(), evidence[1].clone(), event],
+            orders,
+        )
+    };
+    assert_eq!(extra(evidence[1].clone()), miss);
+    assert_eq!(
+        extra(json!({"kind":"order_refused","turn":70,"unit":1_507_343,"verb":"RANGE_ATTACK"})),
+        miss
+    );
+    assert_eq!(
+        extra(json!({"kind":"range_attack_refused","turn":70,"unit":1_507_343,"x":13,"y":11})),
+        failed("host_refused_strike")
+    );
+    let mut refusals = HostOrderRefusals::default();
+    for t in 70..70 + ORDER_REFUSAL_STRIKES {
+        refusals.observe(
+            &[OrderCheck {
+                order: order.clone(),
+                verdict: observed.clone(),
+            }],
+            t,
+        );
+    }
+    assert!(refusals.seen.is_empty());
+}
+
+#[test]
 fn the_log_reader_keeps_one_sign_a_turn() {
     let file =
         std::env::temp_dir().join(format!("civvis-unseen-fights-{}.jsonl", std::process::id()));
