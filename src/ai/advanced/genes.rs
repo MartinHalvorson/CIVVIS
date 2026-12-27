@@ -5496,6 +5496,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `trade-routes-price-policies-bonuses-and-jumpstarts`: price Democracy/Wisselbanken/policy/Suzerain trade-route multipliers, young-city domestic jumpstarts, and first-route Diplomatic Visibility.
+    // See `advanced/trade_routes_price_policies_bonuses_and_jumpstarts.rs`.
+    Gene {
+        tag: "trade-routes-price-policies-bonuses-and-jumpstarts",
+        field: "trade_routes_price_policies_bonuses_and_jumpstarts",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_trade_routes_price_policies_bonuses_and_jumpstarts,
+        disable: AdvancedAi::disable_trade_routes_price_policies_bonuses_and_jumpstarts,
+    },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

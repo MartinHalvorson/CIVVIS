@@ -1169,6 +1169,9 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `trade-routes-price-policies-bonuses-and-jumpstarts`: price Democracy/Wisselbanken/policy/Suzerain trade-route multipliers, young-city domestic jumpstarts, and first-route Diplomatic Visibility.
+        /// See `advanced/trade_routes_price_policies_bonuses_and_jumpstarts.rs`.
+        trade_routes_price_policies_bonuses_and_jumpstarts => enable_trade_routes_price_policies_bonuses_and_jumpstarts, disable_trade_routes_price_policies_bonuses_and_jumpstarts;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

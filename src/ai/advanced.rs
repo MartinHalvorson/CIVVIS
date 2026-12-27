@@ -8980,6 +8980,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `trade-routes-price-policies-bonuses-and-jumpstarts`: price Democracy/Wisselbanken/policy/Suzerain trade-route multipliers, young-city domestic jumpstarts, and first-route Diplomatic Visibility.
+    /// See `advanced/trade_routes_price_policies_bonuses_and_jumpstarts.rs`.
+    trade_routes_price_policies_bonuses_and_jumpstarts: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -9634,6 +9637,8 @@ pub use genes::{
 
 /// Opt-in gene `liberation-prices-favor-suzerainty-and-grievances`; see `advanced/liberation_prices_favor_suzerainty_and_grievances.rs`.
 mod liberation_prices_favor_suzerainty_and_grievances;
+/// Opt-in gene `trade-routes-price-policies-bonuses-and-jumpstarts`; see `advanced/trade_routes_price_policies_bonuses_and_jumpstarts.rs`.
+mod trade_routes_price_policies_bonuses_and_jumpstarts;
 /// Every `enable_*` / `disable_*` capability toggle lives in its own file.
 ///
 /// The other half of the same problem: the toggle pair is the second anchor a
@@ -11908,6 +11913,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            trade_routes_price_policies_bonuses_and_jumpstarts: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
@@ -22450,6 +22456,15 @@ impl AdvancedAi {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
         value += self.early_route_production_premium(g, yields);
+        value += self.trade_route_policy_and_jumpstart_bonus(
+            g,
+            pid,
+            origin,
+            city,
+            strategy,
+            observed.is_some(),
+            yields,
+        );
 
         value
     }
