@@ -272,6 +272,83 @@ fn the_held_declaration_buys_the_breaker_once() {
     assert!(!ai.buy_domination_breaker(&mut g, 0, &plan));
 }
 
+/// Angkor Thom on turn 55 (`rhai5-ffa-20261227T182221Z`): two enemy soldiers
+/// at our capital's door, and our own Warriors within reach of the target.
+#[test]
+fn a_besieged_capital_buys_no_breaker() {
+    let mut g = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let capital = g.player_city_ids(0)[0];
+    let home = g.cities[&capital].pos;
+    let land = |g: &Game, from: Pos, gap: std::ops::RangeInclusive<i32>| {
+        let mut tiles: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| gap.contains(&g.wdist(**pos, from)) && !g.rules.is_water(tile))
+            .map(|(pos, _)| *pos)
+            .collect();
+        tiles.sort();
+        tiles
+    };
+    let site = land(&g, home, 9..=12)[0];
+    g.place_city(1, site, None);
+    let target = g.player_city_ids(1)[0];
+    let city = g.cities.get_mut(&target).unwrap();
+    city.wall_hp = 100;
+    city.buildings.push(crate::name!("walls"));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 10.0;
+    g.at_war.insert((0, 1));
+    g.turn = 60;
+    g.host_observed = Arc::new(g.wdisk(home, 9).into_iter().collect());
+    let front = land(&g, site, 2..=2)[0];
+    g.spawn_unit("warrior", 0, front);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_domination_target_gets_its_breaker();
+    ai.enable_besieged_capital_holds_the_chest();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    let mut besieged = g.clone();
+    for at in land(&g, home, 2..=2).into_iter().take(2) {
+        besieged.spawn_unit("warrior", 1, at);
+    }
+    assert!(!ai.buy_domination_breaker(&mut besieged, 0, &plan));
+    assert_eq!(besieged.players[0].gold, 500.0);
+
+    // It is the hold on the chest that stops it, not the soldiers themselves.
+    let mut unheld = AdvancedAi::targeting(VictoryTarget::Domination);
+    unheld.enable_domination_target_gets_its_breaker();
+    assert!(unheld.buy_domination_breaker(&mut besieged, 0, &plan));
+
+    // The same war with nobody at the door still buys the Ram.
+    assert!(ai.buy_domination_breaker(&mut g, 0, &plan));
+    assert!(g.players[0].gold < 500.0);
+    assert!(g
+        .units
+        .values()
+        .any(|unit| unit.owner == 0 && unit.kind == "battering_ram"));
+}
+
 #[test]
 fn a_ram_walks_to_the_army_before_the_war() {
     let (mut g, ai, plan, home, target) = case(true);
@@ -402,4 +479,39 @@ fn domination_breaker_claim_releases_when_invalid_or_off() {
     // Off or legacy/frozen rival: always false.
     let (g_off, ai_off, plan_off, home_off, _) = case(false);
     assert!(!ai_off.domination_breaker_claim_holds(&g_off, 0, home_off, &plan_off, &ram));
+}
+
+/// Series 3 Game 6 p2 SiegeTheDay t65 Angkor Thom: under `GrandStrategy::Recovery`
+/// at peace, `domination_breach_target` fell through to the pre-war capital
+/// fallback and queued a `battering_ram` that `advanced_production` immediately
+/// vetoed at `-10000` and replaced with a `settler` on the same frame. Skip the
+/// pre-war fallback during Recovery for planning seats while keeping active war
+/// targets, non-Recovery plans, and frozen/legacy parity intact.
+#[test]
+fn recovery_at_peace_skips_prewar_breaker_fallback_with_frozen_parity() {
+    let (mut g, ai, mut plan, home, target) = case(true);
+    plan.strategy = GrandStrategy::Recovery;
+
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
+    assert!(ai.claim_domination_breaker(&mut g, 0, &plan).is_none());
+    assert_eq!(head(&g, home), None);
+
+    // An active war target still resolves under Recovery.
+    let mut war_plan = plan.clone();
+    war_plan.target_player = Some(1);
+    war_plan.target_city = Some(target);
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.domination_breach_target(&g, 0, &war_plan), Some(target));
+    g.at_war.clear();
+
+    // Frozen rival chair preserves pre-fix fallback selection.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.domination_breach_target(&g, 0, &plan), Some(target));
+
+    // Legacy controller preserves pre-fix fallback selection.
+    let mut legacy = AdvancedAi::legacy();
+    legacy.victory_target = Some(VictoryTarget::Domination);
+    legacy.enable_domination_target_gets_its_breaker();
+    assert_eq!(legacy.domination_breach_target(&g, 0, &plan), Some(target));
 }
