@@ -12608,8 +12608,22 @@ impl AdvancedAi {
         self.war_policy_observe(g, pid);
     }
 
+    // Both native transfers and the live board remap keep the location of
+    // a captured city. Its new owner can be a third party, even while the
+    // intended rival is alive and still a legal target.
+    fn campaign_city_changed(g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        plan.target_city.is_some_and(|id| {
+            g.cities
+                .get(&id)
+                .is_none_or(|city| city.owner == pid || plan.target_player != Some(city.owner))
+        })
+    }
+
     fn plan_stale(&self, g: &Game, pid: usize) -> bool {
         let Some(plan) = &self.plan else { return true };
+        if Self::campaign_city_changed(g, pid, plan) {
+            return true;
+        }
         // `capture-go-or-stand-down`: the ledger stood the target down this
         // turn; re-assess now rather than on the cadence.
         if plan
@@ -12665,11 +12679,6 @@ impl AdvancedAi {
                 || (plan.target_player != Some(forced)
                     && self.campaign_target_legal(g, pid, forced))
             {
-                return true;
-            }
-        }
-        if let Some(cid) = plan.target_city {
-            if !g.cities.get(&cid).map(|c| c.owner != pid).unwrap_or(false) {
                 return true;
             }
         }

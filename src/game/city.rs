@@ -3545,9 +3545,9 @@ impl Game {
     /// answer asks none.
     ///
     /// A clone keeps nothing, and it is off unless a driver turns it on. The
-    /// spectator session does, for the length of one seat's turn; the live
-    /// Civilization VI seat, the gene screen and `simulate` do not, and play
-    /// exactly as they did.
+    /// spectator session does, for the length of one seat's turn, and the live
+    /// Civilization VI seat for the length of one plan; the gene screen and
+    /// `simulate` do not, and play exactly as they did.
     ///
     /// [`Game::audit_rival_yields`] checks the answers: with it on, every
     /// reused yield is derived again and compared. It cannot check for a

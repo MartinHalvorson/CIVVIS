@@ -317,6 +317,19 @@ pub(crate) fn translate_with_pos(
         Action::SendEnvoy { player } => bridge.minor("envoy", *player, "GIVE_INFLUENCE_TOKEN"),
         // The mod pays the host's own price, or refuses.
         Action::LevyMilitary { player } => bridge.minor("levy", *player, "LEVY_MILITARY"),
+        // Only the host's current, unblocked offer for our own civilization
+        // crosses. Calling a hostile Emergency can put its members at war.
+        Action::CallSpecialSession { request } => {
+            let cost = civvis::game::SPECIAL_SESSION_FAVOR;
+            if *request != mirror::HOST_AID_REQUEST
+                || state.frame != 0
+                || state.request_aid_cost != Some(cost)
+                || !state.favor.is_some_and(|f| f.is_finite() && f >= cost)
+            {
+                return None;
+            }
+            seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
+        }
 
         // ---- not sent
         //
@@ -329,7 +342,6 @@ pub(crate) fn translate_with_pos(
         Action::AcceptDeal { .. }
         | Action::RejectDeal { .. }
         | Action::CongressVote { .. }
-        | Action::CallSpecialSession { .. }
         | Action::EndTurn
         | Action::AssignGovernor { .. }
         // The caller folds every policy change into one order for the deck.
