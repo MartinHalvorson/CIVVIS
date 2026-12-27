@@ -781,6 +781,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `research-unlocks-early-luxuries-and-improvements`; see
+        /// `advanced/research_unlocks_early_luxuries_and_improvements.rs`.
+        research_unlocks_early_luxuries_and_improvements => enable_research_unlocks_early_luxuries_and_improvements, disable_research_unlocks_early_luxuries_and_improvements;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

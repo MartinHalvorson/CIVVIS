@@ -7501,6 +7501,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `research-unlocks-early-luxuries-and-improvements`: unlock cheap Ancient
+    /// luxury-connecting and high-density improvement techs (`mining`,
+    /// `animal_husbandry`, `irrigation`, `masonry`, `sailing`). See
+    /// `advanced/research_unlocks_early_luxuries_and_improvements.rs`. Opt-in.
+    research_unlocks_early_luxuries_and_improvements: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11101,6 +11106,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod research_unlocks_early_luxuries_and_improvements;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -11864,6 +11870,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            research_unlocks_early_luxuries_and_improvements: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
