@@ -118,6 +118,7 @@ impl AdvancedAi {
         ys
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn cs_liang_and_seastead_bonus(
         &self,
         g: &Game,
