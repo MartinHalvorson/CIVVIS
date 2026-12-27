@@ -4,6 +4,13 @@
 use super::{IssuedOrder, Readback};
 use serde_json::Value;
 
+fn sent_to(event: &Value, turn: u32, rival: i64) -> bool {
+    event["kind"] == "deal_offer"
+        && event["turn"] == turn
+        && event["target"] == rival
+        && event["submitted"] == true
+}
+
 // CivvisControlAgent emits the base verb after unpacking barter or a GPT cap.
 // The sale arm records a floor, while a purchase names its direction.
 fn submitted(event: &Value, order: &IssuedOrder, turn: u32, rival: i64) -> bool {
@@ -34,16 +41,21 @@ fn submitted(event: &Value, order: &IssuedOrder, turn: u32, rival: i64) -> bool 
         }
         _ => verb,
     };
-    event["kind"] == "deal_offer"
-        && event["turn"] == turn
-        && event["target"] == rival
+    sent_to(event, turn, rival)
         && event["verb"] == wire
-        && event["submitted"] == true
         && match order.kind.as_str() {
             "buy" => event["direction"] == "buy",
             "sell" => event["direction"].is_null() && event["floor"].is_number(),
             _ => false,
         }
+}
+
+/// Older replies carry no request verb. An order replayed against this
+/// board may have asked for something else entirely.
+pub(super) fn conflicting_offer(ask: &Readback, rival: i64) -> bool {
+    ask.evidence.iter().any(|event| {
+        sent_to(event, ask.turn, rival) && !submitted(event, ask.order, ask.turn, rival)
+    })
 }
 
 fn crossed(board: &Value, turn: u32, rival: i64) -> bool {

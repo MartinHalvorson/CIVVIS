@@ -37,9 +37,11 @@ on:
       - crates/civvis-world/src/world.rs
       - src/ai.rs
       - src/ai/advanced.rs
+      - src/ai/advanced/march_moves.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
       - src/ai/advanced/siege_train.rs
+      - src/ai/advanced/tactics.rs
       - src/bin/civvis_orders.rs
       - src/bin/civvis_orders/closed_ground.rs
       - src/bin/civvis_orders/decision.rs
