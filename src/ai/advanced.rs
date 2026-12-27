@@ -24134,6 +24134,11 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Whether `fast-cities-build-the-builders` is enabled on this seat.
+    pub fn fast_cities_build_the_builders_on(&self) -> bool {
+        self.base.fast_cities_build_the_builders
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {

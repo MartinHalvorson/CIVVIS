@@ -126,10 +126,3 @@ impl BasicAi {
         my_turns > hard_max && has_double_prod_core
     }
 }
-
-impl super::advanced::AdvancedAi {
-    /// Whether `fast-cities-build-the-builders` is enabled on this seat.
-    pub fn fast_cities_build_the_builders_on(&self) -> bool {
-        self.base.fast_cities_build_the_builders
-    }
-}
