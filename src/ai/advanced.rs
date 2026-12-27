@@ -8976,6 +8976,11 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// `safe-cities-keep-victory-progress-during-war`: safe interior cities
+    /// preserve victory-closing district and Space Race project priority when
+    /// war flips `plan.strategy` to `Recovery` or `Conquest`. See
+    /// `advanced/safe_cities_keep_victory_progress_during_war.rs`. Off by default.
+    safe_cities_keep_victory_progress_during_war: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -9781,6 +9786,8 @@ mod retainers_leads_an_amenity_crisis;
 mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+/// `safe-cities-keep-victory-progress-during-war`: see the module.
+mod safe_cities_keep_victory_progress_during_war;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;
@@ -11903,6 +11910,7 @@ impl AdvancedAi {
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
+            safe_cities_keep_victory_progress_during_war: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,

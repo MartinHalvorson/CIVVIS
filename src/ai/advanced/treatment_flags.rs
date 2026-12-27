@@ -1161,6 +1161,11 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Opt-in gene `safe-cities-keep-victory-progress-during-war`: safe
+        /// interior cities preserve victory-closing district & Space Race
+        /// priority during wartime Recovery/Conquest; see
+        /// `advanced/safe_cities_keep_victory_progress_during_war.rs`.
+        safe_cities_keep_victory_progress_during_war => enable_safe_cities_keep_victory_progress_during_war, disable_safe_cities_keep_victory_progress_during_war;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

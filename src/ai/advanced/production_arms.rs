@@ -815,6 +815,15 @@ impl AdvancedAi {
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
             + self.encampment_seal_bonus(g, pid, family.as_str(), *pos)
+            + self.safe_city_war_victory_district_bonus(
+                g,
+                pid,
+                city,
+                family.as_str(),
+                spaceport_count,
+                plan,
+                threatened,
+            )
     }
 
     /// The `Item::Wonder` arm: what `wonder` is worth to this city.
@@ -1242,7 +1251,7 @@ impl AdvancedAi {
                         + if plan.strategy == GrandStrategy::Science {
                             650.0
                         } else {
-                            0.0
+                            self.safe_city_war_victory_project_bonus(g, pid, city, plan, threatened)
                         }
                 }
                 _ if !spec.completion_gpp.is_empty()
