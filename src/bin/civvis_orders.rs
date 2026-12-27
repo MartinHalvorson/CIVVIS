@@ -4929,7 +4929,10 @@ fn spends_unit_action(verb: &str) -> bool {
             | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
-    )
+            | "BUILD_ROAD"
+            | "PILLAGE_ROUTE"
+            | "REPAIR_ROUTE"
+    ) || verb.starts_with("REMOVE_IMPROVEMENT:")
 }
 
 /// Defer stationary `RANGE_ATTACK` orders for a unit that is currently stacked
