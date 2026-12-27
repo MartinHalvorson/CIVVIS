@@ -2497,6 +2497,8 @@ struct KeptThreatReach {
     /// not reach: it goes round what the flood tried to enter, and he may stand
     /// behind what it could not.
     commanded: [f64; 2],
+    /// Who and where they all were then: while it is the same list, nobody asks again.
+    commanders: Arc<Vec<GreatCommander>>,
     patrols: AirPatrols,
     /// For a kept [`Game::reachable`] answer, the parents of its flood once
     /// someone walked back from it (`Game::pass_through_destination`). They
@@ -2520,7 +2522,12 @@ impl KeptThreatReach {
             ([kept, kept_peer], Some(peer)) => same(kept, mover) && same(kept_peer, peer),
             _ => false,
         };
-        if !movers_hold || self.commanded != g.commanded_movement(mover, peer) {
+        if !movers_hold {
+            return false;
+        }
+        if !Arc::ptr_eq(&self.commanders, &g.great_commanders)
+            && self.commanded != g.commanded_movement(mover, peer)
+        {
             return false;
         }
         let mut kept = self.occupants.iter();
