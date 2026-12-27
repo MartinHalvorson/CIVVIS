@@ -7517,6 +7517,11 @@ pub struct AdvancedAi {
     /// `advanced/diplomacy/live_world_leader.rs`.
     #[allow(dead_code)]
     racer_spends_its_idle_favor: bool,
+    /// `racer-wastes-no-late-ballot`: a racing seat near the Diplomatic
+    /// Victory votes against itself only from 19 points. Live only, like the
+    /// two above. See `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_wastes_no_late_ballot: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -11861,6 +11866,7 @@ impl AdvancedAi {
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
+            racer_wastes_no_late_ballot: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
