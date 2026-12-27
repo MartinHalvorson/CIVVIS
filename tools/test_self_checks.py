@@ -21,6 +21,12 @@ import self_checks  # noqa: E402
 A_GAME = """#!/usr/bin/env python3
 import os, sys
 at = sys.argv.index
+if sys.argv[1] == "simulate":
+    if sys.argv[at("--seed") + 1] == "71" and os.environ.get("CIVVIS_LENS_AUDIT"):
+        sys.exit("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\nCIVVIS_LENS_AUDIT: turn 9")
+    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": ""}.get(
+        sys.argv[at("--seed") + 1], "[5.1s]\\nWinner: China (player 3) by score on turn 250"))
+    sys.exit(0)
 if sys.argv[at("--replay-game") + 1] == "1" and os.environ.get("CIVVIS_LENS_AUDIT"):
     sys.stderr.write("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\n"
                      "CIVVIS_LENS_AUDIT: turn 9\\n  left: 1\\n right: 2\\n"
@@ -74,9 +80,33 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("exit 0, and no game was written", said)
 
+    def test_games_of_every_kind_are_drawn_from_their_seed_alone(self) -> None:
+        status, said = self.run_it("--shapes", "4")
+        self.assertEqual(status, 1)
+        self.assertIn("game 1 stopped at src/game/lens.rs:12:5\nCIVVIS_LENS_AUDIT: turn 9", said)
+        self.assertIn("  played: civvis simulate --seed 71 --players ", said)
+        self.assertIn("  again: python3 tools/self_checks.py --shapes 1 --seed 71\n", said)
+        self.assertIn("game 3 stopped at exit 0, and no game was written", said)
+        self.assertIn("2 of 4 games ended", said)
+        self.assertEqual(self_checks.shape(71), self_checks.shape(71))
+
+    def test_the_kinds_of_game_cover_what_civvis_offers(self) -> None:
+        drawn: dict[str, set[str]] = {}
+        for seed in range(600):
+            options = self_checks.shape(seed)
+            for option, value in zip(options[::2], options[1::2]):
+                drawn.setdefault(option, set()).update(value.split(","))
+        for option in ["--map", "--start-era", "--ruleset", "--difficulty", "--game-modes", "--victories"]:
+            self.assertEqual(drawn[option], set(self_checks.offered(option)), option)
+        self.assertIn("mirror_planet", drawn["--map"])
+        self.assertFalse(self_checks.NOT_DRAWN & set().union(*drawn.values()))
+        with self.assertRaises(ValueError):
+            self_checks.offered("--no-such-option")
+
     def test_nothing_checked_is_no_pass(self) -> None:
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
         self.assertEqual(self.run_it("--games", "0")[0], 2)
+        self.assertEqual(self.run_it("--shapes", "0")[0], 2)
         self.binary.unlink()
         self.assertEqual(self.run_it()[0], 2)
 

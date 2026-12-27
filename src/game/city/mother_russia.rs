@@ -59,6 +59,52 @@ impl Game {
         FOUNDING_TILES + settlements + russian + self.opening_era().tiles
     }
 
+    /// Whether a city `pid` founds at `site` may open on a tile that `tells`, other than the
+    /// free tiles of its ring: one of the ring that a sister city gives up, or one farther out.
+    ///
+    /// For a forecast that reads the board without founding the city. Such a one looks at the
+    /// free ring alone, which is all that most cities get, and founds it on a copy where this
+    /// says there may be more to see. Farther out it asks every tile the borders could reach
+    /// for as many as are missing, not only those they would take.
+    pub(in crate::game) fn opens_on_more_than_its_free_ring(
+        &self,
+        pid: usize,
+        site: Pos,
+        tells: impl Fn(&crate::world::Tile) -> bool,
+    ) -> bool {
+        let Some(center) = self.map.tiles.index_of(site) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        let mut opened = 0;
+        for &at in self.map.neighbor_indices(center).as_slice() {
+            let tile = &tiles[at as usize];
+            let Some(owner) = tile.owner_city else {
+                opened += 1;
+                continue;
+            };
+            let sister = (self.cities.get(&owner)).is_some_and(|city| city.owner == pid);
+            let built_on =
+                tile.district.is_some() || tile.wonder.is_some() || tile.is_a_building_site();
+            if sister && !built_on {
+                if tells(tile) {
+                    return true;
+                }
+                opened += 1;
+            }
+        }
+        let missing = self.opening_tiles(pid).saturating_sub(opened);
+        if missing == 0 {
+            return false;
+        }
+        let reach = 5.min(1 + missing as i32);
+        self.map.disk(site, reach).into_iter().any(|at| {
+            let tile = self.map.get(at);
+            tile.is_some_and(|tile| tile.owner_city.is_none() && tells(tile))
+                && self.wdist(at, site) > 1
+        })
+    }
+
     /// The tiles `city` holds that its Culture cannot have taken, for a board
     /// read from the host, which does not say how a tile came: its center and
     /// first ring, what it opened with, and what its Wonders brought. Bought

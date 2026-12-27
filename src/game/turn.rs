@@ -435,7 +435,7 @@ impl Game {
         if self.is_arena() {
             self.arena_auto_research(pid);
         }
-        self.process_trade_deals(pid);
+        self.process_trade_deals();
         // Before the ordinary accumulation, so a turn's cargo is subject to
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.

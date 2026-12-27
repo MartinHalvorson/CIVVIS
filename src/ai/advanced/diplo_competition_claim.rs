@@ -282,7 +282,10 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         // A project below counts only for a running competition, so with none
         // there is no build list to read.
-        if !g.any_host_competition(pid) || !self.diplo_competition_claim_on(g) {
+        if !g.any_host_competition(pid)
+            || !self.diplo_competition_claim_on(g)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return None;
         }
         // One memo for the whole sweep; see `Game::query_memo`.
@@ -354,7 +357,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.diplo_competition_claim_on(g) || !competition_project(item) {
+        if !self.diplo_competition_claim_on(g)
+            || !competition_project(item)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return false;
         }
         g.cities
@@ -367,7 +373,9 @@ impl AdvancedAi {
     /// that finishes it soonest. Exact no-op with the gene off or for another
     /// target.
     pub(super) fn claim_diplo_competition(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.diplo_competition_claim_on(g) {
+        if !self.diplo_competition_claim_on(g)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -393,6 +401,7 @@ impl AdvancedAi {
             };
             if self.plays_planning_rules()
                 && (self.launch_pad_holds_city(g, pid, cid)
+                    || self.every_pad_holds_city(g, pid, cid)
                     || self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some())
             {
@@ -412,7 +421,9 @@ impl AdvancedAi {
                             || self.capital_door_defender_holds(g, pid, cid, head)
                             || self.post_peace_defender_holds(g, pid, head)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
-                            || self.science_road_build_holds(g, pid, cid, plan, head)))
+                            || self.science_road_build_holds(g, pid, cid, plan, head)
+                            || self.factory_claim_holds(g, pid, cid, plan, head)
+                            || self.producer_zone_claim_holds(g, pid, cid, plan, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                 {

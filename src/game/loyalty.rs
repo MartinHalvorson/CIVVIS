@@ -1208,6 +1208,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1245,7 +1246,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };
@@ -1349,8 +1351,20 @@ impl Game {
                 }
             }
         }
-        // `prepare_city_center` clears improvements on `site`; only unowned
-        // first-ring neighbors can contribute improvement loyalty or Missions.
+        // `prepare_city_center` clears improvements on `site`. Of what the city opens on past
+        // the free tiles of its ring, an improvement that brings Loyalty is seldom there.
+        let brings_loyalty = |improvement: Name| {
+            let every = &tf_table.improvement_city_loyalty;
+            every
+                .get(improvement.id() as usize)
+                .is_some_and(|&it| it != 0.0)
+                || foreign_continent && improvement == names.mission
+        };
+        if self.opens_on_more_than_its_free_ring(pid, site, |tile| {
+            !tile.pillaged && tile.improvement.is_some_and(brings_loyalty)
+        }) {
+            return SpeculativeLoyaltyBounds::Unknown;
+        }
         if !tf_table.improvement_city_loyalty.is_empty() {
             if let Some(cidx) = self.map.tiles.index_of(site) {
                 let tiles = self.map.tiles.values().as_slice();

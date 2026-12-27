@@ -12,6 +12,23 @@ from civ6_control.planner.emit import Output  # noqa: E402
 
 class Chunks(unittest.TestCase):
     @wasm.TOOLS
+    def test_return_a_single_register_or_literal_directly(self):
+        module = wasm.Builder()
+        # The same result slot holds two different values on different exits.
+        body = (wasm.get(0) + b"\x04\x7f" + wasm.get(0)
+                + b"\x05" + wasm.i32(-1) + b"\x0b")
+        choose = module.add((wasm.I32,), wasm.I32, [], body)
+        call = wasm.get(0) + b"\x10" + wasm.leb(choose)
+        root = module.add(wasm.ROOT, wasm.I64, [], call + b"\xad")
+        binary = wasm.finish(module)
+        code = "".join(Output(lower(Module.read(binary), choose)).chunks())
+        self.assertIn("return v0\n", code)
+        self.assertIn("return 4294967295\n", code)
+        self.assertNotIn("s0", code)
+        wasm.compare(binary, [(0, struct.pack("<II", root + 1, n) + bytes(24))
+                              for n in (0, 17, 0x80000000)])
+
+    @wasm.TOOLS
     def test_reenter_an_earlier_chunk_with_the_latest_i64(self):
         module = wasm.Builder()
         # Return immediately at zero. Otherwise the loop counts down through
