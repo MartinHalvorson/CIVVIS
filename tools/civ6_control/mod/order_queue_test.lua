@@ -2074,6 +2074,9 @@ do
 		UNIT_ARCHER = {UnitType = "UNIT_ARCHER", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 15, RangedCombat = 25},
 		UNIT_WARRIOR = {UnitType = "UNIT_WARRIOR", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 20, RangedCombat = 0},
 		UNIT_SETTLER = {UnitType = "UNIT_SETTLER", Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_CIVILIAN", Combat = 0, RangedCombat = 0},
+		UNIT_TRADER = {UnitType = "UNIT_TRADER", FormationClass = "FORMATION_CLASS_CIVILIAN"},
+		UNIT_GURU = {UnitType = "UNIT_GURU", FormationClass = "FORMATION_CLASS_CIVILIAN", ReligiousStrength = 90},
+		UNIT_APOSTLE = {UnitType = "UNIT_APOSTLE", FormationClass = "FORMATION_CLASS_CIVILIAN", ReligiousStrength = 110},
 	}
 	Game.GetLocalPlayer = function() return PID end
 	Map.GetPlotIndex = function(x, y) return y * 100 + x end
@@ -2081,6 +2084,7 @@ do
 		local mine = GameInfo.Units[unit.GetUnitType()]
 		for _, other in pairs(host.units) do
 			if not other.gone and other.id ~= unit.GetID() and other.y * 100 + other.x == destination
+					and not (unit.GetUnitType() == "UNIT_GURU" and other.kind == "UNIT_TRADER")
 					and GameInfo.Units[other.kind].FormationClass == mine.FormationClass then
 				return { plots = { 1 }, turns = { 0 } }
 			end
@@ -2096,6 +2100,28 @@ do
 	local follow = function() return row(BEHIND, "MOVE_TO", 5, 5) end
 	local lead = function() return row(AHEAD, "MOVE_TO", 6, 5) end
 	local waited = function() return lastEvent("queue_move_departure_wait") ~= nil end
+
+	-- On turns 181 and 182 a Trader stayed at (43,29) throughout both
+	-- departures. The Guru gets a path as soon as the religious unit leaves.
+	for _, kind in ipairs({"UNIT_APOSTLE", "UNIT_GURU"}) do
+		column("UNIT_GURU")
+		host.units[AHEAD].kind = kind
+		host.units[6881309] = {id = 6881309, kind = "UNIT_TRADER", x = 5, y = 5, moves = 2}
+		applyOrders(player, PID, 7, {lead(), follow()})
+		check("religious column: waits for " .. kind, waited(), true)
+		queue.drain(player, PID, 7)
+		check("religious column: no walk before the departure", ops(BEHIND), "")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("religious column: the Trader can stay", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		check("religious column: never moves the Trader", ops(6881309):find("MOVE_TO", 1, true), nil)
+	end
+
+	column("UNIT_GURU")
+	host.units[AHEAD].kind = "UNIT_APOSTLE"
+	applyOrders(player, PID, 7, {follow()})
+	check("religious column: no wait for a stationary Apostle", waited(), false)
+	check("religious column: the path still blocks the Guru", ops(BEHIND), "")
 
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
