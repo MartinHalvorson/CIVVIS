@@ -4970,7 +4970,8 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None):
+    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None,
+              comparison=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
         the exit code, what was printed and every path asked for. `graphql`
@@ -4986,7 +4987,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         def github(path, token):
             asked.append(path)
             if "/compare/" in path:
-                return {"status": "ahead", "behind_by": 0}
+                return comparison or {"status": "ahead", "behind_by": 0}
             page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
             window = slice((page - 1) * 100, page * 100)
             if "/pulls?state=open" in path:
@@ -5036,6 +5037,58 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
     def commit(self, message):
         account = {"login": "martbot-1"}
         return {"author": account, "committer": account, "commit": {"message": message}}
+
+    def comparison(self):
+        rows = [self.commit("claim: docs"), self.commit("work")]
+        for row, oid in zip(rows, ("claim123", "head1234")):
+            row["sha"] = oid
+            for role in ("author", "committer"):
+                row["commit"][role] = {"name": "martbot-1", "email": "author@example.org"}
+        return {"status": "ahead", "behind_by": 0, "ahead_by": 2, "total_commits": 2,
+                "base_commit": {"sha": "base5678"}, "commits": rows}
+
+    def test_a_complete_comparison_already_has_every_credit_and_subject(self):
+        for case in ("clean", "author", "committer", "trailer", "subject"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                first = comparison["commits"][0]
+                if case in ("author", "committer"):
+                    first[case] = None
+                if case == "trailer":
+                    first["commit"]["message"] += "\n\nCo-authored-by: Nobody <nobody@example.org>"
+                if case == "subject":
+                    first["commit"]["message"] = "autosync: docs"
+                code, said, asked = self.check({}, counts={"commits": 2}, comparison=comparison)
+                self.assertEqual(code, 0 if case == "clean" else 1, said)
+                self.assertFalse(any("/commits?" in path for path in asked))
+                self.assertEqual(asked.count("/repos/o/r/compare/base5678...head1234"), 1)
+
+    def test_incomplete_or_stale_comparisons_still_require_the_commit_list(self):
+        for case in ("base", "head", "missing", "duplicate", "total", "ahead", "identity", "raw"):
+            with self.subTest(case):
+                comparison = self.comparison()
+                rows = comparison["commits"]
+                if case == "base":
+                    comparison["base_commit"]["sha"] = "old"
+                elif case == "head":
+                    rows[-1]["sha"] = "old"
+                elif case == "missing":
+                    rows.pop(0)
+                elif case == "duplicate":
+                    rows[0]["sha"] = rows[-1]["sha"]
+                elif case == "total":
+                    del comparison["total_commits"]
+                elif case == "ahead":
+                    comparison["ahead_by"] = 3
+                elif case == "identity":
+                    del rows[0]["author"]
+                else:
+                    del rows[0]["commit"]["committer"]["email"]
+                code, said, asked = self.check(
+                    {}, counts={"commits": 2}, comparison=comparison,
+                    commits=[self.commit("autosync: docs"), self.commit("work")])
+                self.assertEqual(code, 1, said)
+                self.assertEqual(sum("/commits?" in path for path in asked), 1)
 
     def empty_claim(self, **changes):
         def person():
@@ -5132,6 +5185,39 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)}, draft=True)
         self.assertEqual(code, 0, said)
         self.assertIn("::notice::edits collide with PR #80 on the same lines of docs/X.md", said)
+
+    def test_a_draft_in_a_crowd_reads_none_of_its_neighbours(self):
+        """Ten checks of a new rule's draft, at 98 requests each, spent what
+        every check of the repository shares for an hour."""
+        crowd = {number: self.other(self.LINES_10_TO_12) for number in range(80, 180)}
+        crowd[300] = self.other(self.LINES_10_TO_12, "docs/Y.md")
+        code, said, asked = self.check(crowd, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                 for key in ("files", "commits")])
+        self.assertEqual(said.count("::notice::"), 1)
+        self.assertIn("::notice::100 open pull requests change a file this draft changes: "
+                      "#179, #178, #177, #176, #175 and 95 more.", said)
+        # Marked ready it is compared with every one of them, and refused.
+        code, said, asked = self.check(crowd)
+        self.assertEqual(code, 1, said)
+        self.assertEqual(said.count("::error::edits collide with PR #"), 100)
+        self.assertEqual(len([path for path in asked if "/files?" in path]), 101)
+
+    def test_a_draft_with_a_few_neighbours_is_still_told_of_the_lines(self):
+        few = {80 + n: self.other(self.LINES_10_TO_12) for n in range(collab.DRAFT_NEIGHBOURS_READ)}
+        code, said, _ = self.check(few, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.count("::notice::edits collide with PR #"), len(few))
+
+    def test_a_draft_reads_nobody_when_the_one_question_gets_no_answer(self):
+        def refused(*_):
+            raise collab.CommandError("GitHub GraphQL failed: limited")
+        code, said, asked = self.check(
+            {n: self.other(self.LINES_10_TO_12) for n in range(80, 90)}, draft=True, graphql=refused)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(asked), 2)
+        self.assertIn("::notice::could not ask which open pull requests change the same files", said)
 
     def test_one_on_other_lines_of_the_file_is_still_only_mentioned(self):
         code, said, _ = self.check({80: self.other(self.LINES_90_TO_92)})

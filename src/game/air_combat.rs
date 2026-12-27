@@ -484,7 +484,7 @@ impl Game {
             if city.is_some() {
                 self.record_war_city_garrison_participation(cid, pid);
                 self.record_emergency_attack_on_city(pid, owner);
-                let dealt = damage_to_city(
+                let dealt = blow_on_a_city(
                     attack,
                     self.city_strength(cid),
                     &self.rules.parameters,
@@ -495,12 +495,8 @@ impl Game {
                     self.cities.get_mut(&cid).unwrap().hp = 1;
                 }
             } else {
-                let dealt = damage(
-                    attack,
-                    self.defending_district_strength(cid, target),
-                    &self.rules.parameters,
-                    &mut self.rng,
-                );
+                let defense = self.defending_district_strength(cid, target);
+                let dealt = self.blow_on_an_encampment(attack, defense);
                 self.defending_district_take_damage(cid, target, dealt, effectiveness, false);
                 if self.defending_district_state(cid, target).unwrap().hp <= 0 {
                     self.set_defending_district_hp(cid, target, 1);
