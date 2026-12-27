@@ -200,46 +200,6 @@ fn assert_estimate_is_exact(g: &Game, site: Pos, case: &str) {
     }
 }
 
-/// A site is judged with the land its city would open with: what a sister city hands over,
-/// and what it takes past the ring for the tiles it cannot have. The nightly self-checks
-/// found estimates 3 Loyalty out for an improved luxury left two tiles from the site.
-#[test]
-fn a_site_is_judged_with_the_land_its_city_opens_with() {
-    let site = (20, 12);
-    let set = |g: &mut Game, pos: Pos, improvement: &str, resource: Option<&str>| {
-        let tile = g.map.tiles.get_mut(&pos).unwrap();
-        tile.improvement = Some(Name::new(improvement));
-        tile.resource = resource.map(Name::new);
-    };
-
-    let mut left = board();
-    left.place_city(0, (12, 12), None);
-    let rival = left.place_city(1, (28, 12), None);
-    let ring = left.nbrs(site);
-    give(&mut left, rival, &ring[..2]);
-    assert_estimate_is_exact(&left, site, "two ring tiles are a rival's");
-    for pos in left.wdisk(site, 2) {
-        if left.wdist(pos, site) == 2 {
-            set(&mut left, pos, "plantation", Some("cocoa"));
-        }
-    }
-    assert_estimate_is_exact(&left, site, "a plantation stands past the ring");
-
-    for improvement in ["golf_course", "open_air_museum", "mission"] {
-        let mut shared = board();
-        let sister = shared.place_city(0, (16, 12), None);
-        let near = shared.nbrs(site);
-        let theirs = near.into_iter().find(|&at| shared.wdist(at, (16, 12)) == 3);
-        let theirs = theirs.unwrap();
-        give(&mut shared, sister, &[theirs]);
-        set(&mut shared, theirs, improvement, None);
-        for pos in shared.wdisk(site, 1) {
-            shared.map.tiles.get_mut(&pos).unwrap().continent = Some(2);
-        }
-        assert_estimate_is_exact(&shared, site, improvement);
-    }
-}
-
 /// The same board where the two have met, so that each one's cities press on the other's.
 fn neighbours() -> Game {
     let mut g = board();

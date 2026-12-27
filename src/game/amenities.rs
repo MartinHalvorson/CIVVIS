@@ -998,21 +998,13 @@ impl Game {
             }
         }
 
-        // First-ring tiles claimed in `self.nbrs(site)` order. One that pays Amenities
-        // where it is leaves a sister city with fewer.
-        let pays = |tile: &Tile| {
-            (tile.feature).is_some_and(|it| tables.features.contains_name(it))
-                || (tile.improvement).is_some_and(|it| tables.improvements.contains_name(it))
-        };
+        // First-ring unowned tiles claimed in `self.nbrs(site)` order.
         for nb in self.nbrs(site) {
             let Some(nb_idx) = self.map.tiles.index_of(nb) else {
                 continue;
             };
             let nb_tile = &tiles[nb_idx];
             if nb_tile.owner_city.is_some() {
-                if pays(nb_tile) && self.a_new_city_takes(pid, nb_tile) {
-                    return None;
-                }
                 continue;
             }
             if nb_tile.resource.is_some() && nb_tile.improvement.is_some() && !nb_tile.pillaged {
@@ -1028,10 +1020,17 @@ impl Game {
             }
         }
 
-        // What it makes up past the ring may be a resource somebody improved and left.
-        let improved =
-            |tile: &Tile| tile.resource.is_some() && tile.improvement.is_some() && !tile.pillaged;
-        if self.may_open_with(pid, site, |tile| pays(tile) || improved(tile)) {
+        // Land past its free ring can hold what lifts it, or the whole empire: Mother
+        // Russia's tiles took in a luxury somebody had left improved (2026-12-27).
+        if self.opens_on_more_than_its_free_ring(pid, site, |tile| {
+            let left_improved = tile.owner_city.is_none()
+                && tile.resource.is_some()
+                && tile.improvement.is_some()
+                && !tile.pillaged;
+            left_improved
+                || (tile.improvement).is_some_and(|it| tables.improvements.contains_name(it))
+                || (tile.feature).is_some_and(|it| tables.features.get_interned(it).is_some())
+        }) {
             return None;
         }
 

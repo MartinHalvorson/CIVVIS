@@ -227,9 +227,16 @@ impl Game {
         let mut land = vec![center];
         land.extend(self.nbrs(center));
         for &position in &land[1..] {
-            let tile = self.map.get(position);
-            let taken = tile.filter(|tile| self.a_new_city_takes(pid, tile));
-            if let Some(sibling) = taken.and_then(|tile| tile.owner_city) {
+            let sibling = self.map.get(position).and_then(|tile| {
+                let built_on =
+                    tile.district.is_some() || tile.wonder.is_some() || tile.is_a_building_site();
+                tile.owner_city.filter(|_| !built_on)
+            });
+            let sibling = sibling.filter(|city| {
+                let city = self.cities.get(city);
+                city.is_some_and(|city| city.owner == pid)
+            });
+            if let Some(sibling) = sibling {
                 self.lose_tile(sibling, position);
                 let tile = self.map.tiles.get_mut(&position).unwrap();
                 tile.change_hands(None);
@@ -246,42 +253,6 @@ impl Game {
             free
         });
         land
-    }
-
-    /// Whether a new city of `pid`'s takes `tile` if it is one of the six around it: nobody has
-    /// it, or another city of the same owner has it without a district or Wonder there.
-    pub(in crate::game) fn a_new_city_takes(&self, pid: usize, tile: &Tile) -> bool {
-        let Some(holder) = tile.owner_city else {
-            return true;
-        };
-        let built_on =
-            tile.district.is_some() || tile.wonder.is_some() || tile.is_a_building_site();
-        !built_on && (self.cities.get(&holder)).is_some_and(|city| city.owner == pid)
-    }
-
-    /// Whether a new city of `pid`'s at `site` may open with a tile past the six around it that
-    /// `counts`. It takes one for each it has to make up ([`Game::claim_opening_tiles`]), and
-    /// each lies beside land it has by then. For a forecast that does not stand the city.
-    pub(in crate::game) fn may_open_with(
-        &self,
-        pid: usize,
-        site: Pos,
-        counts: impl Fn(&Tile) -> bool,
-    ) -> bool {
-        let ring = self.nbrs(site).into_iter().filter(|&at| {
-            let tile = self.map.get(at);
-            tile.is_some_and(|tile| self.a_new_city_takes(pid, tile))
-        });
-        let made_up = self.opening_tiles(pid).saturating_sub(ring.count());
-        if made_up == 0 {
-            return false;
-        }
-        // Borders stop five tiles out.
-        let reach = self.wdisk(site, (1 + made_up as i32).min(5));
-        reach.into_iter().any(|at| {
-            let tile = self.map.get(at).filter(|tile| tile.owner_city.is_none());
-            tile.is_some_and(&counts) && self.wdist(at, site) > 1
-        })
     }
 
     /// The City Center replaces improvements and clears removable features

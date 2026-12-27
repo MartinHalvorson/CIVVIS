@@ -111,6 +111,7 @@ fn v2_bars_pacts_with_imminent_religious_victor() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     assert!(ai.incoming_deal_value(&g, 0, &deal, &plan) <= -1_000.0);
