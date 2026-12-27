@@ -4504,6 +4504,12 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Bridges the Classical/Medieval Housing policy gap before Medina Quarter
+    // by evaluating insulae (+1 Housing at 2+ districts), civil_prestige (+2
+    // Housing, +1 Amenity per governed city), and new_deal (+4 Housing, +2
+    // Amenities at 3+ districts) across all victory lanes. Opt-in; see
+    // `advanced/housing_cards_lift_early_growth.rs`.
+    Gene { tag: "housing-cards-lift-early-growth", field: "housing_cards_lift_early_growth", kind: Kind::OptIn, enable: AdvancedAi::enable_housing_cards_lift_early_growth, disable: AdvancedAi::disable_housing_cards_lift_early_growth },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready

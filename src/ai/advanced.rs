@@ -6808,6 +6808,10 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `housing-cards-lift-early-growth`: slots `insulae`, `civil_prestige`,
+    /// and `new_deal` across all lanes when core cities are Housing-throttled.
+    /// See `advanced/housing_cards_lift_early_growth.rs`. Off by default.
+    housing_cards_lift_early_growth: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -10606,6 +10610,9 @@ mod hopeless_duel_plays_for_score;
 /// Walls nothing we field or can build will open. See
 /// `advanced/hopeless_walls.rs`.
 mod hopeless_walls;
+/// `housing-cards-lift-early-growth`: see
+/// `advanced/housing_cards_lift_early_growth.rs`.
+mod housing_cards_lift_early_growth;
 /// `industrial-zone-claims-the-factory`: once Industrialization is known, the
 /// Factory that reaches the most new cities (then the Coal Power Plant that
 /// powers the most Factories) claims its city's queue. See
@@ -11853,6 +11860,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            housing_cards_lift_early_growth: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
