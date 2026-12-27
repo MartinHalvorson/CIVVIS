@@ -62,6 +62,14 @@ fn two_port_board() -> (Game, u32, u32) {
 #[test]
 fn slow_town_defers_long_peacetime_hull_and_delegates_to_fast_port() {
     let (mut g, slow, fast) = two_port_board();
+    // Keep only Caravel's tech chain so Caravel is not obsoleted by Ironclad/Destroyer.
+    g.players[0].techs = [
+        crate::name!("sailing"),
+        crate::name!("shipbuilding"),
+        crate::name!("cartography"),
+    ]
+    .into_iter()
+    .collect();
     let hull = crate::name!("caravel");
     quote(&mut g, slow, "unit:caravel", 160.0, 36.0);
     quote(&mut g, fast, "unit:caravel", 160.0, 8.0);
