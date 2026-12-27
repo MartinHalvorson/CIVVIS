@@ -120,7 +120,6 @@ impl AdvancedAi {
                 if let Some(head) = city.queue.first() {
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
                         || self.deterrence_unit_holds(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)
                         || self.backlog_builder_holds(g, pid, cid, plan, head)
@@ -268,7 +267,7 @@ mod tests {
         let plan = wonder_plan(GrandStrategy::Science, g.turn);
 
         // One Suzerainty is below the threshold.
-        g.players[0].envoys.insert(minors[0], 3);
+        g.players[0].envoys.push((minors[0], 3));
         g.board_written();
         let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
         seat.enable_orszaghaz_doubles_the_favor();
@@ -277,7 +276,7 @@ mod tests {
         assert!(one_suz.cities[&cid].queue.is_empty());
 
         // Two Suzerainties unlock the claim when enabled, while off/legacy stay inert.
-        g.players[0].envoys.insert(minors[1], 3);
+        g.players[0].envoys.push((minors[1], 3));
         g.board_written();
 
         let off_seat = AdvancedAi::targeting(VictoryTarget::Science);
