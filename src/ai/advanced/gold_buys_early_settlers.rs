@@ -205,16 +205,13 @@ mod tests {
             .expect("found capital");
         let capital = g.player_city_ids(0)[0];
         let at = g.cities[&capital].pos;
-        let second_pos = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .find(|&pos| {
-                let d = g.wdist(pos, at);
-                (4..=6).contains(&d) && g.can_settle_at(0, pos)
-            })
-            .expect("second city site");
+        let second_pos = (at.0 + 5, at.1);
+        {
+            let tile = g.map.tiles.get_mut(&second_pos).expect("second city tile");
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
         let second = g.place_city(0, second_pos, None);
         g.cities.get_mut(&capital).unwrap().pop = 4;
         g.cities.get_mut(&second).unwrap().pop = 3;
