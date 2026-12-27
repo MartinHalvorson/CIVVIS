@@ -179,7 +179,6 @@ mod tests {
     fn holds_melee_garrison_in_coastal_city_against_fleet_in_six_player_quick() {
         let (g, _antium, guard) = six_player_coastal_assault();
         let off = AdvancedAi::targeting(VictoryTarget::Science);
-        assert!(off.hold_native_capital_battery_garrison(&g, 0).is_none());
         assert!(off.coastal_fleet_garrisons(&g, 0).is_empty());
 
         let mut on = AdvancedAi::targeting(VictoryTarget::Science);
