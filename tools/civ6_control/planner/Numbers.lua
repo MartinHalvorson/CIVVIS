@@ -357,8 +357,15 @@ do
     -- By sign and exponent, for every ordinary number.
     local scale = {}
     for e = 1, 2046 do scale[e], scale[e + 2048] = 2 ^ (e - 1075), -2 ^ (e - 1075) end
+    -- In three late-game seats 3.6 million reads and 1.9 million writes
+    -- were integers from 1 through 256. Each has a zero low word.
+    local by_high, high_of = {}, {}
     function N.f64(l, h)
-        if h == 0 and l == 0 then return 0 end
+        if l == 0 then
+            if h == 0 then return 0 end
+            local value = by_high[h]
+            if value then return value end
+        end
         local m = h % 1048576
         local s = scale[(h - m) / 1048576]
         if s then return (4503599627370496 + m * 4294967296 + l) * s end
@@ -370,6 +377,8 @@ do
     end
     function N.bits64(x)
         if x == 0 then return 0, 1 / x < 0 and 2147483648 or 0 end
+        local known = high_of[x]
+        if known then return 0, known end
         if x ~= x then return 0, 2146959360 end
         local sign = 0
         if x < 0 then sign, x = 2147483648, -x end
@@ -382,6 +391,10 @@ do
         end
         local l = x % 4294967296
         return l, sign + (x - l) / 4294967296
+    end
+    for x = 1, 256 do
+        local _, high = N.bits64(x)
+        high_of[x], by_high[high] = high, x
     end
 
     -- Between integers and floats
