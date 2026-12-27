@@ -26,12 +26,10 @@ impl AdvancedAi {
             .then(|| g.route_step(uid, center, POST_RADIUS))
             .flatten()
             .filter(|&next| {
-                g.wdist(next, center) < distance
-                    && g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile))
-                    && g.can_move(uid, next)
+                g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile)) && g.can_move(uid, next)
             });
-        // A blocked post is still claimed. If the legal approach does not
-        // advance this frame, holding is better than letting a lower branch
+        // A blocked post is still claimed. If the approach is not open this
+        // frame, holding is better than letting a lower branch
         // send this shooter away on the very errand we meant to prevent.
         let acted = match next {
             Some(next) => self.base.path_move(g, pid, uid, next),
@@ -150,6 +148,7 @@ mod tests {
             tile.resource = None;
             tile.hills = false;
         }
+        g.map.clear_rivers();
         g.difficulty = "deity".into();
         g.map_script = crate::setup::MapScript::Pangaea;
         g.current = 0;
