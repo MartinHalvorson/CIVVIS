@@ -214,7 +214,9 @@ fn weaker_later_sightings_do_not_erase_history_and_current_policy_is_not_cached(
 fn own_units_are_remembered_but_unmapped_foreign_units_are_not() {
     let (snapshot, mut state) = fixture();
     state.units = state.rivals[0].units.clone();
+    // Nor has it a strength to stand on the board by.
     state.rivals[0].units[0].kind = "UNIT_DOES_NOT_EXIST".into();
+    state.rivals[0].units[0].ranged = 0.0;
     let mut history = History::default();
     history.observe_and_apply(&mut board(&snapshot, &state), &state);
     state.units.clear();
@@ -228,6 +230,19 @@ fn own_units_are_remembered_but_unmapped_foreign_units_are_not() {
         Some(&60)
     );
     assert_eq!(fire(&current), 3.0);
+}
+
+/// The board stands in for it by its strength, and it did arm its owner's cities.
+#[test]
+fn a_shooter_without_a_name_is_remembered_by_its_strength() {
+    let (snapshot, mut state) = fixture();
+    state.rivals[0].units[0].kind = "UNIT_DOES_NOT_EXIST".into();
+    let mut history = History::default();
+    history.observe_and_apply(&mut board(&snapshot, &state), &state);
+    state.rivals[0].units.clear();
+    let mut current = board(&snapshot, &state);
+    history.observe_and_apply(&mut current, &state);
+    assert_eq!(fire(&current), 60.0);
 }
 
 #[test]
