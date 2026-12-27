@@ -87,6 +87,21 @@ pub(super) fn respond(stream: &mut TcpStream, code: &str, ctype: &str, body: &[u
         .is_ok()
 }
 
+/// What a person reads when the viewer cannot have its port. The usual reason
+/// is that they started it twice, and until 2026-12-26 the second one ended in
+/// a panic's backtrace note.
+pub(super) fn no_port(port: u16, error: &std::io::Error) -> String {
+    if error.kind() != std::io::ErrorKind::AddrInUse {
+        return format!("CIVVIS cannot open port {port} on this computer: {error}");
+    }
+    let next = port.checked_add(1).unwrap_or(8765);
+    format!(
+        "Port {port} is already in use on this computer.\n\
+         If CIVVIS is still running, it is at http://127.0.0.1:{port}/\n\
+         To start another one: civvis play --port {next}"
+    )
+}
+
 /// Send the browser on to `address`. Not for good: a later program may carry
 /// the page itself.
 pub(super) fn respond_elsewhere(stream: &mut TcpStream, address: &str) -> bool {

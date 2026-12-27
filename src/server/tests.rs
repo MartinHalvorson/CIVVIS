@@ -1,6 +1,6 @@
 use super::files::{file, index_with_app_instance};
 use super::http::{
-    control_request_line, page_of_the_site, request_path, respond_elsewhere, viewer_path,
+    control_request_line, no_port, page_of_the_site, request_path, respond_elsewhere, viewer_path,
     RequestSender,
 };
 use super::router::painted_frame;
@@ -10328,6 +10328,22 @@ fn every_link_of_the_page_leads_to_a_page() {
     asking.read_to_string(&mut said).unwrap();
     assert!(said.starts_with("HTTP/1.1 302 Found\r\nLocation: https://civvis.ai/home\r\n"));
     assert!(said.ends_with("\r\n\r\n"), "a whole answer: {said:?}");
+}
+
+/// Starting the program twice is no crash: the second one says where the
+/// first is and how to have both.
+#[test]
+fn a_port_in_use_says_where_the_other_one_is() {
+    let first = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = first.local_addr().unwrap().port();
+    let refused = TcpListener::bind(("127.0.0.1", port)).expect_err("it is taken");
+    let said = no_port(port, &refused);
+    assert!(said.contains(&format!("http://127.0.0.1:{port}/\n")), "{said}");
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!no_port(80, &denied).contains("in use"));
+    let taken = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+    assert!(no_port(8765, &taken).ends_with("civvis play --port 8766"));
+    assert!(no_port(u16::MAX, &taken).ends_with("civvis play --port 8765"));
 }
 
 /// A file of the page is served as what it is, and only by its own address:
