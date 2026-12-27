@@ -145,3 +145,41 @@ fn vertical_integration_still_values_another_reaching_factory() {
     );
     assert!(factory_value(&g, &ai, b) > 0.0);
 }
+
+#[test]
+fn regional_production_prices_full_reach_dedups_and_lifts_every_lane() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "regional-production-prices-full-reach",
+        |ai| ai.regional_production_prices_full_reach,
+    );
+
+    let (mut g, _, a, b) = region();
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut on = AdvancedAi::targeting(VictoryTarget::Science);
+    on.enable_regional_production_prices_full_reach();
+
+    let off_uncovered = factory_value(&g, &off, b);
+    let on_uncovered = factory_value(&g, &on, b);
+    assert!(
+        on_uncovered > off_uncovered * 1.5,
+        "on: 0.85 full-reach discount lifts uncovered Factory value ({on_uncovered} vs {off_uncovered})"
+    );
+
+    // Fuel available: powered Factory regional Production (+3) adds credit.
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 10.0);
+    let on_fuelled = factory_value(&g, &on, b);
+    assert!(
+        on_fuelled > on_uncovered,
+        "on: fuelled empire prices regional powered_production ({on_fuelled} vs {on_uncovered})"
+    );
+
+    // Active Factory queue in `a` still deduplicates in Science lane too.
+    reserve(&mut g, a);
+    assert_eq!(
+        factory_value(&g, &on, b),
+        0.0,
+        "on: Science lane deduplicates redundant regional Factory once `a` queues it"
+    );
+}

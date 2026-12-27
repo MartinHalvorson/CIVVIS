@@ -2477,6 +2477,12 @@ pub const GENES: &[Gene] = &[
     // the Industrial Zone claim's rules. See
     // `advanced/industrial_zone_claims_the_factory.rs`.
     Gene { tag: "industrial-zone-claims-the-factory", field: "industrial_zone_claims_the_factory", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_claims_the_factory, disable: AdvancedAi::disable_industrial_zone_claims_the_factory },
+    // `regional-production-prices-full-reach`: evaluate regional production
+    // buildings with exact concurrent-queue dedup & Vertical Integration across
+    // every lane, lift the regional reach discount from 0.50 to 0.85, and
+    // credit powered Factory regional output when fuel is available. See
+    // `advanced/regional_production_commitments.rs`.
+    Gene { tag: "regional-production-prices-full-reach", field: "regional_production_prices_full_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_regional_production_prices_full_reach, disable: AdvancedAi::disable_regional_production_prices_full_reach },
     // Version two of `luxury-swap-asks`. 21 live Immortal games on 455f438ca:
     // our cities Displeased or worse 32/39/53/63% at turns 75/100/125/150,
     // luxuries flat at 2.3-2.5 Amenities a city while the need climbs, and

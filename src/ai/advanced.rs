@@ -6736,6 +6736,13 @@ pub struct AdvancedAi {
     /// at the head of its queue over a deferrable head. See
     /// `advanced/industrial_zone_claims_the_factory.rs`. Off by default.
     industrial_zone_claims_the_factory: bool,
+    /// `regional-production-prices-full-reach`: uses exact concurrent-queue
+    /// regional production evaluation across every lane (crediting Vertical
+    /// Integration and stopping duplicate overlapping Factories), raises the
+    /// regional reach discount from 0.50 to 0.85, and credits powered Factory
+    /// regional Production when fuel is available. See
+    /// `advanced/regional_production_commitments.rs`. Off by default.
+    regional_production_prices_full_reach: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
@@ -17359,7 +17366,9 @@ impl AdvancedAi {
         if spec.regional_range <= 0 || spec.yields.production <= 0.0 {
             return 0.0;
         }
-        if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+        if self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || self.regional_production_prices_full_reach
+        {
             return self
                 .committed_regional_production_value(g, pid, city, building, spec, strategy);
         }

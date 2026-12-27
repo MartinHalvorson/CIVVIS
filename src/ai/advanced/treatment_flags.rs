@@ -2314,6 +2314,9 @@ impl AdvancedAi {
         /// powers the most Factories) claims its queue. Opt-in gene
         /// `industrial-zone-claims-the-factory`; see `AdvancedAi::claim_factory`.
         industrial_zone_claims_the_factory => enable_industrial_zone_claims_the_factory, disable_industrial_zone_claims_the_factory;
+        /// Opt-in gene `regional-production-prices-full-reach`; see
+        /// `advanced/regional_production_commitments.rs`.
+        regional_production_prices_full_reach => enable_regional_production_prices_full_reach, disable_regional_production_prices_full_reach;
         /// Opt-in gene `luxury-swap-asks-2`; see
         /// `AdvancedAi::luxury_swap_asks_2`.
         luxury_swap_asks_2 => enable_luxury_swap_asks_2, disable_luxury_swap_asks_2;
