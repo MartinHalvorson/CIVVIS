@@ -27,7 +27,7 @@ class ByteSearch(unittest.TestCase):
         code = "".join(planner._pages(planner.Module.read(binary)))
         # One-word and two-word forms, for both equality and inequality.
         # The two forms that OR in a different word must stay unchanged.
-        self.assertEqual(code.count("%16777216<65536"), 6)
+        self.assertEqual(code.count("%2^24<2^16"), 6)
         requests = questions(roots, 487, 48)
         for root in roots:
             for value in (0, 1, 127, 128, 255):
