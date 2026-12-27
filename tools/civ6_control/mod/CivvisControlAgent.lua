@@ -920,7 +920,7 @@ end
 function CivvisK.surpriseWars(pid, turn, rivals)
 	if cfg.SoloSeat ~= true then return; end
 	local open = ExposedMembers.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.turn ~= turn
+	if type(open) ~= "table" or open.seat ~= pid or CivvisK.turnHere(open.turn) ~= turn
 			or type(open.surprises) ~= "table" then return; end
 	for _, rival in ipairs(rivals) do
 		local from = rival.player;
@@ -1081,6 +1081,14 @@ local function try(fn, fallback)
 	if ok then return result; end
 	CivvisK.noteError(result, "try");
 	return fallback;
+end
+
+-- A turn the game names, as this copy counts them. A Single Player rival's
+-- counts from the start of the game, and a later start era does not begin at
+-- turn 1 (CivvisSoloSeat.lua). -1 for "never" stays.
+function CivvisK.turnHere(turn)
+	if cfg.SoloSeat ~= true or CivvisSolo == nil or CivvisSolo.counted == nil then return turn; end
+	return CivvisSolo.counted(turn);
 end
 
 -- Standard Rules has no ages. Leave unavailable readings unknown and
@@ -1789,6 +1797,12 @@ local function survey()
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
 		speed = typeName(GameInfo.GameSpeeds,
 			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		-- What a later start gives lasts all game: a new city comes with buildings,
+		-- districts are cheaper. Read as in LoadScreen.lua:256.
+		start_era = try(function()
+			local era = GameConfiguration.GetStartEra and GameInfo.Eras[GameConfiguration.GetStartEra()];
+			return era and era.EraType or nil;
+		end, nil),
 		-- ★★★★★ WHICH GAME THIS IS. The harness SETS `RULESET_EXPANSION_2` and
 		-- nothing ever read it back, so every other setting on this survey was
 		-- verified from inside the game and the one that decides which rules
@@ -2477,7 +2491,7 @@ function CivvisK.unitLevy(unit, turn)
 		local started, duration = unit:GetProperty("LEVY_TURN"), unit:GetProperty("LEVY_DURATION");
 		local left;
 		if type(started) == "number" and type(duration) == "number" and duration > 0 then
-			left = started + duration - turn;
+			left = CivvisK.turnHere(started) + duration - turn;
 		else
 			local source = Players[original];
 			local influence = source and source:GetInfluence();
@@ -4040,7 +4054,7 @@ CivvisBusySpy = function(unit, turn)
 		if activity == nil or UnitManager.GetActivityType(unit) ~= activity then return false; end
 		local operation = unit:GetSpyOperation();
 		if type(operation) ~= "number" or operation < 0 then return false; end
-		local ends = unit:GetSpyOperationEndTurn();
+		local ends = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 		return type(ends) == "number" and ends > turn;
 	end);
 	return ok and busy == true;
@@ -7853,7 +7867,7 @@ function CivvisMuseumSwaps.read(city, building)
             if data == nil or type(data.CreatorName) ~= "string" or data.CreatorName == "" then
                 return nil, "creator";
             end
-            local created = tonumber(blds:GetTurnFromIndex(index));
+            local created = CivvisK.turnHere(tonumber(blds:GetTurnFromIndex(index)));
             if created == nil then return nil, "created"; end
             slots[slot + 1] = { index = index, kind = info.GreatWorkType,
                 object = info.GreatWorkObjectType, creator = data.CreatorName, created = created,
@@ -8042,7 +8056,7 @@ function CivvisPalaceRehang.attempt(player, pid, row, turn)
         local home = object ~= nil and CivvisPalaceRehang.HOME[object] or nil;
         if index == nil or home == nil then return false, "palace_rehang_work_changed"; end
         if home == "BUILDING_MUSEUM_ART" then
-            local made = tonumber(a:GetTurnFromIndex(index));
+            local made = CivvisK.turnHere(tonumber(a:GetTurnFromIndex(index)));
             local lock = tonumber(GlobalParameters.GREATWORK_ART_LOCK_TIME) or 10;
             if made == nil or made + lock > turn then return false, "palace_rehang_art_locked"; end
         end
@@ -10597,7 +10611,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- art lock (GreatWorksOverview.lua:782-799): the
 							-- decider holds a swap back until it has run out.
 							local made = tonumber(try(function()
-								return blds:GetTurnFromIndex(workIndex);
+								return CivvisK.turnHere(blds:GetTurnFromIndex(workIndex));
 							end, nil));
 							if made ~= nil then
 								greatWorkTurns = greatWorkTurns or {};
@@ -11142,7 +11156,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				if op == nil or op == -1 then return; end
 				local opRow = GameInfo.UnitOperations[op];
 				spyOperation = opRow ~= nil and opRow.OperationType or tostring(op);
-				spyEnds = unit:GetSpyOperationEndTurn();
+				spyEnds = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 			end);
 			if spyOperation == nil then
 				-- See `CivvisSpyMenu.read`: the names and, beside them, each
@@ -11595,13 +11609,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return diplomacy:GetAllianceTurnsUntilExpiration(otherId);
 				end, nil),
 				our_denounce_turn = try(function()
-					return diplomacy:GetDenounceTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDenounceTurn(otherId));
 				end, nil),
 				their_denounce_turn = try(function()
-					return other:GetDiplomacy():GetDenounceTurn(pid);
+					return CivvisK.turnHere(other:GetDiplomacy():GetDenounceTurn(pid));
 				end, nil),
 				friendship_turn = try(function()
-					return diplomacy:GetDeclaredFriendshipTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDeclaredFriendshipTurn(otherId));
 				end, nil),
 				denounce_time_limit = try(function()
 					return Game.GetGameDiplomacy():GetDenounceTimeLimit();
@@ -18382,7 +18396,9 @@ CivvisTrade.aiPeaceLocked = function(player, subject, turn)
 	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
 	if diplomacy == nil then return nil; end
 	if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then return nil; end
-	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
+	local since = tonumber(try(function()
+		return CivvisK.turnHere(diplomacy:GetAtWarChangeTurn(subject));
+	end, nil));
 	if since ~= nil and (since < 0 or since > turn) then since = nil; end
 	local can = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil);
 	local need = tonumber(cfg.HotseatAiPeaceLockTurns) or 10;
@@ -20569,7 +20585,7 @@ CivvisLedger.spyMissionRow = function(player, missionId, mission, pid)
 	local succeeded, fate = CivvisLedger.spyOutcome(op, initial, escape);
 	local row = {
 		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
-		completion_turn = tonumber(mission.CompletionTurn),
+		completion_turn = CivvisK.turnHere(tonumber(mission.CompletionTurn)),
 		player = tonumber(player), mission_id = tonumber(missionId),
 		ours = tonumber(player) == pid,
 		operation = op or tostring(mission.Operation),
@@ -21905,7 +21921,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "denounce_at_war";
 		end
-		local since = try(function() return diplomacy:GetDenounceTurn(subject); end, -1) or -1;
+		local since = try(function() return CivvisK.turnHere(diplomacy:GetDenounceTurn(subject)); end, -1) or -1;
 		local limit = try(function() return Game.GetGameDiplomacy():GetDenounceTimeLimit(); end, 0) or 0;
 		if since >= 0 and (turn - since) < limit then
 			return false, "denounce_already";

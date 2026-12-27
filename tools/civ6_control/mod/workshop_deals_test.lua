@@ -69,7 +69,7 @@ end
 -- One table with a rival of ours (3), and one of the game's own AI (4).
 local function table_()
     -- `told`: Civ VI tells each answer "twice", as an event and in the leader's words; or "once"; or both "inside" the call.
-    local h = {state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
+    local h = {turn = 40, ends = 251, state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
     local function rows(list)
         for i, row in ipairs(list) do row.Index = i end
         return setmetatable(list, {__call = function()
@@ -99,8 +99,9 @@ local function table_()
     local shared = {CivvisRivalsAgent = constant("jack")}
     local env = setmetatable({ExposedMembers = shared, Players = {[ME] = player(ME), [RIVAL] = player(RIVAL), [OTHER] = player(OTHER)},
         inLineup = function(_, id) return id == RIVAL end, eligible = function(_, id) return h.ours and id == RIVAL end,
-        Game = {GetLocalPlayer = constant(ME), GetCurrentGameTurn = constant(40), GetEras = constant({GetCurrentEra = constant(2)})},
-        GameConfiguration = {GetGameSpeedType = constant(1), GetMaxTurns = constant(250)}, YieldTypes = {PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5},
+        Game = {GetLocalPlayer = constant(ME), GetCurrentGameTurn = function() return h.turn end,
+            GetGameEndTurn = function() return h.ends end, GetEras = constant({GetCurrentEra = constant(2)})},
+        GameConfiguration = {GetGameSpeedType = constant(1), GetMaxTurns = constant(500)}, YieldTypes = {PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5},
         DealProposalAction = say, DealItemTypes = kinds, DealAgreementTypes = pacts, DealDirection = {INCOMING = 1, OUTGOING = 2},
         GameInfo = {GameSpeeds = {{CostMultiplier = 50}}, DiplomaticStates = {{StateType = "DIPLO_STATE_NEUTRAL"}, {StateType = "DIPLO_STATE_DECLARED_FRIEND"}, {StateType = "DIPLO_STATE_ALLIED"}},
             Resources = rows({{ResourceType = "RESOURCE_WINE", ResourceClassType = "RESOURCECLASS_LUXURY"}, {ResourceType = "RESOURCE_FURS", ResourceClassType = "RESOURCECLASS_LUXURY"},
@@ -295,6 +296,17 @@ assert(h:offer(book):match("^REJECTED"))
 h.ours = false
 assert(h:offer(book):match("^ACCEPTED"), "another program plays this rival and keeps its plan to itself")
 h.ours, h.memory = true, "jack|moonshot|12|0"
+-- It pays by the turn to the end of the game, which is not the 500 of the setup screen's box:
+-- turn 250 at Online, and 457 for a game that began in the Information era.
+local function price(turn, ends)
+    h.turn, h.ends, book[2][3] = turn, ends, 1
+    h:offer(book)
+    return tonumber(h:terms():match("I give (%d+) gold,"))
+end
+assert(price(250, 251) < price(240, 251) and price(240, 251) < 60, price(250, 251) .. " " .. price(240, 251))
+same(price(220, 458), 96)
+same(price(300, 0), 96)
+h.turn, h.ends, book[2][3] = 40, 251, 96
 -- The terms begin with what Civ VI's AI put on the table.
 h.game = function(action, deal)
     if action ~= say.EQUALIZE then return say.ACCEPTED end

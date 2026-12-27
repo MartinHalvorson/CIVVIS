@@ -2214,6 +2214,115 @@ fn the_host_turn_limit_is_the_engine_readback_else_the_speeds_own() {
 }
 
 #[test]
+fn a_game_that_goes_on_past_its_last_turn_has_turns_to_go() {
+    let limit = |speed: &str, max_turns: i64, turn: u32| {
+        let mut state = StateSnapshot {
+            turn,
+            ..StateSnapshot::default()
+        };
+        state.seat.speed = speed.to_string();
+        state.seat.max_turns = max_turns;
+        host_turn_limit(&state)
+    };
+    // The last turn is the last one, and a limit the player chose is as good as another.
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 250), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 251), Some(301));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 40), Some(40));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 41), Some(91));
+    assert_eq!(limit("GAMESPEED_STANDARD", 500, 620), Some(720));
+    // `TURNLIMIT_NONE` reads as 0.
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 200), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 230), Some(280));
+    assert_eq!(limit("", 30, 31), Some(37));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, u32::MAX), Some(u32::MAX));
+}
+
+/// What a game gives for opening in a later era lasts all game long. The board knows it,
+/// and has nothing twice: the host's own count of housing stands, and no city gets a
+/// building or a resident that the host did not name.
+#[test]
+fn a_later_start_is_known_on_the_board() {
+    let campus = |at| crate::game::Item::District {
+        district: crate::name!("campus"),
+        pos: crate::hex::offset_to_axial(at, 5),
+    };
+    let board = |era: Option<&str>, ruleset: &str| {
+        let plots = (0..12).flat_map(|y| (0..16).map(move |x| plot(x, y, "TERRAIN_GRASS")));
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 16,
+            height: 12,
+            chunk: 1,
+            plots: plots.collect(),
+        }]);
+        let city = |id, x| StateCity {
+            id,
+            name: "Akkad".into(),
+            x,
+            y: 5,
+            capital: true,
+            pop: 6,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let state = StateSnapshot {
+            seat: serde_json::from_value(serde_json::json!({
+                "local_player": 0, "players": 2, "speed": "GAMESPEED_ONLINE",
+                "max_turns": 250, "ruleset": ruleset, "start_era": era,
+            }))
+            .unwrap(),
+            turn: 8,
+            cities: vec![StateCity {
+                housing: Some(20.0),
+                buildings: vec!["BUILDING_MONUMENT".into()],
+                ..city(65_536, 3)
+            }],
+            rivals: vec![StateRival {
+                player: 1,
+                civ: "CIVILIZATION_EGYPT".into(),
+                cities: vec![city(65_536, 11)],
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let game = rebuild_from_state(&snapshot, &state, 2, 73, 250, 0).game;
+        let at = |x| {
+            game.city_at(crate::hex::offset_to_axial(x, 5))
+                .expect("a city")
+        };
+        let (ours, theirs) = (at(3), at(11));
+        (game, ours, theirs)
+    };
+    let modern = "RULESET_EXPANSION_2";
+    let (late, ours, theirs) = board(Some("ERA_INFORMATION"), modern);
+    let (ancient, first, second) = board(None, modern);
+    assert_eq!((late.start_era, ancient.start_era), (7, 0));
+    for (game, city) in [(&late, ours), (&ancient, first)] {
+        let city = &game.cities[&city];
+        assert_eq!((city.pop, game.city_housing(city)), (6, 20.0));
+        assert_eq!(city.buildings, [crate::name!("monument")]);
+    }
+    let (late_city, ancient_city) = (&late.cities[&theirs], &ancient.cities[&second]);
+    assert_eq!(late_city.pop, ancient_city.pop);
+    assert_eq!(late_city.buildings, ancient_city.buildings);
+    assert_eq!(late_city.owned_tiles, ancient_city.owned_tiles);
+    // `StartEras.StartingHousingCapital`: 11 of those 20 are the board's own now.
+    assert_eq!(
+        ancient.observed_city_housing_adjustments[&first]
+            - late.observed_city_housing_adjustments[&ours],
+        11.0
+    );
+    // A district the city's menu does not quote.
+    assert_eq!(late.item_cost_for_city(0, ours, &campus(4)), 1.0);
+    assert!(ancient.item_cost_for_city(0, first, &campus(4)) > 20.0);
+    // Standard Rules have no world era, so the board works one out: none before the start.
+    let standard = |era| board(era, "RULESET_STANDARD").0;
+    assert_eq!(standard(Some("ERA_INFORMATION")).world_era, 7);
+    assert_eq!(standard(None).world_era, 0);
+    assert_eq!(board(Some("ERA_OF_ANOTHER_MOD"), modern).0.start_era, 0);
+}
+
+#[test]
 fn rival_identity_follows_the_compacted_mirror_seat() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 20,
@@ -15014,6 +15123,7 @@ fn host_state_step_list_is_the_recorded_order() {
     assert_eq!(
         rebuild(HostPhase::Board),
         [
+            "start_era",
             "terrain",
             "territory",
             "tile_memory",
