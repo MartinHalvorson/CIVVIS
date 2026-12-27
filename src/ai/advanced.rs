@@ -5869,7 +5869,23 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `coastal-trade-claims-harbor-and-shipyard`: prices Shipyard Production
+    /// when choosing Harbor vs Commercial Hub in trade district claims and
+    /// claims Shipyards in standing Harbor cities once Mass Production is
+    /// known. See `advanced/trade_district_follows_the_campus.rs`. Off by
+    /// default.
+    coastal_trade_claims_harbor_and_shipyard: bool,
+    /// `city-state-quests-price-tier-and-industry`: weights city-state quests
+    /// higher for Industrial city-states, lane-matching city-states, and Envoy
+    /// tier thresholds (1st, 3rd, 6th Envoy). See
+    /// `advanced/city_state_quests.rs`. Off by default.
+    city_state_quests_price_tier_and_industry: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `frontier-threat-arms-archers`: triggers early Archer preparation when
+    /// a visible non-friend major at >=2.0x our power masses land soldiers
+    /// within 6 tiles of any unwalled city (not only the original capital).
+    /// See `advanced/capital_archers_before_the_surprise.rs`. Off by default.
+    frontier_threat_arms_archers: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -6736,24 +6752,6 @@ pub struct AdvancedAi {
     /// at the head of its queue over a deferrable head. See
     /// `advanced/industrial_zone_claims_the_factory.rs`. Off by default.
     industrial_zone_claims_the_factory: bool,
-    /// `coastal-trade-claims-harbor-and-shipyard`: prices Shipyard Production
-    /// when choosing Harbor vs Commercial Hub in trade district claims and
-    /// claims Shipyards in standing Harbor cities once Mass Production is
-    /// known. See `advanced/trade_district_follows_the_campus.rs`. Off by
-    /// default.
-    coastal_trade_claims_harbor_and_shipyard: bool,
-||||||| fcd12f2299
-    /// `city-state-quests-price-tier-and-industry`: weights city-state quests
-    /// higher for Industrial city-states, lane-matching city-states, and Envoy
-    /// tier thresholds (1st, 3rd, 6th Envoy). See
-    /// `advanced/city_state_quests.rs`. Off by default.
-    city_state_quests_price_tier_and_industry: bool,
-||||||| fcd12f2299
-    /// `frontier-threat-arms-archers`: triggers early Archer preparation when
-    /// a visible non-friend major at >=2.0x our power masses land soldiers
-    /// within 6 tiles of any unwalled city (not only the original capital).
-    /// See `advanced/capital_archers_before_the_surprise.rs`. Off by default.
-    frontier_threat_arms_archers: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
