@@ -63,6 +63,8 @@ pub(super) struct Works {
     /// Optional empire-wide return of `audience_chamber` when
     /// `audience-chamber-lifts-tall-housing` is active (`0.0` when off).
     pub(super) audience_chamber_gain: f64,
+    /// Whether `production-first-prices-housing-and-dams` is active.
+    pub(super) housing_and_dams: bool,
 }
 
 impl Works {
@@ -146,23 +148,51 @@ fn zone(g: &Game, city: &City) -> Option<(Name, Pos)> {
 
 /// What the improvements a Builder could lay would add, best first: one entry
 /// for each tile a citizen works bare or pillaged.
+#[cfg(test)]
 pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
+    builder_jobs_with_options(g, pid, false)
+}
+
+/// Same as `builder_jobs`, optionally pricing housing-tight improvements and
+/// Industrial Zone Mine/Quarry adjacency when
+/// `production-first-prices-housing-and-dams` is on.
+pub(super) fn builder_jobs_with_options(g: &Game, pid: usize, housing_and_dams: bool) -> Vec<f64> {
     let mut jobs: Vec<f64> = g
         .player_city_ids(pid)
         .into_iter()
-        .flat_map(|cid| g.city_citizen_plan(cid).worked_tiles.clone())
-        .filter(|pos| {
+        .flat_map(|cid| {
+            let tight = housing_and_dams && g.city_housing_headroom(&g.cities[&cid]) < TIGHT_HOUSING;
+            g.city_citizen_plan(cid)
+                .worked_tiles
+                .clone()
+                .into_iter()
+                .map(move |pos| (pos, tight))
+        })
+        .filter(|(pos, _)| {
             g.map.get(*pos).is_some_and(|tile| {
                 tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
             })
         })
-        .map(|pos| {
+        .map(|(pos, tight)| {
             g.valid_improvements(pid, pos)
                 .into_iter()
                 .filter(|name| g.rules.improvements[name].builder_buildable)
                 .map(|name| {
-                    worth(g.improvement_yield_change(pid, pos, name), LEARNING)
-                        + 0.5 * g.rules.improvements[name].housing
+                    let h = g.rules.improvements[name].housing;
+                    let h_gain = if tight && h > 0.0 { 2.4 * h } else { 0.5 * h };
+                    let iz_adj = if housing_and_dams {
+                        let raw = match name.as_str() {
+                            "quarry" => 1.0,
+                            "mine" => 0.5,
+                            _ => 0.0,
+                        };
+                        super::super::production_first_prices_housing_and_dams::adjacent_iz_production_gain(
+                            g, pid, pos, raw,
+                        )
+                    } else {
+                        0.0
+                    };
+                    worth(g.improvement_yield_change(pid, pos, name), LEARNING) + h_gain + iz_adj
                 })
                 .fold(0.0, f64::max)
         })
@@ -202,9 +232,15 @@ pub(super) fn item_return(
 ) -> Option<Return> {
     let (gain, more) = match item {
         Item::Building { building } => (building_gain(g, pid, cid, *building, works)?, 0.0),
-        Item::District { district, pos } => {
-            district_gain(g, pid, cid, *district, *pos, works.learning)?
-        }
+        Item::District { district, pos } => district_gain(
+            g,
+            pid,
+            cid,
+            *district,
+            *pos,
+            works.learning,
+            works.housing_and_dams,
+        )?,
         _ => return None,
     };
     let left = g.item_remaining_cost_for_city(pid, cid, item);
@@ -241,12 +277,31 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
     } else if works.audience_chamber_gain > 0.0 && is(spec, building, "audience_chamber") {
         gain += works.audience_chamber_gain;
     }
+    if works.housing_and_dams && is(spec, building, "water_mill") {
+        let cereals =
+            super::super::production_first_prices_housing_and_dams::city_cereal_resource_count(
+                g, city,
+            ) as f64;
+        yields.food += cereals;
+    }
     gain += worth(yields, works.learning);
     if spec.amenity > 0.0 {
         gain += cheer(g, cid, spec.amenity, works.learning);
     }
-    if spec.housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING {
-        gain += spec.housing.min(3.0);
+    let extra_coastal_housing = if works.housing_and_dams
+        && spec.effects.contains_key("coastal_city_housing")
+        && super::super::production_first_prices_housing_and_dams::city_center_is_coastal(g, city)
+    {
+        spec.effects
+            .get("coastal_city_housing")
+            .copied()
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let effective_housing = spec.housing + extra_coastal_housing;
+    if effective_housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING {
+        gain += effective_housing.min(3.0);
     }
     Some(gain)
 }
@@ -287,6 +342,7 @@ fn district_gain(
     district: Name,
     pos: Pos,
     learning: f64,
+    housing_and_dams: bool,
 ) -> Option<(f64, f64)> {
     let bill = |item: Item| g.item_cost_for_city(pid, cid, &item);
     let building = |name: &str| {
@@ -310,7 +366,51 @@ fn district_gain(
             building("lighthouse") + trader(),
         )),
         "entertainment_complex" => Some((cheer(g, cid, 3.0, learning), building("arena"))),
-        "aqueduct" if g.city_housing_headroom(&g.cities[&cid]) < TIGHT_HOUSING => Some((3.0, 0.0)),
+        "aqueduct" => {
+            let city = &g.cities[&cid];
+            let headroom = g.city_housing_headroom(city);
+            if !housing_and_dams {
+                return (headroom < TIGHT_HOUSING).then_some((3.0, 0.0));
+            }
+            let iz_gain =
+                super::super::production_first_prices_housing_and_dams::adjacent_iz_production_gain(
+                    g, pid, pos, 2.0,
+                );
+            let dry = !super::super::production_first_prices_housing_and_dams::city_center_has_fresh_water(
+                g, city,
+            );
+            let h_gain = if headroom < TIGHT_HOUSING {
+                if dry {
+                    4.5
+                } else {
+                    3.0
+                }
+            } else if headroom < 3.0 && dry {
+                2.0
+            } else {
+                0.0
+            };
+            let total = h_gain + iz_gain;
+            (total > 0.0).then_some((total, 0.0))
+        }
+        "dam" if housing_and_dams => {
+            let city = &g.cities[&cid];
+            let headroom = g.city_housing_headroom(city);
+            let iz_gain =
+                super::super::production_first_prices_housing_and_dams::adjacent_iz_production_gain(
+                    g, pid, pos, 2.0,
+                );
+            let h_gain = if headroom < TIGHT_HOUSING {
+                3.5
+            } else if headroom < 3.5 {
+                1.5
+            } else {
+                0.5
+            };
+            let amenity_gain = cheer(g, cid, 1.0, learning);
+            let total = h_gain + iz_gain + amenity_gain;
+            (total > 0.0).then_some((total, 0.0))
+        }
         _ => None,
     }
 }

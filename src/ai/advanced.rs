@@ -7510,6 +7510,12 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `production-first-prices-housing-and-dams`: upgrade
+    /// `production-first` to price Dams, Aqueduct IZ adjacency and dry-city
+    /// Housing, coastal Lighthouse Housing, Water Mill cereal Food, tight
+    /// Builder housing, and adaptive citizen emphasis. See
+    /// `advanced/production_first_prices_housing_and_dams.rs`.
+    production_first_prices_housing_and_dams: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -9672,6 +9678,9 @@ mod live_gp_commitment;
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
 mod opportunistic_war;
+/// Opt-in gene `production-first-prices-housing-and-dams`; see
+/// `advanced/production_first_prices_housing_and_dams.rs`.
+mod production_first_prices_housing_and_dams;
 /// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
 mod raided_city_builds_its_walls;
 /// The religion lane: the Prophet race, what a founder builds, and Faith
@@ -11882,6 +11891,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            production_first_prices_housing_and_dams: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
