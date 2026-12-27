@@ -194,7 +194,7 @@ mod tests {
         }
         g.edit_rules()
             .wonders
-            .get_mut(MAUSOLEUM_NAME)
+            .get_mut("mausoleum_at_halicarnassus")
             .expect("mausoleum")
             .cost = 15.0;
         g.board_written();
@@ -246,7 +246,7 @@ mod tests {
         assert!(
             matches!(
                 g.cities[&cap].queue.first(),
-                Some(Item::Wonder { wonder, .. }) if *wonder == MAUSOLEUM_NAME
+                Some(Item::Wonder { wonder, .. }) if *wonder == "mausoleum_at_halicarnassus"
             ),
             "expected Mausoleum queued, got {:?}",
             g.cities[&cap].queue
