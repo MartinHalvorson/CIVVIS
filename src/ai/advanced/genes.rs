@@ -3697,6 +3697,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. Opt-in; see `advanced/deterrence_holds_through_midgame_window.rs`.
+    Gene { tag: "deterrence-holds-through-midgame-window", field: "deterrence_holds_through_midgame_window", kind: Kind::OptIn, enable: AdvancedAi::enable_deterrence_holds_through_midgame_window, disable: AdvancedAi::disable_deterrence_holds_through_midgame_window },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

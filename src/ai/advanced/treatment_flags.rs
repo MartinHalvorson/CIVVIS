@@ -206,6 +206,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. See `advanced/deterrence_holds_through_midgame_window.rs`.
+        deterrence_holds_through_midgame_window => enable_deterrence_holds_through_midgame_window, disable_deterrence_holds_through_midgame_window;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

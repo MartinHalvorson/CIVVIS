@@ -4826,6 +4826,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `deterrence-holds-through-midgame-window`: Extend peacetime deterrence past standard turn 120 through turn 270 against >= 1.25x non-allied bordering majors. See `advanced/deterrence_holds_through_midgame_window.rs`.
+    deterrence_holds_through_midgame_window: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11089,6 +11091,7 @@ mod capital_walls_before_the_surprise;
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
 mod competitive_economy;
+mod deterrence_holds_through_midgame_window;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
@@ -11845,6 +11848,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            deterrence_holds_through_midgame_window: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
