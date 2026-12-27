@@ -52,6 +52,28 @@ class EventLogBridgeTest(unittest.TestCase):
             self.assertEqual([unstamped(event) for event in events],
                              [existing, repeated, repeated])
 
+    def test_a_save_loaded_again_in_a_new_process_is_relayed_again(self) -> None:
+        # The journal outlives the process: the second load of one autosave
+        # writes the same bytes as the first, and the brain needs both records.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run, log = root / "run", root / "Automation.log"
+            loaded = {"ctx": "agent", "kind": "loaded", "run": "live", "version": 2}
+            before = {"kind": "note", "run": "live", "turn": 154}
+            board = {"kind": "state", "run": "live", "turn": 155}
+            frame = {"kind": "orders", "run": "live", "turn": 156, "frame": 1}
+            journal = [loaded, before, board, frame]
+            run.mkdir()
+            (run / "events.jsonl").write_text("".join(json.dumps(row) + "\n" for row in journal))
+            log.write_text("".join(PREFIX + json.dumps(row) + "\n" for row in journal))
+
+            self.assertEqual(EventLogBridge(run, tag="live", log_path=log).pump(), 0)
+            bridge = EventLogBridge(run, tag="live", log_path=log, reopened_from=155)
+            self.assertEqual(bridge.pump(), 3)
+            rows = [unstamped(json.loads(row)) for row in
+                    (run / "events.jsonl").read_text().splitlines()]
+            self.assertEqual(rows, journal + [loaded, board, frame])
+
     def test_keeps_a_partial_log_line_until_it_is_complete(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
