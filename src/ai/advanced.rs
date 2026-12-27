@@ -8118,6 +8118,8 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `strategic-mines-and-mills-boost-worked-industry`: Price Industrial Zone adjacency on adjacent Mines/Quarries and prioritize unimproved actively worked tiles in Builder improvement scoring. See `advanced/strategic_mines_and_mills_boost_worked_industry.rs`.
+    strategic_mines_and_mills_boost_worked_industry: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -11115,6 +11117,7 @@ mod research_alliance;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
+mod strategic_mines_and_mills_boost_worked_industry;
 
 impl AdvancedAi {
     /// Production Advanced: the confirmed live-policy and retained
@@ -11890,6 +11893,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            strategic_mines_and_mills_boost_worked_industry: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,
