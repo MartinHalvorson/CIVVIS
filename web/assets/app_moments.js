@@ -282,7 +282,7 @@ function rivalMoments() {
 // a jump, so it is told from half way: 3 to 15.
 // Only leaders the player has met are named, as in the rankings.
 // The religion that is taking the player's own cities. Half of the games lost to
-// one had lost their own cities to it 6 to 66 turns before it led in most of the
+// one had lost their own cities to it 9 to 66 turns before it led in most of the
 // world, and once all are lost a civilization can buy no Missionaries of its own.
 function foreignFaith(me, rivals) {
   const mine = (state.cities || []).filter(city => city.owner === 0), counts = new Map();

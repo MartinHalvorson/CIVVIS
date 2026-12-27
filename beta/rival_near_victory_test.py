@@ -13,7 +13,9 @@ import shutil
 import subprocess
 import unittest
 
-MOMENTS = (pathlib.Path(__file__).resolve().parents[1] / "web" / "assets" / "app_moments.js").read_text(encoding="utf-8")
+ASSETS = pathlib.Path(__file__).resolve().parents[1] / "web" / "assets"
+MOMENTS = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+APP = (ASSETS / "app.js").read_text(encoding="utf-8")
 
 
 def cut(start: str, end: str) -> str:
@@ -129,6 +131,20 @@ class RivalNearVictory(unittest.TestCase):
             world([1, 2, 3, 4].map(id => player(id, `Side ${id}`, {religious: {converted: 0, target: 2}, domination: {capitals: 4}}, {team: 1}))); out.push(names().length);
             world([1, 2, 3, 4].map(id => player(id, `Side ${id}`, {religious: {converted: 1, target: 2}, domination: {capitals: 5}}, {team: 1}))); out.push(names().length);"""),
                          [0, 0, 1])
+
+    def test_a_missionary_for_sale_says_whose_religion_it_spreads(self):
+        # It takes the religion of the city that sells it. In a city that has
+        # turned to a rival's, the answer to the warning above helps the rival.
+        note = APP[APP.index("function soldFaithNote"):APP.index("function itemNote")]
+        self.assertEqual(self.play("""
+            const escapeAttr = text => text, titleCase = text => text[0].toUpperCase() + text.slice(1);
+            const RULES = {units: {missionary: {class: "religious", religious_spread: 200}, inquisitor: {class: "religious", religious_spread: 0}, warrior: {class: "melee"}}};
+            """ + note + """
+            const said = (unit, religion, own) => { state = {me: {religion: own}}; out.push(soldFaithNote(unit, {religion}).replace(/<[^>]*>/g, "")); };
+            said("missionary", "buddhism", "christianity"); said("missionary", "christianity", "christianity"); said("missionary", "buddhism", null);
+            said("inquisitor", "buddhism", "christianity"); said("warrior", "buddhism", "christianity"); said(undefined, "buddhism", null); said("missionary", null, "christianity");"""),
+                         ["⚠ spreads Buddhism, not your Christianity", "spreads Christianity", "spreads Buddhism",
+                          "⚠ follows Buddhism, not your Christianity", "", "", ""])
 
     def test_the_last_turns_name_the_leader_on_score(self):
         self.assertEqual(self.play("""
