@@ -381,14 +381,17 @@ mod tests {
                 p != g.cities[&cap].pos && p != mountain && g.wdist(g.cities[&cap].pos, p) == 2
             })
             .collect();
-        for (&pos, lux) in ring2.iter().zip(["wine", "silk"].iter()) {
+        for (&pos, &lux) in ring2
+            .iter()
+            .zip([crate::name!("wine"), crate::name!("silk")].iter())
+        {
             if let Some(tile) = g.map.tiles.get_mut(&pos) {
                 tile.terrain = crate::name!("grassland");
                 tile.hills = false;
                 tile.feature = None;
                 tile.district = None;
                 tile.owner_city = Some(cap);
-                tile.resource = Some(crate::name!(lux));
+                tile.resource = Some(lux);
                 tile.improvement = Some(crate::name!("plantation"));
             }
             if !g.cities[&cap].owned_tiles.contains(&pos) {
