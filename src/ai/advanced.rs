@@ -21747,7 +21747,6 @@ impl AdvancedAi {
                         spec,
                         plan.strategy,
                     )
-||||||| eeec2a53a7
                     + self.pantheon_building_production_bonus(g, pid, *building, plan.strategy)
             }
             Item::District { district, pos } => {

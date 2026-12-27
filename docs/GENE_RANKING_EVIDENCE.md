@@ -150,15 +150,9 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-||||||| ab91a20316
-||||||| 0e58cba799
-| `governments-price-board-and-tier-bonuses` | off (unmeasured) | Opt-in gene `governments-price-board-and-tier-bonuses`: score unlocked governments in the top unlocked tier by live board payoff; see `advanced/governments_price_board_and_tier_bonuses.rs`. | 1 \| 1 |
-| `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
-| `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `buildings-price-terrain-and-powered-amenities` | off (unmeasured) | Opt-in gene `buildings-price-terrain-and-powered-amenities`: price full-loyalty Monument culture, Water Mill cereals, Zoo/Aquarium terrain science, powered regional amenities, late-game tourism, Tier-3 specialist upgrades, and Aerodrome XP/airlift; see `advanced/buildings_price_terrain_and_powered_amenities.rs`. | 1 \| 1 |
-| `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
+| `governments-price-board-and-tier-bonuses` | off (unmeasured) | Opt-in gene `governments-price-board-and-tier-bonuses`: score unlocked governments in the top unlocked tier by live board payoff; see `advanced/governments_price_board_and_tier_bonuses.rs`. | 1 \| 1 |
 | `pantheons-guide-districts-and-buildings` | off (unmeasured) | Opt-in gene `pantheons-guide-districts-and-buildings`: price River Goddess, Divine Spark, City Patron Goddess, and Earth Goddess on districts and buildings; see `advanced/pantheons_guide_districts_and_buildings.rs`. | 1 \| 1 |
-| `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
