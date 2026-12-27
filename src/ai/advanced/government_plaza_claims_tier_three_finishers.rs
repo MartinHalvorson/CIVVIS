@@ -143,7 +143,7 @@ mod tests {
             .unwrap()
             .buildings
             .push(crate::name!("intelligence_agency"));
-        g.players[0].government = Some(Name::new(gov));
+        g.players[0].government = Some(gov.to_string());
         g.edit_rules()
             .buildings
             .get_mut("national_history_museum")
