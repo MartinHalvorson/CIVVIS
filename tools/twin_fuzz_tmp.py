@@ -344,6 +344,11 @@ def check(binary: Path, games: Path, jobs: int, first: int, seconds: float) -> N
     mine = Path(tempfile.mkdtemp()) / "mine"
     shutil.copy(binary, mine)
     begun = time.time()
+    # GitHub checks this draft out merged with main: that main is the other side, not an older one.
+    parents = [line.split()[1] for line in git("cat-file", "-p", "HEAD").splitlines() if line.startswith("parent ")]
+    if len(parents) != 2:
+        raise SystemExit(f"TWIN no merge with main is checked out: {parents}")
+    BASE = parents[0]
     git("fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", BASE)
     changes = [line.split("\t") for line in git("diff", "--name-status", BASE, "HEAD", "--", *CODE).splitlines()]
     print(f"TWIN main is {BASE}; this branch changes {changes}", flush=True)
@@ -359,9 +364,6 @@ def check(binary: Path, games: Path, jobs: int, first: int, seconds: float) -> N
         raise SystemExit("TWIN both programs are the same bytes: nothing was compared")
     if not compare(mine, Path(binary), games, jobs, first, seconds):
         raise SystemExit("TWIN: not the same")
-
-
-BASE = "a9645290b8e574c24cb6237dbef7592a3199f880"
 
 
 def REPAIR(repo: Path) -> None:
