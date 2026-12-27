@@ -445,11 +445,38 @@ impl AdvancedAi {
         self.religion_seat_claims_a_holy_site(g, pid);
     }
 
+    /// Whether `culture-keeps-faith-for-bands-and-parks` is protecting a
+    /// post-Nationalism Culture seat's Faith for Rock Bands and Naturalists.
+    pub(super) fn culture_protects_tourism_faith(&self, g: &Game, pid: usize) -> bool {
+        if !self.culture_keeps_faith_for_bands_and_parks
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            return false;
+        }
+        let civics = &g.players[pid].civics;
+        civics.contains(&crate::name!("nationalism"))
+            || civics.contains(&crate::name!("conservation"))
+            || civics.contains(&crate::name!("cold_war"))
+    }
+
     /// Home religious defense for civilizations whose grand strategy is NOT
     /// religion. Founders reuse the emergency spending path; everyone else
     /// buys Missionaries of an adopted non-threat majority faith, which the
     /// engine now assigns from the purchase city (stock rule).
     pub(super) fn religious_defense(&mut self, g: &mut Game, pid: usize, threat: &str) {
+        if self.culture_protects_tourism_faith(g, pid) {
+            let at_match_point = g.players.iter().any(|player| {
+                player.id != pid
+                    && player.alive
+                    && player.religion.as_deref() == Some(threat)
+                    && self.faith_at_match_point(g, player.id)
+            });
+            let veto = self.religious_veto_engaged(g, pid);
+            if !at_match_point && !Self::religious_veto_spends(veto.as_ref()) {
+                return;
+            }
+        }
         // See `counterweight_faithless` (`counterweight-defends-the-diplomat`):
         // a Diplomatic founder whose faith holds none of our cities defends
         // with the counterweight.
@@ -536,6 +563,9 @@ impl AdvancedAi {
         if strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid) {
             return true;
         }
+        if self.culture_protects_tourism_faith(g, pid) {
+            return false;
+        }
         if !g.victory_conditions.religious {
             return false;
         }
@@ -584,6 +614,15 @@ impl AdvancedAi {
         }
         // See `holy_city_guard_buys` (`founder-holds-the-holy-city`): the
         // Holy City's own cover comes before the Apostle save.
+        if self.culture_protects_tourism_faith(g, pid) {
+            let match_point = self
+                .victory_denial(g, pid)
+                .is_some_and(|(_, counter)| counter == GrandStrategy::Religion);
+            let veto = self.religious_veto_engaged(g, pid);
+            if !match_point && !Self::religious_veto_spends(veto.as_ref()) {
+                return;
+            }
+        }
         if self.holy_city_guard_buys(g, pid) {
             return;
         }
@@ -806,15 +845,18 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) {
-        let reserve = match strategy {
-            GrandStrategy::Religion => 180.0,
-            GrandStrategy::Culture if !g.national_park_sites(pid).is_empty() => {
-                g.naturalist_purchase_cost(pid)
-            }
-            GrandStrategy::Culture if g.players[pid].civics.contains(&crate::name!("cold_war")) => {
-                700.0
-            }
-            _ => 80.0,
+        let culture_faith_hold = strategy == GrandStrategy::Culture
+            || (self.culture_keeps_faith_for_bands_and_parks
+                && !self.lane_lost
+                && self.active_victory_target(g) == Some(VictoryTarget::Culture));
+        let reserve = if strategy == GrandStrategy::Religion {
+            180.0
+        } else if culture_faith_hold && !g.national_park_sites(pid).is_empty() {
+            g.naturalist_purchase_cost(pid)
+        } else if culture_faith_hold && g.players[pid].civics.contains(&crate::name!("cold_war")) {
+            700.0
+        } else {
+            80.0
         };
         let reserve = reserve
             // See `advanced/culture_band_bank.rs`.

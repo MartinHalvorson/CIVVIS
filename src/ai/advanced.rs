@@ -5869,6 +5869,13 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// Opt-in gene `culture-keeps-faith-for-bands-and-parks`: keeps a
+    /// post-Nationalism Culture seat's Faith for Rock Bands and Naturalists
+    /// instead of spending it on non-match-point religious units or Recovery
+    /// worship buildings, and keeps post-Cold-War Tourism civics active
+    /// through Recovery. See `advanced/religion_lane.rs` and
+    /// `advanced/culture_strategy.rs`. Off by default.
+    culture_keeps_faith_for_bands_and_parks: bool,
     // ---- append: e-f ------------------------------------------------
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
@@ -11858,6 +11865,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            culture_keeps_faith_for_bands_and_parks: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),

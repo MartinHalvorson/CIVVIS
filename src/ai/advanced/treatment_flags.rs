@@ -458,6 +458,11 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `culture-keeps-faith-for-bands-and-parks`: protects a
+        /// Culture seat's Faith for Rock Bands and Naturalists and keeps
+        /// post-Cold-War Tourism civics active through Recovery; see
+        /// `advanced/religion_lane.rs` and `advanced/culture_strategy.rs`.
+        culture_keeps_faith_for_bands_and_parks => enable_culture_keeps_faith_for_bands_and_parks, disable_culture_keeps_faith_for_bands_and_parks;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
