@@ -211,6 +211,18 @@ impl AdvancedAi {
         let Some(spec) = g.rules.units.get_interned(unit) else {
             return true;
         };
+        if self.plays_planning_rules()
+            && spec.class == "military"
+            && !spec.siege
+            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            && (self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| Self::upkeep_city_threatened(g, cid, plan))
+                || self.city_under_fire_for_the_hold(g, pid, cid))
+        {
+            return true;
+        }
         let queued = g
             .cities
             .get(&cid)

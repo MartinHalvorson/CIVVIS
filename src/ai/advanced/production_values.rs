@@ -1375,6 +1375,7 @@ impl AdvancedAi {
             let defence = self
                 .bombed_city_anti_air_defence(g, pid, city)
                 .unwrap_or(defence);
+            let defence = self.fuel_safe_emergency_defender(g, pid, city, defence);
             let damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             let wall_damage = g
                 .city_max_wall_hp(&g.cities[&city])
@@ -1532,6 +1533,70 @@ impl AdvancedAi {
             }
         }
         primary_result
+    }
+
+    /// When an under-fire city picks a fuel-burning defender (such as Infantry
+    /// or Tank) while `fuel-units-wait-for-the-income` or `guns-keep-the-oil`
+    /// is holding that fuel, swap in a strong fuel-free land combat defender
+    /// (such as Machine Gun or AT Crew, >= 85% of the chosen strength) if this
+    /// city can build one. Prevents emergency defense from draining Oil or
+    /// clashing with the fuel gates when an equally strong fuel-free defender
+    /// is available.
+    pub(super) fn fuel_safe_emergency_defender(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        defence: Item,
+    ) -> Item {
+        if !self.plays_planning_rules() {
+            return defence;
+        }
+        let Item::Unit { unit } = defence else {
+            return defence;
+        };
+        let Some(spec) = g.rules.units.get_interned(unit) else {
+            return defence;
+        };
+        if spec.class != "military"
+            || spec.siege
+            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            || spec.resource_maintenance <= 0.0
+        {
+            return defence;
+        }
+        let cost = spec.resource_cost.max(0.0);
+        let upkeep = spec.resource_maintenance.max(0.0);
+        let fuel_blocked = !self.fuel_income_allows(g, pid, unit, cost, upkeep, Some(cid));
+        let oil_blocked = !self.guns_keep_the_oil_allows(g, pid, unit, cost, upkeep);
+        if !fuel_blocked && !oil_blocked {
+            return defence;
+        }
+        let floor_power = 0.85 * spec.strength.max(spec.ranged_attack_strength());
+        let mut best: Option<(f64, Name)> = None;
+        for (name, candidate) in &g.rules.units {
+            if candidate.class != "military"
+                || candidate.siege
+                || matches!(candidate.domain.as_deref(), Some("sea" | "air"))
+                || matches!(name.as_str(), "battering_ram" | "siege_tower")
+                || candidate.resource_maintenance > 0.0
+                || !(candidate.is_melee_capable() || candidate.has_ranged_attack())
+            {
+                continue;
+            }
+            let power = candidate.strength.max(candidate.ranged_attack_strength());
+            if power < floor_power || !g.can_produce(pid, cid, &Item::Unit { unit: *name }) {
+                continue;
+            }
+            let better = best.as_ref().is_none_or(|(best_power, best_name)| {
+                power.total_cmp(best_power).is_gt()
+                    || (power.total_cmp(best_power).is_eq() && name.as_str() < best_name.as_str())
+            });
+            if better {
+                best = Some((power, *name));
+            }
+        }
+        best.map_or(defence, |(_, unit)| Item::Unit { unit })
     }
 
     /// A Science project earns useful Great Person points, but it is not worth
