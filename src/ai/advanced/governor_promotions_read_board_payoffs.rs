@@ -595,6 +595,8 @@ mod tests {
         g.players[0].met.insert(2);
         g.players[2].met.insert(0);
         let cs = g.found_city_for(2, crate::hex::offset_to_axial(16, 8), None);
+        let cs_pos = g.cities[&cs].pos;
+        g.players[0].explored.insert(cs_pos);
         g.board_written();
         (g, c1, c2, cs)
     }
