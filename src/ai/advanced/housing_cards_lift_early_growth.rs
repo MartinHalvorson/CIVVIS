@@ -252,10 +252,10 @@ mod tests {
         g.turn = 90;
         g.players[0].civics.insert(crate::name!("games_recreation"));
         g.players[0].civics.insert(crate::name!("civil_service"));
-        g.players[0].governors.insert(c1);
-        g.players[0].governors.insert(c2);
+        g.players[0].governors.push(c1);
+        g.players[0].governors.push(c2);
         g.players[0].governor_roster.insert(
-            crate::name!("pingala"),
+            "pingala".to_string(),
             crate::game::GovernorState {
                 city: Some(c1),
                 assigned_turn: 40,
@@ -264,7 +264,7 @@ mod tests {
             },
         );
         g.players[0].governor_roster.insert(
-            crate::name!("magnus"),
+            "magnus".to_string(),
             crate::game::GovernorState {
                 city: Some(c2),
                 assigned_turn: 50,
