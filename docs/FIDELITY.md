@@ -10667,6 +10667,29 @@ price as before.
 
 🟡 A person cannot change the terms of an offer and send it back.
 
+**A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
+session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
+as `HUMAN_ACCEPT_DEAL` or `HUMAN_REFUSE_DEAL`. In 330 logged games our seat was asked 446
+times, 143 for a Delegation and 303 for an Embassy, and said yes every time; 440 of those
+sessions are logged to their end, all as accepted. CIVVIS opened the mission and paid its
+Gold at once. Now a person answers it among the proposals (`TradeTerms::mission`), one from
+each rival at a time. Nothing is paid before they agree, and it lapses if by then the
+sender lacks the Gold, or the two have denounced each other or gone to war.
+
+🟡 A computer player takes in every mission here, and in the game not. `DiplomaticStateActions`
+gives each mission a price for the side that lets it in, and in 660 logged games a rival said
+yes whenever the Gold it brings (10 and 25 at Online speed) is more than that:
+
+| Our mission | Neutral | Friendly | Declared friend or ally |
+|---|---|---|---|
+| Delegation, price | 10 | 5 | −10 |
+| Delegation, taken in | 142 of 1,067 | 99 of 99 | 271 of 271 |
+| Embassy, price | 15 | 10 | −10 |
+| Embassy, taken in | 365 of 365 | 65 of 65 | 370 of 370 |
+
+What decides the neutral Delegation, where the two are equal, was not found. The prices for
+an unfriendly rival are 75 and 100; we asked none.
+
 ## What a deal may hold (2026-12-27)
 
 Read in the installed library (the item tests `420448`, `420c44`, `424d98`, `41ecd8` and
