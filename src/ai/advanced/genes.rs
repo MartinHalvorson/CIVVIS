@@ -5077,6 +5077,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Opt-in; see `advanced/spaceport_enables_integrated_space_cell.rs`.
+    Gene { tag: "spaceport-enables-integrated-space-cell", field: "spaceport_enables_integrated_space_cell", kind: Kind::OptIn, enable: AdvancedAi::enable_spaceport_enables_integrated_space_cell, disable: AdvancedAi::disable_spaceport_enables_integrated_space_cell },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.
