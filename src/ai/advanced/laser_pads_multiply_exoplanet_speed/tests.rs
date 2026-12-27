@@ -42,7 +42,7 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
         .buildings
         .push(crate::name!("workshop"));
     for pos in g.nbrs((12, 6)) {
-        if let Some(tile) = g.map.get_mut(pos) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.hills = true;
             tile.improvement = Some(crate::name!("mine"));
         }
