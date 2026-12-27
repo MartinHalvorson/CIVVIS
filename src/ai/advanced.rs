@@ -10743,9 +10743,6 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
-/// `traders-bootstrap-young-cities`: see
-/// `advanced/traders_bootstrap_young_cities.rs`.
-mod traders_bootstrap_young_cities;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
@@ -10766,6 +10763,9 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
+/// `traders-bootstrap-young-cities`: see
+/// `advanced/traders_bootstrap_young_cities.rs`.
+mod traders_bootstrap_young_cities;
 /// `tribute-and-friendship-land`: see
 /// `advanced/tribute_and_friendship_land.rs`.
 mod tribute_and_friendship_land;
