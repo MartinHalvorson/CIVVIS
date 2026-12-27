@@ -1476,6 +1476,9 @@ def for_a_reader(reading: dict) -> str:
         return reading["words"]
     said = re.sub(r"\s*\((?=[^()]*(?:\w\.(?:py|md|jsonl?|rs)\b|\d{8}T\d{6}Z))[^()]*\)", "", reading["from"])
     said = re.sub(r",? (?:of )?build [0-9a-f]{7,40}\b", "", said)
+    said = re.sub(r"\s*\(main of [^()]*\)", "", said)
+    said = re.sub(r": `\w+ --[^`]*`(?: with its defaults)?", "", said)
+    said = re.sub(r"the record of `[^`]*`", "the most on record", said)
     return re.sub(r"\b20\d\d-\d\d-\d\d\b(?=( \d\d:)?)", lambda found: named_day(found[0]) + ("," if found[1] else ""), said)
 
 
@@ -1604,7 +1607,7 @@ def worked(source: pathlib.Path) -> dict | None:
                         "taken": reading["taken"][:10],
                     }
                     if basis == "alone" and reading.get("from"):
-                        row["from"] = reading["from"]
+                        row["from"] = for_a_reader(reading)
                     if held:
                         row["reaches"] = share(held["multiplier"] / multiplier)
                     theory.setdefault(stop["key"], []).append(row)

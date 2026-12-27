@@ -1074,10 +1074,16 @@ class Following(unittest.TestCase):
         said = speedup_timeline.for_a_reader({"from": "The benchmark (beta/control_times.py, docs/CONTROL_GAME_TIME.md): 76 games (every level) of 2026-12-22 16:00 UTC, build 60eb43fec: a tenth took 9 s."})
         self.assertEqual(said, "The benchmark: 76 games (every level) of Dec 22, 16:00 UTC: a tenth took 9 s.")
         self.assertEqual(speedup_timeline.for_a_reader({"words": "Twelve games.", "from": "Twelve games (results.jsonl)"}), "Twelve games.")
+        # Every reading, and not only the newest: which one the page shows
+        # depends on the records of games the publish finds.
         page = speedup_timeline.worked(ROOT)
-        for row in page["games"] + page["throughput"]:
-            with self.subTest(row["key"]):
-                self.assertNotRegex(row.get("from", ""), r"\w\.(?:py|md|jsonl?|rs)\b|\bbuild [0-9a-f]{7}|20\d\d-\d\d-\d\d|\d{8}T\d{6}Z")
+        shown = [(row["key"], row.get("from", "")) for row in page["games"] + page["throughput"]]
+        shown += [(stop["key"], speedup_timeline.for_a_reader(reading)) for stop in LEDGER["stops"]
+                  for reading in [*stop.get("readings", []), *([stop["alone"]] if isinstance(stop.get("alone"), dict) else [])]]
+        shown.append(("record", speedup_timeline.for_a_reader({"from": "31 games a minute, the record of `tools/games_per_minute.py --record`"})))
+        for key, words in shown:
+            with self.subTest(key, words=words[:60]):
+                self.assertNotRegex(words, r"\w\.(?:py|md|jsonl?|rs)\b|\bbuild [0-9a-f]{7}|20\d\d-\d\d-\d\d|\d{8}T\d{6}Z")
 
     def test_a_revision_with_no_ledger_shows_nothing(self):
         with tempfile.TemporaryDirectory() as scratch:
