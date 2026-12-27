@@ -307,6 +307,7 @@ fn free_slot_campus_skips_near_done_head_and_keeps_frozen_parity() {
     game.board_written();
 
     let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Science);
     ai.enable_near_done_work_finishes();
     let plan = ai.assess(&game, 0);
     assert!(
@@ -315,7 +316,7 @@ fn free_slot_campus_skips_near_done_head_and_keeps_frozen_parity() {
     );
 
     let mut live_g = game.clone();
-    ai.claim_free_slot_campus(&mut live_g, 0, &plan);
+    assert!(ai.claim_one_free_slot_campus(&mut live_g, 0, &plan));
     assert_eq!(
         head(&live_g, fastest),
         Some(cannon.clone()),
@@ -332,7 +333,7 @@ fn free_slot_campus_skips_near_done_head_and_keeps_frozen_parity() {
     let mut frozen = ai;
     frozen.set_rival_rules_frozen();
     let mut frozen_g = game;
-    frozen.claim_free_slot_campus(&mut frozen_g, 0, &plan);
+    assert!(frozen.claim_one_free_slot_campus(&mut frozen_g, 0, &plan));
     assert!(
         matches!(
             head(&frozen_g, fastest),
