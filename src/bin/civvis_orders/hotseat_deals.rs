@@ -161,6 +161,19 @@ pub(super) fn answer_orders_with_invitations(
                     .filter_map(|(_, _, terms)| terms.key()),
             );
         }
+        // In Hot Seat, a counterpart's counteroffer (`deal.counter_of`) leaves our
+        // earlier outgoing offer open in `board.outgoing` instead of moving it to
+        // `board.outcomes`. Treat that countered outgoing offer's terms as refused
+        // so we never bounce the exact same terms back.
+        if let Some(counter_of) = deal.counter_of {
+            refused.extend(
+                board
+                    .outgoing
+                    .iter()
+                    .filter(|out| out.to == deal.from && out.id == counter_of)
+                    .filter_map(|out| out.terms.key()),
+            );
+        }
         let exchange = Exchange {
             counters_sent: answer::counters_sent(deal, &board.outcomes, turn),
             refused,
@@ -187,6 +200,19 @@ pub(super) fn answer_orders_with_invitations(
                 .push(format!("own_price_deal={}:unpriced", deal.from));
             continue;
         };
+        // If the exact counter we would send is already live in `board.outgoing`
+        // for this counterpart, don't re-send it every turn: Civ VI Hot Seat leaves
+        // both deals open until the counterpart answers, so resending burns our
+        // Hot Seat deal session and triggers repeated `deal_still_incoming` failures.
+        if deal.from_kind != "ai"
+            && matches!(&answered, Answer::Counter(terms) if counter_already_pending(&board, deal.from, terms))
+        {
+            replies.notes.push(format!(
+                "own_price_deal={}:counter_pending:net={net:.0}",
+                deal.from
+            ));
+            continue;
+        }
         let (verb, counter_fallback) = match &answered {
             Answer::Accept => ("ACCEPT".to_string(), false),
             Answer::Reject(_) => ("REJECT".to_string(), false),
@@ -233,6 +259,21 @@ pub(super) fn answer_orders_with_invitations(
         });
     }
     replies
+}
+
+/// Whether `terms` is already live in `board.outgoing` for `to`.
+fn counter_already_pending(
+    board: &DealBoard,
+    to: usize,
+    terms: &civvis::trade_decider::board::Terms,
+) -> bool {
+    let Some(key) = terms.key() else {
+        return false;
+    };
+    board
+        .outgoing
+        .iter()
+        .any(|out| out.to == to && out.terms.key().as_deref() == Some(key.as_str()))
 }
 
 /// Whether a rendered `COUNTER;give=...;get=...` verb carries `item`
@@ -1865,5 +1906,52 @@ mod tests {
         let cleared =
             propose_order(&state, None, &pending, &[]).expect("seat 3 resumes after pending wait");
         assert_eq!(cleared.0.subject, Some(3));
+    }
+
+    #[test]
+    fn countered_outgoing_terms_are_refused_and_pending_counter_is_not_resent() {
+        let mut state = canada_with_deals(0);
+        let lane = Some(civvis::ai::VictoryTarget::Science);
+        // Baseline on turn 32: seat 1 gets COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30.
+        let baseline = answer_orders(&state, lane).0;
+        assert_eq!(
+            baseline[0].verb.as_deref(),
+            Some("COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30")
+        );
+
+        // When incoming deal 5101 is a counter to our still-open outgoing offer 7777
+        // carrying those exact terms, those terms are already refused -> REJECT instead
+        // of bouncing the same offer back into a Hot Seat deadlock.
+        let outgoing_counter = serde_json::json!([{
+            "to": 1, "id": 7777, "proposed_turn": 31,
+            "give": [{"type": "RESOURCE", "name": "RESOURCE_HORSES", "amount": 10, "duration": 0, "class": "strategic"}],
+            "get": [{"type": "GOLD", "amount": 1, "duration": 30}]
+        }]);
+        state.deals.as_mut().unwrap()["outgoing"] = outgoing_counter;
+        state.deals.as_mut().unwrap()["incoming"][0]["counter_of"] = serde_json::json!(7777);
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(orders[0].subject, Some(1));
+        assert_eq!(orders[0].verb.as_deref(), Some("REJECT"));
+        assert!(
+            notes[0].starts_with("own_price_deal=1:REJECT:no_terms_worth_it:net="),
+            "{notes:?}"
+        );
+
+        // When outgoing offer 7777 is our already-sent counter waiting on seat 1
+        // (not what 5101 countered), skip re-sending the identical COUNTER so we
+        // don't burn our Hot Seat deal session or loop `deal_still_incoming`.
+        state.deals.as_mut().unwrap()["incoming"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("counter_of");
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(orders.len(), 1, "{:?}", rendered(&orders));
+        assert_eq!(orders[0].subject, Some(0));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.starts_with("own_price_deal=1:counter_pending:net=")),
+            "{notes:?}"
+        );
     }
 }
