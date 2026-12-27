@@ -860,6 +860,31 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertEqual(said[1], "changed: and the small test modules beside them: src/game/city "
                                   "src/game/city_tests.rs src/game/tests.rs src/game/tests")
 
+    def test_changed_fields_bring_small_sibling_fixtures_for_that_struct(self):
+        self.git("checkout", "-q", "main")
+        folder = self.tmp / "src" / "mirror"
+        folder.mkdir()
+        state = folder / "state.rs"
+        old = "pub struct Person {\n    pub id: i32,\n    pub name: String,\n}\n"
+        state.write_text(old + "pub struct Other {\n    pub id: i32,\n}\n")
+        literal = b"let p = mirror::Person {\n    id: 4, name: String::new()\n};\n"
+        (folder / "host_fact_tests.rs").write_bytes(literal + MANY * 2)
+        (folder / "huge_tests.rs").write_bytes(literal + MANY * 101)
+        (folder / "other_tests.rs").write_bytes(b"Other { id: 1 }; OurPerson { id: 1 };\n" + MANY)
+        (self.tmp / "src/game/person_tests.rs").write_bytes(literal + MANY)
+        self.git("add", "src")
+        self.git("commit", "-qm", "a struct and its fixtures")
+        self.git("checkout", "-q", "-B", "work")
+        baseline = state.read_text()
+        state.write_text(baseline.replace("    pub id:", "    /// Identity.\n    pub id:", 1))
+        self.assertNotIn("host_fact_tests.rs", self.changed().stdout)
+        state.write_text(baseline.replace("    pub name:", "    pub(crate) x: i32,\n    pub name:"))
+        self.assertEqual(self.built(), 2)
+        self.assertIn("src/mirror/host_fact_tests.rs", self.changed().stdout)
+        state.write_text(baseline.replace("    pub name: String,\n", ""))
+        self.git("add", "src/mirror/state.rs")
+        self.assertEqual(self.built(), 2)
+
     def test_changed_is_committed_or_staged_or_neither(self):
         self.edit("src/game/rules.rs")
         beside_the_rules = 1 + 2 + 1
@@ -1012,13 +1037,25 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
     def test_what_was_changed_outside_is_what_is_not_the_librarys(self):
         self.with_readers_on_main()
         base = self.git("rev-parse", "main")
-        self.assertEqual(share.changed_outside(self.tmp, base), [])
+        self.assertEqual(share.what_changed(self.tmp), (base, [], []))
         self.edit("src/game/city.rs", "src/main.rs", "web/app.js", "cargo-stand-in")
         (self.tmp / "web" / "new.js").write_text("let c;\n")
         (self.tmp / "seen.txt").write_text("ignored\n")
         self.git("rm", "-q", "web/other.js")
-        self.assertEqual(share.changed_outside(self.tmp, base),
-                         ["cargo-stand-in", "web/app.js", "web/new.js", "web/other.js"])
+        with mock.patch.object(share, "git", wraps=share.git) as run:
+            found, inside, outside = share.what_changed(self.tmp)
+        self.assertEqual(found, base)
+        self.assertEqual(inside, [self.tmp / "src/game/city.rs"])
+        self.assertEqual(outside, ["cargo-stand-in", "web/app.js", "web/new.js", "web/other.js"])
+        for command in ("diff", "ls-files"):
+            self.assertEqual(sum(call.args[1] == command for call in run.call_args_list), 1)
+
+    def test_renaming_into_the_library_keeps_the_deleted_input_and_the_new_module(self):
+        self.with_readers_on_main()
+        self.git("mv", "web/app.js", "src/game/old.rs")
+        _, inside, outside = share.what_changed(self.tmp)
+        self.assertEqual(inside, [self.tmp / "src/game/old.rs"])
+        self.assertEqual(outside, ["web/app.js"])
 
     def test_four_changed_files_are_named_and_more_are_counted_on(self):
         names = ("five", "four", "one", "three", "two")
