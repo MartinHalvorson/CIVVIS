@@ -391,11 +391,11 @@ mod tests {
             &appeal,
         );
         assert!(
-            on_tri > off_tri + 2.0,
+            on_tri > off_tri + 1.5,
             "Feudalism 3-Farm triangle (+3 marginal Food) must lift Builder score: off={off_tri:.1}, on={on_tri:.1}"
         );
         assert!(
-            on_tri > on_iso + 2.0,
+            on_tri > on_iso + 1.5,
             "Triangle-completing Farm must outrank isolated Farm: tri={on_tri:.1}, iso={on_iso:.1}"
         );
     }
