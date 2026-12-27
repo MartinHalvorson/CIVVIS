@@ -150,7 +150,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `domination-befriends-its-flanks` | off (unmeasured) | Opt-in gene `domination-befriends-its-flanks`: in a 3+ major game, a Domination seat befriends and renews non-target flanks while sparing its conquest target, prey, and weakest open corridor; see `advanced/domination_befriends_its_flanks.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `naval-hulls-wait-for-a-fast-port` | off (unmeasured) | Opt-in gene `naval-hulls-wait-for-a-fast-port`: low-production coastal towns defer slow fresh naval hulls and peacetime empty carriers; see `ai/naval_hulls_wait_for_a_fast_port.rs`. | 1 \| 1 |
+| `non-conquest-unchosen-war-seeks-peace` | off (unmeasured) | Opt-in gene `non-conquest-unchosen-war-seeks-peace`: extend `unchosen-war-takes-the-first-peace`'s peaceful-lane bypass to every non-Domination planning seat not campaigning against that rival; see `advanced/non_conquest_unchosen_war_seeks_peace.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 | `wartime-chest-saves-for-defenders` | off (unmeasured) | Opt-in gene `wartime-chest-saves-for-defenders`; see `advanced/besieged_capital_holds_the_chest.rs`. | 1 \| 1 |
