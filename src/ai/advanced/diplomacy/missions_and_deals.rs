@@ -3,6 +3,10 @@
 
 use super::*;
 
+mod alliance_network;
+#[cfg(test)]
+mod alliance_network_tests;
+
 impl AdvancedAi {
     /// Accept or refuse every deal a rival has put to us.
     pub(super) fn answer_deals(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -126,6 +130,7 @@ impl AdvancedAi {
         // desk's target, ahead of the stock cadence. See
         // `advanced/coalition.rs`.
         self.alliance_asks_answered(g, pid);
+        let pending_before = g.pending_deals.len();
         let lane_asks = !site_passage_bought && self.lane_alliances_reach(g);
         if lane_asks {
             self.coalition_alliance_step(g, pid);
@@ -143,6 +148,9 @@ impl AdvancedAi {
         // bar. See `advanced/research_alliance.rs`.
         if !shield_asked && lane_asks {
             self.propose_strategic_alliance(g, pid, plan, denied);
+            if g.pending_deals.len() == pending_before {
+                self.propose_secondary_friend_alliance(g, pid, plan, denied);
+            }
         }
     }
 
