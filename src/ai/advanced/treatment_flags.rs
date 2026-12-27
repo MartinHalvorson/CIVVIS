@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in `amenity-improvements-lift-city-happiness`; see `advanced/amenity_improvements_lift_city_happiness.rs`.
+        amenity_improvements_lift_city_happiness => enable_amenity_improvements_lift_city_happiness, disable_amenity_improvements_lift_city_happiness;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

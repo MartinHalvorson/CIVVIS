@@ -4415,6 +4415,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in `amenity-improvements-lift-city-happiness`: see `advanced/amenity_improvements_lift_city_happiness.rs`.
+    amenity_improvements_lift_city_happiness: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9764,6 +9766,8 @@ mod watched_capital_keeps_its_defender_gold;
 mod watched_capital_trains_its_defender;
 
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `amenity-improvements-lift-city-happiness`: see `advanced/amenity_improvements_lift_city_happiness.rs`.
+mod amenity_improvements_lift_city_happiness;
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;

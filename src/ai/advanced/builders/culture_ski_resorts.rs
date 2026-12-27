@@ -20,7 +20,10 @@ impl AdvancedAi {
         busy: &BTreeSet<u32>,
         blocked: &BTreeSet<Pos>,
     ) -> Vec<(u32, Pos, Option<Pos>)> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        let non_culture_amenity_ski =
+            self.amenity_improvements_lift_city_happiness && self.plays_planning_rules();
+        let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        if (!culture_target && !non_culture_amenity_ski)
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("professional_sports"))
@@ -38,8 +41,10 @@ impl AdvancedAi {
                     && tile
                         .owner_city
                         .and_then(|cid| g.cities.get(&cid))
-                        .is_some_and(|c| c.owner == pid)
-                    && g.tile_appeal(pos) > 0
+                        .is_some_and(|c| {
+                            c.owner == pid && (culture_target || g.city_amenity_surplus(c) < 5)
+                        })
+                    && (g.tile_appeal(pos) > 0 || !culture_target)
                     && g.valid_improvements(pid, pos).contains(&ski))
                 .then_some(pos)
             })
