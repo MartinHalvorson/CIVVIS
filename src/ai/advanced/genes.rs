@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Builders price clean renewable Power tile improvements
+    // (`geothermal_plant`, `solar_farm`, `wind_farm`, `offshore_wind_farm`)
+    // and Feudalism / Replaceable Parts Farm triangle adjacency across all
+    // strategies and cities. Opt-in; see
+    // `advanced/builders_price_clean_power_and_farm_triangles.rs`.
+    Gene { tag: "builders-price-clean-power-and-farm-triangles", field: "builders_price_clean_power_and_farm_triangles", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_clean_power_and_farm_triangles, disable: AdvancedAi::disable_builders_price_clean_power_and_farm_triangles },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

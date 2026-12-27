@@ -49,6 +49,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-clean-power-and-farm-triangles`: see
+/// `advanced/builders_price_clean_power_and_farm_triangles.rs`.
+mod builders_price_clean_power_and_farm_triangles;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4827,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-price-clean-power-and-farm-triangles`: Builders price clean
+    /// renewable Power tile improvements and Feudalism / Replaceable Parts Farm
+    /// triangle adjacency across all strategies and cities. See
+    /// `advanced/builders_price_clean_power_and_farm_triangles.rs`. Opt-in.
+    builders_price_clean_power_and_farm_triangles: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -9979,14 +9987,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11813,6 +11821,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            builders_price_clean_power_and_farm_triangles: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,

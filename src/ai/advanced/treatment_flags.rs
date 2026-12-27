@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `builders-price-clean-power-and-farm-triangles`:
+        /// Builders price clean renewable Power tile improvements and
+        /// Feudalism / Replaceable Parts Farm triangles. See
+        /// `advanced/builders_price_clean_power_and_farm_triangles.rs`.
+        builders_price_clean_power_and_farm_triangles => enable_builders_price_clean_power_and_farm_triangles, disable_builders_price_clean_power_and_farm_triangles;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
