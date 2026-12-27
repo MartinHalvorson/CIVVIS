@@ -806,10 +806,9 @@ impl Game {
                 if refund > 0.0 {
                     if let Some(resource) = self.rules.units[unit].requires_resource {
                         let held = self.strategic_stockpile(pid, resource);
-                        let capacity = self.strategic_stockpile_capacity(pid);
                         self.players[pid]
                             .strategic_resources
-                            .insert(Name::new(&resource), (held + refund).min(capacity));
+                            .insert(Name::new(&resource), held + refund);
                     }
                 }
             }

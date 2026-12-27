@@ -118,6 +118,34 @@ fn rhai_rivals_follow_their_own_curve() {
 }
 
 #[test]
+fn rhai_in_a_duel_makes_more_production_late_and_less_culture() {
+    let six = |order, turn| live_yields(order, turn, true).unwrap();
+    let duel = |order, turn| live_yields_of(order, turn, true, true).unwrap();
+    for order in 4..=7 {
+        assert_eq!(duel(order, 100.0)[0], six(order, 100.0)[0]);
+        assert_eq!(duel(order, 150.0)[0], six(order, 150.0)[0] * 1.4);
+        assert!(duel(order, 80.0)[2] < 0.8 * six(order, 80.0)[2]);
+        assert_eq!(live_yields_of(order, 400.0, true, true), {
+            let last = six(order, 400.0);
+            Some([last[0] * 1.32, last[1] * 0.92, last[2] * 0.83])
+        });
+    }
+    assert_eq!(
+        duel(3, 150.0),
+        six(3, 150.0),
+        "Prince lies on its own curve"
+    );
+    for (rhai, two) in [(true, false), (false, true)] {
+        assert_eq!(
+            live_yields_of(5, 150.0, rhai, two),
+            live_yields(5, 150.0, rhai),
+            "six players, or the unmodded AI"
+        );
+    }
+    assert_eq!(live_yields_of(5, 29.0, true, true), None);
+}
+
+#[test]
 fn a_game_without_it_is_as_it_was() {
     let mut g = field(false);
     let before = g.handicap_yield_pct(1);

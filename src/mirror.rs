@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+mod air_deployment;
 mod air_fog_targets;
 mod band_closed_hosts;
 mod band_concert_history;
@@ -3409,6 +3410,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_mission_targets",
     "spy_city",
     "concert_plots",
+    "patrol_plots",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -5694,6 +5696,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
+        || unit.patrol_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
         || unit.upgrade_to.is_some()
         || unit.upgrade_cost.is_some()
@@ -5811,10 +5814,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 live.kind,
             )
         });
+    let fighter_deployment = air_deployment::observe(game, uid, unit);
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
             civ6_id: Some(unit.id),
+            fighter_deployment,
             concert_plots: unit.concert_plots.as_ref().map(|plots| {
                 plots
                     .iter()

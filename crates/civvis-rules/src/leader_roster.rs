@@ -338,9 +338,12 @@ pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
 
 fn roster() -> &'static LeaderRoster {
     ROSTER.get_or_init(|| {
-        let document: RosterDocument =
-            serde_json::from_str(include_str!("../../../data/leader_roster.json"))
-                .unwrap_or_else(|error| panic!("leader_roster.json is malformed: {error}"));
+        #[cfg(target_arch = "wasm32")]
+        let roster = include_str!(concat!(env!("OUT_DIR"), "/data/leader_roster.json"));
+        #[cfg(not(target_arch = "wasm32"))]
+        let roster = include_str!("../../../data/leader_roster.json");
+        let document: RosterDocument = serde_json::from_str(roster)
+            .unwrap_or_else(|error| panic!("leader_roster.json is malformed: {error}"));
         assert_eq!(
             document.schema, "civvis.leader-roster.v1",
             "leader_roster.json has an unsupported schema"

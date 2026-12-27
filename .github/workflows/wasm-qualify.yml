@@ -37,6 +37,8 @@ on:
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/build.rs
+      - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
       - src/ai.rs

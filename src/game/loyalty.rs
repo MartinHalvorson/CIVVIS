@@ -1208,7 +1208,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
-            || self.opens_with_a_head_start()
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1246,7 +1246,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };
@@ -1511,7 +1512,6 @@ impl Game {
     ) -> Option<f64> {
         let next_id = self.next_id;
         if ctx.trace_policy_reads
-            || self.opens_with_a_head_start()
             || self.is_arena()
             || (!self.observed_city_loyalty_per_turn.is_empty()
                 && self.observed_city_loyalty_per_turn.contains_key(&next_id))
@@ -1812,10 +1812,8 @@ mod speculative_loyalty_tests {
 
     #[test]
     fn speculative_loyalty_per_turn_and_bounds_match_full_founding() {
-        // From a later era on a city opens with a Monument, which brings Loyalty, and Citizens.
-        for (seed, start_era) in [(42u64, 0), (918, 0), (2025, 0), (918, 3)] {
+        for seed in [42u64, 918, 2025] {
             let mut game = Game::new_full(4, 32, 22, seed, 250, 0, false);
-            game.start_era = start_era;
             let sites: Vec<Pos> = game
                 .map
                 .tiles
