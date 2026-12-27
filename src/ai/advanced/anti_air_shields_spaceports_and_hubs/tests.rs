@@ -10,7 +10,6 @@ fn setup_modern_spaceport_game() -> (Game, u32, StrategicPlan) {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.hills = false;
-        tile.mountain = false;
         tile.owner_city = None;
         tile.district = None;
         tile.improvement = None;
