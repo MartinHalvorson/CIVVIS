@@ -4426,6 +4426,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `gold-buys-high-adjacency-district-tiles`: buy unowned Ring-2/3 plots
+    // that deliver a major adjacency leap (`>= +3`, `+2` above best owned)
+    // for a city's next unlocked core specialty district. See
+    // `advanced/gold_buys_high_adjacency_district_tiles.rs`.
+    Gene { tag: "gold-buys-high-adjacency-district-tiles", field: "gold_buys_high_adjacency_district_tiles", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_high_adjacency_district_tiles, disable: AdvancedAi::disable_gold_buys_high_adjacency_district_tiles },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

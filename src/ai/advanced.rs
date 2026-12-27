@@ -6575,6 +6575,11 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `gold-buys-high-adjacency-district-tiles`: spend surplus
+    /// peacetime Gold to buy Ring-2/3 plots delivering a `+3+` / `+2` leap for
+    /// a city's next core specialty district. See
+    /// `advanced/gold_buys_high_adjacency_district_tiles.rs`.
+    gold_buys_high_adjacency_district_tiles: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10580,6 +10585,7 @@ mod fresh_water_site;
 /// `generals-lead-the-army`: the live bridge keeps a General with each front
 /// instead of retiring it. See `advanced/generals_lead_the_army.rs`.
 mod generals_lead_the_army;
+mod gold_buys_high_adjacency_district_tiles;
 /// `gold-buys-the-backlog-builder`: see `advanced/gold_buys_the_backlog_builder.rs`.
 mod gold_buys_the_backlog_builder;
 /// `gold-buys-the-opening-builder`: a builderless opening buys its Builder
@@ -11856,6 +11862,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            gold_buys_high_adjacency_district_tiles: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

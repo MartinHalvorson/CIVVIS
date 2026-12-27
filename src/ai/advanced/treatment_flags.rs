@@ -555,6 +555,9 @@ impl AdvancedAi {
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `gold-buys-high-adjacency-district-tiles`; see
+        /// `advanced/gold_buys_high_adjacency_district_tiles.rs`.
+        gold_buys_high_adjacency_district_tiles => enable_gold_buys_high_adjacency_district_tiles, disable_gold_buys_high_adjacency_district_tiles;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;

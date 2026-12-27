@@ -570,6 +570,7 @@ impl AdvancedAi {
         // watched-capital, and opening Builder Gold reserves intact.
         self.peacetime_chokepoint_pass_tile_buyout(g, pid, plan);
         self.production_tile_purchase(g, pid, plan);
+        self.high_adjacency_district_tile_purchase(g, pid, plan);
         self.idle_trader_purchase(g, pid, plan);
         // `culture-digs-every-site`: an Archaeologist whose queue is slow.
         // See `advanced/culture_digs_every_site.rs`.
