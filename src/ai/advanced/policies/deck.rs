@@ -919,6 +919,14 @@ impl AdvancedAi {
         {
             timely.push("robber_barons");
         }
+        self.apply_feudalism_builder_wave_card(
+            g,
+            now.pid,
+            &now.cities,
+            now.at_major_war,
+            now.objective,
+            &mut timely,
+        );
         deck.cards.splice(0..0, timely);
         // ★★★★ THE FAITH THAT BUYS THE PANTHEON COMES FROM ONE CARD, AND THE
         // PLAN THREW IT AWAY. See `expansion_pantheon`: God-King is the live

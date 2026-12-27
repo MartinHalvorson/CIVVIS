@@ -89,6 +89,10 @@ impl AdvancedAi {
         // the gene is off. See
         // `advanced/the_worked_backlog_gets_its_builder_first.rs`.
         self.claim_worked_backlog_builder_first(g, pid, plan);
+        // `feudalism-builder-wave-explodes-production`: bounded peacetime
+        // wave of 5-charge Builders once Serfdom or Public Works is active.
+        // Exact no-op while the gene is off.
+        self.claim_feudalism_builder_wave(g, pid, plan);
 
         // `monument-first`: every other city with no Monument takes its idle
         // queue for one, after the floor's Settler and the backlog's first
