@@ -151,6 +151,9 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `builders-price-improvement-housing` | off (unmeasured) | Opt-in gene `builders-price-improvement-housing`; see `advanced/builders_price_improvement_housing.rs`. | 1 \| 1 |
+| `congress-prices-sovereignty-espionage-and-migration` | off (unmeasured) | Opt-in gene `congress-prices-sovereignty-espionage-and-migration`; see `advanced/congress_prices_sovereignty_espionage_and_migration.rs`. | 1 \| 1 |
+| `evangelize-picks-lane-and-housing-beliefs` | off (unmeasured) | Opt-in gene `evangelize-picks-lane-and-housing-beliefs`; see `advanced/evangelize_picks_lane_and_housing_beliefs.rs`. | 1 \| 1 |
+| `pantheons-read-full-start-board` | off (unmeasured) | Opt-in gene `pantheons-read-full-start-board`; see `ai/pantheons_read_full_start_board.rs`. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
