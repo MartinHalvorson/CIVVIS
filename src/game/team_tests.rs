@@ -135,9 +135,16 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     domination.cities.get_mut(&capitals[3]).unwrap().owner = 2;
     domination.check_domination();
     assert_eq!(domination.winner, None);
+    // The tracker counts them the same way: it read 4 of 4 here, and no win.
+    let held = |game: &Game| {
+        let races = game.victory_races(0, 1);
+        (races.controlled_capitals, races.capital_target)
+    };
+    assert_eq!(held(&domination), (2, 4));
     for (capital, holder) in [(2, 0), (3, 1), (0, 1), (1, 0)] {
         domination.cities.get_mut(&capitals[capital]).unwrap().owner = holder;
     }
+    assert_eq!(held(&domination), (4, 4));
     domination.check_domination();
     assert_eq!(domination.winner, Some(0));
     assert_eq!(domination.winning_players(), vec![0, 1]);
@@ -151,6 +158,9 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
         city.atheist_pressure = 0.0;
         city.pressure = BTreeMap::from([(faith.to_string(), 1_000.0)]);
     }
+    // Two rivals to convert, not two and the seat itself.
+    let races = religion.victory_races(0, 1);
+    assert_eq!((races.converted_civs, races.religious_target), (2, 2));
     religion.check_religious_victory();
     assert_eq!(religion.winning_players(), vec![0, 1]);
 

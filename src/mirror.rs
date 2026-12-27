@@ -2866,6 +2866,10 @@ pub struct Seat {
     pub computer: bool,
     #[serde(default)]
     pub speed: String,
+    /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
+    /// (`step_start_era`). An older mod names none, which reads as the Ancient era.
+    #[serde(default)]
+    pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
     #[serde(default)]
@@ -2967,11 +2971,22 @@ fn civvis_game_speed(civ6: &str) -> Option<GameSpeed> {
 ///
 /// ★ `civvis play --mirror` used to rebuild every board with a literal 250, which
 /// is Online's limit alone, so a Standard game's page read TURN n/250.
+///
+/// A game can go on after its last turn, and one without a limit has none. A
+/// player who takes it for over builds nothing that has to pay for itself: a
+/// recorded game set to end on turn 40 and played to 130 had no Holy Sites, no
+/// Theater Squares and no Commercial Hubs, thirteen of those with the limit
+/// ahead. So there is always a fifth of the speed's turns to go once the limit
+/// has passed, and at least that where the host reports no limit.
 pub fn host_turn_limit(state: &StateSnapshot) -> Option<u32> {
-    u32::try_from(state.seat.max_turns)
+    let stock = civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit);
+    let set = u32::try_from(state.seat.max_turns)
         .ok()
-        .filter(|turns| *turns > 0)
-        .or_else(|| civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit))
+        .filter(|turns| *turns > 0);
+    let limit = set.or(stock)?;
+    let more = state.turn.saturating_add(stock.unwrap_or(limit) / 5);
+    let ended = set.is_none_or(|limit| state.turn > limit);
+    Some(if ended { limit.max(more) } else { limit })
 }
 
 /// Civilization VI emits `DIFFICULTY_SETTLER`; CIVVIS uses the rules key `settler`.
@@ -2982,6 +2997,12 @@ fn civvis_difficulty(civ6: &str) -> Option<String> {
         .unwrap_or(civ6.trim())
         .to_ascii_lowercase();
     (!id.is_empty()).then_some(id)
+}
+
+/// Civilization VI emits `ERA_INFORMATION`; CIVVIS's setup names it `information`.
+fn civvis_start_era(civ6: &str) -> Option<usize> {
+    let id = civ6.trim().strip_prefix("ERA_").unwrap_or(civ6.trim());
+    crate::setup::start_era_from_id(&id.to_ascii_lowercase())
 }
 
 /// Civilization VI exports its selected map file, for example `Continents.lua`.
@@ -4416,7 +4437,8 @@ pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
 /// `UNIT_MAPUCHE_MALON_RAIDER` sitting two tiles from the final city, dropped as
 /// untranslatable — the army that took the empire was invisible on the board.
 /// An approximation understates a unique's strength and says so in
-/// `dropped_units`; absence said nothing at all.
+/// `dropped_units`; absence said nothing at all. When the export tells the unit's
+/// strength, `stand_ins::of_class` comes first and finds the nearest one.
 ///
 /// Candidates are ordered and the first one the LOADED ruleset has wins, so a
 /// trimmed ruleset cannot make this invent a unit kind it does not model.
@@ -7769,6 +7791,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
     (
         HostPhase::Board,
         &[
+            // After every city is planted, which would else be given what a city
+            // founded now brings, and before the steps that compare the board
+            // with the host's own numbers.
+            ("start_era", REBUILD, step_start_era),
             // ⚠ The trade routes are restored BEFORE the terrain passes on the
             // sync and after `city_memory` on the rebuild. Kept where each pass
             // had them.
@@ -7894,6 +7920,15 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
         // mathematical one depending on which path reads it first.
         ctx.game.speed = speed.id().to_string();
         ctx.game.game_speed = speed;
+    }
+}
+
+/// What a later start gives a civilization lasts all game long: housing, Amenities and
+/// growth, cheaper districts, and buildings with every city it founds.
+fn step_start_era(ctx: &mut HostStepCtx<'_>) {
+    let named = ctx.state.seat.start_era.as_deref();
+    if let Some(era) = named.and_then(civvis_start_era) {
+        ctx.game.start_era = era;
     }
 }
 
@@ -8972,7 +9007,9 @@ pub fn rebuild_from_state(
             // instead of leaving an invisible army at the gates.
             if !game.rules.units.contains_key(&name) {
                 if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    if let Some(rep) = class_representative(class, &game.rules) {
+                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
+                        .or_else(|| class_representative(class, &game.rules));
+                    if let Some(rep) = rep {
                         let label = class
                             .strip_prefix("PROMOTION_CLASS_")
                             .unwrap_or(class)

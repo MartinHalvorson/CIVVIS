@@ -419,7 +419,10 @@ impl Game {
                 let mut converted = 0;
                 let mut total = 0;
                 for &other in &living_majors {
-                    if player.team.is_some() && self.same_team(pid, other) {
+                    // A team wins once every rival is converted. `same_team`
+                    // is false of a seat and itself, so without the first
+                    // test a team of four with four rivals was "of 5".
+                    if player.team.is_some() && (other == pid || self.same_team(pid, other)) {
                         continue;
                     }
                     total += 1;
@@ -446,29 +449,19 @@ impl Game {
         for city in self.cities.values().filter(|city| city.is_capital) {
             first_capitals.entry(city.original_owner).or_insert(city);
         }
-        let controlled_capitals = if player.team.is_some() {
-            all_majors
-                .iter()
-                .filter(|original_owner| {
-                    let capital = first_capitals.get(*original_owner).copied();
-                    if **original_owner == pid || self.same_team(pid, **original_owner) {
-                        capital.is_some_and(|capital| capital.owner == **original_owner)
-                    } else {
-                        capital.is_none_or(|capital| capital.owner != **original_owner)
-                    }
-                })
-                .count()
-        } else {
-            all_majors
-                .iter()
-                .filter(|original_owner| {
-                    first_capitals.get(*original_owner).copied().map_or(
-                        **original_owner == pid || !self.players[**original_owner].alive,
-                        |capital| capital.owner == pid,
-                    )
-                })
-                .count()
-        };
+        // Counted as `holds_every_original_capital` reads them: a Capital held
+        // by anyone of the team counts, and one a rival took from another
+        // rival does not.
+        let ours = |seat: usize| seat == pid || self.same_team(pid, seat);
+        let controlled_capitals = all_majors
+            .iter()
+            .filter(|original_owner| {
+                first_capitals.get(*original_owner).copied().map_or(
+                    **original_owner == pid || !self.players[**original_owner].alive,
+                    |capital| ours(capital.owner),
+                )
+            })
+            .count();
         let domination = if capital_target > 0 {
             100.0 * controlled_capitals as f64 / capital_target as f64
         } else {
