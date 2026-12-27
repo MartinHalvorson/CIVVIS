@@ -15,8 +15,9 @@ use civvis::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// These names are the reverse of `translate(Action::Improve)`. REMOVE_FEATURE
-/// cannot distinguish the three clearings, so all three share its cooldown.
+/// These names are the reverse of `translate(Action::Improve)` and
+/// `translate(Action::RepairImprovement)`. REMOVE_FEATURE cannot distinguish
+/// the three clearings, so all three share its cooldown.
 pub(super) fn refused_operations(
     game: &Game,
     mapped: &BTreeMap<u32, i64>,
@@ -43,6 +44,7 @@ pub(super) fn refused_operations(
                 BuilderWorkVerb::ClearContamination,
                 &["clear_contamination"][..],
             ),
+            (BuilderWorkVerb::Repair, &["repair"][..]),
         ] {
             let mut order = Order {
                 kind: "unit",

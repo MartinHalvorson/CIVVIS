@@ -284,6 +284,11 @@ def render(binary: bytes) -> dict[str, str]:
     """Compile only the local build's validated wasm, never a subscriber-supplied module."""
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
+    return _render_validated(binary)
+
+
+def _render_validated(binary: bytes) -> dict[str, str]:
+    """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():

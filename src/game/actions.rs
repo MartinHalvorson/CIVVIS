@@ -2548,13 +2548,15 @@ impl Game {
         ROCK_BAND_STAGE_FUTURE[level.clamp(1, 4) - 1][bonus.min(3)]
     }
 
+    /// Tourism toward one civilization outside the turn's own, from a concert or a Court
+    /// Festival. It joins the running total as it is (`8e89e0` in the shipped library):
+    /// open borders, trade routes and governments change what a turn sends and not this.
     pub(super) fn add_targeted_tourism(&mut self, pid: usize, target: usize, tourism: f64) {
         if tourism <= 0.0 || pid == target {
             return;
         }
         let met = self.has_met(pid, target);
-        let pressure = self.tourism_pressure_against(pid, target)
-            + tourism * self.international_tourism_multiplier(pid, target, false);
+        let pressure = self.tourism_pressure_against(pid, target) + tourism;
         let player = &mut self.players[pid];
         player.tourism_lifetime += tourism;
         *player.targeted_tourism.entry(target).or_insert(0.0) += tourism;
@@ -2998,6 +3000,15 @@ impl Game {
             return false;
         };
         if !tile.pillaged || tile.flooded {
+            return false;
+        }
+        // Respect host-refused REPAIR on this plot (e.g., an active drought
+        // omitted from the live plot export) before planning spends the turn.
+        if self
+            .blocked_improvements
+            .get(&position)
+            .is_some_and(|refused| refused.contains(&Name::new("repair")))
+        {
             return false;
         }
         // "This improvement cannot be repaired while a drought is in progress."
