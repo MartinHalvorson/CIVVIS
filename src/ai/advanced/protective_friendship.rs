@@ -302,6 +302,11 @@ impl AdvancedAi {
         if self.culture_leader_bars_pact(g, pid, other) {
             return Some("they have more bonuses than we do and tourists have begun to visit them");
         }
+        if self.space_launcher_bars_pact(g, pid, other) {
+            return Some(
+                "space-launcher-bars-pacts: they have already launched a Space Race project",
+            );
+        }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
                 // `friendship-keeps-the-peace`: our own alliance proposal does

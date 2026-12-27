@@ -245,6 +245,7 @@ impl AdvancedAi {
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
                 || self.culture_leader_bars_pact(g, pid, partner)
+                || self.space_launcher_bars_pact(g, pid, partner)
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
@@ -760,6 +761,7 @@ impl AdvancedAi {
                     // Nor a stronger rival tourists have begun to visit. See
                     // `advanced/culture_leader_war.rs`.
                     && !self.culture_leader_bars_pact(g, pid, other.id)
+                    && !self.space_launcher_bars_pact(g, pid, other.id)
             })
             .max_by(|left, right| {
                 let score = |other: usize| {

@@ -5361,6 +5361,8 @@ pub const GENES: &[Gene] = &[
     // is asked to favour Production there. Opt-in, native seat only; see
     // `advanced/space_city_leans_on_production.rs`.
     Gene { tag: "space-city-leans-on-production", field: "space_city_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_space_city_leans_on_production, disable: AdvancedAi::disable_space_city_leans_on_production },
+    // Opt-in; see `advanced/space_launcher_bars_pacts.rs`.
+    Gene { tag: "space-launcher-bars-pacts", field: "space_launcher_bars_pacts", kind: Kind::OptIn, enable: AdvancedAi::enable_space_launcher_bars_pacts, disable: AdvancedAi::disable_space_launcher_bars_pacts },
     // `saved-envoys-work-the-takeover`: civvis-t7-20261204T172312Z (Lv 8)
     // logged "Saving envoys for a paying threshold" 211 times t49-t167 and
     // ended with 6 Envoys unplaced, every met city-state held by a rival.

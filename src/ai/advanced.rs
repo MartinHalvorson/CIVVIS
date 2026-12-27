@@ -8889,6 +8889,8 @@ pub struct AdvancedAi {
     /// build is done. See `advanced/space_city_leans_on_production.rs`. Off by
     /// default.
     space_city_leans_on_production: bool,
+    /// Opt-in `space-launcher-bars-pacts`: see `advanced/space_launcher_bars_pacts.rs`.
+    space_launcher_bars_pacts: bool,
     /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
     /// placed toward the city-state whose next paying step is nearest; see
     /// `advanced/saved_envoys_work_the_takeover.rs`.
@@ -10162,6 +10164,8 @@ mod score_sprints_to_the_tally;
 /// `score-seat-raises-wonders`: a Score seat's wonder program, a queue claim
 /// that acts natively and live. See `advanced/score_wonders.rs`.
 mod score_wonders;
+/// `space-launcher-bars-pacts`: see `advanced/space_launcher_bars_pacts.rs`.
+mod space_launcher_bars_pacts;
 
 /// The player civvis.ai seats: the deployment genome plus the site's own
 /// experiment list. See `advanced/site_deployment.rs`.

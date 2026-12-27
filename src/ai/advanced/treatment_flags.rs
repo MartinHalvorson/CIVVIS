@@ -1097,6 +1097,8 @@ impl AdvancedAi {
         /// Spaceport or a launch asks the host for a Production focus; see
         /// `advanced/space_city_leans_on_production.rs`.
         space_city_leans_on_production => enable_space_city_leans_on_production, disable_space_city_leans_on_production;
+        /// Opt-in `space-launcher-bars-pacts`; see `advanced/space_launcher_bars_pacts.rs`.
+        space_launcher_bars_pacts => enable_space_launcher_bars_pacts, disable_space_launcher_bars_pacts;
         /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
         /// placed toward the city-state whose next paying step is nearest;
         /// see `advanced/saved_envoys_work_the_takeover.rs`.
