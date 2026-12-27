@@ -682,6 +682,6 @@ mod tests {
             "America. In Civ 6, only under Teddy Roosevelt (Rough Rider), so not here, where \
              Abraham Lincoln leads it"
         );
-        assert_eq!(rules.civs["America"].leader, "Abraham Lincoln");
+        assert_eq!(Rules::shipped().civs["America"].leader, "Abraham Lincoln");
     }
 }
