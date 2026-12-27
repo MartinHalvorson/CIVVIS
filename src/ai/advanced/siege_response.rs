@@ -115,7 +115,7 @@ impl AdvancedAi {
         uid: u32,
         settler_pos: Pos,
     ) -> bool {
-        if !self.guard_breaks_the_pin {
+        if !self.guard_breaks_the_pin && !self.plays_planning_rules() {
             return false;
         }
         let Some(unit) = g.units.get(&uid).cloned() else {
@@ -164,14 +164,26 @@ impl AdvancedAi {
             if f64::from(unit.hp) - taken < GUARD_STRIKE_MIN_HP_AFTER {
                 continue;
             }
-            if !lethal && dealt < GUARD_STRIKE_TRADE_RATIO * taken {
+            // A melee kill may carry the guard onto the raider's tile on the
+            // host. Inside our own city the Settler is safe without it; in the
+            // field, a lethal swing is thrown only when it removes the last
+            // raider that could step onto the Settler next turn. Under
+            // `plays_planning_rules()`, a guaranteed non-lethal melee chip
+            // (`dealt * 1.25 < raider.hp`, safely below Civ VI's +20% combat
+            // variance so the guard cannot advance off the Settler's tile)
+            // also breaks pin deadlocks when the trade clearly favours the
+            // guard and leaves it healthy (`>= 55 HP`).
+            let safe_nonlethal_chip = self.plays_planning_rules()
+                && !ranged
+                && !lethal
+                && dealt >= 20.0
+                && dealt * 1.25 < f64::from(raider.hp)
+                && f64::from(unit.hp) - taken >= 55.0
+                && dealt >= 1.35 * taken;
+            if !lethal && !safe_nonlethal_chip && dealt < GUARD_STRIKE_TRADE_RATIO * taken {
                 continue;
             }
-            // A melee kill may carry the guard onto the raider's tile on the
-            // host. Inside our own city the Settler is safe without it; in
-            // the field the swing is thrown only when it removes the last
-            // raider that could step onto the Settler next turn.
-            if !ranged && !in_own_city && !(lethal && covering <= 1) {
+            if !ranged && !in_own_city && !(lethal && covering <= 1) && !safe_nonlethal_chip {
                 continue;
             }
             let pins = g.wdist(raider.pos, settler_pos) == 1;
@@ -334,3 +346,7 @@ mod tests {
 #[cfg(test)]
 #[path = "siege_response/major_guard_tests.rs"]
 mod major_guard_tests;
+
+#[cfg(test)]
+#[path = "settler_guard_pin_tests.rs"]
+mod settler_guard_pin_tests;

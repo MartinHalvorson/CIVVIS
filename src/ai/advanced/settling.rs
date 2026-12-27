@@ -4899,6 +4899,11 @@ impl AdvancedAi {
                 self.settler_blocked_turns.remove(&settler);
                 think!(self.journal(), Expansion, Detail, "Escort opening the route";
                        "the Settler formation advances toward {target:?}"; target);
+            } else if !moved
+                && self.plays_planning_rules()
+                && self.guard_breaks_the_pin(g, pid, uid, before)
+            {
+                return Some(true);
             } else if (self.linked_settler_progress || !moved)
                 && self.count_settler_stall(g, settler) >= SETTLER_STALL_LIMIT
             {
