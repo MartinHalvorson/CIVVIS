@@ -3430,10 +3430,16 @@ Real games had 183 floods in 522 logged disasters, 24 simulated ones 60 in
 2,250.
 
 **Volcanoes** all start asleep. A roll of 0 in `turns / 2 / volcanoes` wakes one
-that a civilization has seen, or puts one to sleep when more than
-`PercentVolcanoesActive` of them are awake. The game sometimes halves that
-range, for a reason these logs do not show; CIVVIS never does. The three
-volcanic Natural Wonders have rows of their own and are always awake.
+that a civilization has seen, or puts one to sleep once `PercentVolcanoesActive`
+of them are awake. The three volcanic Natural Wonders have rows of their own and
+are always awake. The percentage counts them, and the range of the roll does not.
+A world far behind wakes its volcanoes sooner: take the percent still missing
+times the volcanoes seen, and from 200 on the range is divided by that number's
+hundreds. With 5 volcanoes seen, none awake, 500 turns and Moderate's 70% that is
+350, and the range is 16 and not 50. This is the "sometimes halved" range of the
+logs, read in the library on 2026-12-26 (`6454d0`, `f92c20`) after a visitor
+reported it. CIVVIS never divided it, put a volcano to sleep only above the
+percentage, and counted the wonders in the range and not in the percentage.
 
 **Storms** last three turns. On the second and third each spends its `Movement`
 of 8, one at sea and two on land, with its `Hexes` of ground under it at each
@@ -3449,6 +3455,13 @@ equator there is no third and the two are even, by the `PrevailingWinds` rows. A
 930 logged steps away
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
+
+On its last turn a storm strikes with half its chances, in whole percents rounded
+down: a Category 4 hurricane pillages an improvement 25% of the time and not 50%,
+a district 7% and not 15%. That holds for every row of `RandomEvent_Damages` and
+`RandomEvent_Yields` and for all four storms; the HP a unit loses is the same. The
+one chance left whole is `CoastalLowlandPercentage`. (Library, `57ba70` and
+`5783d8`, 2026-12-26.) CIVVIS struck at full strength on all three turns.
 
 A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
 Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
@@ -3667,6 +3680,16 @@ library. The order `table.sort` leaves equals in is read in its executable, and
 the rest in `AssignStartingPlots.lua`. CIVVIS grew one region a seat out of each
 landmass and drew a plot by odds taken from recorded starts. The code is
 `crates/civvis-mapgen/src/mapgen/starts/regions.rs`.
+
+The library finds the edges of a stretch of land in one pass over its plots, row by
+row, and lets each plot move one edge at most, the western or eastern one first
+(`b089c8`). So a last row whose every plot also makes the land wider is counted in
+its worth and stays outside its edges. CIVVIS follows that since 2026-12-26. It
+changed one of the 54 worlds the tests pin.
+
+The land itself is this engine's own on purpose: its numbers come from another
+random generator (xoshiro256++, the game has a linear congruential one), so a Civ VI
+map seed gives another map here. Nothing in the rules hangs on it.
 
 **What a plot is worth.** Two for each point of its own yields and one for Gold,
 its resource's yield counted, seen or not. On top: 2 for fresh water, 1 for a river, 1
@@ -4237,8 +4260,8 @@ the time there and 28% here, so the game's Scouts stay about a city that ours le
 weighed against another, and which plots are out, is in the game's own library
 alone, and was read there. The code is `src/game/barbarians/camp_places.rs`.
 
-A plot is out when somebody owns it, when a full civilization sees it, when a
-feature or a resource forbids the improvement, or by one of these:
+A plot is out when somebody owns it, when anybody alive sees it, when a feature or
+a resource forbids the improvement, or by one of these:
 
 | Rule | The engine before |
 |---|---|
@@ -4255,6 +4278,21 @@ Of the others, the camp takes the one with the highest sum, by lot among equals:
   without one.
 
 CIVVIS counted the nearest camp there has ever been and nothing else.
+
+**Whose sight counts** (corrected on 2026-12-26 after a visitor's report). *How
+many* camps the world wants goes by the land the full civilizations and the Free
+Cities do not see (`a88c2c`). *Where* one may stand is asked of every living
+player, city-states and Barbarians among them (`1c4d8`). This engine asked the
+full civilizations both times, because 6 of 32 logged camps had risen two or three
+tiles from a city-state's city. Over all 330 games, without the cities that broke
+away after the camp rose:
+
+| Tiles from a city-state's city | open land plots | camps |
+|---|---:|---:|
+| 1 and 2 | 9,988 | 0 |
+| 3 | 5,431 | 31 |
+| 4 to 6 | 13,816 | 176 |
+| 7 to 9 | 10,931 | 214 |
 
 **The first camps.** They come in the Barbarians' first turn, when everybody has
 moved and most capitals are founded: `BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD`
@@ -10802,62 +10840,65 @@ village, a Barbarian camp, a battle fought, a ship sunk or a "heroic relic",
 with the era and the people of it, and lets the digger pick a side of the two
 that fought.
 
-No shipped file says how the plots are picked. The live logs do: 184 games in
-which sites came into view, with every village taken, camp dispersed and blow
-struck that the seat saw before then.
+How the plots are picked is in the game's library alone (`566c58` and the
+functions after it). It was read there on 2026-12-26, after a visitor reported
+that wrecks touched each other here. Until then the engine drew lots, with odds
+measured in 184 logged games.
 
-| Open land | plots | with a site |
-|---|---|---|
-| something had happened there | 3,962 | 18.3% |
-| nothing we saw | 28,147 | 6.6% |
-| nothing, on our own land and watched since before turn 60 | 3,114 | 4.6% |
+- **How many, and when.** `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 for each full
+  civilization there has ever been, when the first one learns Natural History, and
+  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2 when the first one learns Cultural Heritage.
+  The engine laid both with Natural History.
+- **What counts as an event.** For a site: a tribal village taken, a camp
+  dispersed, and any battle, also one against a city and one at sea in which no ship
+  went down. For a wreck: a battle at sea in which one of the two did. The place
+  is the defender's.
+- **The plots on offer.** The events are gone through in their order. Each offers
+  its own plot, at 100, or, where that plot cannot hold a site or lies beside one
+  already on offer, each of the six around it, at 50. Only if all of them together are
+  fewer than the sites wanted is every other plot of the world offered too, at 1.
+  No plot is on offer beside another, so no two sites and no two wrecks touch.
+- **Which of them.** The highest scores. A plot's is the number above, times the
+  sum of its terrain's and its feature's `AntiquityPriority` and **the last digit of
+  the plot's number**, times 2 without a road, times 3 on nobody's land or 2 on
+  a full civilization's, times 2 with no unit on it. Where two are level the engine
+  takes the first on the map. 🟡 The game's order there is its sort's, which we have
+  not copied for long lists.
+- **What cannot hold one.** A plot with a resource, an improvement or a district, an
+  impassable one, a natural wonder; for a wreck also a lake.
+- **What lies there.** The event, with the people who acted and those it was done
+  to. The era is the older of the two that these had reached, the Industrial one at
+  the latest (`ARCHAEOLOGY_MAX_ERA` 4).
+- **Where nothing is remembered:** a battle, or at sea a wreck, of the two peoples
+  whose starts are nearest, city-states among them. Every site that names a people
+  puts it 2 tiles farther off. The era is one the first of them has reached: with
+  `n` eras behind it the present one has 2 lots, the one before 3, and the Ancient
+  one `n` + 2. The engine takes a people's first city for its start.
 
-| Water | plots | with a wreck |
-|---|---|---|
-| a ship had sunk there | 1,009 | 3.7% |
-| coast, nothing we saw | 69,400 | 0.37% |
-| ocean, nothing we saw | 162,995 | 0.05% |
+**The last digit shows in the logs.** In 184 games with sites or wrecks in view:
 
-What the engine now does:
+| Last digit of the plot's number | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3,916 Antiquity Sites | 76 | 131 | 226 | 260 | 372 | 425 | 495 | 583 | 675 | 673 |
+| 383 Shipwrecks | 9 | 8 | 18 | 12 | 29 | 32 | 42 | 53 | 65 | 115 |
+| open land plots, % | 10.2 | 10.1 | 10.1 | 10.1 | 10.0 | 9.9 | 9.9 | 9.8 | 9.9 | 10.0 |
 
-- **How many.** At most 36 land sites and 12 wrecks came into view with six
-  civilizations and 12 and 4 with two: `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 and
-  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2, for the whole world.
-- **When.** Once, for the first major civilization to learn Natural History.
-  Events of the last turns before our own Natural History leave fewer sites
-  than older ones, as they would if a rival had learned it first. 🟡 That is
-  inferred: no log shows the moment.
-- **Where.** By lot over every open plot. A plot where something happened
-  draws four lots on land for one of a plot without a past; at sea a plot where
-  a ship sank draws 70, other coast 7 and other ocean 1. Several events on a
-  plot count no more than one. 🟡 The lots are the measured ratios, rounded.
-- **Never** on another resource, a district or an improvement. None of 6,035
-  land plots with another resource had one. Of 56,079 plots built over by the
-  time the sites came into view 377 had one, 0.7% against 8.0% of the open
-  ones; those are taken for land built on after the sites were laid. Nor does
-  one lie on a natural wonder or on sea ice, and no two sites on land are
-  neighbours: the nearest other site to 3,787 of them was never closer than
-  two tiles, and was at two for 1,983.
-- **The resources' own terrain rows are not read.** `Resource_ValidTerrains`
-  gives the wreck coast alone and `Resource_ValidFeatures` leaves fissures and
-  volcanic soil out for the site, yet 92 of 383 wrecks lay in the ocean, 16 on
-  reefs, 48 sites on fissures and 52 on volcanic soil.
-- **What lies there** is the first thing that happened on the plot. Of 29
-  Artifacts from plots with one, 19 were of the world era in which we first saw
-  something happen there, 10 of an older one and none of a newer, which leaves
-  room for events we did not see. No Artifact is of an era after the
-  Industrial one (`ARCHAEOLOGY_MAX_ERA` 4).
-- **Whose it is.** The people who took the village, dispersed the camp or
-  attacked; in a fight the digger may take the other side instead. 🟡 There is
-  no order for that choice: the engine takes the other side when the digger
-  already has a piece of the first people from that era and none of the
-  second, as a themed museum needs three peoples.
-- 🟡 A site on a plot without a past gives a random past era and a random
-  major civilization, as every site did before.
+The rest of what those games show agrees as well. 18.3% of the plots where we saw
+something happen had a site and 6.6% of the others; 3.7% of those where a ship sank
+had a wreck and 0.37% of other coast. The nearest other site to 3,787 of them was
+never closer than two tiles, and at two for 1,983. 92 of 383 wrecks lay in the
+ocean, 16 on reefs, 48 sites on fissures and 52 on volcanic soil, which the
+resources' own rows leave out.
+
+🟡 **Whose Artifact it is.** In an event of two sides the digger picks one, and
+there is no order for that choice: the engine takes the other side when the digger
+already has a piece of the first people from that era and none of the second, as a
+themed museum needs three peoples.
 
 No player's view shows what lies in the ground. A mirrored board gets its sites
 from the host and lays none. A game that opens in the Modern era or later has
-its sites from the first turn.
+its sites from the first turn, and one that opens in the Information era or later
+its wrecks.
 
 ## Where a religion is founded, and how strongly it starts (2026-12-25)
 
@@ -13007,7 +13048,7 @@ we also have):
 | camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
 | a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
 | a new camp stands far from every camp so far, cleared ones too ([the whole rule](#where-a-barbarian-camp-stands-2026-12-25)) | the median of 32 stood on one of the three farthest plots | anywhere legal |
-| only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
+| only a full civilization's cities keep a camp away | 31 of 984 rose three tiles from a city-state's city; see "Whose sight counts" above | city-states too |
 | a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
 | one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
 | a raid gathers for 5 turns on Online and 10 at Standard, then goes with whom it has | 11 of 14 raids and 2 of 7 left short when the time was up; the rest were whole sooner | 10 at every speed |

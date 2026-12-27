@@ -123,7 +123,8 @@ order, and read the same report on the next games to confirm it.
 - Sharing a file with another PR is normal and is not a violation. You must
   coordinate only when you rewrite the same *lines* as another open PR: agree in
   the older PR, then add its number to `Coordinated with:`. Collisions are
-  reported as notices on drafts and only block once a PR is marked ready. See
+  reported as notices on drafts and only block once a PR is marked ready. A
+  draft titled `Experiment` is never merged and collides with nobody. See
   [docs/collaboration-policy.md](docs/collaboration-policy.md).
 - If work moves to another computer or agent, record an explicit handoff in the
   draft PR, push the current commit, and stop the old writer before the new one
@@ -264,6 +265,9 @@ green; something simply asserts a fact that nothing verifies.
   `python3 tools/compare_games.py OLD NEW`: both play the same random games to
   the end, and every row and reason must be the same. Name a reason the changed
   code gives with `--reach`, or a game that never got there passes for proof.
+  A change that adds a rule, off by default, is compared the same way: the
+  tool sees that NEW carries a rule OLD does not, plays every game on a fixed
+  list and leaves the rule's name and count out of what it compares.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

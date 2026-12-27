@@ -763,6 +763,7 @@ impl Game {
             self.pillage_encampment(uid, cid, target);
             return Ok(());
         }
+        self.leave_a_battle(target, pid, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
         let mut attack_base = self.melee_strength_against_district(&attacker, defender, target);
@@ -877,6 +878,7 @@ impl Game {
             self.set_defending_district_hp(cid, target, 0);
             return Ok(());
         }
+        self.leave_a_battle(target, participant.owner, defender, false);
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
         let attack_base = self.unit_ranged_attack_strength(&attacker)
@@ -1016,7 +1018,8 @@ impl Game {
             let d_dead = self.units[&did].hp <= 0;
             let downer = self.units[&did].owner;
             self.record_emergency_combat(pid, downer, d_dead);
-            self.leave_a_battle(target, pid, downer, d_dead);
+            let one_fell = d_dead || self.units[&uid].hp <= 0;
+            self.leave_a_battle(target, pid, downer, one_fell);
             if d_dead && self.has_ability(pid, "killer_of_cyrus") {
                 if let Some(mu) = self.units.get_mut(&uid) {
                     mu.hp = (mu.hp + 30).min(100); // Tomyris
@@ -1080,13 +1083,6 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
-                    if self
-                        .map
-                        .get(attacker.pos)
-                        .is_some_and(|tile| self.rules.is_water(tile))
-                    {
-                        self.leave_in_the_ground(attacker.pos, downer, Some(pid));
-                    }
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
                     self.remove_unit(uid);
@@ -1121,6 +1117,7 @@ impl Game {
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, defender);
+                self.leave_a_battle(target, pid, defender, false);
                 let dmg_out = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
                 let dmg_in = damage(cs, att, &self.rules.parameters, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
@@ -1367,6 +1364,7 @@ impl Game {
             self.record_war_unit_participation(&attacker, defender);
             self.record_war_city_garrison_participation(cid, attacker.owner);
             self.record_emergency_attack_on_city(pid, defender);
+            self.leave_a_battle(target, pid, defender, false);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
             let dmg = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
             let mult = self.ranged_wall_share(&self.units[&uid]);

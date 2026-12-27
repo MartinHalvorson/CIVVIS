@@ -480,6 +480,7 @@ impl Game {
             let attack = air_strike_strength(strength, attacker.hp, attacker.hp - met.damage());
             let effectiveness = if spec.siege { 1.0 } else { 0.5 };
             self.record_war_unit_participation(&attacker, owner);
+            self.leave_a_battle(target, pid, owner, false);
             if city.is_some() {
                 self.record_war_city_garrison_participation(cid, pid);
                 self.record_emergency_attack_on_city(pid, owner);
@@ -563,8 +564,8 @@ impl Game {
         self.apply_unit_damage(uid, struck, dealt);
         let killed = self.units[&struck].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, killed);
-        self.leave_a_battle(target, pid, defender.owner, killed);
         let back = self.settle_interception(uid, &met, Some(&defender), own_fire);
+        self.leave_a_battle(target, pid, defender.owner, killed || !back);
         if back {
             self.award_unit_combat_xp(uid, &defender, true, true, killed);
         }
