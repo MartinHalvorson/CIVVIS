@@ -132,13 +132,14 @@ impl AdvancedAi {
             if charming_plus < 2 {
                 continue;
             }
+            let cname = city.name.clone();
             let production = g.city_yields(cid).production.max(0.5);
             for (bname, max_turns) in [
                 ("grove", GROVE_MAX_TURNS),
                 ("sanctuary", SANCTUARY_MAX_TURNS),
             ] {
                 let target = Name::new(bname);
-                if city
+                if g.cities[&cid]
                     .buildings
                     .iter()
                     .any(|b| g.building_is_family(*b, target))
@@ -153,7 +154,6 @@ impl AdvancedAi {
                 if turns > max_turns || turns > remaining * PRESERVE_REMAINING_SHARE {
                     continue;
                 }
-                let cname = city.name.clone();
                 if g.apply(
                     pid,
                     &Action::Produce {
