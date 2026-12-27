@@ -22,6 +22,11 @@ use super::*;
 /// of every game without a line per city per review.
 pub(crate) const SETTLER_ADMISSION_JOURNAL_STRIDE: u32 = 3;
 
+fn admission_census() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("HX_ADMIT").is_some())
+}
+
 impl AdvancedAi {
     /// Journal why `cid`'s production menu did not put a Settler first while
     /// the empire is short of its settlement target. `items` and `scores` are
@@ -38,7 +43,7 @@ impl AdvancedAi {
         scores: &[f64],
     ) {
         if !g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
-            || !self.journal().wants(crate::reasoning::Level::Detail)
+            || !(self.journal().wants(crate::reasoning::Level::Detail) || admission_census())
         {
             return;
         }
@@ -87,6 +92,14 @@ impl AdvancedAi {
             ),
         };
         let city = &g.cities[&cid];
+        if admission_census() {
+            println!(
+                "ADM\t{}\t{pid}\t{cid}\t{city_count}\t{}\t{desired}\t{}\t{reason}",
+                g.turn,
+                counts.settlers,
+                Self::plain_item(best_item)
+            );
+        }
         think!(self.journal(), Cities, Detail, "Settler held in {}", city.name;
                "{reason}; {city_count} cities and {} settler{} against a target of {desired}",
                counts.settlers, if counts.settlers == 1 { "" } else { "s" });
