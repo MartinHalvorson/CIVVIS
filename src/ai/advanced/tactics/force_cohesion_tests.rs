@@ -42,6 +42,7 @@ fn encircling_cliques_share_theater_strength_and_advance_instead_of_holding() {
         .push(crate::name!("walls"));
     g.spawn_test_unit("knight", 1, target_pos);
     g.spawn_test_unit("knight", 1, (target_pos.0 + 1, target_pos.1));
+    g.spawn_test_unit("knight", 1, (target_pos.0 - 1, target_pos.1));
 
     let west_a = g.spawn_test_unit("knight", 0, (12, 10));
     let west_b = g.spawn_test_unit("knight", 0, (12, 9));
@@ -68,7 +69,12 @@ fn encircling_cliques_share_theater_strength_and_advance_instead_of_holding() {
             .force_groups
             .iter()
             .all(|fg| fg.posture == ForcePosture::Hold),
-        "each isolated 2-knight clique holds on its own"
+        "each isolated 2-knight clique holds on its own: {:?}",
+        legacy
+            .force_groups
+            .iter()
+            .map(|fg| (fg.posture, fg.local_strength_ratio))
+            .collect::<Vec<_>>()
     );
 
     // Planning chair sees all four knights operating in the same theater.
