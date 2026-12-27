@@ -549,6 +549,19 @@ end)
                 with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):
                     play.same(new, old)
 
+    def test_a_function_the_interface_leaves_behind_shows(self) -> None:
+        with tempfile.TemporaryDirectory() as stage:
+            item = workshop.build_item(Path(stage) / "item")
+            job = next(job for job in play.games(env.assets_dir(), item.resolve())
+                       if job["reload"] and not job["blind"] and job["table"] == "single")
+            self.assertEqual(play._game(job)[1]["problems"], [])
+            script = item / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"Crew", "Settle"'), 1)
+            script.write_text(text.replace('"Crew", "Settle"', '"Settle"'), encoding="utf-8")
+            self.assertEqual([problem.partition(" ")[2] for problem in play._game(job)[1]["problems"]],
+                             ["the interface left CivvisRivalsCrew behind"])
+
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games
         with tempfile.TemporaryDirectory() as stage, \
