@@ -25,8 +25,17 @@ pub struct CombatForecast {
     pub defender_name: String,
     pub defender_is_city: bool,
     pub defender_hp: i32,
-    /// Outer defenses still standing, for a city. They take the blow first.
+    /// Outer defenses still standing, for a city, and what they stand at when
+    /// whole.
     pub defender_walls: i32,
+    pub defender_walls_max: i32,
+    /// The share of a roll the walls lose: 15% to a sword, half to an arrow,
+    /// all of it to a siege gun or beside a Battering Ram.
+    pub walls_share: f64,
+    /// Beside a Siege Tower the blow lands on the city as if it had no walls.
+    pub past_the_walls: bool,
+    /// The blow itself, before any walls. What the defender loses is
+    /// [`Self::health_lost`].
     pub damage_dealt: f64,
     /// Zero for a shot: nothing answers one.
     pub damage_taken: f64,
@@ -44,12 +53,44 @@ impl CombatForecast {
             ((mean * (parameters.blow_high() / centre)).round() as i32).clamp(1, 100),
         )
     }
+
+    /// The lowest, middle and highest this blow can roll.
+    fn rolls(&self, parameters: &Parameters) -> [i32; 3] {
+        let cap = if self.defender_is_city {
+            CITY_BLOW_CAP
+        } else {
+            100
+        };
+        let centre = parameters.blow_mean();
+        [parameters.blow_low(), centre, parameters.blow_high()]
+            .map(|roll| ((self.damage_dealt * (roll / centre)).round() as i32).clamp(1, cap))
+    }
+
+    /// What the defender's health loses at the lowest, middle and highest
+    /// roll. Standing walls hold back their share of a blow on a city, by the
+    /// rule the blow itself follows ([`Game::city_damage_through_walls`]).
+    pub fn health_lost(&self, parameters: &Parameters) -> [i32; 3] {
+        self.rolls(parameters).map(|roll| {
+            if self.past_the_walls {
+                roll
+            } else {
+                Game::city_damage_through_walls(roll, self.defender_walls, self.defender_walls_max)
+            }
+        })
+    }
+
+    /// What the walls lose at the lowest, middle and highest roll.
+    pub fn walls_lost(&self, parameters: &Parameters) -> [i32; 3] {
+        self.rolls(parameters)
+            .map(|roll| Game::wall_loss(roll, self.walls_share).min(self.defender_walls))
+    }
 }
 
 impl Game {
-    /// [`expected_damage`] with the die of this game's own rules.
-    fn mean_damage(&self, att: f64, def: f64) -> f64 {
-        (self.rules.parameters.blow_mean() * blow_scale(att, def)).clamp(1.0, 100.0)
+    /// [`expected_damage`] with the die of this game's own rules, for a blow
+    /// that takes `cap` at most.
+    fn mean_damage(&self, att: f64, def: f64, cap: i32) -> f64 {
+        (self.rules.parameters.blow_mean() * blow_scale(att, def)).clamp(1.0, f64::from(cap))
     }
 
     pub fn combat_forecast(
@@ -100,11 +141,14 @@ impl Game {
             defender_is_city: false,
             defender_hp: defender.hp,
             defender_walls: 0,
-            damage_dealt: self.mean_damage(attacker_strength, defender_strength),
+            defender_walls_max: 0,
+            walls_share: 0.0,
+            past_the_walls: false,
+            damage_dealt: self.mean_damage(attacker_strength, defender_strength, 100),
             damage_taken: if ranged {
                 0.0
             } else {
-                self.mean_damage(defender_strength, attacker_strength)
+                self.mean_damage(defender_strength, attacker_strength, 100)
             },
         })
     }
@@ -116,6 +160,19 @@ impl Game {
         } else {
             self.city_melee_exchange_strengths(uid, cid)?
         };
+        let attacker = self.units.get(&uid)?;
+        // As `do_attack` and `do_ranged` ask, in the same words.
+        let (walls_share, past_the_walls) = if ranged {
+            (self.ranged_wall_share(attacker), false)
+        } else {
+            let spec = &self.rules.units[attacker.kind];
+            let (ram, tower) =
+                self.siege_support_effects(attacker.owner, cid, city.pos, &spec.promotion_class);
+            (
+                self.melee_wall_damage(attacker.owner, spec, cid, ram),
+                tower,
+            )
+        };
         Some(CombatForecast {
             ranged,
             attacker_strength,
@@ -124,11 +181,14 @@ impl Game {
             defender_is_city: true,
             defender_hp: city.hp,
             defender_walls: city.wall_hp,
-            damage_dealt: self.mean_damage(attacker_strength, defender_strength),
+            defender_walls_max: self.city_max_wall_hp(city),
+            walls_share,
+            past_the_walls,
+            damage_dealt: self.mean_damage(attacker_strength, defender_strength, CITY_BLOW_CAP),
             damage_taken: if ranged {
                 0.0
             } else {
-                self.mean_damage(defender_strength, attacker_strength)
+                self.mean_damage(defender_strength, attacker_strength, 100)
             },
         })
     }

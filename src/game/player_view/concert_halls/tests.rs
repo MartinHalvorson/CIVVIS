@@ -72,9 +72,13 @@ fn a_stage_that_cannot_be_played_is_not_offered() {
     assert_eq!(view.rock_concert_ai_value(0, band, stage), None, "pillaged");
     let city = game.cities.get_mut(&host).unwrap();
     city.pillaged_buildings.clear();
+    // A war closes no stage.
+    let peace = game.player_decision_view(0);
     game.at_war.insert((0, 1));
-    let view = game.player_decision_view(0);
-    assert_eq!(view.rock_concert_ai_value(0, band, stage), None, "at war");
+    let war = game.player_decision_view(0);
+    let value = |view: &Game| view.rock_concert_ai_value(0, band, stage);
+    assert!(value(&war).is_some());
+    assert_eq!(value(&war), value(&peace));
 }
 
 #[test]

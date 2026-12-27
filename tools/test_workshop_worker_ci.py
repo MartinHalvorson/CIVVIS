@@ -63,25 +63,27 @@ class WorkshopCertification(unittest.TestCase):
         self.assertTrue(controller.relevant(None))  # missing comparison
         self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
 
-    def test_lane_loaders_invalidate_cached_replays_and_trigger_qualification(self):
+    def test_lane_loaders_and_battle_geometry_invalidate_cached_replays_and_trigger_qualification(self):
         import check_workshop_controller as controller
         import civ6_hotseat as hotseat
+        from civ6_tactics_ledger import hex_distance
         import workshop_planner as planner
 
         flow = (FLOWS / "wasm-qualify.yml").read_text()
         paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0].splitlines()
         # Exercise the cache key without writing to the checkout or reading all
-        # the game data. Only one native loader's contents change at a time.
+        # the game data. Change just one dependency at a time.
         edits = {}
         with patch.object(Path, "read_bytes", lambda file: edits.get(file, b"unchanged")):
             baseline = planner.source_id()
-            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value):
+            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value, hex_distance):
                 file = Path(inspect.getsourcefile(read)).resolve()
                 name = file.relative_to(ROOT).as_posix()
                 with self.subTest(path=name), patch.dict(edits, {file: b"changed"}):
                     self.assertNotEqual(planner.source_id(), baseline)
                     self.assertIn("      - " + name, paths)
-                    self.assertTrue(controller.relevant({name}))
+                    if read is not hex_distance:
+                        self.assertTrue(controller.relevant({name}))
 
     def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
         import check_workshop_controller as controller
@@ -161,8 +163,9 @@ class WorkshopCertification(unittest.TestCase):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         paths = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
         for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", str(CHECK),
+                     "tools/workshop_archive.py", "tools/test_workshop_archive.py",
                      "tools/civ6_control/planner/**", "tools/workshop_planner.py",
-                     "tools/workshop_sources.py", "tools/test_workshop_sources.py"):
+                     "tools/workshop_sources.py", "tools/test_workshop_sources.py", "tools/test_workshop_battles.py"):
             self.assertIn("      - " + path + "\n", paths)
         self.assertNotIn("src/**", paths)
         self.assertIn("test_workshop_*.py", (ROOT / CHECK).read_text())
@@ -236,9 +239,13 @@ class WorkshopCertification(unittest.TestCase):
             script = root / CHECK
             script.parent.mkdir(parents=True)
             shutil.copyfile(ROOT / CHECK, script)
+            git = root / "git"
+            git.write_text('#!/bin/sh\n[ "$*" = "rev-parse HEAD" ] || exit 10\necho ' + 'a' * 40 + '\n')
+            git.chmod(0o755)
             for name in ("python3", "node", "cargo", "publisher"):
                 tool = root / name
                 tool.write_text("""#!/bin/sh
+if [ "${0##*/}" = cargo ]; then echo "compiled $CIVVIS_COMMIT" >> calls; fi
 echo "${0##*/} $*" >> calls
 if [ "$OVERLAP" = yes ]; then
     rendezvous() {
@@ -314,11 +321,16 @@ echo '{}'
         app = self.exercise("--build-browser")
         self.assertIn("cargo rustc --lib --target wasm32-unknown-unknown", app)
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
+        self.assertIn("compiled " + "a" * 40 + "\n", app)
+        for calls in (site, app):
+            check = "workshop_archive.py check-source " + "a" * 40 + " "
+            self.assertLess(calls.index("workshop_parity.mjs"), calls.index(check))
+            self.assertTrue(calls.split(check)[1].strip().endswith("/parity.json"))
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_replay_staging_or_browser_check_cannot_produce_a_receipt(self):
         for failing in (CONTROLLER, "workshop_planner.py", "workshop.py build", "workshop.py verify",
-                        "rustc --lib", "workshop_parity.mjs"):
+                        "rustc --lib", "workshop_parity.mjs", "workshop_archive.py check-source"):
             with self.subTest(failing=failing):
                 calls = self.exercise("--build-browser", failing)
                 self.assertIn(failing, calls.splitlines()[-1])

@@ -985,7 +985,7 @@ end
 function CivvisK.surpriseWars(pid, turn, rivals)
 	if cfg.SoloSeat ~= true then return; end
 	local open = ExposedMembers.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.turn ~= turn
+	if type(open) ~= "table" or open.seat ~= pid or CivvisK.turnHere(open.turn) ~= turn
 			or type(open.surprises) ~= "table" then return; end
 	for _, rival in ipairs(rivals) do
 		local from = rival.player;
@@ -1146,6 +1146,14 @@ local function try(fn, fallback)
 	if ok then return result; end
 	CivvisK.noteError(result, "try");
 	return fallback;
+end
+
+-- A turn the game names, as this copy counts them. A Single Player rival's
+-- counts from the start of the game, and a later start era does not begin at
+-- turn 1 (CivvisSoloSeat.lua). -1 for "never" stays.
+function CivvisK.turnHere(turn)
+	if cfg.SoloSeat ~= true or CivvisSolo == nil or CivvisSolo.counted == nil then return turn; end
+	return CivvisSolo.counted(turn);
 end
 
 -- Standard Rules has no ages. Leave unavailable readings unknown and
@@ -1855,6 +1863,12 @@ local function survey()
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
 		speed = typeName(GameInfo.GameSpeeds,
 			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		-- What a later start gives lasts all game: a new city comes with buildings,
+		-- districts are cheaper. Read as in LoadScreen.lua:256.
+		start_era = try(function()
+			local era = GameConfiguration.GetStartEra and GameInfo.Eras[GameConfiguration.GetStartEra()];
+			return era and era.EraType or nil;
+		end, nil),
 		-- ★★★★★ WHICH GAME THIS IS. The harness SETS `RULESET_EXPANSION_2` and
 		-- nothing ever read it back, so every other setting on this survey was
 		-- verified from inside the game and the one that decides which rules
@@ -1873,6 +1887,9 @@ local function survey()
 		ruleset = typeName(GameInfo.Rulesets,
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		map = try(function() return MapConfiguration.GetScript(); end, "?"),
+		-- Inland Sea, Tilted Axis and the maps of Europe, East Asia and the Mediterranean
+		-- end in the east and in the west. Every other one joins up, and says nothing.
+		walled = try(function() return Map.IsWrapX ~= nil and Map.IsWrapX() == false or nil; end, nil),
 		size = typeName(GameInfo.Maps,
 			try(function() return MapConfiguration.GetMapSize(); end)) or "?",
 		-- The running game can retain 250 even after SetMaxTurns(650) updates
@@ -2543,7 +2560,7 @@ function CivvisK.unitLevy(unit, turn)
 		local started, duration = unit:GetProperty("LEVY_TURN"), unit:GetProperty("LEVY_DURATION");
 		local left;
 		if type(started) == "number" and type(duration) == "number" and duration > 0 then
-			left = started + duration - turn;
+			left = CivvisK.turnHere(started) + duration - turn;
 		else
 			local source = Players[original];
 			local influence = source and source:GetInfluence();
@@ -4106,7 +4123,7 @@ CivvisBusySpy = function(unit, turn)
 		if activity == nil or UnitManager.GetActivityType(unit) ~= activity then return false; end
 		local operation = unit:GetSpyOperation();
 		if type(operation) ~= "number" or operation < 0 then return false; end
-		local ends = unit:GetSpyOperationEndTurn();
+		local ends = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 		return type(ends) == "number" and ends > turn;
 	end);
 	return ok and busy == true;
@@ -7919,7 +7936,7 @@ function CivvisMuseumSwaps.read(city, building)
             if data == nil or type(data.CreatorName) ~= "string" or data.CreatorName == "" then
                 return nil, "creator";
             end
-            local created = tonumber(blds:GetTurnFromIndex(index));
+            local created = CivvisK.turnHere(tonumber(blds:GetTurnFromIndex(index)));
             if created == nil then return nil, "created"; end
             slots[slot + 1] = { index = index, kind = info.GreatWorkType,
                 object = info.GreatWorkObjectType, creator = data.CreatorName, created = created,
@@ -8108,7 +8125,7 @@ function CivvisPalaceRehang.attempt(player, pid, row, turn)
         local home = object ~= nil and CivvisPalaceRehang.HOME[object] or nil;
         if index == nil or home == nil then return false, "palace_rehang_work_changed"; end
         if home == "BUILDING_MUSEUM_ART" then
-            local made = tonumber(a:GetTurnFromIndex(index));
+            local made = CivvisK.turnHere(tonumber(a:GetTurnFromIndex(index)));
             local lock = tonumber(GlobalParameters.GREATWORK_ART_LOCK_TIME) or 10;
             if made == nil or made + lock > turn then return false, "palace_rehang_art_locked"; end
         end
@@ -10400,6 +10417,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local q = city:GetBuildQueue();
 			return q and q:GetCurrentProductionTypeHash() or 0;
 		end, 0);
+		-- A city that devotes its Monument: the board has no word for that.
+		local devoted = CivvisK.heroProject(queue) ~= nil;
+		if devoted then queue = try(function() return CivvisK.heroNext(city); end, 0) or 0; end
 		local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil);
 		local productionFocus = CivvisProductionFocus.read(city, turn);
 		-- Once per city, not three times: this runs for every city every turn and
@@ -10663,7 +10683,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 							-- art lock (GreatWorksOverview.lua:782-799): the
 							-- decider holds a swap back until it has run out.
 							local made = tonumber(try(function()
-								return blds:GetTurnFromIndex(workIndex);
+								return CivvisK.turnHere(blds:GetTurnFromIndex(workIndex));
 							end, nil));
 							if made ~= nil then
 								greatWorkTurns = greatWorkTurns or {};
@@ -10829,9 +10849,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- read -1 on every city of every turn until this was fixed.
 			production_progress = prodProgress,
 			production_cost = prodCost,
-			production_turns = try(function()
+			production_turns = not devoted and try(function()
 				return city:GetBuildQueue():GetTurnsLeft();
-			end, -1),
+			end, -1) or -1,
 			-- ★ THE HOST'S MENUS -- see `CivvisMenus` above. What this city can
 			-- START now, with the engine's cost and turns; what it can BUY now,
 			-- with the engine's price; and the queue behind `producing`. Each
@@ -11164,6 +11184,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			upgradeBlocked = (type(reasons) == "table" and reasons[1] ~= nil)
 				and tostring(reasons[1]) or "unnamed";
 		end);
+		-- A Hero has no successor, but the soldier that stands for one on the board has.
+		if upgradeTo == nil and CivvisK.heroName(name) ~= nil then upgradeBlocked = "a Hero"; end
 		-- Activity: `UnitManager.GetActivityType`, the WorldTracker.lua:544
 		-- status read. The stock UnitActivities.artdef supplies the named
 		-- activity values below; `NO_ACTIVITY` is also exposed by ActivityTypes.
@@ -11208,7 +11230,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				if op == nil or op == -1 then return; end
 				local opRow = GameInfo.UnitOperations[op];
 				spyOperation = opRow ~= nil and opRow.OperationType or tostring(op);
-				spyEnds = unit:GetSpyOperationEndTurn();
+				spyEnds = CivvisK.turnHere(unit:GetSpyOperationEndTurn());
 			end);
 			if spyOperation == nil then
 				-- See `CivvisSpyMenu.read`: the names and, beside them, each
@@ -11252,7 +11274,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			x = unitX,
 			y = unitY,
 			hp = 100 - (try(function() return unit:GetDamage(); end, 0) or 0),
-			moves = unitMoves,
+			-- A Hero whom the agent leads this turn is not to be led again.
+			moves = CivvisK.heroes.led[unitId] ~= nil and 0 or unitMoves,
 			trader_held = name == "UNIT_TRADER" and CivvisBoard.traderHeld(unit, activity, unitMoves) or nil,
 			xp = progress.xp,
 			level = progress.level,
@@ -11263,8 +11286,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			spread_charges = progress.spread_charges,
 			heal_charges = progress.heal_charges,
 			religion = progress.religion,
-			combat = row ~= nil and (row.Combat or 0) or 0,
-			ranged = row ~= nil and (row.RangedCombat or 0) or 0,
+			combat = CivvisK.heroStrength(name, "Combat", row ~= nil and (row.Combat or 0) or 0),
+			ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 			levy = row ~= nil and ((row.Combat or 0) > 0 or (row.RangedCombat or 0) > 0)
 				and CivvisK.unitLevy(unit, turn) or nil,
 			-- ★★★ ALREADY FORTIFIED, WHICH IS WHY FORTIFY WAS BEING REFUSED.
@@ -11484,8 +11507,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 								build_charges = progress.build_charges,
 								spread_charges = progress.spread_charges,
 								religion = progress.religion,
-								combat = row ~= nil and (row.Combat or 0) or 0,
-								ranged = row ~= nil and (row.RangedCombat or 0) or 0,
+								combat = CivvisK.heroStrength(name, "Combat", row ~= nil and (row.Combat or 0) or 0),
+								ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 								fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
 								fortified = try(function()
 									return (unit:GetFortifyTurns() or 0) > 0;
@@ -11662,13 +11685,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return diplomacy:GetAllianceTurnsUntilExpiration(otherId);
 				end, nil),
 				our_denounce_turn = try(function()
-					return diplomacy:GetDenounceTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDenounceTurn(otherId));
 				end, nil),
 				their_denounce_turn = try(function()
-					return other:GetDiplomacy():GetDenounceTurn(pid);
+					return CivvisK.turnHere(other:GetDiplomacy():GetDenounceTurn(pid));
 				end, nil),
 				friendship_turn = try(function()
-					return diplomacy:GetDeclaredFriendshipTurn(otherId);
+					return CivvisK.turnHere(diplomacy:GetDeclaredFriendshipTurn(otherId));
 				end, nil),
 				denounce_time_limit = try(function()
 					return Game.GetGameDiplomacy():GetDenounceTimeLimit();
@@ -18451,7 +18474,9 @@ CivvisTrade.aiPeaceLocked = function(player, subject, turn)
 	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
 	if diplomacy == nil then return nil; end
 	if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then return nil; end
-	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
+	local since = tonumber(try(function()
+		return CivvisK.turnHere(diplomacy:GetAtWarChangeTurn(subject));
+	end, nil));
 	if since ~= nil and (since < 0 or since > turn) then since = nil; end
 	local can = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil);
 	local need = tonumber(cfg.HotseatAiPeaceLockTurns) or 10;
@@ -20640,7 +20665,7 @@ CivvisLedger.spyMissionRow = function(player, missionId, mission, pid)
 	local succeeded, fate = CivvisLedger.spyOutcome(op, initial, escape);
 	local row = {
 		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
-		completion_turn = tonumber(mission.CompletionTurn),
+		completion_turn = CivvisK.turnHere(tonumber(mission.CompletionTurn)),
 		player = tonumber(player), mission_id = tonumber(missionId),
 		ours = tonumber(player) == pid,
 		operation = op or tostring(mission.Operation),
@@ -21976,7 +22001,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "denounce_at_war";
 		end
-		local since = try(function() return diplomacy:GetDenounceTurn(subject); end, -1) or -1;
+		local since = try(function() return CivvisK.turnHere(diplomacy:GetDenounceTurn(subject)); end, -1) or -1;
 		local limit = try(function() return Game.GetGameDiplomacy():GetDenounceTimeLimit(); end, 0) or 0;
 		if since >= 0 and (turn - since) < limit then
 			return false, "denounce_already";
@@ -23571,6 +23596,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local immediateThreat = maxWallDamage ~= nil and maxWallDamage <= 0
 			and ((damage ~= nil and damage > 0)
 				or (nearestEnemy ~= nil and nearestEnemy <= wallRadius));
+		-- The Hero first: this order waits, as the board will say (`heroNext`). Not
+		-- while an enemy stands before a city without walls.
+		if not immediateThreat and CivvisK.heroProject(current) ~= nil then
+			CivvisK.heroes.next[cityId] = row2.Hash;
+			civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
+				civvisBuild[tostring(cityId) .. ":next-plot"] = resolved, nil, nil;
+			return true, "after_the_hero";
+		end
 		-- An opening Settler is a commitment, not a provisional queue suggestion.
 		-- CIVVIS receives a fresh board every turn and can otherwise replace it
 		-- with a newly preferred Scout before either item completes.  The live
@@ -28239,6 +28272,480 @@ CivvisCongressBallotVerdict = function(ask, observed)
 	};
 end;
 
+-- ★ HEROES & LEGENDS: A HERO COMES BY A PROJECT THE ENGINE HAS NO NAME FOR.
+--
+-- In that mode (DLC/Babylon/Data/Babylon_Heroes_MODE.xml) a seat that has heard
+-- of a Hero can devote a Monument to them, by a project of its city. At Online
+-- speed the first costs 10 Production and each further one 60 more. A Hero
+-- fights like a soldier of the era to come, and four of them work: Anansi turns
+-- a resource into 60 Science and 50 Culture, six times, and into more in later
+-- eras; Hercules finishes three districts; Himiko gives away eight Envoys; Maui
+-- makes four resources. After 30 turns they leave, and once an era Faith brings
+-- them back to the city that claimed them. The engine knows neither the projects
+-- nor the orders. Its rivals would have had no Hero, while those Civ VI leads
+-- itself claimed up to two each in a lab game.
+--
+-- So the agent does this beside the engine's plan, as the turn opens and before
+-- the board goes out (`openHeroes`). A city at its devotion shows on the board
+-- with what the engine last asked it for, and builds that once the Hero is
+-- there. A Hero on the way to their work has no moves on the board. All others
+-- are soldiers of the engine's, as strong as they are (`heroStrength`).
+CivvisK.heroes = { led = {}, fighters = {}, tried = {}, last = {}, next = {}, era = -1, strength = {} };
+
+-- The command of each Hero that the agent gives. `reach` is how many turns it
+-- walks them for it, and `shy` ones not up to an enemy. A `fighter` strikes from
+-- where the engine has led them. An `aimed` command wants the target's plot, and
+-- so many of them fit into a turn.
+CivvisK.HERO_WORK = {
+	ANANSI = { command = "UNITCOMMAND_RESOURCE_INSPIRE", reach = 6, shy = true },
+	HERCULES = { command = "UNITCOMMAND_COMPLETE_DISTRICT", reach = 5, charges = 2 },
+	HIMIKO = { command = "UNITCOMMAND_GRANT_ENVOY", reach = 10, shy = true },
+	MAUI = { command = "UNITCOMMAND_CREATE_RANDOM_RESOURCE", reach = 6 },
+	SINBAD = { command = "UNITCOMMAND_NAVAL_GOLD_RAID", reach = 4, fighter = true, aimed = 1 },
+	BEOWULF = { command = "UNITCOMMAND_KILL_WEAKER_UNIT", fighter = true, aimed = 3 },
+	OYA = { command = "UNITCOMMAND_AREA_DAMAGE_HEAL", fighter = true },
+};
+
+-- "HERCULES" for UNIT_HERO_HERCULES, nil for any other unit.
+function CivvisK.heroName(kind)
+	return type(kind) == "string" and string.match(kind, "^UNIT_HERO_(.+)$") or nil;
+end
+
+-- The Hero project that this production hash stands for, or nil.
+function CivvisK.heroProject(hash)
+	if GameInfo.HeroClasses == nil or hash == nil or hash == 0 then return nil; end
+	local row = try(function() return GameInfo.Projects[hash]; end);
+	local kind = row ~= nil and tostring(row.ProjectType) or "";
+	if string.find(kind, "^PROJECT_CREATE_HERO_")
+			or kind == "PROJECT_DISCOVER_NEXT_HERO" then return kind; end
+	return nil;
+end
+
+-- What a city at its devotion builds after it: what it was at before, or what the
+-- engine has asked for since. 0 when it has nothing, or has it already.
+function CivvisK.heroNext(city)
+	local nextHash = CivvisK.heroes.next[city:GetID()];
+	if nextHash == nil or city:GetBuildQueue():CanProduce(nextHash, true) ~= true then return 0; end
+	return nextHash;
+end
+
+-- The era a Hero's strength goes by: HeroesSupport.lua, `Support_GetCurrentEra`.
+function CivvisK.heroEra()
+	return CivvisK.readEra(function() return Game.GetEras():GetCurrentEra(); end, nil)
+		or try(function() return Players[Game.GetLocalPlayer()]:GetEra(); end, 0) or 0;
+end
+
+-- A Hero's row keeps the strength of the first era. HeroClassProgressions has
+-- the later ones: Hercules fights with 36, then 48, then 62. `column` is the
+-- row's own, Combat or RangedCombat.
+function CivvisK.heroStrength(kind, column, printed)
+	local name = CivvisK.heroName(kind);
+	if name == nil or GameInfo.HeroClassProgressions == nil then return printed; end
+	local heroes, era = CivvisK.heroes, CivvisK.heroEra();
+	if heroes.era ~= era then
+		heroes.era, heroes.strength = era, {};
+		local eraType = try(function() return GameInfo.Eras[era].EraType; end);
+		for row in GameInfo.HeroClassProgressions() do
+			if row.EraType == eraType then
+				heroes.strength[row.HeroClassType] = {
+					Combat = row.CombatStrength, RangedCombat = row.RangedCombatStrength };
+			end
+		end
+	end
+	local now = heroes.strength["HEROCLASS_" .. name];
+	return math.max(printed, now ~= nil and tonumber(now[column]) or 0);
+end
+
+-- What the choices below look at: the city-states the seat has met and is at
+-- peace with, and the enemy soldiers it sees.
+function CivvisK.heroView(player, pid)
+	local view = { era = CivvisK.heroEra(), manager = Game.GetHeroesManager(),
+		war = cfg.VictoryLane == "domination", minors = {}, foes = {}, cities = {} };
+	view.scale = (try(function()
+		return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier;
+	end, 100) or 100) / 100;
+	local diplomacy = player:GetDiplomacy();
+	local function foes(id)
+		for _, unit in Players[id]:GetUnits():Members() do
+			if CivvisUnitVisible(pid, unit) then
+				local kind = unitTypeName(unit);
+				local row = GameInfo.Units[kind];
+				local strength = row ~= nil and math.max(
+					CivvisK.heroStrength(kind, "Combat", row.Combat or 0),
+					CivvisK.heroStrength(kind, "RangedCombat", row.RangedCombat or 0)) or 0;
+				if strength > 0 then
+					view.foes[#view.foes + 1] = { x = unit:GetX(), y = unit:GetY(), strength = strength };
+				end
+			end
+		end
+	end
+	CivvisK.guard(function()
+		for _, id in ipairs(PlayerManager.GetAliveBarbarianIDs()) do foes(id); end
+		for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
+			if id ~= pid and diplomacy:IsAtWarWith(id) then view.war = true; foes(id); end
+		end
+		for _, minor in ipairs(PlayerManager.GetAliveMinors()) do
+			local id = minor:GetID();
+			local city = diplomacy:HasMet(id) and minor:GetCities():GetCapitalCity() or nil;
+			if diplomacy:IsAtWarWith(id) then foes(id);
+			elseif city ~= nil and not (minor.IsFreeCities ~= nil and minor:IsFreeCities())
+					and PlayersVisibility[pid]:IsRevealed(city:GetX(), city:GetY()) then
+				view.minors[#view.minors + 1] = { id = id, x = city:GetX(), y = city:GetY() };
+			end
+		end
+	end);
+	eachCity(player, function(city)
+		view.cities[#view.cities + 1] = { city = city, x = city:GetX(), y = city:GetY() };
+	end);
+	return view;
+end
+
+-- How far the nearest of `places` is from here.
+function CivvisK.heroNearest(places, x, y)
+	local nearest = math.huge;
+	for _, place in ipairs(places) do
+		nearest = math.min(nearest, Map.GetPlotDistance(x, y, place.x, place.y));
+	end
+	return nearest;
+end
+
+-- Where a Hero's work can be done: `worth` ranks the places, and `key` names
+-- what is used up if that is not the plot.
+function CivvisK.heroPlaces(name, player, pid, unit, view)
+	local places = {};
+	local ux, uy = unit:GetX(), unit:GetY();
+	local seen = PlayersVisibility[pid];
+	local function around(x, y, radius, fn)
+		for dx = -radius, radius do
+			for dy = -radius, radius do
+				local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, radius);
+				if plot ~= nil and seen:IsRevealed(plot:GetX(), plot:GetY()) then
+					fn(plot, plot:GetX(), plot:GetY());
+				end
+			end
+		end
+	end
+	local function add(x, y, worth, key)
+		places[#places + 1] = { x = x, y = y, worth = worth, key = key or (x .. "," .. y),
+			away = Map.GetPlotDistance(ux, uy, x, y) };
+	end
+	local function bare(plot)
+		return not plot:IsImpassable() and (plot:GetImprovementType() or -1) < 0
+			and (plot:GetDistrictType() or -1) < 0;
+	end
+	if name == "ANANSI" then
+		-- He eats the resource. So no Luxury that a city of ours has or could have,
+		-- and of our own land only what no Builder has worked yet.
+		around(ux, uy, 10, function(plot, x, y)
+			local kind = visibleResourceName(player, plot);
+			local owner = plot:GetOwner();
+			if kind == nil or plot:IsWater() or not bare(plot) or (owner ~= -1 and owner ~= pid) then return; end
+			local class = GameInfo.Resources[kind].ResourceClassType;
+			if class == "RESOURCECLASS_BONUS" or (class == "RESOURCECLASS_LUXURY" and owner == -1
+					and CivvisK.heroNearest(view.cities, x, y) > 5) then add(x, y, 1); end
+		end);
+	elseif name == "HERCULES" then
+		-- The Production a district still wants. A wonder is refused.
+		for _, home in ipairs(view.cities) do
+			local queue = home.city:GetBuildQueue();
+			for _, district in home.city:GetDistricts():Members() do
+				local row = GameInfo.Districts[district:GetType()];
+				if row ~= nil and row.DistrictType ~= "DISTRICT_WONDER" and not district:IsComplete() then
+					local left = queue:GetDistrictCost(row.Index) - (queue:GetDistrictProgress(row.Index) or 0);
+					if left >= 40 * view.scale then add(district:GetX(), district:GetY(), left); end
+				end
+			end
+		end
+	elseif name == "HIMIKO" then
+		for _, minor in ipairs(view.minors) do
+			around(minor.x, minor.y, 1, function(plot, x, y)
+				if not plot:IsImpassable() and not plot:IsWater() then add(x, y, 1, "city " .. minor.id); end
+			end);
+		end
+	elseif name == "MAUI" then
+		-- Ground a city of ours can still take in.
+		for _, home in ipairs(view.cities) do
+			around(home.x, home.y, 3, function(plot, x, y)
+				if plot:GetOwner() == -1 and not plot:IsWater() and bare(plot)
+						and visibleResourceName(player, plot) == nil then add(x, y, 1); end
+			end);
+		end
+	elseif name == "SINBAD" then
+		around(ux, uy, 10, function(plot, x, y)
+			local row = GameInfo.Improvements[plot:GetImprovementType()];
+			if row == nil or row.ImprovementType ~= "IMPROVEMENT_BARBARIAN_CAMP" then return; end
+			around(x, y, 1, function(shore, sx, sy)
+				if shore:IsWater() then add(sx, sy, 1, "camp " .. x .. "," .. y); end
+			end);
+		end);
+	end
+	return places;
+end
+
+-- The game's own route, in turns. Nil when there is none to exactly that plot.
+function CivvisK.heroTurns(unit, x, y)
+	local goal = Map.GetPlotIndex(x, y);
+	local path = UnitManager.GetMoveToPathEx(unit, goal);
+	local last = path ~= nil and path.plots ~= nil and #path.plots or 0;
+	if last < 2 or path.plots[last] ~= goal then return nil; end
+	return path.turns[last];
+end
+
+-- Give a Hero's command where they stand. True once the game has been asked.
+function CivvisK.heroActs(unit, name, turn, foes)
+	local work = CivvisK.HERO_WORK[name];
+	local hash = cmdHash(work.command);
+	if hash == nil then return false; end
+	local done = 0;
+	if work.aimed == nil then
+		done = commandUnit(unit, hash) and 1 or 0;
+	else
+		-- WorldInput.lua, `OnInterfaceModeChange_KillWeakerUnit` and `PerformKillWeakerUnit`.
+		local results = UnitManager.GetCommandTargets(unit, hash);
+		local targets = {};
+		for _, index in ipairs(results ~= nil and results[CityCommandResults.PLOTS] or {}) do
+			local plot = Map.GetPlotByIndex(index);
+			local target = { x = plot:GetX(), y = plot:GetY(), strength = 0, index = index };
+			for _, foe in ipairs(foes or {}) do
+				if foe.x == target.x and foe.y == target.y then
+					target.strength = math.max(target.strength, foe.strength);
+				end
+			end
+			targets[#targets + 1] = target;
+		end
+		table.sort(targets, function(a, b)
+			if a.strength ~= b.strength then return a.strength > b.strength; end
+			return a.index < b.index;
+		end);
+		for i = 1, math.min(#targets, work.aimed) do
+			local params = {};
+			params[UnitCommandTypes.PARAM_X], params[UnitCommandTypes.PARAM_Y] = targets[i].x, targets[i].y;
+			if UnitManager.CanStartCommand(unit, hash, params) == true
+					and CivvisK.attempt(function() UnitManager.RequestCommand(unit, hash, params); end) then
+				done = done + 1;
+			end
+		end
+	end
+	if done == 0 then return false; end
+	emit("hero", { turn = turn, unit = unit:GetID(), hero = name, action = "work", times = done,
+		x = unit:GetX(), y = unit:GetY() });
+	return true;
+end
+
+-- A fighter strikes whoever stands beside them. Oya's storm hits all of them and
+-- heals our own, so she waits for two at least, one of them an enemy.
+function CivvisK.heroStrikes(player, unit, name, turn, foes)
+	if name == "OYA" then
+		local struck, healed = 0, 0;
+		local x, y = unit:GetX(), unit:GetY();
+		for _, foe in ipairs(foes) do
+			if Map.GetPlotDistance(x, y, foe.x, foe.y) == 1 then struck = struck + 1; end
+		end
+		eachUnit(player, function(other)
+			if (other:GetDamage() or 0) >= 30
+					and Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) == 1 then healed = healed + 1; end
+		end);
+		if struck == 0 or struck + healed < 2 then return false; end
+	end
+	return CivvisK.heroActs(unit, name, turn, foes);
+end
+
+function CivvisK.leadHero(player, pid, turn, unit, name, view)
+	local heroes, work = CivvisK.heroes, CivvisK.HERO_WORK[name];
+	local id, x, y = unit:GetID(), unit:GetX(), unit:GetY();
+	if (unit:GetActionCharges() or 0) < (work.charges or 1) then return; end
+	if work.fighter then
+		heroes.fighters[id] = name;
+		if CivvisK.heroStrikes(player, unit, name, turn, view.foes) then
+			-- Beowulf goes on fighting. The other two are done for the turn.
+			if name ~= "BEOWULF" then heroes.led[id] = { x = x, y = y }; end
+			return;
+		end
+		if work.reach == nil then return; end
+	end
+	local tried, last = heroes.tried[id] or {}, heroes.last[id];
+	heroes.tried[id], heroes.last[id] = tried, nil;
+	-- The last walk did not move them at all: that plot is closed.
+	if last ~= nil and last.x == x and last.y == y then tried[last.goal] = true; end
+	local all, places = CivvisK.heroPlaces(name, player, pid, unit, view), {};
+	for _, place in ipairs(all) do
+		if place.away == 0 then
+			-- Asked with all of the turn's movement: a no is about the place.
+			tried[place.key] = true;
+			if CivvisK.heroActs(unit, name, turn, view.foes) then
+				heroes.led[id] = { x = x, y = y };
+				return;
+			end
+		end
+	end
+	for _, place in ipairs(all) do
+		if place.away > 0 and not tried[place.key] and not tried[place.x .. "," .. place.y]
+				and not (work.shy and CivvisK.heroNearest(view.foes, place.x, place.y) <= 3) then
+			places[#places + 1] = place;
+		end
+	end
+	table.sort(places, function(a, b)
+		if a.away ~= b.away then return a.away < b.away; end
+		if a.y ~= b.y then return a.y < b.y; end
+		return a.x < b.x;
+	end);
+	local best, bestWorth, bestTurns = nil, 0, nil;
+	for i = 1, math.min(#places, 8) do
+		local place = places[i];
+		local turns = CivvisK.heroTurns(unit, place.x, place.y);
+		local worth = turns ~= nil and turns <= work.reach and place.worth / (turns + 1) or 0;
+		if worth > bestWorth then best, bestWorth, bestTurns = place, worth, turns; end
+	end
+	if best == nil then return; end
+	local params = {};
+	params[UnitOperationTypes.PARAM_X], params[UnitOperationTypes.PARAM_Y] = best.x, best.y;
+	if not operate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return; end
+	heroes.led[id] = { x = best.x, y = best.y, name = name, turn = turn };
+	heroes.last[id] = { x = x, y = y, goal = best.x .. "," .. best.y };
+	emit("hero", { turn = turn, unit = id, hero = name, action = "walk", x = best.x, y = best.y, turns = bestTurns });
+end
+
+-- A unit of ours has come to rest (`UnitMoveComplete`). A Hero at the goal does
+-- the work at once, and a fighter strikes, if there is movement left for it.
+function CivvisK.heroArrived(pid, unitId)
+	local heroes = CivvisK.heroes;
+	local goal, fighter = heroes.led[unitId], heroes.fighters[unitId];
+	if fighter == nil and (goal == nil or goal.name == nil) then return; end
+	CivvisK.guard(function()
+		if pid ~= Game.GetLocalPlayer() then return; end
+		local unit = UnitManager.GetUnit(pid, unitId);
+		if unit == nil or (unit:GetMovesRemaining() or 0) <= 0 then return; end
+		if fighter ~= nil then
+			CivvisK.heroStrikes(Players[pid], unit, fighter, Game.GetCurrentGameTurn(),
+				CivvisK.heroView(Players[pid], pid).foes);
+		elseif unit:GetX() == goal.x and unit:GetY() == goal.y then
+			CivvisK.heroActs(unit, goal.name, goal.turn);
+		end
+	end);
+end
+
+-- What a Hero brings this seat, in Production at the game's speed. Anansi's
+-- yields do not grow with it. A soldier counts three times in a war.
+function CivvisK.heroWorth(name, view)
+	if name == "ANANSI" then return 400 + 220 * view.era; end
+	if name == "HERCULES" then return (400 + 150 * view.era) * view.scale; end
+	if name == "HIMIKO" then return 90 * #view.minors * view.scale; end
+	if name == "MAUI" then return 250 * view.scale; end
+	return (120 + 60 * view.era) * view.scale * (view.war and 3 or 1);
+end
+
+-- One claim at a time, for the Hero worth most, in the city that is done with
+-- it soonest. The first costs less than a Warrior, so a seat that has heard of
+-- none has its Monument tell of one.
+function CivvisK.claimHero(player, pid, turn, view)
+	local wanted, claimed = {}, false;
+	for row in GameInfo.HeroClasses() do
+		local by = view.manager:GetHeroClaimPlayer(row.Index);
+		if by == pid then claimed = true;
+		elseif by == -1 and view.manager:IsHeroDiscovered(pid, row.Index) then
+			wanted[#wanted + 1] = { project = row.CreationProjectType, turns = math.max(3, 12 * view.scale),
+				worth = CivvisK.heroWorth(CivvisK.heroName(row.UnitType), view) };
+		end
+	end
+	if #wanted == 0 and not claimed then
+		wanted[1] = { project = "PROJECT_DISCOVER_NEXT_HERO", turns = math.max(2, 6 * view.scale),
+			worth = (100 + 60 * view.era) * view.scale };
+	end
+	local free = {};
+	for _, home in ipairs(view.cities) do
+		local queue = home.city:GetBuildQueue();
+		local now = queue:GetCurrentProductionTypeHash() or 0;
+		if CivvisK.heroProject(now) ~= nil then return nil; end
+		-- Not where an enemy stands before the walls, nor on the last turn of a build.
+		local left = now ~= 0 and tonumber(queue:GetTurnsLeft()) or -1;
+		if (left < 0 or left > 1) and CivvisK.heroNearest(view.foes, home.x, home.y) > 3 then
+			free[#free + 1] = { city = home.city, queue = queue, now = now };
+		end
+	end
+	local best;
+	for _, hero in ipairs(wanted) do
+		local row = GameInfo.Projects[hero.project];
+		for _, place in ipairs(row ~= nil and free or {}) do
+			if place.queue:CanProduce(row.Hash, true) == true
+					and place.queue:CanProduce(row.Hash, false, true) == true then
+				local cost = place.queue:GetProjectCost(row.Index);
+				local turns = place.queue:GetTurnsLeft(row.ProjectType);
+				if hero.worth >= 1.3 * cost and turns >= 0 and turns <= hero.turns
+						and (best == nil or hero.worth > best.worth
+							or (hero.project == best.project and turns < best.turns)) then
+					best = { project = hero.project, worth = hero.worth, cost = cost, turns = turns,
+						city = place.city, now = place.now };
+				end
+			end
+		end
+	end
+	if best == nil then return nil; end
+	local params = buildParams(GameInfo.Types[best.project], best.city);
+	if params == nil or not CivvisK.attempt(function()
+			CityManager.RequestOperation(best.city, CityOperationTypes.BUILD, params);
+		end) then return nil; end
+	CivvisK.heroes.next[best.city:GetID()] = best.now ~= 0 and best.now or nil;
+	emit("hero", { turn = turn, action = "claim", project = best.project, city = best.city:GetID(),
+		cost = best.cost, turns = best.turns, worth = best.worth });
+	return best.project;
+end
+
+-- The way back costs Faith (GreatPeopleHeroPanel.lua, `RecallHero`). The
+-- religious lane wins with its own, and so does the cultural one once it can
+-- buy Naturalists. Hercules is called for the districts under way.
+function CivvisK.recallHero(player, pid, turn, view)
+	if cfg.VictoryLane == "religious" or (cfg.VictoryLane == "culture" and view.era >= 4) then return nil; end
+	local faith = player:GetReligion():GetFaithBalance();
+	local currency = GameInfo.Yields["YIELD_FAITH"].Index;
+	local best;
+	for row in GameInfo.HeroClasses() do
+		local origin = view.manager:GetHeroClaimPlayer(row.Index) == pid
+			and view.manager:GetHeroOriginCityID(row.Index) or nil;
+		local city = origin ~= nil and player:GetCities():FindID(origin.id) or nil;
+		local unit = city ~= nil and GameInfo.Units[row.UnitType] or nil;
+		if unit ~= nil then
+			local params = {};
+			params[CityCommandTypes.PARAM_UNIT_TYPE] = unit.Hash;
+			params[CityCommandTypes.PARAM_YIELD_TYPE] = currency;
+			local formation = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION;
+			local price = city:GetGold():GetPurchaseCost(currency, unit.Hash, formation);
+			local name = CivvisK.heroName(row.UnitType);
+			local worth = CivvisK.heroWorth(name, view);
+			if name == "HERCULES" then
+				local left = {};
+				for _, place in ipairs(CivvisK.heroPlaces(name, player, pid, city, view)) do left[#left + 1] = place.worth; end
+				table.sort(left, function(a, b) return a > b; end);
+				worth = (left[1] or 0) + (left[2] or 0) + (left[3] or 0);
+			end
+			if price > 0 and price <= faith and worth >= price and (best == nil or worth > best.worth)
+					and CityManager.CanStartCommand(city, CityCommandTypes.PURCHASE, false, params, true) == true then
+				params[CityCommandTypes.PARAM_MILITARY_FORMATION_TYPE] = formation;
+				best = { city = city, params = params, worth = worth, price = price, name = name };
+			end
+		end
+	end
+	if best == nil or not CivvisK.attempt(function()
+			CityManager.RequestCommand(best.city, CityCommandTypes.PURCHASE, best.params);
+		end) then return nil; end
+	emit("hero", { turn = turn, action = "recall", hero = best.name, city = best.city:GetID(),
+		faith = best.price, worth = best.worth });
+	return best.name;
+end
+
+function CivvisK.openHeroes(player, pid, turn)
+	if cfg.Play == false or GameInfo.HeroClasses == nil then return; end
+	CivvisK.heroes.led, CivvisK.heroes.fighters = {}, {};
+	local view = CivvisK.heroView(player, pid);
+	eachUnit(player, function(unit)
+		local name = CivvisK.heroName(unitTypeName(unit));
+		if name ~= nil and CivvisK.HERO_WORK[name] ~= nil then
+			CivvisK.guard(function() CivvisK.leadHero(player, pid, turn, unit, name, view); end);
+		end
+	end);
+	CivvisK.guard(function() CivvisK.claimHero(player, pid, turn, view); end);
+	CivvisK.guard(function() CivvisK.recallHero(player, pid, turn, view); end);
+end
+
 -- ★★★★ GREAT PEOPLE MUST BE SPENT, NOT PARKED.
 --
 -- Measured on run civvis-20260801T224944Z: five Great People — three Writers and
@@ -30614,12 +31121,59 @@ CivvisQueue.cityApproach = function(player, pid, unit, row)
 	return { x = step.x, y = step.y, fromX = start.x, fromY = start.y, city = owner };
 end;
 
-CivvisQueue.cityDepartureWait = function(player, pid, row)
-	if row.verb ~= "ATTACK" or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
+-- India T52. A Knight stopped to fight on the first step of a wounded
+-- Man-at-Arms and ram. The host dropped both legs just before the Knight
+-- advanced. Require two explicit steps and refresh each at dispatch.
+CivvisQueue.escortStep = function(pid, unit, row, crossing, first, dispatch)
+	return try(function()
+		local x = first and crossing.fromX or crossing.x;
+		local y = first and crossing.fromY or crossing.y;
+		local person = CivvisSolo.person();
+		if crossing.pid ~= pid or CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+				or type(person) ~= "number" or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false
+				or Game.GetCurrentGameTurn() ~= crossing.turn or unit:GetX() ~= x or unit:GetY() ~= y
+				or unit:GetMovesRemaining() <= 0 or unit:IsEmbarked() ~= false or unit:GetFormationUnitCount() ~= 2
+				or GameInfo.Units[unit:GetUnitType()].FormationClass ~= "FORMATION_CLASS_LAND_COMBAT"
+				or PlayersVisibility[pid]:IsVisible(row.x, row.y) ~= true then return nil; end
+		local partner = liveUnit(pid, crossing.partner);
+		if partner == nil or partner:GetMovesRemaining() <= 0 then return nil; end
+		local kind = unitTypeName(partner);
+		if (kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER") or partner:GetFormationUnitCount() ~= 2
+				or partner:GetX() ~= x or partner:GetY() ~= y then return nil; end
+		local transit = { Map.GetPlotIndex(x, y), Map.GetPlotIndex(row.x, row.y) };
+		if not CivvisQueue.pathLandsThisTurn(unit, row.x, row.y, transit) then return nil; end
+		for _, occupant in ipairs(Units.GetUnitsInPlotLayerID(row.x, row.y, MapLayers.ANY)) do
+			if occupant:GetOwner() == pid or PlayersVisibility[pid]:IsUnitVisible(occupant) ~= false then return nil; end
+		end
+		if dispatch then row._civvis_stationary_exact, row._civvis_transit = true, transit; end
+		return true;
+	end, nil);
+end;
+
+CivvisQueue.approachWait = function(player, pid, row, rows, index, ordered, turn)
+	local walk = row.verb == "MOVE_TO";
+	if (not walk and row.verb ~= "ATTACK") or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
 			or row._civvis_strike_group ~= nil or next(CivvisQueue.departing) == nil then return nil; end
+	local tail = rows[index + 1];
+	if walk and (cfg.CapMovesToReach == false or not tail or tail.kind ~= "unit" or tail.verb ~= "MOVE_TO"
+			or tonumber(tail.subject) ~= tonumber(row.subject) or ordered[index + 1]
+			or row._civvis_escort_shadow or tail._civvis_escort_shadow or CivvisBoard.civilianHoldReason(tail)) then return nil; end
 	return try(function()
 		local unit = liveUnit(pid, tonumber(row.subject));
-		local wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		local wait;
+		if walk then
+			if not unit or unit:GetDamage() <= 0 or unit:GetFormationUnitCount() ~= 2
+					or Map.GetPlotDistance(unit:GetX(), unit:GetY(), row.x, row.y) ~= 1
+					or Map.GetPlotDistance(row.x, row.y, tail.x, tail.y) ~= 1
+					or (unit:GetX() == tail.x and unit:GetY() == tail.y) then return nil; end
+			local fromX, fromY = unit:GetX(), unit:GetY();
+			local stack = CivvisQueue.holdersAt(player, fromX, fromY);
+			if not stack or #stack ~= 2 then return nil; end
+			local partner = stack[1].id == unit:GetID() and stack[2].id or stack[1].id;
+			wait = { x = row.x, y = row.y, fromX = fromX, fromY = fromY, pid = pid, turn = turn, partner = partner };
+		else
+			wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		end
 		if wait == nil then return nil; end
 		for _, id in ipairs(CivvisQueue.order) do
 			local peer = CivvisQueue.pending[id];
@@ -30634,6 +31188,23 @@ CivvisQueue.cityDepartureWait = function(player, pid, row)
 				local other = liveUnit(pid, id);
 				if other and other:IsEmbarked() == false
 						and GameInfo.Units[other:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then
+					if walk then
+						if #peer.rows ~= 1 or peer.approach_order or PlayersVisibility[pid]:IsVisible(tail.x, tail.y) ~= true
+								or PlayersVisibility[pid]:IsVisible(strike.x, strike.y) ~= true
+								or other:GetAttacksRemaining() <= 0
+								or not CivvisQueue.escortStep(pid, unit, row, wait, true, false)
+								or CivvisQueue.warPending(player, pid, row, turn)
+								or CivvisQueue.warPending(player, pid, tail, turn) then return nil; end
+						-- No third claimant, reserved endpoint or intervening order.
+						for i, plan in ipairs(rows) do
+							if plan.kind == "unit" and i ~= index and i ~= index + 1 then
+								local actor = tonumber(plan.subject);
+								if actor == wait.partner or actor == tonumber(row.subject) or (actor == id and i > index)
+										or (actor ~= id and plan.x == row.x and plan.y == row.y)
+										or (plan.x == tail.x and plan.y == tail.y) then return nil; end
+							end
+						end
+					end
 					wait.id, wait.peer, wait.strike = id, peer, strike;
 					peer.approach_order = strike;
 					return wait;
@@ -30647,7 +31218,7 @@ end;
 -- attack proves departure. Observe it on the far side and read the live
 -- visible stack (WorldInput.lua:1039-1042). The normal applyOrder still
 -- checks the attack itself, including war, survival and CanStartOperation.
-CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
+CivvisQueue.approachState = function(player, pid, unit, row, wait)
 	if wait.peer.approach_sent ~= true then
 		if CivvisQueue.pending[wait.id] == wait.peer and wait.peer.rows[wait.peer.next] == wait.strike then return "wait"; end
 		return "refused";
@@ -30656,6 +31227,7 @@ CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
 		local other = liveUnit(pid, wait.id);
 		if other == nil then return "missing"; end
 		if other:GetX() ~= wait.strike.x or other:GetY() ~= wait.strike.y then return "wait"; end
+		if wait.partner then return "clear"; end -- escortStep checks the live stack at dispatch.
 		local route = CivvisQueue.cityApproach(player, pid, unit, row);
 		if not route or route.city ~= wait.city or route.fromX ~= wait.fromX or route.fromY ~= wait.fromY
 				or route.x ~= wait.x or route.y ~= wait.y then return "changed"; end
@@ -31074,13 +31646,14 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					end
 				end
-				if ready and entry.departure_wait ~= nil and entry.departure_wait.city ~= nil then
-					local status = CivvisQueue.cityDepartureState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
+				if ready and entry.departure_wait ~= nil and entry.departure_wait.strike then
+					local status = CivvisQueue.approachState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
 					if status == "clear" then
 						entry.departure_wait = nil;
 					else
 						if status ~= "wait" or entry.wait >= grace then
-							CivvisQueue.refuseRest(subject, entry, "queue_city_approach_" .. (status == "wait" and "timeout" or status));
+							local name = entry.crossing and "queue_escort_approach_" or "queue_city_approach_";
+							CivvisQueue.refuseRest(subject, entry, name .. (status == "wait" and "timeout" or status));
 						end
 						ready = false;
 					end
@@ -31232,6 +31805,10 @@ CivvisQueue.drain = function(player, pid, turn)
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
 						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
 							-- `--watch`: a later tick (the camera first, one action at a time).
+						elseif entry.crossing and (turn ~= entry.crossing.turn
+								or not CivvisQueue.escortStep(pid, unit, row, entry.crossing, entry.next == 1, true)) then
+							-- Validate before even cancelling a stale operation on this seat.
+							CivvisQueue.refuseRest(subject, entry, "queue_escort_approach_changed");
 						else
 							-- See `CivvisQueue.firstOrder`: a first order goes out as
 							-- `applyOrders` sends one, behind a cancel of its unit's
@@ -35104,7 +35681,7 @@ local function applyOrders(player, pid, turn, rows)
 				if exchange == nil then
 					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index)
-						or CivvisQueue.cityDepartureWait(player, pid, row);
+						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
 					elseif row.verb == "ENTER_FORMATION" then
@@ -35177,9 +35754,10 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				if departureWait ~= nil then
-					if departureWait.city ~= nil then
+					if departureWait.strike then
 						CivvisQueue.pending[subject].paced_first = true;
-						emit("queue_city_approach_wait", { turn = turn, unit = subject,
+						if departureWait.partner then CivvisQueue.pending[subject].crossing = departureWait; end
+						emit(departureWait.partner and "queue_escort_approach_wait" or "queue_city_approach_wait", { turn = turn, unit = subject,
 							at = { departureWait.x, departureWait.y }, ahead = departureWait.id });
 					else
 						emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
@@ -35746,6 +36324,7 @@ local function beginTurn(player, pid, turn)
 	if cmdHash("UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE") ~= nil then
 		eachUnit(player, function(unit) CivvisK.disperseClan(unit, turn); end);
 	end
+	CivvisK.guard(function() CivvisK.openHeroes(player, pid, turn); end);
 	CivvisNameRockBands(player, pid, turn);
 	-- The worker wakes on state. Finish the terrain export before that
 	-- trigger so its captured board cannot contain the previous turn's map.
@@ -41383,6 +41962,7 @@ function Initialize()
 		EndTurnBlockingChanged = onEndTurnBlockingChanged,
 		UnitMoveComplete = function(player, unitId)
 			CivvisK.disperseOnArrival(player, unitId);
+			CivvisK.heroArrived(player, unitId);
 			CivvisQueue.onUnitSettled(player, unitId);
 			CivvisPace.settle(player, unitId);
 		end,
