@@ -330,7 +330,7 @@ mod tests {
         for _ in 0..4 {
             g.spawn_unit("tank", 1, rival_pos);
         }
-        let _ = g.declare_war(0, 1);
+        g.at_war.insert((0, 1));
         g.board_written();
         (g, cap)
     }
