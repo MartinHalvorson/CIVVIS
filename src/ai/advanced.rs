@@ -5870,12 +5870,20 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+<<<<<<< HEAD
     /// Opt-in gene `formations-combine-fleets-corps-and-veterans`: combine
     /// Mercantilism Fleets, Armadas, Corps, and Armies prioritizing veteran +
     /// rookie promotion inheritance, wounded rescues, siege/naval roles, and
     /// frontline survivor hex positioning. See
     /// `advanced/formations_combine_fleets_corps_and_veterans.rs`.
     formations_combine_fleets_corps_and_veterans: bool,
+||||||| 84c299019c
+=======
+    /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
+    /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
+    /// See `advanced/plaza_serves_the_scientist_2.rs`.
+    every_plaza_seats_the_ministry: bool,
+>>>>>>> origin/main
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -19213,6 +19221,14 @@ impl AdvancedAi {
                     let displaces_commitment = match &committed {
                         Some((current, current_item)) => {
                             *current_item != item
+                                && !self.active_domination_wall_breaker_holds(
+                                    g,
+                                    pid,
+                                    cid,
+                                    current_item,
+                                    &item,
+                                    plan,
+                                )
                                 && ((self.victory_planning
                                     && (*current <= -1_000.0 || !current.is_finite()))
                                     || (score > *current + current.abs() * (preempt_margin - 1.0)
@@ -21690,7 +21706,9 @@ impl AdvancedAi {
                         *building,
                         self.dig_museum_bonus(g, pid, *building) > 0.0,
                     )
-                    + if building == "monument" && g.turn < 120 {
+                    + if (building == "monument" || spec.replaces == Some(crate::name!("monument")))
+                        && g.turn < 120
+                    {
                         240.0
                     } else {
                         0.0

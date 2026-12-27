@@ -462,6 +462,10 @@ impl AdvancedAi {
         /// Opt-in gene `formations-combine-fleets-corps-and-veterans`; see
         /// `advanced/formations_combine_fleets_corps_and_veterans.rs`.
         formations_combine_fleets_corps_and_veterans => enable_formations_combine_fleets_corps_and_veterans, disable_formations_combine_fleets_corps_and_veterans;
+        /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
+        /// is the second Plaza building on every lane while the Diplomatic
+        /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
+        every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
