@@ -1238,6 +1238,9 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `wartime-chest-saves-for-defenders`; see
+        /// `advanced/besieged_capital_holds_the_chest.rs`.
+        wartime_chest_saves_for_defenders => enable_wartime_chest_saves_for_defenders, disable_wartime_chest_saves_for_defenders;
     }
 
     toggles! {
