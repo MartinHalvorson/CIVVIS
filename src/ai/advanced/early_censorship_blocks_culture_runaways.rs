@@ -144,7 +144,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    fn modern_culture_threat_board(foreign_tourists: i64) -> Game {
+    fn modern_culture_threat_board(foreign_tourists: usize) -> Game {
         let mut g = Game::new_full(3, 30, 20, 196_001, 250, 0, false);
         for pid in 0..3 {
             g.current = pid;
@@ -176,7 +176,8 @@ mod tests {
     fn diplo_plan(turn: u32) -> StrategicPlan {
         StrategicPlan {
             strategy: GrandStrategy::Diplomacy,
-            target_rival: None,
+            target_player: None,
+            target_city: None,
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: turn,
