@@ -554,6 +554,13 @@ impl AdvancedAi {
                             (_, "holy_order" | "mosque" | "wat" | "pagoda") => 180,
                             _ => 100,
                         };
+                        let lane = lane
+                            + self.evangelize_belief_board_bonus(
+                                g,
+                                pid,
+                                objective,
+                                belief.as_str(),
+                            );
                         Some((lane, std::cmp::Reverse(*belief), action.clone()))
                     }
                     _ => None,
