@@ -1053,3 +1053,56 @@ fn plaza_tier_spares_bound_granary_and_near_done_head_with_frozen_parity() {
         "frozen rival chair preserves pre-fix behavior for near-done head"
     );
 }
+
+#[test]
+fn plaza_claim_stands_down_in_recovery_and_holds_against_advanced_production() {
+    // 1. Live Game 5 p3 Cenabum t143/t146: Recovery posture must not claim a
+    // Plaza tier building only for `advanced_production` to immediately overwrite it.
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let (mut g, city) = plaza_city(monument);
+    let mut recovery_plan = plan();
+    recovery_plan.strategy = GrandStrategy::Recovery;
+    let ai = scientist(VictoryTarget::Science);
+
+    let mut live_rec = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut live_rec, 0, &recovery_plan);
+    assert_eq!(
+        head(&live_rec, city).as_deref(),
+        Some("monument"),
+        "live seat stands down Plaza tier claim during Recovery"
+    );
+
+    let mut frozen_rec = ai.clone();
+    frozen_rec.set_rival_rules_frozen();
+    frozen_rec.claim_queue_for_the_plaza_tier(&mut g, 0, &recovery_plan);
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "frozen rival chair preserves pre-fix Recovery Plaza claim"
+    );
+
+    // 2. Outside Recovery, a claimed Plaza tier building is held by
+    // `plaza_claim_holds` against routine `advanced_production` rescoring,
+    // while frozen/legacy chairs keep pre-fix behavior.
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let (mut hold_g, hold_city) = plaza_city(hall.clone());
+    let calm_plan = plan();
+    let mut hold_ai = scientist(VictoryTarget::Science);
+    assert!(hold_ai.plaza_claim_holds(&hold_g, 0, hold_city, &calm_plan, &hall));
+    assert!(!hold_ai.plaza_claim_holds(&hold_g, 0, hold_city, &recovery_plan, &hall));
+    assert!(!AdvancedAi::legacy().plaza_claim_holds(&hold_g, 0, hold_city, &calm_plan, &hall));
+    let mut frozen_hold = hold_ai.clone();
+    frozen_hold.set_rival_rules_frozen();
+    assert!(!frozen_hold.plaza_claim_holds(&hold_g, 0, hold_city, &calm_plan, &hall));
+
+    hold_ai.advanced_production(&mut hold_g, 0, &calm_plan);
+    assert_eq!(
+        head(&hold_g, hold_city).as_deref(),
+        Some("ancestral_hall"),
+        "claimed Ancestral Hall survives same-frame advanced_production rescoring"
+    );
+}

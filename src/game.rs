@@ -7382,6 +7382,10 @@ pub struct City {
     /// in this city left in it.
     #[serde(default, skip_serializing_if = "crate::rules::CityKeepsakes::is_empty")]
     pub keepsakes: crate::rules::CityKeepsakes,
+    /// The tiles the sea took from this city and the districts it came near, and which
+    /// bonuses still take them for the land they were.
+    #[serde(default, skip_serializing_if = "city::sunk_land::LostLand::is_empty")]
+    pub sunk_land: city::sunk_land::LostLand,
     /// The City Center and the districts that were finished when Kenzo Tange
     /// acted here, each with how many of his charges reached it. His rows are
     /// `RunOnce`: a district finished later pays no Tourism for its adjacency.

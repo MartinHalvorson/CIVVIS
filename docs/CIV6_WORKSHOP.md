@@ -156,6 +156,7 @@ Civ VI warns you when another civilization nears a Culture Victory, but has
 no such warning for the other victories. In a game with CIVVIS opponents you
 get a notification when:
 
+- a foreign religion leads in a third of the civilizations, then in two thirds
 - a foreign religion leads in your civilization, or is one city short of it
 - a foreign religion leads in every civilization but one
 - a rival needs two more launches for a Science Victory, then one, and when
