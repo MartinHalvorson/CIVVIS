@@ -83,123 +83,123 @@ impl AdvancedAi {
                 GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
             }
         };
-        let has_kind = |kind: &str| {
-            g.players[pid]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
-        };
+        let held_kinds: std::collections::BTreeSet<String> = g.players[pid]
+            .alliances
+            .values()
+            .filter(|alliance| alliance.ends > g.turn)
+            .map(|alliance| alliance.kind.clone())
+            .collect();
         // Never compete with or delay the primary lane alliance.
-        if !has_kind(primary_kind) {
+        if !held_kinds.contains(primary_kind) {
             return;
         }
 
         let science_threats = self.science_threat_seats(g, pid);
-        let pending_with = |partner: usize| {
-            g.pending_deals.iter().any(|deal| {
-                deal.expires >= g.turn
-                    && ((deal.from == pid && deal.to == partner)
-                        || (deal.from == partner && deal.to == pid))
-            })
-        };
-
         let objective = target.strategy();
         for kind in Self::secondary_alliance_order(objective) {
-            if has_kind(kind) {
+            if held_kinds.contains(kind) {
                 continue;
             }
-            let partner = g
-                .players
-                .iter()
-                .filter(|other| {
-                    other.id != pid
-                        && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
-                        && g.has_met(pid, other.id)
-                        && Some(other.id) != denied_partner
-                        && plan.target_player != Some(other.id)
-                        && !g.is_at_war(pid, other.id)
-                        // Only upgrade an existing Declared Friend: zero new
-                        // war-lock downside, pure Favor/trade/loyalty/shield upside.
-                        && g.are_friends(pid, other.id)
-                        && g.can_ally(pid, other.id)
-                        && g.alliance_with(pid, other.id).is_none()
-                        && !pending_with(other.id)
-                        && !g.alliance_kind_taken(pid, other.id, kind)
-                        && g.players[pid]
-                            .grievances
-                            .get(&other.id)
-                            .copied()
-                            .unwrap_or(0.0)
-                            < 75.0
-                        && self.rival_victory_pressure(g, other.id).progress < 82
-                        && !self.domination_counter_target(g, pid, other.id)
-                        && !self.domination_capital_prey(g, pid, other.id)
-                        && self.nearest_finish_culture_clock(g, other.id).is_none()
-                        && !self.science_denial_refuses_alliance(&science_threats, other.id)
-                        && !self.research_alliance_barred(g, pid, other.id)
-                        && !self.culture_seat_ally_barred(g, pid, other.id)
-                        && !self.alliance_refusal_barred(g, pid, other.id)
-                        && !self.only_opposing_team(g, pid, other.id)
-                        && !self.faith_war_v2_bars_pact(g, pid, other.id)
-                        && !self.culture_leader_bars_pact(g, pid, other.id)
-                })
-                .max_by(|left, right| {
-                    let score = |other: usize| {
-                        let connected = if g.routes.iter().any(|route| {
-                            route.ends > g.turn
-                                && ((route.owner == pid
-                                    && g.cities
-                                        .get(&route.dest)
-                                        .is_some_and(|destination| destination.owner == other))
-                                    || (route.owner == other
-                                        && g.cities
-                                            .get(&route.dest)
-                                            .is_some_and(|destination| destination.owner == pid)))
-                        }) {
-                            70.0
-                        } else {
-                            0.0
-                        };
-                        let science = self.research_alliance_science_term(g, pid, other, kind);
-                        let complement = match kind {
-                            "research" => {
-                                g.players[other]
-                                    .techs
-                                    .difference(&g.players[pid].techs)
-                                    .count() as f64
-                                    * 4.0
-                            }
-                            "cultural" => g.tourism_per_turn(other).min(300.0) * 0.15,
-                            "economic" => {
-                                g.players
-                                    .iter()
-                                    .filter(|minor| minor.alive && minor.is_minor)
-                                    .filter(|minor| g.suzerain_of(minor.id) == Some(other))
-                                    .count() as f64
-                                    * 35.0
-                            }
-                            "military" => g.military_power(other).min(250.0) * 0.25,
-                            "religious" => {
-                                g.players[other].religion.is_some() as usize as f64 * 45.0
-                            }
-                            _ => 0.0,
-                        };
-                        let near = self.culture_seat_ally_nearness(g, pid, other);
-                        connected + complement + science + near
-                            - g.players[pid]
+            let partner = {
+                let pending_with = |partner: usize| {
+                    g.pending_deals.iter().any(|deal| {
+                        deal.expires >= g.turn
+                            && ((deal.from == pid && deal.to == partner)
+                                || (deal.from == partner && deal.to == pid))
+                    })
+                };
+                g.players
+                    .iter()
+                    .filter(|other| {
+                        other.id != pid
+                            && other.alive
+                            && !other.is_minor
+                            && !other.is_barbarian
+                            && g.has_met(pid, other.id)
+                            && Some(other.id) != denied_partner
+                            && plan.target_player != Some(other.id)
+                            && !g.is_at_war(pid, other.id)
+                            // Only upgrade an existing Declared Friend: zero new
+                            // war-lock downside, pure Favor/trade/loyalty/shield upside.
+                            && g.are_friends(pid, other.id)
+                            && g.can_ally(pid, other.id)
+                            && g.alliance_with(pid, other.id).is_none()
+                            && !pending_with(other.id)
+                            && !g.alliance_kind_taken(pid, other.id, kind)
+                            && g.players[pid]
                                 .grievances
-                                .get(&other)
+                                .get(&other.id)
                                 .copied()
                                 .unwrap_or(0.0)
-                    };
-                    score(left.id)
-                        .partial_cmp(&score(right.id))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| right.id.cmp(&left.id))
-                })
-                .map(|other| other.id);
+                                < 75.0
+                            && self.rival_victory_pressure(g, other.id).progress < 82
+                            && !self.domination_counter_target(g, pid, other.id)
+                            && !self.domination_capital_prey(g, pid, other.id)
+                            && self.nearest_finish_culture_clock(g, other.id).is_none()
+                            && !self.science_denial_refuses_alliance(&science_threats, other.id)
+                            && !self.research_alliance_barred(g, pid, other.id)
+                            && !self.culture_seat_ally_barred(g, pid, other.id)
+                            && !self.alliance_refusal_barred(g, pid, other.id)
+                            && !self.only_opposing_team(g, pid, other.id)
+                            && !self.faith_war_v2_bars_pact(g, pid, other.id)
+                            && !self.culture_leader_bars_pact(g, pid, other.id)
+                    })
+                    .max_by(|left, right| {
+                        let score = |other: usize| {
+                            let connected = if g.routes.iter().any(|route| {
+                                route.ends > g.turn
+                                    && ((route.owner == pid
+                                        && g.cities
+                                            .get(&route.dest)
+                                            .is_some_and(|destination| destination.owner == other))
+                                        || (route.owner == other
+                                            && g.cities.get(&route.dest).is_some_and(
+                                                |destination| destination.owner == pid,
+                                            )))
+                            }) {
+                                70.0
+                            } else {
+                                0.0
+                            };
+                            let science = self.research_alliance_science_term(g, pid, other, kind);
+                            let complement = match kind {
+                                "research" => {
+                                    g.players[other]
+                                        .techs
+                                        .difference(&g.players[pid].techs)
+                                        .count() as f64
+                                        * 4.0
+                                }
+                                "cultural" => g.tourism_per_turn(other).min(300.0) * 0.15,
+                                "economic" => {
+                                    g.players
+                                        .iter()
+                                        .filter(|minor| minor.alive && minor.is_minor)
+                                        .filter(|minor| g.suzerain_of(minor.id) == Some(other))
+                                        .count() as f64
+                                        * 35.0
+                                }
+                                "military" => g.military_power(other).min(250.0) * 0.25,
+                                "religious" => {
+                                    g.players[other].religion.is_some() as usize as f64 * 45.0
+                                }
+                                _ => 0.0,
+                            };
+                            let near = self.culture_seat_ally_nearness(g, pid, other);
+                            connected + complement + science + near
+                                - g.players[pid]
+                                    .grievances
+                                    .get(&other)
+                                    .copied()
+                                    .unwrap_or(0.0)
+                        };
+                        score(left.id)
+                            .partial_cmp(&score(right.id))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| right.id.cmp(&left.id))
+                    })
+                    .map(|other| other.id)
+            };
 
             let Some(partner) = partner else {
                 continue;
