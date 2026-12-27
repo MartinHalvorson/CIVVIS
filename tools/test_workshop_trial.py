@@ -289,6 +289,16 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_in_a_late_start_the_draw_is_due_by_its_second_round(self):
+        log = self.root / "Automation.log"
+        draw = "CIVVISLAB draw 208 1=jack nil\nCIVVISLAB draw 209 1=jack 1=jack\nCIVVISLAB draw 210 1=jack 1=jack\n"
+        log.write_text(draw)
+        self.assertEqual(w.draw(log, 208, 210, [1], origin=208), "1=jack")
+        log.write_text(draw.replace("209 1=jack 1=jack", "209 1=jack nil"))
+        with self.assertRaisesRegex(ValueError, "saved seats"):
+            w.draw(log, 208, 210, [1], origin=208)
+        self.assertEqual(w.draw(log, 210, 210, [1], origin=208), "1=jack")
+
     def test_turns_after_the_opening_must_match_the_draw_in_the_save(self):
         log = self.root / "Automation.log"
         hand = "1=jack,2=siege"

@@ -120,12 +120,13 @@ end)
     file.write_text(text.replace(guard, "rivals = true").replace(gate, view) + observe, encoding="utf-8")
 
 
-def draw(log: Path, first: int, last: int, expected: list[int]) -> str:
-    """Check the active draw against the game's own save property from turn two."""
+def draw(log: Path, first: int, last: int, expected: list[int], *, origin: int = 1) -> str:
+    """The first round can begin before the game saves the assignment."""
+    first = max(first, origin + 1)
     observed, turns = set(), set()
     for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         match = re.fullmatch(r"CIVVISLAB draw (\d+) (\S+) (\S+)", line)
-        if not match or not max(2, first) <= int(match[1]) <= last:
+        if not match or not first <= int(match[1]) <= last:
             continue
         picked = match[2]
         if (picked != match[3] or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", picked)
@@ -133,7 +134,7 @@ def draw(log: Path, first: int, last: int, expected: list[int]) -> str:
             raise ValueError("active lineup disagrees with the saved seats")
         observed.add(picked)
         turns.add(int(match[1]))
-    if len(observed) != 1 or turns != set(range(max(2, first), last + 1)):
+    if len(observed) != 1 or turns != set(range(first, last + 1)):
         raise ValueError("missing or changed saved lineup")
     return observed.pop()
 
@@ -304,8 +305,8 @@ class Trial(lab.Game):
             raise ValueError("incomplete fresh game or no applied orders")
         if result.get("live_rules", False) is not self.live_rules:
             raise ValueError("game did not use the requested tactical profile")
-        if self.lineup == "site" and self.until >= 2:
-            self.draw = draw(records, self.first, self.until, expected)
+        if self.lineup == "site" and self.until > board["origin"]:
+            self.draw = draw(records, self.first, self.until, expected, origin=board["origin"])
         return {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                 "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
 
