@@ -8880,12 +8880,27 @@ progress, so the choice of price is not confirmed by a host reading.
 | --- | --- |
 | `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
 | `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
-| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
+| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is at war with nobody |
 | `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India |
 
 In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
 
-Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
+**A founder counts while it is at war with nobody (2026-12-27).** The text says a founder "is not currently at war", which CIVVIS took as at war with India. The game asks the founder's own wars, all of them (`9fe3b0`, `91de90`), and India's for its own share. The log names the source ("+10 from peaceful religion founders"), and five games played as Gandhi also list who is at war with whom, as far as he has met them. Of 862 turns the founders' own wars explain 852, and the wars with India alone 582. For example:
+
+| What happened | Paid |
+| --- | --- |
+| two founders at peace with India go to war with each other (`civvis-t12-20261215T004009Z`, turn 103) | 10 to 0 |
+| they make peace (turn 147) | 0 to 10 |
+| India, a founder itself, goes to war with somebody who founded nothing (`civvis-t12-20261213T022652Z`, turn 64) | 10 to 5 |
+| India fights the Free Cities alone (66 turns) | its own 5 every time |
+
+The other ten turns are one stretch in which a founder at peace with everybody on the list was not paid for. The list leaves out city-states and whoever India has not met.
+
+🟡 A war with a city-state alone counts too: the library asks every living player, and no logged Gandhi had such a war. The same question decides Flower Power's half more for a concert's host, which now minds its city-state wars as well.
+
+The Gathering Storm text also promises 1 Diplomatic Favor for each such founder. No row pays it, and on all 1,027 logged turns the game's own list of Favor adds up without it, so CIVVIS pays none.
+
+Double weariness multiplies what policies leave. That reading is the text's.
 
 `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
@@ -11756,7 +11771,7 @@ that had been given the game's own list of plots.
 **Flower Power.** The card says "All Civilizations not currently at war receive +100% of
 the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
 the host of the concert receives, if that host is at war with no other living
-civilization. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
+civilization or city-state. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
 703 without it. CIVVIS sent half to every civilization at peace with the band's owner
 and nothing more to the host.
 

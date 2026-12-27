@@ -2626,12 +2626,12 @@ impl Game {
             * (1.0 + tourism_bomb / 100.0 + band.album_sales as f64 / 100.0))
             .floor();
         // Flower Power, `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`:
-        // half as much again from a host at war with no other civilization
+        // half as much again from a host at war with nobody, a city-state included
         // (`91de90` in the shipped library). The card's text promises 100% and
         // "all Civilizations not currently at war"; the row and the game pay 50,
         // and pay it where the band plays.
         let peace_pct = self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct"));
-        if peace_pct > 0.0 && !self.at_war_with_a_major(host) {
+        if peace_pct > 0.0 && !self.at_war_with_somebody(host) {
             tourism = (tourism * (1.0 + peace_pct / 100.0)).floor();
         }
         let per_visitor = self.tourism_per_visitor();
