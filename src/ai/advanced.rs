@@ -4825,6 +4825,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `domination-raises-the-plaza`: lets a peaceful 3+ city Domination seat
+    /// claim the Government Plaza, Ancestral Hall, and Intelligence Agency
+    /// ahead of routine non-military work. See
+    /// `advanced/plaza_serves_the_scientist_2.rs`. Off by default.
+    domination_raises_the_plaza: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11819,6 +11824,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            domination_raises_the_plaza: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
