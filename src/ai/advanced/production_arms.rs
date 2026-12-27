@@ -776,8 +776,11 @@ impl AdvancedAi {
                     .min(g.district_yields(district, alternative).science - 0.25);
             }
         }
-        let bounded_neighbor_nudge =
-            self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane);
+        let bounded_neighbor_nudge = if self.district_placement_prices_neighbor_lift {
+            self.district_placement_neighbor_lift(g, pid, cid, *district, *pos, pricing_lane)
+        } else {
+            self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane)
+        };
         self.yield_value(site, pricing_lane) * 60.0
             + bounded_neighbor_nudge
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0

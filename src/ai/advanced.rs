@@ -88,6 +88,9 @@ mod diplomat_budgets_the_congress;
 mod diplomatic_lead_takes_the_lane;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
+/// `district-placement-prices-neighbor-lift`: see
+/// `advanced/district_placement_prices_neighbor_lift.rs`.
+mod district_placement_prices_neighbor_lift;
 mod domination_culture;
 mod domination_governors;
 mod domination_modernization;
@@ -4825,6 +4828,13 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `district-placement-prices-neighbor-lift`: price the exact
+    /// counterfactual adjacency lift a placed district gives to every adjacent
+    /// friendly district (Government Plaza, Harbor-Hub, EC-Theater, IZ
+    /// diamonds, +4 threshold crossings) on the same 60x yield scale as the
+    /// placed district itself. See
+    /// `advanced/district_placement_prices_neighbor_lift.rs`. Off by default.
+    district_placement_prices_neighbor_lift: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11825,6 +11835,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            district_placement_prices_neighbor_lift: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
