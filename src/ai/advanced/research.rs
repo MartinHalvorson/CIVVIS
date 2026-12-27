@@ -1327,6 +1327,7 @@ impl AdvancedAi {
             }
             _ => 0.0,
         };
+        value += self.military_civic_tempo_bonus(g, pid, civic);
         // The civic half of the same discount; see `advanced/boost_research.rs`.
         (value + 32.0) / spec.cost.max(10.0).sqrt() * self.boost_in_hand_scale(g, pid, civic, false)
     }

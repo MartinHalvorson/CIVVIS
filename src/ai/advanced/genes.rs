@@ -4513,6 +4513,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `military-civics-unlock-flanks-upgrades-and-corps`: price Military
+    // Tradition (Flanking/Support), Mercenaries (Professional Army -50%
+    // upgrades), Nationalism (Corps), Mobilization (Armies), and wide-empire
+    // Civil Service in civic_value; see
+    // `advanced/military_civics_unlock_flanks_upgrades_and_corps.rs`.
+    Gene { tag: "military-civics-unlock-flanks-upgrades-and-corps", field: "military_civics_unlock_flanks_upgrades_and_corps", kind: Kind::OptIn, enable: AdvancedAi::enable_military_civics_unlock_flanks_upgrades_and_corps, disable: AdvancedAi::disable_military_civics_unlock_flanks_upgrades_and_corps },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

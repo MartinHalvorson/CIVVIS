@@ -6814,6 +6814,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// Opt-in gene `military-civics-unlock-flanks-upgrades-and-corps`: price
+    /// Military Tradition, Mercenaries, Nationalism, Mobilization, and wide
+    /// Civil Service in civic_value. See
+    /// `advanced/military_civics_unlock_flanks_upgrades_and_corps.rs`.
+    military_civics_unlock_flanks_upgrades_and_corps: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -9656,6 +9661,9 @@ mod great_person_housing;
 mod great_works_never_wait;
 mod host_war_losses;
 mod live_gp_commitment;
+/// Opt-in gene `military-civics-unlock-flanks-upgrades-and-corps`; see
+/// `advanced/military_civics_unlock_flanks_upgrades_and_corps.rs`.
+mod military_civics_unlock_flanks_upgrades_and_corps;
 /// The opportunistic war: a surprise war priced on what the board exposes —
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
@@ -11862,6 +11870,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            military_civics_unlock_flanks_upgrades_and_corps: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
