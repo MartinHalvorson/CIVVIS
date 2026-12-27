@@ -194,6 +194,7 @@ fn plain_board(w: i32, h: i32, units: &[Unit], heal: u8) -> Board {
         city_at: vec![u8::MAX; tiles],
         cities: Vec::new(),
         heal: vec![[heal, heal]; tiles],
+        supplied: vec![true; units.len()],
         flank: [2.0, 2.0],
         support: [2.0, 2.0],
         n,
