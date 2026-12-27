@@ -65,6 +65,7 @@ on:
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
+      - tools/civ6_tactics_ledger.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py
       - tools/civ6_control/workshop.py
@@ -79,6 +80,7 @@ on:
       - tools/test_workshop_sources.py
       - tools/test_workshop_worker_ci.py
       - tools/test_workshop_planner*.py
+      - tools/test_workshop_battles.py
       - tools/test_workshop_parity.py
       - tests/fixtures/differential/live_mirror*events.jsonl
   workflow_dispatch:
