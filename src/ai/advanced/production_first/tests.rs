@@ -455,11 +455,11 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     }
 }
 
-/// At Prince ProdMaxxer names a victory at turn 75 and its opening goes on:
-/// Diplomacy among three civilizations, Culture among four. Everywhere else it
-/// waits for turn 120.
+/// Among three or four civilizations ProdMaxxer names a victory at turn 75 and
+/// its opening goes on: Diplomacy with every victory open, Culture among four
+/// without it. Everywhere else it waits for turn 120.
 #[test]
-fn prodmaxxer_plays_for_a_victory_beside_its_industry_at_prince() {
+fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let table = |players: usize, rung: &str| {
         let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
         game.game_speed = crate::setup::GameSpeed::Online;
@@ -473,8 +473,29 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry_at_prince() {
         ai.production_first_names_its_victory(game, 0);
         ai
     };
-    for (players, victory) in [(3, VictoryTarget::Diplomacy), (4, VictoryTarget::Culture)] {
-        let mut game = table(players, "prince");
+    let without = |victory: &str, mut game: Game| {
+        let rules = &mut game.victory_conditions;
+        match victory {
+            "diplomatic" => rules.diplomatic = false,
+            "religious" => rules.religious = false,
+            _ => rules.culture = false,
+        }
+        game
+    };
+    for (mut game, victory) in [
+        (table(3, "prince"), VictoryTarget::Diplomacy),
+        (table(3, "king"), VictoryTarget::Diplomacy),
+        (table(3, "emperor"), VictoryTarget::Diplomacy),
+        (table(4, "prince"), VictoryTarget::Diplomacy),
+        (
+            without("diplomatic", table(4, "prince")),
+            VictoryTarget::Culture,
+        ),
+        (
+            without("religious", table(4, "prince")),
+            VictoryTarget::Culture,
+        ),
+    ] {
         let ai = named(&game);
         assert_eq!(ai.victory_target, Some(victory));
         assert!(ai.production_first_open(&game), "the industry goes on");
@@ -490,24 +511,16 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry_at_prince() {
         assert_eq!(named(&game).victory_target, None, "too early");
     }
 
-    let mut four = table(4, "prince");
-    four.victory_conditions.diplomatic = false;
-    assert_eq!(named(&four).victory_target, Some(VictoryTarget::Culture));
-    let mut three = table(3, "prince");
-    three.victory_conditions.diplomatic = false;
-    let mut no_faith = table(3, "prince");
-    no_faith.victory_conditions.religious = false;
-
-    let mut closed = table(4, "prince");
-    closed.victory_conditions.culture = false;
+    let three = |closed: &str| without(closed, table(3, "prince"));
     let mut live = table(4, "prince");
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     for (mut game, why) in [
         (table(6, "prince"), "six players"),
-        (three, "three players with Diplomacy closed"),
-        (no_faith, "three players with Religion closed"),
-        (table(4, "king"), "above Prince"),
-        (closed, "Culture is closed"),
+        (three("diplomatic"), "three players with Diplomacy closed"),
+        (three("religious"), "three players with Religion closed"),
+        (table(3, "immortal"), "three players above Emperor"),
+        (table(4, "king"), "four players above Prince"),
+        (without("culture", table(4, "prince")), "Culture is closed"),
         (live, "a live board"),
     ] {
         assert_eq!(named(&game).victory_target, None, "{why}");
@@ -520,6 +533,12 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry_at_prince() {
             assert!(!on_it.industry_outlives_the_opening(&game, 0), "{why}");
         }
     }
+
+    let mut filmed = AdvancedAi::new();
+    filmed.play_industry_first();
+    filmed.set_keeps_its_assignment();
+    filmed.production_first_names_its_victory(&table(4, "prince"), 0);
+    assert_eq!(filmed.victory_target, None, "as filmed");
 
     // The gene without the plan still turns to Science, on turn 120.
     let mut gene = armed();

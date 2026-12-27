@@ -49,9 +49,9 @@
 //! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
-//! until the opening closes and names its victory then. At Prince and below it
-//! names one at turn 75 and plays for it beside the industry: Culture among four
-//! civilizations, Diplomacy among three with every victory open
+//! until the opening closes and names its victory then. Among three or four
+//! civilizations it may name one at turn 75 and play for it beside the industry:
+//! Diplomacy with every victory open, or Culture among four
 //! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
 //! industry to the end of the game.
 //!
@@ -91,6 +91,10 @@ const ATTACK_MEMORY: u32 = 4;
 /// The share of the clock, turn 75 Online, from which ProdMaxxer may play for a
 /// victory beside the rest of its opening.
 const BESIDE_SHARE: f64 = 0.3;
+
+/// The highest difficulty, Emperor, at which ProdMaxxer names Diplomacy among
+/// three civilizations.
+const CONGRESS_AMONG_THREE_ORDER: usize = 5;
 
 /// What ProdMaxxer turns its industry on, the first the lobby allows. Science
 /// is what Production buys most directly. A Prophet is long gone by then.
@@ -196,36 +200,55 @@ impl AdvancedAi {
     }
 
     /// The victory ProdMaxxer has begun on while its industry goes on, or `None`
-    /// where it waits for turn 120 and Science. At Prince, on the same maps:
-    /// - three civilizations with every victory open: Diplomacy
-    ///   ([`AdvancedAi::congress_among_three`]), 145 of 300 won against 78 for
-    ///   Culture. With Diplomacy closed Culture won 82 and Science 75, so there it
-    ///   waits.
-    /// - four civilizations: Culture, 110 of 600 won against 66 for Science. With
-    ///   six it won 35 of 250 and 45, so larger tables wait too.
+    /// where it waits for turn 120 and Science. On the same maps:
+    /// - Diplomacy where the World Congress is won first
+    ///   ([`Self::industry_feeds_the_congress`]).
+    /// - Else, among four civilizations at Prince, Culture: with Diplomacy closed
+    ///   62 of 300 won against 36 for Science. Among three it won 82 and Science
+    ///   75, among six 35 of 250 and 45, so those tables wait.
     ///
     /// Turning to Culture on turn 120 comes too late, with hardly a Theater Square
-    /// by then. On level terms only (Prince was measured, the levels below it were
-    /// not), off a live Civilization VI board.
+    /// by then. Not on a live Civilization VI board, nor for a bench seat told to
+    /// play as on one.
     fn industry_feeds(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if !self.plays_industry_first
+            || self.plays_as_a_live_seat(g, pid)
             || !self
                 .production_first_elapsed(g)
                 .is_some_and(|gone| gone >= BESIDE_SHARE)
         {
             return None;
         }
-        match Self::rivals_without_teams(g, pid) {
-            Some(2) if self.congress_among_three(g, pid) => Some(VictoryTarget::Diplomacy),
-            Some(3)
-                if g.victory_conditions.culture
-                    && Self::on_level_terms(g)
-                    && !super::battle_planner::mirrored_board(g, pid) =>
-            {
-                Some(VictoryTarget::Culture)
-            }
-            _ => None,
+        if self.industry_feeds_the_congress(g, pid) {
+            return Some(VictoryTarget::Diplomacy);
         }
+        (Self::rivals_without_teams(g, pid) == Some(3)
+            && Self::on_level_terms(g)
+            && g.victory_conditions.culture)
+            .then_some(VictoryTarget::Culture)
+    }
+
+    /// Whether ProdMaxxer names Diplomacy, with every victory open. Its leader
+    /// bids all the Favor it can spare (#10525), so the World Congress is won
+    /// first at these tables:
+    /// - three civilizations up to [`CONGRESS_AMONG_THREE_ORDER`]: at Prince 133 of
+    ///   300 won against 41 for Science, at King 208 of 600 against 124, at
+    ///   Emperor 109 of 300 against 61. At Immortal it gained nothing.
+    /// - four on level terms: 203 of 600 against 111 for Culture. No other
+    ///   strategy leaves for Diplomacy there: Domination gained less and Science
+    ///   lost when several did.
+    ///
+    /// Prince was measured, the levels below it were not.
+    fn industry_feeds_the_congress(&self, g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.diplomatic
+            && rules.religious
+            && rules.culture
+            && match Self::rivals_without_teams(g, pid) {
+                Some(2) => g.difficulty_spec().order <= CONGRESS_AMONG_THREE_ORDER,
+                Some(3) => Self::on_level_terms(g),
+                _ => false,
+            }
     }
 
     /// Whether ProdMaxxer plays for that victory, so that its queues and citizens
