@@ -4611,8 +4611,8 @@ impl Game {
         if pays(city.pos) {
             ys.culture += 2.0;
         }
-        for wonder_pos in city.wonders.values() {
-            if pays(*wonder_pos) {
+        for wonder_pos in self.wonder_plots(city) {
+            if pays(wonder_pos) {
                 ys.culture += 2.0;
             }
         }

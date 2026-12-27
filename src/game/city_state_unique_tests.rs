@@ -2483,17 +2483,27 @@ fn nan_madol_pays_the_city_center_and_wonder_plots_too() {
         "the coastal City Center is a district plot: {before} -> {with_center}"
     );
     // A wonder with no Culture and no Amenity of its own, so the only Culture
-    // that moves is Nan Madol's.
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("great_library"), wonder_pos);
-    game.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("great_library"));
+    // that moves is Nan Madol's. It pays from the day the wonder is begun: 1,393 readings
+    // of cities with an unfinished one on the coast show 2 for each, and none shows less.
+    let library = crate::name!("great_library");
+    let tile = game.map.tiles.get_mut(&wonder_pos).unwrap();
+    tile.wonder_foundation = Some(library);
+    game.board_written();
+    let begun = game.city_yields(city).culture;
+    assert!(
+        (begun - with_center - 2.0).abs() < 1e-9,
+        "the wonder begun by the sea pays Nan Madol's 2: {with_center} -> {begun}"
+    );
+    let tile = game.map.tiles.get_mut(&wonder_pos).unwrap();
+    tile.wonder_foundation = None;
+    tile.wonder = Some(library);
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(library, wonder_pos);
+    game.board_written();
     let with_wonder = game.city_yields(city).culture;
     assert!(
-        (with_wonder - with_center - 2.0).abs() < 1e-9,
-        "the coastal wonder plot pays Nan Madol's 2: {with_center} -> {with_wonder}"
+        (with_wonder - begun).abs() < 1e-9,
+        "and no more once it stands: {begun} -> {with_wonder}"
     );
 }
 

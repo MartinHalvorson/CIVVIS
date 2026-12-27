@@ -7481,6 +7481,15 @@ Counted in 1,320 logged games, on districts whose only Coast is sunk land:
 | beside Coast that was always there | 43,811 | 951 | all |
 | no Coast beside it | 64,168 | 1,315 | none |
 
+**A Wonder's plot has them from the day the Wonder is begun (2026-12-27).** Menelik's
+Gondar read "+2 from Wonder" from the turn it began the Venetian Arsenal, 16 turns before
+that stood. In 2,310 logged games, 1,478 readings of cities with an unfinished Wonder by
+the sea: 1,393 show 2 Culture for each Wonder there, finished or not, 85 show more, and
+none less. Of 14,099 readings of other districts still being built, 14,059 show nothing.
+CIVVIS paid finished Wonders alone. A Theater Square still gets its adjacency from a
+finished Wonder only: of 28 begun beside one, none raised its Culture, and finishing did.
+🟡 A live board does not mark the ground of a Wonder begun, so there it is paid late.
+
 Placed before the flood and finished after it counts as after. Theodora's Holy Sites are
 left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
 remembers which of its districts were there first (`LostLand::inland`), until the
