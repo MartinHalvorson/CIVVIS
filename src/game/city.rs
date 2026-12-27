@@ -1763,7 +1763,7 @@ impl Game {
     /// installed library).
     pub(in crate::game) fn has_urban_defenses(&self, city: &City) -> bool {
         if self.players[city.owner].is_free_city {
-            city.free_urban_defenses
+            (city.rebels.as_ref()).is_some_and(|rebels| rebels.urban_defenses)
         } else {
             self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0
         }

@@ -28,7 +28,7 @@ impl Game {
         let works = self.housed_great_works(old).get(&cid).cloned();
         let garrisoned = self.garrisoned_plots(cid);
         let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let had_urban_defenses = self.has_urban_defenses(&self.cities[&cid]);
+        let rebels = (self.players[new_owner].is_free_city).then(|| Box::new(self.rebels_of(cid)));
         let estate = self.estate_for(cid, new_owner, conquest);
         let taken_from = self.cities[&cid].occupied_from;
         self.settle_lost_occupation(cid, new_owner, conquest);
@@ -37,7 +37,9 @@ impl Game {
         // Who takes a city they once refused has thought better of it.
         let city = self.cities.get_mut(&cid).unwrap();
         city.refused_by.remove(&new_owner);
-        city.free_urban_defenses = had_urban_defenses && self.players[new_owner].is_free_city;
+        if let Some(disbanded) = std::mem::replace(&mut city.rebels, rebels) {
+            self.disband_rebels(old, &disbanded);
+        }
         if conquest {
             self.occupy(cid, old, taken_from);
         }
@@ -53,8 +55,7 @@ impl Game {
         }
         self.remove_second_industry(cid);
         // A city that changes hands without a conquest lets its units go. What
-        // becomes of the rebels' own when a Free City joins a civilization is
-        // not measured.
+        // becomes of those a Free City trained itself is not measured.
         if conquest || self.players[old].is_free_city {
             self.fall_upon_the_garrison(new_owner, old, &garrisoned, conquest);
         } else {

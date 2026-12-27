@@ -570,6 +570,7 @@ impl Game {
         if !self.players[pid].is_minor && !self.is_arena() {
             self.earn_boosts_now(pid);
         }
+        self.rebels_rise(pid);
     }
 
     /// Only the turn processing that finished a district holds it back from

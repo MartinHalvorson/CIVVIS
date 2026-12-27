@@ -1169,6 +1169,11 @@ impl Game {
         }
     }
 
+    /// [`Menu::units_but_for_resources`].
+    pub(in crate::game) fn units_a_city_could_train(&self, pid: usize, cid: u32) -> Vec<Name> {
+        Menu::of(self, pid, cid).units_but_for_resources()
+    }
+
     /// The wall the city could build now: none while the one it has is damaged. Each tier
     /// stands on the one below it, so there is never a choice of two.
     pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {

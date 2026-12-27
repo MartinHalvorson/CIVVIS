@@ -43,7 +43,7 @@ impl City {
             encampment_struck: false,
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
-            free_urban_defenses: false,
+            rebels: None,
             encampment_pillaged: false,
             center_pillaged: false,
             defending_districts: Vec::new(),

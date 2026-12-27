@@ -13,6 +13,7 @@
 mod asked_to_join;
 mod captured_and_governed;
 mod claims;
+pub mod rebels;
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -1582,44 +1583,13 @@ impl Game {
         }
     }
 
-    /// Free Cities immediately field current, generic melee defenders, two for
-    /// a Loyalty revolt ([`FREE_CITY_DEFENDERS`]).
-    /// Their shared seat inherits technology before this is called, so later
-    /// revolts naturally upgrade from Warriors through the melee line.
-    fn free_city_defender(&self, free_cities: usize) -> Option<Name> {
-        self.rules
-            .units
-            .iter()
-            .filter(|(unit, spec)| {
-                spec.class == "military"
-                    && spec.buildable
-                    && spec.unique_to.is_none()
-                    && spec.promotion_class == "melee"
-                    && self.unlocked(free_cities, &spec.tech, &spec.civic)
-                    && !self.unit_is_obsolete(free_cities, unit)
-            })
-            .max_by(|(left_name, left), (right_name, right)| {
-                left.strength
-                    .total_cmp(&right.strength)
-                    .then_with(|| left.cost.total_cmp(&right.cost))
-                    .then_with(|| right_name.cmp(left_name))
-            })
-            .map(|(unit, _)| *unit)
-    }
-
     /// A city declares independence: it passes to the hostile Free Cities
-    /// seat with its Loyalty whole, and `defenders` current melee units stand
-    /// up around it. A Loyalty revolt fields [`FREE_CITY_DEFENDERS`]; a
-    /// civilization that breaks up fields more (`game/black_swan.rs`).
+    /// seat with its Loyalty whole, and `defenders` of the best melee units its
+    /// owner could train there stand up around it (`loyalty/rebels.rs`). A
+    /// Loyalty revolt fields [`FREE_CITY_DEFENDERS`]; a civilization that
+    /// breaks up fields more (`game/black_swan.rs`).
     pub(super) fn revolt_to_free_cities(&mut self, cid: u32, defenders: usize) {
-        let old_owner = self.cities[&cid].owner;
         let free_cities = self.ensure_free_city_player();
-        // A Free City inherits enough civic/technical knowledge
-        // to retain the infrastructure present when it revolts.
-        let techs = self.players[old_owner].techs.clone();
-        let civics = self.players[old_owner].civics.clone();
-        self.players[free_cities].techs.extend(techs);
-        self.players[free_cities].civics.extend(civics);
         let position = self.cities[&cid].pos;
         self.transfer_city(cid, free_cities, false);
         let city = self.cities.get_mut(&cid).unwrap();
@@ -1628,11 +1598,7 @@ impl Game {
         city.occupied_from = None;
         city.free_city_pressure.clear();
         self.reveal(free_cities, position, 3);
-        if let Some(defender) = self.free_city_defender(free_cities) {
-            for _ in 0..defenders {
-                self.place_city_state_starting_unit(&defender, free_cities, position);
-            }
-        }
+        self.raise_defenders(cid, defenders);
     }
 
     /// Apply population pressure and every local Loyalty source. A major city

@@ -7215,10 +7215,9 @@ pub struct City {
     pub encampment_extra_strikes_used: i32,
     #[serde(default)]
     pub encampment_last_attacked: u32,
-    /// Its owner had Urban Defenses when it turned free, and it keeps them for as long
-    /// as it is a Free City.
+    /// What it fights and builds with while it is a Free City.
     #[serde(default)]
-    pub free_urban_defenses: bool,
+    pub rebels: Option<Box<loyalty::rebels::Rebels>>,
     #[serde(default)]
     pub encampment_pillaged: bool,
     /// The City Center itself lies in ruins: it heals nothing, and its

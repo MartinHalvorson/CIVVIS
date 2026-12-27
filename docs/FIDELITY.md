@@ -10395,19 +10395,57 @@ and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 
 became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
 own hit points stay as they were, except in a conquest.
 
-**A Free City keeps the Urban Defenses of whoever lost it.** The Free Cities study
-nothing, so the game notes for each city what its owner had as it turned free (`5600b8`
+**A Free City keeps the Urban Defenses of whoever lost it.** The Free Cities inherit no
+technology, so the game notes for each city what its owner had as it turned free (`5600b8`
 writes it, `2c1490` reads it before the Walls that stand). Of the cities that went from
 us to the Free Cities without a rival in between, in 420 logged games:
 
 | The owner had | Outer defenses as a Free City |
 |---|---|
 | Steel (24) | 400, all 24, five of them without any Walls |
-| no Steel (67) | those of the Walls it had, 66; one without Walls stood at 100 🟡 |
+| no Steel (67) | those of the Walls it had, 66; one without Walls stood at 100, and Free Cities do build Walls |
 
 CIVVIS asked whether the Free Cities themselves had Steel, so every such city fell back
 to its old Walls and a Battering Ram worked on it again. Who takes the city in goes by
 their own Steel, as before.
+
+**A Free City raises its own army.** (2026-12-26) The same note holds what the city could
+train and build under the owner it lost, whether or not the resource for it was in stock.
+
+| When | What rises within 3 tiles, on free land without a district |
+|---|---|
+| it breaks away | 2 of the best melee unit it could train |
+| every fifth turn after (`560794`) | 1 more: the best melee, ranged or light cavalry unit, each as likely |
+| the same, with a pillaged improvement within 3 tiles, no enemy within 5 and no Builder of its own | a Builder instead |
+| six of them stand, Builders aside | none, until one falls |
+| it joins anybody or is taken (`5605e4`) | all of them are gone, wherever they are |
+
+"Best" is the most Combat Strength, so the Field Cannon goes before the Ranger, and a
+civilization's own unit counts as the one it replaces. With nothing in production, the
+city repairs its districts, then its buildings, then builds the next Walls its last owner
+could have built. All else it makes is the computer player's choice, from what the Free
+Cities have learned themselves.
+
+Measured on the newest 420 logged games without a mod that changes the rules, 167 of
+which show a unit of theirs:
+
+- Of 294 units seen the turn a city broke away, 264 stood one to three tiles from it and
+  23 inside it.
+- With one revolt in the game, new units were first seen 4 turns after it (28), 5 (13)
+  and 9 (14), more than on any other turn.
+- Slingers and Warriors came beside Musketmen and Infantry, 29 of those Slingers after turn
+  140: the Free Cities did not know Archery.
+- In 32 of 592 spells as a Free City the outer defenses rose, 100 at a time.
+- In 117 of 127 cases the last units known of were gone with the last city known of. In most
+  of the rest a Slinger, a Warrior, a Catapult or a Builder stayed, for up to 34 turns. So
+  what a Free City trained itself outlives it.
+
+CIVVIS handed the Free Cities every technology and civic of whoever lost a city, placed
+two melee units (the first in the city, if nobody was there), and raised no more: they
+trained modern armies with the city's Production. When a city joined somebody, only the
+units inside it went, and with the last city every unit they had. 🟡 Which
+enemies count as near is the computer player's list of targets in the game, and any
+soldier at war with them here.
 
 **The city asks.** The game puts "Keep or Free City" to its new owner
 (`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
@@ -10948,8 +10986,8 @@ here.
 
 **A Free City defends itself with its founder's best unit** (`4e5a84`): 10 less than the
 strongest its original owner ever trained. CIVVIS asked what the Free Cities themselves had.
-🟡 It also keeps the Urban Defenses of the civilization it left, whatever that one learns
-later (`2c1490`). Here the Free Cities share what all their cities brought along.
+It also keeps the Urban Defenses of the civilization it left, whatever that one learns
+later (`2c1490`), and raises its own units ("A Free City raises its own army").
 
 **Great Works reach ten tiles.** The text says nine.
 `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF` is 10 and ten tiles are within it, as for a
@@ -13132,9 +13170,10 @@ inside (1,512 of 1,532) and takes the Builders. The units marked
 People and two Rock Bands had moved. The engine has no Great People on the map, so
 there it is the Rock Band, the Archaeologist and the Naturalist.
 
-`Game::turn_out_the_garrison`, `Game::turned_out_destination`. Not measured: the
-rebels' own units when a Free City joins a civilization, which are removed as
-before, and a soldier linked to a civilian, where the link ends here.
+`Game::turn_out_the_garrison`, `Game::turned_out_destination`. The units that rose with a
+Free City are gone when it joins anybody ("A Free City raises its own army"). Not
+measured: those it trained and has inside, which are removed as before, and a soldier
+linked to a civilian, where the link ends here.
 
 ## Warriors start beside the Settler (2026-12-25)
 
