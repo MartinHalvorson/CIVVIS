@@ -4,7 +4,7 @@
 use super::*;
 use crate::hex::offset_to_axial;
 
-fn golden_board(world_era: u32) -> (Game, u32) {
+fn golden_board(world_era: usize) -> (Game, u32) {
     let mut g = Game::new_full(2, 32, 20, 99_401, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
