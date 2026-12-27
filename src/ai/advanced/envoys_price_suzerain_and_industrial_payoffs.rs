@@ -158,7 +158,7 @@ impl AdvancedAi {
                     }
                 }
                 // +2 Production per foreign civ traded with in every city.
-                let partners = intl_partners.len().max(1).min(5) as f64;
+                let partners = intl_partners.len().clamp(1, 5) as f64;
                 gain.production += partners * 2.0 * city_count.min(10.0) * 0.55;
             }
             "Auckland" => {

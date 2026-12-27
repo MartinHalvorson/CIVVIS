@@ -50,7 +50,7 @@ fn industrial_alignment_and_johannesburg_outscore_generic_city_state() {
         }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.owner_city = Some(home);
-            tile.resource = Some(crate::Name::new(res));
+            tile.resource = Some(crate::name::Name::new(res));
             tile.improvement = Some(crate::name!("farm"));
         }
     }
@@ -102,7 +102,7 @@ fn advanced_envoys_sends_envoys_to_johannesburg_over_preslav_when_gene_on() {
         }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.owner_city = Some(home);
-            tile.resource = Some(crate::Name::new(res));
+            tile.resource = Some(crate::name::Name::new(res));
             tile.improvement = Some(crate::name!("farm"));
         }
     }
