@@ -166,14 +166,17 @@ impl AdvancedAi {
             Some(VictoryTarget::Diplomacy) => {
                 if self.diplo_seat_claims_the_competition && !self.lane_lost {
                     Some(false)
+                } else if self.every_lane_claims_racer_competition(g) {
+                    Some(true)
                 } else {
                     None
                 }
             }
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
-                self.racer_competition_claim_on(g).then_some(true)
+                (self.racer_competition_claim_on(g) || self.every_lane_claims_racer_competition(g))
+                    .then_some(true)
             }
-            _ => None,
+            _ => self.every_lane_claims_racer_competition(g).then_some(true),
         }
     }
 

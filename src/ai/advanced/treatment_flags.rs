@@ -554,6 +554,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `every-lane-wins-winnable-competitions`: reserve Gold
+        /// for imminent Aid Requests, plan across all concurrent Aid Requests,
+        /// and extend the racer competition claim to all planning lanes; see
+        /// `advanced/every_lane_wins_winnable_competitions.rs`.
+        every_lane_wins_winnable_competitions => enable_every_lane_wins_winnable_competitions, disable_every_lane_wins_winnable_competitions;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

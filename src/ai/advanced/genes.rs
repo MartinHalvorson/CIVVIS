@@ -4425,6 +4425,11 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // 600-game live baseline: 238/648 (36.7%) Aid Requests were missed against
+    // rivals at <=200 score (216 at 0.0), 58 games lost alive at 18-19 DVP,
+    // and 5 of 8 lanes had no competition project claim. Opt-in; see
+    // `advanced/every_lane_wins_winnable_competitions.rs`.
+    Gene { tag: "every-lane-wins-winnable-competitions", field: "every_lane_wins_winnable_competitions", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_wins_winnable_competitions, disable: AdvancedAi::disable_every_lane_wins_winnable_competitions },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers

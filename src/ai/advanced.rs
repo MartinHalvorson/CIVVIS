@@ -94,6 +94,9 @@ mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
 mod empire_turn;
+/// `every-lane-wins-winnable-competitions`: see
+/// `advanced/every_lane_wins_winnable_competitions.rs`.
+mod every_lane_wins_winnable_competitions;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -6573,6 +6576,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `every-lane-wins-winnable-competitions`: holds Gold for imminent Aid
+    /// Requests, evaluates all concurrent Aid Requests, and extends the smart
+    /// racer competition claim to all planning lanes. See
+    /// `advanced/every_lane_wins_winnable_competitions.rs`. Off by default.
+    every_lane_wins_winnable_competitions: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -11842,6 +11850,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            every_lane_wins_winnable_competitions: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------

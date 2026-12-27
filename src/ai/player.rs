@@ -123,7 +123,11 @@ pub fn plan_frame(
 
 fn plan_ordinary(ai: &mut AdvancedAi, view: &mut Game, pid: usize) -> usize {
     let ordinary_begin = view.log.len();
-    aid::plan_native(view, pid);
+    if ai.uses_multi_aid_request_planning() {
+        aid::plan_native_all(view, pid);
+    } else {
+        aid::plan_native(view, pid);
+    }
     ai.plan_observed_turn(view, pid);
     ordinary_begin
 }

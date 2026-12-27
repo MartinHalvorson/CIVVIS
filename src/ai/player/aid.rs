@@ -85,7 +85,7 @@ pub fn choose<'a, 'b>(
 
 /// Native facts use the same public tracker and own-city production estimate
 /// represented by the live export. No opponent production or treasury is read.
-pub(super) fn plan_native(game: &mut Game, pid: usize) {
+pub(crate) fn plan_native(game: &mut Game, pid: usize) {
     if game.sends_no_aid_gift(pid) {
         return;
     }
@@ -94,59 +94,86 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
         .iter()
         .filter(|running| running.ends > game.turn && running.admits(pid))
         .min_by_key(|running| running.ends)
+        .cloned()
     else {
         return;
     };
-    let Some(target) = running.target else {
-        return;
-    };
-    if running.ends <= game.turn {
+    plan_native_candidates(game, pid, std::slice::from_ref(&running));
+}
+
+/// Evaluate every active Aid Request concurrently so an already-led or at-war
+/// request never hides a second winnable request.
+pub(crate) fn plan_native_all(game: &mut Game, pid: usize) {
+    if game.sends_no_aid_gift(pid) {
         return;
     }
-    let turns_left = i64::from(running.ends - game.turn);
-    let project_finishes = game.player_city_ids(pid).into_iter().any(|cid| {
-        let Some(item @ Item::Project { project }) = game.cities[&cid].queue.first() else {
-            return false;
-        };
-        if project != "send_aid" {
-            return false;
-        }
-        let production =
-            game.city_yields(cid).production * game.item_prod_mult(pid, cid, Some(item));
-        let remaining = game.item_remaining_cost_for_city(pid, cid, item);
-        production.is_finite()
-            && production > 0.0
-            && remaining.is_finite()
-            && (remaining / production).ceil() <= turns_left as f64
-    });
-    let opportunities = [Opportunity {
-        kind: &running.kind,
-        target: target as i64,
-        turns_left,
-        begun: true,
-        member: target != pid && game.players[pid].alive && game.players[pid].is_major(),
-        ours: Some(running.scores.get(&pid).copied().unwrap_or(0.0)),
-        leader: Some(
-            running
-                .scores
-                .iter()
-                .filter(|(seat, _)| **seat != pid)
-                .map(|(_, score)| *score)
-                .fold(0.0, f64::max),
-        ),
-        peaceful_met_target: game
-            .players
-            .get(target)
-            .is_some_and(|p| p.alive && p.is_major())
-            && game.has_met(pid, target)
-            && !game.is_at_war(pid, target),
-        // The engine has no refusal: every recipient takes the least gift.
-        cold: false,
-        project_finishes,
-    }];
-    let Some((_, amount)) = choose(game.players[pid].gold, &opportunities) else {
+    let active: Vec<_> = game
+        .aid_requests
+        .iter()
+        .filter(|running| running.ends > game.turn && running.admits(pid))
+        .cloned()
+        .collect();
+    if active.is_empty() {
+        return;
+    }
+    plan_native_candidates(game, pid, &active);
+}
+
+fn plan_native_candidates(game: &mut Game, pid: usize, active: &[crate::game::Competition]) {
+    let opportunities: Vec<_> = active
+        .iter()
+        .filter_map(|running| {
+            let target = running.target?;
+            if running.ends <= game.turn {
+                return None;
+            }
+            let turns_left = i64::from(running.ends - game.turn);
+            let project_finishes = game.player_city_ids(pid).into_iter().any(|cid| {
+                let Some(item @ Item::Project { project }) = game.cities[&cid].queue.first() else {
+                    return false;
+                };
+                if project != "send_aid" {
+                    return false;
+                }
+                let production =
+                    game.city_yields(cid).production * game.item_prod_mult(pid, cid, Some(item));
+                let remaining = game.item_remaining_cost_for_city(pid, cid, item);
+                production.is_finite()
+                    && production > 0.0
+                    && remaining.is_finite()
+                    && (remaining / production).ceil() <= turns_left as f64
+            });
+            Some(Opportunity {
+                kind: &running.kind,
+                target: target as i64,
+                turns_left,
+                begun: true,
+                member: target != pid && game.players[pid].alive && game.players[pid].is_major(),
+                ours: Some(running.scores.get(&pid).copied().unwrap_or(0.0)),
+                leader: Some(
+                    running
+                        .scores
+                        .iter()
+                        .filter(|(seat, _)| **seat != pid)
+                        .map(|(_, score)| *score)
+                        .fold(0.0, f64::max),
+                ),
+                peaceful_met_target: game
+                    .players
+                    .get(target)
+                    .is_some_and(|p| p.alive && p.is_major())
+                    && game.has_met(pid, target)
+                    && !game.is_at_war(pid, target),
+                // The engine has no refusal: every recipient takes the least gift.
+                cold: false,
+                project_finishes,
+            })
+        })
+        .collect();
+    let Some((chosen, amount)) = choose(game.players[pid].gold, &opportunities) else {
         return;
     };
+    let target = chosen.target as usize;
     // Log an ordinary action, not a direct treasury mutation. Native execution
     // and live transport own acceptance and the resulting competition score.
     let _ = game.apply(
