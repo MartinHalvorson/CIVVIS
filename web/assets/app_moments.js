@@ -139,7 +139,7 @@ document.addEventListener("pointerdown", event => {
 // when a turn has more than it can show.
 const MOMENT_KINDS = [
   {kicker: "A new age", test: /^(.+) entered the (.+) era$/i, sound: "era", big: true,
-   name: match => `The ${titleCase(match[2])} Era`, category: "General"},
+   name: match => `The ${titleCase(match[2])} Era`, note: () => state.me?.age ? `Your civilization is in a ${titleCase(state.me.age)} Age` : "", category: "General"},
   {kicker: "Wonder completed", test: /^(.+) completed (.+)$/, sound: "wonder", big: true,
    name: match => match[2], category: "Cities", place: true},
   {kicker: "City founded", test: /^(.+) founded (.+)$/, sound: "city",
@@ -308,6 +308,105 @@ function freshEvents() {
   noticeSeenTurn = Math.max(0, state.turn - 1);
   return fresh;
 }
+// What rivals, storms and unrest did to the player while the others moved. The
+// engine writes down wars and captured cities and nothing smaller, so a dead
+// soldier, a pillaged farm or a city turned to another faith was only found by
+// looking for it. The player's side of the board as they left it is compared
+// with the board their next turn opens on.
+const LOSS_KINDS = {"⚔": "War", "⚜": "CityState", "⚖": "Diplomacy", "☥": "Faith"};
+let seatLeft = null;
+function seatPicture() {
+  const mine = list => (list || []).filter(thing => thing.owner === 0), land = new Map();
+  const cities = mine(state.cities).map(({id, name, pos, pop, hp, religion, loyalty, wall_hp, wall_max, food_surplus, loyalty_per_turn, queue, wonders, owned_tiles}) => {
+    for (const at of owned_tiles || []) {
+      const tile = TMAP.get(key(at)), what = tile?.improvement || tile?.district;
+      if (what) land.set(key(at), {what, pos: at, city: name, pillaged: !!tile.pillaged, district: !tile.improvement});
+    }
+    return {id, name, pos, pop, hp, religion, loyalty, wall_hp, wall_max, food_surplus, loyalty_per_turn, wonders, making: queue?.[0] || {}};
+  });
+  return {seed: state.seed, turn: state.turn, cities, land,
+    units: mine(state.units).map(({id, type, pos, levied_until}) => ({id, type, pos, levied_until})),
+    routes: (state.me?.routes || []).map(({origin, dest, ends}) => ({origin, dest, ends})),
+    players: (state.players || []).map(({id, civ, alive, met, is_minor, is_barbarian, suzerain, at_war_with_me, friend, alliance}) =>
+      ({id, civ, alive, met, is_minor, is_barbarian, suzerain, at_war_with_me, friend, alliance}))};
+}
+// The worst first: the banner names the first and lists what follows.
+function seatLosses(was, now) {
+  const told = [], tell = (icon, label, detail = "", pos = null, tone = "bad") => told.push({icon, label, detail, pos, tone});
+  const beside = pos => {
+    const [city] = now.cities.map(city => [city.name, whexDist(city.pos, pos)]).sort((a, b) => a[1] - b[1]).filter(([, far]) => far <= 8);
+    return city ? ` near ${city[0]}` : "";
+  };
+  const held = new Set(now.units.map(unit => unit.id)), cityNow = new Map(now.cities.map(city => [city.id, city]));
+  for (const unit of was.units) {
+    // A Trader's own loss is its Trade Route's, and a levied soldier goes home.
+    if (held.has(unit.id) || unit.type === "trader" || unit.levied_until && unit.levied_until <= now.turn) continue;
+    tell("⚔", `${titleCase(unit.type)} lost${beside(unit.pos)}`, "", unit.pos);
+  }
+  const kept = was.cities.filter(city => cityNow.has(city.id)).map(city => [city, cityNow.get(city.id)]);
+  for (const [old, city] of kept)
+    if (city.hp < old.hp) tell("⚔", `${city.name} was attacked`, `${Math.round(city.hp)} of 200 health`, city.pos);
+    else if (city.wall_hp < old.wall_hp) tell("⚔", `The walls of ${city.name} were hit`, `${Math.round(city.wall_hp)} of ${city.wall_max} left`, city.pos);
+  for (const [old, city] of kept) if (old.loyalty >= 50 && city.loyalty < 50)
+    tell("⚑", `${city.name} may break away`, `Loyalty ${Math.round(city.loyalty)} of 100, ${city.loyalty_per_turn} a turn`, city.pos);
+  const ruined = new Map();
+  for (const [at, old] of was.land) {
+    const tile = now.land.get(at), gone = !tile && !old.district && cityNow.size && now.cities.some(city => city.name === old.city)
+      && TMAP.get(at)?.owner === 0 && !TMAP.get(at).wonder;
+    if (!gone && !(tile?.pillaged && !old.pillaged)) continue;
+    const kind = `${old.city}|${gone}`;
+    if (!ruined.has(kind)) ruined.set(kind, {city: old.city, gone, pos: old.pos, what: []});
+    ruined.get(kind).what.push(titleCase(old.what));
+  }
+  for (const {city, gone, pos, what} of ruined.values()) {
+    const many = what.length > 2 || what[0] === what[1];
+    tell("⌂", `${many ? `${what.length} tiles` : what.join(" and ")} ${gone ? "destroyed" : "pillaged"} at ${city}`, many ? what.join(", ") : "", pos);
+  }
+  const named = id => (state.cities || []).find(city => city.id === id)?.name;
+  for (const route of was.routes) {
+    if (!(route.ends > now.turn) || now.routes.some(({origin, dest, ends}) => origin === route.origin && dest === route.dest && ends === route.ends)) continue;
+    if (named(route.origin) && named(route.dest)) tell("⇄", `Trade Route from ${named(route.origin)} to ${named(route.dest)} lost`, "Plundered, or closed by a war");
+  }
+  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !(city.wonders || []).includes(old.making.wonder))
+    tell("★", `Another civilization finished ${titleCase(old.making.wonder)}`, `${city.name} was building it`, city.pos);
+  const leaders = new Map(now.players.map(player => [player.id, player]));
+  for (const old of was.players) {
+    const player = leaders.get(old.id);
+    if (!player || player.id === 0 || player.is_barbarian) continue;
+    if (old.suzerain === 0 && player.suzerain !== 0 && player.alive)
+      tell("⚜", `You are no longer Suzerain of ${player.civ}`, leaders.get(player.suzerain)?.met ? `${leaders.get(player.suzerain).civ} is now` : "");
+    if (player.is_minor && player.at_war_with_me && !old.at_war_with_me) tell("⚔", `${player.civ} is at war with you`);
+    if (!player.is_minor && player.alive && !player.at_war_with_me) {
+      if (old.alliance && !player.alliance) tell("⚖", `Your alliance with ${player.civ} has ended`, "", null, "warn");
+      else if (old.friend && !player.friend) tell("⚖", `Your friendship with ${player.civ} has ended`, "", null, "warn");
+    }
+  }
+  for (const [old, city] of kept) if (old.religion !== city.religion && (old.religion || city.religion))
+    tell("☥", city.religion ? `${city.name} now follows ${city.religion}` : `${city.name} no longer follows ${old.religion}`, "", city.pos,
+      city.religion && city.religion === state.me?.religion ? "good" : "warn");
+  for (const [old, city] of kept) if (city.pop < old.pop && old.making.unit !== "settler")
+    tell("♟", `${city.name} lost ${old.pop - city.pop === 1 ? "a citizen" : `${old.pop - city.pop} citizens`}`, city.food_surplus < 0 ? "It is starving" : "", city.pos);
+  return told;
+}
+// Asked at every picture of the board. Only the player's own End Turn is
+// answered: an agent's losses are not theirs to hear, and a turn walked to on
+// the timeline does not follow the one that was left.
+function tellLosses(opens) {
+  const was = seatLeft, now = seatLeft = seatPicture();
+  if (!opens || !turnAdvancePending || autoplaying || was?.seed !== now.seed || was.turn !== now.turn - 1) return [];
+  const told = seatLosses(was, now);
+  if (told.length && !debuggerView()) {
+    const [first, ...rest] = told, more = rest.slice(0, 3).map(one => one.label).join(" · ") + (rest.length > 3 ? ` · and ${rest.length - 3} more` : "");
+    momentQueue.unshift({kicker: "Since your last turn", sound: first.tone === "bad" ? "war" : "civic", big: false, name: first.label, note: more || first.detail, pos: first.pos});
+    showNextMoment();
+  }
+  // The banner leaves and the rail scrolls: the log keeps every one. Written
+  // from the last, for it reads newest first.
+  for (const {icon, label, detail, pos} of [...told].reverse())
+    addEvent(icon, detail ? `${label}: ${detail}` : label, now.turn, state, false, 3, "", LOSS_KINDS[icon] || "Cities", [0], pos);
+  if (told.length) drawEvents();
+  return told.map(one => ({...one, kind: `fell:${now.turn}:${one.label}`, turn: now.turn}));
+}
 const momentQueue = [];
 let momentsShowing = 0;
 function showNextMoment() {
@@ -345,6 +444,8 @@ function announceMoments(events) {
   const moments = [...events.map(momentFrom).filter(Boolean), ...rivalMoments(), ...boostMoments()]
     .sort((a, b) => a.rank - b.rank).slice(0, MOMENT_PER_TURN);
   momentQueue.push(...moments);
+  // Turns can be ended faster than banners leave: what waits is the newest.
+  momentQueue.splice(0, momentQueue.length - MOMENT_PER_TURN);
   showNextMoment();
 }
 
