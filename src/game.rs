@@ -1769,7 +1769,7 @@ impl Game {
         let revealed: BTreeSet<_> = observations.keys().copied().collect();
         let mut changes = BTreeMap::new();
         for (node, mut parents) in observations {
-            let Some(spec) = self.rules.civics.get(&node) else {
+            let Some(spec) = self.rules.civics.get(node) else {
                 return Err(format!("unknown node {node}"));
             };
             if parents
@@ -1799,7 +1799,7 @@ impl Game {
         let mut rules = Arc::clone(&self.rules);
         let observed = Rules::edit(&mut rules);
         for (node, parents) in changes {
-            observed.civics.get_mut(&node).unwrap().requires = parents;
+            observed.civics.get_mut(node).unwrap().requires = parents;
         }
         observed.index_civic_ancestors();
         let cyclic = |rules: &crate::rules::RuleSheet| {
