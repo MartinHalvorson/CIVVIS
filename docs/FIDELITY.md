@@ -2459,6 +2459,27 @@ A worse road on land that joined the empire later was better on the next turn in
 212, and 108 never were. So it happens once, with the first technology or civic of the era.
 Here nothing did it, and old roads stayed as they were until a Trader came by.
 
+**A Military Engineer lays roads for a charge (2026-12-27).** `Route_ValidBuildUnits` names
+the Engineer for all five routes, and `Routes_XP2.BuildWithUnitChargeCost` is 1 for each but
+the Railroad's 0. The order (`fbe248`) lays the best route its owner knows for the tile and
+nothing worse, on anybody's land, and takes all the Engineer's Movement. So it lays Railroads
+alone once Steam Power is known, even without Iron and Coal, and no road over a pillaged one
+as good. CIVVIS had only the Railroad, and laid a new one over a pillaged Railroad.
+
+**Persia's better roads go by the land.** `ac95d4`, which chooses the route for Traders,
+Engineers and new cities alike, asks the tile's owner for `IMPROVED_ROUTE_LEVEL` and not the
+one who lays it, as the text has it: "Roads built in your territory". CIVVIS had asked the
+Trader's owner. New roads in 42 games our seat played as Persia, by its own era:
+
+| Persia's era | On its own land | On nobody's |
+|---|---|---|
+| Ancient | 184 Medieval, 3 Industrial, 1 Ancient | 72 Ancient, 9 Medieval |
+| Classical | 241 Industrial, 1 Medieval | 160 Medieval |
+| Medieval | 222 Industrial, 1 Modern | 88 Medieval, 7 Industrial, 8 Modern |
+
+Others were an era ahead or behind where a kind is out of line. 🟡 No log shows an Engineer's
+road: none of ours had the order.
+
 Rome's new cities have their road to the Capital by the same way, if a Trade Route
 reaches it.
 
@@ -4936,6 +4957,24 @@ whose foundation is laid.
 another continent 3 Citizens on top of its first
 (`COMMEMORATION_EXPLORATION_GA_NEW_CITY_POPULATION`). Both logged ones opened
 with 4; ours had 3.
+
+### One city takes a tile from another of its empire (2026-12-27)
+
+`CITYCOMMAND_SWAP_TILE_OWNER`, the "Swap" of the game's Manage Citizens screen, had no
+counterpart. It costs nothing, and any number of tiles may go in a turn. The library's test
+(`2dd684`) lets a city take a tile that
+
+- another city of the same player owns, unless that city is occupied or was taken this
+  moment and waits for its fate;
+- lies within three tiles of its center and touches land it owns, and lies beside no other
+  City Center;
+- holds no district and no Wonder, finished or not, no improvement a city may have only one
+  of (`OnePerCity`: the Golf Course, the Ice Hockey Rink, the Open-Air Museum), and none that
+  is built from the tile beside it (`BuildOnAdjacentPlot`: the Ski Resort, the Mountain
+  Tunnel, the Qhapaq Ñan).
+
+The rule is in `src/game/tile_swap.rs`. 🟡 No order of ours ever asked a live game for it, and
+our own controllers do not use it.
 
 ### Founding across a channel (2026-12-24)
 
@@ -11774,9 +11813,14 @@ Military Engineer with a Railroad.
 
 **A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
 
-**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
-pillage a road and another repair it. The rows name neither the units nor a price, and no
-log shows either for certain.
+**A unit may pillage a road and another repair it (2026-12-27).** The rows name neither the
+units nor a price; the library's own functions do. `UNITOPERATION_PILLAGE_ROUTE` (`bd3ad0`):
+any unit that pillages, for the same Movement, on the land of an enemy or of nobody, where no
+district stands. It brings no loot. `UNITOPERATION_REPAIR_ROUTE` (`bd8ed8`): any unit with a
+build charge, on anybody's land; the charge stays and the Movement goes. The same units clear
+an improvement away for nothing (`UNITOPERATION_REMOVE_IMPROVEMENT`, `fc05d8`), on land they
+may build on, but no Feitoria and nothing contaminated or flooded. CIVVIS had none of the
+three orders. 🟡 No log shows any of them for certain, and our own controllers give none.
 
 ## Artifacts lie where history happened (2026-12-25)
 
@@ -12353,7 +12397,7 @@ The logged games are the 60 live ones of 2026-12-22.
 | `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100 | a city the Ottomans conquer keeps its Citizens | no |
 | `SULEIMAN_GOVERNOR_POINTS` 1 | a Governor title with Gunpowder | yes |
 | `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE` | Persia has one more Trade Route with Political Philosophy | yes |
-| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | Persia's Traders lay roads one level better | no |
+| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | a road laid on Persia's land, whoever lays it, is one level better | yes, see "A Military Engineer lays roads for a charge" |
 
 **Toqui**, `civvis-t11-20261222T130308Z`: Magnus was assigned to the capital on
 t32 and established on t36. On t32, not t36, the capital went from 20 to 32 (8
@@ -14357,6 +14401,10 @@ and Natural History, over the logged games that built one:
 
 The other 406 of the first row were all read in cities at 0 health, whose Center is
 in ruins and trains nobody.
+
+An Archaeologist may dig on an enemy's land too: the game's test (`bcb318`) asks for one that
+carries nothing and stands on the site, and the dig itself (`bcb508`) skips the broken promise
+between civilizations at war. CIVVIS refused it.
 
 Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
 the museum of the city that trained it: 99 of 99 Artifacts, and three more came with

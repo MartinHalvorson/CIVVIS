@@ -417,7 +417,8 @@ impl Game {
     /// `excavation_sites` without its empty-Artifact-slot gate: every site
     /// `pid` could dig if a slot stood empty. A planner asking how many
     /// Archaeological Museums the land would fill reads this
-    /// (`culture-digs-every-site`).
+    /// (`culture-digs-every-site`). An enemy's land is left out: a dig there is
+    /// allowed, and no plan to send a civilian for.
     pub(crate) fn excavation_sites_ignoring_slots(&self, pid: usize) -> Vec<(Pos, String)> {
         let enames = ExcavationNames::get();
         let can_dig = self.resource_visible_to(pid, enames.antiquity_site)
@@ -528,6 +529,10 @@ impl Game {
             let mut out = Vec::new();
             for &(_, pos, is_wreck) in &entry.sites {
                 if (is_wreck && !can_wreck) || (!is_wreck && !can_dig) {
+                    continue;
+                }
+                let owner = self.territory_owner_at(pos);
+                if owner.is_some_and(|owner| self.is_at_war(pid, owner)) {
                     continue;
                 }
                 if let Some(improvement) = self.excavation_at(pid, pos) {

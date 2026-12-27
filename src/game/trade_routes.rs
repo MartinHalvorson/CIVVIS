@@ -637,7 +637,8 @@ impl Game {
         });
         self.keep_route_way(pid, origin, dest);
         if self.host_observed.is_empty() {
-            self.lay_road(self.cities[&origin].pos, self.road_level_for(pid));
+            let start = self.cities[&origin].pos;
+            self.lay_road(start, self.road_level_at(pid, start));
         }
         self.remove_unit(uid); // the trader services the route until it ends
         self.plant_ortoo_post(pid, dest);
@@ -651,7 +652,15 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        (Self::road_level_of(self.player_era(pid)) + self.satrapies_road_level(pid)).min(4)
+        Self::road_level_of(self.player_era(pid))
+    }
+
+    /// The road `pid` lays on `pos`: the best it knows, and one level better on Persia's
+    /// land, whoever lays it (`ac95d4` asks the tile's owner).
+    pub(super) fn road_level_at(&self, pid: usize, pos: Pos) -> u8 {
+        let landlord = self.territory_owner_at(pos);
+        let better = landlord.map_or(0, |owner| self.satrapies_road_level(owner));
+        (self.road_level_for(pid) + better).min(4)
     }
 
     fn road_level_of(era: usize) -> u8 {
@@ -686,7 +695,7 @@ impl Game {
         if Self::road_level_of(self.player_era(pid)) <= Self::road_level_of(before) {
             return;
         }
-        let level = self.road_level_for(pid);
+        let level = (self.road_level_for(pid) + self.satrapies_road_level(pid)).min(4);
         let worse: Vec<Pos> = self
             .player_city_ids(pid)
             .iter()
@@ -732,9 +741,8 @@ impl Game {
         if steps.is_empty() {
             return;
         }
-        let level = self.road_level_for(pid);
         for pos in steps {
-            self.lay_road(pos, level);
+            self.lay_road(pos, self.road_level_at(pid, pos));
             self.claim_nihithaw_land(pid, pos);
         }
         self.value_route_ways(pid);
