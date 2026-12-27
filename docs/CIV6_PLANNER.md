@@ -104,8 +104,14 @@ makes of each mode:
   agent): the Voidsingers with a cultural or religious plan, the Owls of Minerva
   with every other, the Hermetic Order if it has met neither. It never joins the
   Sanguine Pact. Another player's Vampire counts as an ordinary soldier.
-* **Heroes & Legends.** It recruits no Hero. Another player's Hero counts as an
-  ordinary soldier.
+* **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
+  project, the one worth most to it if the price is right. A rival that never had
+  one and knows of none still free may have its Monument tell of one first
+  (`CivvisK.openHeroes` in the agent). Anansi, Hercules, Himiko, Maui and Sinbad
+  go where their gift is worth most; Beowulf, Oya and Sinbad use their strike; a
+  Hero whose life is over is called back for Faith. On the planner's board a Hero
+  is a soldier of its class and strength. Unused: Arthur's knights, Hippolyta's
+  second turn, Hercules' rage and Himiko's levy.
 * **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
   cards alone.
 

@@ -4435,7 +4435,8 @@ pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
 /// `UNIT_MAPUCHE_MALON_RAIDER` sitting two tiles from the final city, dropped as
 /// untranslatable — the army that took the empire was invisible on the board.
 /// An approximation understates a unique's strength and says so in
-/// `dropped_units`; absence said nothing at all.
+/// `dropped_units`; absence said nothing at all. When the export tells the unit's
+/// strength, `stand_ins::of_class` comes first and finds the nearest one.
 ///
 /// Candidates are ordered and the first one the LOADED ruleset has wins, so a
 /// trimmed ruleset cannot make this invent a unit kind it does not model.
@@ -9000,7 +9001,9 @@ pub fn rebuild_from_state(
             // instead of leaving an invisible army at the gates.
             if !game.rules.units.contains_key(&name) {
                 if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    if let Some(rep) = class_representative(class, &game.rules) {
+                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
+                        .or_else(|| class_representative(class, &game.rules));
+                    if let Some(rep) = rep {
                         let label = class
                             .strip_prefix("PROMOTION_CLASS_")
                             .unwrap_or(class)
