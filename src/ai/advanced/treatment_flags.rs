@@ -206,6 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `congress-closes-when-favor-carries-it`; see
+        /// `advanced/diplomat_budgets_the_congress.rs`.
+        congress_closes_when_favor_carries_it => enable_congress_closes_when_favor_carries_it, disable_congress_closes_when_favor_carries_it;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

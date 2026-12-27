@@ -264,3 +264,56 @@ fn votes_cost_what_the_real_game_charges_at_each_speed() {
     g.players[0].diplomatic_favor = 89.0;
     assert_eq!(g.congress_affordable_votes(0), 5);
 }
+
+#[test]
+fn congress_closes_when_favor_carries_it_uncaps_closing_votes_and_tied_finish() {
+    // 1. At 19 DVP with 600 Favor after B:0 self-vote (net -1 + 2 = 20 DVP),
+    // gene off caps res0 and res1 at 6 votes (leaving ~480 Favor unspent), while
+    // gene on spends the full even Favor split across both closing predictions.
+    let (mut g_off, _) = six_player_session(19, [10, 9, 8, 7, 6], 600.0);
+    g_off.congress.as_mut().unwrap().resolutions[2]
+        .ballots
+        .insert(0, ("B:0".to_string(), 1));
+    let mut g_on = g_off.clone();
+
+    let mut off = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    off.enable_diplomat_budgets_the_congress();
+    assert!(!off.congress_closes_when_favor_carries_it);
+    off.vote_in_congress(&mut g_off, 0, GrandStrategy::Diplomacy);
+    let off_res = &g_off.congress.as_ref().unwrap().resolutions;
+    assert_eq!(off_res[0].ballots[&0].1, 6);
+    assert_eq!(off_res[1].ballots[&0].1, 6);
+
+    let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    on.enable_diplomat_budgets_the_congress();
+    on.enable_congress_closes_when_favor_carries_it();
+    on.vote_in_congress(&mut g_on, 0, GrandStrategy::Diplomacy);
+    let on_res = &g_on.congress.as_ref().unwrap().resolutions;
+    assert!(
+        on_res[0].ballots[&0].1 > 6 && on_res[1].ballots[&0].1 > 6,
+        "closing session uncapped both prediction ballots ({}, {})",
+        on_res[0].ballots[&0].1,
+        on_res[1].ballots[&0].1
+    );
+
+    // 2. Tied for the DVP lead at 17 DVP as higher-pid seat 2 (leader tie-break
+    // goes to seat 0): gene off vetoes B:0 while gene on closes A:2 directly.
+    let (mut tie_off, _) = six_player_session(17, [8, 17, 7, 6, 5], 600.0);
+    tie_off.players[2].diplomatic_favor = 600.0;
+    let mut tie_on = tie_off.clone();
+    off.vote_in_congress(&mut tie_off, 2, GrandStrategy::Diplomacy);
+    on.vote_in_congress(&mut tie_on, 2, GrandStrategy::Diplomacy);
+    assert_eq!(
+        tie_off.congress.as_ref().unwrap().resolutions[2].ballots[&2].0,
+        "B:0",
+        "gene off vetoes lower-pid tied leader"
+    );
+    assert_eq!(
+        tie_on.congress.as_ref().unwrap().resolutions[2].ballots[&2].0,
+        "A:2",
+        "gene on closes A:2 for 20 DVP directly"
+    );
+
+    // 3. Legacy anchor stays untouched.
+    assert!(!AdvancedAi::legacy().congress_closes_when_favor_carries_it);
+}

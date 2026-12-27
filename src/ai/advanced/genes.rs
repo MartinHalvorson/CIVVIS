@@ -3697,6 +3697,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `congress-closes-when-favor-carries-it`: lifts the per-resolution vote
+    // cap on closing World Congress sessions that can reach 20 DVP, stops
+    // 1-vote competitions/emergencies from diluting regular Favor splits, and
+    // lets a tied DVP leader close `A:self` before vetoing. See
+    // `advanced/diplomat_budgets_the_congress.rs`.
+    Gene { tag: "congress-closes-when-favor-carries-it", field: "congress_closes_when_favor_carries_it", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_closes_when_favor_carries_it, disable: AdvancedAi::disable_congress_closes_when_favor_carries_it },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
