@@ -370,7 +370,8 @@ impl AdvancedAi {
             if city.queue.first().is_some_and(|head| {
                 is_protected_head(g, pid, plaza_cid, head)
                     || (self.plays_planning_rules()
-                        && (self.capital_door_defender_holds(g, pid, plaza_cid, head)
+                        && (self.near_done_head_holds(g, pid, plaza_cid, plan, head)
+                            || self.capital_door_defender_holds(g, pid, plaza_cid, head)
                             || self.post_peace_defender_holds(g, pid, head)))
             }) {
                 return;
@@ -464,7 +465,8 @@ impl AdvancedAi {
                 || city.queue.first().is_some_and(|head| {
                     is_protected_head(g, pid, cid, head)
                         || (self.plays_planning_rules()
-                            && (self.capital_door_defender_holds(g, pid, cid, head)
+                            && (self.near_done_head_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)
                                 || self.post_peace_defender_holds(g, pid, head)))
                 })
             {
@@ -543,7 +545,9 @@ impl AdvancedAi {
                     is_protected_head(g, pid, cid, head)
                         || head == &builder
                         || (self.plays_planning_rules()
-                            && (self.capital_door_defender_holds(g, pid, cid, head)
+                            && (self.near_done_head_holds(g, pid, cid, plan, head)
+                                || self.diplo_competition_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)
                                 || self.post_peace_defender_holds(g, pid, head)))
                 })
                 || !g.can_produce(pid, cid, &builder)

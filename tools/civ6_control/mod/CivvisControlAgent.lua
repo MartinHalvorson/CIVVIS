@@ -1887,6 +1887,9 @@ local function survey()
 		ruleset = typeName(GameInfo.Rulesets,
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		map = try(function() return MapConfiguration.GetScript(); end, "?"),
+		-- Inland Sea, Tilted Axis and the maps of Europe, East Asia and the Mediterranean
+		-- end in the east and in the west. Every other one joins up, and says nothing.
+		walled = try(function() return Map.IsWrapX ~= nil and Map.IsWrapX() == false or nil; end, nil),
 		size = typeName(GameInfo.Maps,
 			try(function() return MapConfiguration.GetMapSize(); end)) or "?",
 		-- The running game can retain 250 even after SetMaxTurns(650) updates
@@ -15121,6 +15124,62 @@ local function liveCity(player, id)
 	return try(function() return player:GetCities():FindID(id); end);
 end
 
+-- Monopolies gives the Stock Exchange and Seaport three Product slots
+-- each (KublaiKhan_Vietnam_Monopolies_MODE.xml). Use the active database
+-- and actual slots. Never displace another work to carry out the move.
+function CivvisGreatWorks.productSlot(city, instance, name)
+	local blds = city:GetBuildings();
+	for entry in GameInfo.Building_GreatWorks() do
+		if entry.GreatWorkSlotType == "GREATWORKSLOT_PRODUCT" then
+			local index = GameInfo.Buildings[entry.BuildingType].Index;
+			if blds:HasBuilding(index) and (instance or not blds:IsPillaged(index)) then
+				for slot = 0, blds:GetNumGreatWorkSlots(index) - 1 do
+					local held = blds:GetGreatWorkInSlot(index, slot);
+					if not instance and held == -1 then
+						local kind = GameInfo.GreatWorkSlotTypes[blds:GetGreatWorkSlotType(index, slot)];
+						if kind and kind.GreatWorkSlotType == entry.GreatWorkSlotType then return index, slot; end
+					elseif instance and held == instance then
+						local info = GameInfo.GreatWorks[blds:GetGreatWorkTypeFromIndex(held)];
+						if info and info.GreatWorkType == name and info.GreatWorkObjectType == "GREATWORKOBJECT_PRODUCT" then
+							return index, slot;
+						end
+					end
+				end
+			end
+		end
+	end
+end
+function CivvisGreatWorks.moveProduct(player, pid, row, turn)
+	if CivvisMuseumSwaps.lastTurn == turn then return false, "museum_swap_turn_used"; end
+	local ok, moved, why = pcall(function()
+		local mode = GameConfiguration.GetValue("GAMEMODE_MONOPOLIES");
+		if mode ~= 1 and mode ~= true then return false, "product_mode_off"; end
+		local source, dest = liveCity(player, tonumber(row.subject)), liveCity(player, tonumber(row.x));
+		local instance = tonumber(row.y);
+		if not source or not dest or source:GetID() == dest:GetID() or not instance or instance < 0 then
+			return false, "product_order_invalid";
+		end
+		local src = CivvisGreatWorks.productSlot(source, instance, row.verb);
+		local dst, slot = CivvisGreatWorks.productSlot(dest);
+		if not src or not dst then return false, "product_inventory_changed"; end
+		-- GreatWorksOverview.lua:907-915. An empty destination may be in a
+		-- different building family from the original Product.
+		local p = {};
+		p[PlayerOperations.PARAM_PLAYER_ONE] = pid;
+		p[PlayerOperations.PARAM_CITY_SRC] = source:GetID();
+		p[PlayerOperations.PARAM_CITY_DEST] = dest:GetID();
+		p[PlayerOperations.PARAM_BUILDING_SRC] = src;
+		p[PlayerOperations.PARAM_BUILDING_DEST] = dst;
+		p[PlayerOperations.PARAM_GREAT_WORK_INDEX] = instance;
+		p[PlayerOperations.PARAM_SLOT] = slot;
+		local sent = UI.RequestPlayerOperation(pid, PlayerOperations.MOVE_GREAT_WORK, p) ~= false;
+		if sent then CivvisMuseumSwaps.lastTurn = turn; end
+		return sent, sent and "product_requested" or "product_refused";
+	end);
+	if not ok then return false, "product_api_unavailable"; end
+	return moved, why;
+end
+
 -- PlotInfo.lua ShowSwapTiles. Both the export and the final order use
 -- the panel's parameter, including an absent key outside the city panel.
 function CivvisTiles.swapTargets(city)
@@ -23481,6 +23540,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		return ok, ok and "religion_activation_requested" or "throw";
 	end
 
+	if kind == "move_product" then return CivvisGreatWorks.moveProduct(player, pid, row, turn); end
 	if kind == "writing_evacuation" then return CivvisWritingEvacuation.attempt(player, pid, row, turn); end
 	if kind == "museum_swap" then return CivvisMuseumSwaps.attempt(player, pid, row, turn); end
 	if kind == "palace_rehang" then return CivvisPalaceRehang.attempt(player, pid, row, turn); end

@@ -82,8 +82,10 @@ mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -1848,6 +1850,7 @@ struct NativeBaseKey {
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 }
 
 thread_local! {
@@ -1869,7 +1872,8 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(players, width, height, seed, city_states, BaseRuleset::Civ6)
+    let civ6 = BaseRuleset::Civ6;
+    native_base_game_with_rules(players, width, height, seed, city_states, civ6, false)
 }
 
 fn native_base_game_with_rules(
@@ -1879,6 +1883,7 @@ fn native_base_game_with_rules(
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 ) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
@@ -1887,6 +1892,7 @@ fn native_base_game_with_rules(
         seed,
         city_states,
         base_ruleset,
+        walled,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1924,6 +1930,9 @@ fn native_base_game_with_rules(
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
+        if key.walled {
+            game.map = game.map.walled();
+        }
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1965,17 +1974,7 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(snapshot, players, seed, city_states, BaseRuleset::Civ6)
-}
-
-fn rebuild_game_with_rules(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    base_ruleset: BaseRuleset,
-) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, base_ruleset);
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, &Seat::default());
     apply_tile_memory(&mut game, snapshot);
     game
 }
@@ -1986,7 +1985,7 @@ fn rebuild_ground(
     players: usize,
     seed: u64,
     city_states: usize,
-    base_ruleset: BaseRuleset,
+    seat: &Seat,
 ) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
@@ -1994,7 +1993,8 @@ fn rebuild_ground(
         snapshot.height,
         seed,
         city_states,
-        base_ruleset,
+        seat.base_ruleset(),
+        seat.walled,
     );
     // The embedded template is blank, see `Game::empty_mirror`.
     let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
@@ -2870,6 +2870,11 @@ pub struct Seat {
     pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
+    /// The map ends in the east and in the west (`Map.IsWrapX`), as on Inland Sea,
+    /// Tilted Axis and the maps of Europe, East Asia and the Mediterranean. Every
+    /// other one closes on itself, and so does one whose export does not say.
+    #[serde(default)]
+    pub walled: bool,
     #[serde(default)]
     pub size: String,
     /// Optional game modes the running host reports as enabled. Older
@@ -2922,6 +2927,18 @@ pub struct Seat {
     /// Supports an explicit transfer of an idle plot between our cities.
     #[serde(default)]
     pub plot_swap: bool,
+}
+
+impl Seat {
+    /// The width at which the way east comes round again, for [`crate::hex::wdistance`]
+    /// over the host's own plots: the map's, or never on a map that ends there.
+    pub fn lap(&self, width: i32) -> i32 {
+        if self.walled {
+            i32::MAX
+        } else {
+            width
+        }
+    }
 }
 
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
@@ -6775,6 +6792,10 @@ fn civvis_production_item(
             pos: centre.unwrap_or((0, 0)),
         });
     }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
+    }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
     // translates these aliases; mirror the same vocabulary inbound so a
@@ -8496,7 +8517,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
-        state.seat.base_ruleset(),
+        &state.seat,
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -11166,6 +11187,9 @@ mod improvement_owner_tests;
 
 #[cfg(test)]
 mod native_base_game_tests;
+
+#[cfg(test)]
+mod walled_map_tests;
 
 #[cfg(test)]
 mod native_strike_scan_tests;
