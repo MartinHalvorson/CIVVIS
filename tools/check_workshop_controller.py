@@ -30,6 +30,7 @@ def relevant(changes: set[str] | None) -> bool:
     return changes is None or any(path.startswith((
         "tools/civ6_control/", "tools/civ6_solo", "tools/test_civ6_solo",
         "tools/civ6_brain.py", "tools/civ6_hotseat.py", "tools/hotseat_options.py",
+        "tools/lane_force.py", "tools/verification_policy.py",
         "tools/civ6_play.py", "tools/genes.py", "tools/check_workshop_controller.py",
         "tools/test_workshop_worker_ci.py", ".github/scripts/workshop-worker-ci.sh",
         ".github/workflows/tests.yml", "src/strategies.rs", "src/bin/civvis_orders/embedded.rs",
