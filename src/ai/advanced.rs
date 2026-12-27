@@ -4834,6 +4834,9 @@ pub struct AdvancedAi {
     /// Victory is enabled. See `advanced/congress_racers_keep_their_favor.rs`.
     /// Opt-in.
     congress_racers_keep_their_favor: bool,
+    /// The option and target that won each kind of World Congress resolution
+    /// last (`racer-spends-its-idle-favor`).
+    congress_results: BTreeMap<String, String>,
     /// The victory this seat was dealt when `keeps_its_assignment` was set. A
     /// live game's mod reads this one for its Congress ballot
     /// (`config.VictoryLane`) even after the planner took another lane.
@@ -7508,6 +7511,13 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
+    /// splits the Favor its World Leader ballot left over the session's other
+    /// resolutions and repeats the vote that won one before. Live only, like
+    /// `science_seat_races_the_congress`. See
+    /// `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_spends_its_idle_favor: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -11806,6 +11816,7 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             congress_racers_keep_their_favor: false,
+            congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
@@ -11835,6 +11846,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,

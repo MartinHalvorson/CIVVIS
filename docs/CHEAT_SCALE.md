@@ -309,7 +309,8 @@ newest three did not.
 **In the native simulator (2026-12-17).** `gene_screen --rivals … --rival-mod
 rhai-5` seats every rival chair under part of this audit, as runtime player
 attachments (`data/modifiers.json`: `rhai5`, `rhai5_maintenance_2`,
-`rhai5_maintenance_4`; `rival_mod_bundles` in `src/bin/gene_screen.rs`), and
+`rhai5_maintenance_4`, `rhai5_strategics*`; `rival_mod_bundles` and
+`rival_mod_handicap_bundles` in `src/bin/gene_screen.rs`), and
 lets those chairs test their Gold reserve against the discounted quote rather
 than the list price, so a discount buys more rather than only costing less:
 
@@ -322,8 +323,17 @@ than the list price, so a discount buys more rather than only costing less:
 | Strategic unit cost | -20% |
 | Corps/Army | 30% off (the audit's ~25–40%) |
 | Siege Move-and-Shoot | every siege unit the chair owns |
+| Extra strategics from each source worked (2026-12-26) | Per resource, as the mod's files give them (`core/Main/RH_LAI_Main2.sql`, `AI_BONUS_STRATEGICS_*`; `core/Other/RH_Strategics.sql`). Always: 1 more a turn of Horses, Iron, Coal, Oil, Aluminum and Uranium, 2 of Niter. With a technology: Horses and Iron 1 more at Military Engineering and again at Industrialization; Niter 2 at Industrialization and at Chemistry; Coal 1 at Chemistry and 2 at Combined Arms; Oil the same; Aluminum 1 and 1; Uranium 2 at Nuclear Fusion. From the Classical era by handicap: King 2 Oil; Emperor 1 Horses, Iron, Coal and Aluminum, 2 Niter, Oil and Uranium; Immortal and Deity 2 Horses, Iron and Coal, 3 Oil, 5 Niter and Uranium, 6 Aluminum; each tier with those below it. A Deity chair's Iron mine pays 3 a turn before the Classical era and 6 in it, where the game's pays 2 |
+| Stockpile cap | 10, 10 and 50 more of each Strategic resource held from the Classical era, at King, Emperor and Immortal or Deity, each with those below it |
 
-Not modelled yet: the extra strategics and the extra Luxury Amenity,
+The Classical era is read off the chair itself: it holds a Classical technology
+or civic. The mod asks `REQUIREMENT_PLAYER_ERA_AT_LEAST`, and a runtime
+attachment can require a technology or a civic, not an era. The mod's
+`RH_CLASSICAL_STOCKPILE`, for every player, names no amount and is left out.
+The 12 Aluminum and 4 Uranium a turn the mod hands a seat that holds Future
+Tech (`core/Main/RH_LAI_Main4.sql`) are not modelled.
+
+Not modelled yet: the extra Luxury Amenity,
 Tourism, Faith-bought Settlers and Builders, free Settlers and Builders from
 buildings, the gold vault, credit-buying, instant remote improvements, spies,
 Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
@@ -736,15 +746,57 @@ What it does not get right:
   one-at-a-time pace falls behind live from turn 60 to 100, and a tenth of the
   live rivals' cities our seat saw stand off their capital's landmass, where the
   pace sends no Settler.
-- **Wonders come late to the chairs and pile up in one.** A live rival holds
-  1.1 at turn 50 and 4.5 at turn 100, a chair 0.1 and 2.0. By turn 150
-  the count is level, and the chair with the most holds 62% of the rivals'
-  wonders where the live leader holds 36%.
-- **Faith and Tourism.** A chair makes 44 Faith a turn at turn 100 where a
-  live rival makes 84, and 29 Tourism where a live one makes 79.
-- **Rivals' Science wins come at a mean turn 168.6** (77 games), and the
-  profile's pass mark is 169 to 179: a larger chair launches a little sooner.
-  `--rival-victory-pace` moves it by about five turns a hundred.
+- **Wonders came late to the chairs and piled up in one; since #10772 they
+  come on time.** A live rival holds 1.1 wonders at turn 50 and 4.5 at turn 100,
+  a chair held 0.1 and 2.0, and the chair with the most held three fifths of the
+  rivals' wonders where the live leader holds 36%. Our seat met no race for a
+  wonder before turn 80. Where the chairs follow the live city count they now
+  follow the live wonder count too (`rival_wonders::live_wonders_of_six`), and a
+  chair leaves a wonder another chair has under way to it. It pays the full
+  price. `rhai-5-live-whole`, the same 200 maps on one build with the pace off
+  and on:
+
+  | 200 maps, whole games | Live, 46 games | Before | **With the wonder pace** |
+  | --- | ---: | ---: | ---: |
+  | Wonders a rival, turn 50 / 100 / 150 | 1.1 / 4.5 / 6.4 | 0.1 / 2.0 / 6.7 | **1.0 / 3.9 / 7.8** |
+  | The rival with the most holds, of the rivals' wonders at turn 150 | 36% | 64% | **45%** |
+  | Production a rival, turn 50 / 100 / 150 | 132 / 499 / 821 | 129 / 404 / 811 | **129 / 401 / 780** |
+  | Cities a rival, turn 50 / 100 / 150 | 8.3 / 12.2 / 13.5 | 8.3 / 10.7 / 12.6 | **8.2 / 10.7 / 12.5** |
+  | Our seat's wonders, turn 100 / 150 | | 0.3 / 0.7 | **0.2 / 0.5** |
+  | Our seat wins, of 200 | | 89 | **77** |
+  | Rivals' Science wins | | 96, mean turn 169 | **107, mean turn 167** |
+  | Processor seconds a game | | 10.4 | **10.8** |
+
+  Our seat won only without the pace on 38 maps and only with it on 26. By turn
+  150 the chairs hold a wonder more than live rivals: the pace stops at the live
+  count and a chair's own play builds on. The army's pace may still put a wonder
+  aside for a soldier. A review's fix after these games keeps such a wonder its
+  chair's: no other chair starts it and the chair goes back to it. That fix is
+  not in the table. With it, on the same 200 maps (#10786's games), a rival holds
+  1.0 / 4.0 / 8.0 wonders at turn 50 / 100 / 150 and the rival with the most 45%.
+- **Faith.** A chair makes 44 Faith a turn at turn 100 where a live rival makes
+  84. Its Tourism was a third of live (29 a turn at turn 100 against 79) until
+  #10744, and with `--rival-live-yields` is now 63 (`docs/GENE_SCREEN.md`,
+  "RHAI's Culture race").
+- **Larger chairs launch sooner, and the profile's price for a space project
+  rose with them.** With the Settler pace alone the rivals' Science wins came at
+  a mean turn 168.6, and with the walk and the wonder pace at 167, where the
+  profile's pass mark is 169 to 179 and live rivals win at 174.
+  `rhai-5-live-whole` therefore passes `--rival-victory-pace 700` since #10793
+  (480 before, and 620 for an hour in #10786). The same 200 maps at each price:
+
+  | 200 maps, whole games | Live | 480 | 620 | **700** |
+  | --- | ---: | ---: | ---: | ---: |
+  | Rivals' Science wins, mean turn | 174 (29 games) | 167.2 (107) | 170.5 (84) | **173.1 (75)** |
+  | Rivals' Diplomatic wins, of 200 games | | 14 | 15 | **16** |
+  | Our seat wins, of 200 | | 77 | 97 | **104** |
+
+  Our seat won only at 620 on 3 maps and only at 700 on 10. A hundred points
+  of price move the mean by about three turns here, where they moved it five
+  when the pace was first fitted: a launch that comes later is more often a game
+  our seat has won first, and then it leaves the mean. These games were
+  played before the rivals drew the live Tourism and before the profile's seat
+  played as a live seat (#10744).
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 

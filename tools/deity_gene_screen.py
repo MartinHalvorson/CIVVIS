@@ -251,10 +251,12 @@ RHAI_LIVE_ARGS = (
 
 
 #: Whole games: the same calibrated RHAI chairs, plus space projects dear enough
-#: that their launch comes when a live one does.
+#: that their launch comes when a live one does. 480 until 2026-12-26: the chairs
+#: then grew to the live city and wonder counts and launched at turn 167. Of the
+#: two prices measured that day, 620 and 700, 700 is nearer the live turn.
 RHAI_WHOLE_GAME_ARGS = (
     *RHAI_LIVE_ARGS,
-    "--rival-victory-pace", "480",
+    "--rival-victory-pace", "700",
     "--turns", "250",
     "--trace",
 )
@@ -319,7 +321,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=250,
         reference_note=(
-            "The rivals' finish fitted 2026-12-25 to 29 live Science wins of RHAI v5.222 "
+            "The rivals' finish fitted 2026-12-25 and again 2026-12-26 to 29 live Science wins of RHAI v5.222 "
             "(docs/DEITY_GENE_SCREEN.md)."
         ),
         live_reference=RHAI_WHOLE_GAME_MARKS,

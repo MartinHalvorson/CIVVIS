@@ -33,6 +33,27 @@ def natural(name: str) -> int:
 
 class Memory(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
+        from civ6_control import planner
+        from types import SimpleNamespace
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        data = [(64, b"word" * 27), (65, b"odd"), (4, b"back"), (8, b""), (197, b"tail!"),
+                (160, bytes(8193) + b"last"), (0, b"first"), (PAGE-3, b"end"), (64, b"wide")]
+        expected = bytearray(PAGE)
+        for a, s in data:
+            expected[a:a+len(s)] = s
+        code = ("local M,initial={},1\n" + memory.read_text(encoding="utf-8")
+                + "\nM.step=function() end\n" + "".join(planner._image(SimpleNamespace(data=data))) + """
+        local a,b=M.new(),M.new()
+        M.store8(a,0,0)
+        assert(M.load8(b,0)~=0)
+        io.write(M.read(b,0,b.limit))
+        M.init(b.limit,"x")
+        assert(not pcall(M.new))
+        """)
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """

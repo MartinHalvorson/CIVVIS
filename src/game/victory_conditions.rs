@@ -552,6 +552,8 @@ fn coalition_of_two(game: &mut Game) {
 #[test]
 fn a_final_war_knows_no_coalition() {
     let mut game = game_with_capitals(3, 90_202, 40);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
     game.turn = 30;
     game.world_era = 3;
     let every_pair_fights = |game: &Game| {
@@ -3215,6 +3217,7 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         requested: 30,
         religion: None,
         called_by: None,
+        taken_from: None,
     });
     g.process_congress();
     assert!(
@@ -3687,11 +3690,12 @@ fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
         kind: "military".to_string(),
         target: 1,
         city,
-        original_owner: 1,
+        original_owner: 0,
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
         religion: None,
         called_by: Some(0),
+        taken_from: None,
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];
