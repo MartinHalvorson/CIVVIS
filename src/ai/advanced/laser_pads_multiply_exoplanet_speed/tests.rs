@@ -15,6 +15,9 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
         tile.improvement = None;
         tile.wonder = None;
     }
+    g.players[0].techs.insert(crate::name!("mining"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0].techs.insert(crate::name!("industrialization"));
     g.players[0].techs.insert(crate::name!("rocketry"));
     g.players[0]
         .science_projects
@@ -32,6 +35,13 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
     let second = g.found_city_for(0, (12, 6), Some("Forge".to_string()));
     g.cities.get_mut(&second).unwrap().pop = 12;
     g.cities.get_mut(&second).unwrap().loyalty = 100.0;
+    let iz_pos = (11, 6);
+    g.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), iz_pos);
     g.cities
         .get_mut(&second)
         .unwrap()
@@ -42,12 +52,24 @@ fn setup_two_city_space_race() -> (Game, u32, u32, StrategicPlan) {
         .unwrap()
         .buildings
         .push(crate::name!("workshop"));
+    // Leave (13, 6) flat grassland for the Spaceport while making the other
+    // ring-1 tiles productive Hills + Mines.
     for pos in g.nbrs((12, 6)) {
+        if pos == iz_pos || pos == (13, 6) {
+            continue;
+        }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.hills = true;
             tile.improvement = Some(crate::name!("mine"));
         }
     }
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        second,
+        crate::rules::Yields {
+            production: 35.0,
+            ..Default::default()
+        },
+    );
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
