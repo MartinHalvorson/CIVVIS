@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `empires-build-civic-tempo-theaters`; see
+        /// `advanced/empires_build_civic_tempo_theaters.rs`.
+        empires_build_civic_tempo_theaters => enable_empires_build_civic_tempo_theaters, disable_empires_build_civic_tempo_theaters;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
