@@ -764,8 +764,10 @@ What it does not get right:
   chair's: no other chair starts it and the chair goes back to it. That fix is
   not in the table. With it, on the same 200 maps (#10786's games), a rival holds
   1.0 / 4.0 / 8.0 wonders at turn 50 / 100 / 150 and the rival with the most 45%.
-- **Faith and Tourism.** A chair makes 44 Faith a turn at turn 100 where a
-  live rival makes 84, and 29 Tourism where a live one makes 79.
+- **Faith.** A chair makes 44 Faith a turn at turn 100 where a live rival makes
+  84. Its Tourism was a third of live (29 a turn at turn 100 against 79) until
+  #10744, and with `--rival-live-yields` is now 63 (`docs/GENE_SCREEN.md`,
+  "RHAI's Culture race").
 - **Larger chairs launch sooner, and the profile's price for a space project
   rose with them.** With the Settler pace alone the rivals' Science wins came at
   a mean turn 168.6, and with the walk and the wonder pace at 167, where the
