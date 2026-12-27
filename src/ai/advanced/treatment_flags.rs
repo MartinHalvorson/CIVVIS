@@ -785,6 +785,11 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `production-foundation-includes-harbor-and-water-mill`:
+        /// include Shipyards, Water Mills, and Encampment production buildings
+        /// in the production-foundation pass across all named lanes; see
+        /// `advanced/production_compounding.rs`.
+        production_foundation_includes_harbor_and_water_mill => enable_production_foundation_includes_harbor_and_water_mill, disable_production_foundation_includes_harbor_and_water_mill;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
