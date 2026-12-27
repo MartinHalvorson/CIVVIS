@@ -4690,7 +4690,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 28] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4708,7 +4708,6 @@ const UNSENT: [&str; 28] = [
     "home_museum",
     "host_embarked",
     "levied_from",
-    "levied_until",
     "occupied_from",
     "product_capacity",
     "production_cost",

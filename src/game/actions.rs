@@ -35,6 +35,15 @@ mod shop;
 pub(in crate::game) use shop::Currency;
 use shop::{Buyer, Shop};
 
+/// What a Coastal Raid meets on the tile it goes for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RaidPrize {
+    /// An unarmed unit of an enemy's, which draws the raid off everything else.
+    Unit(u32),
+    Village,
+    Plunder,
+}
+
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
     /// `Some(None)` for city-center or districtless buildings, `None` if unknown.
@@ -520,6 +529,33 @@ impl Game {
         visible: &TileBits,
         viewers: &BTreeSet<usize>,
     ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military"])
+    }
+
+    /// [`Self::combat_target_visible_at`] for an air strike or a Priority Target, which a
+    /// support unit can be the target of.
+    pub(crate) fn strike_target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+    ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military", "support"])
+    }
+
+    /// Whether `pid` sees `pos` and, on it, a city it is at war with or an enemy unit of one
+    /// of the `classes` that can be the target. A Builder in plain sight is none: over a
+    /// hidden Privateer it had a shot offered that nobody could fire, and gave the ship
+    /// away (2026-12-27).
+    fn target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+        classes: &[&str],
+    ) -> bool {
         if !self.sees(visible, pos) {
             return false;
         }
@@ -536,6 +572,7 @@ impl Game {
                 observed_pos == pos
                     && unit.owner != pid
                     && self.is_at_war(pid, unit.owner)
+                    && classes.contains(&self.rules.units[unit.kind].class.as_str())
                     && viewers
                         .iter()
                         .any(|viewer| self.unit_visible_to(unit.id, *viewer))
@@ -1011,7 +1048,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
@@ -1132,6 +1169,59 @@ impl Game {
         }
     }
 
+    /// `UnitCaptures` names two units: a Settler and a Builder change sides.
+    fn unit_is_taken_alive(kind: &str) -> bool {
+        matches!(kind, "builder" | "settler")
+    }
+
+    /// Whether what `owner` takes belongs on the barbarians' raid ledger. Free Cities
+    /// carry `is_barbarian` too, and only the true barbarian seat's takings do.
+    fn takes_for_the_camps(&self, owner: usize) -> bool {
+        self.players[owner].is_barbarian && !self.players[owner].is_free_city
+    }
+
+    /// The Settler or Builder `oid` changes sides to `owner`. It has no Movement left:
+    /// 467 of 470 logged ones seen on the turn they were taken had none (`36b514`).
+    fn take_alive(&mut self, owner: usize, oid: u32) {
+        let (old, kind) = (self.units[&oid].owner, self.units[&oid].kind);
+        if self.takes_for_the_camps(owner) {
+            bump(&mut self.players[old], "civilians_lost_to_barbarians");
+            // `lost_to_barbarians:settler` / `:builder`: the live ladder's
+            // `settlers_captured` column, counted natively, so a screen can be set beside
+            // the live seat's 0.61 settlers a Deity game (2026-12).
+            bump(
+                &mut self.players[old],
+                &format!("lost_to_barbarians:{kind}"),
+            );
+        }
+        // `captured:settler` / `captured:builder`: how many of each this seat has taken
+        // from a rival by entering their tile; `rescued:*` is the same take from a
+        // barbarian that had taken it first. An evaluator row can say whether a raid ever
+        // paid, not only that it was declared.
+        let key = if self.players[old].is_barbarian {
+            "rescued"
+        } else {
+            "captured"
+        };
+        bump(&mut self.players[owner], &format!("{key}:{kind}"));
+        self.tally_combat_death(owner, oid);
+        self.transfer_unit_owner(oid, owner);
+        self.units.update_in_place(&oid, |unit| {
+            unit.moves_left = 0.0;
+            unit.acted = true;
+        });
+    }
+
+    /// `oid`, unarmed, is destroyed by a unit of `owner`'s that came upon it.
+    fn lose_to_captor(&mut self, owner: usize, oid: u32) {
+        let old = self.units[&oid].owner;
+        if self.takes_for_the_camps(owner) {
+            bump(&mut self.players[old], "civilians_lost_to_barbarians");
+        }
+        self.tally_combat_death(owner, oid);
+        self.remove_unit(oid);
+    }
+
     /// Resolve undefended units when a combat unit enters their tile.
     /// Settlers and Builders are captured; `CanRetreatWhenCaptured` civilians
     /// (`UNIT_ROCK_BAND`, `UNIT_ARCHAEOLOGIST`, `UNIT_NATURALIST`) retreat to
@@ -1158,14 +1248,9 @@ impl Game {
             return;
         }
         // An embarked unit takes nobody. A Giant Death Robot never embarks.
-        let can_capture = !self.unit_is_embarked_at(unit, pos);
-        if !can_capture {
+        if self.unit_is_embarked_at(unit, pos) {
             return;
         }
-        // Free Cities also carry `is_barbarian`; only the true barbarian
-        // seat's takings belong on the raid ledger.
-        let mover_is_barbarian =
-            self.players[owner].is_barbarian && !self.players[owner].is_free_city;
         let mut affected_owners = BTreeSet::new();
         for oid in self.units_at(pos) {
             if oid == uid || !self.is_at_war(owner, self.units[&oid].owner) {
@@ -1173,52 +1258,15 @@ impl Game {
             }
             let kind = self.units[&oid].kind;
             let class = self.rules.units[kind].class.as_str();
-            if can_capture && matches!(kind.as_str(), "builder" | "settler") {
-                let old = self.units[&oid].owner;
+            let old = self.units[&oid].owner;
+            if Self::unit_is_taken_alive(kind.as_str()) {
                 affected_owners.insert(old);
-                if mover_is_barbarian {
-                    bump(&mut self.players[old], "civilians_lost_to_barbarians");
-                    // `lost_to_barbarians:settler` / `:builder`: the live
-                    // ladder's `settlers_captured` column, counted natively,
-                    // so a screen can be set beside the live seat's 0.61
-                    // settlers a Deity game (2026-12).
-                    bump(
-                        &mut self.players[old],
-                        &format!("lost_to_barbarians:{kind}"),
-                    );
-                }
-                // `captured:settler` / `captured:builder`: how many of each
-                // this seat has taken from a rival by entering their tile;
-                // `rescued:*` is the same take from a barbarian that had
-                // taken it first. An evaluator row can say whether a raid
-                // ever paid, not only that it was declared.
-                let from_barbarian = self.players[old].is_barbarian;
-                let key = if from_barbarian {
-                    "rescued"
-                } else {
-                    "captured"
-                };
-                bump(&mut self.players[owner], &format!("{key}:{kind}"));
-                self.tally_combat_death(owner, oid);
-                self.transfer_unit_owner(oid, owner);
-            } else if can_capture && Self::unit_retreats_when_captured(kind.as_str()) {
-                if !self.retreats_from_captor(oid, pos) {
-                    let old = self.units[&oid].owner;
-                    affected_owners.insert(old);
-                    if mover_is_barbarian {
-                        bump(&mut self.players[old], "civilians_lost_to_barbarians");
-                    }
-                    self.tally_combat_death(owner, oid);
-                    self.remove_unit(oid);
-                }
-            } else if matches!(class, "civilian" | "support") {
-                let old = self.units[&oid].owner;
+                self.take_alive(owner, oid);
+            } else if matches!(class, "civilian" | "support")
+                && !self.retreats_from_captor(oid, pos)
+            {
                 affected_owners.insert(old);
-                if mover_is_barbarian {
-                    bump(&mut self.players[old], "civilians_lost_to_barbarians");
-                }
-                self.tally_combat_death(owner, oid);
-                self.remove_unit(oid);
+                self.lose_to_captor(owner, oid);
             }
         }
         for old in affected_owners {
@@ -1482,15 +1530,9 @@ impl Game {
         operation: &str,
     ) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
-        if unit.kind != "builder"
-            || unit.charges <= 0
-            || unit.moves_left <= 0.0
-            || !self
-                .builder_operations(pid, unit.pos)
-                .iter()
-                .any(|candidate| candidate == operation)
-        {
-            return Err("builder cannot perform that operation".into());
+        let offered = self.land_operations(pid, &unit);
+        if !offered.iter().any(|candidate| candidate == operation) {
+            return Err("the unit cannot perform that operation".into());
         }
         let cid = self.map.tiles[&unit.pos].owner_city.unwrap();
         let removed_feature = self.map.tiles[&unit.pos].feature;
@@ -1538,7 +1580,7 @@ impl Game {
         builder.charges -= 1;
         builder.moves_left = 0.0;
         builder.acted = true;
-        if builder.charges <= 0 {
+        if builder.charges <= 0 && self.rules.units[&unit.kind].class != "military" {
             self.remove_unit(uid);
         }
         Ok(())
@@ -2506,13 +2548,15 @@ impl Game {
         ROCK_BAND_STAGE_FUTURE[level.clamp(1, 4) - 1][bonus.min(3)]
     }
 
+    /// Tourism toward one civilization outside the turn's own, from a concert or a Court
+    /// Festival. It joins the running total as it is (`8e89e0` in the shipped library):
+    /// open borders, trade routes and governments change what a turn sends and not this.
     pub(super) fn add_targeted_tourism(&mut self, pid: usize, target: usize, tourism: f64) {
         if tourism <= 0.0 || pid == target {
             return;
         }
         let met = self.has_met(pid, target);
-        let pressure = self.tourism_pressure_against(pid, target)
-            + tourism * self.international_tourism_multiplier(pid, target, false);
+        let pressure = self.tourism_pressure_against(pid, target) + tourism;
         let player = &mut self.players[pid];
         player.tourism_lifetime += tourism;
         *player.targeted_tourism.entry(target).or_insert(0.0) += tourism;
@@ -2563,7 +2607,10 @@ impl Game {
         if peace_pct > 0.0 && !self.at_war_with_a_major(host) {
             tourism = (tourism * (1.0 + peace_pct / 100.0)).floor();
         }
+        let per_visitor = self.tourism_per_visitor();
+        let visitors = self.visiting_tourists_from(pid, host, per_visitor);
         self.add_targeted_tourism(pid, host, tourism);
+        let drawn = self.visiting_tourists_from(pid, host, per_visitor) - visitors;
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
             1,
@@ -2615,6 +2662,20 @@ impl Game {
             self.check_religious_victory();
         }
 
+        let gains_a_level = promotes && band.level < 4;
+        self.announce_concert(
+            [pid, host],
+            &self.cities[&host_city].name.clone(),
+            position,
+            [tourism as i64, drawn],
+            if retires {
+                "The band broke up".to_string()
+            } else if gains_a_level {
+                format!("{album_sales} albums sold, and the band went up a level")
+            } else {
+                format!("{album_sales} albums sold")
+            },
+        );
         if retires {
             self.remove_unit(uid);
         } else {
@@ -2622,12 +2683,39 @@ impl Game {
             unit.album_sales += album_sales;
             unit.moves_left = 0.0;
             unit.acted = true;
-            if promotes && unit.level < 4 {
+            if gains_a_level {
                 unit.level += 1;
                 unit.xp = Self::promotion_threshold(unit.level);
             }
         }
         Ok(())
+    }
+
+    /// Tell a band's owner and its host how a concert went. Civilization VI
+    /// shows the owner a card with the Tourism, the albums sold and whether the
+    /// band is lost, and the others read of it as gossip. A Culture victory won
+    /// by concerts shows in no figure of Tourism a turn, so the host is told
+    /// how many of its citizens the band has just turned into tourists.
+    fn announce_concert(
+        &mut self,
+        [player, host]: [usize; 2],
+        city: &str,
+        position: Pos,
+        [tourism, drawn]: [i64; 2],
+        band: String,
+    ) {
+        let [player_civ, host_civ] = [player, host].map(|pid| self.civ_name(pid));
+        let tourists = match drawn {
+            ..=0 => format!("no new tourist from {host_civ}"),
+            1 => format!("1 more tourist from {host_civ}"),
+            _ => format!("{drawn} more tourists from {host_civ}"),
+        };
+        let text = format!(
+            "{player_civ} played a concert in {city}: {tourism} Tourism, {tourists}. {band}"
+        );
+        for reader in [player, host] {
+            self.note(reader, "Culture", text.clone(), Some(position));
+        }
     }
 
     pub(crate) fn pillageable_at(&self, pid: usize, pos: Pos) -> bool {
@@ -2648,11 +2736,14 @@ impl Game {
         if tile.improvement.as_deref() == Some("barbarian_camp") {
             return Some(pid) != self.barb_pid;
         }
-        let Some(cid) = tile.owner_city else {
-            return false;
-        };
-        let Some(city) = self.cities.get(&cid) else {
-            return false;
+        let Some(city) = tile.owner_city.and_then(|cid| self.cities.get(&cid)) else {
+            // Nobody's land: a Fort, or what a razed city left behind (`fbfae4`).
+            return tile.improvement.is_some_and(|improvement| {
+                !matches!(improvement.as_str(), "goody_hut" | "meteor_goody")
+                    && self.rules.improvements[improvement].unit_pillageable
+                    && !tile.pillaged
+                    && tile.improvement_owner != Some(pid)
+            });
         };
         if city.owner == pid
             || (require_war && !self.is_at_war(pid, city.owner))
@@ -2680,17 +2771,9 @@ impl Game {
         {
             return false;
         }
-        if !tile.pillaged {
-            return true;
-        }
-        city.buildings.iter().any(|building| {
-            !city.pillaged_buildings.contains(building)
-                && self.rules.buildings.get(building).is_some_and(|spec| {
-                    spec.district
-                        .as_ref()
-                        .is_some_and(|family| self.district_is_family(district, family))
-                })
-        })
+        // Its buildings go first and the district last. Once it is pillaged, a building
+        // that was repaired inside it is safe.
+        !tile.pillaged
     }
 
     /// Strategic bombing additionally requires an unoccupied land target:
@@ -2815,12 +2898,16 @@ impl Game {
             self.grant_pillage_yield(pid, uid, "faith", chapel_faith);
         }
 
-        // Loot is a flat Standard-speed +50 Gold from every coastal raid; it
-        // is not a percentage of a Gold reward and also applies to heal raids.
         if coastal {
-            let loot = self.promotion_effect(&self.units[&uid], crate::name!("coastal_raid_gold"));
-            self.players[pid].gold += self.game_speed.scale(loot);
+            self.pay_for_loot(pid, uid);
         }
+    }
+
+    /// Loot is a flat Standard-speed +50 Gold from every Coastal Raid that plunders
+    /// something; it is not a percentage of a Gold reward and also applies to heal raids.
+    fn pay_for_loot(&mut self, pid: usize, uid: u32) {
+        let loot = self.promotion_effect(&self.units[&uid], crate::name!("coastal_raid_gold"));
+        self.players[pid].gold += self.game_speed.scale(loot);
     }
 
     pub(super) fn pillage_tile(
@@ -2899,37 +2986,83 @@ impl Game {
     }
 
     pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
-        let tile = self.map.get(position)?;
+        (self.territory_owner_at(position)).filter(|_| self.improvement_is_repairable(position))
+    }
+
+    fn improvement_is_repairable(&self, position: Pos) -> bool {
+        let Some(tile) = self.map.get(position) else {
+            return false;
+        };
         // Coastal inundation is separate from ordinary pillage. A Builder
         // cannot repair the improvement while the lowland is still flooded.
         // A later fishery on submerged coast is not itself flooded.
-        let improvement = tile.improvement?;
+        let Some(improvement) = tile.improvement else {
+            return false;
+        };
         if !tile.pillaged || tile.flooded {
-            return None;
+            return false;
+        }
+        // Respect host-refused REPAIR on this plot (e.g., an active drought
+        // omitted from the live plot export) before planning spends the turn.
+        if self
+            .blocked_improvements
+            .get(&position)
+            .is_some_and(|refused| refused.contains(&Name::new("repair")))
+        {
+            return false;
         }
         // "This improvement cannot be repaired while a drought is in progress."
-        if tile.drought
-            && (self.what_a_drought_plunders()).is_some_and(|names| names.contains(&improvement))
-        {
-            return None;
-        }
-        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+        !tile.drought
+            || (self.what_a_drought_plunders()).is_none_or(|names| !names.contains(&improvement))
     }
 
+    /// The units whose charges build. Those of a Missionary or a Medic do other things.
+    fn has_a_build_charge(unit: &Unit) -> bool {
+        let builds = matches!(
+            unit.kind.as_str(),
+            "builder" | "military_engineer" | "legion" | "toa" | "nau"
+        );
+        builds && unit.charges > 0
+    }
+
+    /// What `unit` may do to the land under it. To clear a feature the game asks for a
+    /// build charge and not for a kind of unit (`bd6c74`), so a Legion or a Military
+    /// Engineer cuts Woods too. A harvest and planting are for civilians (`bccd04`,
+    /// `bd3dc4`).
+    pub(super) fn land_operations(&self, pid: usize, unit: &Unit) -> Vec<String> {
+        if !Self::has_a_build_charge(unit) || unit.moves_left <= 0.0 {
+            return Vec::new();
+        }
+        let mut operations = self.builder_operations(pid, unit.pos);
+        if unit.kind != "builder" {
+            let clears = |operation: &String| {
+                matches!(
+                    operation.as_str(),
+                    "chop_woods" | "chop_rainforest" | "clear_marsh"
+                )
+            };
+            operations.retain(clears);
+        }
+        operations
+    }
+
+    /// Whatever still has a build charge repairs any improvement, whoever may build it,
+    /// and keeps the charge (`fc0880`: `ValidRepairOnly` is 0 in every row): a Legion or
+    /// a Military Engineer as well as a Builder, and on nobody's land too.
     pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
-        self.units.get(&uid).is_some_and(|builder| {
-            builder.owner == pid
-                && builder.kind == "builder"
-                && builder.moves_left > 0.0
-                && self
-                    .repairable_improvement_owner(builder.pos)
-                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        self.units.get(&uid).is_some_and(|unit| {
+            unit.owner == pid
+                && Self::has_a_build_charge(unit)
+                && unit.moves_left > 0.0
+                && self.improvement_is_repairable(unit.pos)
+                && (self.territory_owner_at(unit.pos))
+                    .is_none_or(|owner| self.builder_may_improve_territory(pid, owner))
         })
     }
 
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         if !self.can_repair_improvement(pid, uid) {
-            return Err("builder cannot repair this improvement".into());
+            return Err("the unit cannot repair this improvement".into());
         }
         let position = self.units[&uid].pos;
         self.map.tiles.get_mut(&position).unwrap().pillaged = false;
@@ -2981,43 +3114,128 @@ impl Game {
         target: Pos,
     ) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
-        if !self.can_coastal_raid(pid, &unit)
-            || unit.moves_left <= 0.0
-            || self.wdist(unit.pos, target) != 1
-            || self
-                .map
-                .get(target)
-                .is_none_or(|tile| self.rules.is_water(tile))
-        {
+        let Some(prize) = self.coastal_raid_prize(pid, &unit, target) else {
             return Err("unit cannot coastal raid that tile".into());
+        };
+        match prize {
+            RaidPrize::Unit(met) => self.raid_a_unit(uid, met),
+            RaidPrize::Village => {
+                self.claim_village(uid, target);
+                self.pay_for_loot(pid, uid);
+            }
+            RaidPrize::Plunder => {
+                self.pillage_tile(pid, uid, target, true, true)?;
+                self.note_barbarian_pillage(uid);
+            }
         }
-        // `CORSAIR_LESS_MOVEMENT_RAID`, `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0.
-        let advanced = self.rules.units[unit.kind]
-            .effects
-            .get_name(crate::name!("advanced_coastal_raid"))
-            .unwrap_or(0.0);
-        let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
-        self.pillage_tile(pid, uid, target, true, true)?;
-        self.note_barbarian_pillage(uid);
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = (unit.moves_left - movement).max(0.0);
-        unit.acted = true;
+        // The raid is the ship's last act of the turn (`fbecd0`), unless raids cost it
+        // nothing: a Barbary Corsair keeps what it has.
+        let sails_on = self.raids_at_no_cost(&unit);
+        if let Some(unit) = self.units.get_mut(&uid) {
+            if !sails_on {
+                unit.moves_left = 0.0;
+            }
+            unit.acted = true;
+        }
         Ok(())
     }
 
-    /// The tiles `unit` may raid from where it is. A Coastal Raid plunders the land; an
-    /// improvement at sea is pillaged by the ship that stands on it.
+    /// `CORSAIR_LESS_MOVEMENT_RAID`, `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0.
+    pub(crate) fn raids_at_no_cost(&self, unit: &Unit) -> bool {
+        let raids = crate::name!("advanced_coastal_raid");
+        (self.rules.units[unit.kind].effects.get_name(raids)).is_some_and(|free| free > 0.0)
+    }
+
+    /// The tiles `unit` may raid from where it is.
     pub(super) fn coastal_raid_targets(&self, pid: usize, unit: &Unit) -> Vec<Pos> {
-        if !self.can_coastal_raid(pid, unit) || unit.moves_left <= 0.0 {
+        if !self.can_coastal_raid(pid, unit) {
             return Vec::new();
         }
-        let on_land = |target: &Pos| {
-            let tile = self.map.get(*target);
-            tile.is_some_and(|tile| !self.rules.is_water(tile))
-        };
         let mut targets = self.nbrs(unit.pos).to_vec();
-        targets.retain(|target| on_land(target) && self.pillageable_at(pid, *target));
+        targets.retain(|target| self.coastal_raid_prize(pid, unit, *target).is_some());
         targets
+    }
+
+    /// Whether a Coastal Raid of `unit` on `target` is allowed and would plunder it.
+    pub(crate) fn raid_would_plunder(&self, pid: usize, unit: &Unit, target: Pos) -> bool {
+        self.coastal_raid_prize(pid, unit, target) == Some(RaidPrize::Plunder)
+    }
+
+    /// What a Coastal Raid of `unit` on `target` would meet, if the raid is allowed
+    /// (`fbf354` and `bc8740` in the library). The ship is at sea and has its whole
+    /// Movement or the price of a pillage; the land is nobody's or an enemy's; and no
+    /// armed unit and nobody the raider is at peace with stands there.
+    fn coastal_raid_prize(&self, pid: usize, unit: &Unit, target: Pos) -> Option<RaidPrize> {
+        let afloat = |pos: Pos| {
+            let tile = self.map.get(pos);
+            tile.is_some_and(|tile| self.rules.is_water(tile))
+        };
+        let has_the_movement = self.raids_at_no_cost(unit)
+            || unit.moves_left + 1e-9 >= self.pillage_price(unit).min(self.unit_max_moves(unit.id));
+        let tile = self.map.get(target)?;
+        if !self.can_coastal_raid(pid, unit)
+            || !has_the_movement
+            || !afloat(unit.pos)
+            || afloat(target)
+            || !self.rules.is_passable(tile)
+            || self.wdist(unit.pos, target) != 1
+            || self.city_at(target).is_some()
+            || (self.territory_owner_at(target)).is_some_and(|owner| !self.is_at_war(pid, owner))
+        {
+            return None;
+        }
+        // Whoever is met first is what the raid goes for. A religious unit alone does
+        // not make a raid, and yet draws one off what stands on its tile.
+        let (mut met, mut worth_it) = (None, false);
+        for id in self.unit_ids_at(target) {
+            let other = &self.units[id];
+            let spec = &self.rules.units[other.kind];
+            if spec.domain.as_deref() == Some("air") {
+                continue;
+            }
+            if self.can_fight(other) || !self.is_at_war(pid, other.owner) {
+                return None;
+            }
+            met = met.or(Some(*id));
+            worth_it |= spec.class != "religious";
+        }
+        let village =
+            tile.improvement.as_deref() == Some("goody_hut") && !self.players[pid].is_barbarian;
+        let ours = tile.improvement.is_some() && tile.improvement_owner == Some(pid);
+        let plunder = !ours && self.pillageable_at(pid, target);
+        if !worth_it && !village && !plunder {
+            return None;
+        }
+        Some(match met {
+            Some(met) => RaidPrize::Unit(met),
+            None if village => RaidPrize::Village,
+            None => RaidPrize::Plunder,
+        })
+    }
+
+    /// A Coastal Raid met the unarmed `met`. A Settler or a Builder is taken aboard,
+    /// one that can retreats, a support unit is destroyed, and nobody else minds.
+    /// A ship that escorts somebody takes no prisoner.
+    fn raid_a_unit(&mut self, uid: u32, met: u32) {
+        let (raider, victim) = (&self.units[&uid], &self.units[&met]);
+        let (owner, deck, escorts) = (raider.owner, raider.pos, raider.linked_to.is_some());
+        let (old, kind, ashore) = (victim.owner, victim.kind, victim.pos);
+        if Self::unit_is_taken_alive(kind.as_str()) {
+            if escorts {
+                return;
+            }
+            self.take_alive(owner, met);
+            let same_layer = |id: &u32| self.shares_stacking_layer(self.units[id].kind, kind);
+            if !self.unit_ids_at(deck).iter().any(same_layer) {
+                self.relocate(met, deck);
+            }
+        } else if self.rules.units[kind].class == "support" {
+            self.lose_to_captor(owner, met);
+        } else {
+            self.retreats_from_captor(met, ashore);
+            return;
+        }
+        self.on_unit_lost(old);
     }
 
     pub(super) fn can_coastal_raid(&self, pid: usize, unit: &Unit) -> bool {
@@ -3197,7 +3415,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
         let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
@@ -3475,6 +3693,11 @@ impl Game {
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
         }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
+        }
         let placed = self
             .place_bought_unit(cid, unit)
             .ok_or_else(|| "no space to place unit".to_string())?;
@@ -3736,8 +3959,13 @@ impl Game {
     /// The host refuses to disband a wounded unit. Across 70 live logs
     /// (2026-11-10), 82 of 83 orders to delete a wounded unit were refused and
     /// all 28 for a unit at full health went through.
+    ///
+    /// Nor does it disband a unit that is only levied (`b7ec04`), nor a Great Prophet,
+    /// who is no unit here.
     pub(crate) fn unit_can_be_disbanded(&self, unit: u32) -> bool {
-        self.units.get(&unit).is_some_and(|unit| unit.hp >= 100)
+        self.units
+            .get(&unit)
+            .is_some_and(|unit| unit.hp >= 100 && unit.levied_from.is_none())
     }
 
     pub(super) fn do_disband_unit(&mut self, pid: usize, unit: u32) -> Result<(), String> {
@@ -3745,7 +3973,7 @@ impl Game {
             return Err("not your unit".into());
         }
         if !self.unit_can_be_disbanded(unit) {
-            return Err("a wounded unit cannot be disbanded".into());
+            return Err("a wounded or a levied unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
         self.on_unit_lost(pid);
@@ -4075,8 +4303,8 @@ impl Game {
             || b.levied_from.is_some()
             || a.linked_to.is_some()
             || b.linked_to.is_some()
+            // Only the unit that gives the order needs Movement (`b819cc`, `af4204`).
             || a.moves_left <= 0.0
-            || b.moves_left <= 0.0
             || self.wdist(a.pos, b.pos) != 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
@@ -4155,10 +4383,14 @@ impl Game {
         {
             return false;
         }
-        let ordinary = (aspec.class == "military"
-            && matches!(bspec.class.as_str(), "civilian" | "support" | "religious"))
-            || (bspec.class == "military"
-                && matches!(aspec.class.as_str(), "civilian" | "support" | "religious"));
+        // A formation takes one unit of a class, and nobody of `CLASS_RELIGIOUS_ALL`, no
+        // Trader and no Spy (`b80d10`, `54f828`).
+        let escorted = |unit: &Unit, class: &str| {
+            matches!(class, "civilian" | "support")
+                && !matches!(unit.kind.as_str(), "trader" | "spy")
+        };
+        let ordinary = (aspec.class == "military" && escorted(b, &bspec.class))
+            || (bspec.class == "military" && escorted(a, &aspec.class));
         let naval_escort = (aspec.domain.as_deref() == Some("sea")
             && bspec.class == "military"
             && self.is_embarked(b))
@@ -4348,16 +4580,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.strength_under_city_fire(&defender, pid, false);
-        let emergency_bonus = self.players[pid]
-            .counters
-            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
-            .copied()
-            .unwrap_or(0) as f64;
-        // The Encampment strikes by its own walls and not by the city's.
-        let walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
-            + emergency_bonus;
+        let (attack, defense) = self.district_unit_strike_strengths(cid, &district, &defender);
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
@@ -5011,12 +5234,8 @@ impl Game {
             .retain(|_, mission| mission.kind != "delegation");
     }
 
-    pub(super) fn do_send_diplomatic_mission(
-        &mut self,
-        pid: usize,
-        other: usize,
-        kind: &str,
-    ) -> Result<(), String> {
+    /// What a mission of `kind` to `other` costs `pid`, if it can be sent there now.
+    fn mission_price(&self, pid: usize, other: usize, kind: &str) -> Result<f64, String> {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
@@ -5040,6 +5259,38 @@ impl Game {
                 return Err("that diplomatic mission is already established".into());
             }
         }
+        Ok(cost)
+    }
+
+    /// A computer player takes a mission in at once. A person is asked first, and nothing
+    /// is paid until they agree.
+    pub(super) fn do_send_diplomatic_mission(
+        &mut self,
+        pid: usize,
+        other: usize,
+        kind: &str,
+    ) -> Result<(), String> {
+        let cost = self.mission_price(pid, other, kind)?;
+        if !self.is_human_seat(other) {
+            self.open_mission(pid, other, kind, cost);
+            return Ok(());
+        }
+        if self.waits_for_an_answer(pid, other, true) {
+            return Err("they have not answered your last mission".into());
+        }
+        self.offer_mission(pid, other, kind, cost);
+        Ok(())
+    }
+
+    fn mission_name(kind: &str) -> &'static str {
+        if kind == "embassy" {
+            "Resident Embassy"
+        } else {
+            "Delegation"
+        }
+    }
+
+    fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
         self.players[pid].diplomatic_missions.insert(
@@ -5049,20 +5300,14 @@ impl Game {
                 sent: self.turn,
             },
         );
-        let mission_name = if kind == "embassy" {
-            "Resident Embassy"
-        } else {
-            "Delegation"
-        };
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
-            mission_name,
+            Self::mission_name(kind),
             self.civ_name(other)
         );
         self.note(pid, "Diplomacy", message.clone(), None);
         self.note(other, "Diplomacy", message, None);
-        Ok(())
     }
 
     pub(super) fn do_send_delegation(&mut self, pid: usize, other: usize) -> Result<(), String> {
@@ -5244,19 +5489,6 @@ impl Game {
             self.record_diplomatic_incident(landlord, digger, "no_excavating");
             self.break_promise(digger, landlord, "no_excavating");
         }
-    }
-
-    pub(super) fn empire_gold_per_turn(&self, pid: usize) -> f64 {
-        // Deal quoting runs for many counterparties in headless games. Use a
-        // conservative liquidity proxy rather than recursively rebuilding
-        // every citizen plan and city yield for every candidate contract.
-        let city_income = self.player_city_ids(pid).len() as f64 * 4.0;
-        let treasury_income = self.players[pid].gold.max(0.0) / 100.0;
-        (city_income + treasury_income
-            - self.unit_gold_maintenance(pid)
-            - self.infrastructure_gold_maintenance(pid)
-            - self.nuclear_gold_maintenance(pid))
-        .max(0.0)
     }
 
     /// Civ VI charges each unit its own upkeep. Corps/Fleets cost 150% of a
@@ -5580,10 +5812,24 @@ impl Game {
                 - self.policy_effect(pid, crate::name!("nuclear_maintenance_discount_pct")) / 100.0)
     }
 
+    /// What the deals `pid` is in bring it next turn, less what they take.
     pub(super) fn contracted_gold_per_turn(&self, pid: usize) -> f64 {
+        self.net_deal_gold(pid, |deal| deal.ends > self.turn)
+    }
+
+    /// What they bring this turn. The first instalment comes the turn after the
+    /// signing and the thirtieth on the turn the deal ends (`docs/FIDELITY.md`,
+    /// "What a deal may hold").
+    pub(super) fn deal_instalments(&self, pid: usize) -> f64 {
+        self.net_deal_gold(pid, |deal| {
+            deal.started < self.turn && deal.ends >= self.turn
+        })
+    }
+
+    fn net_deal_gold(&self, pid: usize, counts: impl Fn(&ActiveTradeDeal) -> bool) -> f64 {
         self.active_trade_deals
             .iter()
-            .filter(|deal| deal.ends > self.turn)
+            .filter(|deal| counts(deal))
             .map(|deal| {
                 let outgoing = if deal.from == pid {
                     deal.offer.gold_per_turn
@@ -5615,7 +5861,7 @@ impl Game {
     pub(super) fn settle_gold_budget(&mut self, pid: usize, local_gold: f64) {
         let budget = local_gold + self.contracted_gold_per_turn(pid);
         // The treasury pays what it can first; only what it cannot counts.
-        let balance = self.players[pid].gold + local_gold;
+        let balance = self.players[pid].gold + local_gold + self.deal_instalments(pid);
         let treasury = balance.max(0.0);
         let deficit = if self.players[pid].is_barbarian {
             0.0
@@ -6055,8 +6301,8 @@ impl Game {
         if !finite_nonnegative(items.gold)
             || !finite_nonnegative(items.gold_per_turn)
             || !finite_nonnegative(items.diplomatic_favor)
-            || items.gold + items.gold_per_turn > self.players[owner].gold
-            || items.gold_per_turn > self.empire_gold_per_turn(owner).max(0.0)
+            || items.gold > self.players[owner].gold
+            || items.gold_per_turn > self.available_deal_gpt(owner) + 1e-9
             || items.diplomatic_favor > self.players[owner].diplomatic_favor
         {
             return false;
@@ -6094,22 +6340,44 @@ impl Game {
                                 && !city.is_capital
                                 && !self.city_has_palace(city)
                                 && city.captured_from.is_none()
-                                && !self.active_emergencies.iter().any(|emergency| {
-                                    emergency.ends > self.turn && emergency.city == *city_id
-                                })
                         })
                     })))
     }
 
+    /// Whether `receiver` may be handed the strategic resources among `items`: a
+    /// stock below its cap takes the whole of it, and what is over the cap goes
+    /// when the turn's income is counted (`424d98` and `a14530` in the library).
     pub(super) fn strategic_receipts_fit(&self, receiver: usize, items: &DealItems) -> bool {
         let capacity = self.strategic_stockpile_capacity(receiver);
-        items.resources.iter().all(|(resource, amount)| {
+        items.resources.keys().all(|resource| {
             self.rules.resources.get(resource).is_none_or(|spec| {
                 spec.class != "strategic"
-                    || self.strategic_stockpile(receiver, Name::new(resource)) + *amount as f64
-                        <= capacity + f64::EPSILON
+                    || self.strategic_stockpile(receiver, Name::new(resource)) < capacity
             })
         })
+    }
+
+    /// Whether `receiver` may be handed the cities among `items`. One held by
+    /// occupation goes only to the civilization it was taken from, and one with
+    /// damage to its center, its Walls or its Encampment to nobody else (`41f05c`).
+    fn cities_may_go(&self, receiver: usize, items: &DealItems) -> bool {
+        items.cities.iter().all(|cid| {
+            self.cities
+                .get(cid)
+                .is_some_and(|city| match city.occupied_from {
+                    Some(loser) => loser == receiver,
+                    None => !self.city_bears_damage(city),
+                })
+        })
+    }
+
+    fn city_bears_damage(&self, city: &City) -> bool {
+        let walls = self.city_max_wall_hp(city);
+        city.hp < 200
+            || city.wall_hp < walls
+            || self
+                .defending_districts(city)
+                .any(|district| district.hp < 100 || district.wall_hp < walls)
     }
 
     pub(super) fn validate_trade(
@@ -6195,6 +6463,8 @@ impl Game {
                 .any(|spy| self.spies.get(spy).is_none_or(|agent| agent.owner != from))
             || !self.strategic_receipts_fit(to, offer)
             || !self.strategic_receipts_fit(from, request)
+            || !self.cities_may_go(to, offer)
+            || !self.cities_may_go(from, request)
             || !self.great_work_receipts_fit(to, offer, request)
             || !self.great_work_receipts_fit(from, request, offer)
             || (offer.gold > 0.0 && request.gold > 0.0)
@@ -6444,8 +6714,8 @@ impl Game {
     ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
 
-        self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
-        self.transfer_gold(to, from, request.gold + request.gold_per_turn);
+        self.transfer_gold(from, to, offer.gold);
+        self.transfer_gold(to, from, request.gold);
         self.players[from].diplomatic_favor -= offer.diplomatic_favor;
         self.players[to].diplomatic_favor += offer.diplomatic_favor;
         self.players[to].diplomatic_favor -= request.diplomatic_favor;
@@ -6516,26 +6786,6 @@ impl Game {
         bump(&mut self.players[to], "gifts_received");
     }
 
-    /// Gold per turn this empire has already promised away in live contracts.
-    /// `empire_gold_per_turn` is a deliberately cheap liquidity proxy that does
-    /// not know about them, so a quote that ignored this could sell the same
-    /// income twice over.
-    pub(super) fn committed_gold_per_turn(&self, pid: usize) -> f64 {
-        self.active_trade_deals
-            .iter()
-            .filter(|deal| deal.ends > self.turn)
-            .map(|deal| {
-                if deal.from == pid {
-                    deal.offer.gold_per_turn
-                } else if deal.to == pid {
-                    deal.request.gold_per_turn
-                } else {
-                    0.0
-                }
-            })
-            .sum()
-    }
-
     /// Price one cancellable asset at the buyer's own walk-away, settled
     /// entirely in lump Gold.
     ///
@@ -6550,8 +6800,7 @@ impl Game {
     /// The Gold-per-turn rider covers a buyer richer than the asset is worth to
     /// it. Twenty-five Gold of promised income lifts the buyer's ceiling by 25
     /// and the seller's stated cost by the same 25, so it buys no free margin;
-    /// what it does is reach a treasury the asset alone could not, for the
-    /// price of the single instalment `do_trade` settles at signing.
+    /// what it does is reach a treasury the asset alone could not.
     pub(super) fn war_eve_quote(
         &self,
         viewer: usize,
@@ -6647,12 +6896,9 @@ impl Game {
         {
             return Vec::new();
         }
-        // A rider is only sellable income this empire both earns and has not
-        // already promised elsewhere, and `items_are_valid` also requires the
-        // treasury to cover the instalment paid at signing.
-        let rider_cap = (self.empire_gold_per_turn(viewer) - self.committed_gold_per_turn(viewer))
-            .max(0.0)
-            .min(self.players[viewer].gold.max(0.0));
+        // A rider is only income this empire both earns and has not already
+        // promised elsewhere.
+        let rider_cap = self.available_deal_gpt(viewer);
         let mut deals = Vec::new();
         // The Luxuries this empire enjoys, its Suzerain's and Amani's among
         // them. A copy it merely leases in prices out as a last copy anyway.
@@ -6699,33 +6945,21 @@ impl Game {
     }
 
     /// What a war-eve quote is actually worth once the declaration lands: the
-    /// lump payment, less the one Gold-per-turn instalment `do_trade` settles
-    /// before the war cancels the rest.
+    /// lump payment. The first instalment would come next turn, and the war
+    /// cancels them all.
     pub fn war_eve_net_gold(deal: &QuickDeal) -> f64 {
-        deal.request.gold - deal.offer.gold_per_turn
+        deal.request.gold
     }
 
-    pub(super) fn process_trade_deals(&mut self, pid: usize) {
+    /// Drop the deals that have run out. What they hold lapses on the turn they
+    /// end, and each seat still counts their last instalment on that turn
+    /// ([`Game::deal_instalments`]), so they are kept until it is over.
+    pub(super) fn process_trade_deals(&mut self) {
         self.active_trade_deals.retain(|deal| {
-            deal.ends > self.turn
+            deal.ends >= self.turn
                 && self.players.get(deal.from).is_some_and(|p| p.alive)
                 && self.players.get(deal.to).is_some_and(|p| p.alive)
         });
-        let payments: Vec<(usize, usize, f64)> = self
-            .active_trade_deals
-            .iter()
-            .filter(|deal| deal.started < self.turn)
-            .flat_map(|deal| {
-                [
-                    (deal.from, deal.to, deal.offer.gold_per_turn),
-                    (deal.to, deal.from, deal.request.gold_per_turn),
-                ]
-            })
-            .filter(|(payer, _, amount)| *payer == pid && *amount > 0.0)
-            .collect();
-        for (payer, receiver, amount) in payments {
-            self.transfer_gold(payer, receiver, amount);
-        }
     }
 
     pub(super) fn process_influence(&mut self, pid: usize) {
@@ -6767,7 +7001,8 @@ impl Game {
                 .abilities
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
-            + building_effect("influence_points"))
+            + building_effect("influence_points")
+            + self.leader_influence(pid))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {
@@ -6835,6 +7070,8 @@ impl Game {
 
 #[cfg(test)]
 mod air_domain_tests;
+#[cfg(test)]
+mod raid_tests;
 
 #[cfg(test)]
 mod faith_soldiers_tests;

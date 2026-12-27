@@ -111,6 +111,34 @@ impl DisasterSites {
     }
 }
 
+/// What a disaster can take from one kind of unit ([`Game::disaster_takes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DisasterTakes {
+    Life,
+    LandHealth,
+    ShipHealth,
+    Nothing,
+}
+
+/// HP between a row's `MinHP` and `MaxHP`. The library adds a roll of their
+/// difference to the lower one, so the top itself never comes up.
+fn damage_roll(least: f64, most: f64, rng: &mut Rng) -> i32 {
+    let (least, most) = (least as i32, most as i32);
+    rng.randint(least, (most - 1).max(least))
+}
+
+/// `CITY_GARRISON` and `CITY_WALLS`, each rolled on its own.
+fn garrison_and_walls_taken(rows: DisasterDamage, rng: &mut Rng) -> (i32, i32) {
+    let mut taken = |[chance, least, most]: [f64; 3]| {
+        if chance > 0.0 && rng.chance(chance) {
+            damage_roll(least, most, rng)
+        } else {
+            0
+        }
+    };
+    (taken(rows.city_garrison), taken(rows.city_walls))
+}
+
 /// `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN`. The live turns that show what
 /// counts as damage are in `docs/FIDELITY.md`, "Aid Requests are voted on".
 const AID_DAMAGE_MIN: u32 = 4;
@@ -129,8 +157,8 @@ impl Game {
 
     /// One tile under one severity's `RandomEvent_Damages` rows, each rolled
     /// on its own: the improvement is destroyed or pillaged, the district
-    /// pillaged with its buildings, one building pillaged, each civilian
-    /// drowned and each land unit or ship wounded, as the rows say.
+    /// pillaged with its buildings, one building pillaged, the civilians
+    /// drowned and the land units or ships wounded, as the rows say.
     pub(super) fn strike_tile_by_rows(
         &mut self,
         position: Pos,
@@ -199,6 +227,11 @@ impl Game {
         }
         let units = self.units_at(position);
         let stood = self.owners_of(&units);
+        // One roll of a row strikes every unit on the tile it is about.
+        let mut strikes = |chance: f64| !stood.is_empty() && chance > 0.0 && rng.chance(chance);
+        let civilians_die = strikes(rows.civilian_killed);
+        let land_is_hit = strikes(rows.land_units[0]);
+        let ships_are_hit = strikes(rows.naval_units[0]);
         for unit_id in units {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
@@ -207,22 +240,17 @@ impl Game {
             if harm == 0 {
                 continue;
             }
-            let spec = &self.rules.units[unit.kind];
-            let [chance, least, most] = match spec.domain.as_deref() {
-                Some("air") => continue,
-                Some("sea") => rows.naval_units,
-                _ if spec.strength <= 0.0 => {
-                    if rng.chance(rows.civilian_killed) {
-                        self.hurt_by_disaster(unit_id, i32::MAX);
-                    }
+            let [_, least, most] = match self.disaster_takes(unit.kind) {
+                DisasterTakes::Life if civilians_die => {
+                    self.hurt_by_disaster(unit_id, i32::MAX);
                     continue;
                 }
-                _ => rows.land_units,
+                DisasterTakes::LandHealth if land_is_hit => rows.land_units,
+                DisasterTakes::ShipHealth if ships_are_hit => rows.naval_units,
+                _ => continue,
             };
-            if chance > 0.0 && rng.chance(chance) {
-                let damage = rng.randint(least as i32, most as i32);
-                self.hurt_by_disaster(unit_id, damage * harm);
-            }
+            let damage = damage_roll(least, most, rng);
+            self.hurt_by_disaster(unit_id, damage * harm);
         }
         if struck {
             self.scatter_aircraft_from(position);
@@ -230,6 +258,8 @@ impl Game {
         self.lost_among(stood);
         if let Some(city_id) = self.city_at(position) {
             self.wound_city(city_id, rows, rng);
+        } else if let Some(city_id) = owner_city.filter(|_| district.is_some()) {
+            self.wound_defending_district(city_id, position, rows, rng);
         }
         if let Some(city_id) = at_work {
             if rng.chance(rows.citizen_killed) {
@@ -304,18 +334,52 @@ impl Game {
     /// `CITY_GARRISON` and `CITY_WALLS`: what a disaster takes from the City
     /// Center it strikes, each rolled on its own.
     fn wound_city(&mut self, city_id: u32, rows: DisasterDamage, rng: &mut Rng) {
-        let mut taken = |[chance, least, most]: [f64; 3]| {
-            if chance > 0.0 && rng.chance(chance) {
-                rng.randint(least as i32, most as i32)
-            } else {
-                0
-            }
-        };
-        let (garrison, walls) = (taken(rows.city_garrison), taken(rows.city_walls));
+        let (garrison, walls) = garrison_and_walls_taken(rows, rng);
         let city = self.cities.get_mut(&city_id).unwrap();
         city.hp = (city.hp - garrison).max(0);
         if city.wall_hp > 0 {
             city.wall_hp = (city.wall_hp - walls).max(0);
+        }
+    }
+
+    /// The same from an Encampment, or another district with a garrison of its
+    /// own: the library asks only whether the district struck has one
+    /// (`648884`, `648690`).
+    fn wound_defending_district(
+        &mut self,
+        city_id: u32,
+        position: Pos,
+        rows: DisasterDamage,
+        rng: &mut Rng,
+    ) {
+        let Some(mut state) = self.defending_district_state(city_id, position) else {
+            return;
+        };
+        let (garrison, walls) = garrison_and_walls_taken(rows, rng);
+        state.hp = (state.hp - garrison).max(0);
+        state.wall_hp = (state.wall_hp - walls).max(0);
+        self.set_defending_district_state(city_id, state);
+    }
+
+    /// What a disaster's rows can take from a unit of this kind.
+    ///
+    /// `UNIT_KILLED_CIVILIAN` kills the units of the civilian class, religious
+    /// ones among them, and passes over whoever retreats when captured
+    /// (`647f40`). `UNIT_DAMAGE_LAND` and `UNIT_DAMAGE_NAVAL` wound the rest of
+    /// their domain, support units too (`6482d4`). Neither reaches aircraft.
+    pub(super) fn disaster_takes(&self, kind: Name) -> DisasterTakes {
+        let spec = &self.rules.units[kind];
+        match (spec.class.as_str(), spec.domain.as_deref()) {
+            ("civilian" | "religious" | "espionage", _) => {
+                if Self::unit_retreats_when_captured(kind.as_str()) {
+                    DisasterTakes::Nothing
+                } else {
+                    DisasterTakes::Life
+                }
+            }
+            (_, Some("air")) => DisasterTakes::Nothing,
+            (_, Some("sea")) => DisasterTakes::ShipHealth,
+            _ => DisasterTakes::LandHealth,
         }
     }
 
@@ -2055,6 +2119,7 @@ impl Game {
             }
             self.free_wonder_ground(position);
             self.note_the_late_coast(position);
+            self.note_sunk_land(position);
             // Oil and Amber are at home in the sea too and stay. So does the
             // continent the land was part of.
             let stays = self.map.tiles[&position].resource.filter(|kind| {
@@ -2208,6 +2273,9 @@ mod resistant_tests;
 
 #[cfg(test)]
 mod storm_harm_tests;
+
+#[cfg(test)]
+mod unit_harm_tests;
 
 #[cfg(test)]
 mod wheel_tests;

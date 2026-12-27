@@ -502,6 +502,8 @@ impl Game {
             format!("upgraded {} to {}", pretty(&from), pretty(&target)),
             Some(pos),
         );
+        // The game takes the old unit away and makes one of the new kind.
+        self.quest_is_met(pid, "train_unit_type", target.as_str());
         Ok(())
     }
 }

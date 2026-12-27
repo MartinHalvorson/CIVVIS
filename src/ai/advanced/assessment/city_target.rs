@@ -71,6 +71,10 @@ impl AdvancedAi {
             Some(extra) => rival_pace::capped(g, desired_cities, held, extra),
             None => desired_cities,
         };
+        let desired_cities = match self.rival_city_cap {
+            Some(cap) => desired_cities.min(cap).max(held),
+            None => desired_cities,
+        };
         // `gene_screen --seat-pace`: a measured seat settles to the live
         // seat's own curve. See `advanced/rival_pace.rs`.
         let desired_cities = if self.seat_city_pace {

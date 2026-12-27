@@ -1938,6 +1938,74 @@ class DownloadCleanupTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(common), "commit-graph", "write", "--reachable"], check=True)
             self.assertEqual(collab.index_commits(common), {})
 
+    def test_writing_the_graph_downloads_nothing(self):
+        """A branch's commits are pruned after its squash merge and stay in the
+        graph's older layers. Git looks each of them up to merge the layers,
+        and a clone with a promisor remote fetched each one: 1.9 GB a commit,
+        84 GB in 11 minutes on 2026-12-27.
+        """
+        offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.packs(temporary, 1).parent
+            for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+                subprocess.run(["git", "-C", str(source), "config", key, "true"], check=True)
+            clone = Path(temporary) / "clone"
+            subprocess.run(["git", "clone", "-q", "--filter=blob:none", source.as_uri(), str(clone)], check=True)
+            common, git = clone / ".git", ["git", "-C", str(clone), "-c", "user.name=T", "-c", "user.email=t@t"]
+            home = subprocess.run([*git, "branch", "--show-current"], check=True, text=True, capture_output=True).stdout.strip()
+            subprocess.run([*git, "switch", "-q", "-c", "merged"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "the branch's own"], check=True)
+            pruned = subprocess.run([*git, "rev-parse", "HEAD"], check=True, text=True, capture_output=True).stdout.strip()
+            subprocess.run([*git, "push", "-q", "origin", "merged"], check=True)
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            subprocess.run([*git, "switch", "-q", home], check=True)
+            subprocess.run([*git, "branch", "-q", "-D", "merged"], check=True)
+            subprocess.run([*git, "update-ref", "-d", "refs/remotes/origin/merged"], check=True)
+            subprocess.run([*git, "reflog", "expire", "--expire=now", "--all"], check=True)
+            subprocess.run([*git, "prune", "--expire=now"], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "since"], check=True)
+
+            def held():
+                return subprocess.run([*git, "cat-file", "-e", pruned], env=offline, stderr=subprocess.DEVNULL).returncode == 0
+
+            self.assertFalse(held(), "the branch's commit is pruned")
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+            os.utime(chain, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertFalse(held(), "it was not fetched back")
+            subprocess.run([*git, "commit-graph", "verify", "--no-progress"], check=True, env=offline)
+
+    def test_a_graph_with_a_hole_in_it_is_written_anew(self):
+        """A commit nothing reaches may be here still when its parent is pruned.
+        Git aborts rather than merge a layer that names it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 1)
+            git = ["git", "-C", str(common.parent), "-c", "user.name=T", "-c", "user.email=t@t"]
+
+            def said(*args):
+                return subprocess.run([*git, *args], check=True, text=True, capture_output=True).stdout.strip()
+
+            home = said("branch", "--show-current")
+            said("switch", "-q", "-c", "merged")
+            said("commit", "-q", "--allow-empty", "-m", "parent")
+            parent = said("rev-parse", "HEAD")
+            said("commit", "-q", "--allow-empty", "-m", "child")
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            said("switch", "-q", home)
+            said("branch", "-q", "-D", "merged")
+            said("reflog", "expire", "--expire=now", "--all")
+            (common / "objects" / parent[:2] / parent[2:]).unlink()
+            for number in range(4):  # enough for git to merge the layer before
+                said("commit", "-q", "--allow-empty", "-m", f"since {number}")
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+            os.utime(chain, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertEqual(len(chain.read_text().split()), 1)
+            self.assertFalse((chain.parent / "commit-graph-chain.lock").exists())
+            said("commit-graph", "verify", "--no-progress")
+
     def test_a_graph_that_cannot_be_written_is_said_and_stops_nothing(self):
         with tempfile.TemporaryDirectory() as temporary:
             common = self.packs(temporary, 1)

@@ -172,8 +172,25 @@ class _LuaCases(worker.Instance):
         return expected
 
 
+def _compile_pages(directory: Path, pages: dict[str, str]) -> Path:
+    """Private to this build and this Lua interpreter. Only source enters the archive."""
+    compiled = directory / "replay"
+    compiled.mkdir(mode=0o700)
+    script = """
+for name in io.lines() do
+    local chunk = assert(loadfile(name))
+    local file = assert(io.open("replay/"..name, "wb"))
+    assert(file:write(string.dump(chunk)))
+    assert(file:close())
+end
+"""
+    subprocess.run(["lua5.1", "-e", script], cwd=directory, check=True,
+                   input="".join(name + "\n" for name in pages).encode(), timeout=120)
+    return compiled
+
+
 def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: list[str],
-           samples: dict | None = None) -> dict:
+           samples: dict | None = None, compiled: Path | None = None) -> dict:
     """Load Wasm once per worker. Each match starts with a reset in verify_worker."""
     stats = {}
     with ExitStack() as files:
@@ -186,12 +203,16 @@ def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], agents: li
         # Release Node before loading Lua. A process per recording bounds the
         # number of large seat arrays its allocator has to make room for.
         driver = "local measure=true\n" + DRIVER if samples is not None else DRIVER
-        for name, stream, turns in pending:
+        for i, (name, stream, turns) in enumerate(pending):
+            # Exercise the shipped text on every worker's first game. Later
+            # games still load fresh globals and independent seat memories.
+            folder = compiled if compiled is not None and i else directory
             stream.seek(0)
-            result = subprocess.run(["lua5.1", "-e", driver], cwd=directory, stdin=stream,
+            result = subprocess.run(["lua5.1", "-e", driver], cwd=folder, stdin=stream,
                                     stdout=subprocess.PIPE, check=True, timeout=3600)
             if samples is not None:
                 samples[name] = cpu_sample(result.stdout, agents, turns)
+                samples[name]["loader"] = "source" if folder == directory else "bytecode"
     return stats
 
 
@@ -262,7 +283,9 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
         receipt["live_replay"] = {}
         print(f"Comparing native, Wasm and packaged Lua on {len(EVENTS)} recordings", file=sys.stderr, flush=True)
         rows = [{} if samples is not None else None for _ in range(slots)]
-        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i]) for i in range(slots)]
+        compiled = _compile_pages(directory, pages)
+        checks = [pool.submit(replay, directory, wasm, EVENTS, profiles[i::slots], rows[i], compiled)
+                  for i in range(slots)]
         batches = [check.result() for check in checks]
         for events in EVENTS:
             stats = {k: v for batch in batches for k, v in batch[events.name].items()}

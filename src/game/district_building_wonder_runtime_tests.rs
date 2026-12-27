@@ -1772,6 +1772,69 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
     );
 }
 
+/// Both sides of a concert read what it did, whatever became of the band. A
+/// rival's concerts can win a Culture victory while its Tourism a turn stays
+/// low, and nothing said that one had been played (2026-12-27).
+#[test]
+fn a_concert_is_announced_to_the_band_and_to_its_host() {
+    let mut endings = BTreeSet::new();
+    for seed in 0..40 {
+        let (mut game, host_city, venue) = one_city(774_5000 + seed);
+        let host = game.players.len();
+        game.players.push(Player::new(host, "Host Rival", false));
+        game.record_contact(0, host);
+        game.players[host].culture_lifetime = 50_000.0;
+        game.cities.get_mut(&host_city).unwrap().owner = host;
+        install_district(&mut game, host_city, venue, "theater_square");
+        let city = game.cities.get_mut(&host_city).unwrap();
+        city.buildings.push(crate::name!("broadcast_center"));
+        let city = city.name.clone();
+        let band = game.spawn_test_unit("rock_band", 0, venue);
+        let unit = game.units.get_mut(&band).unwrap();
+        unit.promotions.insert(crate::name!("indie"));
+        unit.album_sales = 300;
+        let before = game.foreign_tourists(0);
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+
+        let drawn = game.foreign_tourists(0) - before;
+        let tourism = game.players[0].targeted_tourism[&host];
+        let said = |game: &Game, pid: usize| {
+            game.events_for(pid)
+                .into_iter()
+                .filter(|event| event.text.contains("played a concert in"))
+                .map(|event| (event.category.clone(), event.text.clone(), event.pos))
+                .collect::<Vec<_>>()
+        };
+        let ours = said(&game, 0);
+        assert_eq!(ours.len(), 1);
+        assert_eq!(ours, said(&game, host), "the host reads the same line");
+        let (category, text, pos) = &ours[0];
+        assert_eq!((category.as_str(), *pos), ("Culture", Some(venue)));
+        let civ = &game.players[0].civ;
+        assert!(drawn > 1, "{drawn}");
+        assert!(
+            text.starts_with(&format!(
+                "{civ} played a concert in {city}: {tourism} Tourism, \
+                 {drawn} more tourists from Host Rival. "
+            )),
+            "{text}"
+        );
+        assert_eq!(
+            text.ends_with("The band broke up"),
+            !game.units.contains_key(&band),
+            "{text}"
+        );
+        if let Some(unit) = game.units.get(&band) {
+            let sold = unit.album_sales - 300;
+            assert!(text.contains(&format!("{sold} albums sold")), "{text}");
+            assert_eq!(text.ends_with("went up a level"), unit.level > 1, "{text}");
+        }
+        endings.insert(text.rsplit(". ").next().unwrap().to_string());
+    }
+    assert!(endings.len() >= 4, "{endings:?}");
+}
+
 #[test]
 fn national_parks_use_total_appeal_and_supply_the_five_correct_cities() {
     let (mut game, host_city, _) = one_city(774_4066);
@@ -2757,4 +2820,30 @@ fn a_chancery_adds_no_spy_defense_to_its_consulate() {
     };
     let with_consulate = build(&mut game, "consulate");
     assert_eq!(build(&mut game, "chancery"), with_consulate);
+}
+
+/// `CHANCERY_COUNTERYSPY_SCIENCE` is 50 for each level at Standard speed, and the
+/// logged games, all Online, paid 25.
+#[test]
+fn a_chancery_pays_for_a_caught_spy_at_the_speed_of_the_game() {
+    let (mut game, city, position) = one_city(774_413);
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+    owned.push(Name::new("chancery"));
+    let owner = game.cities[&city].owner;
+    for (speed, first, third) in [
+        (GameSpeed::Standard, 50.0, 150.0),
+        (GameSpeed::Online, 25.0, 75.0),
+        (GameSpeed::Quick, 33.5, 100.5),
+        (GameSpeed::Marathon, 150.0, 450.0),
+    ] {
+        game.game_speed = speed;
+        for (level, paid) in [(1, first), (3, third)] {
+            let science = game.spy_capture_science(owner, level);
+            assert!(
+                (science - paid).abs() < 1e-6,
+                "{speed:?} {level}: {science}"
+            );
+        }
+    }
 }

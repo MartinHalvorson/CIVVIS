@@ -818,8 +818,12 @@ impl Ai for PacedSeat {
             }
             if pace.live_army {
                 // Ahead of the army: it leaves a city alone that trains a unit.
+                // Six at Deity and every duel from Prince up have a live curve.
+                rival_cities::keep(g, pid);
+                if let Some(cap) = rival_cities::filmed_cap(g, pid) {
+                    self.ai.set_rival_city_cap(cap);
+                }
                 if rival_cities::follows(g) {
-                    rival_cities::keep(g, pid);
                     rival_eras::keep(g, pid, pace.seed, &pace.targets);
                     // Ahead of the army: it trains what the chair can build.
                     rival_arms::keep(g, pid, pace.seed);

@@ -373,3 +373,90 @@ fn idle_route_trader_skips_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix selection"
     );
 }
+
+#[test]
+fn trader_skips_royal_society_and_keeps_frozen_parity() {
+    let Some((mut game, capital)) = two_city_trade_empire() else {
+        return;
+    };
+    let other = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|&cid| cid != capital)
+        .expect("fixture: second city");
+    game.victory_conditions.science = true;
+    game.players[0].techs.insert(crate::name!("chemistry"));
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    let center = game.cities[&capital].pos;
+    let plaza_plot = game.cities[&capital]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| pos != center && game.map.tiles[&pos].district.is_none())
+        .expect("fixture: owned non-center plot for Government Plaza");
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("government_plaza"), plaza_plot);
+    game.map.tiles.get_mut(&plaza_plot).unwrap().district = Some(crate::name!("government_plaza"));
+    let royal_society = Item::Building {
+        building: crate::name!("royal_society"),
+    };
+    game.cities.get_mut(&capital).unwrap().queue = vec![royal_society.clone()];
+    game.cities.get_mut(&capital).unwrap().production = 0.0;
+    game.cities.get_mut(&other).unwrap().queue = vec![unit("warrior")];
+    game.cities.get_mut(&other).unwrap().production = 0.0;
+    {
+        let capital_base = game.city_yields(capital).production;
+        let other_base = game.city_yields(other).production;
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        adjustments.insert(
+            capital,
+            crate::rules::Yields {
+                production: 20.0 - capital_base,
+                ..Default::default()
+            },
+        );
+        adjustments.insert(
+            other,
+            crate::rules::Yields {
+                production: 12.0 - other_base,
+                ..Default::default()
+            },
+        );
+    }
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_trader_fills_the_idle_route();
+    ai.enable_royal_society_feeds_the_launch();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.keep_royal_society_launch_item(&game, 0, capital, &royal_society),
+        "fixture: capital holds Royal Society for royal-society-feeds-the-launch"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_trader_for_idle_route(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&royal_society),
+        "planning seat spares Royal Society instead of bouncing same-frame"
+    );
+    assert_eq!(
+        live_g.cities[&other].queue.first(),
+        Some(&trader()),
+        "second city receives the 1/turn idle-route Trader instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_trader_for_idle_route(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&trader()),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

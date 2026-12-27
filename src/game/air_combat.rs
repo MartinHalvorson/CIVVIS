@@ -9,6 +9,8 @@
 
 use super::*;
 
+mod patrol;
+
 #[cfg(test)]
 mod tests;
 
@@ -454,7 +456,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("invalid air strike".into());
         }
         let city = self.city_at(target);

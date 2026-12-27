@@ -604,11 +604,13 @@ def run(
     check: bool = True,
     capture: bool = True,
     timeout: Optional[float] = None,
+    env: Optional[Dict[str, str]] = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             list(args),
             cwd=str(cwd) if cwd else None,
+            env=env,
             text=True,
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
@@ -6485,6 +6487,15 @@ def index_commits(common: Path) -> Dict[str, Any]:
     once). Every `log`, `merge-base`, `status -sb` and push on the computer
     reads the same history. A later write adds a layer for the commits since,
     in about a second.
+
+    Nothing is downloaded for it. Every now and then a write merges the older
+    layers, and git looks up each commit they name. Those of a branch that was
+    squash merged and deleted here are pruned by then. The ledger's remote
+    makes any clone a partial one, which fetches what it lacks, so git fetched
+    them one by one, each with its whole history: 1.9 GB a commit, 84 GB in 11
+    minutes on 2026-12-27. Offline, git leaves out what is gone. It cannot when
+    a commit is still here and its parent is not: then the graph is written
+    anew from what the branches reach, which takes no older layer in.
     """
     info = common / "objects" / "info"
     chain = info / "commit-graphs" / "commit-graph-chain"
@@ -6497,10 +6508,24 @@ def index_commits(common: Path) -> Dict[str, Any]:
             lock.unlink()
     except OSError as error:
         return {"error": str(error)}
-    try:
-        run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", "--split", "--no-progress"))
-    except CommandError as error:
-        return {"error": str(error)}
+    report: Dict[str, Any] = {}
+    for layers in ("--split", "--split=replace"):
+        try:
+            run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", layers, "--no-progress"),
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                return report  # another writer holds the lock
+            try:
+                lock.unlink(missing_ok=True)  # the aborted write left its own
+            except OSError:
+                return report
+        else:
+            report.pop("error", None)
+            break
+    if report:
+        return report
     try:
         if chain.is_file():
             # Nothing new to add leaves the file alone: ask again in an hour.

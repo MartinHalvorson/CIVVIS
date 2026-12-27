@@ -4201,3 +4201,29 @@ The engine before this change measures **16,856 decisions /
 `0x37bb_c9b0_030d_a9c8`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v163 (2026-12-27) — a deal pays from the turn after it is signed
+
+Gold by the turn starts with the next turn of the payer, and a deal is bounded by what the
+payer earns after costs and not by the treasury. A stockpile below its cap takes the whole of
+a delivery, and a damaged or occupied city stays off the table. The rules are in
+`FIDELITY.md`, "What a deal may hold".
+
+The engine before this change measures **16,128 decisions /
+`0x37bb_c9b0_030d_a9c8`**. The corrected engine measures **16,171 decisions /
+`0x85f0_ae91_eab0_a51b`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
+## v164 (2026-12-27) — the cap comes after the fuel, and a disaster kills civilians only
+
+A full stockpile stays full while its income covers what the units and the Power Plants burn.
+Floods, storms, eruptions, reactors and fires wound support units, spare those that retreat when
+captured, and take garrison and walls from an Encampment. City-states and Free Cities need no
+Power. A visitor listed them (#11321). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,171 decisions /
+`0x85f0_ae91_eab0_a51b`**. The corrected engine measures **16,322 decisions /
+`0xe430_7440_eb29_4129`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
