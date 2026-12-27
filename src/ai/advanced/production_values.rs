@@ -941,7 +941,10 @@ impl AdvancedAi {
         counts: &EmpireCounts,
     ) -> f64 {
         let spec = &g.rules.units[unit];
-        if spec.class != "support" || unit == "military_engineer" {
+        if unit == "military_engineer" {
+            return self.military_engineer_production_value(g, pid, cid, plan, counts);
+        }
+        if spec.class != "support" {
             return -10_000.0;
         }
         if spec.anti_air_strength > 0.0 {
