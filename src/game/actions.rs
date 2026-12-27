@@ -1590,7 +1590,10 @@ impl Game {
         ) {
             return self.do_builder_operation(pid, uid, imp);
         }
-        if self.rules.improvements[imp].build_on_adjacent_plot {
+        let Some(spec) = self.rules.improvements.get(imp) else {
+            return Err("no such improvement".into());
+        };
+        if spec.build_on_adjacent_plot {
             return Err("that improvement is built from an adjacent tile".into());
         }
         let at = self.own_unit(pid, uid)?.pos;
