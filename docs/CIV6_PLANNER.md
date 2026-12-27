@@ -39,8 +39,14 @@ on saves without the setting. The desktop app always keeps the full review.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
-cannot load, loses the turn or exceeds its limits, the mod returns control
-to Civ VI. **CIVVIS stopped** reports the reason. Reload to try again.
+fails in one opponent's turn, that turn ends as it stands. The opponent has a
+new planner on its next turn, which gets the whole known map as after a
+load. One that fails again belongs to Civ VI and the Workshop priorities for
+8 turns, then for 27, then for 64. **CIVVIS partial** says so, and the other
+opponents keep their planners. If the planner cannot load, needs two minutes
+for one turn or keeps the player waiting three times in a row, the mod
+returns control of all opponents to Civ VI. **CIVVIS stopped** reports the
+reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
@@ -61,11 +67,39 @@ Keep the report outside the mod. The separate
 [Workshop staging and release procedure](CIV6_WORKSHOP.md#building-and-checking-the-item)
 uses the same gate for `vdf`. The build itself never uploads anything.
 
+### Reusing the pages tested with the site
+
+On a manual `wasm-qualify` run on `main`, leave **Engine source** blank and
+select **Keep the tested Workshop Lua**. A successful run keeps the generated
+pages and reports for three days. In a checkout of that run's exact commit,
+with GitHub CLI signed in to the trusted repository, replace the `--refresh`
+command above with
+
+```sh
+python3 tools/workshop_planner.py --from-run "$RUN_ID" > /tmp/CivvisPlannerReport.json
+```
+
+Use the numeric Actions run ID. This checks the revision, source fingerprint,
+recorded decisions, site comparison and page hashes before replacing the
+local cache. A missing or mismatched artifact stops the command and leaves
+the old cache alone. Stop packaging if it fails. Use the local build above
+when a fresh compilation is intended. The two compilers may produce different
+page hashes even from identical sources. Both paths still require the build,
+verification and live site check before a Steam upload.
+
+### What the build checks
+
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
-2. For every plan, run the recorded opening and midgame in the native process
-   and the memory entry point. Compare the planner settings and every ordered
-   action, including replans.
+2. Run every plan on every `live_mirror*events.jsonl` recording in
+   `tests/fixtures/differential`. The opening and midgame are joined by two
+   battles. On turn 101 a rival goes from a legal target to an active enemy
+   between decisions. On turns 185 and 186 a Winged Hussar lands beside
+   Macedon's last city and the city falls to zero health with Religious
+   Victory disabled. Compare the planner settings and every ordered action
+   between the native process and the memory entry point, including replans.
+   These are recorded boards. The next observation comes from the recording,
+   so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
    compare every output byte, including the genome and frame headers.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
