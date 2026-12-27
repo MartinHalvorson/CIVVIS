@@ -4765,7 +4765,7 @@ const DEBUG_READS = {
   my_grievances: "My Grievances against it", grievances_against_me: "Its Grievances against me",
   opinion_of_me: "Its opinion of me, from its agenda", relationship_opinion_of_me: "Its opinion of me, from our relations",
 };
-const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "victory_eta",
+const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "rival_envoys", "victory_eta",
   "p10_amenity_city", "odds_start", "odds_handicap_elo", "odds_prior_elo", "odds_standing_elo"]);
 const debugReadName = key => DEBUG_READS[key] || key.replaceAll("_", " ");
 function debugReadsOffered(readable) {

@@ -821,6 +821,23 @@ function pediaSpeedNote(entry) {
   return `<div class="pedia-note">Costs are for Standard speed. This game runs at ${titleCase(state.game_speed)} speed, where they are ${percent}% of that.</div>`;
 }
 
+// Who a city-state follows, and the number of Envoys there is to beat.
+function suzerainWords(player, short = false) {
+  const most = player.rival_envoys || 0;
+  if (player.suzerain === 0) return `${short ? "you" : "You are its Suzerain"}${most ? ` · the next has ${most}` : ""}`;
+  if (player.suzerain === null || player.suzerain === undefined)
+    return `${short ? "none" : "No Suzerain"}${most ? ` · the most anyone else has is ${most}` : ""}`;
+  return `${short ? "" : "Suzerain: "}${(state.players[player.suzerain] || {}).civ || "another"}${most ? `, with ${most}` : ""}`;
+}
+// What a Trade Route pays the city it starts from, running or on offer.
+function routeYields(route) {
+  return Object.entries(route.yields || {}).filter(([, much]) => much > 0);
+}
+function routePays(route, home) {
+  const pays = routeYields(route).map(([kind, much]) => `+${Math.round(much * 10) / 10} ${titleCase(kind)}`);
+  return pays.length ? `Pays ${home} ${pays.join(", ")} a turn. ` : "";
+}
+
 // What a city-state brings at 1, 3 and 6 Envoys and to its Suzerain, in the
 // Civilopedia's own words, with a tick on what the player already has.
 function cityStateGains(player, mine) {

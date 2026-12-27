@@ -3052,6 +3052,14 @@ state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type
 assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
 assert.match(empireCityStates(), /cs-gain has[^]*✓ 1 Envoy:[^]*\+2 Gold[^]*>3 Envoys:[^]*>As Suzerain:/);
 assert.doesNotMatch(empireCityStates(), /✓ 3 Envoys|✓ As Suzerain|How to be Suzerain/);
+// The Envoys that count are the engine's figure, the Governor Amani included,
+// and the card says how many there are to beat.
+Object.assign(state.players.at(-1), {my_envoys: 6, rival_envoys: 14, suzerain: 0});
+assert.match(empireCityStates(), /You have <b>6<\/b> Envoys here · You are its Suzerain · the next has 14</);
+state.players.at(-1).suzerain = null;
+assert.match(empireCityStates(), /No Suzerain · the most anyone else has is 14</);
+assert.equal(suzerainWords({suzerain: 1, rival_envoys: 14}), "Suzerain: Zanzibar, with 14");
+assert.equal(suzerainWords({suzerain: 0, rival_envoys: 0}, true), "you");
 // With every slot full, the cards in hand are not said to be slotted.
 const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
 const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
@@ -3116,6 +3124,9 @@ assert.equal(enemiesInWords([{civ: "Granada", is_minor: true}]), "Granada");
   assert.equal(trackLabel({id: "score", label: "Score"}, {id: 1, team: null}), "Score");
   state.players = before;
 }
+// A running Trade Route says what it pays, in the words of one on offer.
+assert.equal(routePays({yields: {food: 0, production: 2.04, gold: 6}}, "Susa"), "Pays Susa +2 Production, +6 Gold a turn. ");
+assert.equal(routePays({yields: null}, "Susa"), "");
 const civs = ["Korea", "Kongo", "Rome", "Austria", "Australia"];
 assert.deepEqual(civs.map(civ => ribbonTag(civ, civs)), ["KOR", "KON", "RO", "AUSTRI", "AUSTRA"]);
 // The last phase has no next one.
@@ -3162,7 +3173,7 @@ class PlayerScreens(unittest.TestCase):
         lines = [next(line for line in source.splitlines() if line.startswith(start))
                  for start in ("function titleCase(", "const governorWords = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
@@ -3181,7 +3192,7 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([cut("const ERA_NAMES = ", ";\n"), cut("function titleCase(", "\n")] + [
             cut("function " + name + "(", "\n}\n") for name in (
                 "repairedThing", "itemName", "itemPlainName", "formationName", "itemNote", "yieldWords",
-                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "listInWords", "onTeam", "teamOf", "trackLabel", "enemiesInWords",
+                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "routeYields", "routePays", "listInWords", "onTeam", "teamOf", "trackLabel", "enemiesInWords",
                 "fdMonogram", "ribbonTag", "empireClimate", "dealWords", "empireHistory")])
         done = subprocess.run([NODE, "-e", LATE_SCREEN_SCENARIOS.replace("__CODE__", code)],
                               capture_output=True, text=True, timeout=60)

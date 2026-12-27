@@ -30846,17 +30846,15 @@ function empireCityStates() {
     .filter(player => player.is_minor && !player.is_barbarian && player.alive
       && metPlayer(player))
     .map(player => {
-      const mine = envoys.get(player.id) || player.my_envoys || 0;
-      const suzerain = player.suzerain === null || player.suzerain === undefined
-        ? "No Suzerain" : player.suzerain === 0 ? "You are its Suzerain"
-        : `Suzerain: ${(state.players[player.suzerain] || {}).civ || "another"}`;
+      // What counts here, the Governor Amani included, not what was sent.
+      const mine = player.my_envoys ?? envoys.get(player.id) ?? 0;
       const actions = [];
       if (envoyOffers.has(player.id)) actions.push(empireAct(envoyOffers.get(player.id), "◈ Send envoy", "primary"));
       if (levy.has(player.id)) actions.push(empireAct(levy.get(player.id), `⚔ Levy military${levyPrice(levy.get(player.id))}`, "", LEVY_WORDS));
       return empireCard({
         title: player.civ, kind: titleCase(player.cs_type || "city-state"),
         cls: player.suzerain === 0 ? "filled" : "",
-        note: `<div class="empire-meter">You have <b>${mine}</b> Envoy${mine === 1 ? "" : "s"} here · ${suzerain}</div>` +
+        note: `<div class="empire-meter">You have <b>${mine}</b> Envoy${mine === 1 ? "" : "s"} here · ${suzerainWords(player)}</div>` +
           (quests.has(player.id) ? `Quest, for an Envoy: ${escapeAttr(quests.get(player.id))}` : "") +
           cityStateGains(player, mine),
         actions,
@@ -30872,7 +30870,7 @@ function empireTrade() {
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || "an unseen city";
   const active = (me.routes || []).map(route => empireCard({
     title: `${cityName(route.origin)} → ${cityName(route.dest)}`, kind: "Active route",
-    cls: "filled", note: `Runs until turn ${route.ends}.`,
+    cls: "filled", note: `${routePays(route, cityName(route.origin))}Runs until turn ${route.ends}.`,
   }));
   const traderHome = unit => {
     const trader = state.units.find(candidate => candidate.id === unit);
@@ -30882,15 +30880,14 @@ function empireTrade() {
   };
   // What a route pays is the reason to choose it, so the best stand first. A
   // city nobody of ours has seen is no choice to put to a player.
-  const pays = a => Object.entries(a.yields || {}).filter(([, much]) => much > 0);
+  const pays = routeYields;
   const worth = a => pays(a).reduce((sum, [, much]) => sum + much, 0);
   const choices = legalFor("trade_route"), seen = choices.filter(a => state.cities.some(city => city.id === a.city));
   const offers = seen.sort((one, other) => worth(other) - worth(one)).map(a => {
     const home = traderHome(a.unit) || `Trader #${a.unit}`;
     return empireCard({
       title: `${home} → ${cityName(a.city)}`, kind: "New route",
-      note: pays(a).length ? `Pays ${home} ${pays(a).map(([kind, much]) => `+${Math.round(much * 10) / 10} ${titleCase(kind)}`).join(", ")} a turn`
-        : "A Trader is ready to go.",
+      note: routePays(a, home) || "A Trader is ready to go.",
       actions: [empireAct(a, "Establish", "primary")],
     });
   });
@@ -31338,9 +31335,7 @@ function drawDiplomacy() {
       // meters that all read zero.
       const meters = player.is_minor
         ? meter("Your envoys", player.my_envoys || 0) +
-          meter("Suzerain", player.suzerain === 0 ? "you"
-            : player.suzerain === null || player.suzerain === undefined ? "none"
-            : (state.players[player.suzerain] || {}).civ || "another") +
+          meter("Suzerain", suzerainWords(player, true)) +
           meter("Cities", player.cities) +
           meter("Military", Math.round(player.military))
         : meter("Opinion of you", opinion, opinion > 0 ? "good" : opinion < 0 ? "bad" : "") +
