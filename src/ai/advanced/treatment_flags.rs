@@ -945,6 +945,9 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `patronage-prices-named-great-people`; see
+        /// `advanced/patronage_prices_named_great_people.rs`.
+        patronage_prices_named_great_people => enable_patronage_prices_named_great_people, disable_patronage_prices_named_great_people;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

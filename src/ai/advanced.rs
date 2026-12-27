@@ -8112,6 +8112,11 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `patronage-prices-named-great-people`: replace the raw
+    /// `person.effects.values().sum() * 12.0` patronage formula with
+    /// board-scaled effect valuation and rival-snipe urgency. See
+    /// `advanced/patronage_prices_named_great_people.rs`. Opt-in.
+    patronage_prices_named_great_people: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10834,6 +10839,9 @@ mod launch_pad_holds_its_queue;
 mod palace_makes_room_for_the_music;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
+/// `patronage-prices-named-great-people`: see
+/// `advanced/patronage_prices_named_great_people.rs`.
+mod patronage_prices_named_great_people;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
 /// less finishes first at full health. See `advanced/paused_district_finish.rs`.
 mod paused_district_finish;
@@ -11877,6 +11885,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            patronage_prices_named_great_people: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -15808,11 +15817,13 @@ impl AdvancedAi {
             // See `tally_great_people`: on the tally seat any Great Person the
             // bank can carry is worth its five points; the price still rises
             // with the missing points, so a near recruit stays the better buy.
-            let limit = self.patronage_close_limit(affinity);
+            let base_limit = self.patronage_close_limit(affinity);
             if affinity < 0.0 {
                 continue;
             }
-            let effect_value = person.effects.values().sum::<f64>() * 12.0;
+            let (affinity, effect_value, limit) = self.patronage_named_great_person_pricing(
+                g, pid, kind, person, strategy, cost, affinity, base_limit,
+            );
             for (currency, bank, reserve) in [
                 ("gold", g.players[pid].gold, gold_reserve),
                 ("faith", g.players[pid].faith, faith_reserve),
