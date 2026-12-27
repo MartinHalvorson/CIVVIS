@@ -63,25 +63,27 @@ class WorkshopCertification(unittest.TestCase):
         self.assertTrue(controller.relevant(None))  # missing comparison
         self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
 
-    def test_lane_loaders_invalidate_cached_replays_and_trigger_qualification(self):
+    def test_lane_loaders_and_battle_geometry_invalidate_cached_replays_and_trigger_qualification(self):
         import check_workshop_controller as controller
         import civ6_hotseat as hotseat
+        from civ6_tactics_ledger import hex_distance
         import workshop_planner as planner
 
         flow = (FLOWS / "wasm-qualify.yml").read_text()
         paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0].splitlines()
         # Exercise the cache key without writing to the checkout or reading all
-        # the game data. Only one native loader's contents change at a time.
+        # the game data. Change just one dependency at a time.
         edits = {}
         with patch.object(Path, "read_bytes", lambda file: edits.get(file, b"unchanged")):
             baseline = planner.source_id()
-            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value):
+            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value, hex_distance):
                 file = Path(inspect.getsourcefile(read)).resolve()
                 name = file.relative_to(ROOT).as_posix()
                 with self.subTest(path=name), patch.dict(edits, {file: b"changed"}):
                     self.assertNotEqual(planner.source_id(), baseline)
                     self.assertIn("      - " + name, paths)
-                    self.assertTrue(controller.relevant({name}))
+                    if read is not hex_distance:
+                        self.assertTrue(controller.relevant({name}))
 
     def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
         import check_workshop_controller as controller
@@ -163,7 +165,7 @@ class WorkshopCertification(unittest.TestCase):
         for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", str(CHECK),
                      "tools/workshop_archive.py", "tools/test_workshop_archive.py",
                      "tools/civ6_control/planner/**", "tools/workshop_planner.py",
-                     "tools/workshop_sources.py", "tools/test_workshop_sources.py"):
+                     "tools/workshop_sources.py", "tools/test_workshop_sources.py", "tools/test_workshop_battles.py"):
             self.assertIn("      - " + path + "\n", paths)
         self.assertNotIn("src/**", paths)
         self.assertIn("test_workshop_*.py", (ROOT / CHECK).read_text())
