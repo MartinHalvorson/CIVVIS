@@ -26704,9 +26704,22 @@ end
 -- B at t202 (12 -> 19), all three at t222. So from `DiploRacerBraceWarned`
 -- (14) a recorded rival B on us at the last session (`wc_b_on_us`) braces
 -- too.
+--
+-- ★★★ AT A TABLE THAT DOES NOT VOTE AS ONE, NO BRACE BELOW 17.
+-- `racer-wastes-no-late-ballot` (`RacerWastesNoBallot`), off unless armed.
+-- The brace pays only when option B carries, and it gives up the claim and the
+-- named winner. Over 631 sessions of the Quick table with our seat leading on
+-- 14 to 16 points B carried against it in 15, whatever it had drawn the
+-- session before; on 17 to 19 in 65 of 319, most of them the all-in vote of a
+-- seat one session from losing. In 68 filmed sessions B carried 11 times. The
+-- same 288 whole games: 157 won with the brace as above, 174 with one that
+-- waits for `DiploRacerBraceFrom` (17) and takes no earlier vote for a warning.
 CivvisRacerBraces = function(ourPoints, config, warned, passed)
 	config = type(config) == "table" and config or {};
 	local points = tonumber(ourPoints) or 0;
+	if config.RacerWastesNoBallot == true then
+		return points >= (tonumber(config.DiploRacerBraceFrom) or 17);
+	end
 	if points >= (tonumber(config.DiploRacerGangSelf) or 16) then return true; end
 	-- A B that CARRIED on us is no warning: the rivals relax after a gang
 	-- that landed and press after one that failed. Of today's warned

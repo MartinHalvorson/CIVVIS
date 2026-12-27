@@ -1668,6 +1668,9 @@ def build_config(args: argparse.Namespace) -> dict:
         # bank over the ordinary resolutions and repeats the vote that won one
         # before (`CivvisRacerIdleVotes`, `CivvisRacerLastWinner`).
         "RacerSpendsIdleFavor": mod_gene_on(args, "racer-spends-its-idle-favor"),
+        # `racer-wastes-no-late-ballot`: near the Diplomatic Victory such a seat
+        # votes against itself only from 17 points (`CivvisRacerBraces`).
+        "RacerWastesNoBallot": mod_gene_on(args, "racer-wastes-no-late-ballot"),
         # `military-alliance-shield` (src/ai/advanced/military_alliance_shield.rs):
         # its Military Alliance ask reaches the host on every lane. The live
         # binary keeps only that desk's own ask while the tag is armed.
@@ -8560,6 +8563,7 @@ MOD_KEY_GENES = (
     "domination-and-adaptive-race-the-congress",
     "racer-names-the-likely-winner",
     "racer-spends-its-idle-favor",
+    "racer-wastes-no-late-ballot",
     "military-alliance-shield",
     "military-alliance-shield-2",
 )

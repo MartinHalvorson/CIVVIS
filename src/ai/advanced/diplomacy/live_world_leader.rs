@@ -22,6 +22,10 @@
 //!   vote against the leading rival and keeps its Favor. Under
 //!   `racer-names-the-likely-winner` that free vote is an `A` for the leading
 //!   rival below [`GANGED_DVP`]: whoever names the winner earns a point.
+//! - From [`BRACE_DVP`] points it votes `B` on itself with one vote, for the
+//!   point that earns if the others vote it down. Under
+//!   `racer-wastes-no-late-ballot` that waits for [`LATE_BRACE_DVP`]. (The mod
+//!   also does it from 14 points after any vote on it; not modelled.)
 //! - Any other seat keeps [`CLAIM_RESERVE`] Favor back and votes `B` on the
 //!   leading rival with three votes, or with half its Favor from
 //!   [`VOTE_FLOOR_DVP`] points on (all of it from [`MATCH_POINT_DVP`]). It
@@ -47,6 +51,10 @@ use crate::game::CongressResolution;
 const GANGED_DVP: i64 = 16;
 /// The votes below which a racing seat saves its Favor for the next session.
 const RACE_VOTES: u32 = 8;
+/// `DiploRacerGangSelf`: from here on the mod votes against its own seat.
+const BRACE_DVP: i64 = 16;
+/// `DiploRacerBraceFrom`: the same under `racer-wastes-no-late-ballot`.
+const LATE_BRACE_DVP: i64 = 17;
 /// `DiploVictoryClaimReserve`.
 const CLAIM_RESERVE: f64 = 120.0;
 /// `DiploVictoryVoteFloor`.
@@ -159,13 +167,17 @@ impl AdvancedAi {
         let against = |votes| (format!("B:{leader}"), votes);
 
         let ballot = if self.races_the_congress() {
-            let kept = if ours + 3 >= crate::game::DIPLOMATIC_VICTORY_POINTS {
-                0.0
-            } else {
-                session.resolutions.len().saturating_sub(1) as f64 * g.congress_vote_cost(3)
-            };
+            let kept = session.resolutions.len().saturating_sub(1) as f64 * g.congress_vote_cost(3);
             let votes = votes_for(favor - kept);
-            if (points < GANGED_DVP || ours > points) && votes >= RACE_VOTES {
+            let brace_from = if self.racer_wastes_no_late_ballot {
+                LATE_BRACE_DVP
+            } else {
+                BRACE_DVP
+            };
+            let open = points < GANGED_DVP || ours > points;
+            if open && ours >= brace_from {
+                (format!("B:{pid}"), 1)
+            } else if open && votes >= RACE_VOTES {
                 claim(votes)
             } else if self.racer_names_the_likely_winner && points < GANGED_DVP {
                 (format!("A:{leader}"), 1)
@@ -269,15 +281,36 @@ mod tests {
         let g = session(14, 400.0, 9);
         let diplomat = seat(Some(VictoryTarget::Diplomacy));
         assert_eq!(ballot(&diplomat, &g), Some(("A:0".into(), 11)));
-        // Three points from the finish nothing is kept back.
-        let g = session(17, 400.0, 9);
-        assert_eq!(ballot(&diplomat, &g), Some(("A:0".into(), 12)));
+        // From sixteen points the mod votes against its own seat.
+        let g = session(16, 400.0, 9);
+        assert_eq!(ballot(&diplomat, &g), Some(("B:0".into(), 1)));
         // Too few votes to win: the free one, and the Favor is kept.
         let g = session(14, 100.0, 9);
         assert_eq!(ballot(&diplomat, &g), Some(("B:4".into(), 1)));
         // A rival ahead at sixteen meets everybody's vote.
         let g = session(14, 400.0, 16);
         assert_eq!(ballot(&diplomat, &g), Some(("B:4".into(), 1)));
+    }
+
+    #[test]
+    fn a_seat_near_the_finish_wastes_no_ballot() {
+        let cast = |armed: bool, points: i64, favor: f64, lead: i64| {
+            let mut ai = seat(Some(VictoryTarget::Diplomacy));
+            if armed {
+                ai.enable_racer_wastes_no_late_ballot();
+            }
+            ballot(&ai, &session(points, favor, lead)).expect("a ballot")
+        };
+        // On sixteen it claims instead of voting against itself.
+        assert_eq!(cast(false, 16, 400.0, 9), ("B:0".into(), 1));
+        assert_eq!(cast(true, 16, 400.0, 9), ("A:0".into(), 11));
+        assert_eq!(cast(true, 17, 400.0, 9), ("B:0".into(), 1));
+        // Without the Favor for a claim the free vote goes to the leader's name.
+        assert_eq!(cast(false, 16, 60.0, 9), ("B:0".into(), 1));
+        assert_eq!(cast(true, 16, 60.0, 9), ("B:4".into(), 1));
+        // Below sixteen both are the same.
+        assert_eq!(cast(true, 8, 60.0, 9), cast(false, 8, 60.0, 9));
+        assert_eq!(cast(true, 15, 400.0, 9), cast(false, 15, 400.0, 9));
     }
 
     #[test]

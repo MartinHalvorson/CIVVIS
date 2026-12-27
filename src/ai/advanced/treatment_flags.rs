@@ -795,6 +795,11 @@ impl AdvancedAi {
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
         /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
         racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
+        /// Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic
+        /// Victory a racing seat votes against itself only from 17 points;
+        /// see `CivvisRacerBraces` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_wastes_no_late_ballot => enable_racer_wastes_no_late_ballot, disable_racer_wastes_no_late_ballot;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
