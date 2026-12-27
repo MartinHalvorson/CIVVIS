@@ -126,7 +126,14 @@ impl AdvancedAi {
             "heartbeat_of_steam" => {
                 let weight = if is_science { 18.0 } else { 13.0 };
                 let base = if is_science { 145.0 } else { 70.0 };
-                base + campus_adj * weight
+                let steam_floor_bonus = if campus_adj >= 18.0 {
+                    140.0
+                } else if campus_adj >= 8.0 && !at_major_war {
+                    120.0
+                } else {
+                    0.0
+                };
+                base + steam_floor_bonus + campus_adj * weight
             }
             "reform_the_coinage" => {
                 let per_route = if is_diplomacy || is_culture {

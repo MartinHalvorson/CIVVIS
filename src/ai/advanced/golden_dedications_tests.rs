@@ -104,3 +104,16 @@ fn industrial_science_seat_with_campuses_picks_heartbeat_of_steam() {
         g.players[0].dedications
     );
 }
+
+#[test]
+fn culture_seat_overrides_conquest_dedication_list_for_wish_you_were_here() {
+    let (mut g, _) = golden_board(7); // Information era
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_golden_dedication_serves_the_conquest();
+    culture.dedicate_the_age(&mut g, 0);
+    assert!(
+        g.players[0].dedications.contains("wish_you_were_here"),
+        "Live Culture seat with golden-dedication-serves-the-conquest enabled must still pick Wish You Were Here over Sky and Stars; got {:?}",
+        g.players[0].dedications
+    );
+}
