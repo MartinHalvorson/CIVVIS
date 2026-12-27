@@ -19851,6 +19851,11 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	-- from this request, without another simulation or unit lookup.
 	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesAttacks()
 			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
+		-- Next turn the same Horseman had a one-step route quoted for
+		-- turn two. Keep the request, but there is no spend to wait for.
+		local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
+		if payload.native_move_path_destination_matches_order == true and first and first.turn > 1
+				and stop and stop.x == payload.unit_x and stop.y == payload.unit_y then return nil; end
 		return nil, payload.attacks;
 	end
 end;

@@ -711,6 +711,24 @@ do
 	assert(attack())
 	check("no wait without a combat forecast", frames.pendingSpend, nil)
 	forecast = { damage_to_defender = 54 }
+	-- Turn 97 has a valid melee preview at range one but the route
+	-- puts the first step on turn two. Still request the operation.
+	local annotate, matches = ledger.annotateMeleePath, true
+	ledger.annotateMeleePath = function(unit, x, y, modifiers, payload)
+		annotate(unit, x, y, modifiers, payload)
+		payload.native_move_path_destination_matches_order = matches
+		payload.native_move_path_first_step = { x = x, y = y, turn = 2 }
+		payload.native_move_path_this_turn_end = { x = rider.x, y = rider.y, turn = 1 }
+	end
+	local count = #host.ops
+	assert(attack())
+	check("still request a legal adjacent blow", #host.ops, count + 1)
+	check("no wait for a move quoted next turn", frames.pendingSpend, nil)
+	matches = false
+	assert(attack())
+	beginFrame(12)
+	check("a mismatched quote does not skip the wait", frames.current, 0)
+	ledger.annotateMeleePath = annotate
 	CivvisControlConfig.SoloEmbedded = nil
 	assert(attack())
 	check("a non-Solo melee keeps its timing", frames.pendingSpend, nil)
