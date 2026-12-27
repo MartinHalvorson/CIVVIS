@@ -3,7 +3,7 @@
 //! choose").
 
 use super::operation_odds::{self, Escape};
-use super::{Game, Spy, SpyMission};
+use super::{Action, Game, Spy, SpyMission};
 use crate::name::Name;
 
 /// The shipped `Districts.TravelTime` of every way out of a city, slowest first:
@@ -21,83 +21,66 @@ fn on_the_run(spy: u32) -> String {
 }
 
 impl Game {
-    /// Every way out of `city` with the turns home by it, slowest first. A district
-    /// counts once it is finished, and not while it is pillaged.
-    fn ways_out(&self, city: u32) -> Vec<(Name, u32)> {
+    /// Every way out of `city`, slowest first: `(district, turns home, rows)`. A district
+    /// counts once it is finished, pillaged or not (`HasDistrict`, `2e0b8c`), and with
+    /// `begun` as soon as its ground is broken.
+    fn ways_out(&self, city: u32, begun: bool) -> Vec<(Name, u32, usize)> {
         let Some(city) = self.cities.get(&city) else {
             return Vec::new();
         };
         let center = crate::name!("city_center");
         WAYS_OUT
             .into_iter()
-            .map(|(family, turns)| (Name::new(family), turns))
-            .filter(|(family, _)| {
-                self.city_has_active_district_family(city, *family)
-                    && !(*family == center && city.center_pillaged)
+            .map(|(family, turns, rows)| (Name::new(family), turns, rows))
+            .filter(|(family, ..)| {
+                *family == center
+                    || self.city_has_district_family(city, *family)
+                    || begun && self.city_has_district_or_foundation_family(city, *family)
             })
             .collect()
     }
 
-    /// Where the police wait: at one way out of the city, each as often as 5 less its
-    /// `TravelTime` (`ae7d54` in the shipped library, "Police Exit Covered").
+    /// Where the police wait (`ae7d54` in the shipped library, "Police Exit Covered"). They
+    /// go through the rows of `Districts` and pick one that the city has, each as often as
+    /// 5 less its `TravelTime`. Nobody can leave by the row of a district that the city's
+    /// own only stands for, and there they wait in vain: `None`.
     pub(super) fn police_watch(&mut self, city: u32) -> Option<Name> {
-        let ways = self.ways_out(city);
+        let ways = self.ways_out(city, false);
         let weight = |turns: u32| 5 - turns as usize;
-        let all: usize = ways.iter().map(|(_, turns)| weight(*turns)).sum();
-        if all == 0 {
-            return None;
-        }
+        let all = (ways.iter())
+            .map(|(_, turns, rows)| weight(*turns) * rows)
+            .sum::<usize>()
+            .max(1);
         let mut at = self.rng.below(all);
-        ways.into_iter().find_map(|(way, turns)| {
-            let here = at < weight(turns);
-            at = at.saturating_sub(weight(turns));
-            here.then_some(way)
-        })
-    }
-
-    /// The ways a computer player's Spy draws from: the game lists the city's districts
-    /// with a `TravelTime` and does not ask whether they stand (`b04898`, "Spy
-    /// EscapeRoute"). The police only wait in one that does.
-    fn ways_a_computer_takes(&self, city: u32) -> Vec<Name> {
-        let Some(city) = self.cities.get(&city) else {
-            return Vec::new();
-        };
-        WAYS_OUT
-            .into_iter()
-            .map(|(family, _)| Name::new(family))
-            .filter(|family| {
-                *family == crate::name!("city_center")
-                    || self.city_has_district_or_foundation_family(city, *family)
-            })
-            .collect()
+        for (way, turns, rows) in ways {
+            if at < weight(turns) * rows {
+                return (at < weight(turns)).then_some(way);
+            }
+            at -= weight(turns) * rows;
+        }
+        None
     }
 
     /// `spy` has been seen at `mission` and must run. A person is asked which way. A
-    /// computer player's Spy takes any way at random.
+    /// computer player's Spy takes any at random, and a district still being built is one
+    /// to it (`b04898`, "Spy EscapeRoute"), where the police never wait.
     pub(super) fn spy_must_run(&mut self, spy: &Spy, mission: &SpyMission, prize: bool) {
-        let ways = if self.is_human_seat(spy.owner) {
-            let ways = self.ways_out(mission.city);
-            if ways.len() > 1 {
-                self.players[spy.owner]
-                    .counters
-                    .insert(on_the_run(spy.id), 1 + i64::from(prize));
-                return;
-            }
-            ways.into_iter().map(|(way, _)| way).collect()
-        } else {
-            self.ways_a_computer_takes(mission.city)
-        };
-        let way = match ways.len() {
-            0 => crate::name!("city_center"),
-            1 => ways[0],
-            count => ways[self.rng.below(count)],
-        };
-        self.spy_runs(spy.id, way, prize);
+        let person = self.is_human_seat(spy.owner);
+        let ways = self.ways_out(mission.city, !person);
+        if person && ways.len() > 1 {
+            self.players[spy.owner]
+                .counters
+                .insert(on_the_run(spy.id), 1 + i64::from(prize));
+            return;
+        }
+        let at = self.rng.below(ways.len().max(1));
+        if let Some((way, ..)) = ways.get(at) {
+            self.spy_runs(spy.id, *way, prize);
+        }
     }
 
-    /// The ways `spy` may choose between, with the turns home by each. Empty unless it
-    /// has been detected this turn.
-    pub(crate) fn ways_for_the_spy(&self, spy: &Spy) -> Vec<(Name, u32)> {
+    /// The ways `spy` may choose between. Empty unless it has been detected this turn.
+    pub(super) fn ways_for_the_spy(&self, spy: &Spy) -> Vec<Name> {
         match &spy.mission {
             Some(mission)
                 if spy.captured_by.is_none()
@@ -105,10 +88,26 @@ impl Game {
                         .counters
                         .contains_key(&on_the_run(spy.id)) =>
             {
-                self.ways_out(mission.city)
+                (self.ways_out(mission.city, false).into_iter())
+                    .map(|(way, ..)| way)
+                    .collect()
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The orders that answer for `spy`. A seat's own board does not show the districts of
+    /// a rival city and has them from the game's ([`Game::spy_menus_abroad`]).
+    pub(super) fn escapes_on_offer(&self, spy: &Spy) -> Vec<Action> {
+        if let Some((_, menu)) = self.spy_menus.get(&spy.id) {
+            return (menu.iter())
+                .filter(|action| matches!(action, Action::SpyEscape { .. }))
+                .cloned()
+                .collect();
+        }
+        (self.ways_for_the_spy(spy).into_iter())
+            .map(|by| Action::SpyEscape { spy: spy.id, by })
+            .collect()
     }
 
     pub(in crate::game) fn do_spy_escape(
@@ -121,7 +120,11 @@ impl Game {
         let Some(spy) = spy else {
             return Err("no such Spy".into());
         };
-        if !self.ways_for_the_spy(spy).iter().any(|(by, _)| *by == way) {
+        let run = Action::SpyEscape {
+            spy: spy_id,
+            by: way,
+        };
+        if !self.escapes_on_offer(spy).contains(&run) {
             return Err("the Spy cannot leave that way".into());
         }
         let prize = self.players[pid].counters.remove(&on_the_run(spy_id)) == Some(2);
@@ -167,8 +170,8 @@ impl Game {
                 }
                 let turns = WAYS_OUT
                     .iter()
-                    .find(|(family, _)| way == *family)
-                    .map_or(4, |(_, turns)| *turns);
+                    .find(|(family, ..)| way == *family)
+                    .map_or(4, |(_, turns, _)| *turns);
                 self.spy_return_home(spy_id, turns);
             }
             Escape::Captured => self.spy_is_caught(&spy, &mission, true, false),

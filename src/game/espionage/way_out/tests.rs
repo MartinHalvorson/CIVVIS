@@ -64,17 +64,14 @@ fn a_person_picks_among_the_exits_that_stand() {
         game.legal_spy_actions(0, spy)
     );
 
+    // A pillaged one is a way out as well; one it does not have is not.
     let site = game.cities[&target].districts.0[0].1[0];
-    let gone = game.cities[&target].districts.0[0].0.to_string();
     game.map.tiles.get_mut(&site).unwrap().pillaged = true;
     game.board_written();
-    assert!(
-        !ways(&game, spy).contains(&gone),
-        "a pillaged {gone} is no way out"
-    );
+    assert_eq!(ways(&game, spy).len(), 3);
     let shut = Action::SpyEscape {
         spy,
-        by: Name::new(&gone),
+        by: crate::name!("commercial_hub"),
     };
     assert!(game.apply(0, &shut).is_err());
     let foot = Action::SpyEscape {
@@ -93,8 +90,10 @@ fn a_person_picks_among_the_exits_that_stand() {
 fn a_quicker_way_home_is_a_riskier_one() {
     let (mut game, _, spy, mission) = seen(774_302, &["aerodrome", "harbor", "commercial_hub"]);
     let start = game.spies[&spy].clone();
-    let mut got_away = Vec::new();
-    for (way, turns) in WAYS_OUT {
+    // The rows of `Districts` weigh 1 for the City Center, 2 each for the Commercial Hub
+    // and the Suguba, 3 each for the Harbor, the Dockyard and the Cothon, 4 for the
+    // Aerodrome: 18 in all.
+    for ((way, turns, _), watched) in WAYS_OUT.into_iter().zip([1.0, 2.0, 3.0, 4.0]) {
         let mut home = 0;
         for _ in 0..3_000 {
             game.spies.insert(spy, start.clone());
@@ -106,15 +105,11 @@ fn a_quicker_way_home_is_a_riskier_one() {
                 home += 1;
             }
         }
-        got_away.push(home);
-    }
-    // 135 of 216 rolls reach 10 and 35 reach 14, which is asked where the police wait.
-    for (home, watched) in got_away.iter().zip([0.1, 0.2, 0.3, 0.4]) {
-        let odds = (135.0 - 100.0 * watched) / 216.0;
-        let expected = 3_000.0 * odds;
+        // 135 of 216 rolls reach 10 and 35 reach 14, which is asked where the police wait.
+        let expected = 3_000.0 * (135.0 - 100.0 * watched / 18.0) / 216.0;
         assert!(
-            (f64::from(*home) - expected).abs() < 110.0,
-            "{got_away:?}: {expected} of 3,000"
+            (f64::from(home) - expected).abs() < 110.0,
+            "{way}: {home} of 3,000, {expected} expected"
         );
     }
 }
@@ -193,42 +188,35 @@ fn a_mission_that_is_done_helps_the_spy_get_away() {
     }
 }
 
-/// A computer player's Spy also flies out of an Aerodrome that is still being built or lies
-/// in ruins, where the police never wait. A person is not offered it.
+/// A computer player's Spy also flies out of an Aerodrome that is still being built, where
+/// the police never wait. A person is not offered it.
 #[test]
 fn a_computer_takes_ways_that_do_not_stand() {
-    for pillaged in [true, false] {
-        let (mut game, target, spy, mission) = seen(774_306, &["aerodrome"]);
-        let aerodrome = crate::name!("aerodrome");
-        let city = game.cities.get_mut(&target).unwrap();
-        let site = city.districts.0[0].1[0];
-        if !pillaged {
-            city.districts.remove(aerodrome);
-        }
-        let tile = game.map.tiles.get_mut(&site).unwrap();
-        tile.pillaged = pillaged;
-        if !pillaged {
-            tile.district = None;
-            tile.district_foundation = Some(crate::world::DistrictFoundation {
-                district: aerodrome,
-                cost: 100.0,
-            });
-        }
-        game.board_written();
-        let start = game.spies[&spy].clone();
-        let mut by_air = 0;
-        for _ in 0..2_000 {
-            game.spies.insert(spy, start.clone());
-            game.spy_must_run(&start, &mission, false);
-            by_air +=
-                u32::from(game.spies.get(&spy).is_some_and(|spy| {
-                    spy.captured_by.is_none() && spy.ready_turn == game.turn + 1
-                }));
-        }
-        // Half of them go that way, and 135 of 216 rolls let one go.
-        assert!(by_air.abs_diff(625) < 90, "pillaged {pillaged}: {by_air}");
-        game.spies.insert(spy, start);
-        by_person(&mut game, spy, &mission);
-        assert!(game.legal_spy_actions(0, spy).is_empty());
+    let (mut game, target, spy, mission) = seen(774_306, &["aerodrome"]);
+    let aerodrome = crate::name!("aerodrome");
+    let city = game.cities.get_mut(&target).unwrap();
+    let site = city.districts.0[0].1[0];
+    city.districts.remove(aerodrome);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.district = None;
+    tile.district_foundation = Some(crate::world::DistrictFoundation {
+        district: aerodrome,
+        cost: 100.0,
+    });
+    game.board_written();
+    let start = game.spies[&spy].clone();
+    let mut by_air = 0;
+    for _ in 0..2_000 {
+        game.spies.insert(spy, start.clone());
+        game.spy_must_run(&start, &mission, false);
+        by_air += u32::from(
+            (game.spies.get(&spy))
+                .is_some_and(|spy| spy.captured_by.is_none() && spy.ready_turn == game.turn + 1),
+        );
     }
+    // Half of them go that way, and 135 of 216 rolls let one go.
+    assert!(by_air.abs_diff(625) < 90, "{by_air}");
+    game.spies.insert(spy, start);
+    by_person(&mut game, spy, &mission);
+    assert!(game.legal_spy_actions(0, spy).is_empty());
 }

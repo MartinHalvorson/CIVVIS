@@ -330,12 +330,12 @@ impl Game {
     /// for the seat's decision view. Civilization VI shows a player this menu
     /// (`EspionageChooser.lua:196-213`) wherever the Spy stands, so it is
     /// nothing the seat should not know: a theft is on it when there is
-    /// something to steal.
+    /// something to steal. A Spy that was seen has its ways out here instead.
     pub(super) fn spy_menus_abroad(&self, pid: usize) -> BTreeMap<u32, (u32, Vec<Action>)> {
         let idle = |spy: &&Spy| {
             spy.owner == pid
                 && spy.captured_by.is_none()
-                && spy.mission.is_none()
+                && (spy.mission.is_none() || !self.ways_for_the_spy(spy).is_empty())
                 && spy.ready_turn <= self.turn
         };
         self.spies
@@ -343,7 +343,10 @@ impl Game {
             .filter(idle)
             .filter_map(|spy| {
                 let city = self.cities.get(&spy.city?)?;
-                let menu = || (city.id, self.spy_operation_actions(spy, city));
+                let menu = || match spy.mission {
+                    Some(_) => (city.id, self.escapes_on_offer(spy)),
+                    None => (city.id, self.spy_operation_actions(spy, city)),
+                };
                 (city.owner != pid).then(|| (spy.id, menu()))
             })
             .collect()
@@ -492,11 +495,7 @@ impl Game {
             return Vec::new();
         }
         if spy.mission.is_some() {
-            return self
-                .ways_for_the_spy(spy)
-                .into_iter()
-                .map(|(by, _)| Action::SpyEscape { spy: spy_id, by })
-                .collect();
+            return self.escapes_on_offer(spy);
         }
         if Self::spy_needs_promotion(spy) {
             let offers = self.available_spy_promotions(spy_id);

@@ -1127,8 +1127,9 @@ fn a_counterspy_costs_three_levels_and_one_for_each_it_gained() {
     assert_eq!(game.spy_effective_level(plain, &mission), open - 7);
 }
 
-/// The police wait at one finished exit, and the City Center is the only one here
-/// until the city has a Harbor.
+/// The police wait at one finished exit, and the City Center is the only one here until
+/// the city has others. A Commercial Hub counts twice, for the Suguba too, and a Harbor
+/// three times.
 #[test]
 fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let (mut game, _home, target, _) = game_with_spy_cities(774_293);
@@ -1143,7 +1144,7 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
             .count()
     };
     assert_eq!(waits(&mut game), 4_000);
-    for (exit, share) in [("commercial_hub", 3), ("harbor", 6), ("aerodrome", 10)] {
+    for (exit, share) in [("commercial_hub", 5), ("harbor", 14), ("aerodrome", 18)] {
         let city = game.cities.get_mut(&target).unwrap();
         city.districts.insert(Name::new(exit), site);
         let seen = waits(&mut game);
