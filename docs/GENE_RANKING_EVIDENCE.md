@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `all-lanes-gold-buys-core-buildings` | off (unmeasured) | Opt-in gene `all-lanes-gold-buys-core-buildings`; see `advanced/all_lanes_gold_buys_core_buildings.rs`. | 1 \| 1 |
+| `claim-empire-multiplier-wonders` | off (unmeasured) | Opt-in gene `claim-empire-multiplier-wonders`; see `advanced/claim_empire_multiplier_wonders.rs`. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `formations-lift-empire-strength` | off (unmeasured) | Opt-in gene `formations-lift-empire-strength`: form Corps, Armies, Fleets, and Armadas decisively across all lanes; see `advanced/formations_lift_empire_strength.rs`. | 1 \| 1 |
