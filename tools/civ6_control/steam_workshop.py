@@ -45,6 +45,7 @@ import contextlib
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -133,7 +134,19 @@ def child_command(library: Path, timeout_s: float, ids: list[str], *,
             str(library), str(timeout_s), *ids]
 
 
-def details(item_ids, *, opener=urllib.request.urlopen) -> dict[int, dict]:
+def _open_details(request, timeout):
+    # The macOS Python installer can leave both of OpenSSL's default paths
+    # empty. Use the OS certificate bundle only in that case. Keep any
+    # operator-selected trust store and normal certificate verification.
+    if sys.platform == "darwin" and "SSL_CERT_FILE" not in os.environ and "SSL_CERT_DIR" not in os.environ:
+        paths = ssl.get_default_verify_paths()
+        if not paths.cafile and not paths.capath and Path("/etc/ssl/cert.pem").is_file():
+            context = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+            return urllib.request.urlopen(request, timeout=timeout, context=context)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def details(item_ids, *, opener=_open_details) -> dict[int, dict]:
     """Public Workshop details by item id: title, time_updated, result.
 
     No key and no login: `GetPublishedFileDetails` is the Web API's open call.
@@ -152,6 +165,8 @@ def details(item_ids, *, opener=urllib.request.urlopen) -> dict[int, dict]:
         out[int(row["publishedfileid"])] = {
             "result": row.get("result"),
             "title": row.get("title"),
+            "manifest": row.get("hcontent_file"),
+            "file_size": row.get("file_size"),
             "time_updated": row.get("time_updated"),
             "subscriptions": row.get("lifetime_subscriptions"),
             "consumer_app_id": row.get("consumer_app_id"),

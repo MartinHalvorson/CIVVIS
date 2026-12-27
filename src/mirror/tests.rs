@@ -2214,6 +2214,115 @@ fn the_host_turn_limit_is_the_engine_readback_else_the_speeds_own() {
 }
 
 #[test]
+fn a_game_that_goes_on_past_its_last_turn_has_turns_to_go() {
+    let limit = |speed: &str, max_turns: i64, turn: u32| {
+        let mut state = StateSnapshot {
+            turn,
+            ..StateSnapshot::default()
+        };
+        state.seat.speed = speed.to_string();
+        state.seat.max_turns = max_turns;
+        host_turn_limit(&state)
+    };
+    // The last turn is the last one, and a limit the player chose is as good as another.
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 250), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 250, 251), Some(301));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 40), Some(40));
+    assert_eq!(limit("GAMESPEED_ONLINE", 40, 41), Some(91));
+    assert_eq!(limit("GAMESPEED_STANDARD", 500, 620), Some(720));
+    // `TURNLIMIT_NONE` reads as 0.
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 200), Some(250));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, 230), Some(280));
+    assert_eq!(limit("", 30, 31), Some(37));
+    assert_eq!(limit("GAMESPEED_ONLINE", 0, u32::MAX), Some(u32::MAX));
+}
+
+/// What a game gives for opening in a later era lasts all game long. The board knows it,
+/// and has nothing twice: the host's own count of housing stands, and no city gets a
+/// building or a resident that the host did not name.
+#[test]
+fn a_later_start_is_known_on_the_board() {
+    let campus = |at| crate::game::Item::District {
+        district: crate::name!("campus"),
+        pos: crate::hex::offset_to_axial(at, 5),
+    };
+    let board = |era: Option<&str>, ruleset: &str| {
+        let plots = (0..12).flat_map(|y| (0..16).map(move |x| plot(x, y, "TERRAIN_GRASS")));
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 16,
+            height: 12,
+            chunk: 1,
+            plots: plots.collect(),
+        }]);
+        let city = |id, x| StateCity {
+            id,
+            name: "Akkad".into(),
+            x,
+            y: 5,
+            capital: true,
+            pop: 6,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let state = StateSnapshot {
+            seat: serde_json::from_value(serde_json::json!({
+                "local_player": 0, "players": 2, "speed": "GAMESPEED_ONLINE",
+                "max_turns": 250, "ruleset": ruleset, "start_era": era,
+            }))
+            .unwrap(),
+            turn: 8,
+            cities: vec![StateCity {
+                housing: Some(20.0),
+                buildings: vec!["BUILDING_MONUMENT".into()],
+                ..city(65_536, 3)
+            }],
+            rivals: vec![StateRival {
+                player: 1,
+                civ: "CIVILIZATION_EGYPT".into(),
+                cities: vec![city(65_536, 11)],
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let game = rebuild_from_state(&snapshot, &state, 2, 73, 250, 0).game;
+        let at = |x| {
+            game.city_at(crate::hex::offset_to_axial(x, 5))
+                .expect("a city")
+        };
+        let (ours, theirs) = (at(3), at(11));
+        (game, ours, theirs)
+    };
+    let modern = "RULESET_EXPANSION_2";
+    let (late, ours, theirs) = board(Some("ERA_INFORMATION"), modern);
+    let (ancient, first, second) = board(None, modern);
+    assert_eq!((late.start_era, ancient.start_era), (7, 0));
+    for (game, city) in [(&late, ours), (&ancient, first)] {
+        let city = &game.cities[&city];
+        assert_eq!((city.pop, game.city_housing(city)), (6, 20.0));
+        assert_eq!(city.buildings, [crate::name!("monument")]);
+    }
+    let (late_city, ancient_city) = (&late.cities[&theirs], &ancient.cities[&second]);
+    assert_eq!(late_city.pop, ancient_city.pop);
+    assert_eq!(late_city.buildings, ancient_city.buildings);
+    assert_eq!(late_city.owned_tiles, ancient_city.owned_tiles);
+    // `StartEras.StartingHousingCapital`: 11 of those 20 are the board's own now.
+    assert_eq!(
+        ancient.observed_city_housing_adjustments[&first]
+            - late.observed_city_housing_adjustments[&ours],
+        11.0
+    );
+    // A district the city's menu does not quote.
+    assert_eq!(late.item_cost_for_city(0, ours, &campus(4)), 1.0);
+    assert!(ancient.item_cost_for_city(0, first, &campus(4)) > 20.0);
+    // Standard Rules have no world era, so the board works one out: none before the start.
+    let standard = |era| board(era, "RULESET_STANDARD").0;
+    assert_eq!(standard(Some("ERA_INFORMATION")).world_era, 7);
+    assert_eq!(standard(None).world_era, 0);
+    assert_eq!(board(Some("ERA_OF_ANOTHER_MOD"), modern).0.start_era, 0);
+}
+
+#[test]
 fn rival_identity_follows_the_compacted_mirror_seat() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 20,
@@ -3525,9 +3634,11 @@ fn met_gated_rivals_keep_their_host_seats_when_another_player_is_missing() {
 /// holding 22. `urgent_victory_threat` never fired once in 222 turns.
 #[test]
 fn congress_standing_seats_the_majors_this_seat_never_met() {
+    // Give the seat its recorded lead, measuring scores from zero. At
+    // turn 221 of 250 a tie for first place trips the score alarm alone.
     let raw = r#"{
             "kind":"state", "ctx":"Gameplay", "run":"contract", "turn":221,
-            "dvp":2, "favor":847.0,
+            "dvp":2, "favor":847.0, "score":213,
             "congress_dvp":{"turn":221, "points":[
                 {"player":0, "points":2}, {"player":1, "points":10},
                 {"player":3, "points":14}, {"player":4, "points":22},
@@ -3598,6 +3709,8 @@ fn congress_standing_seats_the_majors_this_seat_never_met() {
         250,
         0,
     );
+    assert_eq!(blind.game.score(0) - blind.game.score(4), 213);
+    assert_eq!(blind.game.players[4].dvp, 0);
     assert!(
         !planner.denial_is_urgent(&blind.game, 4),
         "and without the congress table it is exactly the silence that lost the game"
@@ -8816,45 +8929,10 @@ fn a_barbarian_that_appears_after_construction_reaches_the_board() {
     );
 }
 
-/// ⚠⚠ A GAP LIST THAT REPORTS A FIELD THE MIRROR DOES READ IS A BROKEN
-/// INSTRUMENT, and this project navigates by `unmapped`.
-///
-/// `state_schema_gaps` keeps its own names beside `StateCity`/`StateUnit` and
-/// nothing kept the two in step. #877 added `production`, `production_cost` and
-/// `production_turns` to the struct and the decider went on printing
-/// `unmapped: schema:city.production,...` every turn while reading them
-/// perfectly well. `class` had been doing it for longer.
-///
-/// A superset is fine — serde aliases mean `kind` also answers to `type`, and
-/// only the export side needs both. What must never happen again is a struct
-/// field with no entry.
-#[test]
-fn the_schema_allowlists_cover_every_declared_field() {
-    for (struct_name, allowed) in [
-        ("StateCity", CITY_KEYS),
-        ("StateUnit", UNIT_KEYS),
-        ("StatePublicEmpireStats", PUBLIC_STATS_KEYS),
-        // `at_war_with` (#4452) reached `StateRival` without its key, and
-        // every live turn filed `schema:rival.at_war_with` while the mirror
-        // read it.
-        ("StateRival", RIVAL_KEYS),
-    ] {
-        let declared = declared_fields(struct_name);
-        assert!(
-            !declared.is_empty(),
-            "{struct_name} parsed to no fields — the extractor broke, not the list"
-        );
-        let missing: Vec<&String> = declared
-            .iter()
-            .filter(|field| !allowed.contains(&field.as_str()))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "{struct_name} declares {missing:?}, which state_schema_gaps would \
-                 report as unmapped even though the mirror reads them"
-        );
-    }
-}
+// Keep the schema check among the nearby tests that harness_share
+// selects when only mirror/state.rs changes.
+#[path = "tests/state_schema.rs"]
+mod state_schema;
 
 /// ★★★★★ `DISTRICT_GOVERNMENT` is CIVVIS's `government_plaza`, and missing that
 /// cost two separate bugs.
@@ -9528,11 +9606,38 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
     assert_eq!(vampire.as_deref(), Some("warrior"));
     let (shooter, ..) = seen(r#""type":"UNIT_NOT_A_REAL_UNIT","combat":15,"ranged":38"#);
     assert_eq!(shooter.as_deref(), Some("crossbowman"));
-    // A class the rules know says more than a number.
-    let (hero, dropped, _) =
-        seen(r#""type":"UNIT_HERO_HIPPOLYTA","class":"PROMOTION_CLASS_ANTI_CAVALRY","combat":32"#);
-    assert_eq!(hero.as_deref(), Some("spearman"));
-    assert!(dropped[0].ends_with("_from_anti_cavalry"), "{dropped:?}");
+    // A class the rules know says more than a number, and the number says which of
+    // that class: a Hero fights with the strength of the era.
+    for (kind, class, combat, ranged, stand_in) in [
+        ("HIPPOLYTA", "ANTI_CAVALRY", 32, 0, "spearman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 44, 0, "pikeman"),
+        ("HIPPOLYTA", "ANTI_CAVALRY", 128, 0, "modern_at"),
+        ("BEOWULF", "MELEE", 34, 0, "swordsman"),
+        ("BEOWULF", "MELEE", 60, 0, "line_infantry"),
+        ("ARTHUR", "HEAVY_CAVALRY", 36, 0, "heavy_chariot"),
+        ("ARTHUR", "HEAVY_CAVALRY", 50, 0, "knight"),
+        ("SINBAD", "NAVAL_MELEE", 30, 0, "galley"),
+        ("SINBAD", "NAVAL_MELEE", 60, 0, "caravel"),
+        ("MULAN", "RANGED", 16, 28, "archer"),
+        ("ANANSI", "RANGED", 48, 60, "field_cannon"),
+        // Nothing is known of its strength: the class alone decides, as before.
+        ("ARTHUR", "HEAVY_CAVALRY", 0, 0, "knight"),
+        // And for a class without a line of its own.
+        ("NOBODY", "SIEGE", 45, 0, "catapult"),
+    ] {
+        let (hero, dropped, unmapped) = seen(&format!(
+            r#""type":"UNIT_HERO_{kind}","class":"PROMOTION_CLASS_{class}","combat":{combat},"ranged":{ranged}"#
+        ));
+        assert_eq!(hero.as_deref(), Some(stand_in), "{kind} {combat}/{ranged}");
+        let class = class.to_ascii_lowercase();
+        assert_eq!(
+            dropped,
+            [format!(
+                "UNIT_HERO_{kind}@4,4:approximated_as_{stand_in}_from_{class}"
+            )]
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
     // And what does not fight still has no place on the board.
     let (cultist, dropped, unmapped) = seen(r#""type":"UNIT_CULTIST","combat":0"#);
     assert_eq!(cultist, None);
@@ -15014,6 +15119,7 @@ fn host_state_step_list_is_the_recorded_order() {
     assert_eq!(
         rebuild(HostPhase::Board),
         [
+            "start_era",
             "terrain",
             "territory",
             "tile_memory",
@@ -15082,7 +15188,8 @@ fn host_state_step_list_is_the_recorded_order() {
 /// victory conditions cannot change mid-game, so a sync never re-reads them.
 /// Everything else on these two lists is board setup the rebuild does once
 /// (`game_speed`, `difficulty`, `human_seat`, `map_script`, `max_turns`, the
-/// refusal ledgers) or the sync-only mid-pass over ground revealed this turn.
+/// refusal ledgers, `start_era`) or the sync-only mid-pass over ground revealed
+/// this turn.
 #[test]
 fn the_two_host_state_passes_differ_only_where_recorded() {
     use super::{host_step_names, HostPhase, MirrorMode};
@@ -15118,6 +15225,7 @@ fn the_two_host_state_passes_differ_only_where_recorded() {
             "Empire/map_script",
             "Empire/refused_site_blocks",
             "Economy/max_turns",
+            "Board/start_era",
         ]
     );
     assert_eq!(

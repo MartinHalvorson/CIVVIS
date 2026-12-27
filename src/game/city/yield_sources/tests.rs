@@ -43,7 +43,10 @@ fn an_ikanda_adds_to_each_building_in_it_while_it_works() {
     expected.science += 1.0;
     assert_eq!(income(&game, id), expected);
 
+    // The Ikanda's own bonus stops with it, and the building with its own mark.
     game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(income(&game, id), game.rules.buildings["barracks"].yields);
+    game.pillage_buildings(id, [crate::name!("barracks")]);
     assert_eq!(income(&game, id), Yields::default());
 }
 

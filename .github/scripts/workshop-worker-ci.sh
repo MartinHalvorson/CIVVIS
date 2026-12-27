@@ -14,6 +14,11 @@ if [[ -z "$jobs" ]]; then
 fi
 site=${1:?supply a matching browser module or --build-browser}
 shift
+# Both checks use the checkout alone. Catch a broken trigger, compiler test
+# or controller before starting either Cargo build or replaying the games.
+python3 -m unittest discover -s tools -p 'test_workshop_*.py'
+python3 tools/check_workshop_controller.py --ci
+
 scratch=$(mktemp -d)
 publisher=
 cleanup() {
@@ -39,8 +44,6 @@ fi
 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CIVVIS_WORKSHOP_CARGO_DIR="$worker_target" \
   python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
-python3 -m unittest discover -s tools -p 'test_workshop_*.py'
-python3 tools/check_workshop_controller.py --ci
 
 # Package the exact certified pages and exercise the release verifier, which
 # checks that no controller, policy or generated page changed in staging.
@@ -52,7 +55,9 @@ if [[ -n "$publisher" ]]; then
   publisher=
 fi
 
+revision=$(git rev-parse HEAD)
 if [[ "$site" == --build-browser ]]; then
+  CIVVIS_COMMIT="$revision" \
   CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off \
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
     cargo rustc --lib --target wasm32-unknown-unknown --release --locked \
@@ -61,6 +66,8 @@ if [[ "$site" == --build-browser ]]; then
 fi
 node tools/workshop_parity.mjs "$site" "$worker_target/release/civvis_orders" "$scratch/content" \
   | tee "$scratch/parity.json"
+# The local comparison permits unstamped browsers. CI certifies this checkout.
+python3 tools/workshop_archive.py check-source "$revision" "$scratch/parity.json"
 
 # The site workflow caches target/ between unrelated builds. Publish only
 # completed reports from this run and keep them out of that cache.

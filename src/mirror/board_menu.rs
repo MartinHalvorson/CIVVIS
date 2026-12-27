@@ -75,7 +75,6 @@ pub fn board_menu(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<MenuEntry> 
         let ours: BTreeSet<String> = game
             .producible_items(0, cid)
             .iter()
-            .filter(|item| !matches!(item, Item::Product { .. }))
             .filter_map(|item| menu_key(&game, item))
             .collect();
         let live: BTreeSet<String> = live.keys().cloned().collect();

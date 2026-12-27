@@ -273,6 +273,7 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     apply_seat_rules(game, &state.seat);
     Arc::make_mut(&mut game.observed_leader_types).clear();
+    game.leaders_were_picked = false;
     if !state.seat.leader.is_empty() {
         Arc::make_mut(&mut game.observed_leader_types).insert(0, state.seat.leader.clone());
     }
@@ -287,6 +288,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     let mut unmapped = Vec::new();
     let mut known: std::collections::BTreeMap<usize, &'static str> = Default::default();
+    // A civilization from another mod keeps the host's name. The rules have none by it,
+    // so the seat has no abilities and no units of its own. Left with the roster's
+    // default, our seat played as Rome: Legions and Baths no menu of its offers.
+    let mut strangers = Vec::new();
     let mut note = |seat: usize, civ6: &str, unmapped: &mut Vec<String>| {
         if civ6.is_empty() || seat >= game.players.len() {
             return;
@@ -295,7 +300,10 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
             Some(name) => {
                 known.insert(seat, name);
             }
-            None => unmapped.push(civ6.to_string()),
+            None => {
+                unmapped.push(civ6.to_string());
+                strangers.push((seat, civ6.to_string()));
+            }
         }
     };
     note(0, &state.seat.civ, &mut unmapped);
@@ -319,6 +327,9 @@ pub(super) fn apply_identity(game: &mut crate::game::Game, state: &StateSnapshot
     }
     for (&seat, &name) in &known {
         game.players[seat].civ = name.to_string();
+    }
+    for (seat, name) in strangers {
+        game.players[seat].civ = name;
     }
 
     // ⚠ MOVE THE DEFAULTS OUT OF THE WAY. Seats we have not met keep CIVVIS's roster

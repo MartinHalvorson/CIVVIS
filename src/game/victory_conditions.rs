@@ -432,6 +432,69 @@ fn playing_on_can_wait_for_the_next_victory_or_run_indefinitely() {
     assert!(untouched.decided.is_none());
 }
 
+/// Two civilizations have won and the world is played on past both. What won
+/// them is still true, so each asks for its crown again every turn; with only
+/// the last result remembered, the first ended the world on the next turn, then
+/// the second did, and no further turn could be played (2026-12-27).
+#[test]
+fn playing_on_past_a_second_victory_does_not_bring_back_the_first() {
+    let mut game = game_with_capitals(3, 90_102, 200);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    game.players[1].culture_lifetime = 1_000.0;
+    game.players[0].tourism_lifetime = 90_000.0;
+    let play_a_turn = |game: &mut Game| {
+        for _ in 0..3 {
+            if !game.is_finished() {
+                game.do_end_turn();
+            }
+        }
+    };
+    play_a_turn(&mut game);
+    assert_eq!(game.winner, Some(0));
+    assert_eq!(game.victory_type.as_deref(), Some("culture"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+    assert!(game.set_winner(1, "diplomatic"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+
+    let from = game.turn;
+    for _ in 0..4 {
+        play_a_turn(&mut game);
+    }
+    assert_eq!(game.winner, None, "a result already given came back");
+    assert_eq!(game.turn, from + 4);
+    assert!(!game.set_winner(1, "diplomatic"));
+
+    // Every result played past is remembered by a save, and one written before
+    // they were kept still opens.
+    let mut raw = serde_json::to_value(&game).expect("a played-on game saves");
+    let reloaded: Game = serde_json::from_value(raw.clone()).expect("and loads");
+    assert_eq!(reloaded.decided, game.decided);
+    let decided = raw["decided"].as_object_mut().unwrap();
+    assert!(decided.remove("earlier").is_some());
+    let older: Game = serde_json::from_value(raw).expect("an older save loads");
+    assert!(older.decided.unwrap().earlier.is_empty());
+
+    // The same winner another way, and another winner the same way, are new.
+    assert!(game.clone().set_winner(1, "culture"));
+    assert!(game.clone().set_winner(0, "diplomatic"));
+    assert!(game.set_winner(2, "culture"));
+}
+
+/// A team's victory is announced under all its names, so a second member who
+/// meets the same condition has nothing new to announce.
+#[test]
+fn playing_on_past_a_teams_victory_does_not_repeat_it_for_a_teammate() {
+    let mut game = game_with_capitals(3, 90_103, 200);
+    game.players[0].team = Some(1);
+    game.players[1].team = Some(1);
+    assert!(game.set_winner(0, "culture"));
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+    assert!(!game.set_winner(1, "culture"));
+    assert!(game.clone().set_winner(1, "science"));
+    assert!(game.set_winner(2, "culture"));
+}
+
 /// Remove a civilization from the board the way a conquest would leave it.
 fn wipe_out(game: &mut Game, pid: usize) {
     let cities: Vec<u32> = game.player_city_ids(pid);
@@ -478,9 +541,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
         assert!(game.is_at_war(first, second), "{first} and {second} at war");
         assert!(game.wars.contains_key(&(first, second)), "war is on record");
         assert!(game.peace_available_at(first, second).is_some());
-        assert!(game
-            .apply(first, &Action::MakePeace { player: second })
-            .is_err());
+        assert!(game.apply(first, &Action::offer_peace(second)).is_err());
     }
     assert!(!game.are_friends(0, 1));
     assert!(!game.are_allied(1, 2));

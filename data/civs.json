@@ -471,7 +471,7 @@
     "leader": "Kristina",
     "ability": "nobelinstitution",
     "agenda": "queens_bibliotheque",
-    "note": "Nobel Prize: 50 Diplomatic Favor for each Great Person, at Standard speed. +1 Great Scientist point from each University and +1 Great Engineer point from each Factory. The World Congress can hold a Nobel Peace Prize.\nMinerva of the North: A building with three or more slots for Great Works, and a Wonder with two or more, is themed as soon as it is full.",
+    "note": "Nobel Prize: 50 Diplomatic Favor for each Great Person, at Standard speed. +1 Great Scientist point from each University and +1 Great Engineer point from each Factory.\nMinerva of the North: A building with three or more slots for Great Works, and a Wonder with two or more, is themed as soon as it is full.",
     "traits": [
       "science_major_civ"
     ]
@@ -767,7 +767,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads are one level better than usual.\nFall of Babylon: +2 Movement for 10 turns after declaring a Surprise War, which causes no more Grievances or war weariness than a Formal War. A garrison in an occupied city gives 5 more Loyalty.",
+    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads built on its land are one level better than usual.\nFall of Babylon: +2 Movement for 10 turns after declaring a Surprise War. Declaring one causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty.",
     "traits": [
       "expansionist"
     ]

@@ -70,6 +70,15 @@ fn whole_gift(points: f64, gold_per_point: f64) -> i64 {
         .max(super::TRIBUTE_MIN_GOLD)
 }
 
+/// Whether `rival` is a Firaxis AI seat whose DiplomaticAI actually scores
+/// one-sided opinion gifts (`STANDARD_DIPLOMATIC_ONE_SIDED_TRADES`). Human
+/// players and fellow CIVVIS seats ignore Firaxis opinion thresholds.
+pub(super) fn tribute_target(state: &StateSnapshot, rival: &StateRival) -> bool {
+    rival.person != Some(true)
+        && rival.fellow_seat != Some(true)
+        && super::hotseat_deals::answers_asks(state, rival.player)
+}
+
 /// The gift this frame's board calls for, or why none. `tried` names the
 /// rivals already sent one lately; `grants_borders` is
 /// `friend-gift-grants-borders`.
@@ -100,7 +109,11 @@ pub(super) fn choose(
     }
     let points_max = (GIFT_GOLD_COUNTED / price).floor();
     let gift = |rival: &StateRival| -> Option<Gift> {
-        if rival.at_war || rival.military <= state.military || tried(rival.player) {
+        if rival.at_war
+            || rival.military <= state.military
+            || tried(rival.player)
+            || !tribute_target(state, rival)
+        {
             return None;
         }
         let neutral = match rival.diplomatic_state.as_deref()? {
@@ -450,5 +463,34 @@ mod tests {
         };
         assert!(append(cold, &mut vec![order("sell", 2)]).is_err());
         assert!(append(grant, &mut vec![order("delegation", 2)]).is_err());
+    }
+
+    #[test]
+    fn tribute_skips_human_and_fellow_civvis_seats_but_keeps_firaxis_ai() {
+        let mut person = rival(1, "NEUTRAL", -1.0);
+        person.person = Some(true);
+        let mut fellow = rival(2, "NEUTRAL", -1.0);
+        fellow.fellow_seat = Some(true);
+        let mapped_civvis = rival(3, "NEUTRAL", -1.0);
+        let firaxis = rival(4, "NEUTRAL", -1.0);
+        let mut state = rhai(200, vec![person, fellow, mapped_civvis, firaxis]);
+        state.deals = Some(serde_json::json!({
+            "v": 1,
+            "counterparts": [
+                {"player": 1, "kind": "person"},
+                {"player": 2, "kind": "civvis"},
+                {"player": 3, "kind": "civvis"},
+                {"player": 4, "kind": "ai"}
+            ],
+            "incoming": [],
+            "outgoing": []
+        }));
+        let picked = choose(&state, false, |_| false).expect("Firaxis rival remains eligible");
+        assert_eq!(picked.player, 4);
+        state.rivals.pop();
+        assert_eq!(
+            choose(&state, false, |_| false),
+            Err("friend_gift_hold:none_in_reach")
+        );
     }
 }

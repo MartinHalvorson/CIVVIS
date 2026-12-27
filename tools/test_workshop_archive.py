@@ -18,13 +18,15 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hotseat_release_gate as gate  # noqa: E402
 import workshop_archive as archive  # noqa: E402
+from test_workshop_battles import sample_actions  # noqa: E402
 
 REVISION = "a" * 40
 FLOW = gate.pack.REPO / gate.WORKFLOW_REL_PATH
 WORKER = """
 from pathlib import Path
 import json, sys
-plan = sys.argv[-1]
+named = '--workshop-agent'
+plan = sys.argv[sys.argv.index(named) + 1] if named in sys.argv else sys.argv[-1]
 events = Path(sys.argv[sys.argv.index('--mirror') + 1]) / 'events.jsonl'
 print(json.dumps(dict(kind='genome', source='strategies::planner_named', strategy=plan,
     victory='civvis', forced=[], treatments=['no-city-limit'], production_on=['other'])), file=sys.stderr)
@@ -94,6 +96,18 @@ class ArchiveParity(unittest.TestCase):
         receipt = dict(report, worker=sha, archive=archive.sha256_file(path))
         path.with_suffix(".json").write_text(json.dumps(receipt))
         return path
+
+    def test_one_replay_tells_the_table_and_it_is_not_the_opening(self):
+        """There JackOfAllTrades opens on Religion, and only that sets it apart from ProdMaxxer."""
+        from workshop_planner import EVENTS
+        worker = archive.worker
+        told = {plan: {events.name: worker.replay_table(events, plan) for events in EVENTS}
+                for plan in ("workshop:jack", "workshop:forward", "workshop:foundry", "jack")}
+        for name in ("jack", "forward"):
+            table = f"tourist,{name}:me,holy"
+            self.assertEqual({k: v for k, v in told["workshop:" + name].items() if v}, {worker.TOLD: table})
+        self.assertNotEqual(worker.TOLD, worker.FIXTURE.name)
+        self.assertEqual({*told["workshop:foundry"].values(), *told["jack"].values()}, {None})
 
     def test_downloads_must_supply_the_replayed_profiles_to_the_frozen_app(self):
         # Keep the same worker and receipts. Even a fresh manifest and ZIP
@@ -168,10 +182,12 @@ class ArchiveParity(unittest.TestCase):
               patch.dict(os.environ, GITHUB_SHA=REVISION)):
             reference = archive.capture(binary)
             row = reference["agents"]["jack"]
-            parity = dict(shared_sha256="shared", orders_sha256=reference["worker"],
+            parity = dict(site_commit=REVISION, shared_source_match=True,
+                          shared_sha256="shared", orders_sha256=reference["worker"],
                           agents=[dict(name="jack", settings=2, sha256=row["sha256"])])
             def scores(record, name):
-                return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"])}
+                return {key: {name: dict(stats, genome_sha256=record["genome"], orders_sha256=stats["sha256"],
+                                         battle_actions=sample_actions(key))}
                         for key, stats in record["replay"].items()}
 
             certificate = dict(shared_sha256="shared", roster=targets, replay=scores(row, "workshop:jack"))
@@ -180,6 +196,17 @@ class ArchiveParity(unittest.TestCase):
             live = reference["experimental"]["civvis"]
             certificate["live_replay"] = scores(live, "civvis")
             archive.certify(reference, parity, certificate)
+            # The same picker, orders and counts used to pass with no evidence
+            # about which sources went into the comparison browser.
+            for change in (dict(site_commit=None, shared_source_match=None), dict(site_commit="b" * 40),
+                           dict(shared_source_match=False), dict(shared_source_match=1)):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "browser source"):
+                    archive.certify(reference, dict(parity, **change), certificate)
+            for field in ("site_commit", "shared_source_match"):
+                with self.subTest(missing=field), self.assertRaisesRegex(ValueError, "browser source"):
+                    archive.certify(reference, {k: v for k, v in parity.items() if k != field}, certificate)
+            with self.assertRaisesRegex(ValueError, "browser source"):
+                archive.certify(dict(reference, revision="unknown"), dict(parity, site_commit="unknown"), certificate)
             with self.assertRaisesRegex(ValueError, "experimental"):
                 archive.certify(dict(reference, experimental={}), parity, certificate)
             for record in (row, live):

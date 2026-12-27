@@ -486,7 +486,8 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     if combat.ranged_verb {
         return true;
     }
-    if game.unit_ranged_strength(attacker) <= 0.0 {
+    // A siege gun and a bomber have a Bombard Strength and no Ranged one.
+    if game.unit_ranged_attack_strength(attacker) <= 0.0 {
         return false;
     }
     // An Archer has no other blow, however near it stands.
@@ -1356,6 +1357,18 @@ mod tests {
             shot,
             "point-blank"
         );
+    }
+
+    /// It has a Bombard Strength and no Ranged one, and was priced as a melee blow.
+    #[test]
+    fn a_siege_gun_shoots() {
+        let mirror = fight("UNIT_CATAPULT", (3, 3), (5, 3));
+        let game = &mirror.game;
+        let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+        let target = game.units[&did].pos;
+        let (att, def) = game.ranged_strike_strengths(uid, did, target).unwrap();
+        let shot = expected_damage(att, def);
+        assert_eq!(combat_pairs(&[ledger(20.0)], &mirror)[0].sim, shot);
     }
 
     #[test]

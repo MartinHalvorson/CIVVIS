@@ -27,7 +27,7 @@
     "eras": [3, 5],
     "triggers": { "continent_or_wonder": 3, "naval_kill": 1 },
     "normal": "+3 Era Score for each new Continent or Natural Wonder discovered, +1 for each non-Barbarian naval unit killed.",
-    "golden": "+3 starting Population for cities on other continents. +2 Movement for naval and embarked units. +2 Loyalty per turn off the Capital's continent."
+    "golden": "On continents other than your Capital's, new cities start with 3 more Population and your cities get +2 Loyalty per turn. +2 Movement for naval and embarked units."
   },
   "reform_the_coinage": {
     "eras": [3, 5],
@@ -39,7 +39,7 @@
     "eras": [4, 6],
     "triggers": { "corps_kill": 1, "army_kill": 2 },
     "normal": "+1 Era Score per Corps kill and +2 per Army kill, against non-Barbarians.",
-    "golden": "+15% Production toward military and support units."
+    "golden": "+15% Production toward military and support units. As soon as you or another civilization has denounced the other, you can declare a Golden Age War on it: it gives them far fewer Grievances than a surprise war."
   },
   "heartbeat_of_steam": {
     "eras": [4, 6],
@@ -57,7 +57,7 @@
     "eras": [7, 8],
     "triggers": { "aerodrome_building": 1, "great_person": 1 },
     "normal": "+1 Era Score per Aerodrome built, and each time a Great Person is earned or purchased.",
-    "golden": "Unlocks the era's flight and rocketry Eurekas. Aluminum mines accumulate +2 more per turn. +100% experience for all air units."
+    "golden": "Grants at least three of the era's Eurekas at once, such as Satellites in the Information era. Aluminum mines accumulate +2 more per turn. +100% experience for all air units."
   },
   "wish_you_were_here": {
     "eras": [6, 8],

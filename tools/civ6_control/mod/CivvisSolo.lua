@@ -96,9 +96,14 @@ end
 -- 0.06 s on a Mac, 0.4 s on a Windows laptop short of memory, which with five rivals was
 -- 2 s of every round for 8 MB a rival (hotseat-20261225T211759Z t15-t21). So it waits
 -- until there is enough to clear.
+--
+-- Civ VI counts the bytes in 64 bits, but the script reads the lower 32 of them, with a
+-- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
+-- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
 local function clear()
-	if collectgarbage("count") - kept < CLEAR_KB then return; end
+	local grown = (collectgarbage("count") - kept) % 4194304;
+	if grown < CLEAR_KB or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -264,6 +269,19 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 	if open.waking then open.waking, open.asked = nil, nil; return; end
 	open.presses = (open.presses or 0) + 1;
 	for _, unit in Players[open.seat]:GetUnits():Members() do
+		-- Recruitment has settled. Save the site on the actual Merchant
+		-- in gameplay, so a rejected claim cannot reserve a future hire.
+		if open.corporations then
+			pcall(function()
+				-- Gameplay has GetType and GetIndividual. The interface's
+				-- GetUnitType and IsGreatPerson are absent here.
+				local info = GameInfo.Units[unit:GetType()];
+				if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end
+				local gp = unit:GetGreatPerson();
+				local job = gp and open.corporations[gp:GetIndividual()];
+				if job then unit:SetProperty("CivvisCorporation1", job); end
+			end);
+		end
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end

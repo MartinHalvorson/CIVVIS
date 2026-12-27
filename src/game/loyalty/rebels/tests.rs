@@ -144,6 +144,9 @@ fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     };
 
     game.rebels_rise(free);
+    assert!(game.cities[&city].queue.is_empty(), "no Writing yet");
+    game.players[free].techs.insert(Name::new("writing"));
+    game.rebels_rise(free);
     let queue = &game.cities[&city].queue;
     assert!(matches!(queue[..], [Item::Repair { pos, .. }] if pos == campus));
 

@@ -99,9 +99,11 @@ impl Game {
         person: Name,
         charges: i32,
     ) {
-        let unit = self
-            .place_new_unit(kind, pid, at)
-            .unwrap_or_else(|| self.spawn_unit(kind, pid, at));
+        // In a port with its one water tile taken an Admiral had joined whoever stood there.
+        let unit = self.place_new_unit(kind, pid, at).unwrap_or_else(|| {
+            let room = self.nearest_start(Name::new(kind), pid, at);
+            self.spawn_unit(kind, pid, room.unwrap_or(at))
+        });
         let recruited = self.units.get_mut(&unit).unwrap();
         recruited.charges = charges;
         let pos = recruited.pos;

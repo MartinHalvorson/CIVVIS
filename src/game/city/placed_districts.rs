@@ -46,7 +46,17 @@ impl PlacedDistricts {
         self.working().filter(|placed| placed.specialty).count()
     }
 
-    /// Whether what stands in `seat` works, as far as its district goes.
+    /// Whether the city has what `seat` asks for, pillaged or not: only a building's own
+    /// mark stops it.
+    #[inline]
+    pub(in crate::game) fn has(&self, seat: Seat) -> bool {
+        match seat {
+            Seat::CityCenter => true,
+            Seat::District(family) => self.0.iter().any(|placed| placed.family == family),
+        }
+    }
+
+    /// Whether a district of the kind works.
     #[inline]
     pub(in crate::game) fn seat_works(&self, seat: Seat) -> bool {
         match seat {

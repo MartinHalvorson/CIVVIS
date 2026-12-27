@@ -234,6 +234,7 @@ impl<'a> Standings<'a> {
             },
             "suzerain": self.suzerains[o.id],
             "my_envoys": g.envoys_at(pid, o.id),
+            "rival_envoys": rival_envoys(g, pid, o),
             "dvp": o.dvp,
             "domestic_tourists": g.domestic_tourists(o.id),
             "foreign_tourists": g.foreign_tourists(o.id),
@@ -419,6 +420,19 @@ fn unmet_row(o: &Player) -> Value {
     })
 }
 
+/// The most Envoys any other civilization has at the city-state `minor`: what
+/// its Suzerain has, or how close the next one is when that is `pid`.
+fn rival_envoys(g: &Game, pid: usize, minor: &Player) -> Option<i64> {
+    minor.is_city_state().then(|| {
+        g.players
+            .iter()
+            .filter(|other| other.is_major() && other.alive && other.id != pid)
+            .map(|other| g.envoys_at(other.id, minor.id))
+            .max()
+            .unwrap_or(0)
+    })
+}
+
 fn count_units(g: &Game) -> Vec<UnitCount> {
     let mut counts = vec![UnitCount::default(); g.players.len()];
     for unit in g.units.values() {
@@ -431,12 +445,16 @@ fn count_units(g: &Game) -> Vec<UnitCount> {
     counts
 }
 
-/// The leader's name: the host's own on a mirrored board, else the one the
-/// rules give the civilization.
+/// The leader's name: of the one known to play this seat, else of the one the
+/// rules give the civilization. A leader of no table here is spelled out from the
+/// host's type.
 fn leader_name(g: &Game, o: &Player) -> Option<String> {
     let Some(observed) = g.observed_leader_types.get(&o.id) else {
         return g.rules.civs.get(&o.civ).map(|civ| civ.leader.clone());
     };
+    if let Some(leader) = crate::leaders::of_type(observed) {
+        return Some(leader.name.to_string());
+    }
     let name = observed
         .trim_start_matches("LEADER_")
         .replace('_', " ")

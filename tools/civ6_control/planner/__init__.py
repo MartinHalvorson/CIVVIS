@@ -66,14 +66,29 @@ def _literal(data: bytes) -> str:
                    for b, following in pairwise(data + b"\0"))
 
 
+def _quoted(data: bytes) -> str:
+    """JSON needs far fewer escapes inside single quotes than double quotes."""
+    text = _literal(data)
+    if data.count(b'"') > data.count(b"'"):
+        # Every double quote has exactly one added backslash. Any preceding
+        # literal backslashes already have their own escapes.
+        return "'" + text.replace(r'\"', '"').replace("'", r"\'") + "'"
+    return '"' + text + '"'
+
+
 # The initialized heap contains long stretches of zeroes and ones, and many
 # little-endian words holding small numbers. Give each a printable two-byte
 # spelling. A literal tilde has its own entry so even a string of codes is
 # unambiguous. Keep the table and the encoder on the same list of bytes.
-_RUN = re.compile(rb"\x00{2,63}|\xff{2,17}|[\x01-\x0f]\x00{3}|~")
-_BLOCKS = ([bytes(n) for n in range(2, 64)] + [b"\xff" * n for n in range(2, 18)]
-           + [bytes([n, 0, 0, 0]) for n in range(1, 16)] + [b"~"])
-_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), strict=True)}
+# Reserve long runs first. Most other runs fit in 32 zero bytes or eight
+# 0xff bytes, leaving space for four-byte integers through 51. Skip both
+# characters that need escaping even in the most common codes.
+_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}|~")
+_BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
+           + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
+           + [n.to_bytes(4, "little") for n in range(1, 52)] + [b"~"])
+_CODES = [c for c in range(32, 127) if c not in b'"\\']
+_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, _CODES, strict=True)}
 
 
 def _image(m: Module):
@@ -94,7 +109,7 @@ def _image(m: Module):
                 batch.clear()
                 previous = size = 0
             if plain:
-                yield f'M.init({pos+i},"{_literal(piece)}")\n'
+                yield f"M.init({pos+i},{_quoted(piece)})\n"
                 continue
             if not ready:
                 entries = ",".join(f'["{_literal(code[1:])}"]="{_literal(block)}"'
@@ -109,7 +124,7 @@ end
 end
 """)
                 ready = True
-            entry = f'{pos+i-previous},"{_literal(packed)}"'
+            entry = f"{pos+i-previous},{_quoted(packed)}"
             batch.append(entry)
             size += len(entry) + 1
             previous = pos + i
@@ -117,7 +132,8 @@ end
         yield "M.packed{" + ",".join(batch) + "}\n"
 
 
-# Functions with a hand-written form in Natives.lua, by the end of the symbol
+# Functions with a hand-written form in Natives.lua, or in Tape.lua for the
+# long one that most modules have no use for, by the end of the symbol
 # in the module's name section and their signature. A build without names, or a
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
@@ -131,6 +147,7 @@ NATIVE = {
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
 WRAPPED = {"ignore_value"}
@@ -240,10 +257,22 @@ def _chunks(m: Module):
     yield from _links(m)
 
 
+def _compact(code: str) -> str:
+    """Compact generated code after choosing which functions share a body."""
+    if '"' in code or "'" in code or "[[" in code or "--" in code:
+        return code
+    # These delimiters already separate tokens. Keep whitespace between names
+    # and numerals (e.g. 0 then) and the final newline of each fragment so
+    # that search_helpers can still recognize standalone native bindings.
+    code = code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    return code[:-1].replace(")\n", ")").replace("]\n", "]") + code[-1:]
+
+
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
     for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
+        chunk = _compact(chunk)
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
@@ -259,6 +288,11 @@ def render(binary: bytes) -> dict[str, str]:
     """Compile only the local build's validated wasm, never a subscriber-supplied module."""
     subprocess.run(["node", "-e", 'new WebAssembly.Module(require("fs").readFileSync(0))'],
                    input=binary, check=True)
+    return _render_validated(binary)
+
+
+def _render_validated(binary: bytes) -> dict[str, str]:
+    """Translate bytes already accepted by WebAssembly.Module in this build or reference test."""
     m = Module.read(binary)
     abi = {"input": (b"\x7f", b"\x7f"), "decide": (b"\x7f", b"\x7f"), "output_len": (b"", b"\x7f")}
     for name, sig in abi.items():
@@ -284,6 +318,7 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
+{(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
 CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
 function CivvisPlannerImage.link(slot,entries)
     for k=1,#entries,2 do

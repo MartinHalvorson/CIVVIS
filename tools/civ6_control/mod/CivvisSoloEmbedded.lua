@@ -3,6 +3,7 @@
 -- code image and a separate, lazily constructed engine for each assigned seat.
 -- The agents call the same order dispatcher in either case. The gameplay
 -- context never runs a planner, and the planner never receives game objects.
+-- Ships in one file with CivvisSoloLive.lua
 do
 	local X = ExposedMembers;
 	X.CivvisRivalsAppLane = nil;
@@ -18,15 +19,25 @@ do
 	-- journal to the end of the game, in memory and in every search of it.
 	-- test_workshop_planner_events.py fails when a reader asks for one.
 	local unread = {};
-	for kind in ([[await blocked build_hint dismissed end_turn_wait
-			escort_cap_unresolved export_timing operation_refused orders
-			orders_queue policy_deck_readback policy_deck_request
+	for kind in ([[await blocked build_hint clan_dispersed clan_treated
+			cultist_dissent dismissed end_turn_wait escort_cap_unresolved
+			export_timing hero operation_refused orders orders_queue
+			policy_deck_readback policy_deck_request
 			queue_move_departure_released queue_move_departure_wait
-			queued_paths replan_frame
-			settler_barbarian_combat_capture_hold tiles_delta turn
-			turn_retry_settled wc_ballot_context wc_ballot_verdict
-			wc_outcome]]):gmatch("%S+") do
+			queued_paths replan_frame secret_society
+			settler_barbarian_combat_capture_hold soothsayer_disaster
+			soothsayer_sacrifice tiles_delta turn turn_retry_settled
+			vampire_castle wc_ballot_context wc_ballot_verdict wc_outcome
+			zombie_defense zombie_project]]):gmatch("%S+") do
 		unread[kind] = true;
+	end
+
+	-- A seat counts its turns from the start of the game, and one that starts in a
+	-- later era does not begin at turn 1 (CivvisSoloSeat.lua). What is open here,
+	-- what was missed and the log go by the game's own turns.
+	local function late()
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
+		return math.max(0, start - 1);
 	end
 
 	-- A complete batch or no answer at all. Match the brain's SQLite rows,
@@ -65,7 +76,7 @@ do
 	end
 
 	local function setup()
-		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then return; end
+		if GameConfiguration.IsAnyMultiplayer() or CivvisSoloLineup() == "firaxis" then return; end
 		local plans = CivvisControlConfig.SoloDeploymentLanes;
 		assert(type(plans) == "table");
 		if CivvisSoloLive() then
@@ -219,7 +230,7 @@ do
 		end
 		local function advance(open, dt)
 			if not live() then return; end
-			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn) then
+			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn + late()) then
 				fail(pending.open.seat, "turn changed while deciding");
 				return;
 			end
@@ -340,7 +351,7 @@ do
 			function port.whole() return w.whole == true; end
 			function port.closing(turn)
 				local open = X.CivvisSoloOpen;
-				return open and open.seat == seat and open.turn == turn and open.close == "agent";
+				return open and open.seat == seat and open.turn == turn + late() and open.close == "agent";
 			end
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
@@ -352,14 +363,15 @@ do
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
+				local turn = (tonumber(payload.turn) or 0) + late();
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
 					-- Another seat's receipt cannot confirm a retry. Wait for
 					-- each missed rival to dispatch on a later turn.
 					local state = X.CivvisRivalsEngine;
 					if state == "ready" or state == "missed turn" then
-						for id, turn in pairs(missed) do
-							if (seat == id and payload.turn > turn) or not Players[id]:IsAlive() then
+						for id, since in pairs(missed) do
+							if (seat == id and turn > since) or not Players[id]:IsAlive() then
 								missed[id] = nil;
 							end
 						end
@@ -368,7 +380,7 @@ do
 					-- Counts from the dispatcher, not the board, plan or order details.
 					pcall(function()
 						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d queued=%d\n",
-							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
+							seat, turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
 					end);
 				elseif kind == "strike_reserve_released" and w.plan and type(payload.rows) == "number" then
 					-- A reserve whose target disappeared leaves the queue
@@ -382,7 +394,7 @@ do
 					-- replan drains only watches. A rollover can arrive late.
 					pcall(function()
 						Automation.Log(string.format("CIVVIS_SOLO queue seat=%d turn=%d queued=%d applied=%d refused=%d released=%d\n",
-							seat, payload.turn, payload.queued, payload.applied, payload.refused,
+							seat, turn, payload.queued, payload.applied, payload.refused,
 							w.releaseTurn == payload.turn and w.released or 0));
 					end);
 				end
@@ -394,7 +406,7 @@ do
 				local open = X.CivvisSoloOpen;
 				local frame = payload.frame or 0;
 				if not started or not w.plan or not open or open.seat ~= seat
-						or open.turn ~= payload.turn or open.close or pending
+						or open.turn ~= turn or open.close or pending
 						or (w.answer and (w.answer.turn > payload.turn
 							or (w.answer.turn == payload.turn and w.answer.frame >= frame))) then
 					fail(seat, "unexpected board");
@@ -408,10 +420,10 @@ do
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
 				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
-				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv"}',
-					seat, open.turn, frame, w.plan);
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv","table":"%s"}',
+					seat, payload.turn, frame, w.plan, w.table);
 				w.events[0], w.events[#w.events + 1] = head, "";
-				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
+				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
 			end
@@ -420,7 +432,7 @@ do
 			-- fast computer. Counted in checkpoints and not by the clock, so
 			-- a game plays the same on every computer.
 			function port.costly(turn)
-				return quickTurns and w.turn == turn and w.spent * seats > 75000;
+				return quickTurns and w.turn == turn + late() and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;
@@ -439,14 +451,18 @@ do
 		-- included body can acknowledge the invitation.
 		local wanted;
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
-		local function start(list, rest)
+		-- Each engine is told who else of ours plays, and which seat it is:
+		-- `tourist,jack:me,holy`. Those without a victory of their own leave
+		-- Religion to one that plays for it (src/strategies.rs, `sit_at`).
+		local function start(list, rest, barred)
 			if started or not live() then return false; end
 			wanted = {};
 			for _, id in ipairs(list) do wanted[id] = true; end
 			pcall(function() LuaEvents.CivvisSoloPlannerReady(); end);
 			wanted = nil;
-			local assigned = {};
-			for _, id in ipairs(list) do
+			local assigned, names, cannot = {}, {}, {};
+			for _, id in ipairs(barred or {}) do cannot[id] = true; end
+			for i, id in ipairs(list) do
 				local w = workers[id];
 				if not w or not w.loaded then stop("missing seat"); return false; end
 				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
@@ -454,7 +470,14 @@ do
 				w.config.VictoryLane = plans[name];
 				if w.congress then w.congress(liveRules); end
 				w.plan = liveRules and plans[name] or "workshop:" .. name;
+				names[i] = name .. (cannot[id] and ":no-prophet" or "");
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
+			end
+			for i, id in ipairs(list) do
+				local name = names[i];
+				names[i] = name .. ":me";
+				workers[id].table = table.concat(names, ",");
+				names[i] = name;
 			end
 			others = rest or ",";
 			X.CivvisAiFixRest = others;

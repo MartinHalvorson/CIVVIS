@@ -151,6 +151,7 @@ impl Layer {
             | Action::BuyBuilding { .. }
             | Action::BuyDistrict { .. }
             | Action::BuyPlot { .. }
+            | Action::SwapTile { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
             | Action::LiberateCity { .. }
@@ -180,6 +181,7 @@ impl Layer {
             | Action::RequestPromise { .. }
             | Action::DemandGold { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::AcceptDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Trade { .. }

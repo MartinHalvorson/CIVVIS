@@ -1,6 +1,9 @@
 -- The in-process decision path, with the actual agent's emitter, polling
 -- loop and order reads. Run under lua5.1 from the checkout.
 local here = arg[0]:match("(.*)/[^/]*$") or "."
+-- late_start_test.lua runs all of this again in a game that opened on a later turn.
+-- What is open and what the log says is that much more than the seats' own count.
+local late = LATE_START or 0
 local function run(name, env)
     env._G = env
     setmetatable(env, {__index = _G})
@@ -32,6 +35,7 @@ local function game(mode, quick, rules)
         ExposedMembers=X, CivvisControlConfig={RequireHarness=true, SoloDeploymentLanes={moonshot="science",forward="civvis"}},
         GameConfiguration={
             IsAnyMultiplayer=function() return mode == "multiplayer" end,
+            GetStartTurn=function() return late + 1 end,
             GetValue=function(key)
                 if key == "CIVVIS_QUICK_TURNS" then return quick end
                 if key == "CIVVIS_LIVE_RULES" then return rules end
@@ -42,8 +46,13 @@ local function game(mode, quick, rules)
         Players=setmetatable({}, {__index=function(_, id)
             return {IsAlive=function() return id ~= h.dead end}
         end}),
-        Automation={Log=function(s) table.insert(h.log, s) end},
+        Automation={Log=function(s)
+            table.insert(h.log, (s:gsub("(%a+=)(%d+)", function(name, turn)
+                if name == "turn=" or name == "again=" then return name..(turn - late) end
+            end)))
+        end},
         CivvisSoloLive=function() return mode == "app" end,
+        CivvisSoloLineup=function() return mode == "scenario" and "firaxis" or mode end,
     }
     if mode == "no_threads" then env.coroutine = false end
     function env.include(name)
@@ -84,9 +93,10 @@ local function game(mode, quick, rules)
         return a
     end
     function h.open(seat, turn)
-        X.CivvisSoloOpen = {seat=seat, turn=turn}
+        X.CivvisSoloOpen = {seat=seat, turn=turn + late}
         return X.CivvisSoloOpen
     end
+    function h.turn(unmarked, turn) X.CivvisSoloPlanner.turn(unmarked, turn + late) end
     function h.frame(dt)
         h.scheduler.advance(X.CivvisSoloOpen, dt or 0.03)
     end
@@ -111,7 +121,7 @@ do
 end
 
 -- Skip the include altogether while the desktop app is in charge.
-for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_threads"}) do
+for _, mode in ipairs({"app", "multiplayer", "firaxis", "scenario", "missing", "old", "no_threads"}) do
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end
@@ -148,6 +158,27 @@ for _, value in ipairs({true, 1, false, 0, "1"}) do
     end
 end
 
+-- Every board says who else of ours plays, in the order of the seats, which of
+-- them this one is and who can found no religion. One seat may be a computer
+-- player of Civ VI's own. A new engine can take over on any turn.
+for _, rules in ipairs({false, true}) do
+    local h = game(nil, false, rules)
+    local players = {[1]=h.agent(1), [2]=h.agent(2), [4]=h.agent(4)}
+    assert(h.scheduler.start({1,2,4}, ",3,", {2,3}))
+    for seat, told in pairs({[1]="moonshot:me,forward:no-prophet,forward",
+            [2]="moonshot,forward:no-prophet:me,forward", [4]="moonshot,forward:no-prophet,forward:me"}) do
+        for turn = 10, 11 do
+            h.open(seat, turn)
+            h.response, h.work = turn.."\t0\t0\n", 0
+            if turn == 10 then players[seat].send("seat", {local_player=seat}) end
+            players[seat].send("state", {turn=turn})
+            h.frame()
+            assert(players[seat].CivvisOrdersReady(turn) == 0)
+            assert(h.inputs[#h.inputs].input:match('^[^\n]+,"table":"([^"]+)"}\n') == told, told)
+        end
+    end
+end
+
 local g = game()
 local a, b = g.agent(1), g.agent(2)
 assert(g.scheduler.start({1,2}) and g.live() and g.loaded == 1 and not next(g.starts))
@@ -169,7 +200,7 @@ assert(not a.CivvisOrdersReady(10))
 g.frame()
 assert(a.CivvisOrdersReady(10) == 2 and not b.CivvisOrdersReady(10))
 local input = g.inputs[1].input
-assert(input:match('^{"seat":1,"turn":10,"frame":0,"plan":"workshop:moonshot","format":"tsv"}\n'))
+assert(input:match('^{"seat":1,"turn":10,"frame":0,"plan":"workshop:moonshot","format":"tsv","table":"moonshot:me,forward"}\n'))
 assert(input:match('"kind":"seat".-"kind":"tiles".-"kind":"state".-\n$') and input:find("首都",1,true))
 local rows = a.CivvisFetchOrders(10)
 assert(rows[1].kind == "unit" and rows[1].subject == 131073 and rows[1].verb == "MOVE_TO")
@@ -450,7 +481,7 @@ for _, failure in ipairs({"time limit", "wrong seat"}) do
         end
         h.frame(2.5)
     end
-    h.X.CivvisSoloPlanner.turn(1, 3) -- the next unmarked turn must not revive a stopped engine
+    h.turn(1, 3) -- the next unmarked turn must not revive a stopped engine
     assert(not h.live() and not agent.CivvisSolo.channel.live())
     assert(open.close == "planner" and not h.X.CivvisAiFixRest, failure)
     assert(not agent.CivvisOrdersReady(2) and not table.concat(h.log):match("Dido"))
@@ -478,7 +509,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         h.response, h.work = turn.."\t0\t1\nunit\t1\tMOVE_TO\t2\t4\n", 1
     end
     local function trouble(turn)
-        X.CivvisSoloPlanner.turn(nil, turn)
+        h.turn(nil, turn)
         local open = h.open(1,turn)
         if failure == "idle" then
             for i = 1, 20 do h.frame(2.5); assert(not open.close) end
@@ -515,7 +546,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         return open
     end
     agent.send("seat", {local_player=1, leader="Dido"})
-    X.CivvisSoloPlanner.turn(nil, 1)
+    h.turn(nil, 1)
     h.open(1,1)
     board(1)
     h.frame()
@@ -534,7 +565,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     assert(table.concat(h.log):match("CIVVIS_SOLO embedded [%a ]+ seat=1 turn=2 again=3\n"))
 
     -- The other rival's turn is none of its business.
-    X.CivvisSoloPlanner.turn(nil, 2)
+    h.turn(nil, 2)
     h.open(2,2)
     other.send("seat", {local_player=2})
     other.send("state", {turn=2})
@@ -544,7 +575,7 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     other.send("orders", {turn=2, frame=0, source="civvis"})
     assert(X.CivvisRivalsEngine == "missed turn", "another seat's receipt is not its own")
 
-    X.CivvisSoloPlanner.turn(nil, 3)
+    h.turn(nil, 3)
     assert(not rests() and not h.scheduler.rests(1) and X.CivvisAiFixRest == ",3,")
     h.open(1,3)
     assert(port.live() and port.whole(), "it asks for the whole map")
@@ -563,13 +594,13 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     trouble(4)
     local said = #h.log
     for turn = 5, 11 do
-        X.CivvisSoloPlanner.turn(nil, turn)
+        h.turn(nil, turn)
         assert(h.scheduler.rests(1) and rests() and not port.live() and not h.scheduler.rests(2), turn)
-        X.CivvisSoloPlanner.turn(1, turn) -- it opens as the computer it is
+        h.turn(1, turn) -- it opens as the computer it is
         assert(rests() and X.CivvisAiFixRest == ",3,1,", X.CivvisAiFixRest)
     end
     assert(#h.log == said, "a rest is said once")
-    X.CivvisSoloPlanner.turn(nil, 12)
+    h.turn(nil, 12)
     assert(not h.scheduler.rests(1) and not rests() and h.live())
     local waited = failure == "idle" or failure == "watchdog"
     trouble(12)
@@ -577,13 +608,13 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         -- Three waits of most of a minute, one soon after the other.
         assert(not h.live() and not X.CivvisAiFixRest and X.CivvisRivalsEngine == "time limit")
     else
-        X.CivvisSoloPlanner.turn(nil, 38)
+        h.turn(nil, 38)
         assert(h.live() and h.scheduler.rests(1))
-        X.CivvisSoloPlanner.turn(nil, 39)
+        h.turn(nil, 39)
         assert(not h.scheduler.rests(1))
         -- Ten good turns, and it is back at once after the next failure.
         trouble(50)
-        X.CivvisSoloPlanner.turn(nil, 51)
+        h.turn(nil, 51)
         assert(h.live() and not h.scheduler.rests(1))
     end
     assert(not table.concat(h.log):match("Dido") and not table.concat(h.log):match("private"))
@@ -599,12 +630,12 @@ do
     assert(h.scheduler.start({1}, ","))
     for _, turn in ipairs({50, 80, 110, 140}) do
         -- Loaded in the middle of a game: this turn began before the engine did.
-        if turn > 50 then h.X.CivvisSoloPlanner.turn(nil, turn) end
+        if turn > 50 then h.turn(nil, turn) end
         local open = h.open(1, turn)
         for _ = 1, 22 do h.frame(2) end
         assert(open.close == "planner" and h.live() and h.scheduler.rests(1))
         assert(table.concat(h.log):match("time limit seat=1 turn="..turn.." again="..(turn + 1).."\n"))
-        h.X.CivvisSoloPlanner.turn(nil, turn + 1)
+        h.turn(nil, turn + 1)
         assert(not h.scheduler.rests(1))
     end
     h.scheduler.shutdown()
@@ -616,7 +647,7 @@ do
     local h = game()
     local one, two = h.agent(1), h.agent(2)
     assert(h.scheduler.start({1,2}, ","))
-    h.X.CivvisSoloPlanner.turn(nil, 2)
+    h.turn(nil, 2)
     local open = h.open(2,2)
     two.send("state", {turn=2})
     h.response, h.work = "2\t0\t0\n", 3000

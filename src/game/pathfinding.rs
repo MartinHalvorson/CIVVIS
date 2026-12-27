@@ -1087,102 +1087,100 @@ impl Game {
             }
         };
         let start_index = start_index_opt.or_else(|| self.map.tiles.index_of(start))?;
-        let neg_key = self
-            .closed_borders
-            .is_empty()
-            .then(|| UnreachableComponentKey {
-                rules_ptr: Arc::as_ptr(&self.rules) as usize,
-                slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
-                tile_len: map_tiles.len(),
-                city_slots_ptr: Arc::as_ptr(self.city_by_pos.slots()) as usize,
-                zones_ptr: Arc::as_ptr(&traversal_zones) as usize,
-                cities_loc_stamp: self.cities.location_stamp(),
-                owner: unit.owner,
-                class,
-                access_key,
-            });
-        if let Some(neg_key) = neg_key {
-            let fallback_nbrs;
-            let start_neighbors = match adj {
-                Some(table) => table[start_index].as_slice(),
-                None => {
-                    fallback_nbrs = self.map.neighbor_indices(start_index);
-                    fallback_nbrs.as_slice()
-                }
-            };
-            let disproved = UNREACHABLE_COMPONENT_CACHE.with(|cell| {
-                let mut cache = cell.borrow_mut();
-                // All four backing `Arc`s are live in this frame while each
-                // cache entry's `Weak` pins its allocation address until
-                // eviction; matching `e.key` guarantees live identity without
-                // four atomic `strong_count()` loads per probed entry.
-                let pos = cache.iter().position(|e| {
-                    e.key == neg_key
-                        && e.bits.contains(start_index)
-                        && e.border_blockers
-                            .iter()
-                            .all(|&(idx, expected)| map_tiles[idx as usize].owner_city == expected)
-                        && e.cliff_blockers.iter().all(|&(inside, outside)| {
-                            let inside = &map_tiles[inside as usize];
-                            self.cliff_ends_road(uid, inside, &map_tiles[outside as usize])
-                        })
-                })?;
-                if pos > 0 {
-                    cache[..=pos].rotate_right(1);
-                }
-                let entry = &cache[0];
-                let target_in_component = if range == 0 {
-                    to_index.is_some_and(|idx| entry.bits.contains(idx))
-                } else {
-                    let mut hit = false;
-                    self.map.for_each_disk(to, range, |p| {
-                        if !hit
-                            && self
-                                .map
-                                .tiles
-                                .index_of(p)
-                                .is_some_and(|i| entry.bits.contains(i))
-                        {
-                            hit = true;
-                        }
-                    });
-                    hit
-                };
-                if !target_in_component {
-                    let mut outside = [0u32; 6];
-                    let mut outside_len = 0usize;
-                    for &ni in start_neighbors {
-                        if !entry.bits.contains(ni as usize) {
-                            outside[outside_len] = ni;
-                            outside_len += 1;
-                        }
+        // The search reads who may cross a closed border on its first step only, and a first
+        // step that is refused is asked about below, so a board that lists closed borders
+        // keeps what was found like any other.
+        let neg_key = UnreachableComponentKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
+            tile_len: map_tiles.len(),
+            city_slots_ptr: Arc::as_ptr(self.city_by_pos.slots()) as usize,
+            zones_ptr: Arc::as_ptr(&traversal_zones) as usize,
+            cities_loc_stamp: self.cities.location_stamp(),
+            owner: unit.owner,
+            class,
+            access_key,
+        };
+        let fallback_nbrs;
+        let start_neighbors = match adj {
+            Some(table) => table[start_index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(start_index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        let disproved = UNREACHABLE_COMPONENT_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            // All four backing `Arc`s are live in this frame while each
+            // cache entry's `Weak` pins its allocation address until
+            // eviction; matching `e.key` guarantees live identity without
+            // four atomic `strong_count()` loads per probed entry.
+            let pos = cache.iter().position(|e| {
+                e.key == neg_key
+                    && e.bits.contains(start_index)
+                    && e.border_blockers
+                        .iter()
+                        .all(|&(idx, expected)| map_tiles[idx as usize].owner_city == expected)
+                    && e.cliff_blockers.iter().all(|&(inside, outside)| {
+                        let inside = &map_tiles[inside as usize];
+                        self.cliff_ends_road(uid, inside, &map_tiles[outside as usize])
+                    })
+            })?;
+            if pos > 0 {
+                cache[..=pos].rotate_right(1);
+            }
+            let entry = &cache[0];
+            let target_in_component = if range == 0 {
+                to_index.is_some_and(|idx| entry.bits.contains(idx))
+            } else {
+                let mut hit = false;
+                self.map.for_each_disk(to, range, |p| {
+                    if !hit
+                        && self
+                            .map
+                            .tiles
+                            .index_of(p)
+                            .is_some_and(|i| entry.bits.contains(i))
+                    {
+                        hit = true;
                     }
-                    let bits =
-                        (range == 0 && reachable_component.is_some()).then(|| entry.bits.clone());
-                    Some((outside, outside_len, bits))
-                } else {
-                    None
-                }
-            });
-            if let Some((outside, outside_len, bits_opt)) = disproved {
-                let can_step_outside = outside[..outside_len].iter().any(|&ni| {
-                    let idx = ni as usize;
-                    self.entry_at_neighbor_resolved(
-                        unit,
-                        traversal,
-                        tables,
-                        start,
-                        idx,
-                        &map_tiles[idx],
-                        false,
-                    ) == Entry::Stop
                 });
-                if !can_step_outside {
-                    if let (Some(slot), Some(bits)) = (reachable_component, bits_opt) {
-                        *slot = Some(bits);
+                hit
+            };
+            if !target_in_component {
+                let mut outside = [0u32; 6];
+                let mut outside_len = 0usize;
+                for &ni in start_neighbors {
+                    if !entry.bits.contains(ni as usize) {
+                        outside[outside_len] = ni;
+                        outside_len += 1;
                     }
-                    return None;
                 }
+                let bits =
+                    (range == 0 && reachable_component.is_some()).then(|| entry.bits.clone());
+                Some((outside, outside_len, bits))
+            } else {
+                None
+            }
+        });
+        if let Some((outside, outside_len, bits_opt)) = disproved {
+            let can_step_outside = outside[..outside_len].iter().any(|&ni| {
+                let idx = ni as usize;
+                self.entry_at_neighbor_resolved(
+                    unit,
+                    traversal,
+                    tables,
+                    start,
+                    idx,
+                    &map_tiles[idx],
+                    false,
+                ) == Entry::Stop
+            });
+            if !can_step_outside {
+                if let (Some(slot), Some(bits)) = (reachable_component, bits_opt) {
+                    *slot = Some(bits);
+                }
+                return None;
             }
         }
 
@@ -1199,7 +1197,7 @@ impl Game {
         let mut roads = ROADS.with(RefCell::take);
         let road = self.quickest_road(unit, start_index, to, range, &ground, &mut roads);
         if road.is_none() {
-            let neg_key = neg_key.filter(|_| self.tunnels().is_none());
+            let neg_key = self.tunnels().is_none().then_some(neg_key);
             self.record_unreachable_component(
                 uid,
                 start_index,
@@ -1241,10 +1239,17 @@ impl Game {
         neg_key: Option<UnreachableComponentKey>,
         reachable_component: Option<&mut Option<TileBits>>,
     ) {
+        // A first step that someone stood on says nothing of the ground, unless the search came
+        // to its tile another way.
         let can_cache_component = neg_key.is_some()
-            && !roads.first_step_taken
             && !roads.first_step_off_ground
-            && ground.open(self, start_index);
+            && ground.open(self, start_index)
+            && self
+                .map
+                .neighbor_indices(start_index)
+                .as_slice()
+                .iter()
+                .all(|&next| roads.came_to(next as usize) || !ground.open(self, next as usize));
         let want_caller_bits = range == 0 && reachable_component.is_some();
         if !can_cache_component && !want_caller_bits {
             return;
@@ -1372,18 +1377,42 @@ impl Game {
                         .map(|index| route.path[index + 1..].to_vec())
                 })?
         };
+        // A day begins with the movement the unit has where the night found it:
+        // a Scout aboard goes two tiles a turn, not its three ashore. The
+        // host's own figure ([`Game::unit_max_moves`]) is for where the unit
+        // stands now, so it holds wherever our rules give it the same.
         let full = self.unit_max_moves(uid);
+        let position = self.step_on_tile(unit);
+        let mut allowance = self.flood_allowance_for(unit);
+        let ours = allowance(position(&self.map.tiles[&start]));
+        let mut whole = |pos: Pos| {
+            let there = allowance(position(&self.map.tiles[&pos]));
+            if there == ours {
+                full
+            } else {
+                there
+            }
+        };
+        let terms = self.step_terms(unit);
+        let pays_the_shore = terms.amphibious <= 0.0 && !terms.ignores_shores;
+        let aboard = |pos: Pos| position(&self.map.tiles[&pos]).embarked;
         let mut left = unit.moves_left;
         let mut turn = 0u32;
         let mut from = start;
         let mut walk = Vec::with_capacity(path.len());
         for pos in path {
             let cost = self.step_cost_for(uid, from, pos);
-            if left <= 0.0 || (left < cost && left < full) {
+            if left <= 0.0 || (left < cost && left < whole(from)) {
                 turn += 1;
-                left = full;
+                left = whole(from);
             }
-            left = (left - cost).max(0.0);
+            // As the search counts it ([`Game::quickest_road`]): going aboard or
+            // ashore is paid for out of what the unit would have there.
+            left = if pays_the_shore && aboard(from) != aboard(pos) {
+                (left.min(whole(pos)) - cost).max(0.0)
+            } else {
+                (left - cost).max(0.0).min(whole(pos))
+            };
             walk.push((pos, turn));
             from = pos;
         }
@@ -4241,6 +4270,9 @@ impl Game {
             let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
             holds.then(|| {
                 entry.units_epoch = units_epoch;
+                if !Arc::ptr_eq(&entry.commanders, &self.great_commanders) {
+                    entry.commanders = Arc::clone(&self.great_commanders);
+                }
                 read(entry)
             })
         });
@@ -4419,19 +4451,24 @@ impl Game {
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
-        let mut movers = vec![Arc::clone(mover)];
-        if let Some(peer) = mover
-            .linked_to
-            .and_then(|peer| self.units.get_shared(&peer))
-        {
-            movers.push(Arc::clone(peer));
+        // Kept for one unit or a pair.
+        if self.further_passengers(mover).next().is_some() {
+            return None;
         }
+        let peer = mover
+            .linked_to
+            .and_then(|peer| self.units.get_shared(&peer));
+        let commanded = self.commanded_movement(mover, peer);
+        let mut movers = vec![Arc::clone(mover)];
+        movers.extend(peer.map(Arc::clone));
         Some(KeptThreatReach {
             reach,
             units_epoch: self.units.vision_epoch(),
             movers,
             region,
             occupants,
+            commanded,
+            commanders: Arc::clone(&self.great_commanders),
             patrols: self.air_patrols(),
             parents: None,
         })

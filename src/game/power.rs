@@ -26,6 +26,10 @@ pub(crate) fn terrestrial_laser_key(city: u32) -> String {
     format!("terrestrial_laser:{city}")
 }
 
+/// The counter that names the city a player's Exoplanet Expedition left from,
+/// on that player's `counters`. See `Game::expedition_light_year`.
+pub(crate) const EXPEDITION_CITY: &str = "expedition_city";
+
 /// One plant that burns fuel, on the turn its owner's cities are powered.
 struct FuelPlant {
     city: u32,
@@ -81,7 +85,13 @@ impl Game {
             .collect()
     }
 
+    /// The Power a city's buildings ask for. Only a major civilization's city
+    /// asks for any (`329a3c`): a city-state's and a Free City's have none, so
+    /// they burn no fuel and their buildings pay as powered ones.
     pub fn city_power_demand(&self, city: &City) -> f64 {
+        if !self.players[city.owner].is_major() {
+            return 0.0;
+        }
         city.buildings
             .iter()
             .filter(|building| {

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import zipfile
@@ -21,6 +22,7 @@ import civ6_brain
 from civ6_control import install, solo, workshop
 import civ6_embedded_orders as worker
 import civ6_hotseat as hotseat
+from civ6_solo import told
 import civvis_hotseat_app as app
 import hotseat_release_gate as gate
 import package_hotseat as pack
@@ -36,14 +38,15 @@ def read(path: Path) -> dict:
 
 
 def replay(binary: Path, events: Path, name: str, victory: str,
-           live: list[str] | None = None) -> tuple[dict, dict, str]:
+           live: list[str] | None = None, table: str | None = None) -> tuple[dict, dict, str]:
     """Ask the app's persistent decider, exposing each frame only when it arrives."""
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         plan = "workshop:" + name if live is None else victory
         # Quiet mode retains the startup genome only for named plans.
         # Keep stderr for experimental plans too, in this private replay.
-        decider = civ6_brain.Decider(binary, run, plan, with_=live or [], explain=live is not None)
+        decider = civ6_brain.Decider(binary, run, plan, with_=live or [], explain=live is not None,
+                                     table=table or worker.replay_table(events, plan))
         replies = []
         decider.start()
         server = decider.proc
@@ -97,8 +100,11 @@ def capture(binary: Path, selfcheck: Path | None = None) -> dict:
     binary = binary.resolve(strict=True)
     agents = {}
     lines = []
+    # The app's self-check deals all of them into one game (`app._load_workshop`).
+    deal = dict(zip(solo.SEATS, targets))
+    seats = {name: seat for seat, name in deal.items()}
     for name, victory in sorted(targets.items()):
-        _, genome, line = replay(binary, app.FIXTURE, name, victory)
+        _, genome, line = replay(binary, app.FIXTURE, name, victory, table=told(deal, seats[name]))
         lines.append(line)
         tags = sorted(genome["production_on"] + genome["treatments"])
         agents[name] = dict(settings=len(tags), sha256=digest(("\n".join(tags) + "\n").encode()),
@@ -120,8 +126,16 @@ def capture(binary: Path, selfcheck: Path | None = None) -> dict:
                 experimental=experimental)
 
 
+def check_source(revision: str, parity: dict) -> None:
+    """CI must run and pass the source comparison on the browser from this checkout."""
+    if (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision)
+            or parity.get("site_commit") != revision or parity.get("shared_source_match") is not True):
+        raise ValueError(f"unverified browser source for {revision}")
+
+
 def certify(reference: dict, parity: dict, certificate: dict) -> None:
     """Tie the reference to both reports from workshop-worker-ci.sh."""
+    check_source(reference["revision"], parity)
     agents = reference["agents"]
     if (reference["worker"] != parity["orders_sha256"]
             or certificate["shared_sha256"] != parity["shared_sha256"]
@@ -275,10 +289,16 @@ def main() -> None:
     bundle.add_argument("platform")
     bundle.add_argument("player", type=Path)
     bundle.add_argument("selfcheck", type=Path)
+    source = modes.add_parser("check-source")
+    source.add_argument("revision")
+    source.add_argument("parity", type=Path)
     modes.add_parser("reference")
     check = modes.add_parser("compare")
     check.add_argument("release", choices=("draft", "publish", "none"))
     args = parser.parse_args()
+    if args.mode == "check-source":
+        check_source(args.revision, read(args.parity))
+        return
     reports = Path("workshop-reports")
     if args.mode == "capture":
         archive = pack.DEFAULT_WORK / f"civvis-hotseat-{args.platform}.zip"
