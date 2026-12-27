@@ -169,7 +169,7 @@ fn off_legacy_and_frozen_rivals_are_exact_noops() {
     assert!(!legacy.production_first_spares_spaceport_city(&game, 0, ranked[0]));
 
     let mut frozen = science_seat_with_production_first(true);
-    frozen.set_rival_rules_frozen(true);
+    frozen.set_rival_rules_frozen();
     assert!(!frozen.production_first_paused_for_war(&game, 0, &plan));
     assert!(!frozen.production_first_tech_yields(&game, 0, &plan));
     assert!(!frozen.production_first_yields_victory_claims_first());
