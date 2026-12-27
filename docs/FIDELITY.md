@@ -11949,8 +11949,10 @@ with no leader named plays as it did.
 - **The first city is the leader's** (`CapitalName`): Gorgo opens with Sparta and
   Ludwig II with Munich, 12 of 12 logged games each. Our lists have the older names of
   Seoul, Tokyo and Delhi, and keep them.
-- 🟡 The other leaders' agendas are not here, so such a seat has none. The page's setup
-  has no picker for them yet.
+- The setup page lists all 77, and the Create Game screen shows what each can do. A
+  civilization's page in the Civilopedia has a line for every other leader of it.
+- 🟡 The other leaders' agendas are not here, so such a seat has none. Their lines tell
+  of the shipped rules, also where a mod of ours changes them.
 
 **The Rough Rider's Envoys count twice along a Trade Route** (`ROOSEVELT_COROLLARY`). The
 text says a route of his to the city-state. The game takes one from the city-state to him
