@@ -624,7 +624,7 @@ fn district_placement(spec: &DistrictSpec) -> Option<&'static str> {
         "vietnam_feature" => "on Woods, Rainforest or Marsh",
         "aqueduct" => "beside the City Center, and beside a river, a Lake, an Oasis or a Mountain",
         "dam" => "on Floodplains where the river runs along two or more sides of the tile",
-        "canal" => "on flat land where it can join two waters, or a water and a City Center",
+        "canal" => "on flat land where it can join two waters, or a water and a City Center, never beside another Canal",
         _ if spec.buildable => "on land",
         _ => return None,
     })
