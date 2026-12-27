@@ -549,13 +549,25 @@ local function word(seat, me, turn)
 	end
 	return nil;
 end
+local function isPeaceDeal(items)
+	local peace = DealAgreementTypes and DealAgreementTypes.MAKE_PEACE;
+	if peace == nil or type(items) ~= "table" then return false; end
+	for _, term in ipairs(items) do
+		if term.kind == DealItemTypes.AGREEMENTS and term.sub == peace then return true; end
+	end
+	return false;
+end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
-			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
+			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
+			local offer = (ask.kind == "MAKE_DEAL" and not peace)
+				or ask.kind == "DECLARE_FRIEND"
+				or ask.kind == "DIPLOMATIC_DELEGATION"
+				or ask.kind == "RESIDENT_EMBASSY";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
 			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end

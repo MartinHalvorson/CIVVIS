@@ -330,6 +330,38 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return CivvisSolo.shipped.DiplomacyManager.GetKeyName(key);
 		end,
 	});
+	-- Whether `to` is the active recipient of an Aid Request emergency that this
+	-- seat is competing in (`GetEmergencyInfoTable`, as in CivvisControlAgent.lua).
+	function CivvisSolo.aidTarget(to)
+		local ok, matched = pcall(function()
+			local manager = CivvisSolo.shipped.Game.GetEmergencyManager
+				and CivvisSolo.shipped.Game.GetEmergencyManager();
+			if not manager then return false; end
+			for _, crisis in ipairs(manager:GetEmergencyInfoTable(CivvisSolo.seat) or {}) do
+				local row = GameInfo and GameInfo.EmergencyAlliances
+					and GameInfo.EmergencyAlliances[crisis.EmergencyType];
+				local kind = (row and row.EmergencyType) or tostring(crisis.EmergencyType or "");
+				if (kind == "EMERGENCY_SEND_AID" or kind == "EMERGENCY_SEND_MILITARY_AID")
+						and tonumber(crisis.TargetID) == to
+						and (crisis.HasBegun == true or crisis.HasBegun == nil)
+						and (tonumber(crisis.TurnsLeft) or 0) >= 0 then
+					for _, mid in ipairs(crisis.MemberIDs or {}) do
+						if tonumber(mid) == CivvisSolo.seat then return true; end
+					end
+				end
+			end
+			return false;
+		end);
+		return ok and matched == true;
+	end
+	function CivvisSolo.isPeaceDeal(items)
+		local peace = DealAgreementTypes and DealAgreementTypes.MAKE_PEACE;
+		if peace == nil or type(items) ~= "table" then return false; end
+		for _, term in ipairs(items) do
+			if term.kind == DealItemTypes.AGREEMENTS and term.sub == peace then return true; end
+		end
+		return false;
+	end
 	DealManager = CivvisSolo.over(DealManager, {
 		HasPendingDeal = function(from, to)
 			if from == CivvisSolo.person() or to == CivvisSolo.person() then
@@ -363,13 +395,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				mail[back] = nil;
 			end
 			local items = offers and ExposedMembers.CivvisSoloTerms(from, to) or {};
-			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays.
-			local gift = true;
+			-- Gold for nothing warms a leader Civ VI plays; another engine it only pays,
+			-- except for lump-Gold Aid Request gifts during an active emergency.
+			local gift, lumpGold = #items > 0, #items > 0;
 			for _, term in ipairs(items) do
 				local money = term.kind == DealItemTypes.GOLD or term.kind == DealItemTypes.FAVOR;
 				gift = gift and money and term.from == from;
+				lumpGold = lumpGold and term.kind == DealItemTypes.GOLD
+					and term.from == from and (term.duration or 0) == 0 and (term.amount or 0) > 0;
 			end
-			if offers and not gift then
+			if offers and (not gift or (lumpGold and CivvisSolo.aidTarget(to))) then
 				mail[out] = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), items = items };
 			end
 		end,
@@ -382,8 +417,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if type(asks) ~= "table" then asks = {}; ExposedMembers.CivvisSoloAsks = asks; end
 		local mine = asks[CivvisSolo.seat] or {};
 		asks[CivvisSolo.seat] = mine;
-		-- An offer waits behind anything else.
-		table.insert(mine, deal and #mine + 1 or 1, { to = to, kind = kind,
+		-- An ordinary trade offer waits behind wars, denouncements and peace offers.
+		local back = deal and not (kind == "MAKE_DEAL" and CivvisSolo.isPeaceDeal(items));
+		table.insert(mine, back and #mine + 1 or 1, { to = to, kind = kind,
 			turn = ExposedMembers.CivvisSoloOpen.turn, items = items });
 	end
 	-- Answer the agent in the game's place: its session is open, and once it has said
