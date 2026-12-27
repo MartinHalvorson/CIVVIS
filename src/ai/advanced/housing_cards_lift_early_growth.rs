@@ -38,10 +38,11 @@ const MAX_AMENITY_SHORT_FOR_INSULAE: usize = 2;
 impl AdvancedAi {
     fn city_has_active_governor_for_prestige(g: &Game, pid: usize, cid: u32) -> bool {
         g.players[pid].governors.contains(&cid)
-            && g.players[pid]
-                .governor_roster
-                .values()
-                .any(|state| state.city == Some(cid) && g.turn >= state.disabled_until)
+            && g.players[pid].governor_roster.values().any(|state| {
+                state.city == Some(cid)
+                    && g.turn >= state.disabled_until
+                    && !state.promotions.is_empty()
+            })
     }
 
     /// Hook in `src/ai/advanced/policies/deck.rs`: promote at most one
@@ -183,10 +184,6 @@ mod tests {
                 }
                 city.districts.insert(dist, pos);
             }
-            // Give both cities tight housing (pop near housing cap) and
-            // comfortable amenities via luxuries below.
-            let housing = g.city_housing(&g.cities[&cid]);
-            g.cities.get_mut(&cid).unwrap().pop = (housing.floor() as i32 - 1).max(4);
         }
         // Grant two luxuries so both cities stay Content/Happy (surplus >= 0).
         let lux_ring: Vec<Pos> = g.nbrs(p1).into_iter().collect();
@@ -211,6 +208,13 @@ mod tests {
             if !city.owned_tiles.contains(&pos) {
                 city.owned_tiles.push(pos);
             }
+        }
+        g.board_written();
+        // Set both cities right at their post-plantation Housing cap so
+        // `housing - pop < 2.0` holds for both cities.
+        for &cid in &[c1, c2] {
+            let housing = g.city_housing(&g.cities[&cid]);
+            g.cities.get_mut(&cid).unwrap().pop = (housing.floor() as i32).max(4);
         }
         g.board_written();
         (g, c1, c2)
@@ -260,7 +264,7 @@ mod tests {
                 city: Some(c1),
                 assigned_turn: 40,
                 disabled_until: 0,
-                promotions: BTreeSet::new(),
+                promotions: BTreeSet::from(["researcher".to_string()]),
             },
         );
         g.players[0].governor_roster.insert(
@@ -269,7 +273,7 @@ mod tests {
                 city: Some(c2),
                 assigned_turn: 50,
                 disabled_until: 0,
-                promotions: BTreeSet::new(),
+                promotions: BTreeSet::from(["surplus_logistics".to_string()]),
             },
         );
         g.board_written();
