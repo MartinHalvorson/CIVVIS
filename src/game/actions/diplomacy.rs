@@ -151,24 +151,18 @@ impl Game {
         tier == 0 || self.highest_government_tier(pid) >= tier
     }
 
+    /// Whether two of `pid`'s cities have a city of `other`'s within ten tiles, the same
+    /// one if need be (`DIPLOMACY_ADJACENT_EMPIRE_CITIES_REQUIRED` and `_RANGE`; `920ecc`
+    /// in the installed library).
     pub(in crate::game) fn territorial_war_available(&self, pid: usize, other: usize) -> bool {
-        let mine = self.player_city_ids(pid);
         let theirs = self.player_city_ids(other);
-        theirs.iter().any(|first_theirs| {
-            mine.iter().any(|first_mine| {
-                self.wdist(self.cities[first_theirs].pos, self.cities[first_mine].pos) <= 10
-                    && theirs.iter().any(|second_theirs| {
-                        second_theirs != first_theirs
-                            && mine.iter().any(|second_mine| {
-                                second_mine != first_mine
-                                    && self.wdist(
-                                        self.cities[second_theirs].pos,
-                                        self.cities[second_mine].pos,
-                                    ) <= 10
-                            })
-                    })
-            })
-        })
+        let at = |cid: &u32| self.cities[cid].pos;
+        let near = |mine: &&u32| {
+            theirs
+                .iter()
+                .any(|city| self.wdist(at(*mine), at(city)) <= 10)
+        };
+        self.player_city_ids(pid).iter().filter(near).count() >= 2
     }
 
     /// May `pid` declare a Formal War on `other` now?

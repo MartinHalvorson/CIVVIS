@@ -12058,6 +12058,14 @@ The logs hold 259 of our own Neighborhoods that were whole before partisans rose
 Every one was pillaged after, with the partisans within four tiles of it a turn later:
 Pike and Shot, AT Crews or Modern AT, by what the city itself could train.
 
+**In a city that has turned free (2026-12-26).** A Spy already there keeps its whole menu:
+the library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
+Fabricate Scandal everywhere else (`f73ac0`). CIVVIS offered it the scandal and nothing
+more. Unrest there also adds 75, and 25 for each of the Spy's levels, to what the city's
+tally holds for the Spy's owner (`f768c8`, `2ce5b0`), so it can decide whom the city
+joins. No Spy can be sent to a Free City (`f7abac`), and none of the 30,173 places our
+Spies stood in 200 logged games is one.
+
 🟡 Among several ranged units the game's computer picks by a judgement of its own;
 here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
 the Dam are from the library alone.
@@ -12853,6 +12861,12 @@ Surprise War's 75 and 225, like anybody's.
 `TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
 Territorial Expansion with Military Training, where everybody else needs
 Mobilization.
+
+**Who borders whom (2026-12-26).** The War of Territorial Expansion's text asks for "2 of
+your cities within 10 tiles of 2 opponents' cities". The library (`920ecc`) counts the
+attacker's cities that have any city of the other's within 10 tiles and wants two of
+them; one city of theirs near both is enough. CIVVIS follows it now, and asked for two of
+theirs before. No log carries the list of wars on offer.
 
 **From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
 Cyrus's blows cost, everything of Robert's (no game logged a War of
@@ -13772,10 +13786,19 @@ counted one. It now reads the rows of the city's banner.
 "Pushes defending enemy units back from their hex in any battle where they score
 more damage" (Winged Hussar, `HUSSAR_FORCE_RETREAT`). The engine moved the
 defender alone, so a support unit linked to it stood a tile away and still
-linked. The two now go together to a tile that takes both. Where none does, the
-defender goes and the link ends; the game's text does not say what happens then,
-and no live game has shown it (`Game::force_retreat`). A Hussar that is hurt more than it
-hurts pushes nobody ("Six more rules of a fight").
+linked. The two now go together to a tile that takes both (`Game::force_retreat`). A
+Hussar that is hurt more than it hurts pushes nobody ("Six more rules of a fight").
+
+**Where it goes, and what follows (2026-12-26).** No logged game has a push, so this is
+the library's word alone (`374c4c`):
+
+| | The library | CIVVIS had |
+|---|---|---|
+| The tile | straight away from the attacker, else its neighbour clockwise, else the other | the first of the three in map order |
+| The Hussar | moves onto the tile left behind | stayed |
+| No tile takes a linked pair | they stay and are cornered | the defender went alone and the link ended |
+| Cornered | the blow is rolled again with the attacker 10 stronger, and what that does beyond the first is added: about 15 at even Strength | 10 more damage |
+| Cornered and killed | the Hussar stays | the unit stood on with no health left |
 
 ## Who the next Great Person is (2026-12-25)
 

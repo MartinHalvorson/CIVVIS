@@ -1358,11 +1358,9 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
 /// civilization has already run costs this many turns of Anarchy.
 pub const GOVERNMENT_BASE_ANARCHY_TURNS: u32 = 2;
 
-/// Extra damage a defender takes when a `force_retreat` attacker beats it and
-/// it has nowhere to withdraw to. Civilization VI's Winged Hussar deals its
-/// retreat damage in place of the move; cornering the loser is the punishment,
-/// not a reprieve.
-const FORCED_RETREAT_BLOCKED_DAMAGE: i32 = 10;
+/// Shipped `COMBAT_PUSHBACK_STRENGTH_MODIFIER`: how much stronger a `force_retreat`
+/// attacker strikes again at a unit that has nowhere to withdraw to.
+const FORCED_RETREAT_BLOCKED_STRENGTH: f64 = 10.0;
 /// Shipped `Eras_XP1.GameEraMinimumTurns`: every era is held open this many
 /// standard turns before the next one may begin, whatever the field has
 /// researched. It is the same 40 for every era in the table.

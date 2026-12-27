@@ -129,7 +129,8 @@ fn national_identity_holds_a_garrisoned_city_up() {
         game.city_strength(city),
         game.strike_from_behind_walls(city, pos, 50, 100),
     );
-    assert_eq!(with - without, 2.5 + 2.0);
+    // The game keeps a wound's cost in 256ths.
+    assert!((with - without - (2.5 + 2.0)).abs() < 0.01);
     assert_eq!(strike - bare, 2.5);
 }
 
