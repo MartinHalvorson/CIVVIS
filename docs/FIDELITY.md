@@ -12141,6 +12141,21 @@ Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EV
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
 
+## Sundiata Keita's Writings, and what he pays for Great People (2026-12-27)
+
+`game/leader_great_works.rs`. Of the four rows of `TRAIT_LEADER_SUNDIATA_KEITA` only
+the two Writing slots of his Markets were in. Mansa Musa has none of them.
+
+| Row | What it does | Logged |
+|---|---|---|
+| `SUNDIATA_KEITA_GREAT_WORK_GOLD_WRITING` 4 | 4 Gold more for each Great Work of Writing | 686 of 686 city-turns, 46 of them in cities he took |
+| `SUNDIATA_KEITA_GREAT_WORK_PRODUCTION_WRITING` 2 | 2 Production more for each | the same 686 |
+| `SUNDIATA_KEITA_PURCHASE_GREAT_PEOPLE` 20 | a Great Person costs 20% less Gold, and as much Faith as ever | 85,259 of 85,259 prices |
+
+The game holds the 20% as 51 parts of 256 and rounds what is left up: 650 Gold
+becomes 521 and 455 becomes 365. In 160 games of other leaders 216,713 prices were the
+full 200 and 15 a point.
+
 ## First Emperor is Qin's, and his Builders work on Wonders (2026-12-25)
 
 `game/leader_remainders.rs`. `FIRST_EMPEROR_TRAIT` belongs to `LEADER_QIN` alone. We
