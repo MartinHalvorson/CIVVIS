@@ -1208,6 +1208,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1245,7 +1246,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };
@@ -1349,14 +1351,23 @@ impl Game {
                 }
             }
         }
-        // `prepare_city_center` clears improvements on `site`; only unowned
-        // first-ring neighbors can contribute improvement loyalty or Missions.
+        // `prepare_city_center` clears improvements on `site`; what is left is
+        // the first ring, and a tile past it that makes up for one of those.
         if !tf_table.improvement_city_loyalty.is_empty() {
+            let steadies = |tile: &Tile| {
+                !tile.pillaged
+                    && (tile.improvement)
+                        .and_then(|imp| tf_table.improvement_city_loyalty.get(imp.id() as usize))
+                        .is_some_and(|&val| val != 0.0)
+            };
+            if self.may_open_with(pid, site, steadies) {
+                return SpeculativeLoyaltyBounds::Unknown;
+            }
             if let Some(cidx) = self.map.tiles.index_of(site) {
                 let tiles = self.map.tiles.values().as_slice();
                 for &nb_idx in self.map.neighbor_indices(cidx).as_slice() {
                     let tile = &tiles[nb_idx as usize];
-                    if tile.owner_city.is_some() || tile.pillaged {
+                    if tile.pillaged || !self.a_new_city_takes(pid, tile) {
                         continue;
                     }
                     if let Some(imp) = tile.improvement {
@@ -1371,7 +1382,7 @@ impl Game {
             } else {
                 for nb in self.nbrs(site) {
                     if let Some(tile) = self.map.tiles.get(&nb) {
-                        if tile.owner_city.is_some() || tile.pillaged {
+                        if tile.pillaged || !self.a_new_city_takes(pid, tile) {
                             continue;
                         }
                         if let Some(imp) = tile.improvement {
@@ -1397,9 +1408,9 @@ impl Game {
                     .iter()
                     .filter(|&&nb_idx| {
                         let tile = &tiles[nb_idx as usize];
-                        tile.owner_city.is_none()
-                            && !tile.pillaged
+                        !tile.pillaged
                             && tile.improvement == Some(mission_name)
+                            && self.a_new_city_takes(pid, tile)
                     })
                     .count()
             } else {

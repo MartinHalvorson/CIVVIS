@@ -938,10 +938,9 @@ impl Game {
         has_trajan_monument: bool,
         next_id: u32,
     ) -> Option<i64> {
-        if self
-            .active_congress_effects
-            .iter()
-            .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
+        if self.opens_in_a_later_era()
+            || (self.active_congress_effects.iter())
+                .any(|e| e.expires > self.turn && e.resolution == "luxury_policy")
             || !self.observed_city_palaces.is_empty()
             || (!self.observed_city_amenity_adjustments.is_empty()
                 && self
@@ -999,13 +998,21 @@ impl Game {
             }
         }
 
-        // First-ring unowned tiles claimed in `self.nbrs(site)` order.
+        // First-ring tiles claimed in `self.nbrs(site)` order. One that pays Amenities
+        // where it is leaves a sister city with fewer.
+        let pays = |tile: &Tile| {
+            (tile.feature).is_some_and(|it| tables.features.contains_name(it))
+                || (tile.improvement).is_some_and(|it| tables.improvements.contains_name(it))
+        };
         for nb in self.nbrs(site) {
             let Some(nb_idx) = self.map.tiles.index_of(nb) else {
                 continue;
             };
             let nb_tile = &tiles[nb_idx];
             if nb_tile.owner_city.is_some() {
+                if pays(nb_tile) && self.a_new_city_takes(pid, nb_tile) {
+                    return None;
+                }
                 continue;
             }
             if nb_tile.resource.is_some() && nb_tile.improvement.is_some() && !nb_tile.pillaged {
@@ -1019,6 +1026,13 @@ impl Game {
                     return None;
                 }
             }
+        }
+
+        // What it makes up past the ring may be a resource somebody improved and left.
+        let improved =
+            |tile: &Tile| tile.resource.is_some() && tile.improvement.is_some() && !tile.pillaged;
+        if self.may_open_with(pid, site, |tile| pays(tile) || improved(tile)) {
+            return None;
         }
 
         let empire = EmpireAmenities::of(self, pid);
