@@ -17,14 +17,10 @@ use super::*;
 mod aftermath;
 mod operation_odds;
 pub(super) mod siphon;
-use operation_odds::{Escape, Outcome};
+mod way_out;
+use operation_odds::Outcome;
 
 const GAIN_SOURCES_TURNS: u32 = 8;
-
-/// `Districts.TravelTime` of the City Center, the way out that every city has.
-/// The escape popup shows it whatever the game speed, and 426 of 510 escaped
-/// live Spies were home after exactly these turns.
-const ESCAPE_ON_FOOT_TURNS: u32 = 4;
 
 /// `UnitOperations.Turns` of `UNITOPERATION_SPY_TRAVEL_NEW_CITY`.
 const SETTLING_IN: f64 = 3.0;
@@ -492,8 +488,15 @@ impl Game {
         let Some(spy) = self.spies.get(&spy_id) else {
             return Vec::new();
         };
-        if spy.owner != pid || spy.captured_by.is_some() || spy.mission.is_some() {
+        if spy.owner != pid || spy.captured_by.is_some() {
             return Vec::new();
+        }
+        if spy.mission.is_some() {
+            return self
+                .ways_for_the_spy(spy)
+                .into_iter()
+                .map(|(by, _)| Action::SpyEscape { spy: spy_id, by })
+                .collect();
         }
         if Self::spy_needs_promotion(spy) {
             let offers = self.available_spy_promotions(spy_id);
@@ -595,22 +598,6 @@ impl Game {
         });
         let watch = self.spy_promotion_effect(guard, "counterspy_entire_city") as i64;
         3 + guard.level + seduction + if near { watch } else { 0 }
-    }
-
-    /// Whether the police wait at the City Center, the way out every Spy of ours takes.
-    /// They pick one finished exit of the city, each as often as 5 less its
-    /// `Districts.TravelTime` (`ae7d54` in the shipped library, "Police Exit Covered").
-    pub(super) fn police_cover_the_center(&mut self, city: u32) -> bool {
-        let city = &self.cities[&city];
-        let others: usize = [("aerodrome", 4), ("harbor", 3), ("commercial_hub", 2)]
-            .into_iter()
-            .filter(|(family, _)| {
-                self.city_district_family_position(city, Name::new(family))
-                    .is_some()
-            })
-            .map(|(_, weight)| weight)
-            .sum();
-        self.rng.below(others + 1) == 0
     }
 
     /// Net offensive level after sources, promotions, policy/building hooks,
@@ -1234,31 +1221,27 @@ impl Game {
             }
             _ => {}
         }
-        let caught_at_it = matches!(outcome, Outcome::Captured | Outcome::Killed);
-        let captured = match outcome {
+        match outcome {
             Outcome::SuccessUndetected | Outcome::FailUndetected => {
                 if let Some(spy) = self.spies.get_mut(&spy_id) {
                     spy.mission = None;
                 }
-                return;
             }
             Outcome::SuccessMustEscape | Outcome::FailMustEscape => {
-                let police = self.police_cover_the_center(mission.city);
-                let roll = self.roll_three_dice();
-                match operation_odds::escape(self.spy_escape_levels(&spy), police, roll) {
-                    Escape::Escaped => {
-                        if prize == Some(true) {
-                            self.spy_mission_pays(spy_id, &mission, false);
-                        }
-                        self.spy_return_home(spy_id, ESCAPE_ON_FOOT_TURNS);
-                        return;
-                    }
-                    Escape::Captured => true,
-                    Escape::Killed => false,
-                }
+                // A paid mission may have promoted it.
+                let spy = self.spies[&spy_id].clone();
+                self.spy_must_run(&spy, &mission, prize == Some(true));
             }
-            Outcome::Captured => true,
-            Outcome::Killed => false,
+            Outcome::Captured => self.spy_is_caught(&spy, &mission, true, true),
+            Outcome::Killed => self.spy_is_caught(&spy, &mission, false, true),
+        }
+    }
+
+    /// `spy` is lost over `mission`, to a cell or for good: at the mission itself, or on
+    /// its way out.
+    fn spy_is_caught(&mut self, spy: &Spy, mission: &SpyMission, captured: bool, at_it: bool) {
+        let Some(defender) = self.cities.get(&mission.city).map(|city| city.owner) else {
+            return;
         };
         // A city-state takes no prisoners: the game turns either capture into a kill.
         let host = &self.players[defender];
@@ -1266,7 +1249,7 @@ impl Game {
         self.break_promises_on_spying(spy.owner, defender);
         // The police take whoever is caught on the way out, and no Counterspy gains by it
         // (`ae7810`).
-        if caught_at_it {
+        if at_it {
             let guard = self.defending_counterspy(defender, mission.city, mission.target);
             if let Some(guard) = guard {
                 self.counterspy_made_a_catch(guard);
@@ -1275,7 +1258,7 @@ impl Game {
         self.players[defender].research_overflow +=
             self.spy_capture_science(defender, spy.level + 1);
         if captured {
-            if let Some(spy) = self.spies.get_mut(&spy_id) {
+            if let Some(spy) = self.spies.get_mut(&spy.id) {
                 spy.mission = None;
                 spy.sources_city = None;
                 spy.sources_until = 0;
@@ -1284,7 +1267,7 @@ impl Game {
                 spy.ready_turn = u32::MAX;
             }
         } else {
-            self.spies.remove(&spy_id);
+            self.spies.remove(&spy.id);
         }
     }
 

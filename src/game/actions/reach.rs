@@ -165,6 +165,7 @@ impl Game {
             | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
+            | Action::SpyEscape { .. }
             | Action::RejectDeal { .. }
             | Action::ProposeDeal { .. }
             | Action::Denounce { .. }

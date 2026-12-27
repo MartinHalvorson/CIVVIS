@@ -12777,9 +12777,20 @@ exits we know, in 101 games without a mod that favours the computer players' Spi
 | others | 55 | 33 | 35.5 | 33.7 |
 | all | 204 | 115 | 111.0 | 125.4 |
 
-The way out is the player's to choose, and a nearer one brings the Spy home sooner. 🟡
-Here every Spy leaves by the City Center, which the police watch least. It is home after
-the four turns of its `TravelTime` (426 of 510), and game speed does not shorten it.
+**The way out is the player's to choose (2026-12-27).** The turn cannot end before a
+detected Spy has been told how to leave the city (`EspionageEscape.lua`): by plane from
+the Aerodrome, by boat from the Harbor, in a vehicle from the Commercial Hub or on foot
+from the City Center, whichever stand finished and unpillaged. The Spy is home after the
+`TravelTime` of the way it took: 1, 2, 3 or 4 turns, which game speed does not shorten
+(426 of 510 of our own Spies, which always go on foot, took exactly 4). Quicker is
+riskier, by the police's weights above; the popup says that on foot is always the
+safest. WHOPICKS
+
+CIVVIS sent every Spy out on foot. Now a person is asked, in the corner beside the End
+Turn button and on the Espionage screen (`Action::SpyEscape`, `game/espionage/way_out.rs`),
+and learns at once whether the Spy got away. A computer player's Spy takes any way that
+stands. With one way out there is nothing to ask, and a turn that ends without an answer
+sends the Spy out on foot.
 
 **A city-state takes no prisoners.** Where the roll says captured, in the mission or in
 the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,

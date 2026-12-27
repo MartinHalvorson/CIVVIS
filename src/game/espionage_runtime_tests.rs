@@ -1139,7 +1139,7 @@ fn the_police_wait_at_the_center_less_often_where_there_are_other_ways_out() {
     let site = city.owned_tiles[0];
     let waits = |game: &mut Game| {
         (0..4_000)
-            .filter(|_| game.police_cover_the_center(target))
+            .filter(|_| game.police_watch(target) == Some(crate::name!("city_center")))
             .count()
     };
     assert_eq!(waits(&mut game), 4_000);

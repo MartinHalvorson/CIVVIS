@@ -376,6 +376,7 @@ pub(crate) fn translate_with_pos(
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
         | Action::SwapTile { .. }
+        | Action::SpyEscape { .. }
         | Action::BuildRoad { .. }
         | Action::PillageRoad { .. }
         | Action::RepairRoad { .. }

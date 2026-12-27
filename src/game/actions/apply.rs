@@ -426,6 +426,7 @@ impl Game {
                 target,
             } => self.do_spy_mission(pid, *spy, mission, *target),
             Action::PromoteSpy { spy, promotion } => self.do_promote_spy(pid, *spy, promotion),
+            Action::SpyEscape { spy, by } => self.do_spy_escape(pid, *spy, *by),
             Action::ChooseDedication { dedication } => self.do_choose_dedication(pid, dedication),
             Action::Fortify { unit } => self.do_fortify(pid, *unit),
             Action::UpgradeUnit { unit } => self.do_upgrade_unit(pid, *unit),
