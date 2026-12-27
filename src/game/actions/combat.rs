@@ -763,7 +763,10 @@ impl Game {
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
         self.pillage_every_building(cid, state.kind);
-        self.enter_tile(uid, target);
+        // As after any fight: a unit we are at peace with may hold the tile.
+        if self.can_stop(uid, target) {
+            self.enter_tile(uid, target);
+        }
     }
 
     pub(in crate::game) fn do_encampment_melee(

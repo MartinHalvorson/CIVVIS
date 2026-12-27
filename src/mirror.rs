@@ -8107,6 +8107,7 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
             mercy_lanes: Vec::new(),
             turn: ctx.state.turn,
             mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
         });
     }
 }
