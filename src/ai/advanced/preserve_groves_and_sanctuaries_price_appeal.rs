@@ -103,7 +103,7 @@ impl AdvancedAi {
         if !self.preserve_groves_and_sanctuaries_price_appeal || !self.plays_planning_rules() {
             return 0.0;
         }
-        let Some(spec) = g.rules.buildings.get(&building) else {
+        let Some(spec) = g.rules.buildings.get(building) else {
             return 0.0;
         };
         let preserve = crate::name!("preserve");
@@ -119,7 +119,7 @@ impl AdvancedAi {
             .iter()
             .find(|(district, pos)| {
                 g.district_family(**district) == preserve
-                    && g.map.tiles.get(*pos).is_some_and(|tile| !tile.pillaged)
+                    && g.map.tiles.get(pos).is_some_and(|tile| !tile.pillaged)
             })
             .map(|(_, pos)| *pos)
         else {
