@@ -99,6 +99,47 @@ impl AdvancedAi {
             if *repair == "district" && *pos == g.cities[&cid].pos)
     }
 
+    /// Whether `item` at the head of `cid` is a claimed pillaged repair that
+    /// `advanced_production` must let finish instead of overwriting on the same
+    /// frame with a fresh high-scoring project or building (Game 4 p5 Sinope
+    /// t204/t207/t210 `university` <-> `train_athletes`, p2 Utrecht t214/t219,
+    /// p2 Amsterdam t241-242 `university` <-> `nuclear_power_plant`).
+    ///
+    /// A ruined City Center repair always holds; a non-center repair yields if
+    /// the repair site is threatened or the city is actively under fire so
+    /// siege defense can take over. Always false on frozen/legacy seats or with
+    /// the gene off.
+    pub(super) fn pillaged_repair_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules() || !self.pillaged_districts_repair_first {
+            return false;
+        }
+        let Item::Repair { pos, .. } = item else {
+            return false;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || city.queue.first() != Some(item)
+            || !Self::production_commitment_is_legal(g, pid, cid, item)
+        {
+            return false;
+        }
+        if Self::repairs_the_city_center(g, cid, item) {
+            return true;
+        }
+        let city_under_fire = city.hp < CITY_MAX_HP
+            || city.wall_hp < g.city_max_wall_hp(city)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3);
+        !city_under_fire && !Self::repair_site_threatened(g, pid, *pos)
+    }
+
     /// The repair `cid` should produce now. `None` with the gene off, with
     /// no repair on offer, when every site has a hostile soldier near it, or
     /// when the head is already a repair (a ruined City Center's goes before
@@ -171,7 +212,11 @@ impl AdvancedAi {
                 let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
                     g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
                         <= g.city_yields(cid).production
-                } else if city_under_fire && defending {
+                } else if (city_under_fire && defending)
+                    || (self.plays_planning_rules()
+                        && matches!(item, Item::District { district, .. } if *district == "spaceport")
+                        && self.every_pad_holds_city(g, pid, cid))
+                {
                     true
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
