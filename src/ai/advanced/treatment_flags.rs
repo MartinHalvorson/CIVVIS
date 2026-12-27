@@ -589,6 +589,11 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `gold-buys-the-missing-resource-tile`: buy an unowned
+        /// border plot holding a missing revealed Strategic Resource or
+        /// missing first-copy Luxury Resource. See
+        /// `advanced/gold_buys_the_missing_resource_tile.rs`.
+        gold_buys_the_missing_resource_tile => enable_gold_buys_the_missing_resource_tile, disable_gold_buys_the_missing_resource_tile;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has

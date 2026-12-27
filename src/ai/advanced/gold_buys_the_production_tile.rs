@@ -98,6 +98,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
+        if self.missing_resource_tile_purchase(g, pid, plan) {
+            return true;
+        }
         let Some((cost, city, pos)) = self.production_tile_choice(g, pid, plan) else {
             return false;
         };

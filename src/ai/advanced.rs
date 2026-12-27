@@ -6808,6 +6808,11 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `gold-buys-the-missing-resource-tile`: buy an unowned border plot
+    /// holding a missing revealed Strategic Resource or missing first-copy
+    /// Luxury Resource. See
+    /// `advanced/gold_buys_the_missing_resource_tile.rs`. Opt-in.
+    gold_buys_the_missing_resource_tile: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -9972,14 +9977,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10558,12 +10563,13 @@ mod fresh_water_site;
 mod generals_lead_the_army;
 /// `gold-buys-the-backlog-builder`: see `advanced/gold_buys_the_backlog_builder.rs`.
 mod gold_buys_the_backlog_builder;
-/// `gold-buys-the-opening-builder`: a builderless opening buys its Builder
-/// with the idle treasury. See `advanced/gold_buys_the_opening_builder.rs`.
-mod gold_buys_the_opening_builder;
 /// `gold-buys-the-production-tile`: opening Gold buys a Production tile
 /// beside a city working a poorer one. See
 /// `advanced/gold_buys_the_production_tile.rs`.
+mod gold_buys_the_missing_resource_tile;
+/// `gold-buys-the-opening-builder`: a builderless opening buys its Builder
+/// with the idle treasury. See `advanced/gold_buys_the_opening_builder.rs`.
+mod gold_buys_the_opening_builder;
 mod gold_buys_the_production_tile;
 /// `good-land-lifts-the-city-target`: the city target rises to at most twelve
 /// for good seats the empire can hold. See
@@ -11829,6 +11835,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            gold_buys_the_missing_resource_tile: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,

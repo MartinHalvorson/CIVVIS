@@ -4504,6 +4504,12 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // `gold-buys-the-missing-resource-tile`: buy an unowned border plot
+    // holding a missing revealed Strategic Resource (all turns, including war)
+    // or a missing first-copy Luxury Resource (at peace, +4 empire Amenities)
+    // once improvable, respecting all Gold reserves. See
+    // `advanced/gold_buys_the_missing_resource_tile.rs`.
+    Gene { tag: "gold-buys-the-missing-resource-tile", field: "gold_buys_the_missing_resource_tile", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_the_missing_resource_tile, disable: AdvancedAi::disable_gold_buys_the_missing_resource_tile },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
