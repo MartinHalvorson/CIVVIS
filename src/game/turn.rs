@@ -834,10 +834,6 @@ impl Game {
         } else {
             self.cities[&cid].pop
         };
-        let city_ref = &self.cities[&cid];
-        let pay_settler_first = pop >= 2
-            && matches!(city_ref.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
-            && self.settler_consumes_population(pid, cid);
         let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
             let reused = saved.good;
             let (ys, surplus) = {
@@ -904,9 +900,6 @@ impl Game {
             )
         };
         let base_produced = ys.production;
-        if !pay_settler_first {
-            self.bank_city_food(cid, surplus);
-        }
         {
             let produced = base_produced * production_multiplier;
             if repair_project {
@@ -964,6 +957,7 @@ impl Game {
                 None => None,
             }
         };
+        let mut finished = None;
         if let Some((item, cost)) = completion_ready {
             let (completed, changed_upkeep) =
                 self.complete_item_and_collect_upkeep(pid, cid, &item);
@@ -979,23 +973,24 @@ impl Game {
                 if let Some(next) = city.queue.first().cloned() {
                     city.production += Self::take_saved_item_progress(city, &next);
                 }
+                finished = Some(item);
             } else if self.cities[&cid].queue.first() == Some(&item) {
                 // A completed unit waiting for an open placement tile
                 // does not bank more Production every turn.
                 self.cities.get_mut(&cid).unwrap().production = cost;
             }
         }
-        if pay_settler_first {
-            // A placed Settler has already taken its citizen. Civ VI now
-            // works the smaller city for Food, even when it grows straight
-            // back. An unfinished or blocked job keeps the original reading.
-            let surplus = if self.cities[&cid].pop < pop {
-                self.city_turn_yields(pid, cid).1
-            } else {
-                surplus
-            };
-            self.bank_city_food(cid, surplus);
-        }
+        // The build comes first and the growth after it (`33445c` in the library). A
+        // placed Settler has already taken its citizen: the smaller city works for its
+        // Food, even when it grows straight back.
+        let surplus = if self.cities[&cid].pop < pop {
+            self.city_turn_yields(pid, cid).1
+        } else {
+            finished
+                .and_then(|item| self.surplus_with_the_new(pid, cid, &item, ys.food))
+                .unwrap_or(surplus)
+        };
+        self.bank_city_food(cid, surplus);
         if self.annexes_tiles_with_own_yields(pid)
             && (self.active_congress_effects.is_empty()
                 || !self.active_congress_effects.iter().any(|e| {

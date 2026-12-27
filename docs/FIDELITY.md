@@ -111,7 +111,6 @@ the last session and does not read the speed.
 |---|---|---|
 | Production cost of a building, wonder or project | cut to a whole number: at Online a Granary is 32 and a Workshop 97 | 32.5 and 97.5 |
 | Price of a building | from the cost before the cut, down to a multiple of 5: 130 Gold for the Granary (1,017 quotes), 390 for the Workshop (49) | the same, but not rounded under a discount |
-| Pillage yields | the scaled amount cut to a whole number, then the era multiplier | not cut |
 | Drought, 5 or 10 turns (`RandomEvents.Duration`) | on the cost scale: 2 or 5 at Online, 15 or 30 at Marathon | 5 or 10 at every speed |
 | `ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS` 6 | on the cost scale, 3 at Online. He loses his seat, and has to be sent back and establish again | 4 at Online, and he kept his seat |
 | Sovereignty (`WC_RES_SOVEREIGNTY`) | on the ballot through the Modern era | only at Online |
@@ -120,9 +119,9 @@ the last session and does not read the speed.
 In the last six recorded games all 3,251 Gold prices of buildings are multiples
 of 5. A unit is priced from its whole cost instead: a Spearman takes 32 and
 sells for 125. Recorded Governors read `city` -1 while they are out, with 2 to 4
-turns left when first seen. 🟡 A longer spell for a more experienced Spy is
-possible and not modelled. 🟡 The drought and pillage amounts are read from the
-game's code, not from a recorded game.
+turns left when first seen; a more experienced Spy keeps one out longer ("What a
+Spy's mission leaves behind"). 🟡 The drought amounts are read from the game's code,
+not from a recorded game.
 
 ## Diplomatic Victory Points
 
@@ -3566,8 +3565,7 @@ CIVVIS kept a city's floodplains whole by the city's own Dam or Bath, on whateve
 river, and left the rest of the river to the flood. The river now keeps all of its
 floodplain, whoever owns it. All of it takes half the silt too, which the texts
 say and no log tested. The Bath's Faith goes to its own city's tiles, as its text says.
-A Spy who breaches a Dam floods that Dam's river ("Flooding the river valley
-containing a Dam"), where every river in the city used to flood at once.
+A Spy who breaches a Dam sends no flood: see "What a Spy's mission leaves behind".
 
 **How many.** 185 pairs of finished Dams stand on rivers that join. For 176 of them
 a tributary ends on the way from one to the other or beside one of the two, and a
@@ -11717,15 +11715,40 @@ usual time was 3 turns to a city with none of the three (213 of 295), 2 with a
 Commercial Hub (167 of 209) or a Harbor (132 of 174), and 1 with an Aerodrome
 (326 of 417). Only Online speed was seen.
 
-**Siphon Funds** takes the city's whole Gold a turn for each turn the mission
-took, up to what its owner has: 506 of 511 hauls divide by those turns. The
-engine took eight turns at every speed. A mission whose reductions leave no turns
-still takes one, and brought nothing all 15 times.
+**Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
+mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
+turns, and of the rivals' hauls from our own cities, whose Gold we know, 1,227 fit with
+the one and 56 without. The engine left it out until 2026-12-26, and before that took
+eight turns at every speed. A mission whose reductions leave no turns still takes one,
+and brought nothing all 15 times.
 
 **Grievances.** 25, only when the Spy is captured or killed, and only in peace.
 With no grievances standing, the target gained them after 147 of 198 Spies lost
 in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
 below the 5% seen after undetected missions). The engine charged every detection, in war as well.
+
+## What a Spy's mission leaves behind (2026-12-26)
+
+`game/espionage/aftermath.rs`. Each mission is a class of its own in the installed
+library; the addresses are its functions there. A fresh Spy is of level 1, in the game's
+own panels too, and the level it gains by the mission does not count yet. CIVVIS counted
+the levels gained, so every row that names a level was one short.
+
+| Mission | The game | CIVVIS had |
+|---|---|---|
+| Foment Unrest (`f768c8`) | 15 Loyalty and 5 a level: 20 for a fresh Spy | 15 |
+| Neutralize Governor (`f7864c`) | 6 turns and the level, at the game's speed: 7 on Standard, 3 on Online | 6 at every level |
+| Fabricate Scandal (`f74e74`, `f75070`) | 2 Envoys and the level: 3 for a fresh Spy. The leader loses until level with the second; those who lead together lose one each; the last ones go by lot. If the others hold no more than that among them, all go | 2, from one player |
+| Recruit Partisans (`f78ca4`, `f79a60`) | pillages the Neighborhood and its buildings, and rebels rise round it: two anti-cavalry units; three and a ranged one if the city was taken from somebody or has under 50 Loyalty; four and two if both (`Unit_RebellionTags`) | two beside the City Center, by the world's era; the Neighborhood worked on |
+| Breach Dam (`fc26b8`, `fa83e4`) | pillages the Dam, and every district and improvement on the floodplain of each river it stands on. No flood: nothing destroyed, nobody hurt, no silt. Liang's Reinforced Materials hold, Egypt's Iteru does not | the worst flood on the first of its rivers |
+
+The logs hold 259 of our own Neighborhoods that were whole before partisans rose there.
+Every one was pillaged after, with the partisans within four tiles of it a turn later:
+Pike and Shot, AT Crews or Modern AT, by what the city itself could train.
+
+🟡 Among several ranged units the game's computer picks by a judgement of its own;
+here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
+the Dam are from the library alone.
 
 ## Spies the unit list leaves out (2026-12-25)
 
@@ -11927,6 +11950,34 @@ had taken.
 CIVVIS asked a quarter of the price on the first turn for every repair and cut it down:
 7 for a Monument on Online, and not 8.
 
+## A one-off project is run in one city at a time (2026-12-26)
+
+`Projects.MaxPlayerInstances` is 1 for the four launches, the Manhattan Project and
+Operation Ivy. The game counts what another city has at the head of its queue. On 512
+logged city-turns one of our cities was at work on a launch while another had a working
+Spaceport, and its menu never offered that launch. CIVVIS looked at the finished ones
+alone, so two cities could build one satellite, and the second paid all of it for
+nothing. An order for a project that is done is now dropped before it takes Production.
+
+## The build comes before the growth (2026-12-26)
+
+The library's turn of a city works through the build queue first and grows after it
+(`33445c`: `2bd114`, then `2e7b6c`). So a Granary feeds and houses its city on the turn
+it is finished. What the city banked that turn, against its Food surplus times its growth
+rate as the panel had them the turn before and the turn after, where the two differ:
+
+| Finished | before | after | neither |
+|---|---:|---:|---:|
+| Granary | 0 | 785 | 56 |
+| Water Mill | 0 | 82 | 17 |
+| Library | 88 | 15 | 7 |
+| Workshop | 50 | 10 | 7 |
+
+A Library changes the panel because it makes room for a specialist, and the citizens
+look for other work only after the city has grown. CIVVIS banked the Food first and let
+only a Settler go before it. It now takes the new Housing, Amenities and the Food the
+building itself brings, and leaves who works where for the next turn.
+
 ## Nothing new on a pillaged building (2026-12-26)
 
 The city menu of 240 logged games, wherever something was pillaged:
@@ -12104,6 +12155,25 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
+
+## An empty treasury (2026-12-26)
+
+The library adds the turn's Gold to the treasury and looks at what is missing then
+(`a52688`, `a53200`). With 5 Gold in hand and -10 a turn 5 are missing, which costs an
+Amenity and no unit. CIVVIS took the whole -10 as soon as the treasury was empty, and so
+two Amenities and a unit.
+
+**One unit a turn**, however much is missing. The library counts one for every 10, but
+picks the same one each time, since a unit it has disbanded leaves the list later. With
+20 to 50 missing, 192 of 302 logged turns took one unit that costs upkeep, 61 took two.
+
+**Which one** (`a54224`): not the dearest. It goes through the player's units, those that
+cost any Gold after the discounts, and keeps the last one with fewer promotions, or fewer
+units attached, than all before it. That is the first of those with no promotion, as a
+rule. Of 253 logged losses it names 188, the dearest unit 24.
+
+🟡 The game goes by the units' slots, which a new unit takes over from a dead one; here
+they stand in the order they were made.
 
 ## Prices, upkeep and city Strength read on the same turn (2026-12-24)
 
@@ -12563,6 +12633,19 @@ The one City Center seen flooded was founded on ground already under water.
 No log shows a city captured with a Flood Barrier, or an Engineer at work on one:
 those two follow the shipped rows and texts. 🟡 A live board does not send the
 Engineer's order yet (`UNITCOMMAND_BUILDING_PRODUCTION`).
+
+## What a raid pays (2026-12-26)
+
+An improvement (`adbec8`), a district (`adbd68`) and a building (`adc028`) pay their
+row's amount, more the further the raider itself has come: `amount x (100 + 9 x
+progress) / 100`, where progress is the whole percent of the technologies or of the
+civics it has, whichever is higher (`GAME_COST_ESCALATION`, as for clearings). That is
+cut to a whole number, then taken to the game's speed and cut, then raised by the cards
+and cut. A Mine at 10% pays 95 on Standard. Healing is not scaled.
+
+CIVVIS multiplied by the number of the world's era, so the last in the race was paid as
+the first. All 36 of our own raids whose pay the logs hold, 29 of Gold and 7 of Faith,
+are this amount exactly.
 
 ## What a pillage costs a unit (2026-12-24)
 

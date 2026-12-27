@@ -309,37 +309,38 @@ impl AdvancedAi {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        let mut open: Vec<Item> = Self::open_launches(g, pid)
+        let mut open: Vec<Name> = Self::open_launches(g, pid)
             .into_iter()
-            .map(|project| Item::Project {
-                project: Name::new(project),
-            })
+            .map(Name::new)
             .collect();
         if open.len() > 1 {
             // The part nobody builds comes first, then the one that would be up
             // last: a free pad starts a new part before it takes over a begun one.
-            let left = |item: &Item| {
+            let left = |project: Name| {
+                let item = Item::Project { project };
                 cities
                     .iter()
-                    .filter(|cid| g.cities[*cid].queue.first() == Some(item))
-                    .map(|cid| Self::science_endgame_turns(g, pid, *cid, item))
+                    .filter(|cid| g.cities[*cid].queue.first() == Some(&item))
+                    .map(|cid| Self::science_endgame_turns(g, pid, *cid, &item))
                     .fold(f64::INFINITY, f64::min)
             };
-            let mut timed: Vec<_> = open.into_iter().map(|item| (left(&item), item)).collect();
+            let mut timed: Vec<_> = open.into_iter().map(|part| (left(part), part)).collect();
             timed.sort_by_shared(|a, b| b.0.total_cmp(&a.0));
-            open = timed.into_iter().map(|(_, item)| item).collect();
+            open = timed.into_iter().map(|(_, part)| part).collect();
         }
-        for item in &open {
+        for project in open.iter().copied() {
+            let item = Item::Project { project };
             // A pad that works on another open launch is taken.
             let cities: Vec<u32> = cities
                 .iter()
                 .copied()
-                .filter(|cid| {
-                    let head = g.cities[cid].queue.first();
-                    head == Some(item) || !head.is_some_and(|head| open.contains(head))
+                .filter(|cid| match g.cities[cid].queue.first() {
+                    Some(Item::Project { project: head }) => {
+                        *head == project || !open.contains(head)
+                    }
+                    _ => true,
                 })
                 .collect();
-            let item = item.clone();
             let incumbent = cities
                 .iter()
                 .copied()
@@ -354,7 +355,10 @@ impl AdvancedAi {
                 cities
                     .iter()
                     .copied()
-                    .filter(|cid| g.can_produce(pid, *cid, &item))
+                    .filter(|cid| {
+                        g.can_produce(pid, *cid, &item)
+                            || incumbent.is_some() && g.could_run_in_its_place(pid, *cid, project)
+                    })
                     .min_by(|a, b| {
                         Self::science_endgame_turns(g, pid, *a, &item)
                             .total_cmp(&Self::science_endgame_turns(g, pid, *b, &item))
@@ -383,11 +387,11 @@ impl AdvancedAi {
                         })
                         .collect();
                     if let Some(replacements) = replacements {
-                        if g.apply(pid, &Action::Produce { city: best, item }).is_ok() {
-                            for (city, item) in replacements {
-                                let _ = g.apply(pid, &Action::Produce { city, item });
-                            }
+                        // A launch is run in one city at a time: the slow one stops first.
+                        for (city, item) in replacements {
+                            let _ = g.apply(pid, &Action::Produce { city, item });
                         }
+                        let _ = g.apply(pid, &Action::Produce { city: best, item });
                     }
                 }
             }
