@@ -46,7 +46,13 @@ pub(super) fn apply_cooldowns(
             blocked.push((*uid, target));
         }
     }
-    std::sync::Arc::make_mut(&mut g.blocked_strikes).extend(blocked);
+    if !blocked.is_empty() {
+        let fog = std::sync::Arc::make_mut(&mut g.air_city_fog_only);
+        for pair in &blocked {
+            fog.remove(pair);
+        }
+        std::sync::Arc::make_mut(&mut g.blocked_strikes).extend(blocked);
+    }
 }
 
 pub(super) fn observe(ai: &mut AdvancedAi, snapshot: &Snapshot, state: &StateSnapshot) {
@@ -84,11 +90,33 @@ pub(super) fn defer_followups(
     snapshot: &Snapshot,
     mapped: &BTreeMap<u32, i64>,
 ) -> usize {
-    let Some(assault) = assault.filter(|plan| !plan.aircraft.is_empty()) else {
+    let Some(assault) = assault else {
         return 0;
     };
     let target = civvis::hex::axial_to_offset(assault.target.0, assault.target.1);
     let visible = snapshot.plot(target).is_some_and(|plot| plot.vis);
+    if assault.aircraft.is_empty() {
+        // The wing is reserved and the planner took only the spotting step.
+        // No other order can depend on speculative damage or capture, so
+        // keep the rest of the army's turn even if the volley and capture
+        // spend both remaining observations.
+        if visible || !assault.moved_to_spot {
+            return 0;
+        }
+        let Some(host) = assault.cavalry.and_then(|id| mapped.get(&id)) else {
+            return 0;
+        };
+        let spot = civvis::hex::axial_to_offset(assault.spot.0, assault.spot.1);
+        if orders.iter().any(|order| {
+            order.kind == "unit"
+                && order.subject == Some(*host)
+                && order.verb.as_deref() == Some("MOVE_TO")
+                && order.pos == Some(spot)
+        }) {
+            request_observation(orders);
+        }
+        return 0;
+    }
     let aircraft: BTreeSet<i64> = assault
         .aircraft
         .iter()
