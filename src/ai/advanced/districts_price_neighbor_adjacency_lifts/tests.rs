@@ -159,6 +159,7 @@ fn government_plaza_prices_existing_district_cluster_and_rationalism_threshold()
 #[test]
 fn expand_menu_admits_best_neighbor_synergy_plot() {
     let (mut g, cid) = flat_board(44_203);
+    g.cities.get_mut(&cid).unwrap().pop = 7;
     g.players[0]
         .civics
         .insert(crate::name!("games_and_recreation"));
