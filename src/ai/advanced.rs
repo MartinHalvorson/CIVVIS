@@ -18222,6 +18222,7 @@ impl AdvancedAi {
             return false;
         };
         let power = spec.strength.max(spec.ranged_attack_strength());
+        let can_train = g.can_train(pid, cid);
         let best_role_power = g
             .rules
             .units
@@ -18230,7 +18231,7 @@ impl AdvancedAi {
                 candidate.class == "military"
                     && candidate.domain == spec.domain
                     && candidate.has_ranged_attack() == spec.has_ranged_attack()
-                    && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                    && can_train(**name)
             })
             .map(|(_, candidate)| candidate.strength.max(candidate.ranged_attack_strength()))
             .fold(0.0_f64, f64::max);
@@ -18242,13 +18243,12 @@ impl AdvancedAi {
     /// would immediately veto at `-2000`.
     fn cheapest_non_obsolete_naval_recon(g: &Game, pid: usize, cid: u32) -> Option<String> {
         let mut best: Option<((i64, i64), String)> = None;
+        let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
             if spec.class != "military" || spec.domain.as_deref() != Some("sea") {
                 continue;
             }
-            if !g.can_produce(pid, cid, &Item::Unit { unit: *name })
-                || Self::naval_recon_hull_is_obsolete(g, pid, cid, name.as_str())
-            {
+            if !can_train(*name) || Self::naval_recon_hull_is_obsolete(g, pid, cid, name.as_str()) {
                 continue;
             }
             let rank = (spec.cost as i64, -(spec.moves as i64));
@@ -19762,7 +19762,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy
@@ -21384,6 +21388,7 @@ impl AdvancedAi {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
+                    let can_train = g.can_train(pid, cid);
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
@@ -21394,7 +21399,7 @@ impl AdvancedAi {
                                 && candidate.has_ranged_attack() == spec.has_ranged_attack()
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                                && can_train(**name)
                         })
                         .map(|(_, candidate)| {
                             let candidate_power =

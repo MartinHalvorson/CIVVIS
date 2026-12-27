@@ -1,8 +1,9 @@
 //! One projection for cached and uncached boards: what is still read of a board
-//! after its turn. The keys cover era, climate, the declaration ledger's
-//! adjacency of turn and unit_maintenance_discount, and the rivals' positions
-//! for combat previews. Cities, boosts and prizes are read once, while the
-//! board is whole (`dedication_history`, `great_people_used`, `competition_prizes`).
+//! after its turn. The keys cover era, climate and the declaration ledger's
+//! adjacency of turn and unit_maintenance_discount. Cities, boosts, prizes and
+//! the rivals that a combat preview was about are read once, while the board is
+//! whole (`dedication_history`, `great_people_used`, `competition_prizes`,
+//! `previewed_cards`).
 
 use super::super::dedication_history::{City, Observation};
 use serde_json::Value;
@@ -36,18 +37,9 @@ macro_rules! projection {
 }
 
 projection!(Record {
-    climate: Value, frame: Value, kind: Value, rivals: Vec<Rival>, run: Value, turn: u32,
+    climate: Value, frame: Value, kind: Value, run: Value, turn: u32,
     unit_maintenance_discount: Value, world_era: Value,
 } ctx: Value, boosted_techs: BTreeSet<String>, boosted_civics: BTreeSet<String>, cities: Vec<City>);
-projection!(Rival { cities: Vec<Point>, government: Value, player: Value, units: Vec<Unit> });
-projection!(Unit {
-    class: Value,
-    combat: Value,
-    embarked: Value,
-    x: Value,
-    y: Value
-});
-projection!(Point { x: Value, y: Value });
 
 impl Record {
     /// The turn of the board, if this is one.
@@ -71,12 +63,8 @@ impl Record {
         Value::Object(said.collect())
     }
 
-    /// The row that stands for the board on `line` once its turn is over. The
-    /// rivals are on it only where a combat preview was `asked` for.
-    pub(super) fn text(&mut self, line: &str, asked: bool) -> Option<String> {
-        if !asked {
-            self.rivals = None;
-        }
+    /// The row that stands for the board on `line` once its turn is over.
+    pub(super) fn text(&self, line: &str) -> Option<String> {
         let mut text = serde_json::to_string(self).ok()?;
         // era_history's lexical filter distinguishes compact exports from spaced
         // relays. Do not make an old relay row newly eligible by re-encoding it.
