@@ -224,7 +224,9 @@ mod tests {
 
     fn coastal_raid_fixture() -> (Game, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_937, 200, 0, false);
-        g.units.clear();
+        for id in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(id);
+        }
         g.turn = 110;
         g.found_city_for(0, crate::hex::offset_to_axial(6, 8), None);
         let enemy_pos = crate::hex::offset_to_axial(16, 8);
