@@ -280,7 +280,7 @@ end
             Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
                        GetLocalPlayerID=function() return 0 end}
             Modding = {UpdateParameter=function() end}
-            -- Two choices with one place in the list are sorted by name.
+            -- Lua's sort can compare an entry with itself.
             Locale = {Lookup=function(s) return s end,
                       Compare=function(a, b) return a == b and 0 or a < b and -1 or 1 end}
             function refresh()

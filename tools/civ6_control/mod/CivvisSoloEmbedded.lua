@@ -3,6 +3,7 @@
 -- code image and a separate, lazily constructed engine for each assigned seat.
 -- The agents call the same order dispatcher in either case. The gameplay
 -- context never runs a planner, and the planner never receives game objects.
+-- Ships in one file with CivvisSoloLive.lua
 do
 	local X = ExposedMembers;
 	X.CivvisRivalsAppLane = nil;
