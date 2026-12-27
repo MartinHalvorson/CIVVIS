@@ -20,6 +20,7 @@
 //! remain bit-identical.
 
 use super::*;
+use crate::ai::advanced::hint_runs_the_claims::HINT_ATTACK_MEMORY;
 
 const TOURISM_WONDERS: [&str; 3] = ["eiffel_tower", "cristo_redentor", "biosphere"];
 const TOURISM_WONDER_MAX_TURNS: f64 = 14.0;
@@ -290,7 +291,7 @@ mod tests {
         let (mut g, cap) = eiffel_fixture();
         let p = plan(GrandStrategy::Culture, g.turn);
 
-        let off = AdvancedAi::targeting(VictoryTarget::Culture);
+        let mut off = AdvancedAi::targeting(VictoryTarget::Culture);
         let mut g_off = g.clone();
         off.claim_tourism_multiplier_wonders(&mut g_off, 0, &p);
         assert!(g_off.cities[&cap].queue.is_empty());
