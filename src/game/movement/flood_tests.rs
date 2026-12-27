@@ -71,8 +71,8 @@ fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
     for (from_road, to_road, outward, back) in [
         (0, 0, 4.0, 3.0),
         (0, 4, 4.0, 3.0),
-        // An Ancient road carries no bridge (`SupportsBridges` 0).
-        (1, 4, 3.0, 3.0),
+        // An Ancient road carries no bridge (`SupportsBridges` 0) and is none here.
+        (1, 4, 4.0, 3.0),
         (3, 5, 0.75, 0.75),
     ] {
         game.map.tiles.get_mut(&a).unwrap().road = from_road;

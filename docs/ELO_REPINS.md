@@ -4095,3 +4095,15 @@ The engine before this change measures **15,694 decisions /
 `0xf51f_8e1a_e8a7_a0be`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v155 (2026-12-26) — repairs cost what was paid, and an Ancient Road does not bridge a river
+
+A pillaged building keeps three quarters of its Production towards the repair, one lost to a nuclear
+strike none, a pillaged district is repaired at the price it was placed at, and a step along an
+Ancient Road pays for the river it crosses. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

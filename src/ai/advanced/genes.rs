@@ -4761,6 +4761,13 @@ pub const GENES: &[Gene] = &[
     // replaceable cards by lowest board worth instead of oldest era. See
     // `advanced/policy_eviction_prices_the_board.rs`.
     Gene { tag: "policy-eviction-prices-the-board", field: "policy_eviction_prices_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_policy_eviction_prices_the_board, disable: AdvancedAi::disable_policy_eviction_prices_the_board },
+    // `racer-spends-its-idle-favor`: a seat that races for the Congress points
+    // splits the Favor its World Leader ballot left over the other resolutions
+    // and, in a real game, repeats the vote that won one before. In 14 filmed
+    // six-player games our votes matched 36% of 474 ordinary resolutions with
+    // 100 to 300 Favor in the bank. Live only; a bench seat that plays as a
+    // live one reads it too (`advanced/diplomacy/live_world_leader.rs`).
+    Gene { tag: "racer-spends-its-idle-favor", field: "racer_spends_its_idle_favor", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spends_its_idle_favor, disable: AdvancedAi::disable_racer_spends_its_idle_favor },
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
     // `ContributeProject` for Space Race launches and Laser Stations, and

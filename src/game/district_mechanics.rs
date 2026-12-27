@@ -4176,6 +4176,11 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     assert!(ancient.congress.is_none());
 
     let mut medieval = emergency_game_with_capitals(3, 88_106, 300);
+    medieval.record_contact(0, 1);
+    medieval.record_contact(0, 2);
+    for tile in medieval.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     medieval.world_era = 2;
     medieval.congress = Some(CongressSession {
         convened: medieval.turn,
@@ -4403,8 +4408,11 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         failed.players[0].counters["emergency_city_state_route_gold"],
         2
     );
+    game.active_emergencies[0].contributions.insert(2, 5);
     game.capture_city(objective, 2);
     game.do_liberate_city(2, objective).unwrap();
+    game.turn += 1;
+    game.process_emergencies();
     assert!(game.active_emergencies.is_empty());
     assert_eq!(game.cities[&objective].owner, 1);
     assert_eq!(game.players[2].diplomatic_favor, 200.0);
@@ -4433,6 +4441,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 1);
     game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
@@ -4466,8 +4475,11 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     assert!(game.do_make_peace(0, 2).is_err());
 
     let mut success = game.clone();
+    success.active_emergencies[0].contributions.insert(2, 5);
     success.capture_city(objective, 2);
     success.do_liberate_city(2, objective).unwrap();
+    success.turn += 1;
+    success.process_emergencies();
     // 100 for liberating a living major's city, 100 for the emergency.
     assert_eq!(success.players[2].diplomatic_favor, 200.0);
     assert_eq!(success.players[2].counters["emergency_heal_in:0"], 5);

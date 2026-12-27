@@ -2937,7 +2937,7 @@ function playerHudColumnHead(column, _at, shown) {
     return `<span class="hud-head-cell hud-head-identity hud-head-watch" ${attrs}>` +
       `<button type="button" class="spectator-view-link" data-hud-action="spectator" ` +
       `aria-pressed="${state.view_player === null || state.view_player === undefined}" ` +
-      `title="Global view · see everyone with full map visibility" ` +
+      `title="${SPEC ? "Global view · see everyone with full map visibility" : "Stop playing and watch · a Civ AI takes your place, and you see the whole map"}" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
   let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
@@ -28709,7 +28709,8 @@ function drawPlayerHud() {
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
       const stats = statsByPlayer.get(p.id);
       const leads = key => playerHudSortValue(p, key, stats, rankById) === highestByStat.get(key) ? " category-leader" : "";
-      const watchTitle = `Watch ${p.civ} through its fog of war · ${relationSummary}${agendaText}`;
+      const watchTitle = SPEC ? `Watch ${p.civ} through its fog of war · ${relationSummary}${agendaText}`
+        : `Stop playing and watch · a Civ AI takes your place, and you see what ${p.civ} sees`;
       const expanded = hudOpenDossiers.includes(p.id);
       // Which rows actually hold at an edge, and how they stagger, depends on
       // how tall the ribbon is right now; syncPlayerLockPins() settles that
@@ -28830,11 +28831,14 @@ function drawPlayerHud() {
         // <b> its absolute box still counts toward that element's scrollWidth,
         // so the type fitter shrank the number to make room for a mark that
         // is not even in flow. The cell is its own button and still answers
-        // with the watch action the old full-width stats button carried.
+        // with the watch action the old full-width stats button carried. To
+        // somebody playing that is the end of the game (`spectatePlayer`), so
+        // there a figure opens the civilization's dossier.
+        const answers = SPEC ? "watch" : "dossier", does = SPEC ? `Watch ${p.civ}` : `${expanded ? "Close" : "Open"} the ${p.civ} dossier`;
         return `<button class="ribbon-stat ${kind}${isLeader ? " category-leader" : ""}" data-hud-col="${kind}" ` +
-          `data-hud-action="watch" data-hud-civ="${p.id}" ` +
-          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · Watch ${escapeAttr(p.civ)}" ` +
-          `aria-label="${label}; watch ${escapeAttr(p.civ)}">` +
+          `data-hud-action="${answers}" data-hud-civ="${p.id}" ` +
+          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
+          `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
           `<b>${kind === "score" ? ribbonScore(value)
             : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : kind === "units" && value === null ? "—" : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
@@ -29606,7 +29610,7 @@ function civDossier(p, rank, relation) {
     `aria-label="Move ${p.civ} dossier; use arrow keys or drag" title="Drag to move · arrow keys also move">` +
     `<span class="dossier-title" id="dossier-title-${p.id}">${p.civ} · ${p.leader || "Unknown leader"}</span>` +
     `<span class="dossier-tags">${tags}</span></div>` +
-    `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}">◉ Watch</button>` +
+    `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
     `<div class="civ-dossier">` + civAbilityLine(p.civ) +
@@ -33541,6 +33545,14 @@ function drawEvents() {
 // when, what it has cost each side, and the handful of moments that decided
 // it. The engine keeps the ledger so a reload — or a second browser — reads
 // the same war the same way.
+// To somebody playing, a name goes to the capital, where they know it: to
+// watch from another civilization is to give the game up (`spectatePlayer`).
+function warCapitalLink(id, player, suffix) {
+  if (!empireCapital(id)) return `${player.civ}${suffix}`;
+  const goes = `Go to ${civPossessive(player.civ)} capital`, minor = player.is_minor && !player.is_barbarian;
+  return `<button type="button" class="war-entity-link${minor ? " city-state" : ""}" ` +
+    `onclick="focusCapital(${id})" title="${goes}" aria-label="${goes}">${player.civ}${suffix}</button>`;
+}
 function warPartyName(id) {
   const player = (state.players || [])[id];
   if (!player) return `Player ${id}`;
@@ -33548,6 +33560,7 @@ function warPartyName(id) {
 }
 function warEntityLink(id, suffix = "") {
   const player = (state.players || [])[id];
+  if (player && !SPEC) return warCapitalLink(id, player, suffix);
   if (!player) return `${warPartyName(id)}${suffix}`;
   const minor = player.is_minor && !player.is_barbarian;
   const label = `${player.civ}${suffix}`;

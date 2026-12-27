@@ -786,6 +786,11 @@ impl AdvancedAi {
         /// the lowest-value replaceable card instead of the oldest era; see
         /// `advanced/policy_eviction_prices_the_board.rs`.
         policy_eviction_prices_the_board => enable_policy_eviction_prices_the_board, disable_policy_eviction_prices_the_board;
+        /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
+        /// Congress points spends its Favor on every resolution and repeats
+        /// the vote that won one before; see `CivvisRacerIdleVotes` in
+        /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
+        racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
