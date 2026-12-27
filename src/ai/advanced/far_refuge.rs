@@ -502,9 +502,10 @@ impl AdvancedAi {
         Some(self.far_refuge_march(g, pid, uid, site))
     }
 
-    /// One step along the unit's own road to `goal`. Before ground that raiders can reach it waits,
-    /// two turns for one of them and three for more: no siege holds it for long, and it asks no
-    /// escort for the crossing.
+    /// Walk or sail to `goal`. With no raider about, one step along the unit's own road. Where
+    /// raiders reach the Settler or its next step, each of the first two costs two tiles of road and
+    /// a turn spent waiting one and a half: it goes around a danger, but no siege holds it for
+    /// long, and it asks no escort for the crossing.
     fn far_refuge_march(&mut self, g: &mut Game, pid: usize, uid: u32, goal: Pos) -> bool {
         let current = g.units[&uid].pos;
         let waited = match self.far_refuge_wait {
@@ -514,26 +515,39 @@ impl AdvancedAi {
                 0
             }
         };
-        let Some(next) = g.route_step(uid, goal, 0) else {
-            note!("REFUGE march {} turn {} unit {uid} NO-ROAD to {goal:?} moves {}", g.players[pid].civ, g.turn, g.units[&uid].moves_left);
-            return false;
-        };
-        if self.base.waits_for_tomorrow(g, uid, next) {
-            return false;
-        }
         let reach = self.barbarian_reach(g, pid, current, super::civilian_safety::REACH_SCAN_RADIUS);
         let raiders = |at: Pos| {
-            if self.civilian_safe_at(g, pid, uid, at, &reach) { 0 } else { reach.raiders_covering(g, at).clamp(1, 2) as u32 }
+            if self.civilian_safe_at(g, pid, uid, at, &reach) { 0 } else { reach.raiders_covering(g, at).clamp(1, 2) }
         };
-        let (here, there) = (raiders(current), raiders(next));
-        if there > here && waited <= there {
-            note!("REFUGE march {} turn {} unit {uid} WAIT at {current:?} for {there} raiders, waited {waited}", g.players[pid].civ, g.turn);
+        let next = g.route_step(uid, goal, 0);
+        if let Some(next) = next.filter(|next| raiders(current) == 0 && raiders(*next) == 0) {
+            if self.base.waits_for_tomorrow(g, uid, next) {
+                return false;
+            }
+            let moved = self.base.path_move(g, pid, uid, next);
+            if !moved {
+                note!("REFUGE march {} turn {} unit {uid} REFUSED {current:?} to {next:?} moves {} waited {waited}", g.players[pid].civ, g.turn, g.units.get(&uid).map_or(0.0, |unit| unit.moves_left));
+            }
+            return moved;
+        }
+        let left = Self::far_refuge_routes(g, pid, goal);
+        let price = |at: Pos| -> Option<f64> {
+            let road = if at == goal { 0 } else { *left.get(&at)? };
+            Some(road as f64 + 2.0 * raiders(at) as f64)
+        };
+        let stay = price(current).unwrap_or(60.0) + 1.5 * f64::from(waited);
+        let best = g
+            .reachable(uid)
+            .into_iter()
+            .filter(|at| *at != current)
+            .filter_map(|at| price(at).map(|cost| (cost, at)))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((cost, at)) = best else {
+            note!("REFUGE march {} turn {} unit {uid} NO-OPTION moves {}", g.players[pid].civ, g.turn, g.units[&uid].moves_left);
             return false;
-        }
-        let moved = self.base.path_move(g, pid, uid, next);
-        if !moved {
-            note!("REFUGE march {} turn {} unit {uid} REFUSED {current:?} to {next:?} moves {} waited {waited}", g.players[pid].civ, g.turn, g.units.get(&uid).map_or(0.0, |unit| unit.moves_left));
-        }
-        moved
+        };
+        note!("REFUGE march {} turn {} unit {uid} {} at {current:?} raiders {} waited {waited} stay {stay:.0} best {at:?} {cost:.0} raiders {} road {next:?}", g.players[pid].civ, g.turn,
+            if cost < stay { "GO" } else { "WAIT" }, raiders(current), raiders(at));
+        cost < stay && self.base.path_move(g, pid, uid, at)
     }
 }
