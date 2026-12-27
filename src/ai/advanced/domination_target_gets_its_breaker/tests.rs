@@ -311,3 +311,95 @@ fn a_ram_walks_to_the_army_before_the_war() {
     g.at_war.insert((0, 1));
     assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
 }
+
+#[test]
+fn prewar_ram_survives_same_turn_advanced_production_and_restore() {
+    let (mut g, mut ai, plan, home, target) = case(true);
+    g.cities.get_mut(&home).unwrap().pop = 3;
+    g.cities
+        .get_mut(&target)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    g.cities.get_mut(&target).unwrap().wall_hp = 100;
+
+    let claim = ai
+        .claim_domination_breaker(&mut g, 0, &plan)
+        .expect("pre-war Ram should be claimed");
+    assert_eq!(head(&g, home), Some("battering_ram"));
+    assert!(ai.domination_breaker_claim_holds(&g, 0, home, &plan, &claim.1));
+
+    // Same-turn `advanced_production` must keep the pre-war Ram instead of
+    // evicting it at -10,000 (`support_unit_value` before war opens).
+    ai.advanced_production(&mut g, 0, &plan);
+    assert_eq!(
+        head(&g, home),
+        Some("battering_ram"),
+        "advanced_production must not displace a valid pre-war domination breaker"
+    );
+
+    // If an intermediate writer displaces the pre-war Ram before war opens,
+    // `restore_wall_breaker_queues` restores it when safe.
+    g.apply(
+        0,
+        &Action::Produce {
+            city: home,
+            item: Item::Unit {
+                unit: crate::name!("scout"),
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(head(&g, home), Some("scout"));
+    ai.restore_wall_breaker_queues(&mut g, 0, &plan, &[claim], None);
+    assert_eq!(
+        head(&g, home),
+        Some("battering_ram"),
+        "restore_wall_breaker_queues should restore a displaced pre-war domination breaker"
+    );
+}
+
+#[test]
+fn domination_breaker_claim_releases_when_invalid_or_off() {
+    let (mut g, ai, mut plan, home, target) = case(true);
+    let ram = Item::Unit {
+        unit: crate::name!("battering_ram"),
+    };
+    g.cities.get_mut(&home).unwrap().queue.push(ram.clone());
+    assert!(ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+
+    // Threat releases the queue immediately.
+    plan.threatened_city = Some(home);
+    assert!(!ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+    plan.threatened_city = None;
+
+    // Recent attack releases the queue.
+    g.cities.get_mut(&home).unwrap().last_attacked = g.turn - 2;
+    assert!(!ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+    g.cities.get_mut(&home).unwrap().last_attacked = 0;
+
+    // Friendship/alliance closes the target and releases the queue.
+    g.players[0].friends_until.insert(1, g.turn + 5);
+    assert!(!ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+    g.players[0].friends_until.clear();
+
+    // Upgrading walls past Ancient makes a Ram obsolete and releases it.
+    let tc = g.cities.get_mut(&target).unwrap();
+    tc.buildings.push(crate::name!("walls"));
+    tc.buildings.push(crate::name!("medieval_walls"));
+    tc.wall_hp = 200;
+    assert!(!ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+    let tc = g.cities.get_mut(&target).unwrap();
+    tc.buildings.pop();
+    tc.wall_hp = 100;
+
+    // Holding a live Ram releases the queue.
+    let uid = g.spawn_unit("battering_ram", 0, g.cities[&home].pos);
+    assert!(!ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+    g.remove_unit(uid);
+    assert!(ai.domination_breaker_claim_holds(&g, 0, home, &plan, &ram));
+
+    // Off or legacy/frozen rival: always false.
+    let (g_off, ai_off, plan_off, home_off, _) = case(false);
+    assert!(!ai_off.domination_breaker_claim_holds(&g_off, 0, home_off, &plan_off, &ram));
+}
