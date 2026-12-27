@@ -19910,9 +19910,13 @@ impl AdvancedAi {
         // This clone starts with no retained city values. Its finishing
         // queue is already cleared. As on the main turn, every Produce
         // invalidates our cities before the next one is priced.
+        board.audit_rival_yields(true);
         board.keep_rival_yields(true);
         board.keep_own_yields(true);
         self.advanced_production(board, pid, plan);
+        let (saved, derived) = board.rival_yields_reused();
+        let (citizens, luxury) = board.kept_plans_reused();
+        eprintln!("CHECK_FORECAST {saved} {derived} {citizens} {luxury}");
         // Later writers can edit a queue directly on this throwaway board.
         board.keep_own_yields(false);
         board.keep_rival_yields(false);
