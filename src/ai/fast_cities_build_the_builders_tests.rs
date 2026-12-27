@@ -44,8 +44,8 @@ fn two_city_board() -> (Game, u32, u32) {
 #[test]
 fn slow_baby_city_defers_builder_to_fast_core_city() {
     let (mut g, core, baby) = two_city_board();
-    quote(&mut g, core, "UNIT_BUILDER", 84.0, 3.0);
-    quote(&mut g, baby, "UNIT_BUILDER", 84.0, 29.0);
+    quote(&mut g, core, "unit:builder", 84.0, 3.0);
+    quote(&mut g, baby, "unit:builder", 84.0, 29.0);
 
     let off = BasicAi::new();
     assert!(!off.slow_city_defers_builder(&g, 0, baby));
@@ -59,8 +59,8 @@ fn slow_baby_city_defers_builder_to_fast_core_city() {
 #[test]
 fn invested_builder_and_fast_city_are_not_deferred() {
     let (mut g, core, baby) = two_city_board();
-    quote(&mut g, core, "UNIT_BUILDER", 84.0, 3.0);
-    quote(&mut g, baby, "UNIT_BUILDER", 84.0, 12.0);
+    quote(&mut g, core, "unit:builder", 84.0, 3.0);
+    quote(&mut g, baby, "unit:builder", 84.0, 12.0);
 
     let mut on = BasicAi::new();
     on.fast_cities_build_the_builders = true;
@@ -68,7 +68,7 @@ fn invested_builder_and_fast_city_are_not_deferred() {
     assert!(!on.slow_city_defers_builder(&g, 0, baby));
 
     // Even at 30 turns, once production is already banked, do not abandon it.
-    quote(&mut g, baby, "UNIT_BUILDER", 84.0, 30.0);
+    quote(&mut g, baby, "unit:builder", 84.0, 30.0);
     let item = Item::Unit {
         unit: crate::name!("builder"),
     };
