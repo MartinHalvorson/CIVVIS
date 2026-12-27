@@ -18427,6 +18427,8 @@ fn an_outmatched_stacked_guard_does_not_cancel_the_settlers_barbarian_escape() {
     let raider = game.spawn_test_unit("warrior", 1, raider_at);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_civilians_ignore_raiders();
+    ai.disable_settlers_walk_through_raiders();
     ai.settler_guards.insert(settler, guard);
     let visible = ai.battlefront_visibility(&game, 0);
     assert!(
@@ -18895,6 +18897,8 @@ fn a_barbarian_scout_is_a_capture_threat_on_the_live_seat() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     assert!(
         live.live_barbarian_scouts_capture && live.live_settler_capture_lessons,
         "the live universe carries both treatments"
@@ -18923,6 +18927,8 @@ fn a_barbarian_scout_is_a_capture_threat_on_the_live_seat() {
     );
     let mut withheld = AdvancedAi::new();
     withheld.enable_live_bridge();
+    withheld.disable_civilians_ignore_raiders();
+    withheld.disable_settlers_walk_through_raiders();
     withheld.disable_live_barbarian_scouts_capture();
     assert!(
         withheld.barbarian_reach(&game, 0, start, 10).is_empty(),
@@ -18974,6 +18980,8 @@ fn a_live_barbarian_combat_reach_matches_the_host_geometric_floor() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     assert!(
         live.barbarian_reach(&game, 0, geometric, 10)
             .covers(&game, geometric),
@@ -19020,6 +19028,8 @@ fn a_settler_with_no_safe_tile_flees_onto_a_friendly_stack_under_the_lessons() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     let reach = live.barbarian_reach(&game, 0, start, 10);
     assert!(
         reach.covers(&game, start),
@@ -19537,6 +19547,8 @@ fn live_capture_lessons_remember_a_hostile_after_the_visible_export_drops_it() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     assert!(live.live_settler_capture_lessons);
     live.observe_turn_start_hostiles(&game, 0);
     assert!(

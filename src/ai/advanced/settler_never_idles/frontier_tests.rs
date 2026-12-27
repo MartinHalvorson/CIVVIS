@@ -38,6 +38,8 @@ fn peninsula() -> (Game, AdvancedAi, u32, u32) {
     g.players[0].explored.remove(&GOAL);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_civilians_ignore_raiders();
+    ai.disable_settlers_walk_through_raiders();
     ai.settlement_safety = true;
     ai.settler_guards.insert(uid, guard);
     (g, ai, uid, guard)

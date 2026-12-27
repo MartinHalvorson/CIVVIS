@@ -95,6 +95,8 @@ fn a_barbarian_scout_is_not_a_threat_the_settler_prices() {
     withheld.disable_barbarian_scouts_are_scouts();
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     live.enable_barbarian_scouts_are_scouts();
     assert!(
         live.barbarian_scouts_are_scouts,
@@ -134,6 +136,8 @@ fn a_barbarian_scout_is_not_a_threat_the_settler_prices() {
 
     let mut withheld = AdvancedAi::new();
     withheld.enable_live_bridge();
+    withheld.disable_civilians_ignore_raiders();
+    withheld.disable_settlers_walk_through_raiders();
     withheld.disable_barbarian_scouts_are_scouts();
     let mut again = game0.clone();
     again.players[1].is_barbarian = true;

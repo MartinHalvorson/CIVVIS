@@ -3028,6 +3028,8 @@ fn a_live_early_settler_flees_homeward_out_of_capture_reach() {
     let settler = game.spawn_test_unit("settler", 0, home);
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_civilians_ignore_raiders();
+    live.disable_settlers_walk_through_raiders();
     live.remember_early_settler_home(&game, 0, settler);
     game.relocate(settler, start);
     let raider_at = game
