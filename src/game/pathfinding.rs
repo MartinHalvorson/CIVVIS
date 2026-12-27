@@ -1372,18 +1372,42 @@ impl Game {
                         .map(|index| route.path[index + 1..].to_vec())
                 })?
         };
+        // A day begins with the movement the unit has where the night found it:
+        // a Scout aboard goes two tiles a turn, not its three ashore. The
+        // host's own figure ([`Game::unit_max_moves`]) is for where the unit
+        // stands now, so it holds wherever our rules give it the same.
         let full = self.unit_max_moves(uid);
+        let position = self.step_on_tile(unit);
+        let mut allowance = self.flood_allowance_for(unit);
+        let ours = allowance(position(&self.map.tiles[&start]));
+        let mut whole = |pos: Pos| {
+            let there = allowance(position(&self.map.tiles[&pos]));
+            if there == ours {
+                full
+            } else {
+                there
+            }
+        };
+        let terms = self.step_terms(unit);
+        let pays_the_shore = terms.amphibious <= 0.0 && !terms.ignores_shores;
+        let aboard = |pos: Pos| position(&self.map.tiles[&pos]).embarked;
         let mut left = unit.moves_left;
         let mut turn = 0u32;
         let mut from = start;
         let mut walk = Vec::with_capacity(path.len());
         for pos in path {
             let cost = self.step_cost_for(uid, from, pos);
-            if left <= 0.0 || (left < cost && left < full) {
+            if left <= 0.0 || (left < cost && left < whole(from)) {
                 turn += 1;
-                left = full;
+                left = whole(from);
             }
-            left = (left - cost).max(0.0);
+            // As the search counts it ([`Game::quickest_road`]): going aboard or
+            // ashore is paid for out of what the unit would have there.
+            left = if pays_the_shore && aboard(from) != aboard(pos) {
+                (left.min(whole(pos)) - cost).max(0.0)
+            } else {
+                (left - cost).max(0.0).min(whole(pos))
+            };
             walk.push((pos, turn));
             from = pos;
         }
