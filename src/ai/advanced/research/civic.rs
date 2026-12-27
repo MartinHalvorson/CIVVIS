@@ -389,6 +389,7 @@ mod tests {
             "medieval_faires",
             "humanism",
             "diplomatic_service",
+            "mercantilism",
             "the_enlightenment",
             "civil_engineering",
             "nationalism",
