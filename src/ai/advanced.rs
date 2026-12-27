@@ -6581,6 +6581,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `housing-claims-sewers-and-neighborhoods`: Claim Charming/Breathtaking Neighborhoods (+4..6 Housing, 0 specialty slots) or Sewers (+2 Housing) in safe housing-bound cities and lift Neighborhood pricing across all non-Recovery lanes. See `advanced/housing_claims_sewers_and_neighborhoods.rs`.
+    housing_claims_sewers_and_neighborhoods: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11097,6 +11099,7 @@ mod forward_airfield_project;
 mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
+mod housing_claims_sewers_and_neighborhoods;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -11871,6 +11874,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            housing_claims_sewers_and_neighborhoods: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

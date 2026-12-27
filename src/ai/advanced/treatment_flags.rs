@@ -561,6 +561,8 @@ impl AdvancedAi {
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `housing-claims-sewers-and-neighborhoods`: Claim Charming/Breathtaking Neighborhoods (+4..6 Housing, 0 specialty slots) or Sewers (+2 Housing) in safe housing-bound cities and lift Neighborhood pricing across all non-Recovery lanes. See `advanced/housing_claims_sewers_and_neighborhoods.rs`.
+        housing_claims_sewers_and_neighborhoods => enable_housing_claims_sewers_and_neighborhoods, disable_housing_claims_sewers_and_neighborhoods;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
