@@ -9341,6 +9341,11 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `trade-policies-price-active-routes`: evaluates `wisselbanken`,
+    /// `trade_confederation`, and `triangular_trade` against active trade
+    /// routes across all victory lanes. See
+    /// `advanced/trade_policies_price_active_routes.rs`. Off by default.
+    trade_policies_price_active_routes: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -10769,6 +10774,9 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trade-policies-price-active-routes`: see
+/// `advanced/trade_policies_price_active_routes.rs`.
+mod trade_policies_price_active_routes;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
@@ -11891,6 +11899,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            trade_policies_price_active_routes: false,
             ..Default::default()
         }
     }
