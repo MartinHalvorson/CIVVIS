@@ -999,6 +999,8 @@ impl AdvancedAi {
             // call without leaking it to later consumers.
             self.delegated_cities(g, pid, plan);
         }
+        // EXPERIMENT ONLY: see `exp_muster.rs`.
+        self.exp_total_war_muster(g, pid, plan);
     }
 
     /// What the plan's own victory needs, before any routine work.
