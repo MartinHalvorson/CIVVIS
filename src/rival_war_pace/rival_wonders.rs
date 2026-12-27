@@ -236,12 +236,10 @@ mod tests {
 
     #[test]
     fn the_curve_of_six_passes_through_the_live_points() {
-        assert_eq!(live_wonders_of_six(1), 0.0);
-        assert_eq!(live_wonders_of_six(50), 1.08);
-        assert_eq!(live_wonders_of_six(100), 4.46);
-        assert!((live_wonders_of_six(75) - 2.515).abs() < 1e-9, "halfway");
-        assert_eq!(live_wonders_of_six(175), 6.93);
-        assert_eq!(live_wonders_of_six(400), 6.93);
+        let near = |turn: u32, live: f64| (live_wonders_of_six(turn) - live).abs() < 1e-9;
+        assert!(near(1, 0.0) && near(50, 1.08) && near(100, 4.46));
+        assert!(near(75, 2.515), "halfway between two points");
+        assert!(near(175, 6.93) && near(400, 6.93), "level after the last");
         let rising =
             (1..250).all(|turn| live_wonders_of_six(turn + 1) >= live_wonders_of_six(turn));
         assert!(rising);
