@@ -24252,7 +24252,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
 			if hash == nil or route == nil then return false, "no_railroad_operation"; end
 			local ok, can, results = pcall(function()
-				return UnitManager.CanStartOperation(unit, hash, nil, true);
+				-- UnitPanel.lua:673-677. Visibility alone can return true
+				-- without a results table. Check this tile's actual offer.
+				return UnitManager.CanStartOperation(unit, hash, nil, false, OperationResultsTypes.NO_TARGETS);
 			end);
 			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
 				return false, "no_railroad_offered";
