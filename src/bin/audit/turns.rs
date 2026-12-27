@@ -424,7 +424,7 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
     // player's next income cuts it. That of the player whose turn begins has run. An
     // Encampment lost right after it lowers the cap under what is held.
     let next = &g.players[g.current];
-    if !next.is_minor && !next.is_barbarian {
+    if next.is_major() {
         let (stock, cap) = &before.stockpiles[next.id];
         let cap = cap.max(g.strategic_stockpile_capacity(next.id));
         for (resource, held) in &next.strategic_resources {

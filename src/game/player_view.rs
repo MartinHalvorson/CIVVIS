@@ -5910,7 +5910,7 @@ mod public_city_rates_cache_tests {
         crate::game::install_test_district(&mut g, city, "campus");
         let project = crate::name!("campus_research_grants");
         let running = g.cities.get_mut(&city).unwrap();
-        running.queue = vec![Item::Project { project }].into();
+        running.queue = vec![Item::Project { project }];
         running.leftover_production = 10_000.0;
         running.production = 10_000.0;
         let before = g.player_decision_view(0);
