@@ -3332,6 +3332,7 @@ const UNIT_KEYS: &[&str] = &[
     "levy",
     "player",
     "moves",
+    "trader_held",
     "xp",
     "level",
     "rock_band_level",
