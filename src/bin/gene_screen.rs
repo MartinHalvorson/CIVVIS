@@ -1770,6 +1770,12 @@ struct TraceSample {
     units_lost: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_majors: Option<u32>,
+    /// `units_lost_to_majors` by the seat of the major that removed them, one
+    /// count for each player up to the last major
+    /// (`CombatLedger::units_lost_to_seat`): `tools/rhai_refill.py` reads a
+    /// rival's soldiers our seat killed from it. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    units_lost_to_seat: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_lost_to_barbarians: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1883,6 +1889,15 @@ impl TraceSample {
             units_killed: Some(g.combat_ledger(pid).units_killed),
             units_lost: Some(g.combat_ledger(pid).units_lost),
             units_lost_to_majors: Some(g.combat_ledger(pid).units_lost_to_majors),
+            units_lost_to_seat: Some({
+                let seats = g
+                    .players
+                    .iter()
+                    .rposition(|player| player.is_major())
+                    .map_or(0, |last| last + 1);
+                let by_seat = g.combat_ledger(pid).units_lost_to_seat;
+                by_seat[..seats.min(by_seat.len())].to_vec()
+            }),
             units_lost_to_barbarians: Some(g.combat_ledger(pid).units_lost_to_barbarians),
             civilians_lost: Some(g.combat_ledger(pid).civilians_lost),
             trade_capacity: Some(g.trade_capacity(pid)),
@@ -11356,6 +11371,7 @@ mod tests {
             units_killed: Some(3),
             units_lost: Some(5),
             units_lost_to_majors: Some(4),
+            units_lost_to_seat: None,
             units_lost_to_barbarians: Some(1),
             civilians_lost: None,
             trade_capacity: Some(3),
@@ -13013,7 +13029,9 @@ mod tests {
         g.players[0].combat_ledger.units_lost = 2;
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
+        g.players[0].combat_ledger.units_lost_to_seat[1] = 3;
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.units_lost_to_seat, Some(vec![0, 3]), "one a major");
         assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));
