@@ -297,7 +297,7 @@ impl Game {
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
         match self.ability_of(u) {
             None => 0.0,
-            Some(ability) => self.ability_strength_against(ability, u, opponent, attacking),
+            Some(ability) => self.ability_strength_against(ability, opponent, attacking),
         }
     }
 
@@ -306,7 +306,6 @@ impl Game {
     fn ability_strength_against(
         &self,
         ability: UnitAbility,
-        u: &Unit,
         opponent: &Unit,
         attacking: bool,
     ) -> f64 {
