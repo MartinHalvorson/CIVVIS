@@ -294,7 +294,8 @@ impl AdvancedAi {
         let held = self
             .edge_upgrade_gold_held(g, pid)
             .max(self.capital_archers_gold_held(g, pid))
-            .max(self.city_lift_upgrade_gold_held(g, pid));
+            .max(self.city_lift_upgrade_gold_held(g, pid))
+            .max(self.standing_army_upgrade_gold_held(g, pid));
         if held > 0.0 {
             stock.max(held)
         } else {
