@@ -402,18 +402,18 @@ fn warships_at_the_walls_gene_ships_off_and_prices_naval_bombarders_and_takers()
     );
 
     // Once walls fall and city HP drops to OPEN_CITY_HP, the adjacent Ironclad
-    // becomes an immediate coastal capture threat (even without
-    // `every-shooter-at-the-walls`, where `threatens_our_walls` decides).
+    // becomes an immediate coastal capture threat (`threatens_our_walls_in`
+    // and legacy `wall_threat_scale` without `every-shooter-at-the-walls`).
     let city = game.cities.get_mut(&cid).unwrap();
     city.wall_hp = 0;
     city.hp = OPEN_CITY_HP;
-    let mut base_off = AdvancedAi::new();
-    base_off.enable_siege_at_the_walls_dies_first();
-    let mut base_on = base_off.clone();
-    base_on.enable_warships_at_the_walls_die_first();
-    assert_eq!(base_off.wall_threat_scale(&game, 0, ironclad), 0.0);
+    let mut legacy_off = AdvancedAi::legacy();
+    legacy_off.enable_siege_at_the_walls_dies_first();
+    let mut legacy_on = legacy_off.clone();
+    legacy_on.enable_warships_at_the_walls_die_first();
+    assert_eq!(legacy_off.wall_threat_scale(&game, 0, ironclad), 0.0);
     assert_eq!(
-        base_on.wall_threat_scale(&game, 0, ironclad),
+        legacy_on.wall_threat_scale(&game, 0, ironclad),
         1.0,
         "melee warship beside open coastal city gets full taker priority"
     );
