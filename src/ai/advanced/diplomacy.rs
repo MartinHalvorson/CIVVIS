@@ -1104,7 +1104,20 @@ impl AdvancedAi {
             let score = |choice: &str| {
                 let (outcome, target) = Game::congress_choice_parts(choice);
                 let target_player = target.parse::<usize>().ok();
-                let base = match resolution.id.as_str() {
+                let base = if let Some(consensus) = self.congress_consensus_dvp_score(
+                    g,
+                    pid,
+                    resolution,
+                    strategy,
+                    counter_target,
+                    preferred_district,
+                    outcome,
+                    target,
+                    target_player,
+                ) {
+                    consensus
+                } else {
+                    match resolution.id.as_str() {
                     "world_leader" => match (outcome, target_player) {
                         ("A", Some(target))
                             if target == pid && strategy == GrandStrategy::Diplomacy =>
@@ -1477,6 +1490,7 @@ impl AdvancedAi {
                         }
                     }
                     _ => 0.0,
+                    }
                 };
                 base + observed(choice) * 35.0
             };
