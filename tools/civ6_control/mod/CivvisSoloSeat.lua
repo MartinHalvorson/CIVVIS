@@ -23,6 +23,19 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
+	-- Restore the shared defaults on every assignment. Culture and Religion
+	-- can have different experimental lists even though they use one switch.
+	do
+		local cfg = CivvisControlConfig;
+		local science, other = cfg.ScienceCongressRacer, cfg.LaneCongressRacer;
+		function CivvisSolo.congress(extra)
+			local lanes, lane = cfg.SoloCongressLanes, cfg.VictoryLane;
+			if type(lanes) ~= "table" then return; end
+			local race = (extra == true or extra == 1) and lanes[lane] == true;
+			cfg.ScienceCongressRacer = (race and lane == "science") or science;
+			cfg.LaneCongressRacer = (race and (lane == "culture" or lane == "religious")) or other;
+		end
+	end
 	-- The gameplay side reserves the seat on PlayerTurnStarted. The interface
 	-- can still be on the previous turn. On two openings a tick in this gap
 	-- spent the entire first turn on refused orders, including the Settler's.
@@ -379,6 +392,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisSolo.readNamedLane then
 			local ok, lane = pcall(ExposedMembers.CivvisRivalsAppLane, pid);
 			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
+			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
 		end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
