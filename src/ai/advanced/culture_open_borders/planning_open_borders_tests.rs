@@ -26,7 +26,7 @@ fn planning_culture_seat_buys_open_borders_from_every_willing_rival_on_trade_tur
     let mut game = trade_turn_board(60.0);
     // Simulate a player view where rival civics are hidden but borders_enforced is public.
     for rival in 1..4 {
-        game.players[rival].borders_enforced = true;
+        game.players[rival].borders_enforced = Some(true);
         game.players[rival]
             .civics
             .remove(&crate::name!("early_empire"));
@@ -54,7 +54,7 @@ fn planning_culture_seat_buys_open_borders_from_every_willing_rival_on_trade_tur
 fn frozen_chair_does_not_run_planning_open_borders_sweep() {
     let mut game = trade_turn_board(60.0);
     for rival in 1..4 {
-        game.players[rival].borders_enforced = true;
+        game.players[rival].borders_enforced = Some(true);
         game.players[rival]
             .civics
             .remove(&crate::name!("early_empire"));
