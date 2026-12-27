@@ -455,10 +455,11 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     }
 }
 
-/// At Prince, among three or four civilizations, ProdMaxxer names Culture at
-/// turn 75 and its opening goes on; everywhere else it waits for turn 120.
+/// At Prince ProdMaxxer names a victory at turn 75 and its opening goes on:
+/// Diplomacy among three civilizations, Culture among four. Everywhere else it
+/// waits for turn 120.
 #[test]
-fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
+fn prodmaxxer_plays_for_a_victory_beside_its_industry_at_prince() {
     let table = |players: usize, rung: &str| {
         let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
         game.game_speed = crate::setup::GameSpeed::Online;
@@ -472,10 +473,10 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
         ai.production_first_names_its_victory(game, 0);
         ai
     };
-    for players in [3, 4] {
+    for (players, victory) in [(3, VictoryTarget::Diplomacy), (4, VictoryTarget::Culture)] {
         let mut game = table(players, "prince");
         let ai = named(&game);
-        assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
+        assert_eq!(ai.victory_target, Some(victory));
         assert!(ai.production_first_open(&game), "the industry goes on");
         assert_eq!(
             ai.production_first_learning(&game, 0),
@@ -494,6 +495,8 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
     assert_eq!(named(&four).victory_target, Some(VictoryTarget::Culture));
     let mut three = table(3, "prince");
     three.victory_conditions.diplomatic = false;
+    let mut no_faith = table(3, "prince");
+    no_faith.victory_conditions.religious = false;
 
     let mut closed = table(4, "prince");
     closed.victory_conditions.culture = false;
@@ -502,6 +505,7 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
     for (mut game, why) in [
         (table(6, "prince"), "six players"),
         (three, "three players with Diplomacy closed"),
+        (no_faith, "three players with Religion closed"),
         (table(4, "king"), "above Prince"),
         (closed, "Culture is closed"),
         (live, "a live board"),
@@ -510,9 +514,11 @@ fn prodmaxxer_plays_for_culture_beside_its_industry_at_prince() {
         game.turn = 120;
         let late = named(&game).victory_target;
         assert_eq!(late, Some(VictoryTarget::Science), "{why}");
-        let mut assigned = AdvancedAi::targeting(VictoryTarget::Culture);
-        assigned.play_industry_first();
-        assert!(!assigned.industry_outlives_the_opening(&game, 0), "{why}");
+        for lane in [VictoryTarget::Culture, VictoryTarget::Diplomacy] {
+            let mut on_it = AdvancedAi::targeting(lane);
+            on_it.play_industry_first();
+            assert!(!on_it.industry_outlives_the_opening(&game, 0), "{why}");
+        }
     }
 
     // The gene without the plan still turns to Science, on turn 120.

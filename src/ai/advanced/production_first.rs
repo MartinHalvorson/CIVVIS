@@ -49,10 +49,11 @@
 //! ([`AdvancedAi::play_industry_first`]). The gene is in the default genome, and
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
-//! until the opening closes and names its victory then. At Prince and below, among
-//! four civilizations or three with Diplomacy open, it names Culture at turn 75
-//! and plays for it beside the industry ([`AdvancedAi::industry_feeds_culture`]).
-//! Its queues and citizens then stay with the industry to the end of the game.
+//! until the opening closes and names its victory then. At Prince and below it
+//! names one at turn 75 and plays for it beside the industry: Culture among four
+//! civilizations, Diplomacy among three with every victory open
+//! ([`AdvancedAi::industry_feeds`]). Its queues and citizens then stay with the
+//! industry to the end of the game.
 //!
 //! What it measured, and what was tried and dropped, is in
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
@@ -87,9 +88,9 @@ const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"]
 /// Turns after a hit on a city during which its queue is its defenders'.
 const ATTACK_MEMORY: u32 = 4;
 
-/// The share of the clock, turn 75 Online, from which ProdMaxxer plays for
-/// Culture beside the rest of its opening.
-const CULTURE_BESIDE_SHARE: f64 = 0.3;
+/// The share of the clock, turn 75 Online, from which ProdMaxxer may play for a
+/// victory beside the rest of its opening.
+const BESIDE_SHARE: f64 = 0.3;
 
 /// What ProdMaxxer turns its industry on, the first the lobby allows. Science
 /// is what Production buys most directly. A Prophet is long gone by then.
@@ -129,9 +130,12 @@ impl AdvancedAi {
     /// median of turn 123 where it had been turn 97 (Deity, Online, 432 paired
     /// games of 2026-12-23). A seat that chose Diplomacy for itself keeps the
     /// opening: it won 66 of 199 games with it and 60 of 181 without (Prince
-    /// to Deity, 2026-12-24).
+    /// to Deity, 2026-12-24). ProdMaxxer names Diplomacy itself and is never
+    /// assigned it.
     fn production_first_stands_aside(&self) -> bool {
-        self.victory_target == Some(VictoryTarget::Diplomacy) && !self.chose_its_lane
+        self.victory_target == Some(VictoryTarget::Diplomacy)
+            && !self.chose_its_lane
+            && !self.plays_industry_first
     }
 
     /// Whether the opening is still being played.
@@ -142,7 +146,8 @@ impl AdvancedAi {
 
     /// What the queue claim counts a point of Science or Culture at, or `None`
     /// when queues are the ordinary governor's. The claim outlives the opening
-    /// in a seat that has turned to Science, and in ProdMaxxer on Culture.
+    /// in a seat that has turned to Science, and in ProdMaxxer on the victory
+    /// it named at turn 75.
     fn production_first_learning(&self, g: &Game, pid: usize) -> Option<f64> {
         match self.production_first_elapsed(g)? {
             gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
@@ -154,8 +159,8 @@ impl AdvancedAi {
     }
 
     /// Lean every city's citizens on Production while the opening lasts, and
-    /// give them back to the ordinary governor when it closes. ProdMaxxer on
-    /// Culture keeps the lean.
+    /// give them back to the ordinary governor when it closes. ProdMaxxer keeps
+    /// the lean on a victory it named at turn 75.
     pub(super) fn production_first_citizens(&self, g: &mut Game, pid: usize) {
         if !self.grows_industry_first() {
             return;
@@ -190,35 +195,45 @@ impl AdvancedAi {
             .find(|tech| !techs.contains(tech))
     }
 
-    /// Whether ProdMaxxer has begun on Culture while its industry goes on: at
-    /// Prince with four civilizations, and with three while Diplomacy is open. With
-    /// three it won 86 of 300 this way and 44 by turning to Science on turn 120, on
-    /// the same maps; with Diplomacy closed 82 and 75, so there it keeps Science. So
-    /// do larger tables: with six it won 35 of 250 and 45. Turning to Culture on
-    /// turn 120 comes too late, with hardly a Theater Square by then. On level terms
-    /// only (Prince was measured, the levels below it were not), off a live
-    /// Civilization VI board.
-    fn industry_feeds_culture(&self, g: &Game, pid: usize) -> bool {
-        self.plays_industry_first
-            && g.victory_conditions.culture
-            && Self::on_level_terms(g)
-            && match Self::rivals_without_teams(g, pid) {
-                Some(2) => g.victory_conditions.diplomatic,
-                Some(3) => true,
-                _ => false,
-            }
-            && !super::battle_planner::mirrored_board(g, pid)
-            && self
+    /// The victory ProdMaxxer has begun on while its industry goes on, or `None`
+    /// where it waits for turn 120 and Science. At Prince, on the same maps:
+    /// - three civilizations with every victory open: Diplomacy
+    ///   ([`AdvancedAi::congress_among_three`]), 145 of 300 won against 78 for
+    ///   Culture. With Diplomacy closed Culture won 82 and Science 75, so there it
+    ///   waits.
+    /// - four civilizations: Culture, 110 of 600 won against 66 for Science. With
+    ///   six it won 35 of 250 and 45, so larger tables wait too.
+    ///
+    /// Turning to Culture on turn 120 comes too late, with hardly a Theater Square
+    /// by then. On level terms only (Prince was measured, the levels below it were
+    /// not), off a live Civilization VI board.
+    fn industry_feeds(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if !self.plays_industry_first
+            || !self
                 .production_first_elapsed(g)
-                .is_some_and(|gone| gone >= CULTURE_BESIDE_SHARE)
+                .is_some_and(|gone| gone >= BESIDE_SHARE)
+        {
+            return None;
+        }
+        match Self::rivals_without_teams(g, pid) {
+            Some(2) if self.congress_among_three(g, pid) => Some(VictoryTarget::Diplomacy),
+            Some(3)
+                if g.victory_conditions.culture
+                    && Self::on_level_terms(g)
+                    && !super::battle_planner::mirrored_board(g, pid) =>
+            {
+                Some(VictoryTarget::Culture)
+            }
+            _ => None,
+        }
     }
 
-    /// Whether ProdMaxxer plays for Culture under that rule, so that its queues
-    /// and citizens stay with the industry to the end of the game: 98 of 437
-    /// seats won with this and 73 of 480 that gave both back on turn 120, on the
-    /// main it was first measured on.
+    /// Whether ProdMaxxer plays for that victory, so that its queues and citizens
+    /// stay with the industry to the end of the game: 98 of 437 seats on Culture
+    /// won with this and 73 of 480 that gave both back on turn 120, on the main it
+    /// was first measured on.
     fn industry_outlives_the_opening(&self, g: &Game, pid: usize) -> bool {
-        self.victory_target == Some(VictoryTarget::Culture) && self.industry_feeds_culture(g, pid)
+        self.victory_target.is_some() && self.victory_target == self.industry_feeds(g, pid)
     }
 
     /// The victory a seat's industry turns to: Science, or for ProdMaxxer, which
@@ -242,9 +257,9 @@ impl AdvancedAi {
     /// turned 9 of 60; with every victory open, seats that kept Diplomacy won
     /// 47 of 244 and seats that turned 18 of 253.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game, pid: usize) {
-        let culture = self.industry_feeds_culture(g, pid);
+        let named = self.industry_feeds(g, pid);
         if !self.grows_industry_first()
-            || (self.production_first_open(g) && !culture)
+            || (self.production_first_open(g) && named.is_none())
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)
@@ -257,11 +272,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let victory = if culture {
-            VictoryTarget::Culture
-        } else if let Some(victory) = self.production_first_victory(g) {
-            victory
-        } else {
+        let Some(victory) = named.or_else(|| self.production_first_victory(g)) else {
             return;
         };
         self.chose_its_lane = false;
