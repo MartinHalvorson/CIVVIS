@@ -350,7 +350,7 @@ fn royal_society_scales_multi_pad_crew_prebuilds_and_scales_for_two_pads() {
         .get_mut(&pad_city)
         .unwrap()
         .districts
-        .remove(&crate::name!("spaceport"));
+        .remove(crate::name!("spaceport"));
     g.map.tiles.get_mut(&(9, 6)).unwrap().district = None;
     g.cities
         .get_mut(&plaza_city)
