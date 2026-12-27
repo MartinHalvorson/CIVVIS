@@ -459,6 +459,8 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in `economic-and-governor-wonders-claim-big-ben-and-casa`; see `advanced/economic_and_governor_wonders_claim_big_ben_and_casa.rs`.
+        economic_and_governor_wonders_claim_big_ben_and_casa => enable_economic_and_governor_wonders_claim_big_ben_and_casa, disable_economic_and_governor_wonders_claim_big_ben_and_casa;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.

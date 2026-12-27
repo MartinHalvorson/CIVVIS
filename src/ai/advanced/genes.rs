@@ -4200,6 +4200,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Opt-in; see `advanced/economic_and_governor_wonders_claim_big_ben_and_casa.rs`.
+    Gene { tag: "economic-and-governor-wonders-claim-big-ben-and-casa", field: "economic_and_governor_wonders_claim_big_ben_and_casa", kind: Kind::OptIn, enable: AdvancedAi::enable_economic_and_governor_wonders_claim_big_ben_and_casa, disable: AdvancedAi::disable_economic_and_governor_wonders_claim_big_ben_and_casa },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
