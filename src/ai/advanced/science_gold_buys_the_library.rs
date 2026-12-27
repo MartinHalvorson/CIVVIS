@@ -109,10 +109,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Name, f64, f64)> {
+        let all_lanes = self.every_lane_gold_buys_key_buildings;
         if !self.science_gold_buys_the_library
             || self.base.minor
             || self.base.barb
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || (!all_lanes && self.active_victory_target(g) != Some(VictoryTarget::Science))
             || plan.threatened_city.is_some()
         {
             return None;
@@ -125,13 +126,53 @@ impl AdvancedAi {
         }
         // (rank, turns left as a negative key, city) -> the lowest wins.
         let mut best: Option<LibraryPick> = None;
+        let all_lane_ladder: &[(u8, &str)] = &[
+            (0, "lighthouse"),
+            (0, "market"),
+            (1, "workshop"),
+            (2, "library"),
+            (3, "university"),
+            (4, "research_lab"),
+            (5, "factory"),
+        ];
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if city.owner != pid
                 || (city.last_attacked > 0
                     && g.turn.saturating_sub(city.last_attacked) <= SCIENCE_LIBRARY_ATTACK_MEMORY)
-                || !g.city_has_district_family(city, crate::name!("campus"))
             {
+                continue;
+            }
+            if all_lanes {
+                for &(rank, family) in all_lane_ladder {
+                    let Some(item) = BasicAi::civ_building(g, pid, cid, family) else {
+                        continue;
+                    };
+                    let Item::Building { building } = &item else {
+                        continue;
+                    };
+                    let building = *building;
+                    let Some(price) = g.building_gold_purchase_cost(pid, cid, building.as_str())
+                    else {
+                        continue;
+                    };
+                    if !price.is_finite() || price <= 0.0 || price > budget + 1e-9 {
+                        continue;
+                    }
+                    let remaining = g.item_cost_for_city(pid, cid, &item)
+                        - g.item_invested_production(cid, &item);
+                    let turns = remaining.max(0.0) / g.city_yields(cid).production.max(0.5);
+                    if turns <= SCIENCE_LIBRARY_MIN_TURNS {
+                        continue;
+                    }
+                    let key = (rank, -((turns * 100.0).round() as i64), cid);
+                    if best.as_ref().is_none_or(|(old, ..)| key < *old) {
+                        best = Some((key, building, price, turns));
+                    }
+                }
+                continue;
+            }
+            if !g.city_has_district_family(city, crate::name!("campus")) {
                 continue;
             }
             let Some(item) = ["library", "university", "research_lab"]

@@ -4200,6 +4200,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `every-lane-gold-buys-key-buildings`: opens Gold district-building
+    // purchases (Lighthouse, Market, Workshop, Library, University, Research
+    // Lab, Factory) to every victory lane above the defensive reserve floor.
+    // See `advanced/science_gold_buys_the_library.rs`.
+    Gene { tag: "every-lane-gold-buys-key-buildings", field: "every_lane_gold_buys_key_buildings", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_gold_buys_key_buildings, disable: AdvancedAi::disable_every_lane_gold_buys_key_buildings },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

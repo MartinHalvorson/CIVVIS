@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-lane-gold-buys-key-buildings`; see
+        /// `advanced/science_gold_buys_the_library.rs`.
+        every_lane_gold_buys_key_buildings => enable_every_lane_gold_buys_key_buildings, disable_every_lane_gold_buys_key_buildings;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
