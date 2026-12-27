@@ -52,6 +52,9 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
+mod corps_formation;
+#[cfg(test)]
+mod corps_formation_tests;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -22994,73 +22997,79 @@ impl AdvancedAi {
         // The native bridge uses the shared action's actual civilization
         // and domain unlocks. Preserve the standalone planning anchor.
         let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
-        let reserve = (g.player_city_ids(pid).len() + 3).max(5);
-        let military: Vec<u32> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| g.rules.units[g.units[uid].kind].class == "military")
-            .collect();
-        let max_combinations = military.len().saturating_sub(reserve);
-        let mut pairs = Vec::new();
-        for (index, unit) in military.iter().enumerate() {
-            for with in &military[index + 1..] {
-                let a = &g.units[unit];
-                let b = &g.units[with];
-                if a.kind != b.kind || self.combination_refused(*unit, *with) {
+        if self.plays_planning_rules() && !self.base.minor && !self.base.barb {
+            self.planning_combine_formations(g, pid, native_rules);
+        } else {
+            let reserve = (g.player_city_ids(pid).len() + 3).max(5);
+            let military: Vec<u32> = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| g.rules.units[g.units[uid].kind].class == "military")
+                .collect();
+            let max_combinations = military.len().saturating_sub(reserve);
+            let mut pairs = Vec::new();
+            for (index, unit) in military.iter().enumerate() {
+                for with in &military[index + 1..] {
+                    let a = &g.units[unit];
+                    let b = &g.units[with];
+                    if a.kind != b.kind || self.combination_refused(*unit, *with) {
+                        continue;
+                    }
+                    let tier = if native_rules {
+                        g.can_combine_units(pid, *unit, *with)
+                    } else if a.linked_to.is_some()
+                        || b.linked_to.is_some()
+                        || a.moves_left <= 0.0
+                        || b.moves_left <= 0.0
+                        || g.wdist(a.pos, b.pos) > 1
+                    {
+                        None
+                    } else {
+                        match (a.formation, b.formation) {
+                            (0, 0)
+                                if g.players[pid].civics.contains(&crate::name!("nationalism")) =>
+                            {
+                                Some(1)
+                            }
+                            (0, 1) | (1, 0)
+                                if g.players[pid]
+                                    .civics
+                                    .contains(&crate::name!("mobilization")) =>
+                            {
+                                Some(2)
+                            }
+                            _ => None,
+                        }
+                    };
+                    let Some(tier) = tier else {
+                        continue;
+                    };
+                    let army = i64::from(tier == 2);
+                    let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
+                    pairs.push((
+                        std::cmp::Reverse(score),
+                        (*unit).min(*with),
+                        (*unit).max(*with),
+                    ));
+                }
+            }
+            pairs.sort_unstable();
+            let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
+                Self::native_capital_formation_anchor(g, pid)
+            } else {
+                None
+            };
+            let mut used = HashSet::new();
+            let mut combined = 0;
+            for (_, unit, with) in pairs {
+                if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
                     continue;
                 }
-                let tier = if native_rules {
-                    g.can_combine_units(pid, *unit, *with)
-                } else if a.linked_to.is_some()
-                    || b.linked_to.is_some()
-                    || a.moves_left <= 0.0
-                    || b.moves_left <= 0.0
-                    || g.wdist(a.pos, b.pos) > 1
-                {
-                    None
-                } else {
-                    match (a.formation, b.formation) {
-                        (0, 0) if g.players[pid].civics.contains(&crate::name!("nationalism")) => {
-                            Some(1)
-                        }
-                        (0, 1) | (1, 0)
-                            if g.players[pid]
-                                .civics
-                                .contains(&crate::name!("mobilization")) =>
-                        {
-                            Some(2)
-                        }
-                        _ => None,
-                    }
-                };
-                let Some(tier) = tier else {
-                    continue;
-                };
-                let army = i64::from(tier == 2);
-                let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
-                pairs.push((
-                    std::cmp::Reverse(score),
-                    (*unit).min(*with),
-                    (*unit).max(*with),
-                ));
-            }
-        }
-        pairs.sort_unstable();
-        let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
-            Self::native_capital_formation_anchor(g, pid)
-        } else {
-            None
-        };
-        let mut used = HashSet::new();
-        let mut combined = 0;
-        for (_, unit, with) in pairs {
-            if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
-                continue;
-            }
-            let (unit, with) =
-                Self::native_capital_formation_order(g, capital_formation, unit, with);
-            if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
-                combined += 1;
+                let (unit, with) =
+                    Self::native_capital_formation_order(g, capital_formation, unit, with);
+                if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
+                    combined += 1;
+                }
             }
         }
 
