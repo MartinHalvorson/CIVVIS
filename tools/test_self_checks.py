@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""The nightly self-checks switch on every check the engine has and name the game that stops."""
+
+from __future__ import annotations
+
+import datetime
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import self_checks  # noqa: E402
+
+#: A gene_screen that stops in game 1 when a check is on, and writes a row otherwise.
+A_GAME = """#!/usr/bin/env python3
+import os, sys
+at = sys.argv.index
+if sys.argv[at("--replay-game") + 1] == "1" and os.environ.get("CIVVIS_LENS_AUDIT"):
+    sys.stderr.write("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\n"
+                     "CIVVIS_LENS_AUDIT: turn 9\\n  left: 1\\n right: 2\\n"
+                     "note: run with `RUST_BACKTRACE=1`\\n")
+    sys.exit(101)
+if sys.argv[at("--replay-game") + 1] != "3":
+    open(sys.argv[at("--out") + 1], "w").write('{"kind":"game"}\\n')
+"""
+
+
+class SelfChecks(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.binary = Path(folder.name) / "gene_screen"
+        self.binary.write_text(A_GAME, encoding="utf-8")
+        self.binary.chmod(0o755)
+
+    def run_it(self, *options: str) -> tuple[int, str]:
+        said = io.StringIO()
+        with redirect_stdout(said), redirect_stderr(said):
+            status = self_checks.main(["--bin", str(self.binary), "--seed", "70", *options])
+        return status, said.getvalue()
+
+    def test_every_check_the_engine_reads_is_switched_on(self) -> None:
+        names = self_checks.switches()
+        self.assertIn("PUBLIC_RATE", names)
+        self.assertGreater(len(names), 1)
+        on = self_checks.with_checks({"PATH": "/bin", "CIVVIS_OLD_AUDIT": "1"}, names)
+        self.assertEqual({key for key in on if key.startswith("CIVVIS_")},
+                         {f"CIVVIS_{name}_AUDIT" for name in names})
+        self.assertEqual(on["PATH"], "/bin")
+
+    def test_a_game_that_stops_is_named_with_what_plays_it_again(self) -> None:
+        status, said = self.run_it("--games", "3")
+        self.assertEqual(status, 1)
+        self.assertIn("game 1 stopped at src/game/lens.rs:12:5\nCIVVIS_LENS_AUDIT: turn 9", said)
+        self.assertIn("again: python3 tools/self_checks.py --seed 70 --games 3 --game 1\n", said)
+        self.assertNotIn("RUST_BACKTRACE", said)
+        self.assertIn("2 of 3 games ended", said)
+
+    def test_a_check_left_out_does_not_stop_a_game(self) -> None:
+        with mock.patch.dict(os.environ, {"CIVVIS_LENS_AUDIT": "1"}):
+            self.assertEqual(self.run_it("--games", "3", "--only", "MEMORY")[0], 0)
+        status, said = self.run_it("--games", "3", "--only", "LENS")
+        self.assertEqual(status, 1)
+        self.assertIn("--game 1 --only LENS", said)
+
+    def test_a_game_that_wrote_nothing_has_not_ended(self) -> None:
+        status, said = self.run_it("--games", "4", "--game", "3")
+        self.assertEqual(status, 1)
+        self.assertIn("exit 0, and no game was written", said)
+
+    def test_nothing_checked_is_no_pass(self) -> None:
+        self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
+        self.assertEqual(self.run_it("--games", "0")[0], 2)
+        self.binary.unlink()
+        self.assertEqual(self.run_it()[0], 2)
+
+    def test_each_night_plays_other_maps(self) -> None:
+        nights = [self_checks.tonight(datetime.date(2026, 12, day)) for day in (27, 28)]
+        self.assertEqual(nights[1] - nights[0], 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
