@@ -84,6 +84,10 @@ on:
         description: Accept an old baseline that predates compact map patches
         type: boolean
         default: false
+      keep_workshop_pages:
+        description: Keep the tested Workshop Lua for packaging this revision of main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -253,3 +257,19 @@ jobs:
             beta/verify-root.png
           if-no-files-found: error
           retention-days: 14
+      # No native binary, named Wasm or Cargo tree. The ZIP contains the
+      # tested Lua pages and receipt. A rerun must supply its own pages.
+      - name: Keep the pages tested alongside this site
+        if: >-
+          success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          inputs.keep_workshop_pages && inputs.source_ref == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: civvis-workshop-pages-${{ github.run_attempt }}
+          path: |
+            target/workshop-planner.zip
+            workshop-reports/planner.json
+            workshop-reports/parity.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
