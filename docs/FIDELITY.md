@@ -8293,6 +8293,22 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
 
+## Sports Media and the Stadium (2026-12-27)
+
+`SPORTSMEDIA_STADIUMENTERTAINMENT` adds 1 Amenity in a city with a Stadium. The card was in
+CIVVIS's data and never paid: only a building that serves its own city alone was looked at,
+and a Stadium serves every city within 6 tiles. In 1,980 logged games, each city's
+"Amenities from civics" against what most cities of the empire without a Stadium had that
+turn:
+
+| City with a Stadium | One more | The same | Other |
+|---|---:|---:|---:|
+| under the card | 592 | 38 | 40 |
+| under the card, the Stadium pillaged | 7 | 21 | 0 |
+| without the card | 214 | 15,901 | 127 |
+
+Ludwig's Mainz had 7 Amenities before luxuries where CIVVIS counted 6.
+
 ## Amenities below zero (2026-12-23)
 
 War Weariness can take more Amenities than a city is given, and the host then
