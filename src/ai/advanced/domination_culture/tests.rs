@@ -499,6 +499,11 @@ fn domination_monument_skips_pillaged_repair_and_keeps_frozen_parity() {
 
     let mut ai = seat(VictoryTarget::Domination, true);
     ai.enable_pillaged_districts_repair_first();
+    // A captured Campus can predate our Writing. Only a repair we can
+    // actually start takes precedence over the Monument.
+    assert!(ai.pillaged_repair_item(&game, 0, cid).is_none());
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.board_written();
     let plan = quiet_plan(&game);
     assert!(
         ai.pillaged_repair_item(&game, 0, cid).is_some(),
