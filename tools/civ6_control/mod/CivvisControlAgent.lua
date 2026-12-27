@@ -18887,6 +18887,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- hold gold and nothing else, totalled into `pay`.
 	local buying = pending ~= nil and pending.direction == "buy";
 	local passage = pending and pending.passage_turns;
+	local luxuryTurns = pending and pending.luxury_turns;
 	local readAll = false;
 	local gold, gpt, foreign, mine, offered = 0, 0, 0, {}, 0;
 	local theirs, payGold, payGpt = {}, 0, 0;
@@ -18927,10 +18928,18 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 				local kind = item:GetType();
 				local from = item:GetFromPlayerID();
 				local duration = item:GetDuration();
-				if passage and duration == nil then return; end
+				if (passage or luxuryTurns) and duration == nil then return; end
 				duration = duration or 0;
 				local amount = item:GetAmount() or 0;
-				if passage then
+				if luxuryTurns then
+					-- A named bid pays for a full copy. Only our own Gold
+					-- at the quoted duration can appear on the other side.
+					if from == fromPlayer then
+						if kind ~= DealItemTypes.RESOURCES or duration ~= luxuryTurns or amount ~= 1 then return; end
+					elseif from ~= pid or kind ~= DealItemTypes.GOLD
+							or not (amount > 0 and amount < math.huge and amount % 1 == 0)
+							or (duration ~= 0 and duration ~= luxuryTurns) then return; end
+				elseif passage then
 					-- A longer grant, another grantor or unverified money
 					-- is a different offer. A partial read never closes it.
 					if from == pid then
@@ -18997,6 +19006,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		for key, _ in pairs(theirs) do
 			if key ~= want then matches = false; end
 		end
+		if luxuryTurns and not readAll then matches = false; end
 	elseif pending ~= nil then
 		for key, amount in pairs(pending.gave or {}) do
 			offered = offered + 1;
@@ -19853,6 +19863,18 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
 	emit("strike", payload);
+	-- Single Player can export a moved Horseman before the interface
+	-- spends its adjacent attack. Reuse the actual forecast and counter
+	-- from this request, without another simulation or unit lookup.
+	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesAttacks()
+			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
+		-- Next turn the same Horseman had a one-step route quoted for
+		-- turn two. Keep the request, but there is no spend to wait for.
+		local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
+		if payload.native_move_path_destination_matches_order == true and first and first.turn > 1
+				and stop and stop.x == payload.unit_x and stop.y == payload.unit_y then return nil; end
+		return nil, payload.attacks;
+	end
 end;
 
 -- WorldInput.lua:2004-2015 and :2091-2097 read PLOTS and MODIFIERS in
@@ -22111,13 +22133,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "deal_human_seat";
 		end
 		-- Explicit component budgets from the AI; y is the maximum lump Gold.
-		local workGptCap = tonumber(string.match(verb, "^GREATWORK_ANY;GPT_CAP=(%d+)$"));
-		local workGoldCap = nil;
-		if workGptCap ~= nil then
-			if workGptCap == math.huge or y == nil or y == math.huge or y < 0 or y ~= math.floor(y)
+		local namedLuxury, luxuryGpt = string.match(verb, "^(RESOURCE_[%w_]+);GPT_CAP=(%d+)$");
+		local gptCap = tonumber(luxuryGpt or string.match(verb, "^GREATWORK_ANY;GPT_CAP=(%d+)$"));
+		local goldCap = nil;
+		if gptCap ~= nil then
+			if gptCap == math.huge or y == nil or y == math.huge or y < 0 or y ~= math.floor(y)
 					or y > (x or 0) then return false, "buy_invalid_budget"; end
-			workGoldCap = y;
-			verb = "GREATWORK_ANY";
+			if namedLuxury and x ~= y + 25 * gptCap then return false, "buy_invalid_budget"; end
+			goldCap = y;
+			verb = namedLuxury or "GREATWORK_ANY";
 		end
 		-- `RESOURCE_X=N;RESOURCE_A=a,...` barters our spares for it
 		-- (`CivvisBarterGive`), Gold topping up to the ceiling.
@@ -22386,7 +22410,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				luxury = luxury and string.match(name, "^([^;]+)") or nil,
 				want_amount = wantAmount, strategic = strategicAsk ~= nil or nil,
 				gave = type(barter) == "table" and barter or nil,
-				gold_cap = workGoldCap, gpt_cap = workGptCap,
+				gold_cap = goldCap, gpt_cap = gptCap, luxury_turns = namedLuxury and 30 or nil,
 				cash_bid_requested = cashBid ~= nil, cash_offer_bid = cashBid, cash_reserve = cashReserve,
 			};
 			local sent = CivvisTrade.ask(pid, subject, cashBid ~= nil and "PROPOSED" or "EQUALIZE", "buy", turn);
@@ -22430,7 +22454,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		emit("deal_offer", {
 			turn = turn, target = subject, verb = verb, direction = "buy", action = offeredCash ~= nil and "PROPOSED" or "EQUALIZE",
 			cash_bid = offeredCash, cash_reserve = protectedCash,
-			ceiling = ceiling, want = wantName, gold_cap = workGoldCap, gpt_cap = workGptCap,
+			ceiling = ceiling, want = wantName, gold_cap = goldCap, gpt_cap = gptCap,
 			submitted = submitted and true or false, reason = reason,
 			threw = reason == "throw",
 		});
@@ -24115,7 +24139,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- it will be sent to, after the reach cap.
 			local warRefusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
 			if warRefusal ~= nil then return false, warRefusal; end
-			local params = {};
+			local params, attacksBefore = {};
 			params[UnitOperationTypes.PARAM_X] = x;
 			params[UnitOperationTypes.PARAM_Y] = y;
 			if verb == "ATTACK" or verb == "CAPTURE" then
@@ -24128,7 +24152,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				if verb == "ATTACK" then
 					local survivalRefusal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row);
 					if survivalRefusal ~= nil then return false, survivalRefusal; end
-					local pathRefusal = CivvisLedger.strike(unit, subject, verb, x, y, turn,
+					local pathRefusal;
+					pathRefusal, attacksBefore = CivvisLedger.strike(unit, subject, verb, x, y, turn,
 						modifiers, nil, nil, cappedApproach);
 					if pathRefusal ~= nil then return false, pathRefusal; end
 				end
@@ -24165,6 +24190,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
 			if not moved and strikeTicket ~= nil then CivvisFrames.finishStrike(strikeTicket); end
+			-- Coordinated volleys and last city blows already have receipts.
+			if moved and not strikeTicket and attacksBefore then
+				CivvisFrames.watchSpend(subject, attacksBefore, true);
+			end
 			if moved and verb == "MOVE_TO" then
 				CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore,
 					issuingFrame, requestedX, requestedY);
@@ -26757,9 +26786,23 @@ end
 -- B at t202 (12 -> 19), all three at t222. So from `DiploRacerBraceWarned`
 -- (14) a recorded rival B on us at the last session (`wc_b_on_us`) braces
 -- too.
+--
+-- ★★★ NO BRACE WHERE IT CANNOT WIN THE SESSION.
+-- `racer-wastes-no-late-ballot` (`RacerWastesNoBallot`), off unless armed.
+-- B on ourselves pays one point and costs the two B takes; with both other
+-- resolutions matched the session ends one point up at best. So the brace can
+-- only win from 19 (`DiploRacerBraceFrom`), and below that it gives up the
+-- claim, which can. On the Quick table, our seat leading the race: on 14 to 16
+-- points B carried in 8 of 232 sessions; on 17 and 18 it carried in 87 of 131
+-- and the claim still won 42 of them at once, the brace 3 of 131. The same 576
+-- whole games: 301 won with the brace as above, 334 from 17, 343 from 19. With
+-- the tag an earlier B on us is no warning either.
 CivvisRacerBraces = function(ourPoints, config, warned, passed)
 	config = type(config) == "table" and config or {};
 	local points = tonumber(ourPoints) or 0;
+	if config.RacerWastesNoBallot == true then
+		return points >= (tonumber(config.DiploRacerBraceFrom) or 19);
+	end
 	if points >= (tonumber(config.DiploRacerGangSelf) or 16) then return true; end
 	-- A B that CARRIED on us is no warning: the rivals relax after a gang
 	-- that landed and press after one that failed. Of today's warned
@@ -33610,6 +33653,13 @@ end;
 -- 168 later requests by those actors were refused before the original combat
 -- ended. Some snapshots said awake with an attack left: neither activity nor
 -- RequestOperation's return proves a settled board. The shipped
+-- Gameplay can answer before the interface spends the attack with
+-- either current Single Player controller. Other modes keep their timing.
+CivvisFrames.watchesAttacks = function()
+	return cfg.SoloEmbedded == true
+		or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp);
+end;
+
 -- WorldView/SelectedUnit.lua:295 reads CombatVisEnd's attacker after combat.
 -- Track only requested ranged shots, not every animation or foreign combat.
 CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee, rangedUnit)
@@ -33621,10 +33671,7 @@ CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMele
 	local ticket = CivvisFrames.strikeSequence;
 	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
 		group = group, reserve_melee = reserveMelee };
-	-- A gameplay receipt can arrive before the interface spends the shot
-	-- with either Single Player controller. Other modes keep their timing.
-	if rangedUnit and (cfg.SoloEmbedded == true
-			or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp)) then
+	if rangedUnit and CivvisFrames.watchesAttacks() then
 		CivvisFrames.pendingStrikes[ticket].attacks = tonumber(try(function()
 			return rangedUnit:GetAttacksRemaining();
 		end));

@@ -526,3 +526,46 @@ fn bound_granary_does_not_displace_government_plaza_or_its_buildings() {
     ai.claim_bound_granaries(&mut g, 0, &plan);
     assert_eq!(head(&g, capital), Some(plaza));
 }
+
+/// Live Game 4 (Nicomedia t60): `claim_bound_granaries` displaced an invested
+/// Archer with 2.0 turns left, only for `claim_near_done_work_finishes` to
+/// immediately put the Archer back 3x on the same turn. Planning seats with
+/// `near-done-work-finishes` leave near-done invested heads alone, while
+/// frozen rivals stay bit-identical.
+#[test]
+fn bound_granary_spares_near_done_invested_head_for_planning_seats() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    let scout = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    let cost = g.item_cost_for_city(0, capital, &scout);
+    let prod = g.city_yields(capital).production.max(1.0);
+    // Invest enough production that ~1.5 turns remain (> 1.0t, <= 2.0t).
+    let invested = (cost - prod * 1.5).max(1.0);
+    queue(&mut g, capital, scout.clone());
+    g.cities.get_mut(&capital).unwrap().production = invested;
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&g, 0);
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(scout.clone()),
+        "planning seat spares invested 1.5-turn head instead of ping-ponging with near-done-work-finishes"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival keeps pre-fix behavior"
+    );
+}
