@@ -274,7 +274,7 @@ mod tests {
         let rear = g.found_city_for(0, crate::hex::offset_to_axial(3, 8), None);
         let front = g.found_city_for(0, crate::hex::offset_to_axial(16, 8), None);
         let enemy = g.found_city_for(1, crate::hex::offset_to_axial(21, 8), None);
-        g.declare_war(0, 1);
+        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
         g.players[0].techs.insert(crate::name!("flight"));
         g.players[0].techs.insert(crate::name!("advanced_flight"));
         g.players[0].techs.insert(crate::name!("plastics"));
@@ -297,6 +297,17 @@ mod tests {
         (g, rear, front, enemy)
     }
 
+    fn war_plan(target_city: u32) -> StrategicPlan {
+        StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: Some(target_city),
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: 0,
+        }
+    }
+
     #[test]
     fn off_is_silent() {
         let (mut g, rear, _, enemy) = airborne_fixture();
@@ -306,8 +317,7 @@ mod tests {
             .copied()
             .unwrap();
         let soldier = g.spawn_unit("infantry", 0, aero);
-        let mut plan = StrategicPlan::default();
-        plan.target_city = Some(enemy);
+        let plan = war_plan(enemy);
 
         let ai = AdvancedAi::new();
         assert!(!ai.units_airlift_and_paradrop_to_fronts);
@@ -330,8 +340,7 @@ mod tests {
             .copied()
             .unwrap();
         let soldier = g.spawn_unit("infantry", 0, rear_aero);
-        let mut plan = StrategicPlan::default();
-        plan.target_city = Some(enemy);
+        let plan = war_plan(enemy);
 
         let mut ai = AdvancedAi::new();
         ai.enable_units_airlift_and_paradrop_to_fronts();
@@ -356,8 +365,7 @@ mod tests {
         let enemy_pos = g.cities[&enemy].pos;
         g.spawn_unit("scout", 0, crate::hex::offset_to_axial(19, 8));
         g.board_written();
-        let mut plan = StrategicPlan::default();
-        plan.target_city = Some(enemy);
+        let mut plan = war_plan(enemy);
 
         let mut ai = AdvancedAi::new();
         ai.enable_units_airlift_and_paradrop_to_fronts();
