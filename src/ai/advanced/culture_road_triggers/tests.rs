@@ -150,3 +150,59 @@ fn two_markets_short_or_gene_off_claims_nothing() {
     off.claim_culture_road_triggers(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue, before, "off");
 }
+
+#[test]
+fn claim_culture_road_triggers_skips_near_done_head_and_routes_to_second_city() {
+    let (mut g, mut ai, cities) = market_board();
+    ai.enable_near_done_work_finishes();
+    let cap = cities[0];
+    let second = cities[2];
+    let market = Item::Building {
+        building: name!("market"),
+    };
+    crate::game::install_test_district(&mut g, second, "commercial_hub");
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        second,
+        crate::rules::Yields {
+            production: 15.0,
+            ..Default::default()
+        },
+    );
+    let granary = Item::Building {
+        building: name!("granary"),
+    };
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "granary");
+    g.cities.get_mut(&cap).unwrap().queue = vec![granary.clone()];
+    g.cities.get_mut(&cap).unwrap().production =
+        (g.item_cost_for_city(0, cap, &granary) - 10.0).max(1.0);
+
+    let mut planning_board = g.clone();
+    let plan = ai.assess(&planning_board, 0);
+    assert!(ai.near_done_head_holds(&planning_board, 0, cap, &plan, &granary));
+    ai.claim_culture_road_triggers(&mut planning_board, 0, &plan);
+    assert_eq!(
+        planning_board.cities[&cap].queue.first(),
+        Some(&granary),
+        "planning seat spares near-done head in cap"
+    );
+    assert_eq!(
+        planning_board.cities[&second].queue.first(),
+        Some(&market),
+        "Guilds Market routes to second eligible city"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let plan = frozen.assess(&g, 0);
+    frozen.claim_culture_road_triggers(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cap].queue.first(),
+        Some(&market),
+        "frozen rival chair stays unchanged"
+    );
+}
