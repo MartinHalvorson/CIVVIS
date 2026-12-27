@@ -2,7 +2,11 @@ use super::*;
 use serde_json::json;
 
 fn controlled_game(seed: u64) -> (Game, Pos) {
-    let mut game = Game::new_full(2, 20, 14, seed, 40, 0, false);
+    controlled_game_of(2, seed)
+}
+
+fn controlled_game_of(majors: usize, seed: u64) -> (Game, Pos) {
+    let mut game = Game::new_full(majors, 20, 14, seed, 40, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
     }
@@ -1515,52 +1519,77 @@ fn shared_exploration_keeps_the_newest_memory_without_copying_units() {
     );
 }
 
-/// A city was razed out of sight and another founded on its tile. One seat
-/// remembers the first, the other the second: once they share their maps, both
-/// know the later one alone, and a view built from that memory agrees with its
-/// own index of cities by tile.
+/// A city was razed out of sight and another founded on its tile: a game with
+/// the second standing, and the sightings of both that `seat` could have.
+fn refounded_out_of_sight(seat: usize) -> (Game, RememberedCity, RememberedCity) {
+    let (mut game, center) = controlled_game_of(3, 91_500);
+    let everything = game.player_visibility(seat);
+    let razed = game.found_city_for(2, center, None);
+    let mut old = game.remember_city_for_viewer(&game.cities[&razed], seat, &everything);
+    old.seen_turn = 1;
+    game.mirror_remove_city(razed);
+    let founded = game.found_city_for(2, center, None);
+    let mut new = game.remember_city_for_viewer(&game.cities[&founded], seat, &everything);
+    new.seen_turn = 2;
+    game.turn = 3;
+    for player in game.players.iter_mut() {
+        player.remembered_cities.clear();
+    }
+    assert!(!game.player_visibility(0).contains(&center));
+    (game, old, new)
+}
+
+fn known_cities(game: &Game, seat: usize) -> Vec<u32> {
+    let known = &game.players[seat].remembered_cities;
+    known.keys().copied().collect()
+}
+
+/// Whichever seat remembers the razed city, both know the later one alone
+/// once they share their maps.
 #[test]
 fn shared_maps_remember_one_city_a_tile_and_the_later_sighting_wins() {
     for holder in [0, 1] {
-        let mut game = Game::new_full(4, 26, 16, 91_500, 250, 0, false);
-        let site = game
-            .map
-            .tiles
-            .values()
-            .filter(|tile| {
-                let terrain = &game.rules.terrains[&tile.terrain];
-                !terrain.water && terrain.passable
-            })
-            .nth(60)
-            .map(|tile| tile.pos)
-            .expect("a land tile");
-        let razed = game.found_city_for(3, site, None);
-        let everything = game.player_visibility(holder);
-        let mut old = game.remember_city_for_viewer(&game.cities[&razed], holder, &everything);
-        old.seen_turn = 10;
-        game.mirror_remove_city(razed);
-        let founded = game.found_city_for(2, site, None);
-        let mut new = game.remember_city_for_viewer(&game.cities[&founded], holder, &everything);
-        new.seen_turn = 20;
-        for seat in 0..2 {
-            game.players[seat].remembered_cities.clear();
-        }
-        game.players[holder].remembered_cities.insert(razed, old);
+        let (mut game, old, new) = refounded_out_of_sight(0);
+        let founded = new.id;
+        game.players[holder].remembered_cities.insert(old.id, old);
         game.players[1 - holder]
             .remembered_cities
-            .insert(founded, new);
+            .insert(new.id, new);
         game.share_visibility_memories(&[0, 1]);
         for seat in 0..2 {
-            let known: Vec<u32> = game.players[seat]
-                .remembered_cities
-                .keys()
-                .copied()
-                .collect();
-            assert_eq!(
-                known,
-                vec![founded],
-                "seat {seat}, the razed city known to {holder}"
-            );
+            assert_eq!(known_cities(&game, seat), vec![founded], "seat {seat}");
+        }
+    }
+}
+
+/// A seat that hears of the second city through the fog forgets the first.
+#[test]
+fn a_city_founded_in_the_fog_replaces_the_razed_one_in_memory() {
+    let (mut game, old, new) = refounded_out_of_sight(0);
+    game.players[0].explored.insert(old.pos);
+    game.players[0].remembered_cities.insert(old.id, old);
+    game.refresh_player_visibility(0);
+    assert_eq!(known_cities(&game, 0), vec![new.id]);
+}
+
+/// A view pools what a seat and its team remember, and still holds one city a
+/// tile: each city of the view is the one its index names there.
+#[test]
+fn a_view_pooled_from_two_memories_holds_one_city_a_tile() {
+    for holder in [0, 1] {
+        let (mut game, old, new) = refounded_out_of_sight(0);
+        let (site, founded) = (new.pos, new.id);
+        for seat in 0..2 {
+            game.players[seat].team = Some(7);
+        }
+        game.players[holder].remembered_cities.insert(old.id, old);
+        game.players[1 - holder]
+            .remembered_cities
+            .insert(new.id, new);
+        let view = game.player_decision_view(0);
+        assert_eq!(view.city_at(site), Some(founded));
+        for city in view.cities.values() {
+            assert_eq!(view.city_at(city.pos), Some(city.id), "{}", city.name);
         }
     }
 }

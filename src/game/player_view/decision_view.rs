@@ -260,7 +260,7 @@ impl Game {
                     .get(id)
                     .is_none_or(|old| city.seen_turn >= old.seen_turn)
                 {
-                    known.insert(*id, city.clone());
+                    visibility::remember_on_its_tile(&mut known, city.clone());
                 }
             }
         }
@@ -269,7 +269,10 @@ impl Game {
             .values()
             .filter(|c| c.owner != pid && visible.sees_tile(c.pos))
         {
-            known.insert(city.id, self.remember_city_for_viewer(city, pid, visible));
+            visibility::remember_on_its_tile(
+                &mut known,
+                self.remember_city_for_viewer(city, pid, visible),
+            );
         }
         // A fort can be seen while its center stays under fog.
         for memory in known.values_mut() {

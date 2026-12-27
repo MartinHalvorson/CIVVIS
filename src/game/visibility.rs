@@ -5027,7 +5027,7 @@ impl Game {
                     }
                 }
                 for city in cities {
-                    player.remembered_cities.insert(city.id, city);
+                    remember_on_its_tile(player.remembered_cities, city);
                 }
             }
         } else if !newly_explored.is_empty() {
@@ -5617,20 +5617,7 @@ impl Game {
             player.remembered_tiles.remember(pos, tile, seen);
         }
         for city in &news.cities {
-            // One tile holds one city. Where a city was razed and another
-            // founded, the later sighting counts and the other is forgotten.
-            let elsewhere = |known: &RememberedCity| known.id == city.id || known.pos != city.pos;
-            let rival = player
-                .remembered_cities
-                .values()
-                .find(|&known| !elsewhere(known));
-            if let Some(known) = rival {
-                if (known.seen_turn, known.id) > (city.seen_turn, city.id) {
-                    continue;
-                }
-                player.remembered_cities.retain(|_, known| elsewhere(known));
-            }
-            player.remembered_cities.insert(city.id, city.clone());
+            remember_on_its_tile(&mut player.remembered_cities, city.clone());
         }
         let changed = !(news.ground.is_empty() && news.tiles.is_empty() && news.cities.is_empty());
         if let Some(slot) = self.remembered_under.get_mut(pid).filter(|_| changed) {
@@ -5680,7 +5667,7 @@ impl Game {
                     .remember(position, tile, seen);
             }
             for city in missing_cities {
-                self.players[pid].remembered_cities.insert(city.id, city);
+                remember_on_its_tile(&mut self.players[pid].remembered_cities, city);
             }
         }
     }
@@ -5752,6 +5739,27 @@ impl Game {
             }
         }
     }
+}
+
+/// Puts `city` among the `known` ones. One tile holds one city: where one was
+/// razed out of sight and another founded, the later sighting counts and the
+/// other is forgotten.
+pub(super) fn remember_on_its_tile(
+    known: &mut BTreeMap<u32, RememberedCity>,
+    city: RememberedCity,
+) {
+    // A city never moves, so one already known has its tile to itself.
+    if !known.contains_key(&city.id) {
+        let other = known.values().find(|other| other.pos == city.pos);
+        if let Some(other) = other {
+            if (other.seen_turn, other.id) > (city.seen_turn, city.id) {
+                return;
+            }
+            let razed = other.id;
+            known.remove(&razed);
+        }
+    }
+    known.insert(city.id, city);
 }
 
 /// What the seats one shares maps with know and it does not, in map order.
