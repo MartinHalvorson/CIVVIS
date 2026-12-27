@@ -4521,6 +4521,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `modernize-core-defenders-every-lane`: extends core defender Gold
+    // modernization beyond Science to all lanes under war or neighbor power
+    // pressure, with a lower treasury reserve and up to two upgrades per turn.
+    Gene { tag: "modernize-core-defenders-every-lane", field: "modernize_core_defenders_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_modernize_core_defenders_every_lane, disable: AdvancedAi::disable_modernize_core_defenders_every_lane },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

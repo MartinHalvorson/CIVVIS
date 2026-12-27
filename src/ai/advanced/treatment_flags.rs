@@ -600,6 +600,9 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `modernize-core-defenders-every-lane`; see
+        /// `AdvancedAi::modernize_science_core` in `src/ai/advanced.rs`.
+        modernize_core_defenders_every_lane => enable_modernize_core_defenders_every_lane, disable_modernize_core_defenders_every_lane;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see

@@ -6822,6 +6822,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `modernize-core-defenders-every-lane`: extends core defender Gold
+    /// modernization beyond Science to all lanes under war or neighbor power
+    /// pressure, with a lower treasury reserve and up to two upgrades per turn.
+    /// Opt-in.
+    modernize_core_defenders_every_lane: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11879,6 +11884,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            modernize_core_defenders_every_lane: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -17637,50 +17643,103 @@ impl AdvancedAi {
     /// A reserve and the incremental maintenance bill must both fit; matching
     /// an unaffordable rival army is not a sustainable defence strategy.
     fn modernize_science_core(&self, g: &mut Game, pid: usize) {
-        if self.active_victory_target(g) != Some(VictoryTarget::Science) {
+        let is_science = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        if !is_science && !self.modernize_core_defenders_every_lane {
             return;
         }
+        let at_major_war = g.at_war_with_a_major(pid);
+        if !is_science {
+            let own_power = g.military_power(pid).max(1.0);
+            let pressured = at_major_war
+                || g.players.iter().enumerate().any(|(other, p)| {
+                    other != pid
+                        && p.alive
+                        && p.is_major()
+                        && g.has_met(pid, other)
+                        && !g.are_friends(pid, other)
+                        && !g.are_allied(pid, other)
+                        && g.military_power(other) >= 1.25 * own_power
+                });
+            if !pressured {
+                return;
+            }
+        }
         let cities = g.player_city_ids(pid);
-        let reserve = 100.0 + 25.0 * cities.len() as f64;
-        let best = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let unit = &g.units[&uid];
-                let from = &g.rules.units[unit.kind];
-                if from.class != "military"
-                    || from.siege
-                    || matches!(from.domain.as_deref(), Some("sea" | "air"))
-                {
-                    return None;
-                }
-                let core = cities
-                    .iter()
-                    .filter(|cid| {
-                        let city = &g.cities[cid];
-                        !city.districts.is_empty() && crate::hex::distance(city.pos, unit.pos) <= 3
-                    })
-                    .map(|cid| g.cities[cid].districts.len())
-                    .max()?;
-                let (target, price, _) = g.unit_gold_upgrade_offer(pid, uid)?;
-                let to = &g.rules.units[target];
-                let upkeep = (Game::formation_upkeep(to, unit.formation)
-                    - Game::formation_upkeep(from, unit.formation))
-                .max(0.0);
-                let gain = to.strength.max(to.ranged_attack_strength())
-                    - from.strength.max(from.ranged_attack_strength());
-                (gain > 0.0
-                    && g.players[pid].gold - price >= reserve
-                    && g.players[pid].gold_per_turn >= upkeep)
-                    .then_some((core, gain / price.max(1.0), std::cmp::Reverse(uid), uid))
-            })
-            .max_by(|a, b| {
-                a.0.cmp(&b.0)
-                    .then_with(|| a.1.total_cmp(&b.1))
-                    .then(a.2.cmp(&b.2))
-            });
-        if let Some((_, _, _, uid)) = best {
-            let _ = g.apply(pid, &Action::UpgradeUnit { unit: uid });
+        let enhanced = self.modernize_core_defenders_every_lane;
+        let reserve = if enhanced {
+            let base_floor = if at_major_war { 20.0 } else { 40.0 };
+            base_floor + (-g.players[pid].gold_per_turn).max(0.0)
+        } else {
+            100.0 + 25.0 * cities.len() as f64
+        };
+        let max_upgrades = if enhanced { 2 } else { 1 };
+        let radius = if enhanced { 4 } else { 3 };
+        let min_gain = if enhanced && !is_science { 10.0 } else { 0.0 };
+        for _ in 0..max_upgrades {
+            let best = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter_map(|uid| {
+                    let unit = &g.units[&uid];
+                    let from = &g.rules.units[unit.kind];
+                    if from.class != "military"
+                        || from.siege
+                        || matches!(from.domain.as_deref(), Some("sea" | "air"))
+                    {
+                        return None;
+                    }
+                    let core = cities
+                        .iter()
+                        .filter(|cid| {
+                            let city = &g.cities[cid];
+                            (enhanced || !city.districts.is_empty())
+                                && crate::hex::distance(city.pos, unit.pos) <= radius
+                        })
+                        .map(|cid| g.cities[cid].districts.len() + 1)
+                        .max()?;
+                    let (target, price, resources) = g.unit_gold_upgrade_offer(pid, uid)?;
+                    if enhanced
+                        && !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources)
+                    {
+                        return None;
+                    }
+                    let to = &g.rules.units[target];
+                    let upkeep = (Game::formation_upkeep(to, unit.formation)
+                        - Game::formation_upkeep(from, unit.formation))
+                    .max(0.0);
+                    let gain = to.strength.max(to.ranged_attack_strength())
+                        - from.strength.max(from.ranged_attack_strength());
+                    let gpt_ok = g.players[pid].gold_per_turn >= upkeep
+                        || (enhanced
+                            && at_major_war
+                            && g.players[pid].gold - price
+                                >= reserve
+                                    + 5.0 * (upkeep - g.players[pid].gold_per_turn).max(0.0));
+                    let ranged_bonus = if enhanced && from.ranged_attack_strength() > 0.0 {
+                        1.25
+                    } else {
+                        1.0
+                    };
+                    (gain > min_gain && g.players[pid].gold - price >= reserve && gpt_ok).then_some(
+                        (
+                            core,
+                            gain * ranged_bonus / price.max(1.0),
+                            std::cmp::Reverse(uid),
+                            uid,
+                        ),
+                    )
+                })
+                .max_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| a.1.total_cmp(&b.1))
+                        .then(a.2.cmp(&b.2))
+                });
+            let Some((_, _, _, uid)) = best else {
+                break;
+            };
+            if g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_err() {
+                break;
+            }
         }
     }
 
