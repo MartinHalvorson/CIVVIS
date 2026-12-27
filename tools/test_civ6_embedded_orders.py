@@ -23,7 +23,8 @@ class Transport(unittest.TestCase):
             self.assertEqual(profiles, plans + ["civvis", "domination"])
             frames = [h for h, _ in worker.frames(event, 0)]
             return {p: dict(frames=len(frames), replans=sum(h["frame"] > 0 for h in frames),
-                            orders=2, by_kind=dict(unit=1, produce=1)) for p in profiles}
+                            orders=2, by_kind=dict(unit=1, produce=1), orders_sha256="a" * 64,
+                            genome_sha256="b" * 64) for p in profiles}
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(worker, "PackagedPlanner") as lua, \
                 mock.patch.object(release.solo, "planner_lanes", return_value=lanes), \
