@@ -136,8 +136,10 @@ impl AdvancedAi {
     /// `friendship-keeps-the-peace`: on, and the seat aims at a victory other
     /// than Domination.
     pub(super) fn friendship_keeps_the_peace_on(&self, g: &Game) -> bool {
-        self.friendship_keeps_the_peace
-            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination)
+        (self.friendship_keeps_the_peace
+            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination))
+            || (self.protective_friendship_seeks_every_partner
+                && self.active_victory_target(g) != Some(VictoryTarget::Domination))
     }
 
     /// `friendship-keeps-the-peace`: remember each standing friendship's
@@ -332,7 +334,8 @@ impl AdvancedAi {
         // first, with or without `befriend-the-strongest`. See
         // `advanced/score_keeps_friends.rs`.
         let keeps_friends = self.score_keeps_friends_on(g);
-        let asks = self.befriend_the_strongest || keeps_friends;
+        let every_turn = self.protective_friendship_seeks_every_partner;
+        let asks = self.befriend_the_strongest || keeps_friends || every_turn;
         let lapsed = if keeps_the_peace && asks {
             self.friendship_lapses(g, pid)
         } else {
@@ -340,6 +343,7 @@ impl AdvancedAi {
         };
         if !asks
             || (!keeps_friends
+                && !every_turn
                 && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
                 && lapsed.is_empty()
                 // `friendship-asks-the-neutral`: the reading lasts one turn,

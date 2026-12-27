@@ -788,6 +788,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `protective-friendship-seeks-every-partner`; see
+        /// `advanced/protective_friendship.rs`.
+        protective_friendship_seeks_every_partner => enable_protective_friendship_seeks_every_partner, disable_protective_friendship_seeks_every_partner;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

@@ -7510,6 +7510,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `protective-friendship-seeks-every-partner`: extend
+    /// `friendship-keeps-the-peace` to adaptive non-Domination seats and ask
+    /// eligible peaceful partners on every turn instead of every third; see
+    /// `advanced/protective_friendship.rs`.
+    protective_friendship_seeks_every_partner: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11886,6 +11891,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            protective_friendship_seeks_every_partner: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
