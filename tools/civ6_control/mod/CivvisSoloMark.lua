@@ -761,6 +761,8 @@ end
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- Load Game can replace the shared turn before this context shuts down.
+	if X.CivvisSoloMark ~= thisMark then return; end
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();

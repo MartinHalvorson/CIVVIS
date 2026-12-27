@@ -12669,6 +12669,39 @@ ruined, what decides is fallout on the district's own plot.
 the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
 whose Harbor is its only port (`2acecc`).
 
+## Aircraft that lose their base (2026-12-27)
+
+`game/air_bases.rs`. An aircraft on patrol is listed over the plot it guards, so only those
+that stood on a base of ours are counted.
+
+| | Logged games | CIVVIS had |
+|---|---|---|
+| Where aircraft go when their base is pillaged or their city leaves | the first base with room on 64 of 70, the nearest on 19 of 70 (1,955 games) | the nearest |
+| Aircraft on an Aerodrome where an enemy fighter stands as their owner's turn begins | lost, 31 of 31, all with a free base in reach (21 of 1,980 games); without an enemy 217 of 16,699 were gone | they stayed |
+
+**The first base** is the first in the empire's own list of districts (`aed14c`): the
+capital's City Center, then the next city's. After them come Aircraft Carriers, then
+Airstrips. All must be within twice the aircraft's full Movement. CIVVIS does not keep when
+a district was laid out, so it asks every City Center in the order of the cities and then
+every Aerodrome. In the game a city founded after an Aerodrome comes behind it.
+
+**Under an enemy** they are the first thing to go in their owner's turn, before Movement
+comes back. Whoever can fight counts: tanks, robots, helicopters, a Warrior Monk. The enemy
+need not pillage. 🟡 The library (`aeece4`) and its two notices, "has been forced to
+re-base" and "was unable to re-base itself and has been destroyed", read as if those with a
+free base should get away. None did, and the logs are followed.
+
+A nuclear strike is another matter: 11 of the 13 aircraft that were lost with a pillaged
+base were in a blast that ruined a City Center. A blast kills them here too.
+
+🟡 Read in the library, not seen in the logs:
+
+- A base with an enemy fighter on it takes no aircraft, and a ruined City Center none
+  either (`bd5ab8`, `aed6ec`). CIVVIS gave the ruined center its one slot. No logged
+  aircraft was ever based on one.
+- A Fort, Airstrip, Roman Fort or Pā outside all borders goes to the enemy who stands on it
+  as its owner's turn begins (`aea010`). In CIVVIS it stayed with whoever built it.
+
 ## What a finished build leaves over (2026-12-24)
 
 `City_BuildQueue.csv`, a log the game writes itself, has one row a turn for each

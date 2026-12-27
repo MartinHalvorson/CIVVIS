@@ -3030,7 +3030,7 @@ impl Game {
         let mut capacity = 0;
         if let Some(cid) = self.city_at(pos) {
             let city = &self.cities[&cid];
-            if city.owner == pid {
+            if city.owner == pid && !city.center_pillaged {
                 capacity += 1;
             }
         }
@@ -3104,52 +3104,7 @@ impl Game {
             - moving
                 .and_then(|uid| self.units.get(&uid))
                 .is_some_and(|unit| unit.pos == pos) as i32;
-        self.air_capacity_at(pid, pos) > occupied
-    }
-
-    /// A pillaged base loses every aircraft slot immediately. Aircraft beyond
-    /// the remaining capacity force-rebase to the nearest valid base inside
-    /// their ordinary rebase radius; if none exists, they are destroyed.
-    pub(super) fn scatter_aircraft_from(&mut self, pos: Pos) {
-        let mut aircraft: Vec<u32> = self
-            .unit_ids_at(pos)
-            .iter()
-            .filter(|unit| self.rules.units[self.units[unit].kind].domain.as_deref() == Some("air"))
-            .copied()
-            .collect();
-        aircraft.sort_unstable();
-        let retained = aircraft
-            .first()
-            .map(|unit| self.air_capacity_at(self.units[unit].owner, pos).max(0) as usize)
-            .unwrap_or(0);
-        for uid in aircraft.into_iter().skip(retained) {
-            if !self.units.contains_key(&uid) {
-                continue;
-            }
-            let owner = self.units[&uid].owner;
-            let range = self.air_rebase_range(uid);
-            let mut bases: Vec<Pos> = self
-                .map
-                .tiles
-                .keys()
-                .copied()
-                .filter(|base| *base != pos && self.wdist(pos, *base) <= range)
-                .filter(|base| self.can_air_base_at(owner, *base, Some(uid)))
-                .collect();
-            bases.sort_by_key_shared(|base| (self.wdist(pos, *base), *base));
-            if let Some(base) = bases.first().copied() {
-                self.relocate(uid, base);
-                let unit = self.units.get_mut(&uid).unwrap();
-                unit.moves_left = 0.0;
-                unit.attacks_left = 0;
-                unit.acted = true;
-                unit.air_patrol = false;
-                unit.air_patrol_pos = None;
-            } else {
-                self.remove_unit(uid);
-                self.on_unit_lost(owner);
-            }
-        }
+        self.air_capacity_at(pid, pos) > occupied && !self.enemy_holds(pid, pos)
     }
 
     /// The Anti-Air Strength a unit brings to a fight by itself. A soldier has all
