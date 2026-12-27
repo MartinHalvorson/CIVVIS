@@ -2055,6 +2055,7 @@ impl Game {
             }
             self.free_wonder_ground(position);
             self.note_the_late_coast(position);
+            self.note_sunk_land(position);
             // Oil and Amber are at home in the sea too and stay. So does the
             // continent the land was part of.
             let stays = self.map.tiles[&position].resource.filter(|kind| {
