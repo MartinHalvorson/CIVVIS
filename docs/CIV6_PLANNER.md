@@ -88,7 +88,8 @@ makes of each mode:
   cards alone.
 
 This was read from the game's files and is tested on small models of its rules.
-A whole game with each mode inside Civ VI is still to be played.
+A game with each mode inside Civ VI is still to be played
+([how to](#isolated-game-check-on-macos)).
 
 ## Building a release
 
@@ -278,6 +279,8 @@ aggregate results leave the scratch profiles.
 
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
+`--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
+mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.

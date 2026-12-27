@@ -9388,7 +9388,7 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
         let built = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
         let on_board = built.game.units.values().next().map(|unit| {
             assert_eq!(Some(unit.owner), built.game.barb_pid);
-            assert_eq!(unit.hp, 70.0);
+            assert_eq!(unit.hp, 70);
             unit.kind.to_string()
         });
         (on_board, built.dropped_units, built.unmapped)

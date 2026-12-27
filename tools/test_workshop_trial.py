@@ -69,6 +69,8 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
             with self.assertRaisesRegex(ValueError, "settings"):
                 w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, live_rules=True)
+            with self.assertRaisesRegex(ValueError, "settings"):
+                w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5, modes=w.MODES[:1])
             roster[0] = "1=siege"
             with self.assertRaisesRegex(ValueError, "assignment"):
                 compare()
@@ -78,6 +80,28 @@ class TrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different opening"):
                 compare()
             self.assertEqual(len(starts), 4)
+
+    def test_the_hosted_game_gets_every_requested_mode(self):
+        modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+        for wanted in ((), modes):
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted)
+
+            def home(*_, **__):
+                (game.root / w.lab.DOCUMENTS / "Mods").mkdir(parents=True)
+
+            def stop(root, arm, config, front):
+                given = {key for key, on in config["GameModes"].items() if on}
+                self.assertEqual(given, set(wanted))
+                self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
+                self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                raise RuntimeError("far enough")
+
+            with patch.object(w, "available"), patch.object(w.lab, "make_home", home), \
+                    patch.object(w.lab, "install_mods", stop), self.assertRaisesRegex(RuntimeError, "far enough"):
+                game.prepare()
+            w.shutil.rmtree(game.root)
+        self.assertNotIn("GAMEMODE_RANDOM", w.MODES)
+        self.assertEqual(len(w.MODES), 8)
 
     def test_opening_never_replaces_an_existing_directory(self):
         with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
@@ -240,6 +264,18 @@ class TrialTests(unittest.TestCase):
             with patch.dict(result, live_rules=True):
                 self.assertIs(t.report()["live_rules"], True)
             t.live_rules = False
+            # A mode the game did not switch on makes the trial worthless, and
+            # so does one it kept from an earlier game.
+            t.modes = ["GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            row = events.read_text()
+            events.write_text(row.replace("}", ',"modes":["GAMEMODE_HEROES","GAMEMODE_BARBARIAN_CLANS"]}'))
+            self.assertEqual(t.report()["modes"], t.modes)
+            t.modes = []
+            with self.assertRaisesRegex(ValueError, "game modes"):
+                t.report()
+            events.write_text(row.replace("}", ',"modes":[]}'))
             for key in result:
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):
