@@ -746,8 +746,6 @@ fn granary_skips_first_campus_reclaim_and_keeps_frozen_parity() {
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_granary_claims_the_bound_queue();
-    ai.enable_campus_claims_the_free_slot();
-    ai.enable_campus_and_library_before_the_claims();
     ai.enable_science_campus_and_library_pass_the_claims();
     let plan = ai.assess(&g, 0);
     assert!(

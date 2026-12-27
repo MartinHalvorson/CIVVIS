@@ -1133,8 +1133,6 @@ fn backlog_builder_routes_past_first_campus_reclaim_and_keeps_frozen_parity() {
     ai.enable_builders_cover_the_worked_backlog();
     ai.enable_backlog_builder_takes_the_queue();
     ai.enable_the_worked_backlog_gets_its_builder_first();
-    ai.enable_campus_claims_the_free_slot();
-    ai.enable_campus_and_library_before_the_claims();
     ai.enable_science_campus_and_library_pass_the_claims();
     let plan = ai.assess(&game, 0);
     let builder = unit("builder");
