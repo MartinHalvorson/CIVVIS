@@ -205,6 +205,25 @@ fn a_pillaged_academy_trains_no_corps() {
     assert!(!corps(&g));
 }
 
+#[test]
+fn a_pillaged_aerodrome_trains_no_biplane() {
+    let (mut g, cid) = capital();
+    let field = install_test_district(&mut g, cid, "aerodrome");
+    g.players[0].techs.insert(Name::new("flight"));
+    g.players[0]
+        .strategic_resources
+        .insert(Name::new("oil"), 20.0);
+    g.board_written();
+    let biplane = Item::Unit {
+        unit: Name::new("biplane"),
+    };
+    let listed = |g: &Game| g.clone().producible_items(0, cid).contains(&biplane);
+    assert!(listed(&g));
+    g.map.tiles.get_mut(&field).unwrap().pillaged = true;
+    g.board_written();
+    assert!(!listed(&g));
+}
+
 /// One satellite is launched, by whichever city is at work on it; a second order for one
 /// that is up is dropped before it takes any more Production.
 #[test]
@@ -241,23 +260,4 @@ fn a_one_off_project_is_run_in_one_city_at_a_time() {
     g.board_written();
     g.stop_work_on_pillaged_ground(second);
     assert!(g.cities[&second].queue.is_empty());
-}
-
-#[test]
-fn a_pillaged_aerodrome_trains_no_biplane() {
-    let (mut g, cid) = capital();
-    let field = install_test_district(&mut g, cid, "aerodrome");
-    g.players[0].techs.insert(Name::new("flight"));
-    g.players[0]
-        .strategic_resources
-        .insert(Name::new("oil"), 20.0);
-    g.board_written();
-    let biplane = Item::Unit {
-        unit: Name::new("biplane"),
-    };
-    let listed = |g: &Game| g.clone().producible_items(0, cid).contains(&biplane);
-    assert!(listed(&g));
-    g.map.tiles.get_mut(&field).unwrap().pillaged = true;
-    g.board_written();
-    assert!(!listed(&g));
 }
