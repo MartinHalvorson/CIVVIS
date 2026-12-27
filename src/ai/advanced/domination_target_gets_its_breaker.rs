@@ -123,6 +123,15 @@ impl AdvancedAi {
         {
             return Some(city.id);
         }
+        // Under Recovery while not at war with a campaign target, do not fall
+        // through to the pre-war capital fallback: `advanced_production` scores
+        // peacetime breach equipment at `-10000` and overwrites it on the same
+        // frame (Series 3 Game 6 p2 t65 Angkor Thom `battering_ram` -> `settler`),
+        // and Recovery Gold should stay for home survival rather than an
+        // offensive pre-war Ram.
+        if self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery {
+            return None;
+        }
         if g.turn < g.standard_duration(BREACH_TARGET_FROM_STANDARD) {
             return None;
         }
