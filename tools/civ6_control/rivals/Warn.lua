@@ -11,13 +11,14 @@ local warnings
 do
 local launches = {{"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"},
     {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS"}}
--- `told`: the keys of the notices this person has had, ",key,key,".
+-- `told`: the keys of the notices this person has had, ",key,key,". A notice that also says what a lesser one would has
+-- that one's key behind its own.
 function warnings(id, told)
     local player, news = Players[id], {}
     local diplo, team, majors = player:GetDiplomacy(), side(player), PlayerManager.GetAliveMajors()
     local function add(kind, rank, key, title, text, x, y)
         local other = news[kind]
-        if string.find(told, "," .. key .. ",", 1, true) or other and other.rank <= rank then return end
+        if string.find(told, "," .. string.match(key, "[^,]+") .. ",", 1, true) or other and other.rank <= rank then return end
         news[kind] = {kind = "CIVVIS_NOTICE_" .. kind, rank = rank, key = key, title = title, text = text, x = x, y = y}
     end
     local function known(who) return who == id or diplo:HasMet(who) end
@@ -50,6 +51,8 @@ function warnings(id, told)
                 end
                 local faith, key = Game.GetReligion():GetName(row.Religion), "faith" .. row.Religion
                 local winner = known(row.Founder) and nation(row.Founder) or "its founder"
+                -- How far it has come in the world: in a third of the civilizations, then in two thirds.
+                local abroad = won > 1 and (3 * won >= 2 * #majors and "most," .. key .. "abroad" or 3 * won >= #majors and "abroad")
                 local oneMore = own > 0 and 2 * own <= cities and 2 * (own + 1) > cities
                 local back = " Missionaries of another religion can win your cities back."
                 local at = 2 * own > cities and weakest or nextOne
@@ -63,11 +66,17 @@ function warnings(id, told)
                 elseif won == #majors - 1 then
                     add("RELIGION", 1, key .. "last", faith .. " Leads Everywhere but in Your Cities", "When it leads in more than half of your cities too, " .. winner .. " wins the game.", x, y)
                 elseif 2 * own > cities then
-                    add("RELIGION", 2, key .. "led", faith .. " Leads in Your Civilization", "It leads in " .. won .. " of " .. #majors
+                    add("RELIGION", 2, key .. "led" .. (abroad and "," .. key .. abroad or ""), faith .. " Leads in Your Civilization", "It leads in " .. won .. " of " .. #majors
                         .. " civilizations. When it leads in all of them, " .. winner .. " wins the game." .. back, x, y)
                 elseif oneMore then
                     add("RELIGION", 3, key .. "near", faith .. " Spreads in Your Cities", "It leads in " .. own .. " of your " .. cities
                         .. ". One more, and your civilization counts toward a Religious Victory of " .. winner .. ".", x, y)
+                end
+                -- Without these a person hears late of a crusade that begins elsewhere. In 553 simulated games won by a religion it led in all
+                -- civilizations but one 3 to 8 turns before the end (medians), in a third of them 43 to 60 turns before.
+                if abroad and won < #majors - 1 then
+                    add("RELIGION", 4, key .. abroad, faith .. " Leads in " .. won .. " of " .. #majors .. " Civilizations", "When it leads in all of them, " .. winner
+                        .. " wins the game, and the last ones can fall within a few turns. Missionaries of another religion, Inquisitors or a war can stop it.", capital(row.Founder))
                 end
             end
         end

@@ -501,6 +501,14 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
     def test_a_path_may_be_given_whole(self):
         self.assertEqual(self.kept(str(self.tmp / "src" / "game" / "rules.rs")), 1)
 
+    def test_src_is_every_test_of_the_library_with_the_same_settings(self):
+        done = self.only("src")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"{self.LIBRARY} of the library's {self.LIBRARY} tests are in this build, "
+                      "in 0 rewritten files", done.stdout)
+        self.assertEqual(len(self.seen()), 2, "one build, then one run")
+        self.assert_as_it_was()
+
     def test_what_names_no_test_of_the_library_is_refused_and_nothing_is_touched(self):
         for path, reason in (
                 ("src/bin/tool.rs", "belongs to one of the binaries"),
@@ -509,7 +517,6 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
                 ("tools", "is not under src/"),
                 ("src/game/nothing.rs", "there is no src/game/nothing.rs"),
                 ("src/ai/plain.rs", "no test of the library is in src/ai/plain.rs"),
-                ("src", "every test of the library is in those paths"),
         ):
             done = self.only(path)
             self.assertEqual(done.returncode, 2, path)

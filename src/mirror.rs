@@ -1008,6 +1008,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1114,6 +1115,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1240,6 +1242,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -3593,7 +3596,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "luxury_counts",
         "strategic_resource_income",
         "foreign_tourists", "domestic_tourists",
-        "culture_turns_to_victory",
+        "culture_turns_to_victory", "culture_tourists_required",
         "tourism_per_turn",
         "cities_following_religion",
         "military",
@@ -3727,6 +3730,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "temperature",
         "co2_total",
         "co2_ours",
+        "co2_surcharge_pct",
         "sea_level_turns",
         "tiles_flooded",
         "storm_pct",
@@ -5555,15 +5559,17 @@ fn host_queue_tail(
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (center_work_is_a_repair(item), row.f) {
-                (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
-                    crate::game::Item::Formation {
-                        unit,
-                        formation: tier,
+            Some(
+                match (pillaged_work_is_a_repair(rules, city, item), row.f) {
+                    (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
+                        crate::game::Item::Formation {
+                            unit,
+                            formation: tier,
+                        }
                     }
-                }
-                (item, _) => item,
-            })
+                    (item, _) => item,
+                },
+            )
         })
         .filter(|item| queued_on_the_board(map, item))
         .collect()
@@ -6850,7 +6856,8 @@ fn civvis_production_item(
     if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
-            .find(|d| d.kind.eq_ignore_ascii_case(civ6))
+            .find(|d| d.kind.eq_ignore_ascii_case(civ6) && (!d.complete || d.pillaged))
+            .or_else(|| districts.iter().find(|d| d.kind.eq_ignore_ascii_case(civ6)))
             .map(|d| crate::hex::offset_to_axial(d.x, d.y))?;
         return Some(crate::game::Item::District {
             district: crate::name::Name::new(&name),
@@ -8101,6 +8108,7 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
             mercy_lanes: Vec::new(),
             turn: ctx.state.turn,
             mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
         });
     }
 }
@@ -8866,7 +8874,7 @@ pub fn rebuild_from_state(
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&game_rules, city, item))
                 .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
@@ -10502,7 +10510,11 @@ impl LiveMirror {
                     if water {
                         continue;
                     }
+                    // The host pays for its own quests, and its next reading of them
+                    // is applied below.
+                    let asked = std::mem::take(&mut self.game.players[0].quests);
                     let uid = self.game.spawn_unit(&name, 0, pos);
+                    self.game.players[0].quests = asked;
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
@@ -10643,7 +10655,7 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&self.game.rules, city, item))
                 .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.

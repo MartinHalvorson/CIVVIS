@@ -1,6 +1,6 @@
 use super::*;
 
-fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
+pub(super) fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     let mut game = Game::new_full(2, 24, 16, seed, 250, 0, false);
     // Nobody spies on, or ransoms an operative back from, an empire they
     // have never met.
@@ -207,7 +207,8 @@ fn counterspies_reduce_operation_odds_and_successful_siphons_transfer_gold() {
     let attacker_gold = game.players[0].gold;
     game.apply_spy_mission_effect(attacker, &mission, true);
     assert!(game.players[0].gold > attacker_gold);
-    assert!(game.players[1].gold < 200.0);
+    assert_eq!(game.players[1].gold, 200.0);
+    assert!(game.cities[&target].siphoned.owed > 0);
     assert_eq!(game.spies[&attacker].city, Some(target));
     assert_eq!(game.cities[&home].owner, 0);
 }
@@ -816,7 +817,7 @@ fn espionage_pact_uses_its_stock_era_window_and_operation_effects() {
 ///
 /// `level` matches the number of promotions held, so `spy_needs_promotion` is
 /// false and `legal_spy_actions` offers missions rather than promotion cards.
-fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
+pub(super) fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     let id = game.next_id;
     game.next_id += 1;
     game.spies.insert(
@@ -1282,7 +1283,7 @@ fn every_espionage_promotion_changes_an_outcome() {
     );
     fired.insert("ace_driver");
 
-    // Disguise: one turn to reach a foreign city however far it is.
+    // Disguise: no time to settle in.
     let far = spy_with(&mut game, 0, home, "");
     let hidden = spy_with(&mut game, 0, home, "disguise");
     for spy in [far, hidden] {
@@ -1462,7 +1463,9 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
 }
 
 /// 1,246 live Online trips: 3 turns to a city with no way in but its City
-/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome. Disguise takes the
+/// settling off, and so does Bodyguard of Lies in a Golden Age: to a city with no way in,
+/// 8 of 52 logged trips took the longer time under it, and 494 of 1,130 without.
 #[test]
 fn a_spy_travels_by_the_destinations_best_way_in() {
     let (mut game, home, target, hub) = game_with_spy_cities(774_290);
@@ -1477,7 +1480,24 @@ fn a_spy_travels_by_the_destinations_best_way_in() {
     assert_eq!(turns(&mut game, "", home, target), 2);
     game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
     assert_eq!(turns(&mut game, "", home, target), 3);
-    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    assert_eq!(turns(&mut game, "disguise", home, target), 2);
+    let mut slow = game.clone();
+    for (speed, plain, settled) in [
+        (crate::setup::GameSpeed::Quick, 4, 2),
+        (crate::setup::GameSpeed::Standard, 7, 4),
+        (crate::setup::GameSpeed::Marathon, 21, 12),
+    ] {
+        slow.game_speed = speed;
+        assert_eq!(turns(&mut slow, "", home, target), plain, "{speed:?}");
+        assert_eq!(turns(&mut slow, "disguise", home, target), settled);
+    }
+    let mut lies = game.clone();
+    let dedications = &mut lies.players[0].dedications;
+    dedications.insert("bodyguard_of_lies".into());
+    assert_eq!(turns(&mut lies, "", home, target), 3, "no Golden Age");
+    lies.players[0].age = "golden".into();
+    assert_eq!(turns(&mut lies, "", home, target), 2);
+    assert_eq!(turns(&mut lies, "disguise", home, target), 2);
     install_spy_district(&mut game, target, "aerodrome");
     assert_eq!(turns(&mut game, "", home, target), 1);
     // The way back to one's own city needs no settling in.

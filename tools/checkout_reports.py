@@ -5,8 +5,9 @@ A batch of self-play publishes a report every 50 minutes. On 2026-12-24 there
 were 231 of them under `docs/gene_screens/`, 1.1 GB of the 2 GB a checkout
 wrote, growing by 100 MB a day, and the tooling opens 23. The compressed
 archives of `docs/eval/` were another 557 MB, and on a pull request it opens
-none. So `repository-ratchets`, which runs the tooling's tests too, leaves both
-out (`LEFT_OUT`) and then runs this, which checks out the ones it needs:
+none. The compressed recordings under `docs/gene_screens/` and
+`docs/performance/` weighed another 55 MB on 2026-12-27.
+`repository-ratchets` runs this before the tooling tests to recover
 
 * those `docs/gene_ledger.json` names, which `genes.py` holds the ledger to;
 * the newest that hold the evidence rule's games (`tools/evidence_floor.py`)
@@ -43,8 +44,10 @@ import evidence_floor  # noqa: E402
 
 FOLDER = "docs/gene_screens"
 ARCHIVES = "docs/eval"
-#: What the two jobs' `sparse-checkout` leaves out.
-LEFT_OUT = (f"/{FOLDER}/*-standard-continuous-*.json", f"/{ARCHIVES}/**/*.xz", f"/{ARCHIVES}/**/*.gz")
+PERFORMANCE = "docs/performance"
+EVIDENCE = (FOLDER, ARCHIVES, PERFORMANCE)
+COMPRESSED = (f"/{ARCHIVES}/**/*.xz", f"/{ARCHIVES}/**/*.gz", f"/{FOLDER}/**/*.gz", f"/{PERFORMANCE}/**/*.gz")
+LEFT_OUT = (f"/{FOLDER}/*-standard-continuous-*.json", *COMPRESSED)
 #: Seats a game has, for the games a report's name gives in seats.
 SEATS = 6
 _SEATS = re.compile(r"-(\d+)-total-seats-")
@@ -55,14 +58,16 @@ def _git(root: Path, *args: str, **kwargs) -> bytes:
 
 
 def left_out(root: Path = ROOT, *folders: str) -> list[str]:
-    """The files under `folders`, or else `docs/gene_screens/`, this checkout
-    was told to leave out (git's `S`, skip-worktree); none outside a git
-    checkout."""
+    """The files marked skip-worktree under the given folders.
+    With no folders the evidence readers want only the JSON reports.
+    Compressed recordings are fetched by name when a check needs one.
+    """
     try:
         told = _git(root, "ls-files", "-t", "-z", "--", *(folders or (FOLDER,)), stderr=subprocess.DEVNULL)
     except (OSError, subprocess.CalledProcessError):
         return []
-    return sorted(entry[2:] for entry in told.decode().split("\0") if entry.startswith("S "))
+    return sorted(entry[2:] for entry in told.decode().split("\0")
+                  if entry.startswith("S ") and (folders or entry.endswith(".json")))
 
 
 def needed(absent: Iterable[str], root: Path = ROOT, changed: str | None = None) -> list[str]:
@@ -84,7 +89,9 @@ def needed(absent: Iterable[str], root: Path = ROOT, changed: str | None = None)
         seats += int(played.group(1)) if played else 0
     named = set()
     for script in (root / "tools").rglob("*.py"):
-        named |= set(re.findall(r"[\w.-]+-standard-continuous-[\w.-]+\.json", script.read_text(encoding="utf-8", errors="replace")))
+        text = script.read_text(encoding="utf-8", errors="replace")
+        if "-standard-continuous-" in text or ".gz" in text:
+            named.update(re.findall(r"(?<![\w.-])[\w.-]+(?:-standard-continuous-[\w.-]+\.json|\.gz\b)", text))
     wanted |= {path for path in absent if path.rsplit("/", 1)[-1] in named}
     listing = os.environ.get("CIVVIS_CHANGED_FILES", "") if changed is None else changed
     if listing:
@@ -100,7 +107,7 @@ def bring(root: Path, paths: list[str]) -> None:
     _git(root, "config", "core.sparseCheckoutCone", "false")
     _git(root, "sparse-checkout", "add", "--stdin",
          input="".join(f"/{path}\n" for path in paths).encode())
-    still = set(paths) & set(left_out(root, FOLDER, ARCHIVES))
+    still = set(paths) & set(left_out(root, *EVIDENCE))
     if still:
         raise SystemExit(f"git left out {len(still)} file(s) it was asked for, the first {min(still)}")
 
@@ -109,7 +116,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--all", action="store_true", help="everything this checkout left out")
     args = parser.parse_args()
-    absent = left_out(ROOT, FOLDER, ARCHIVES)
+    absent = left_out(ROOT, *EVIDENCE)
     paths = absent if args.all else needed(absent)
     bring(ROOT, paths)
     print(f"{len(paths)} of the {len(absent)} files this checkout left out are here now")

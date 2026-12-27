@@ -41,21 +41,28 @@ OBSERVER_JS = r"""
   const timer = setInterval(() => {
     if (typeof window.render !== 'function') return;
     clearInterval(timer);
-    const original = window.render;
-    window.render = function(st, ...args) {
-      const renderStarted = window.__civvisProfileMainCpu ? performance.now() : null;
-      const result = Reflect.apply(original, this, [st, ...args]);
+    // The spectator can spread a turn across the map, sides and standings.
+    // completeTurn drains panelsOwed, sometimes over two animation frames.
+    // Time only the renderer calls, never the intervening refresh intervals.
+    const original = window.render, complete = window.completeTurn;
+    let pending = null;
+    function observe(st, renderMs) {
       try {
-        if (!st || st.turn === undefined || st.seed === undefined) return result;
+        if (!st || st.turn === undefined || st.seed === undefined) return;
+        if (typeof complete === 'function' && typeof panelsOwed !== 'undefined' && panelsOwed === st) {
+          pending = {st, renderMs};
+          return;
+        }
         const painted = typeof paintedFrame === 'undefined' ? null : paintedFrame;
-        if (!painted || painted.seed !== st.seed || painted.sequence !== st.frame_sequence)
+        if (!painted || painted.seed !== st.seed || painted.turn !== st.turn ||
+            painted.sequence !== st.frame_sequence)
           throw new Error('renderer did not acknowledge this complete frame');
         const previous = report.frames.at(-1);
         if (previous && previous.sequence === painted.sequence && previous.seed === painted.seed)
-          return result;
+          return;
         const frame = {...painted, atMs: performance.now(), pace: st.pace,
                        winner: st.winner, victoryType: st.victory_type};
-        if (renderStarted !== null) frame.renderMs = frame.atMs - renderStarted;
+        if (renderMs !== null) frame.renderMs = renderMs;
         if (!previous) {
           report.settings = {
             majors: st.players.filter(p => !p.is_minor && !p.is_barbarian).length,
@@ -73,8 +80,26 @@ OBSERVER_JS = r"""
           if (frame.finished) report.phase = 'complete';
         });
       } catch (error) { report.error = String(error); }
+    }
+    window.render = function(st, ...args) {
+      const start = window.__civvisProfileMainCpu ? performance.now() : null;
+      const result = Reflect.apply(original, this, [st, ...args]);
+      if (pending && pending.st !== st) report.error = 'renderer replaced an incomplete frame';
+      observe(st, start === null ? null : performance.now() - start);
       return result;
     };
+    if (typeof complete === 'function') {
+      window.completeTurn = function(...args) {
+        const owed = pending;
+        const start = owed && owed.renderMs !== null ? performance.now() : null;
+        const result = Reflect.apply(complete, this, args);
+        if (owed) {
+          pending = null;
+          observe(owed.st, start === null ? null : owed.renderMs + (performance.now() - start));
+        }
+        return result;
+      };
+    }
     report.phase = 'observing';
   }, 1);
 })();

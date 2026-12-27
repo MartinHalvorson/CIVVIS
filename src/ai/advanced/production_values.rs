@@ -751,7 +751,7 @@ impl AdvancedAi {
     /// `min_power` (skipping recon units and formations). Prefers ranged
     /// defenders slightly (+3 tiebreak) since garrisoned shooters strike
     /// besiegers without taking counter-damage.
-    fn best_affordable_emergency_land_buy(
+    pub(super) fn best_affordable_emergency_land_buy(
         g: &Game,
         purchases: &[Action],
         city_id: u32,
@@ -777,6 +777,7 @@ impl AdvancedAi {
                 if spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || spec.promotion_class == "recon"
+                    || (spec.siege && !g.host_observed.is_empty())
                 {
                     return None;
                 }
@@ -968,6 +969,7 @@ impl AdvancedAi {
             if desired == 0 || counts.air_defense >= desired {
                 return -10_000.0;
             }
+            let can_train = g.can_train(pid, cid);
             let best_available = g
                 .rules
                 .units
@@ -975,7 +977,7 @@ impl AdvancedAi {
                 .filter(|(name, candidate)| {
                     candidate.class == "support"
                         && candidate.anti_air_strength > 0.0
-                        && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                        && can_train(**name)
                 })
                 .map(|(_, candidate)| candidate.anti_air_strength)
                 .fold(0.0_f64, f64::max);
@@ -1420,6 +1422,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            if self.plays_planning_rules()
+                && paused_finish
+                    .as_ref()
+                    .is_some_and(|paused| committed.as_ref() != Some(paused))
+            {
+                continue;
+            }
             let finish_sortie = total_damage == 0
                 && committed.as_ref().is_some_and(|head| {
                     self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)

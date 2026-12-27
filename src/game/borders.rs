@@ -16,7 +16,7 @@ impl Game {
     /// Claim the tiles around `center` for `cid`, as the Civilopedia has it
     /// (`CULTURE_5`): within three tiles of the city, and also land another
     /// player owns, unless a City Center, a finished district or a Wonder
-    /// stands there. What is still being built there is lost. `Mines` and the
+    /// stands there or it is part of a National Park (`0xae00f0`). What is still being built there is lost. `Mines` and the
     /// Preserve have `CaptureOwnedTerritory` 0 and take unowned land only.
     pub(super) fn culture_bomb(&mut self, cid: u32, center: Pos, takes_owned: bool) {
         let (home, owner) = (self.cities[&cid].pos, self.cities[&cid].owner);
@@ -33,6 +33,7 @@ impl Game {
                             takes_owned
                                 && tile.district.is_none()
                                 && tile.wonder.is_none()
+                                && tile.improvement != Some(crate::name!("national_park"))
                                 && self.cities.get(&other).is_some_and(|city| {
                                     city.owner != owner && city.pos != *position
                                 })

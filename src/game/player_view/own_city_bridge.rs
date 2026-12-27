@@ -42,14 +42,17 @@ impl<'a> OwnCityBridge<'a> {
         }
         for minor in board.players.iter().filter(|m| m.is_city_state()) {
             let (led, seen_led) = (board.suzerain_of(minor.id), view.suzerain_of(minor.id));
-            if (led == Some(pid) || seen_led == Some(pid))
-                && (led != seen_led || minor.alive != view.players[minor.id].alive)
-            {
+            // A city-state that fell out of the player's sight is alive in the view,
+            // and pays for its Envoys there.
+            let unseen_fall = minor.alive != view.players[minor.id].alive;
+            if (led == Some(pid) || seen_led == Some(pid)) && (led != seen_led || unseen_fall) {
                 return None;
             }
             let envoys = board.envoys_at(pid, minor.id);
             if envoys != view.envoys_at(pid, minor.id)
-                || (envoys > 0 && board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id))
+                || (envoys > 0
+                    && (unseen_fall
+                        || board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id)))
             {
                 return None;
             }
