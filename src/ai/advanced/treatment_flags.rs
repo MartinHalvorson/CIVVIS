@@ -559,6 +559,8 @@ impl AdvancedAi {
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in `harbors-claim-shipyard-and-seaport`; see `advanced/harbors_claim_shipyard_and_seaport.rs`.
+        harbors_claim_shipyard_and_seaport => enable_harbors_claim_shipyard_and_seaport, disable_harbors_claim_shipyard_and_seaport;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;

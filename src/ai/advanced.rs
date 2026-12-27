@@ -6584,6 +6584,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in `harbors-claim-shipyard-and-seaport`: see `advanced/harbors_claim_shipyard_and_seaport.rs`.
+    harbors_claim_shipyard_and_seaport: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9770,13 +9772,15 @@ mod watched_capital_keeps_its_defender_gold;
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
 
-/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
 mod defense_formation;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
+/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `harbors-claim-shipyard-and-seaport`: see `advanced/harbors_claim_shipyard_and_seaport.rs`.
+mod harbors_claim_shipyard_and_seaport;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
