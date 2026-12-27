@@ -80,6 +80,11 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `siege-never-displaces-field-defenders`: keep Siege
+        /// units separate from Field Ranged in military selection, Gold buys,
+        /// and production valuation; see
+        /// `ai/siege_never_displaces_field_defenders.rs`.
+        base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

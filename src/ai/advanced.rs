@@ -104,6 +104,8 @@ mod production_first;
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
 mod regional_production_commitments;
+#[cfg(test)]
+mod siege_never_displaces_field_defenders_tests;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
@@ -21159,7 +21161,21 @@ impl AdvancedAi {
                     if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
-                    let power = spec.strength.max(spec.ranged_attack_strength());
+                    let separate_siege = self.base.siege_never_displaces_field_defenders
+                        && self.plays_planning_rules();
+                    if separate_siege
+                        && spec.siege
+                        && !missing_siege
+                        && (threatened || plan.strategy == GrandStrategy::Recovery)
+                    {
+                        return -2_000.0;
+                    }
+                    let role_power = spec.strength.max(spec.ranged_attack_strength());
+                    let power = if separate_siege && spec.siege && !missing_siege {
+                        BasicAi::siege_field_power(spec)
+                    } else {
+                        role_power
+                    };
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
@@ -21168,6 +21184,7 @@ impl AdvancedAi {
                             candidate.class == "military"
                                 && candidate.domain == spec.domain
                                 && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                                && (!separate_siege || candidate.siege == spec.siege)
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
                                 && g.can_produce(pid, cid, &Item::Unit { unit: **name })
@@ -21186,7 +21203,7 @@ impl AdvancedAi {
                                 )
                             },
                         );
-                    if unit != "scout" && power + 5.0 < best_role_power {
+                    if unit != "scout" && role_power + 5.0 < best_role_power {
                         return -2_000.0;
                     }
                     // Strength per production, ranked against the best ratio
@@ -21247,6 +21264,8 @@ impl AdvancedAi {
                         }
                     } else if aircraft {
                         0.0
+                    } else if separate_siege && spec.siege {
+                        0.0
                     } else if spec.has_ranged_attack() {
                         (counts.melee > counts.ranged) as i32 as f64 * 55.0
                     } else {
@@ -21273,7 +21292,9 @@ impl AdvancedAi {
                         } else {
                             0.0
                         }
-                        + if spec.siege && counts.siege < usize::from(plan.target_city.is_some())
+                        + if spec.siege
+                            && counts.siege < usize::from(plan.target_city.is_some())
+                            && (!separate_siege || (offensive_conquest && !threatened))
                         {
                             95.0
                         } else {
@@ -24131,6 +24152,11 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Whether `siege-never-displaces-field-defenders` is enabled on this seat.
+    pub fn siege_never_displaces_field_defenders_on(&self) -> bool {
+        self.base.siege_never_displaces_field_defenders
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {

@@ -484,6 +484,7 @@ mod scout_inference;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
 mod settlers;
+mod siege_never_displaces_field_defenders;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
@@ -3211,6 +3212,11 @@ pub struct BasicAi {
     /// bridge); native constructors and the frozen anchor keep the burning
     /// slot. See `cities` and `play_pending_book_settler`.
     pub(crate) opening_settler_waits: bool,
+    /// Opt-in gene `siege-never-displaces-field-defenders`: separate Siege
+    /// units from Field Ranged in military selection, emergency Gold buys, and
+    /// `AdvancedAi::production_value`. See
+    /// `ai/siege_never_displaces_field_defenders.rs`.
+    pub(crate) siege_never_displaces_field_defenders: bool,
     /// Each owned Settler's last seen tile and how many consecutive turns it
     /// has stood on it. See [`BasicAi::stranded_settlers`] for why the
     /// expansion gate needs this and nothing else does.
@@ -4302,6 +4308,7 @@ impl BasicAi {
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
             opening_settler_waits: false,
+            siege_never_displaces_field_defenders: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
             journal: Journal::default(),
@@ -6385,7 +6392,10 @@ impl BasicAi {
         let mut best: Option<(f64, String)> = None;
         let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
-            if spec.class != "military" || spec.domain.as_deref() == Some("sea") {
+            if spec.class != "military"
+                || spec.domain.as_deref() == Some("sea")
+                || (self.siege_never_displaces_field_defenders && spec.siege)
+            {
                 continue;
             }
             let matches_role = match want_ranged {

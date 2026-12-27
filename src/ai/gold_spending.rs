@@ -115,6 +115,7 @@ impl BasicAi {
                 if spec.class != "military"
                     || (!self.legacy_defender_purchases && spec.promotion_class == "recon")
                     || spec.domain.as_deref() == Some("sea")
+                    || (self.siege_never_displaces_field_defenders && spec.siege)
                     || (!has_ranged && !is_melee)
                 {
                     return None;
