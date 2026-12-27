@@ -12,7 +12,11 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
     let (monopoly_gold, monopoly_tourism) = g.monopoly_bonuses(pid);
     let exoplanet_target = g.exoplanet_target(pid);
     let [tech_change, civic_change] = g.study_price_changes();
-    let favor_per_turn = if p.is_major() { g.favor_per_turn(pid) } else { 0.0 };
+    let favor_per_turn = if p.is_major() {
+        g.favor_per_turn(pid)
+    } else {
+        0.0
+    };
     let gpp_per_turn: BTreeMap<String, f64> = g
         .great_person_points_per_turn(pid)
         .into_iter()

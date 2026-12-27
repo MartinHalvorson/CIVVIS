@@ -3541,7 +3541,12 @@ impl Game {
 
     /// The strategic resource that `cid` charges for a bought unit beside its price, and how
     /// much of it.
-    pub(super) fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+    pub(super) fn purchase_resource(
+        &self,
+        cid: u32,
+        unit: Name,
+        formation: u8,
+    ) -> Option<(Name, f64)> {
         let item = match formation {
             0 => Item::Unit { unit },
             _ => Item::Formation { unit, formation },
