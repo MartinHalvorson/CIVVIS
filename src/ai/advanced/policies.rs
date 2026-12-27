@@ -444,7 +444,9 @@ impl AdvancedAi {
         // Only activate for a real major-civ war or a stronger major neighbor
         // massing at our capital; peacetime barbarian raids must not evict
         // Discipline (+5 CS vs barbarians) for Limes.
-        let under_threat = at_major_war || self.capital_walls_research_threat(g, pid).is_some();
+        let under_threat = at_major_war
+            || (self.plays_planning_rules() && super::exp_muster::pay_limes(g.turn))
+            || self.capital_walls_research_threat(g, pid).is_some();
         if !under_threat {
             return None;
         }

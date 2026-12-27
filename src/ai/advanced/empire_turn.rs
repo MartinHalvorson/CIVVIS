@@ -98,6 +98,7 @@ impl AdvancedAi {
         let production_stands = std::mem::take(&mut self.production_stands);
         let spending_begins = g.log.len();
         self.advanced_research(g, pid, plan);
+        self.exp_wall_research(g, pid);
         let defense = self.buy_the_defense(g, pid, plan);
         let acropolis_site = self.buy_at_peace(g, pid, plan, defense);
         self.modernize_the_army(g, pid, plan);
@@ -999,6 +1000,8 @@ impl AdvancedAi {
             // call without leaking it to later consumers.
             self.delegated_cities(g, pid, plan);
         }
+        // EXPERIMENT ONLY: see `exp_muster.rs`.
+        self.exp_total_war_muster(g, pid, plan);
     }
 
     /// What the plan's own victory needs, before any routine work.
@@ -1351,6 +1354,7 @@ impl AdvancedAi {
         self.claim_post_peace_defense_hold(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
+        self.exp_paid_walls(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);

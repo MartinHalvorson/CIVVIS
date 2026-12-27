@@ -14,6 +14,11 @@ fn remove_buildings(city: &mut City, gone: impl Fn(&Name) -> bool) {
 
 impl Game {
     /// Put the finished `item` on the board. `false` when it cannot stand there now.
+    /// EXPERIMENT ONLY (`exp_muster.rs`): complete an item for free.
+    pub fn exp_complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
+        self.complete_item(pid, cid, item)
+    }
+
     pub(in crate::game) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit, 0),

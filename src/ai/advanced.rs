@@ -8996,6 +8996,10 @@ pub struct AdvancedAi {
     /// `unchosen-war-takes-the-first-peace`: whether each major was at war
     /// with us when a frame last looked.
     unchosen_war_seen: BTreeMap<usize, bool>,
+    /// EXPERIMENT ONLY (`exp_muster.rs`).
+    exp_war_seen: BTreeMap<usize, bool>,
+    /// EXPERIMENT ONLY (`exp_muster.rs`): walls' Production still owed to a city.
+    exp_walls_owed: BTreeMap<u32, f64>,
     /// `unchosen-war-takes-the-first-peace`: the turn each major we saw at
     /// peace was first seen at war with us, for wars we did not declare.
     unchosen_war_since: BTreeMap<usize, u32>,
@@ -10207,6 +10211,7 @@ mod recon_disruption;
 /// `recovery-holds-the-muster`: no siege muster while losing ground at
 /// home. Opt-in; see `advanced/recovery_holds_the_muster.rs`.
 mod recovery_holds_the_muster;
+mod exp_muster;
 /// `refused-friendship-waits`: see `advanced/refused_friendship_waits.rs`.
 mod refused_friendship_waits;
 /// The religious corps: the four opt-in genes for what a founder buys with
@@ -24098,6 +24103,8 @@ impl Ai for AdvancedAi {
         // A certain last-source restoration is a real model action before
         // the plan (and its evidence-limited view) sees this turn's economy.
         // The Firaxis bridge plans on a host board and does not use this path.
+        // EXPERIMENT ONLY: see `exp_muster.rs`. On the played board.
+        self.exp_price_levers(g, pid);
         self.founder_reopens_before_planning(g, pid);
         if self.observed_player && g.players[pid].is_major() {
             crate::ai::player::take_turn(self, g, pid);
