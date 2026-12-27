@@ -286,6 +286,7 @@ fn the_war_handoff_keeps_the_finishing_foundation() {
 fn paused_district_yields_to_pillaged_repair_and_keeps_frozen_parity() {
     let (mut g, cid, campus, _warrior, mut ai) = board();
     g.at_war.clear();
+    g.players[0].techs.insert(crate::name!("astrology"));
     let home = g.cities[&cid].pos;
     let paused_pos = match campus {
         Item::District { pos, .. } => pos,
