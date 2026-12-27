@@ -1235,6 +1235,10 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `wonders-price-board-and-empire-effects`: price
+        /// board- and empire-computed Wonder effects from `data/wonders.json`;
+        /// see `advanced/wonders_price_board_and_empire_effects.rs`.
+        wonders_price_board_and_empire_effects => enable_wonders_price_board_and_empire_effects, disable_wonders_price_board_and_empire_effects;
     }
 
     toggles! {
