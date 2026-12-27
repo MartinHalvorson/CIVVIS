@@ -459,6 +459,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-lane-repairs-midgame-amenities`: extends Pop-10+
+        /// luxury-deal renewals and proactive midgame regional Amenity repairs
+        /// to every peaceful planning lane; see `advanced/production_values.rs`.
+        every_lane_repairs_midgame_amenities => enable_every_lane_repairs_midgame_amenities, disable_every_lane_repairs_midgame_amenities;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

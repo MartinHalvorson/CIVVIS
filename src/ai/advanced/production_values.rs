@@ -1552,7 +1552,17 @@ impl AdvancedAi {
     /// chain at a time keeps the rest of the research economy working and
     /// prevents a crisis from turning into a blanket Entertainment Complex
     /// build-out.
-    /// Renew missing Luxury trades on a peaceful Pop-10+ Science empire when
+    /// Whether this seat runs the Pop-10+ midgame Amenity repair path
+    /// (luxury renewals + proactive `-1..-2` regional Amenity preemption):
+    /// always on for Science seats, and on for all planning lanes under
+    /// `every-lane-repairs-midgame-amenities`.
+    fn midgame_amenity_repair_seat(&self, plan: &StrategicPlan) -> bool {
+        self.victory_target == Some(VictoryTarget::Science)
+            || plan.strategy == GrandStrategy::Science
+            || (self.every_lane_repairs_midgame_amenities && self.plays_planning_rules())
+    }
+
+    /// Renew missing Luxury trades on a peaceful Pop-10+ empire when
     /// Amenities approach or dip below 0. Regular `strategic_bilateral_trade`
     /// executes one trade every six turns across all categories, so late-game
     /// strategic and Great Work quotes routinely crowd out Luxury renewals
@@ -1570,8 +1580,7 @@ impl AdvancedAi {
             || active_major_war
             || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
-            || !(self.victory_target == Some(VictoryTarget::Science)
-                || plan.strategy == GrandStrategy::Science)
+            || !self.midgame_amenity_repair_seat(plan)
             || g.turn % 3 != pid as u32 % 3
             || g.players[pid].gold < 160.0
             || g.players[pid].gold_per_turn < 0.0
@@ -1679,17 +1688,20 @@ impl AdvancedAi {
             .filter(|(_, shortfall)| *shortfall >= 3)
             .collect();
         let has_pop10_city = city_ids.iter().any(|cid| g.cities[cid].pop >= 10);
-        // Peaceful Pop-10+ Science empires lose 10-20% Science and stall below
-        // Pop-15 Rationalism when cities sit at -1..-2 while looping Campus
-        // Research Grants. Let them preempt repeatable projects for regional
-        // Amenity buildings (Zoo, Aquarium, Arena, Ferris Wheel) or one
-        // uncovered Amenity district before cities hit -3.
+        // Peaceful Pop-10+ empires lose 10-20% across every yield when cities
+        // sit at -1..-2 while looping repeatable projects or standing idle.
+        // Preempt idle/repeatable queues for regional Amenity buildings (Zoo,
+        // Aquarium, Arena, Ferris Wheel) or one uncovered Amenity district
+        // before cities fall to -3. Science always runs this path; all other
+        // planning lanes join under `every-lane-repairs-midgame-amenities`.
         let science_midgame_amenity = !broad_wartime_only
             && !active_major_war
-            && (self.victory_target == Some(VictoryTarget::Science)
-                || plan.strategy == GrandStrategy::Science)
+            && self.midgame_amenity_repair_seat(plan)
             && has_pop10_city
             && (short_cities >= 2 || total_shortfall >= 3);
+        let peaceful_conquest_midgame_amenity = science_midgame_amenity
+            && self.every_lane_repairs_midgame_amenities
+            && self.plays_planning_rules();
         // The ordinary handoff protects all active Conquest queues. Its one
         // exception is deliberately much stricter than the peaceful -3 band:
         // at least three quarters of a four-or-more-city empire must already
@@ -1709,7 +1721,9 @@ impl AdvancedAi {
         if broad_wartime_only && !broad_wartime_conquest {
             return;
         }
-        if (active_major_war || plan.strategy == GrandStrategy::Conquest) && !broad_wartime_conquest
+        if (active_major_war || plan.strategy == GrandStrategy::Conquest)
+            && !broad_wartime_conquest
+            && !peaceful_conquest_midgame_amenity
         {
             return;
         }

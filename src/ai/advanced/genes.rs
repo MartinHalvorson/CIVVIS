@@ -4200,6 +4200,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Across 300 paired whole-game sims, CIVVIS Amenity balance collapsed from
+    // +0.55 at t80 to -0.65 at t100 and -5.13 at t150 (with luxuries_bought
+    // dropping from 0.98 to 0.12) while RHAI reached +8.11, because both
+    // Pop-10+ Luxury renewal (`renew_science_amenity_luxuries`) and proactive
+    // -1..-2 regional Amenity repairs (`science_midgame_amenity`) were gated
+    // to Science seats only. Extend both to all peaceful planning lanes.
+    // Opt-in; see `advanced/production_values.rs`.
+    Gene { tag: "every-lane-repairs-midgame-amenities", field: "every_lane_repairs_midgame_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_repairs_midgame_amenities, disable: AdvancedAi::disable_every_lane_repairs_midgame_amenities },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

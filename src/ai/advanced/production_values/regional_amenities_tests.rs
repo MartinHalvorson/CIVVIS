@@ -411,3 +411,54 @@ fn pop10_science_empire_renews_missing_luxury_on_amenity_dip() {
         "must preserve the per-city treasury reserve (120 + 15*cities)"
     );
 }
+
+#[test]
+fn every_lane_repairs_midgame_amenities_is_opt_in_and_repairs_non_science_lanes() {
+    let (mut game, cities, _, zoo) = fixture();
+    let [host, ..] = cities;
+    game.cities.get_mut(&host).unwrap().pop = 10;
+    // Mild midgame dip (-1..-2, none at -3 severe) where only Pop-10+ midgame
+    // repair fires on a content regional host.
+    observe(&mut game, cities, [0, -2, -1, 0]);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Diplomacy,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 5,
+        assessed_turn: game.turn,
+    };
+
+    // Off by default, legacy, and frozen rival chairs do not fire on Diplomacy.
+    let mut off = AdvancedAi::targeting(super::super::VictoryTarget::Diplomacy);
+    off.enable_amenity_project_preemption();
+    off.redirect_repeatable_projects_for_amenity_crisis(&mut game, 0, &plan, false);
+    assert!(
+        game.cities[&host].queue.is_empty(),
+        "off by default must leave non-Science -1..-2 queues untouched"
+    );
+
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_amenity_project_preemption();
+    legacy.redirect_repeatable_projects_for_amenity_crisis(&mut game, 0, &plan, false);
+    assert!(game.cities[&host].queue.is_empty());
+
+    let mut frozen = AdvancedAi::targeting(super::super::VictoryTarget::Diplomacy);
+    frozen.enable_amenity_project_preemption();
+    frozen.enable_every_lane_repairs_midgame_amenities();
+    frozen.set_rival_rules_frozen();
+    frozen.redirect_repeatable_projects_for_amenity_crisis(&mut game, 0, &plan, false);
+    assert!(game.cities[&host].queue.is_empty());
+
+    // With the gene on, a peaceful Pop-10+ Diplomacy seat queues the regional
+    // Zoo in its content host to repair the two short neighbors before -3.
+    let mut on = AdvancedAi::targeting(super::super::VictoryTarget::Diplomacy);
+    on.enable_amenity_project_preemption();
+    on.enable_every_lane_repairs_midgame_amenities();
+    on.redirect_repeatable_projects_for_amenity_crisis(&mut game, 0, &plan, false);
+    assert_eq!(
+        game.cities[&host].queue.as_slice(),
+        &[zoo],
+        "Pop-10+ non-Science planning seat should queue regional Zoo at -1..-2"
+    );
+}
