@@ -264,14 +264,18 @@ pub const LEADERS: [Leader; 77] = [
 ];
 
 /// What a leader is called elsewhere in the game, where that is not `name`.
-const ALSO_CALLED: [(&str, &str); 8] = [
+const ALSO_CALLED: [(&str, &str); 9] = [
+    (
+        "LEADER_CATHERINE_DE_MEDICI",
+        "Catherine de Medici (Black Queen)",
+    ),
     ("LEADER_CLEOPATRA", "Cleopatra (Egyptian)"),
     ("LEADER_HARDRADA", "Harald Hardrada (Konge)"),
     ("LEADER_LADY_TRIEU", "Bà Triệu"),
     ("LEADER_QIN", "Qin (Mandate of Heaven)"),
     ("LEADER_SALADIN", "Saladin (Vizier)"),
     ("LEADER_SULEIMAN", "Suleiman (Kanuni)"),
-    ("LEADER_T_ROOSEVELT", "Teddy Roosevelt"),
+    ("LEADER_T_ROOSEVELT", "Teddy Roosevelt (Bull Moose)"),
     ("LEADER_VICTORIA", "Victoria (Age of Empire)"),
 ];
 
