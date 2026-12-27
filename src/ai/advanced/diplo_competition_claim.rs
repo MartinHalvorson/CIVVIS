@@ -401,6 +401,7 @@ impl AdvancedAi {
             };
             if self.plays_planning_rules()
                 && (self.launch_pad_holds_city(g, pid, cid)
+                    || self.every_pad_holds_city(g, pid, cid)
                     || self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some())
             {
@@ -420,7 +421,9 @@ impl AdvancedAi {
                             || self.capital_door_defender_holds(g, pid, cid, head)
                             || self.post_peace_defender_holds(g, pid, head)
                             || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
-                            || self.science_road_build_holds(g, pid, cid, plan, head)))
+                            || self.science_road_build_holds(g, pid, cid, plan, head)
+                            || self.factory_claim_holds(g, pid, cid, plan, head)
+                            || self.producer_zone_claim_holds(g, pid, cid, plan, head)))
                     || Self::queued_wall_breaker(g, head)
                     || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                 {

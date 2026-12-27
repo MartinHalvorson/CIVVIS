@@ -897,7 +897,7 @@ local function rivals()
 		end
 	end
 	table.sort(order);
-	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
 		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
