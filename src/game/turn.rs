@@ -420,6 +420,7 @@ impl Game {
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
         self.forget_districts_finished(pid);
+        self.end_the_gifts_of_pillaged_districts(pid);
         self.ask_sunk_land_again(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);

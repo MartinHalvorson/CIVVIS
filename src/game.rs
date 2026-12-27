@@ -9524,6 +9524,9 @@ pub struct Player {
     /// was razed or drowned. They keep it; an improvement made later has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artemis_outlived: Vec<Pos>,
+    /// Where the Great People who give to every Library and the like acted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lasting_gifts: Vec<great_people::lasting::LastingGift>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -9799,6 +9802,7 @@ impl Player {
             empty_roster_places: Vec::new(),
             improved_abroad: Vec::new(),
             artemis_outlived: Vec::new(),
+            lasting_gifts: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
