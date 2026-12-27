@@ -274,7 +274,7 @@ mod tests {
         let rear = g.found_city_for(0, crate::hex::offset_to_axial(3, 8), None);
         let front = g.found_city_for(0, crate::hex::offset_to_axial(16, 8), None);
         let enemy = g.found_city_for(1, crate::hex::offset_to_axial(21, 8), None);
-        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
+        g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
         g.players[0].techs.insert(crate::name!("flight"));
         g.players[0].techs.insert(crate::name!("advanced_flight"));
         g.players[0].techs.insert(crate::name!("plastics"));
