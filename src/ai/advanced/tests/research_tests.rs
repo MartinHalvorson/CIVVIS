@@ -1775,3 +1775,95 @@ fn wartime_defense_lifeline_crosses_ancient_era_backlog() {
         "unresearched Ancient backlog must not block wartime Ballistics"
     );
 }
+
+#[test]
+fn war_interrupts_for_army_upgrade_switches_off_peacetime_tech_under_home_war() {
+    let (mut g, plan) = wartime_lifeline_board((16, 10));
+    for tech in [
+        "pottery",
+        "animal_husbandry",
+        "mining",
+        "writing",
+        "archery",
+        "bronze_working",
+        "masonry",
+        "wheel",
+        "iron_working",
+        "engineering",
+        "machinery",
+        "horseback_riding",
+        "stirrups",
+        "apprenticeship",
+        "construction",
+        "military_engineering",
+        "gunpowder",
+        "metal_casting",
+        "sailing",
+        "celestial_navigation",
+        "shipbuilding",
+        "cartography",
+        "mass_production",
+        "square_rigging",
+        "industrialization",
+        "currency",
+        "mathematics",
+        "education",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    // Mid-progress peacetime `steam_power` (>1 turn remaining) when home war opens.
+    g.players[0].research = Some("steam_power".to_string());
+    g.players[0].research_progress = 0.0;
+
+    // Off by default, legacy, and frozen rival keep steam_power locked.
+    let off = AdvancedAi::new();
+    let mut off_g = g.clone();
+    off.advanced_research(&mut off_g, 0, &plan);
+    assert_eq!(off_g.players[0].research.as_deref(), Some("steam_power"));
+
+    let legacy = AdvancedAi::legacy();
+    let mut leg_g = g.clone();
+    legacy.advanced_research(&mut leg_g, 0, &plan);
+    assert_eq!(leg_g.players[0].research.as_deref(), Some("steam_power"));
+
+    let mut frozen = AdvancedAi::new();
+    frozen.enable_war_interrupts_for_army_upgrade();
+    frozen.set_rival_rules_frozen();
+    let mut frz_g = g.clone();
+    frozen.advanced_research(&mut frz_g, 0, &plan);
+    assert_eq!(frz_g.players[0].research.as_deref(), Some("steam_power"));
+
+    // On: interrupts multi-turn steam_power immediately for Ballistics.
+    let mut on = AdvancedAi::new();
+    on.enable_war_interrupts_for_army_upgrade();
+    let mut on_g = g.clone();
+    on.advanced_research(&mut on_g, 0, &plan);
+    assert_eq!(
+        on_g.players[0].research.as_deref(),
+        Some("ballistics"),
+        "outmatched home war must interrupt multi-turn peacetime tech for wartime upgrade"
+    );
+
+    // When the current tech finishes this turn, let it finish instead of thrashing.
+    let mut almost_g = g.clone();
+    let cost = almost_g.tech_cost("steam_power");
+    almost_g.players[0].research_progress = (cost - 0.5).max(0.0);
+    on.advanced_research(&mut almost_g, 0, &plan);
+    assert_eq!(
+        almost_g.players[0].research.as_deref(),
+        Some("steam_power"),
+        "1-turn remaining tech should finish cleanly"
+    );
+
+    // Distant phony war must never interrupt peacetime research.
+    let (mut phony_g, phony_plan) = wartime_lifeline_board((28, 10));
+    phony_g.players[0].techs = g.players[0].techs.clone();
+    phony_g.players[0].research = Some("steam_power".to_string());
+    phony_g.players[0].research_progress = 0.0;
+    on.advanced_research(&mut phony_g, 0, &phony_plan);
+    assert_eq!(
+        phony_g.players[0].research.as_deref(),
+        Some("steam_power"),
+        "distant phony war must not interrupt peacetime tech"
+    );
+}

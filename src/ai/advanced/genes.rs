@@ -5437,6 +5437,17 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-founds-close-to-home", field: "settler_founds_close_to_home", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_founds_close_to_home, disable: AdvancedAi::disable_settler_founds_close_to_home },
     // ---- append: t-z ------------------------------------------------
+    // Live Series 3 Game 2 (Rome vs 3x-stronger Sweden at t160-165): while
+    // holding 5 Men-at-Arms, 4 Knights, 3 Crossbowmen, and 33 Niter, Rome
+    // stayed locked on peacetime `steam_power` for 6 turns of war and lost
+    // Antium, Rome, and Cumae before reaching Gunpowder, because neither
+    // `wartime_modernization_tech` nor `wartime_defense_lifeline` could
+    // interrupt an in-progress tech (even though switching tech preserves
+    // 100% of Science progress) and `production_slot` sat above
+    // `modernization`. Interrupt non-military techs (>1 turn left) during an
+    // outmatched home-reach major war. Opt-in; see
+    // `advanced/research/technology.rs`.
+    Gene { tag: "war-interrupts-for-army-upgrade", field: "war_interrupts_for_army_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_war_interrupts_for_army_upgrade, disable: AdvancedAi::disable_war_interrupts_for_army_upgrade },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

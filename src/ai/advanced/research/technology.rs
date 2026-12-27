@@ -34,6 +34,10 @@ struct Interrupts {
     /// Next step toward `masonry` when entering a post-peace defense hold
     /// without Masonry yet (`post_peace_defense_hold`).
     post_peace_masonry: Option<Name>,
+    /// `war-interrupts-for-army-upgrade`: wartime modernization or defense
+    /// lifeline goal allowed to interrupt a multi-turn non-military tech
+    /// during an outmatched home-reach major war.
+    war_upgrade: Option<&'static str>,
 }
 
 impl Interrupts {
@@ -45,6 +49,7 @@ impl Interrupts {
             || self.ranged_duel_defense.is_some()
             || self.capital_walls.is_some()
             || self.post_peace_masonry.is_some()
+            || self.war_upgrade.is_some()
     }
 
     /// Whether `tech` may replace the one under way, `goal` owning the slot.
@@ -53,6 +58,9 @@ impl Interrupts {
         self.revealed_launch
             .is_some_and(|(launch, next)| goal == Some(launch) && tech == next)
             || (goal == Some("masonry") && self.post_peace_masonry == Some(tech))
+            || self
+                .war_upgrade
+                .is_some_and(|upgrade| goal == Some(upgrade))
             || goal == step
                 && (self.walls == step
                     || [
@@ -203,7 +211,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<Name> {
-        let interrupts = self.research_interrupts(g, pid);
+        let interrupts = self.research_interrupts(g, pid, plan);
         let under_way = g.players[pid].research.is_some();
         if under_way && !interrupts.any() {
             return None;
@@ -264,7 +272,43 @@ impl AdvancedAi {
         Some(tech)
     }
 
-    fn research_interrupts(&self, g: &Game, pid: usize) -> Interrupts {
+    fn war_upgrade_research_switch(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        if !self.war_interrupts_for_army_upgrade
+            || !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+        {
+            return None;
+        }
+        let current = g.players.get(pid)?.research.as_deref()?;
+        if !self.wartime_major_in_home_reach(g, pid, plan) {
+            return None;
+        }
+        let upgrade = self
+            .wartime_modernization_tech(g, pid)
+            .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
+            .map(Name::as_str)
+            .or_else(|| self.wartime_defense_lifeline_goal(g, pid, plan))?;
+        if self.tech_leads_to(g, current, upgrade) {
+            return None;
+        }
+        // Let a technology finishing this turn complete cleanly instead of thrashing.
+        if g.rules.techs.contains_key(current) {
+            let rate = Self::research_rate(g, pid, true);
+            let left = g.science_left(pid, Name::new(current));
+            if rate.is_finite() && rate > 0.0 && left.is_finite() && left <= rate {
+                return None;
+            }
+        }
+        Some(upgrade)
+    }
+
+    fn research_interrupts(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> Interrupts {
         let revealed_launch = self.revealed_launch_research_switch(g, pid);
         let walls = self.capital_walls_research_switch(g, pid);
         let archers = self.capital_archers_research_switch(g, pid);
@@ -276,6 +320,7 @@ impl AdvancedAi {
             None => self.war_castle_research(g, pid),
         };
         let post_peace_masonry = self.post_peace_masonry_research_switch(g, pid);
+        let war_upgrade = self.war_upgrade_research_switch(g, pid, plan);
         Interrupts {
             revealed_launch,
             walls,
@@ -285,6 +330,7 @@ impl AdvancedAi {
             war_castle,
             capital_walls: duel_walls.or(war_castle),
             post_peace_masonry,
+            war_upgrade,
         }
     }
 
@@ -786,7 +832,11 @@ impl AdvancedAi {
         // Urban-Defenses lifelines (`Machinery`, `Ballistics`, `Steel`) outrank
         // the long `Industrialization` chain (`Shipbuilding..Industrialization`),
         // while leaving core `Apprenticeship` and `Education` untouched.
-        let lifeline_preempts_long_prod = goals.wartime_defense_lifeline.is_some()
+        let lifeline_preempts_long_prod = (goals.wartime_defense_lifeline.is_some()
+            || (self.war_interrupts_for_army_upgrade
+                && self.plays_planning_rules()
+                && goals.modernization.is_some()
+                && self.wartime_major_in_home_reach(g, pid, plan)))
             && !goals
                 .production
                 .is_some_and(|tech| matches!(tech.as_str(), "apprenticeship" | "education"));

@@ -1132,6 +1132,11 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-interrupts-for-army-upgrade`: interrupts a
+        /// multi-turn peacetime tech during an outmatched home-reach major war
+        /// to research the army upgrade or defense lifeline; see
+        /// `advanced/research/technology.rs`.
+        war_interrupts_for_army_upgrade => enable_war_interrupts_for_army_upgrade, disable_war_interrupts_for_army_upgrade;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
