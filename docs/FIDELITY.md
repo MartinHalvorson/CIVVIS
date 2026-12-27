@@ -12306,8 +12306,8 @@ The logs hold 259 of our own Neighborhoods that were whole before partisans rose
 Every one was pillaged after, with the partisans within four tiles of it a turn later:
 Pike and Shot, AT Crews or Modern AT, by what the city itself could train.
 
-**In a city that has turned free (2026-12-26).** A Spy already there keeps its whole menu:
-the library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
+**In a city that has turned free (2026-12-26).** A Spy there would keep its whole menu, but
+none is ever there: see "Spies leave a city that changes hands". The library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
 Fabricate Scandal everywhere else (`f73ac0`). CIVVIS offered it the scandal and nothing
 more. Unrest there also adds 75, and 25 for each of the Spy's levels, to what the city's
 tally holds for the Spy's owner (`f768c8`, `2ce5b0`), so it can decide whom the city
@@ -12317,6 +12317,24 @@ Spies stood in 200 logged games is one.
 🟡 Among several ranged units the game's computer picks by a judgement of its own;
 here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
 the Dam are from the library alone.
+
+## Spies leave a city that changes hands (2026-12-27)
+
+"Your agent has fled the city since a new empire is in power there." CIVVIS left every Spy
+where it was, with its mission, against whoever held the city next: a player who conquered
+the city went on siphoning their own Gold.
+
+- **The city passes to somebody else**, by war, Loyalty or a deal (`320840`), **or is razed**
+  (`8b5538`): every Spy in it, the old owner's guards and the new owner's own agents too,
+  drops its mission and stands in its own capital (`ae89c0`). It may leave again the same
+  turn. In 1,360 logged games this befell 170 Spies of ours with a later row to look at:
+  158 stood in our capital in the next one. Of the other 12, three stood in a city that was
+  not our first, four were still there for the rest of that turn, and five were off the map, on
+  their way somewhere else.
+- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. 🟡 Read
+  and in the shipped text, not counted in the logs.
+- **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
+  has become an ally (`96ecc0`). 🟡 Read, not seen.
 
 ## Spies the unit list leaves out (2026-12-25)
 
