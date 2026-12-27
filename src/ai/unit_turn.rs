@@ -2938,6 +2938,12 @@ impl BasicAi {
                 }
             }
         }
+        if g.turn <= 60 && std::env::var_os("SCOUTS").is_some() && g.is_handicap_exempt(pid) && g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
+            let near = g.map.tiles.keys().filter(|p| !g.players[pid].explored.contains(*p) && g.unit_can_traverse(uid, **p) && g.map.get(**p).is_some_and(|t| !g.rules.is_water(t))).map(|p| g.wdist(upos, *p)).min();
+            let road = goal.and_then(|goal| g.route_distance(uid, goal, 0));
+            eprintln!("GOAL {{\"turn\":{},\"id\":{},\"at\":[{},{}],\"goal\":{},\"away\":{},\"road\":{},\"near\":{},\"commit\":{},\"dead\":{},\"charted\":{},\"left\":{},\"hp\":{}}}", g.turn, uid, upos.0, upos.1,
+                goal.map_or("null".into(), |p| format!("[{},{}]", p.0, p.1)), goal.map_or(-1, |p| g.wdist(upos, p)), road.map_or(-1, |r| r as i32), near.unwrap_or(-1), self.explore_commit, self.explore_dead_targets, self.charted_fog_goal, g.units[&uid].moves_left, g.units[&uid].hp);
+        }
         if let Some(target) = goal {
             if self.step_toward(g, pid, uid, target) {
                 return true;

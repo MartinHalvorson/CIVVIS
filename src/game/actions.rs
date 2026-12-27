@@ -567,6 +567,28 @@ impl Game {
         to: Pos,
         stopping: bool,
     ) -> Result<(), String> {
+        let scout = self.turn <= 60 && self.is_handicap_exempt(pid) && std::env::var_os("SCOUTS").is_some()
+            && self.units.get(&uid).is_some_and(|u| self.rules.units[u.kind].promotion_class == "recon");
+        if !scout { return self.do_move_step_untold(pid, uid, to, stopping); }
+        let (from, before, seen, hp) = { let u = &self.units[&uid]; (u.pos, u.moves_left, self.players[pid].explored.len(), u.hp) };
+        let done = self.do_move_step_untold(pid, uid, to, stopping);
+        if done.is_ok() {
+            let left = self.units.get(&uid).map_or(-1.0, |u| u.moves_left);
+            let rough = self.map.get(to).is_some_and(|t| t.hills || t.feature.is_some());
+            let bt = std::backtrace::Backtrace::force_capture().to_string();
+            let who: Vec<&str> = bt.lines().filter_map(|l| l.split("civvis::ai::").nth(1)).filter_map(|l| l.rsplit("::").find(|w| !w.starts_with('h') || w.len() != 17)).filter(|w| !w.contains("closure")).take(5).collect();
+            eprintln!("STEP {{\"seed\":{},\"turn\":{},\"id\":{},\"from\":[{},{}],\"to\":[{},{}],\"before\":{},\"left\":{},\"new\":{},\"hp\":{},\"rough\":{},\"who\":\"{}\"}}", self.seed, self.turn, uid, from.0, from.1, to.0, to.1, before, left, self.players[pid].explored.len() - seen, hp, rough, who.join("<"));
+        }
+        done
+    }
+
+    fn do_move_step_untold(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        to: Pos,
+        stopping: bool,
+    ) -> Result<(), String> {
         let (moves_left, from, linked_to, kind) = {
             let u = self.own_unit_ref(pid, uid)?;
             (u.moves_left, u.pos, u.linked_to, u.kind)

@@ -415,6 +415,7 @@ impl Shore {
 
 /// How much a tile of the frontier is worth to an explorer.
 struct Worth<'a> {
+    walk_cost: i32,
     shore: Option<Shore>,
     ai: &'a BasicAi,
     fog: &'a Fog<'a>,
@@ -455,6 +456,7 @@ impl Worth<'_> {
         });
         let from_home = self.home.map_or(0, |home| g.wdist(home, target));
         let walk = self.fog.distance(target);
+        let learns = learns - self.walk_cost * walk;
         (landfall, learns, from_home, Reverse(walk), Reverse(target))
     }
 
@@ -602,6 +604,10 @@ impl BasicAi {
         let rivals = (shore.is_none() && (contact_sweep || island.is_none()))
             .then(|| RivalFrontierContext::new(g, pid, uid, home, fog.rows.map(|rows| rows.bits)));
         let worth = Worth {
+            walk_cost: match crate::game::SCOUT_WALK.get() {
+                Some(&cost) if contact_sweep && g.is_handicap_exempt(pid) => cost,
+                _ => 0,
+            },
             shore,
             ai: self,
             fog: &fog,

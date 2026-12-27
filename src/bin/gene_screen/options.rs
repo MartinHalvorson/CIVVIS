@@ -98,6 +98,9 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--quick-roads") {
         let _ = civvis::game::pathfinding::quick_roads::QUICK_ROADS.set(number(args, "--quick-roads", 1) as u8);
     }
+    if present(args, "--scout-walk") {
+        let _ = civvis::game::SCOUT_WALK.set(number(args, "--scout-walk", 8) as i32);
+    }
     if present(args, "--gift-contact") {
         let _ = civvis::game::CONTACT_GIFT.set(number(args, "--gift-contact", 45) as u32);
     }

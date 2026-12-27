@@ -1543,6 +1543,8 @@ pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Experiment only: the turn on which the measured seat meets everybody, with no map.
 pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: what each tile of the walk takes from an explorer's goal, in quarters of a tile uncovered.
+pub static SCOUT_WALK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
@@ -13196,6 +13198,16 @@ impl Game {
                 }
             }
         }
+        if self.turn <= 60 && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("SCOUTS").is_some() {
+            let eyes: Vec<String> = self.player_unit_ids(pid).iter().map(|u| &self.units[u])
+                .filter(|u| self.rules.units[u.kind].promotion_class == "recon")
+                .map(|u| {
+                    let fresh = self.map.tiles.keys().filter(|p| self.wdist(u.pos, **p) <= 8 && !self.players[pid].explored.contains(*p)).count();
+                    let foes = self.units.values().filter(|v| v.owner != pid && self.wdist(v.pos, u.pos) <= 3 && self.players[v.owner].is_barbarian).count();
+                    format!("{{\"id\":{},\"kind\":\"{}\",\"pos\":[{},{}],\"hp\":{},\"fresh8\":{},\"foes3\":{},\"fort\":{}}}", u.id, u.kind, u.pos.0, u.pos.1, u.hp, fresh, foes, u.fortify_turns)
+                }).collect();
+            eprintln!("SCOUTS {{\"seed\":{},\"turn\":{},\"seen\":{},\"cities\":{},\"eyes\":[{}]}}", self.seed, self.turn, self.players[pid].explored.len(), self.player_city_ids(pid).len(), eyes.join(","));
+        }
         if [5, 10, 15, 20, 30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("EYES").is_some() {
             let home = self.player_city_ids(pid).first().map(|c| self.cities[c].pos);
             let mut land: HashSet<Pos> = HashSet::new();
@@ -13222,7 +13234,7 @@ impl Game {
         }
         if [30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
             let met = |minor: bool| self.players.iter().filter(|p| p.id != pid && p.alive && p.is_minor == minor && !p.is_barbarian && !p.is_free_city && self.has_met(pid, p.id)).count() as i64;
-            let facts = [("majors", met(false)), ("minors", met(true))];
+            let facts = [("majors", met(false)), ("minors", met(true)), ("tiles", self.players[pid].explored.len() as i64)];
             for (who, count) in facts {
                 self.players[pid].counters.insert(format!("met:{who}:{}", self.turn), count);
             }
