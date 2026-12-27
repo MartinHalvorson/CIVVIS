@@ -1283,7 +1283,10 @@ works out the same deal (`src/ai/advanced/a_race_each.rs`):
   Religion. Then it plays for Culture, beside one other at most, and otherwise for Science.
   Diplomacy comes last, because Civilization VI casts every rival's votes in the World
   Congress itself.
-- If a rival plays for Religion, the others found none and leave it the Great Prophets.
+- If a rival plays for Religion, the others found none and leave it the Great Prophets. They
+  answer the person's religion at once: no friendship with its founder and a soldier at home
+  for each city while its Missionaries are near. Once a first city or another civilization has
+  turned, a rival with those Missionaries at its cities goes to war against them.
 - A rival that is alone at the table plays as before. Only a civilization that can recruit a
   Great Prophet plays for Religion.
 
@@ -1304,11 +1307,29 @@ rivals' victories against it.
 | Science | one rival | 18 | 85 | 15 | 110 |
 | **Culture** | **one rival** | **16** | **84** | **18** | **109** |
 
-The price is variety. Of the games the rivals won, religion decided 128 of 144 on Deity (25 of
-120 before) and 116 of 142 on Prince (68 of 128). How often it does in Civilization VI itself
-is not measured yet. A notice tells the person when a rival's religion has reached a third and
-two thirds of the civilizations. A religion of their own, soldiers against Missionaries or a
-war hold it up, and Religious Victory can be switched off in Advanced Setup.
+Another 1,280 games on 160 new maps a level confirmed it, 320 to a row. By then the simulator
+spread religions by the game's own functions (#11334):
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| as before | 34 of 80 | 112 | 26 of 80 | 120 |
+| Culture, one founder | 16 | 82 | 12 | 105 |
+| **and they answer the person's religion** | **3** | **81** | **2** | **106** |
+| the same by the rules of civvis.ai | 2 | 83 | 0 | 105 |
+
+A strong stand-in that played for Religion itself won 20 of its 32 games while nobody answered
+it, and 1 of 32 since. The last row also lets a strategy leave a lost race, as on civvis.ai. It
+was no stronger, so inside Civilization VI a rival keeps its strategy.
+
+The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
+126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
+fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
+50 and 19 to 39 at turn 75, against 13 to 27 and 21 to 45 in four of five simulated ones, and
+one of them ended that way on turn 100. For Prince there is no such game yet. The stand-ins did
+nothing to hold a rival's religion up, and a person can. A notice tells them when it has
+reached a third of the civilizations (in half the games 42 turns or more before the end on
+Deity, 53 on Prince) and again at two thirds. A religion of their own, soldiers against
+Missionaries or a war hold it up, and Religious Victory can be switched off in Advanced Setup.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
