@@ -9,6 +9,8 @@ Cover all seven ranked plans with --map-size MAPSIZE_STANDARD in Gathering
 Storm. Run the same comparison with --map-size MAPSIZE_DUEL --lineup forward
 to exercise the other named plan. The verifier checks the requested strategy
 on every decision, even when another name would give identical orders.
+Play each optional game mode once with --game-mode, and all of them together
+by repeating it. The game itself has to say that exactly these were on.
 
 For repeated measurements use the same private opening directory from
 each release checkout. Its first use plays a short setup game and keeps
@@ -35,6 +37,7 @@ The lab supplies its usual game lock, CPU guard, process and home isolation.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import contextlib
 import hashlib
 import json
@@ -55,6 +58,8 @@ from civ6_control.rivals.verify import _resolved_setup, verify
 RULESETS = ("RULESET_EXPANSION_2", "RULESET_EXPANSION_1", "RULESET_STANDARD")
 SIZES = {"MAPSIZE_DUEL": 2, "MAPSIZE_TINY": 4, "MAPSIZE_SMALL": 6, "MAPSIZE_STANDARD": 8,
          "MAPSIZE_LARGE": 10, "MAPSIZE_HUGE": 12}
+#: The switches of the Create Game screen. The last one picks others by itself.
+MODES = tuple(mode for mode in lab.civ6_play.GAME_MODES if mode != "GAMEMODE_RANDOM")
 
 
 def seats(size: str, lineup: str) -> list[int]:
@@ -144,10 +149,10 @@ def process_cpu(pid: int) -> float | None:
 class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
-                 clock: int = 3, live_rules: bool = False):
+                 clock: int = 3, live_rules: bool = False, modes: Iterable[str] = ()):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
         self.first, self.opening, self.native, self.clock = first, opening, native, clock
-        self.live_rules = live_rules
+        self.live_rules, self.modes = live_rules, sorted(set(modes))
         self.draw = None
         self.launched = None
         self.marks = {}
@@ -164,13 +169,15 @@ class Trial(lab.Game):
         lab.make_home(self.number, save_every_turn=True)
         setup = lab.civ6_play.build_parser().parse_args([
             "--tag", lab.SEAT, "--difficulty", "DIFFICULTY_PRINCE", "--map-size", self.size,
+            *(word for mode in self.modes for word in ("--game-mode", mode)),
         ])
         config = lab.civ6_play.build_config(setup)
         # Even an empty filter would exclude all AI fix players.
         config.pop("AiFixSeats", None)
         if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
             raise RuntimeError("another controller selected")
-        config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup},
+        # The lab's menu script hosts with `GameValues` alone.
+        config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         if self.live_rules:
@@ -244,10 +251,10 @@ class Trial(lab.Game):
             raise ValueError("game did not register this profile's staged planner")
         lineup, _ = _resolved_setup(self.out)
         with (self.out / "events.jsonl").open(encoding="utf-8") as events:
-            controllers = [(e.get("local_player"), e.get("ruleset")) for e in map(json.loads, events)
-                           if e.get("kind") == "seat"]
-        if controllers != [(0, self.ruleset)] or (self.first == 1 and lineup != self.lineup):
-            raise ValueError("game did not use the requested controller, ruleset or lineup")
+            controllers = [(e.get("local_player"), e.get("ruleset"), sorted(e.get("modes") or []))
+                           for e in map(json.loads, events) if e.get("kind") == "seat"]
+        if controllers != [(0, self.ruleset, self.modes)] or (self.first == 1 and lineup != self.lineup):
+            raise ValueError("game did not use the requested controller, ruleset, game modes or lineup")
         expected = seats(self.size, self.lineup)
         records = self.out / "Automation.log"
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
@@ -257,7 +264,7 @@ class Trial(lab.Game):
             raise ValueError("game did not use the requested tactical profile")
         if self.lineup == "site" and self.until >= 2:
             self.draw = draw(records, self.first, self.until, expected)
-        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
+        return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup, "modes": self.modes,
                 "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
 
     def exercise(self) -> dict:
@@ -289,16 +296,17 @@ def profile():
 
 
 def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
-            clock: int = 3, *, live_rules: bool = False) -> dict:
+            clock: int = 3, *, live_rules: bool = False, modes: Iterable[str] = ()) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
+    modes = sorted(set(modes))
     save, info = folder / "AutoSave_0002.Civ6Save", folder / "opening.json"
     if not folder.exists():
         with profile():
-            start = Trial(content, size, lineup, ruleset, 3, live_rules=live_rules)
+            start = Trial(content, size, lineup, ruleset, 3, live_rules=live_rules, modes=modes)
             start.exercise()
             body = (start.root / lab.DOCUMENTS / "Saves/Single/auto" / save.name).read_bytes()
-            details = dict(requested, sha256=hashlib.sha256(body).hexdigest(), live_rules=live_rules)
+            details = dict(requested, sha256=hashlib.sha256(body).hexdigest(), live_rules=live_rules, modes=modes)
             if lineup == "site":
                 details["draw_sha256"] = hashlib.sha256(start.draw.encode()).hexdigest()
         # Do not merge into an existing folder or replace a player's save.
@@ -311,11 +319,12 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
     body = save.read_bytes()
     digest = hashlib.sha256(body).hexdigest()
     if (not body or not isinstance(details, dict) or digest != details.get("sha256")
-            or details.get("live_rules", False) is not live_rules
+            or details.get("live_rules", False) is not live_rules or details.get("modes", []) != modes
             or any(details.get(k) != v for k, v in requested.items())):
         raise ValueError("different opening or trial settings")
     with profile():
-        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body, clock=clock, live_rules=live_rules)
+        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body, clock=clock, live_rules=live_rules,
+                     modes=modes)
         result = test.exercise()
         if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
             raise ValueError("the assignment changed from the saved opening")
@@ -339,6 +348,8 @@ def main() -> None:
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
     p.add_argument("--live-rules", action="store_true", help="use the experimental tactics option in Single Player")
+    p.add_argument("--game-mode", action="append", default=[], choices=MODES,
+                   help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()
     if sys.platform != "darwin" or not 1 <= args.turns < 500:
         p.error("requires macOS and a trial of 1 to 499 rounds")
@@ -359,16 +370,17 @@ def main() -> None:
     verify(args.content)
     if args.opening:
         result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
-                         args.clock, live_rules=args.live_rules)
+                         args.clock, live_rules=args.live_rules, modes=args.game_mode)
         print(json.dumps(result, indent=2))
         return
     with profile():
         trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
-                      native=args.compare_native, clock=args.clock, live_rules=args.live_rules)
+                      native=args.compare_native, clock=args.clock, live_rules=args.live_rules, modes=args.game_mode)
         report = trial.exercise()
         if args.reload:
             resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
-                            first=args.turns - 1, native=args.compare_native, clock=args.clock, live_rules=args.live_rules)
+                            first=args.turns - 1, native=args.compare_native, clock=args.clock, live_rules=args.live_rules,
+                            modes=args.game_mode)
             report["resume"] = resumed.exercise()
             if args.lineup == "site" and trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")

@@ -45,6 +45,7 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [*]In Single Player and Hot Seat, CIVVIS Settlers bring a soldier or keep away from your units, even in peace.
 [*]There, a rival's Settler and Builder no longer block each other at a city. Its Settlers also stop walking to and fro when a unit gets in their way.
 [*]CIVVIS rivals no longer sell far below what something is worth to them. Offer too little and they say no. Ask what it would take and they name a price.
+[*]In Barbarian Clans, CIVVIS rivals clear Outposts. In Zombie Defense they see the zombies.
 [/list]
 
 [h2]Version 12[/h2]
