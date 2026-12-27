@@ -10,6 +10,9 @@ use civvis::mirror::{Seat, StateSnapshot};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "host_move_postconditions/owned_walk.rs"]
+mod owned_walk;
+
 pub(super) fn same_seat(a: &Seat, b: &Seat) -> bool {
     a.local_player == b.local_player
         && a.players == b.players
@@ -67,9 +70,9 @@ pub(super) struct ArrivalLog {
     generation: usize,
     line: usize,
     wakes: BTreeMap<(u32, u32), Wake>,
-    /// State-frame boundaries for frames whose reply arrived before an
-    /// `orders_peek_wake` poll (used only by [`Self::progressed`]).
+    /// A reply may arrive before the first orders poll.
     state_frames: BTreeMap<(u32, u32), Wake>,
+    owned: owned_walk::Steps,
     arrivals: BTreeMap<Endpoint, Vec<Arrival>>,
     /// Same locally-visible `host_move` steps indexed by `(turn, unit, from)`
     /// so lateral progress still verifies when a later step crosses a callback gap.
@@ -158,6 +161,9 @@ impl ArrivalLog {
                 .is_some();
         if !has_turn_boundary {
             return;
+        }
+        if seat.computer {
+            self.owned.note(event, kind, turn, self.line);
         }
         let (Some(unit), Some(dest)) = (
             event.get("unit").and_then(Value::as_i64),
