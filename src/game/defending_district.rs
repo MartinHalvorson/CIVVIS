@@ -306,15 +306,10 @@ impl Game {
         let max = self.city_max_wall_hp(&self.cities[&cid]);
         state.last_attacked = self.turn;
         if state.wall_hp > 0 && max > 0 {
-            let fraction = state.wall_hp as f64 / max as f64;
             let through = if bypass_walls {
                 damage
-            } else if fraction >= 0.8 {
-                1
-            } else if fraction >= 0.2 {
-                damage / 2
             } else {
-                damage
+                Self::city_damage_through_walls(damage, state.wall_hp, max)
             };
             state.wall_hp =
                 (state.wall_hp - ((damage as f64 * wall_mult).round() as i32).max(1)).max(0);

@@ -4120,3 +4120,16 @@ The engine before this change measures **17,525 decisions /
 `0xce24_e101_7c56_1862`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v157 (2026-12-26) — an air strike always lands, and a blow is reckoned in 256ths
+
+An aircraft strikes even when it is shot down, one fighter and one gun at the most meet
+it, and damage, wounds and the fuel penalty round where the installed game's library
+rounds them. Which unit of a tile takes a blow no longer depends on wounds, ground or
+promotions.
+
+The engine before this change measures **16,687 decisions / `0xce24_e101_7c56_1862`**. The
+corrected engine measures **16,896 decisions /
+`0x52e3_7f0d_52d4_e0a2`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.

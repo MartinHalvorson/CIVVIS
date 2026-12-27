@@ -54,22 +54,52 @@ fn gilgamesh_joins_an_allys_war_without_grievances() {
 }
 
 #[test]
-fn comrades_learn_within_five_tiles_of_the_fight() {
-    let learned = |ours: &str, wars: &[usize]| {
+fn the_nearest_comrade_within_five_tiles_of_the_fight_learns_from_it() {
+    let learned = |ours: &str, wars: &[usize], left: i32| {
         let mut game = allied(ours, "Phoenicia", wars);
         let fighter = game.spawn_test_unit("warrior", 0, (10, 10));
         let foe = game.spawn_test_unit("warrior", 1, (11, 10));
-        let near = game.spawn_test_unit("warrior", 2, (5, 10));
-        let far = game.spawn_test_unit("warrior", 2, (4, 10));
+        // Neither a Builder nor a unit with a promotion to take is taught.
+        game.spawn_test_unit("builder", 2, (9, 10));
+        let ready = game.spawn_test_unit("warrior", 2, (8, 10));
+        game.units.get_mut(&ready).unwrap().xp = 15;
+        let near = game.spawn_test_unit("warrior", 2, (left, 10));
+        let next = game.spawn_test_unit("warrior", 2, (left - 1, 10));
         let foe = game.units[&foe].clone();
         game.award_unit_combat_xp(fighter, &foe, false, true, false);
-        [fighter, near, far].map(|uid| game.units[&uid].xp)
+        assert_eq!(game.units[&ready].xp, 15);
+        [fighter, near, next].map(|uid| game.units[&uid].xp)
     };
-    let [own, near, far] = learned("Sumeria", &[0, 2]);
+    let [own, near, next] = learned("Sumeria", &[0, 2], 6);
     assert!(own > 0);
-    assert_eq!((near, far), (own, 0));
-    assert_eq!(learned("Sumeria", &[0]), [own, 0, 0], "his war alone");
-    assert_eq!(learned("Phoenicia", &[0, 2]), [own, 0, 0]);
+    assert_eq!((near, next), (own, 0), "five tiles from the unit attacked");
+    assert_eq!(learned("Sumeria", &[0, 2], 5), [own, 0, 0]);
+    assert_eq!(learned("Sumeria", &[0], 6), [own, 0, 0], "his war alone");
+    assert_eq!(learned("Phoenicia", &[0, 2], 6), [own, 0, 0]);
+}
+
+/// The game looks for a Gilgamesh at war with the foe and asks nothing of the one
+/// who fights it.
+#[test]
+fn a_strangers_fight_teaches_gilgamesh_too() {
+    let mut game = allied("Rome", "Sumeria", &[0, 2]);
+    for (one, other) in [(0, 2), (2, 0)] {
+        game.players[one].alliances.remove(&other);
+    }
+    let fighter = game.spawn_test_unit("warrior", 0, (10, 10));
+    let foe = game.spawn_test_unit("warrior", 1, (11, 10));
+    let pupil = game.spawn_test_unit("warrior", 2, (9, 10));
+    let foe = game.units[&foe].clone();
+    game.award_unit_combat_xp(fighter, &foe, false, true, false);
+    let own = game.units[&fighter].xp;
+    assert_eq!(game.units[&pupil].xp, own);
+    // A shot at a city and one of a city's are shared, a storm is not.
+    game.award_shot_at_district_xp(fighter, 1, (11, 10), 3.0);
+    assert_eq!(game.units[&pupil].xp, own + 3);
+    game.award_district_fire_xp(fighter, 1);
+    assert_eq!(game.units[&pupil].xp, own + 5);
+    game.award_initiated_combat_xp(fighter, 3.0);
+    assert_eq!(game.units[&pupil].xp, own + 5);
 }
 
 #[test]
