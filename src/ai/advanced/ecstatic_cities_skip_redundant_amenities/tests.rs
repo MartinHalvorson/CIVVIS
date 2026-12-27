@@ -64,7 +64,7 @@ fn ecstatic_capital_lowers_local_arena_score() {
     let score_on = on.production_value(&g, 0, cap, &arena, &plan, &counts);
 
     assert!(
-        score_on + 20.0 < score_off,
-        "Ecstatic +6 capital should score Arena lower: off={score_off}, on={score_on}"
+        score_on < score_off * 0.65,
+        "Ecstatic +6 capital should cut local Arena score sharply: off={score_off}, on={score_on}"
     );
 }
