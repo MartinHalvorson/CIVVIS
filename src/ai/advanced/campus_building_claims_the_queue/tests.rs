@@ -288,14 +288,16 @@ fn assigned_science_drive_claims_labs_over_uninvested_filler_but_keeps_settlers(
 #[test]
 fn campus_building_claim_skips_near_done_head_and_keeps_frozen_parity() {
     let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_199, 1);
-    let knight = unit("knight");
-    all_queue(&mut game, &ranked, &knight);
+    game.players[0].techs.insert(crate::name!("archery"));
+    let archer = unit("archer");
+    all_queue(&mut game, &ranked, &archer);
     let first = ranked[0];
     let second = ranked[1];
-    let cost = game.item_cost_for_city(0, first, &knight);
+    assert!(game.can_produce(0, first, &archer));
+    let cost = game.item_cost_for_city(0, first, &archer);
     let target_prod = (cost / 2.5).max(12.0);
     // Keep `first` strictly fastest for frozen parity while ensuring 1.5 turns
-    // remain on its Knight (> 1 turn deferrable, <= 2 turns near-done).
+    // remain on its Archer (> 1 turn deferrable, <= 2 turns near-done).
     {
         let base_first = game.city_yields(first).production;
         let base_others: Vec<(u32, f64)> = ranked[1..]
@@ -339,16 +341,16 @@ fn campus_building_claim_skips_near_done_head_and_keeps_frozen_parity() {
     ai.enable_near_done_work_finishes();
     let plan = ai.assess(&game, 0);
     assert!(
-        ai.near_done_head_holds(&game, 0, first, &plan, &knight),
-        "fixture: first city's near-done Knight is held by near-done-work-finishes"
+        ai.near_done_head_holds(&game, 0, first, &plan, &archer),
+        "fixture: first city's near-done Archer is held by near-done-work-finishes"
     );
 
     let mut live = game.clone();
     ai.claim_campus_building(&mut live, 0, &plan);
     assert_eq!(
         head(&live, first),
-        Some(knight),
-        "first city keeps its near-done Knight instead of wasting the 1/turn University claim"
+        Some(archer),
+        "first city keeps its near-done Archer instead of wasting the 1/turn University claim"
     );
     assert_eq!(
         head(&live, second),
