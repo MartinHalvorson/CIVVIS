@@ -541,19 +541,21 @@ impl AdvancedAi {
                 .iter()
                 .filter_map(|action| match action {
                     Action::EvangelizeBelief { unit, belief } if *unit == uid => {
-                        let lane = match (objective, belief.as_str()) {
-                            (GrandStrategy::Science, "wat")
-                            | (GrandStrategy::Culture, "cathedral")
-                            | (GrandStrategy::Diplomacy, "pagoda")
-                            | (GrandStrategy::Conquest, "just_war")
-                            | (GrandStrategy::Expansion, "religious_colonization")
-                            | (GrandStrategy::Religion, "holy_order") => 300,
-                            (GrandStrategy::Conquest, "meeting_house")
-                            | (GrandStrategy::Expansion, "gurdwara")
-                            | (GrandStrategy::Religion, "mosque") => 240,
-                            (_, "holy_order" | "mosque" | "wat" | "pagoda") => 180,
-                            _ => 100,
-                        };
+                        let lane = self
+                            .pagoda_evangelize_score(g, objective, belief.as_str())
+                            .unwrap_or_else(|| match (objective, belief.as_str()) {
+                                (GrandStrategy::Science, "wat")
+                                | (GrandStrategy::Culture, "cathedral")
+                                | (GrandStrategy::Diplomacy, "pagoda")
+                                | (GrandStrategy::Conquest, "just_war")
+                                | (GrandStrategy::Expansion, "religious_colonization")
+                                | (GrandStrategy::Religion, "holy_order") => 300,
+                                (GrandStrategy::Conquest, "meeting_house")
+                                | (GrandStrategy::Expansion, "gurdwara")
+                                | (GrandStrategy::Religion, "mosque") => 240,
+                                (_, "holy_order" | "mosque" | "wat" | "pagoda") => 180,
+                                _ => 100,
+                            });
                         Some((lane, std::cmp::Reverse(*belief), action.clone()))
                     }
                     _ => None,

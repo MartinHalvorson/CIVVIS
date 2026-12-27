@@ -949,6 +949,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `pagoda-pays-the-congress`: prefers Pagoda when
+        /// evangelizing and Faith-buys Pagodas across all planning lanes for
+        /// +1 Diplomatic Favor/turn per city; see
+        /// `advanced/pagoda_pays_the_congress.rs`.
+        pagoda_pays_the_congress => enable_pagoda_pays_the_congress, disable_pagoda_pays_the_congress;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

@@ -8123,6 +8123,11 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `pagoda-pays-the-congress`: prefers the Pagoda worship belief (+1
+    /// Diplomatic Favor/turn per city) and Faith-buys Pagodas across all
+    /// planning lanes when Diplomatic Victory is on. See
+    /// `advanced/pagoda_pays_the_congress.rs`. Off by default.
+    pagoda_pays_the_congress: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10689,6 +10694,8 @@ mod one_upgrade_lifts_every_city;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
 mod outgunned_seat_opens_armed;
+/// `pagoda-pays-the-congress`: see `advanced/pagoda_pays_the_congress.rs`.
+mod pagoda_pays_the_congress;
 /// Pass on a Great Person only while a rival can claim them: see
 /// `advanced/passed_person_needs_a_taker.rs`.
 mod passed_person_needs_a_taker;
@@ -11900,6 +11907,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            pagoda_pays_the_congress: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

@@ -668,6 +668,10 @@ impl AdvancedAi {
         // the corps' purchase city before the corps spends the bank. Exact
         // no-op with the gene off.
         self.religion_seat_buys_the_worship_house(g, pid, plan);
+        // `pagoda-pays-the-congress`: Faith-buys Pagodas across all planning
+        // lanes for +1 permanent Diplomatic Favor/turn per city. Exact no-op
+        // while the gene is off. See `advanced/pagoda_pays_the_congress.rs`.
+        self.pagoda_pays_the_congress_purchase(g, pid, plan);
         if self.victory_planning && g.victory_conditions.religious {
             let committed =
                 plan.strategy == GrandStrategy::Religion || self.religion_lane_spreads(g, pid);

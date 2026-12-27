@@ -5076,6 +5076,11 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // Pagoda pays +1 Diplomatic Favor/turn per Holy Site+Temple city (+4 to +8
+    // permanent Favor/turn), yet non-Diplomacy lanes never prefer it when
+    // evangelizing and only the Religion lane buys worship buildings ahead of
+    // religious unit spending. Opt-in; see `advanced/pagoda_pays_the_congress.rs`.
+    Gene { tag: "pagoda-pays-the-congress", field: "pagoda_pays_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_pagoda_pays_the_congress, disable: AdvancedAi::disable_pagoda_pays_the_congress },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
