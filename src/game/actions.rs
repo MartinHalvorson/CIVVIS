@@ -5011,12 +5011,8 @@ impl Game {
             .retain(|_, mission| mission.kind != "delegation");
     }
 
-    pub(super) fn do_send_diplomatic_mission(
-        &mut self,
-        pid: usize,
-        other: usize,
-        kind: &str,
-    ) -> Result<(), String> {
+    /// What a mission of `kind` to `other` costs `pid`, if it can be sent there now.
+    fn mission_price(&self, pid: usize, other: usize, kind: &str) -> Result<f64, String> {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
@@ -5040,6 +5036,38 @@ impl Game {
                 return Err("that diplomatic mission is already established".into());
             }
         }
+        Ok(cost)
+    }
+
+    /// A computer player takes a mission in at once. A person is asked first, and nothing
+    /// is paid until they agree.
+    pub(super) fn do_send_diplomatic_mission(
+        &mut self,
+        pid: usize,
+        other: usize,
+        kind: &str,
+    ) -> Result<(), String> {
+        let cost = self.mission_price(pid, other, kind)?;
+        if !self.is_human_seat(other) {
+            self.open_mission(pid, other, kind, cost);
+            return Ok(());
+        }
+        if self.waits_for_an_answer(pid, other, true) {
+            return Err("they have not answered your last mission".into());
+        }
+        self.offer_mission(pid, other, kind, cost);
+        Ok(())
+    }
+
+    fn mission_name(kind: &str) -> &'static str {
+        if kind == "embassy" {
+            "Resident Embassy"
+        } else {
+            "Delegation"
+        }
+    }
+
+    fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
         self.players[pid].diplomatic_missions.insert(
@@ -5049,20 +5077,14 @@ impl Game {
                 sent: self.turn,
             },
         );
-        let mission_name = if kind == "embassy" {
-            "Resident Embassy"
-        } else {
-            "Delegation"
-        };
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
-            mission_name,
+            Self::mission_name(kind),
             self.civ_name(other)
         );
         self.note(pid, "Diplomacy", message.clone(), None);
         self.note(other, "Diplomacy", message, None);
-        Ok(())
     }
 
     pub(super) fn do_send_delegation(&mut self, pid: usize, other: usize) -> Result<(), String> {
