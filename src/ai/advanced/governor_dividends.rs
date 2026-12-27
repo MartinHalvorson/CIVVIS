@@ -188,6 +188,26 @@ impl AdvancedAi {
             .sum()
     }
 
+    fn magnus_production_reading(g: &Game, pid: usize) -> f64 {
+        let _memo = g.query_memo();
+        g.player_city_ids(pid)
+            .into_iter()
+            .map(|cid| {
+                let has_pad = g.cities.get(&cid).is_some_and(|city| {
+                    city.districts
+                        .keys()
+                        .any(|d| g.district_family(*d) == "spaceport")
+                        || city.queue.iter().any(|item| {
+                            matches!(item, Item::District { district, .. }
+                                if g.district_family(*district) == "spaceport")
+                        })
+                });
+                let weight = if has_pad { 1.5 } else { 1.0 };
+                g.city_yields(cid).production * weight
+            })
+            .sum()
+    }
+
     fn governor_dividend_destination(
         &self,
         g: &Game,
@@ -216,6 +236,16 @@ impl AdvancedAi {
             return None;
         }
         let old_city = &g.cities[&current];
+        let magnus_cluster = governor == "magnus"
+            && self.magnus_vertical_integration_seeks_cluster
+            && (state.promotions.contains("vertical_integration")
+                || state.promotions.contains("industrialist"));
+        let magnus_settler_job = governor == "magnus"
+            && !magnus_cluster
+            && self.magnus_follows_settlers
+            && state.promotions.contains("provision")
+            && !state.promotions.contains("vertical_integration")
+            && !state.promotions.contains("industrialist");
         // These advanced promotions carry benefits outside the reading below.
         if (governor == "pingala"
             && (state.promotions.contains("space_initiative")
@@ -224,14 +254,11 @@ impl AdvancedAi {
                     .districts
                     .keys()
                     .any(|d| g.district_family(*d) == "spaceport")))
-            || (governor == "magnus"
-                && (!state.promotions.contains("provision")
-                    || state.promotions.contains("vertical_integration")
-                    || state.promotions.contains("industrialist")))
+            || (governor == "magnus" && !magnus_cluster && !magnus_settler_job)
         {
             return None;
         }
-        let job = (governor == "magnus").then_some("settler");
+        let job = magnus_settler_job.then_some("settler");
         if let Some(job) = job {
             // Do not abandon an existing unit or district-production job.
             if old_city.queue.first().is_some_and(|item| {
@@ -242,15 +269,17 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let economic = governor == "pingala";
-        let baseline = economic.then(|| {
-            Self::governor_dividend_reading(
-                &Self::governor_dividend_world(g, pid, governor, None),
-                pid,
-            )
-        });
-        let old_gain =
-            baseline.map(|base| (Self::governor_dividend_reading(g, pid) - base).max(0.0));
+        let reading = |board: &Game| {
+            if magnus_cluster {
+                Self::magnus_production_reading(board, pid)
+            } else {
+                Self::governor_dividend_reading(board, pid)
+            }
+        };
+        let economic = governor == "pingala" || magnus_cluster;
+        let baseline =
+            economic.then(|| reading(&Self::governor_dividend_world(g, pid, governor, None)));
+        let old_gain = baseline.map(|base| (reading(g) - base).max(0.0));
         let mut best: Option<(f64, u32)> = None;
         for cid in g.cities.keys().copied() {
             let city = &g.cities[&cid];
@@ -283,13 +312,18 @@ impl AdvancedAi {
                 1.0 / turns
             } else {
                 let probe = Self::governor_dividend_world(g, pid, governor, Some(cid));
-                let gain = Self::governor_dividend_reading(&probe, pid) - baseline.unwrap();
+                let gain = reading(&probe) - baseline.unwrap();
                 let old = old_gain.unwrap();
-                if gain <= old * 1.25 + 1.0 {
+                let (min_edge, min_net) = if magnus_cluster {
+                    (2.0, 10.0)
+                } else {
+                    (1.0, 5.0)
+                };
+                if gain <= old * 1.25 + min_edge {
                     continue;
                 }
                 let net = gain * (horizon - settle) as f64 - old * horizon as f64;
-                if net <= 5.0 {
+                if net <= min_net {
                     continue;
                 }
                 net
@@ -304,7 +338,8 @@ impl AdvancedAi {
     fn relocate_governors_for_dividends(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let enabled = self.pingala_earns_the_launch
             || self.pingala_follows_research
-            || self.magnus_follows_settlers;
+            || self.magnus_follows_settlers
+            || self.magnus_vertical_integration_seeks_cluster;
         if !enabled
             || self.base.minor
             || self.base.barb
@@ -319,7 +354,10 @@ impl AdvancedAi {
         }
         for (governor, enabled) in [
             ("pingala", self.pingala_follows_research),
-            ("magnus", self.magnus_follows_settlers),
+            (
+                "magnus",
+                self.magnus_follows_settlers || self.magnus_vertical_integration_seeks_cluster,
+            ),
         ] {
             if !enabled {
                 continue;
