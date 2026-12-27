@@ -185,10 +185,18 @@ impl AdvancedAi {
         group: Option<&ForceGroup>,
         enemies: &[usize],
     ) -> Option<bool> {
-        if !self.war_reinforcement || plan.strategy != GrandStrategy::Conquest {
+        if !self.war_reinforcement {
+            return None;
+        }
+        if plan.strategy != GrandStrategy::Conquest && !self.plays_planning_rules() {
             return None;
         }
         if plan.threatened_city.is_some() {
+            return None;
+        }
+        if plan.strategy != GrandStrategy::Conquest
+            && matches!(plan.strategy, GrandStrategy::Recovery)
+        {
             return None;
         }
         let target = plan.target_player?;
@@ -742,6 +750,13 @@ impl AdvancedAi {
             })
             .collect();
         let command_radius = self.base.w.command_radius.round().max(1.0) as i32;
+        struct RawGroup {
+            domain: ForceDomain,
+            units: Vec<u32>,
+            anchor: Pos,
+            objective: Pos,
+        }
+        let mut raw_groups: Vec<RawGroup> = Vec::new();
         while let Some(seed) = remaining.iter().next().copied() {
             remaining.remove(&seed);
             let domain = Self::force_domain(g, seed);
@@ -775,6 +790,27 @@ impl AdvancedAi {
             units.sort_unstable();
             let anchor = Self::force_anchor(g, &units);
             let objective = self.domain_objective(g, pid, plan, domain, anchor, &objective_enemies);
+            raw_groups.push(RawGroup {
+                domain,
+                units,
+                anchor,
+                objective,
+            });
+        }
+
+        let threatened_pos = plan
+            .threatened_city
+            .and_then(|cid| g.cities.get(&cid))
+            .map(|city| city.pos);
+        let planning = self.plays_planning_rules();
+        let arena = g.is_arena();
+
+        for idx in 0..raw_groups.len() {
+            let domain = raw_groups[idx].domain;
+            let anchor = raw_groups[idx].anchor;
+            let objective = raw_groups[idx].objective;
+            let units = raw_groups[idx].units.clone();
+
             // ⚠ MEASURED AND REJECTED: pinning `focus_target` to the objective
             // city for a rush, on the theory that the first defender met
             // otherwise pulls the column off the capital. It made things
@@ -792,8 +828,49 @@ impl AdvancedAi {
                 })
                 .count() as f64
                 / units.len().max(1) as f64;
-            let local_strength_ratio =
-                self.local_strength_ratio(g, pid, &units, &enemies, objective);
+            let relief_distance = threatened_pos.map(|pos| g.wdist(anchor, pos));
+            let relief_column = self.relief_column_marches
+                && !arena
+                && relief_distance.is_some_and(|distance| distance > THREAT_RELIEF_RADIUS);
+
+            // `local_strength_ratio` sums every hostile within six tiles of
+            // `objective`. Counting only a single `command_radius` clique in
+            // the numerator froze multi-axis encirclements and split city
+            // defenses (each 1-2 unit shard read 0.21-0.46 and entered Hold).
+            // For modern planning chairs, include healthy friendly same-domain
+            // sibling cliques already operating in the same theater (or
+            // defending/relieving the same threatened city).
+            let local_strength_ratio = if planning
+                && (g.wdist(anchor, objective) <= REINFORCEMENT_FRONT_RADIUS || relief_column)
+            {
+                let mut theater_units = units.clone();
+                let mut seen: BTreeSet<u32> = units.iter().copied().collect();
+                for (other_idx, other) in raw_groups.iter().enumerate() {
+                    if other_idx == idx || other.domain != domain {
+                        continue;
+                    }
+                    let same_theater = if relief_column {
+                        threatened_pos.is_some_and(|tpos| {
+                            other.objective == objective
+                                || g.wdist(other.anchor, tpos) <= THREAT_RELIEF_RADIUS
+                        })
+                    } else {
+                        other.objective == objective
+                            && g.wdist(other.anchor, objective) <= REINFORCEMENT_FRONT_RADIUS
+                    };
+                    if !same_theater {
+                        continue;
+                    }
+                    for &uid in &other.units {
+                        if g.units[&uid].hp as f64 > self.base.w.withdraw_hp && seen.insert(uid) {
+                            theater_units.push(uid);
+                        }
+                    }
+                }
+                self.local_strength_ratio(g, pid, &theater_units, &enemies, objective)
+            } else {
+                self.local_strength_ratio(g, pid, &units, &enemies, objective)
+            };
             let average_hp = units.iter().map(|uid| g.units[uid].hp).sum::<i32>() as f64
                 / units.len().max(1) as f64;
             let forcing_focus = focus_target.is_some_and(|target| {
@@ -816,23 +893,25 @@ impl AdvancedAi {
                 });
                 low_hp_unit || capturable_city
             });
-            let arena = g.is_arena();
             // `relief_column_marches`: how far this group stands from the
             // threatened city, when there is one. Inside
             // `THREAT_RELIEF_RADIUS` it is part of the defence and holds its
             // ring; beyond it, it is a column that has to get there.
-            let relief_distance = plan
-                .threatened_city
-                .and_then(|cid| g.cities.get(&cid))
-                .map(|city| g.wdist(anchor, city.pos));
             let relieving = if self.relief_column_marches {
                 relief_distance.is_some_and(|distance| distance <= THREAT_RELIEF_RADIUS)
             } else {
                 plan.threatened_city.is_some()
             };
-            let relief_column = self.relief_column_marches
-                && !arena
-                && relief_distance.is_some_and(|distance| distance > THREAT_RELIEF_RADIUS);
+            // A healthy backline relief column marching to a standing
+            // threatened city should reinforce the city rather than freeze
+            // miles away when the city plus defenders can still hold out.
+            let relief_joins_defense = planning
+                && relief_column
+                && plan.threatened_city.is_some_and(|cid| {
+                    g.cities.get(&cid).is_some_and(|city| {
+                        city.owner == pid && (city.wall_hp > 0 || city.hp >= 60)
+                    })
+                });
             // While a city is threatened a column's contact is a combatant:
             // an Apostle or a Builder standing beside the army must not hold
             // it in "Engage" nine hexes from the siege (t160 of the same run,
@@ -920,10 +999,11 @@ impl AdvancedAi {
                 }
             {
                 ForcePosture::Engage
-            } else if relief_column && locally_superior {
-                // `relief_column_marches`: a column strong enough to break
-                // the siege marches on it now — it does not wait to muster,
-                // because the city cannot wait for its stragglers.
+            } else if relief_column && (locally_superior || relief_joins_defense) {
+                // `relief_column_marches`: a column marching to relieve a
+                // threatened city advances on it now rather than waiting to
+                // muster or holding miles away, because the city cannot wait
+                // for its stragglers.
                 ForcePosture::Advance
             } else if !arena && (relieving || local_strength_ratio < LOCAL_SUPERIORITY_FLOOR) {
                 ForcePosture::Hold
@@ -1856,3 +1936,5 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod air_pillage_bound_tests;
+#[cfg(test)]
+mod force_cohesion_tests;
