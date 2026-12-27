@@ -584,6 +584,7 @@ TYPE_NAMES = {
 def type_name(kind: str) -> str:
     """A card or a tech as the game names it: `POLICY_GOD_KING` is God King,
     `TECH_THE_WHEEL` The Wheel."""
+    kind = kind.replace("POLICY_GOV_", "POLICY_", 1)  # a government's legacy, as its table there has it
     if kind in TYPE_NAMES:
         return TYPE_NAMES[kind]
     words = kind.split("_", 1)[-1].lower().split("_")

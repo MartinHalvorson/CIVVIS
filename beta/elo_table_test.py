@@ -643,7 +643,7 @@ class Drawn(unittest.TestCase):
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Lv 4 (Prince) Firaxis · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "CIVVIS won 10 of 10 official games against it in the last 30 days")
-        self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
+        self.assertIn('? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 (Prince) yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
@@ -655,7 +655,7 @@ class Drawn(unittest.TestCase):
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
         self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")
-        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
+        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: more than the 150 luck alone can make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
         for column, says in (("continents6", "With every victory on, MoonshotMaven is rated highest of the CIVVIS strategies, but HolyRoller could be as strong."),
                              ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")):

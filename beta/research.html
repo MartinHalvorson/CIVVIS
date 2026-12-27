@@ -1426,7 +1426,7 @@
       const at = (iso) => Date.parse(iso.length > 10 ? iso.replace(" ", "T") + "Z" : iso + "T00:00:00Z") / 864e5;
       const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
       const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
-      document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day";
+      document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day" + (data.self_play_newest ? "; “now” is the newest batch" : "");
       // How most of a set's games ended in the newest batch, or on its last
       // day where that batch does not say: a day can hold batches from before
       // a change and after it.

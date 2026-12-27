@@ -136,6 +136,7 @@
   "src/",
   "tools/"
  ],
+ "keep_your_game_test.py": [],
  "lean_page_test.py": [],
  "link_preview_test.py": [],
  "live_check_test.py": [],
