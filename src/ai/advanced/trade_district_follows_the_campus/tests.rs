@@ -867,3 +867,46 @@ fn trade_district_claim_spares_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Market claim"
     );
 }
+
+#[test]
+fn trade_district_follows_every_lane_anchor_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "trade-district-follows-every-lane-anchor",
+        |ai| ai.trade_district_follows_every_lane_anchor,
+    );
+}
+
+#[test]
+fn trade_district_follows_every_lane_anchor_opens_religion_and_raises_floor() {
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("TRADELANE", &soldier);
+    // 6-city empire: off floor is 6/3 = 2; with 2 standing Hubs the floor is closed.
+    install_test_district(&mut game, ranked[0], "commercial_hub");
+    install_test_district(&mut game, ranked[1], "commercial_hub");
+    game.board_written();
+
+    let mut rel_off = floor_controller(VictoryTarget::Religion);
+    rel_off.enable_trade_district_follows_the_campus();
+    assert_eq!(rel_off.trade_claim_anchor(&game), None);
+    assert!(!rel_off.trade_floor_open(&game, 0));
+
+    let mut rel_on = floor_controller(VictoryTarget::Religion);
+    rel_on.enable_trade_district_follows_the_campus();
+    rel_on.enable_trade_district_follows_every_lane_anchor();
+    assert_eq!(
+        rel_on.trade_claim_anchor(&game),
+        Some(("holy_site", "shrine"))
+    );
+    assert!(
+        rel_on.trade_floor_open(&game, 0),
+        "on: 6-city empire floor rises from 2 to 3"
+    );
+
+    let mut dom_on = floor_controller(VictoryTarget::Domination);
+    dom_on.enable_trade_district_follows_the_campus();
+    dom_on.enable_trade_district_follows_every_lane_anchor();
+    assert_eq!(
+        dom_on.trade_claim_anchor(&game),
+        Some(("campus", "library"))
+    );
+}

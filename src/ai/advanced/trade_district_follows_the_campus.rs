@@ -243,6 +243,18 @@ impl AdvancedAi {
             Some(VictoryTarget::Culture) if self.culture_trade_district_follows_the_theater => {
                 Some(CULTURE_TRADE_ANCHOR)
             }
+            Some(VictoryTarget::Religion)
+                if self.trade_district_follows_every_lane_anchor
+                    && self.trade_district_follows_the_campus =>
+            {
+                Some(("holy_site", "shrine"))
+            }
+            Some(VictoryTarget::Domination | VictoryTarget::Score) | None
+                if self.trade_district_follows_every_lane_anchor
+                    && self.trade_district_follows_the_campus =>
+            {
+                Some(SCIENCE_TRADE_ANCHOR)
+            }
             _ => None,
         }
     }
@@ -290,7 +302,12 @@ impl AdvancedAi {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        let floor = cities.len() / TRADE_FLOOR_CITIES_PER_DISTRICT;
+        let per_district = if self.trade_district_follows_every_lane_anchor {
+            2
+        } else {
+            TRADE_FLOOR_CITIES_PER_DISTRICT
+        };
+        let floor = cities.len() / per_district;
         let held = cities
             .iter()
             .filter(|cid| Self::trade_district_held_or_queued(g, **cid))

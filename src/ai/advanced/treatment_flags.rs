@@ -1252,6 +1252,11 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `trade-district-follows-every-lane-anchor`: adds trade
+        /// district anchors for Religion, Domination, Score, and adaptive
+        /// seats and raises the trade-district floor to 1 per 2 cities; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        trade_district_follows_every_lane_anchor => enable_trade_district_follows_every_lane_anchor, disable_trade_district_follows_every_lane_anchor;
     }
 
     toggles! {
