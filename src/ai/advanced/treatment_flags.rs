@@ -206,6 +206,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `castles-and-siege-tactics-harden-border-cities`; see `advanced/castles_and_siege_tactics_harden_border_cities.rs`.
+        castles_and_siege_tactics_harden_border_cities => enable_castles_and_siege_tactics_harden_border_cities, disable_castles_and_siege_tactics_harden_border_cities;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

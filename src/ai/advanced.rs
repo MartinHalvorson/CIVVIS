@@ -4826,6 +4826,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `castles-and-siege-tactics-harden-border-cities`: Climb Ancient -> Medieval -> Renaissance Walls on border cities facing a stronger non-allied neighbor before surprise war. See `advanced/castles_and_siege_tactics_harden_border_cities.rs`.
+    castles_and_siege_tactics_harden_border_cities: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11083,6 +11085,7 @@ mod capital_archers_before_the_surprise;
 /// `capital-walls-before-the-surprise`. See
 /// `advanced/capital_walls_before_the_surprise.rs`.
 mod capital_walls_before_the_surprise;
+mod castles_and_siege_tactics_harden_border_cities;
 /// Commitments: every multi-turn decision — a settle site, a Builder's tile,
 /// the Conquest target city — observed at the turn boundary and tracked
 /// to its ending, with what became of it counted. Infrastructure, not a
@@ -11845,6 +11848,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            castles_and_siege_tactics_harden_border_cities: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
