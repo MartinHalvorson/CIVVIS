@@ -32,7 +32,25 @@
 //! set aside for a raider that has moved on.
 //!
 //! With the gene off nothing changes.
+//!
+//! ## `near-home-walk-keeps-out-of-reach`
+//!
+//! The walk stops for a soldier *beside* the next tile, and a raider takes a
+//! Settler from two tiles off or more. Paired on 77 whole Deity games against
+//! the RHAI v5 field (2026-12-26, the first block of the rule's screen) the
+//! seat lost 0.44 Settlers a game to barbarians with the rule and 0.22
+//! without it (z 2.6), where the rule halved the Settlers a rival took (0.25
+//! against 0.49) and founded as many cities.
+//!
+//! Under this second gene the walk takes no step onto a tile a raider in
+//! sight could take next turn ([`AdvancedAi::barbarian_reach`], the reach the
+//! cautious routine reads). Two things are left open: a tile a city or the
+//! Settler's own guard holds, and the site itself when the Settler arrives
+//! with movement left and so founds before the raider moves. A walk with no
+//! open tile nearer to the site goes to the cautious routine, which calls a
+//! guard or steps back. Off, the walk is as it merged.
 
+use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast};
 use crate::game::{Action, Game};
@@ -118,18 +136,38 @@ impl AdvancedAi {
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
     }
 
+    /// `near-home-walk-keeps-out-of-reach`: whether the walk may step from
+    /// `at` to `to`. No raider in sight can take the tile next turn, or a city
+    /// or the Settler's guard holds it, or it is the site and the Settler
+    /// arrives with the movement to found.
+    fn close_to_home_step_keeps_out_of_reach(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        (at, to, site): (Pos, Pos, Pos),
+        reach: &BarbarianReach,
+    ) -> bool {
+        self.civilian_safe_at(g, pid, uid, to, reach)
+            || (to == site && g.units[&uid].moves_left - g.step_cost_for(uid, at, to) > 1e-9)
+    }
+
     /// The next tile of the walk: the route's, or another one nearer to the
-    /// site when a hostile soldier stands beside that one.
+    /// site when a hostile soldier stands beside that one or `allowed`
+    /// refuses it.
     fn close_to_home_next_tile(
         g: &Game,
         pid: usize,
         uid: u32,
         site: Pos,
         visible: &TileBits,
+        allowed: impl Fn(Pos) -> bool,
     ) -> Option<Pos> {
         let at = g.units[&uid].pos;
         let open = |pos: &Pos| {
-            g.can_move(uid, *pos) && !Self::raider_in_sight_beside(g, pid, *pos, visible)
+            g.can_move(uid, *pos)
+                && !Self::raider_in_sight_beside(g, pid, *pos, visible)
+                && allowed(*pos)
         };
         g.route_step(uid, site, 0).filter(open).or_else(|| {
             let left = g.wdist(at, site);
@@ -195,7 +233,25 @@ impl AdvancedAi {
                 return (self.founds_close_to_home(g, pid, uid, site) || walked).then_some(true);
             }
             let visible = self.battlefront_visibility(g, pid);
-            let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible) else {
+            let reach = self
+                .near_home_walk_keeps_out_of_reach
+                .then(|| self.barbarian_reach(g, pid, at, REACH_SCAN_RADIUS));
+            let allowed = |to: Pos| {
+                reach.as_ref().is_none_or(|reach| {
+                    self.close_to_home_step_keeps_out_of_reach(g, pid, uid, (at, to, site), reach)
+                })
+            };
+            let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible, allowed)
+            else {
+                let in_reach = reach.is_some()
+                    && Self::close_to_home_next_tile(g, pid, uid, site, &visible, |_| true)
+                        .is_some();
+                if in_reach {
+                    think!(self.journal(), Expansion, Detail,
+                           "Settler stops its walk home short of a raider's reach";
+                           "near-home-walk-keeps-out-of-reach: every tile nearer to {site:?} \
+                            could be taken next turn"; at);
+                }
                 break;
             };
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
