@@ -228,6 +228,10 @@ incremental = true
 # a tenth of its time (docs/SIMULATOR_PERFORMANCE.md, 2026-12-26). It plays
 # the same games and builds as quickly. Never build what the gate tests, or
 # the proof that a change plays the same games, with it.
+# Experiment only: the watched games of tests/far_refuge_watch.rs play in the checks of the draft.
+[profile.ci.package.civvis]
+opt-level = 3
+
 [profile.games]
 inherits = "ci"
 debug-assertions = false
