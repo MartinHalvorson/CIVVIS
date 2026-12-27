@@ -24,8 +24,8 @@
 //! away. Wonders under way count, and the chair builds for the count of
 //! [`LEAD`] turns ahead. It pays the full price. Among six a city that trains a
 //! unit keeps it: the Settler of the pace, or a soldier. The army's pace may
-//! still put a wonder aside for a soldier: the work is kept, the wonder counts
-//! as under way, no other chair starts it, and the chair goes back to it.
+//! still put a wonder aside for a soldier: the work is kept, no other chair
+//! starts that wonder, and the chair goes back to it.
 use crate::game::{Action, Game, Item};
 
 use super::rival_army::{in_a_duel, is_a_duel};
@@ -105,13 +105,15 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
     let cities = g.player_city_ids(pid);
     let built: usize = cities.iter().map(|cid| g.cities[cid].wonders.len()).sum();
     let racing = |cid: &u32| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { .. }));
-    // Among six a wonder put aside for a soldier is under way too.
+    // Among six the chair goes back to a wonder it put aside for a soldier.
+    // It does not count as under way: a chair that waited for it fell behind
+    // the live count (0.7 wonders at turn 50 where live rivals hold 1.1).
     let mine: Vec<&str> = if six {
         cities.iter().flat_map(|cid| set_aside(g, *cid)).collect()
     } else {
         Vec::new()
     };
-    let under_way = cities.iter().filter(|cid| racing(cid)).count() + mine.len();
+    let under_way = cities.iter().filter(|cid| racing(cid)).count();
     let want = if six {
         live_wonders_of_six(g.turn + LEAD)
     } else {

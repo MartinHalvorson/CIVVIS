@@ -759,7 +759,10 @@ What it does not get right:
 
   Our seat won only without the pace on 38 maps and only with it on 26. By turn
   150 the chairs hold a wonder more than live rivals: the pace stops at the live
-  count and a chair's own play builds on.
+  count and a chair's own play builds on. The army's pace may still put a wonder
+  aside for a soldier. A review's fix after these games keeps such a wonder its
+  chair's: no other chair starts it and the chair goes back to it. That fix is
+  not in the table.
 - **Faith and Tourism.** A chair makes 44 Faith a turn at turn 100 where a
   live rival makes 84, and 29 Tourism where a live one makes 79.
 - **Rivals' Science wins come at a mean turn 168.6** (77 games), and the
