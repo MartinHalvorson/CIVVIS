@@ -662,7 +662,7 @@ fn aqueduct_places_for_industry_prefers_iz_neighbor_and_spares_mines() {
         g.players[0].techs.insert(Name::new(tech));
     }
     // Give every ring-1 tile a river edge so multiple Aqueduct sites are legal.
-    let ring1: Vec<Pos> = g.nbrs(center);
+    let ring1: Vec<Pos> = g.nbrs(center).to_vec();
     for &p in &ring1 {
         if let Some(tile) = g.map.tiles.get_mut(&p) {
             tile.owner_city = Some(city);
