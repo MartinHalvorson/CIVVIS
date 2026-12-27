@@ -1737,11 +1737,9 @@ impl Game {
             .and_then(|oc| self.cities.get(&oc))
             .map(|city| city.owner)
         {
-            if owner != u.owner {
-                return false;
-            }
+            return owner == u.owner;
         }
-        true
+        !self.is_seen_to_be_anothers(u.owner, u.pos)
     }
 
     /// Gathering Storm grants 100 HP of Outer Defenses per wall level.
