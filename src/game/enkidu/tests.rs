@@ -98,7 +98,7 @@ fn a_strangers_fight_teaches_gilgamesh_too() {
     assert_eq!(game.units[&pupil].xp, own + 3);
     game.award_district_fire_xp(fighter, 1);
     assert_eq!(game.units[&pupil].xp, own + 5);
-    game.award_initiated_combat_xp(fighter, 3.0);
+    game.award_initiated_combat_xp(fighter, 1, 3.0);
     assert_eq!(game.units[&pupil].xp, own + 5);
 }
 

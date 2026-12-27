@@ -4968,7 +4968,7 @@ fn war_strength_is_unit_only_and_saw_action_counts_distinct_units() {
 
     // District defense never enters any of the three military measures.
     let capital = game.player_city_ids(0)[0];
-    game.city_take_damage(1, capital, 20, 0.5, false);
+    game.city_take_damage(1, capital, (20, 20), 0.5, false);
     game.sync_war_log();
     let participant = game.wars[&pair(0, 1)]
         .participants
