@@ -47,17 +47,16 @@ impl AdvancedAi {
         let iz_family = crate::name!("industrial_zone");
         if let Some(tile) = g.map.get(pos) {
             if let Some(owner_cid) = tile.owner_city {
-                if g.cities.get(&owner_cid).is_some_and(|c| c.owner == pid) {
-                    if tile
+                if g.cities.get(&owner_cid).is_some_and(|c| c.owner == pid)
+                    && (tile
                         .district
                         .is_some_and(|d| g.district_family(d) == iz_family)
                         || tile
                             .district_foundation
                             .as_ref()
-                            .is_some_and(|f| g.district_family(f.district) == iz_family)
-                    {
-                        return Some(owner_cid);
-                    }
+                            .is_some_and(|f| g.district_family(f.district) == iz_family))
+                {
+                    return Some(owner_cid);
                 }
             }
         }
