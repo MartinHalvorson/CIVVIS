@@ -536,6 +536,7 @@ mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
 mod build_speed;
+use build_speed::OrderKind;
 mod built_from_beside;
 mod city;
 pub(crate) use city::CITY_WORK_RANGE;

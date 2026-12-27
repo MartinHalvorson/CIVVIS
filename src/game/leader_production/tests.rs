@@ -101,11 +101,24 @@ fn districts_follow_the_leader_the_river_and_the_city_center() {
     g.map.tiles.get_mut(&desert).unwrap().improvement = Some(crate::name!("nubian_pyramid"));
     assert_eq!(rate(&mut g, cid, "Nubia", None, &campus), 1.4);
 
-    assert_eq!(rate(&mut g, cid, "Phoenicia", None, &campus), 1.0);
     let plaza = (crate::name!("government_plaza"), desert);
     let city = g.cities.get_mut(&cid).unwrap();
     city.districts.insert(plaza.0, plaza.1);
-    assert_eq!(rate(&mut g, cid, "Phoenicia", None, &campus), 1.5);
+    // Dido's 50% is part of the city's own Production, not of the build's speed.
+    let district = |g: &mut Game, civ: &str| {
+        g.players[0].civ = civ.to_string();
+        g.order_production_pct(&g.cities[&cid], OrderKind::District)
+    };
+    assert_eq!(district(&mut g, "Phoenicia"), 50.0);
+    assert_eq!(district(&mut g, "Nubia"), 0.0);
+    assert_eq!(rate(&mut g, cid, "Phoenicia", None, &campus), 1.0);
+    g.cities.get_mut(&cid).unwrap().districts.remove(&plaza.0);
+    assert_eq!(district(&mut g, "Phoenicia"), 0.0, "no Plaza here");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(plaza.0, plaza.1);
 
     assert_eq!(rate(&mut g, cid, "Hungary", None, &campus), 1.0);
     assert_eq!(rate(&mut g, cid, "Egypt", None, &campus), 1.0);
