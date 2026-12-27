@@ -12,7 +12,7 @@ end
 
 -- Run: lua5.1 tools/civ6_control/mod/racer_wastes_no_ballot_test.lua
 -- `racer-wastes-no-late-ballot` (`RacerWastesNoBallot`): near the Diplomatic
--- Victory a seat racing the Congress votes against itself only from 17 points.
+-- Victory a seat racing the Congress votes against itself only from 19 points.
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local function stub()
     return setmetatable({}, {
@@ -63,12 +63,12 @@ for k = 0, 11 do costs[k] = 3 * (k + 1) * k end
 -- The brace: B on ourselves for the point it earns when the others vote us down.
 check("without the tag from sixteen", CivvisRacerBraces(16, {}), true)
 check("or from fourteen after any vote on us", CivvisRacerBraces(14, {}, 3, 0), true)
-check("with it not on sixteen", CivvisRacerBraces(16, TAG), false)
-check("whatever was cast on us", CivvisRacerBraces(16, TAG, 9, 0), false)
-check("but on seventeen", CivvisRacerBraces(17, TAG), true)
-check("also after one that carried", CivvisRacerBraces(18, TAG, 9, 1), true)
+check("with it not on eighteen", CivvisRacerBraces(18, TAG), false)
+check("whatever was cast on us", CivvisRacerBraces(18, TAG, 9, 0), false)
+check("but on nineteen", CivvisRacerBraces(19, TAG), true)
+check("also after one that carried", CivvisRacerBraces(19, TAG, 9, 1), true)
 check("the floor is a setting", CivvisRacerBraces(17,
-    { RacerWastesNoBallot = true, DiploRacerBraceFrom = 18 }), false)
+    { RacerWastesNoBallot = true, DiploRacerBraceFrom = 17 }), true)
 
 -- The production ballot: the points resolution and one other.
 local ALL = { 0, 1, 2, 3, 4, 5 }
@@ -143,7 +143,8 @@ check("on sixteen it votes against itself", ballot(nil, 100, 16, 9), "2/0x1")
 check("with the tag it claims", ballot(true, 100, 16, 9), "1/0x6")
 check("or, with no Favor, names the likely winner", ballot(true, 5, 16, 9), "1/3x1")
 check("and a full bank claims", ballot(true, 500, 16, 9):sub(1, 4), "1/0x")
-check("on seventeen it votes against itself", ballot(true, 500, 17, 9), "2/0x1")
+check("on eighteen it claims too", ballot(true, 500, 18, 9):sub(1, 4), "1/0x")
+check("on nineteen it votes against itself", ballot(true, 500, 19, 9), "2/0x1")
 
 if failures > 0 then os.exit(1) end
 print("PASS")

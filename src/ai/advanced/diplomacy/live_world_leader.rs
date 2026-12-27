@@ -23,9 +23,10 @@
 //!   `racer-names-the-likely-winner` that free vote is an `A` for the leading
 //!   rival below [`GANGED_DVP`]: whoever names the winner earns a point.
 //! - From [`BRACE_DVP`] points it votes `B` on itself with one vote, for the
-//!   point that earns if the others vote it down. Under
-//!   `racer-wastes-no-late-ballot` that waits for [`LATE_BRACE_DVP`]. (The mod
-//!   also does it from 14 points after any vote on it; not modelled.)
+//!   point that earns if the others vote it down. A session it is voted down
+//!   in ends one point up at best, so under `racer-wastes-no-late-ballot` that
+//!   waits for [`LATE_BRACE_DVP`], where one point wins. (The mod also does it
+//!   from 14 points after any vote on it; not modelled.)
 //! - Any other seat keeps [`CLAIM_RESERVE`] Favor back and votes `B` on the
 //!   leading rival with three votes, or with half its Favor from
 //!   [`VOTE_FLOOR_DVP`] points on (all of it from [`MATCH_POINT_DVP`]). It
@@ -54,7 +55,7 @@ const RACE_VOTES: u32 = 8;
 /// `DiploRacerGangSelf`: from here on the mod votes against its own seat.
 const BRACE_DVP: i64 = 16;
 /// `DiploRacerBraceFrom`: the same under `racer-wastes-no-late-ballot`.
-const LATE_BRACE_DVP: i64 = 17;
+const LATE_BRACE_DVP: i64 = 19;
 /// `DiploVictoryClaimReserve`.
 const CLAIM_RESERVE: f64 = 120.0;
 /// `DiploVictoryVoteFloor`.
@@ -304,7 +305,8 @@ mod tests {
         // On sixteen it claims instead of voting against itself.
         assert_eq!(cast(false, 16, 400.0, 9), ("B:0".into(), 1));
         assert_eq!(cast(true, 16, 400.0, 9), ("A:0".into(), 11));
-        assert_eq!(cast(true, 17, 400.0, 9), ("B:0".into(), 1));
+        assert_eq!(cast(true, 18, 400.0, 9), ("A:0".into(), 11));
+        assert_eq!(cast(true, 19, 400.0, 9), ("B:0".into(), 1));
         // Without the Favor for a claim the free vote goes to the leader's name.
         assert_eq!(cast(false, 16, 60.0, 9), ("B:0".into(), 1));
         assert_eq!(cast(true, 16, 60.0, 9), ("B:4".into(), 1));

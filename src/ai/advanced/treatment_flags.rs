@@ -796,7 +796,7 @@ impl AdvancedAi {
         /// `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`.
         racer_spends_its_idle_favor => enable_racer_spends_its_idle_favor, disable_racer_spends_its_idle_favor;
         /// Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic
-        /// Victory a racing seat votes against itself only from 17 points;
+        /// Victory a racing seat votes against itself only from 19 points;
         /// see `CivvisRacerBraces` in `CivvisControlAgent.lua` and
         /// `advanced/diplomacy/live_world_leader.rs`.
         racer_wastes_no_late_ballot => enable_racer_wastes_no_late_ballot, disable_racer_wastes_no_late_ballot;

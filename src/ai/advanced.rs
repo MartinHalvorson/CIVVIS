@@ -7519,7 +7519,7 @@ pub struct AdvancedAi {
     #[allow(dead_code)]
     racer_spends_its_idle_favor: bool,
     /// `racer-wastes-no-late-ballot`: a racing seat near the Diplomatic
-    /// Victory votes against itself only from 17 points. Live only, like the
+    /// Victory votes against itself only from 19 points. Live only, like the
     /// two above. See `advanced/diplomacy/live_world_leader.rs`.
     #[allow(dead_code)]
     racer_wastes_no_late_ballot: bool,
