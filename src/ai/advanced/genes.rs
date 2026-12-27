@@ -4426,6 +4426,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `gdr-jumps-to-frontline-targets`: use `Action::Jump` for Enhanced
+    // Mobility Giant Death Robots across all wars, not only final-war sealed
+    // cities. Opt-in; see `advanced/gdr_jumps_to_frontline_targets.rs`.
+    Gene { tag: "gdr-jumps-to-frontline-targets", field: "gdr_jumps_to_frontline_targets", kind: Kind::OptIn, enable: AdvancedAi::enable_gdr_jumps_to_frontline_targets, disable: AdvancedAi::disable_gdr_jumps_to_frontline_targets },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

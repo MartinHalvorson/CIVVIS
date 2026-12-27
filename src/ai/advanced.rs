@@ -65,6 +65,9 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
+/// `gdr-jumps-to-frontline-targets`: see
+/// `advanced/gdr_jumps_to_frontline_targets.rs`.
+mod gdr_jumps_to_frontline_targets;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -6574,6 +6577,10 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `gdr-jumps-to-frontline-targets`: use `Action::Jump` for
+    /// Enhanced Mobility Giant Death Robots in all wars. See
+    /// `advanced/gdr_jumps_to_frontline_targets.rs`. Off by default.
+    gdr_jumps_to_frontline_targets: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11850,6 +11857,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            gdr_jumps_to_frontline_targets: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
