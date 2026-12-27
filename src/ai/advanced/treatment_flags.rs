@@ -1262,6 +1262,10 @@ impl AdvancedAi {
         /// [`AdvancedAi::raid_pillage_prizes`]. Opt-in gene; inert unless
         /// `opportunistic_war` is on.
         raid_pillage_prizes => enable_raid_pillage_prizes, disable_raid_pillage_prizes;
+        /// The raid opens for one unguarded Settler taken on the turn of the
+        /// declaration, whatever the army ratio. See
+        /// [`AdvancedAi::raid_takes_the_lone_settler`]. Opt-in gene.
+        raid_takes_the_lone_settler => enable_raid_takes_the_lone_settler, disable_raid_takes_the_lone_settler;
         /// Price the city ceiling off the passable land actually visible, at one
         /// city per 45 tiles, capped at twelve. Native tournament games leave this
         /// off so recorded ladders stay comparable; see `wide_map_capacity` for the
@@ -2667,6 +2671,36 @@ impl AdvancedAi {
         /// Opt-in gene `nusantara-settles-the-shore`; see
         /// `advanced/nusantara_settles_the_shore.rs`.
         nusantara_settles_the_shore => enable_nusantara_settles_the_shore, disable_nusantara_settles_the_shore;
+        /// Experiment lever `price-free-settler`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_settler => enable_price_free_settler, disable_price_free_settler;
+        /// Experiment lever `price-neighbour-loses-a-settler`; see
+        /// `advanced/priced_levers.rs`.
+        price_neighbour_loses_a_settler => enable_price_neighbour_loses_a_settler, disable_price_neighbour_loses_a_settler;
+        /// Experiment lever `price-neighbour-founds-nothing`; see
+        /// `advanced/priced_levers.rs`.
+        price_neighbour_founds_nothing => enable_price_neighbour_founds_nothing, disable_price_neighbour_founds_nothing;
+        /// Experiment lever `price-free-builder`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_builder => enable_price_free_builder, disable_price_free_builder;
+        /// Experiment lever `price-rival-pads-disrupted`; see
+        /// `advanced/priced_levers.rs`.
+        price_rival_pads_disrupted => enable_price_rival_pads_disrupted, disable_price_rival_pads_disrupted;
+        /// Experiment lever `price-rival-pads-disrupted-often`; see
+        /// `advanced/priced_levers.rs`.
+        price_rival_pads_disrupted_often => enable_price_rival_pads_disrupted_often, disable_price_rival_pads_disrupted_often;
+        /// Experiment lever `price-invaders-halved`; see
+        /// `advanced/priced_levers.rs`.
+        price_invaders_halved => enable_price_invaders_halved, disable_price_invaders_halved;
+        /// Experiment lever `price-city-state-joins`; see
+        /// `advanced/priced_levers.rs`.
+        price_city_state_joins => enable_price_city_state_joins, disable_price_city_state_joins;
+        /// Experiment lever `price-racers-charted`; see
+        /// `advanced/priced_levers.rs`.
+        price_racers_charted => enable_price_racers_charted, disable_price_racers_charted;
+        /// Experiment lever `price-meets-every-rival`; see
+        /// `advanced/priced_levers.rs`.
+        price_meets_every_rival => enable_price_meets_every_rival, disable_price_meets_every_rival;
         /// Rank Spy producers by native turns, sparing science on ties.
         spies_price_the_science_head => enable_spies_price_the_science_head, disable_spies_price_the_science_head;
     }

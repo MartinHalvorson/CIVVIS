@@ -542,7 +542,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !(self.opportunistic_war || self.opportunistic_war_2) {
+        if !self.raid_rules_on() {
             self.raid_war = None;
             return false;
         }
@@ -577,10 +577,25 @@ impl AdvancedAi {
             self.close_raid_when_paid(g, pid, plan, &raid);
             return false;
         }
-        let Some(opportunity) = self.raid_opportunity(g, pid) else {
-            return false;
+        self.note_lone_settlers(g, pid);
+        // `raid-takes-the-lone-settler`: with nothing for the stock raid, one
+        // unguarded Settler a soldier takes this turn opens it, whatever the
+        // army ratio. `None` with the gene off. See
+        // `opportunistic_war/lone_settler.rs`.
+        let (opportunity, lone_striker) = match self.raid_opportunity(g, pid) {
+            Some(opportunity) => (opportunity, None),
+            None => match self.lone_settler_plan(g, pid) {
+                Some((opportunity, striker)) => (opportunity, Some(striker)),
+                None => return false,
+            },
         };
-        let Some(action) = self.raid_opening_for(g, pid, opportunity.target) else {
+        let lone_settler = lone_striker.is_some();
+        let opening = if lone_settler {
+            self.lone_settler_opening(g, pid, opportunity.target)
+        } else {
+            self.raid_opening_for(g, pid, opportunity.target)
+        };
+        let Some(action) = opening else {
             return false;
         };
         let edge = self.raid_edge_over(g, pid, opportunity.target);
@@ -634,6 +649,12 @@ impl AdvancedAi {
         ] {
             *g.players[pid].counters.entry(key.to_string()).or_insert(0) += count as i64;
         }
+        if lone_settler {
+            *g.players[pid]
+                .counters
+                .entry("lone_settler:raids".to_string())
+                .or_insert(0) += 1;
+        }
         if edge {
             *g.players[pid]
                 .counters
@@ -649,6 +670,9 @@ impl AdvancedAi {
             pillage_tiles,
         });
         self.major_war_since = Some(g.turn);
+        if let Some(striker) = lone_striker {
+            self.take_the_lone_settler(g, pid, striker, &opportunity);
+        }
         true
     }
 
@@ -791,7 +815,7 @@ impl AdvancedAi {
         decline_settlers: bool,
     ) -> Option<bool> {
         let raid = self.raid_war.clone()?;
-        if !(self.opportunistic_war || self.opportunistic_war_2) || !g.is_at_war(pid, raid.target) {
+        if !self.raid_rules_on() || !g.is_at_war(pid, raid.target) {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();
@@ -944,6 +968,8 @@ fn first_safe_prize(
     }
     Err(lethal)
 }
+
+mod lone_settler;
 
 #[cfg(test)]
 mod tests;

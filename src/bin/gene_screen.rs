@@ -2440,6 +2440,36 @@ struct Row {
     /// Settlers counted as prizes at the raids' declarations.
     #[serde(default)]
     raid_settler_prizes: i64,
+    /// `raid-takes-the-lone-settler` (#10664's pilot): the raids it opened,
+    /// and its census of lone Settlers seen: once a Settler, once a Settler
+    /// first seen before turn 60, once a Settler-turn.
+    #[serde(default)]
+    lone_settler_raids: i64,
+    #[serde(default)]
+    lone_settlers_seen: i64,
+    #[serde(default)]
+    lone_settlers_seen_60: i64,
+    #[serde(default)]
+    lone_settler_turns: i64,
+    /// `price-rival-pads-disrupted` (#10664): the standing rival Spaceports
+    /// the lever pillaged.
+    #[serde(default)]
+    pads_disrupted: i64,
+    /// `price-invaders-halved` (#10664): the invading soldiers the lever
+    /// removed.
+    #[serde(default)]
+    invaders_removed: i64,
+    /// `price-city-state-joins` (#10664): the city-state cities the lever
+    /// handed to the seat.
+    #[serde(default)]
+    city_states_taken: i64,
+    /// `price-racers-charted` (#10664): the space racers' cities the lever
+    /// showed the seat that it had not explored.
+    #[serde(default)]
+    cities_charted: i64,
+    /// The Disrupt Rocketry missions this seat's Spies landed (#10664).
+    #[serde(default)]
+    rocketry_disrupted: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3855,6 +3885,15 @@ fn row_for_seat(
         religious_lost: counter("religious_lost_to_barbarians"),
         pillages: counter("pillages"),
         raid_settler_prizes: counter("raid_prize:settler"),
+        lone_settler_raids: counter("lone_settler:raids"),
+        lone_settlers_seen: counter("lone_settler:seen"),
+        lone_settlers_seen_60: counter("lone_settler:seen_60"),
+        lone_settler_turns: counter("lone_settler:turns"),
+        pads_disrupted: counter("price:pads_disrupted"),
+        invaders_removed: counter("price:invaders_removed"),
+        city_states_taken: counter("price:city_states_taken"),
+        cities_charted: counter("price:cities_charted"),
+        rocketry_disrupted: counter("rocketry_disrupted"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9075,6 +9114,15 @@ mod tests {
             religious_lost: 0,
             pillages: 0,
             raid_settler_prizes: 0,
+            lone_settler_raids: 0,
+            lone_settlers_seen: 0,
+            lone_settlers_seen_60: 0,
+            lone_settler_turns: 0,
+            pads_disrupted: 0,
+            invaders_removed: 0,
+            city_states_taken: 0,
+            cities_charted: 0,
+            rocketry_disrupted: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,

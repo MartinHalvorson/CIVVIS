@@ -3546,6 +3546,26 @@ pub const GENES: &[Gene] = &[
     // so it does not pull a city off fresh water. Indonesia only. See
     // `nusantara_settles_the_shore.rs`.
     Gene { tag: "nusantara-settles-the-shore", field: "nusantara_settles_the_shore", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_settles_the_shore, disable: AdvancedAi::disable_nusantara_settles_the_shore },
+    // Experiment levers, never play: each hands the measured seat an outcome
+    // for nothing so a screen can say what the outcome is worth. See
+    // `priced_levers.rs`.
+    Gene { tag: "price-free-settler", field: "price_free_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_settler, disable: AdvancedAi::disable_price_free_settler },
+    Gene { tag: "price-neighbour-loses-a-settler", field: "price_neighbour_loses_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_loses_a_settler, disable: AdvancedAi::disable_price_neighbour_loses_a_settler },
+    Gene { tag: "price-neighbour-founds-nothing", field: "price_neighbour_founds_nothing", kind: Kind::OptIn, enable: AdvancedAi::enable_price_neighbour_founds_nothing, disable: AdvancedAi::disable_price_neighbour_founds_nothing },
+    // `raid-takes-the-lone-settler`: the raid's surprise war for one unguarded
+    // Settler a soldier takes on the turn of the declaration, whatever the
+    // army ratio and the lane (the stock raid opened in none of 611 live Deity
+    // games). Priced first on #10664: a free Settler on turn 20 won 56 of 100
+    // against 47. See `advanced/opportunistic_war/lone_settler.rs`.
+    Gene { tag: "raid-takes-the-lone-settler", field: "raid_takes_the_lone_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_takes_the_lone_settler, disable: AdvancedAi::disable_raid_takes_the_lone_settler },
+    Gene { tag: "price-free-builder", field: "price_free_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_builder, disable: AdvancedAi::disable_price_free_builder },
+    Gene { tag: "price-rival-pads-disrupted", field: "price_rival_pads_disrupted", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted, disable: AdvancedAi::disable_price_rival_pads_disrupted },
+    Gene { tag: "price-rival-pads-disrupted-often", field: "price_rival_pads_disrupted_often", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted_often, disable: AdvancedAi::disable_price_rival_pads_disrupted_often },
+    Gene { tag: "price-invaders-halved", field: "price_invaders_halved", kind: Kind::OptIn, enable: AdvancedAi::enable_price_invaders_halved, disable: AdvancedAi::disable_price_invaders_halved },
+    Gene { tag: "price-city-state-joins", field: "price_city_state_joins", kind: Kind::OptIn, enable: AdvancedAi::enable_price_city_state_joins, disable: AdvancedAi::disable_price_city_state_joins },
+    Gene { tag: "price-racers-charted", field: "price_racers_charted", kind: Kind::OptIn, enable: AdvancedAi::enable_price_racers_charted, disable: AdvancedAi::disable_price_racers_charted },
+    Gene { tag: "price-meets-every-rival", field: "price_meets_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_price_meets_every_rival, disable: AdvancedAi::disable_price_meets_every_rival },
+    Gene { tag: "price-explorers-keep-near-home", field: "explorers_keep_near_home", kind: Kind::OptIn, enable: AdvancedAi::enable_price_explorers_keep_near_home, disable: AdvancedAi::disable_price_explorers_keep_near_home },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.
     Gene { tag: "spies-price-the-science-head", field: "spies_price_the_science_head", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_price_the_science_head, disable: AdvancedAi::disable_spies_price_the_science_head },
     // `science-seat-builds-the-statue`: a seat aiming at Science claims a Harbor

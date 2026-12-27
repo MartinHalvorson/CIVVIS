@@ -35,6 +35,29 @@ impl Game {
         }
     }
 
+    /// Experiment hook for the `price-*` levers (`ai/advanced/priced_levers.rs`);
+    /// no order in the game does this. The city `cid` falls to `new_owner`
+    /// and is kept, with all that a conquest leaves behind. False when it is
+    /// already theirs or the engine does not let them keep it.
+    pub fn priced_lever_takes_city(&mut self, cid: u32, new_owner: usize) -> bool {
+        if self
+            .cities
+            .get(&cid)
+            .is_none_or(|city| city.owner == new_owner)
+        {
+            return false;
+        }
+        self.capture_city(cid, new_owner);
+        self.do_keep_city(new_owner, cid).is_ok()
+    }
+
+    /// Experiment hook for the `price-*` levers (`ai/advanced/priced_levers.rs`);
+    /// no order in the game does this. `pid` sees the ground within `radius`
+    /// of `pos` as a unit of theirs standing there would.
+    pub fn priced_lever_sees(&mut self, pid: usize, pos: Pos, radius: i32) {
+        self.reveal(pid, pos, radius);
+    }
+
     /// The outer defenses of a city that has just changed hands, which could hold
     /// `old_max`. An owner with Steel takes the damage over: 100 of 100 becomes 100
     /// of 400, and a city that never had Walls stands at 400. For any other owner

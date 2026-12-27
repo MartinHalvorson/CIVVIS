@@ -3939,6 +3939,13 @@ pub struct AdvancedAi {
     /// screen pricing the tiles apart from the Settlers; it is inert unless
     /// `opportunistic_war` is on.
     pub raid_pillage_prizes: bool,
+    /// `raid-takes-the-lone-settler`: the raid opens for one unguarded
+    /// Settler a soldier of ours takes on the turn of the declaration,
+    /// whatever the army ratio and the seat's lane. Opt-in, off. See
+    /// `advanced/opportunistic_war/lone_settler.rs`.
+    pub raid_takes_the_lone_settler: bool,
+    /// The lone Settlers [`Self::note_lone_settlers`] has counted, by unit.
+    lone_settlers_noted: std::collections::BTreeSet<u32>,
     /// The raid `opportunistic_war` opened and has not yet closed.
     raid_war: Option<opportunistic_war::RaidWar>,
 
@@ -6857,6 +6864,45 @@ pub struct AdvancedAi {
     /// the Coast. See `advanced/nusantara_settles_the_shore.rs`. Off by
     /// default.
     nusantara_settles_the_shore: bool,
+    /// `price-free-settler`: experiment lever, a Settler appears in our
+    /// capital on turn 20. See `advanced/priced_levers.rs`. Off by default.
+    price_free_settler: bool,
+    /// `price-free-builder`: experiment lever, a Builder appears in our
+    /// capital on turn 20. See `advanced/priced_levers.rs`. Off by default.
+    price_free_builder: bool,
+    /// `price-meets-every-rival`: experiment lever, our seat and every living
+    /// major have met on turn 30. See `advanced/priced_levers.rs`. Off by
+    /// default.
+    price_meets_every_rival: bool,
+    /// `price-neighbour-loses-a-settler`: experiment lever, the nearest
+    /// rival's first Settler from turn 15 is removed. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_loses_a_settler: bool,
+    /// `price-neighbour-founds-nothing`: experiment lever, the nearest
+    /// rival's Settlers are removed on turns 15 to 60. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_neighbour_founds_nothing: bool,
+    /// `price-rival-pads-disrupted`: experiment lever, every rival Spaceport
+    /// is pillaged every 20 turns from turn 130. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_rival_pads_disrupted: bool,
+    /// `price-rival-pads-disrupted-often`: the same every 10 turns. Off by
+    /// default.
+    price_rival_pads_disrupted_often: bool,
+    /// `price-invaders-halved`: experiment lever, a rival that opens a war on
+    /// us loses the half of its land soldiers nearest our cities. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_invaders_halved: bool,
+    /// `price-city-state-joins`: experiment lever, the city-state city
+    /// nearest our capital falls to us on turn 50. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_city_state_joins: bool,
+    /// `price-racers-charted`: experiment lever, we see every city of each
+    /// met rival that stands a Spaceport. See `advanced/priced_levers.rs`.
+    /// Off by default.
+    price_racers_charted: bool,
+    /// What the `price-*` levers have done this game.
+    priced_levers: priced_levers::Pulled,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
     /// while a major at 1.5x our power is at war with us and a home city is
     /// threatened. See `advanced/outmatched_war_prices_the_army.rs`. Off by
@@ -10840,6 +10886,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `price-*`: experiment levers that price a stolen or a blocked rival
+/// Settler. See `advanced/priced_levers.rs`.
+mod priced_levers;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11845,6 +11894,17 @@ impl AdvancedAi {
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
+            price_free_settler: false,
+            price_free_builder: false,
+            price_meets_every_rival: false,
+            price_neighbour_loses_a_settler: false,
+            price_neighbour_founds_nothing: false,
+            price_rival_pads_disrupted: false,
+            price_rival_pads_disrupted_often: false,
+            price_invaders_halved: false,
+            price_city_state_joins: false,
+            price_racers_charted: false,
+            priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
@@ -24106,6 +24166,11 @@ impl Ai for AdvancedAi {
         // the plan (and its evidence-limited view) sees this turn's economy.
         // The Firaxis bridge plans on a host board and does not use this path.
         self.founder_reopens_before_planning(g, pid);
+        // `price-*` experiment levers: nothing with every one off. Pulled
+        // here, on the played board: a seat that plans on its own view
+        // (`observed_player`) would hand itself a Settler the game never
+        // held. See `advanced/priced_levers.rs`.
+        self.pull_the_priced_levers(g, pid);
         if self.observed_player && g.players[pid].is_major() {
             crate::ai::player::take_turn(self, g, pid);
         } else {

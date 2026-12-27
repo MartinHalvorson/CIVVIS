@@ -124,6 +124,15 @@ const EXPLORE_FAILED_BEARING_PENALTY: i32 = 60;
 /// retired ring beside the unit says nothing about direction.
 const EXPLORE_FAILED_BEARING_MIN_DISTANCE: i32 = 3;
 
+/// `price-explorers-keep-near-home`: how far from its Palace a measured
+/// seat's explorer may aim, and the first turn it may aim anywhere. Eight
+/// tiles holds the ground the seat settles by then; turn 50 is past the
+/// first wars that end games (in 1,200 simulated whole Deity games on `main`
+/// a seat whose first war came before turn 40 won 22% and 30% of the two
+/// game shapes, against 58% and 76% when it came at turns 60 to 99).
+pub(crate) const KEEP_NEAR_HOME_TILES: i32 = 8;
+pub(crate) const KEEP_NEAR_HOME_UNTIL: u32 = 50;
+
 /// `explore_last`'s record: (goal, tile, same-tile turns, last turn, closest
 /// distance to the goal, turns without coming closer).
 type ExploreProgress = (Pos, Pos, u32, u32, i32, u32);
@@ -2562,6 +2571,12 @@ pub struct BasicAi {
     /// Civilization VI bridge); a native engine moves what it accepts, so
     /// native constructors and the frozen anchor keep the plain goal.
     pub(crate) explore_dead_targets: bool,
+    /// `price-explorers-keep-near-home`, an experiment lever: before turn 50
+    /// an explorer of a measured seat aims at no fog farther than eight
+    /// tiles from the Palace, so the seat meets a rival when the rival finds
+    /// it. See `unit_turn/exploration.rs` and `advanced/priced_levers.rs`.
+    /// Set only through `AdvancedAi::enable_price_explorers_keep_near_home`.
+    pub(crate) explorers_keep_near_home: bool,
     /// Inside `settle-sooner`: a land explorer's fog goal must border ground
     /// a charted walk reaches, nearer and outward first. See
     /// `ai/charted_fog_goal.rs`. Set through `AdvancedAi::enable_settle_sooner`.
@@ -4222,6 +4237,7 @@ impl BasicAi {
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
+            explorers_keep_near_home: false,
             charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
             explore_dead: RefCell::new(HashMap::new()),
