@@ -2713,6 +2713,12 @@ impl AdvancedAi {
         /// Experiment lever `price-free-army-late`; see
         /// `advanced/priced_levers.rs`.
         price_free_army_late => enable_price_free_army_late, disable_price_free_army_late;
+        /// Experiment rule `army-floor-two-a-city`; see
+        /// `advanced/priced_levers.rs`.
+        army_floor_two_a_city => enable_army_floor_two_a_city, disable_army_floor_two_a_city;
+        /// Experiment rule `army-floor-three-a-city`; see
+        /// `advanced/priced_levers.rs`.
+        army_floor_three_a_city => enable_army_floor_three_a_city, disable_army_floor_three_a_city;
         /// Experiment lever `price-free-army-at-war`; see
         /// `advanced/priced_levers.rs`.
         price_free_army_at_war => enable_price_free_army_at_war, disable_price_free_army_at_war;

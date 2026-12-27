@@ -82,6 +82,13 @@
 //!   `price-free-army-at-war` (the whole army on the first turn our seat
 //!   plays in a war a major opened on it: the same soldiers, no warning).
 //!
+//! - `army-floor-two-a-city`, `army-floor-three-a-city`: not levers but the
+//!   paid twin of the free army, kept here beside it. From turn
+//!   [`FLOOR_FROM`] to turn [`FLOOR_UNTIL`] the governor that fills our
+//!   cities' queues holds its standing army at two, or three, soldiers a
+//!   city instead of the genome's one, and pays for them out of the cities'
+//!   own Production ([`AdvancedAi::opening_army_floor`]).
+//!
 //! - `price-war-on-the-neighbour`: on turn [`ARMY_TURN`] + 1 the seat
 //!   declares war on the nearest major, as any seat may. With the army lever
 //!   this is the test of feasibility: handed the army and the war, how many
@@ -162,6 +169,11 @@ pub(super) const ARMY: [&str; 10] = [
 ];
 /// The turn of `price-free-army-late`.
 pub(super) const LATE_ARMY_TURN: u32 = 60;
+/// The turns the paid army floor holds (`army-floor-two-a-city`,
+/// `army-floor-three-a-city`): from the second city to past the median first
+/// war.
+pub(super) const FLOOR_FROM: u32 = 20;
+pub(super) const FLOOR_UNTIL: u32 = 70;
 /// How far from our capital the free army may stand.
 const ARMY_REACH: i32 = 3;
 
@@ -481,6 +493,23 @@ impl AdvancedAi {
             .counters
             .entry("price:neighbour_cities_taken".to_string())
             .or_insert(0) += taken;
+    }
+
+    /// `army-floor-two-a-city`, `army-floor-three-a-city`: the soldiers a
+    /// city the delegated governor's standing army is lent inside the
+    /// window, the larger when both are on. `None` outside it and with both
+    /// off, so the governor keeps the genome's own floor.
+    pub(super) fn opening_army_floor(&self, g: &Game) -> Option<f64> {
+        if !(FLOOR_FROM..=FLOOR_UNTIL).contains(&g.turn) {
+            return None;
+        }
+        if self.army_floor_three_a_city {
+            Some(3.0)
+        } else if self.army_floor_two_a_city {
+            Some(2.0)
+        } else {
+            None
+        }
     }
 
     /// `price-free-army`: on its turn the soldiers of [`ARMY`] stand on the

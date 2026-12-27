@@ -581,6 +581,24 @@ fn the_doses_of_the_army_field_their_own_soldiers() {
     );
 }
 
+/// The paid floor is lent only inside its window, the larger when both are on.
+#[test]
+fn the_paid_army_floor_holds_inside_its_window() {
+    let mut g = board();
+    let mut seat = AdvancedAi::new();
+    g.turn = FLOOR_FROM;
+    assert_eq!(seat.opening_army_floor(&g), None, "off, nothing is lent");
+    seat.enable_army_floor_two_a_city();
+    assert_eq!(seat.opening_army_floor(&g), Some(2.0));
+    g.turn = FLOOR_FROM - 1;
+    assert_eq!(seat.opening_army_floor(&g), None);
+    g.turn = FLOOR_UNTIL + 1;
+    assert_eq!(seat.opening_army_floor(&g), None);
+    g.turn = FLOOR_UNTIL;
+    seat.enable_army_floor_three_a_city();
+    assert_eq!(seat.opening_army_floor(&g), Some(3.0));
+}
+
 /// The at-war dose waits for a war a rival opens on us, whatever the turn.
 #[test]
 fn the_army_at_war_waits_for_the_rivals_declaration() {

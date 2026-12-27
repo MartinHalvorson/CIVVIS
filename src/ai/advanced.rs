@@ -6913,6 +6913,14 @@ pub struct AdvancedAi {
     /// first turn of a war a major opens on us. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army_at_war: bool,
+    /// `army-floor-two-a-city`: experiment rule, the governor's standing army at
+    /// two soldiers a city from turn 20 to turn 70. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    army_floor_two_a_city: bool,
+    /// `army-floor-three-a-city`: experiment rule, the governor's standing army at
+    /// three soldiers a city from turn 20 to turn 70. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    army_floor_three_a_city: bool,
     /// `price-free-army-late`: experiment lever, the ten soldiers on turn 60. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army_late: bool,
@@ -11946,6 +11954,8 @@ impl AdvancedAi {
             price_free_army: false,
             price_war_on_the_neighbour: false,
             price_free_army_late: false,
+            army_floor_two_a_city: false,
+            army_floor_three_a_city: false,
             price_free_army_at_war: false,
             price_free_swordsmen: false,
             price_free_shooters: false,
@@ -14156,6 +14166,11 @@ impl AdvancedAi {
         if let Some(per_city) = self.domination_war_military_per_city(g, pid, plan) {
             self.base.w.mil_per_city = restore_military.max(per_city);
             self.base.lent_military_floor_base = Some(restore_military);
+        }
+        // `army-floor-two-a-city`, `army-floor-three-a-city` (experiment,
+        // #10883): the paid twin of the free army. `None` with both off.
+        if let Some(per_city) = self.opening_army_floor(g) {
+            self.base.w.mil_per_city = self.base.w.mil_per_city.max(per_city);
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
