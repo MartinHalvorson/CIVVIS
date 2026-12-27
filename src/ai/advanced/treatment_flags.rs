@@ -562,6 +562,9 @@ impl AdvancedAi {
         /// Opt-in gene `governments-price-board-and-ally-payoffs`; see
         /// `advanced/governments_price_board_and_ally_payoffs.rs`.
         governments_price_board_and_ally_payoffs => enable_governments_price_board_and_ally_payoffs, disable_governments_price_board_and_ally_payoffs;
+        /// Opt-in gene `governors-seek-chops-adjacencies-and-builders`; see
+        /// `advanced/governors_seek_chops_adjacencies_and_builders.rs`.
+        governors_seek_chops_adjacencies_and_builders => enable_governors_seek_chops_adjacencies_and_builders, disable_governors_seek_chops_adjacencies_and_builders;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
