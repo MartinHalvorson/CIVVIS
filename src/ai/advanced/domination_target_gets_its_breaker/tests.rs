@@ -272,46 +272,6 @@ fn the_held_declaration_buys_the_breaker_once() {
     assert!(!ai.buy_domination_breaker(&mut g, 0, &plan));
 }
 
-#[test]
-fn a_ram_walks_to_the_army_before_the_war() {
-    let (mut g, ai, plan, home, target) = case(true);
-    let objective = g.cities[&target].pos;
-    let ram = g.spawn_unit("battering_ram", 0, g.cities[&home].pos);
-    // No melee of ours near the walls yet: the ram stays to the ladder.
-    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
-    let warrior = g
-        .units
-        .values()
-        .find(|unit| unit.owner == 0 && unit.kind == "warrior")
-        .map(|unit| unit.id)
-        .unwrap();
-    let ring = g
-        .wdisk(objective, 3)
-        .into_iter()
-        .filter(|pos| {
-            g.map
-                .get(*pos)
-                .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-                && g.city_at(*pos).is_none()
-        })
-        .min_by_key(|pos| (g.wdist(*pos, g.cities[&home].pos), *pos))
-        .unwrap();
-    g.units.get_mut(&warrior).unwrap().pos = ring;
-    let before = g.wdist(g.units[&ram].pos, ring);
-    g.players[0].friends_until.insert(1, g.turn + 1);
-    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
-    assert_eq!(g.wdist(g.units[&ram].pos, ring), before);
-    g.players[0].friends_until.clear();
-    assert_eq!(
-        ai.domination_breaker_step(&mut g, 0, ram, &plan),
-        Some(true)
-    );
-    assert!(g.wdist(g.units[&ram].pos, ring) < before);
-    // At war the siege's own movers take it.
-    g.at_war.insert((0, 1));
-    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
-}
-
 /// Angkor Thom on turn 55 (`rhai5-ffa-20261227T182221Z`): two enemy soldiers
 /// at our capital's door, and our own Warriors within reach of the target.
 #[test]
@@ -387,4 +347,44 @@ fn a_besieged_capital_buys_no_breaker() {
         .units
         .values()
         .any(|unit| unit.owner == 0 && unit.kind == "battering_ram"));
+}
+
+#[test]
+fn a_ram_walks_to_the_army_before_the_war() {
+    let (mut g, ai, plan, home, target) = case(true);
+    let objective = g.cities[&target].pos;
+    let ram = g.spawn_unit("battering_ram", 0, g.cities[&home].pos);
+    // No melee of ours near the walls yet: the ram stays to the ladder.
+    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
+    let warrior = g
+        .units
+        .values()
+        .find(|unit| unit.owner == 0 && unit.kind == "warrior")
+        .map(|unit| unit.id)
+        .unwrap();
+    let ring = g
+        .wdisk(objective, 3)
+        .into_iter()
+        .filter(|pos| {
+            g.map
+                .get(*pos)
+                .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+                && g.city_at(*pos).is_none()
+        })
+        .min_by_key(|pos| (g.wdist(*pos, g.cities[&home].pos), *pos))
+        .unwrap();
+    g.units.get_mut(&warrior).unwrap().pos = ring;
+    let before = g.wdist(g.units[&ram].pos, ring);
+    g.players[0].friends_until.insert(1, g.turn + 1);
+    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
+    assert_eq!(g.wdist(g.units[&ram].pos, ring), before);
+    g.players[0].friends_until.clear();
+    assert_eq!(
+        ai.domination_breaker_step(&mut g, 0, ram, &plan),
+        Some(true)
+    );
+    assert!(g.wdist(g.units[&ram].pos, ring) < before);
+    // At war the siege's own movers take it.
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
 }
