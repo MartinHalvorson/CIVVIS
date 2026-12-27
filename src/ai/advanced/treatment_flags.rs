@@ -785,6 +785,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in `production-first-prices-shipyards-traders-and-regions`.
+        /// See `advanced/production_first_prices_shipyards_traders_and_regions.rs`.
+        production_first_prices_shipyards_traders_and_regions => enable_production_first_prices_shipyards_traders_and_regions, disable_production_first_prices_shipyards_traders_and_regions;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

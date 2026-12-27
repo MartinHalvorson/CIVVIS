@@ -7505,6 +7505,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in `production-first-prices-shipyards-traders-and-regions`. Off by
+    /// default; see
+    /// `advanced/production_first_prices_shipyards_traders_and_regions.rs`.
+    production_first_prices_shipyards_traders_and_regions: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11873,6 +11877,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            production_first_prices_shipyards_traders_and_regions: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -24667,6 +24672,7 @@ mod builder_job_safety_tests;
 
 #[cfg(test)]
 mod gold_pass_tests;
+mod production_first_prices_shipyards_traders_and_regions;
 
 /// The race `AdvancedAi::culture_forecast_race` hands the Culture forecast.
 struct CultureRace {
