@@ -65,6 +65,9 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
+/// `governor-promotions-read-board-payoffs`: see
+/// `advanced/governor_promotions_read_board_payoffs.rs`.
+mod governor_promotions_read_board_payoffs;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -6574,6 +6577,10 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governor-promotions-read-board-payoffs`: score available Governor
+    /// promotions from live city and empire board payoffs. See
+    /// `advanced/governor_promotions_read_board_payoffs.rs`. Off by default.
+    governor_promotions_read_board_payoffs: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11863,6 +11870,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governor_promotions_read_board_payoffs: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

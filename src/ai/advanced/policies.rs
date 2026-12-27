@@ -768,6 +768,11 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
+        if let Some(board_pick) =
+            self.board_valued_governor_promotion(g, pid, strategy, governor, &available)
+        {
+            return Some(board_pick);
+        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
