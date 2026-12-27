@@ -727,10 +727,8 @@ impl AdvancedAi {
             .iter()
             .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
-        let science_tier3 = (6..8).contains(&ours)
-            && (objective == GrandStrategy::Science
-                || self.victory_target == Some(VictoryTarget::Science));
-        let window = if behind || science_tier3 {
+        let tier3_climb = self.tier3_government_climb_active(ours, objective);
+        let window = if behind || tier3_climb {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -745,11 +743,10 @@ impl AdvancedAi {
         if let Some(civic) = self.science_merchant_republic_rung(g, pid, objective) {
             return Some(civic);
         }
-        let ladder_objective = if science_tier3 {
-            GrandStrategy::Science
-        } else {
-            objective
-        };
+        let ladder_objective = self.tier3_ladder_objective(ours, objective);
+        if let Some(civic) = self.all_lanes_merchant_republic_rung(g, pid, ladder_objective) {
+            return Some(civic);
+        }
         let priorities = Self::government_priorities(ladder_objective, false);
         let culture_match = Self::culture_government_match(g, pid, ladder_objective);
         g.rules

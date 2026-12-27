@@ -3554,6 +3554,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-climb-government-ladder`: extend the Tier-3 8-slot government
+    // climb to every non-Religious lane and let 6-slot builder lanes climb
+    // sideways to Merchant Republic (`exploration`) before Ideology. See
+    // `advanced/all_lanes_climb_government_ladder.rs`.
+    Gene { tag: "all-lanes-climb-government-ladder", field: "all_lanes_climb_government_ladder", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_climb_government_ladder, disable: AdvancedAi::disable_all_lanes_climb_government_ladder },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
