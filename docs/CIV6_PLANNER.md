@@ -117,9 +117,9 @@ makes of each mode:
   Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
   `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) and has Builders and Military Engineers
   on threatened approaches build Traps and Barricades.
-* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
-  technology the game has revealed. A civic is chosen from the ordinary tree,
-  and Civ VI's own route leads there.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites and live
+  eligibility of every technology (`research_tree`) and civic (`civic_tree`)
+  the game has revealed, without inferring hidden shuffled nodes.
 * **Monopolies and Corporations.** It builds Industries. When the planner
   chooses a Corporation, the rival recruits a Great Merchant and sends that
   individual to the chosen Industry. The Merchant resumes ordinary work
