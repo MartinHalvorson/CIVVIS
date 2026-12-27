@@ -77,7 +77,7 @@ impl AdvancedAi {
             }
             match key.as_str() {
                 "libraries_science" | "universities_science" | "research_labs_science" => {
-                    weight += val * cities * if is_science { 24.0 } else { 14.0 };
+                    weight += val * cities * if is_science { 28.0 } else { 20.0 };
                 }
                 "factories_production" | "workshops_culture" => {
                     weight += val * cities * 18.0;
@@ -165,7 +165,7 @@ impl AdvancedAi {
                 continue;
             };
             let s_weight = self.s_tier_project_gp_weight(g, pid, plan, person);
-            if s_weight < 120.0 {
+            if s_weight < 95.0 {
                 continue;
             }
             let cost = g.gp_cost(pid, &kind).max(1.0);
