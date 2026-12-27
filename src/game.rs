@@ -947,6 +947,9 @@ mod governor_runtime_tests;
 mod action_family_tests;
 
 #[cfg(test)]
+mod any_order_tests;
+
+#[cfg(test)]
 mod arena_only_the_fighting_tests;
 
 #[cfg(test)]

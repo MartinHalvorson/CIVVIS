@@ -29918,6 +29918,25 @@ function empireCities() {
     empireGrid(cards, "You have founded no cities yet."));
 }
 
+// An empty slot leads to the cards that fit it, or says there is none. The hand is below
+// the slots, on a phone a screen further down. A wildcard slot takes any card.
+const POLICY_KINDS = ["military", "economic", "diplomatic", "wildcard"];
+const fitsPolicySlot = (id, kind) => kind === "wildcard" || policySlotOf(id) === kind;
+function emptySlotCard(kind, ready, hand) {
+  const fits = ready.filter(id => fitsPolicySlot(id, kind)).length;
+  return empireCard({
+    title: "Empty", kind: `${kind} slot`, cls: `empty empire-slot-${kind}`,
+    note: fits ? "" : hand.some(id => fitsPolicySlot(id, kind)) ? "No card can be changed right now."
+      : "No card you have unlocked fits here.",
+    actions: fits ? [`<button onclick="showCardsFor('${kind}')">${fits} card${fits === 1 ? " fits" : "s fit"} ↓</button>`] : [],
+  });
+}
+function showCardsFor(kind) {
+  const card = document.querySelector("#empire-body .in-hand" + (kind === "wildcard" ? "" : `.empire-slot-${kind}`));
+  if (!card) return;
+  card.scrollIntoView({block: "start"});
+  card.querySelector("button").focus({preventScroll: true});
+}
 function empireGovernment() {
   const me = state.me;
   const anarchy = me.anarchy_turns || 0;
@@ -29949,7 +29968,7 @@ function empireGovernment() {
   // first; whatever is left over lands in the wildcards, which take anything.
   const slots = me.policy_slots || {};
   const frames = [];
-  for (const kind of ["military", "economic", "diplomatic", "wildcard"])
+  for (const kind of POLICY_KINDS)
     for (let i = 0; i < (slots[kind] || 0); i++) frames.push({kind, policy: null});
   const held = [...(me.policies || [])];
   for (const frame of frames) {
@@ -29971,11 +29990,12 @@ function empireGovernment() {
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
+  const hand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id));
+  // The cards of one kind stand together, in the order of the slots.
+  const ready = legalFor("slot_policy").sort((a, b) =>
+    POLICY_KINDS.indexOf(policySlotOf(a.policy)) - POLICY_KINDS.indexOf(policySlotOf(b.policy)));
   const frameCards = frames.map(frame => {
-    if (!frame.policy) return empireCard({
-      title: "Empty", kind: `${frame.kind} slot`, cls: `empty empire-slot-${frame.kind}`,
-      note: "Slot a card below.",
-    });
+    if (!frame.policy) return emptySlotCard(frame.kind, ready.map(a => a.policy), hand);
     const spec = policySpec(frame.policy);
     const drop = unslot.get(frame.policy);
     const worth = ledger ? policyWorthHtml(worthOf.get(frame.policy)) : "";
@@ -29989,11 +30009,11 @@ function empireGovernment() {
     });
   });
 
-  const slottable = legalFor("slot_policy").map(a => {
+  const slottable = ready.map(a => {
     const spec = policySpec(a.policy);
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
-      cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
+      cls: `in-hand empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
       actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
@@ -30002,7 +30022,7 @@ function empireGovernment() {
   const known = new Set(me.civics || []);
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
-  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  const inHand = hand.length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
