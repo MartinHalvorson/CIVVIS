@@ -2488,6 +2488,8 @@ impl AdvancedAi {
         /// Opt-in gene `early-route-feeds-production`; see
         /// [`Self::early_route_feeds_production`].
         early_route_feeds_production => enable_early_route_feeds_production, disable_early_route_feeds_production;
+        /// Opt-in `governor-trees-rush-tier-three`; see `advanced/governor_trees_rush_tier_three.rs`.
+        governor_trees_rush_tier_three => enable_governor_trees_rush_tier_three, disable_governor_trees_rush_tier_three;
         /// Opt-in gene `stalled-spreader-braves-the-march`; see
         /// [`Self::stalled_spreader_braves_the_march`].
         stalled_spreader_braves_the_march => enable_stalled_spreader_braves_the_march, disable_stalled_spreader_braves_the_march;

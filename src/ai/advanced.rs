@@ -6666,6 +6666,8 @@ pub struct AdvancedAi {
     /// Choose a government by its remaining civic cost per extra policy slot,
     /// reserving time to use the upgrade. See `government_ladder_rung`.
     government_ladder_3: bool,
+    /// Opt-in `governor-trees-rush-tier-three`: see `advanced/governor_trees_rush_tier_three.rs`.
+    governor_trees_rush_tier_three: bool,
     /// While the opening is behind the pace and no city can build a Settler,
     /// the citizens work food. Opt-in gene `growth-to-settle`; see
     /// `advanced/growth_to_settle.rs`.
@@ -10430,6 +10432,8 @@ mod expansion_scales_with_difficulty;
 mod expansion_schedule;
 mod government_ladder;
 mod governor_dividends;
+/// `governor-trees-rush-tier-three`: see `advanced/governor_trees_rush_tier_three.rs`.
+mod governor_trees_rush_tier_three;
 mod higher_level_strategy;
 mod host_government_deck;
 /// The Settler lens beside an unread site, inside

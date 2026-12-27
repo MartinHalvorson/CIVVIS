@@ -807,7 +807,10 @@ impl AdvancedAi {
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
         let strategy = self.pingala_title_strategy(g, strategy, governor);
-        Self::governor_promotion_priority(g, strategy, governor)
+        let priority = self
+            .governor_tier_three_priority(g, pid, strategy, governor)
+            .unwrap_or_else(|| Self::governor_promotion_priority(g, strategy, governor));
+        priority
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))
             .map(|promotion| (*promotion).to_string())
