@@ -1461,7 +1461,8 @@ impl AdvancedAi {
                 continue;
             }
 
-            let defence = counter.unwrap_or(defence);
+            let defence =
+                self.fuel_safe_emergency_defender(g, pid, city, counter.unwrap_or(defence));
             let city_hp_damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             if multi_bleed && active_major_war && city_hp_damage >= 20 {
                 bleeding_rescues.push((total_damage, city, committed.clone(), defence.clone()));
