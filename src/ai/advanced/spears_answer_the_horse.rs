@@ -158,6 +158,82 @@ impl AdvancedAi {
             .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, _, item)| item)
     }
+
+    /// Whether `item` at the head of `cid` is the strongest buildable
+    /// anti-cavalry defender (`spears-answer-the-horse`) answering visible
+    /// nearby cavalry in a threatened or damaged city, so `advanced_production`
+    /// does not displace it at `-2000` (e.g. `pike_and_shot` vs `cuirassier`)
+    /// right before `redirect_unsafe_city_queue_for_defense` re-selects it
+    /// (Game 4 `p5` Thessalonica & The Hague t231). Gated under
+    /// `plays_planning_rules()` for legacy/frozen parity.
+    pub(super) fn spear_defense_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules() || !self.spears_answer_the_horse {
+            return false;
+        }
+        let Item::Unit { unit } = item else {
+            return false;
+        };
+        let Some(spec) = g.rules.units.get(unit.as_str()) else {
+            return false;
+        };
+        if spec.class != "military"
+            || spec.promotion_class != "anti_cavalry"
+            || spec.siege
+            || spec.has_ranged_attack()
+            || !spec.is_melee_capable()
+            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
+            return false;
+        };
+        let threatened = plan.threatened_city == Some(cid)
+            || city.hp < crate::game::CITY_MAX_HP
+            || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city))
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
+        if !threatened || !Self::production_commitment_is_legal(g, pid, cid, item) {
+            return false;
+        }
+        let best_anti_cav = g
+            .rules
+            .units
+            .iter()
+            .filter(|(name, candidate)| {
+                candidate.class == "military"
+                    && candidate.promotion_class == "anti_cavalry"
+                    && !candidate.siege
+                    && !candidate.has_ranged_attack()
+                    && !matches!(candidate.domain.as_deref(), Some("sea" | "air"))
+                    && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+            })
+            .map(|(_, candidate)| candidate.strength)
+            .fold(0.0_f64, f64::max);
+        if spec.strength + f64::EPSILON < best_anti_cav {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|enemy| {
+            let espec = &g.rules.units[enemy.kind];
+            enemy.owner != pid
+                && g.is_at_war(pid, enemy.owner)
+                && enemy.hp > 0
+                && espec.class == "military"
+                && !matches!(espec.domain.as_deref(), Some("sea" | "air"))
+                && !g.is_embarked(enemy)
+                && class_bonus(g, *unit, enemy.kind) > 0.0
+                && g.wdist(city.pos, enemy.pos) <= LOCAL_THREAT_STEPS as i32
+                && g.sees(&visible, enemy.pos)
+                && g.unit_visible_to(enemy.id, pid)
+        })
+    }
 }
 
 #[cfg(test)]

@@ -1196,36 +1196,45 @@ impl AdvancedAi {
                 | "build_nuclear_device"
                 | "build_thermonuclear_device" => self.nuclear_project_value(g, pid, project, plan),
                 _ if spec.requires_host_competition() => {
-                    // See `competition_victory_points`: first place in
-                    // a scored competition pays one or two of the
-                    // twenty a diplomatic victory needs, and only the
-                    // competition's own score was ever priced.
-                    let value = spec
-                        .host_competition_kinds()
-                        .map(|kind| {
-                            self.host_competition_score_value(
-                                g,
-                                pid,
-                                kind,
-                                spec.competition_score,
-                                turns,
-                            ) + self.competition_victory_point_value(
-                                g,
-                                pid,
-                                plan,
-                                kind,
-                                spec.competition_score,
-                            )
-                        })
-                        .fold(0.0, f64::max);
-                    // A host-unlocked project that cannot complete
-                    // before the current competition expires is not a
-                    // neutral fallback: letting it win a tie would
-                    // replace a real build with a refused stale order.
-                    if value > 0.0 {
-                        value
-                    } else {
+                    // Never destroy our own Power Plants for a Climate Accords
+                    // competition score (mirrors `diplo_competition_claim.rs`,
+                    // which explicitly skips `consumes_buildings` projects;
+                    // Game 4 p5 Thessalonica t231 scored decommission_coal_power_plant
+                    // at 546 while under siege in Recovery).
+                    if self.plays_planning_rules() && !spec.consumes_buildings.is_empty() {
                         -10_000.0
+                    } else {
+                        // See `competition_victory_points`: first place in
+                        // a scored competition pays one or two of the
+                        // twenty a diplomatic victory needs, and only the
+                        // competition's own score was ever priced.
+                        let value = spec
+                            .host_competition_kinds()
+                            .map(|kind| {
+                                self.host_competition_score_value(
+                                    g,
+                                    pid,
+                                    kind,
+                                    spec.competition_score,
+                                    turns,
+                                ) + self.competition_victory_point_value(
+                                    g,
+                                    pid,
+                                    plan,
+                                    kind,
+                                    spec.competition_score,
+                                )
+                            })
+                            .fold(0.0, f64::max);
+                        // A host-unlocked project that cannot complete
+                        // before the current competition expires is not a
+                        // neutral fallback: letting it win a tie would
+                        // replace a real build with a refused stale order.
+                        if value > 0.0 {
+                            value
+                        } else {
+                            -10_000.0
+                        }
                     }
                 }
                 _ if space_race => {
@@ -1497,6 +1506,78 @@ mod first_campus_theater_credit_tests {
             ),
             0.0,
             "AdvancedAi::legacy() stays bit-identical"
+        );
+    }
+
+    #[test]
+    fn climate_accords_decommission_does_not_score_positive_on_planning_seats() {
+        let mut g = Game::new_full(2, 24, 16, 88_421, 300, 0, false);
+        g.players[0].civ = "Rome".to_string();
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let center = g.units[&settler].pos;
+        let cid = g.found_city_for(0, center, None);
+        let iz_pos = g
+            .nbrs(center)
+            .into_iter()
+            .find(|pos| g.map.get(*pos).is_some_and(|t| !g.rules.is_water(t)))
+            .unwrap();
+        g.map.tiles.get_mut(&iz_pos).unwrap().owner_city = Some(cid);
+        g.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
+        let city = g.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&iz_pos) {
+            city.owned_tiles.push(iz_pos);
+        }
+        city.districts
+            .insert(crate::name!("industrial_zone"), iz_pos);
+        city.buildings.extend([
+            crate::name!("workshop"),
+            crate::name!("factory"),
+            crate::name!("coal_power_plant"),
+        ]);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 80.0,
+                ..Default::default()
+            },
+        );
+        g.turn = 200;
+        g.competition = Some(crate::game::Competition {
+            kind: "EMERGENCY_CLIMATE_ACCORDS".to_string(),
+            ends: 225,
+            target: None,
+            scores: BTreeMap::from([(1, 100.0)]),
+            members: Default::default(),
+        });
+        g.board_written();
+
+        let item = Item::Project {
+            project: crate::name!("decommission_coal_power_plant"),
+        };
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        let live = AdvancedAi::targeting(VictoryTarget::Religion);
+        let counts = live.counts(&g, 0);
+        assert!(
+            live.production_value(&g, 0, cid, &item, &plan, &counts) < -1_000.0,
+            "planning seat never scores decommissioning its own Coal Power Plant positive"
+        );
+
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Religion);
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.production_value(&g, 0, cid, &item, &plan, &counts) > 0.0,
+            "frozen rival preserves legacy Climate Accords project valuation parity"
         );
     }
 }
