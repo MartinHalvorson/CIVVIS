@@ -28,6 +28,13 @@ fn setup_modern_spaceport_game() -> (Game, u32, StrategicPlan) {
         .insert(crate::name!("spaceport"), pad_pos);
     g.cities.get_mut(&cid).unwrap().pop = 12;
     g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            production: 60.0,
+            ..Default::default()
+        },
+    );
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
