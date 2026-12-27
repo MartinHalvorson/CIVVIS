@@ -168,7 +168,7 @@ impl AdvancedAi {
                 || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
             {
                 DIPLOMACY_FAVOR_RATE
-            } else if g.victory_conditions.diplomacy {
+            } else if g.victory_conditions.diplomatic {
                 RACING_DIPLO_ON_FAVOR_RATE
             } else {
                 CONGRESS_ONLY_FAVOR_RATE
@@ -211,12 +211,12 @@ impl AdvancedAi {
                 }
             } else if demand > existing_clean + 1e-9 {
                 let displaced = clean_power.min(demand - existing_clean);
-                let rate = if g.victory_conditions.diplomacy || strategy == GrandStrategy::Diplomacy
-                {
-                    FOSSIL_DISPLACE_DIPLO_RATE
-                } else {
-                    FOSSIL_DISPLACE_STANDARD_RATE
-                };
+                let rate =
+                    if g.victory_conditions.diplomatic || strategy == GrandStrategy::Diplomacy {
+                        FOSSIL_DISPLACE_DIPLO_RATE
+                    } else {
+                        FOSSIL_DISPLACE_STANDARD_RATE
+                    };
                 bonus += displaced * rate;
             } else if has_spaceport && existing_clean < 5.0 {
                 bonus += SPACEPORT_CLEAN_POWER_READY_BONUS;
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn foreign_ministry_and_monarchy_walls_earn_favor_bonus() {
         let (mut g, cap) = building_test_board();
-        g.players[0].government = crate::name!("monarchy");
+        g.players[0].government = Some(crate::name!("monarchy"));
         g.board_written();
 
         let fm = crate::name!("foreign_ministry");
@@ -336,9 +336,10 @@ mod tests {
         let off = AdvancedAi::targeting(VictoryTarget::Science);
         let mut on = AdvancedAi::targeting(VictoryTarget::Science);
         on.enable_price_favor_and_clean_power_buildings();
+        let counts = off.counts(&g, 0);
 
-        let off_val = off.production_value(&g, 0, cap, &item, &plan);
-        let on_val = on.production_value(&g, 0, cap, &item, &plan);
+        let off_val = off.production_value(&g, 0, cap, &item, &plan, &counts);
+        let on_val = on.production_value(&g, 0, cap, &item, &plan, &counts);
         assert!(
             on_val > off_val + 400.0,
             "Hydroelectric Dam should unlock powered Research Lab Science (+5), off={off_val:.1} on={on_val:.1}"
