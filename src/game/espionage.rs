@@ -783,6 +783,38 @@ impl Game {
         }
     }
 
+    /// The Spies in `cid`, or those of `of` alone, drop what they do and stand in their own
+    /// capital, free to leave again the same turn. The game does it for everybody's when the
+    /// city changes hands (`320840`) or is razed (`8b5538`), and for an ally's when an
+    /// Alliance is signed (`92546c`). One still on its way turns back at its owner's next
+    /// turn (`96ecc0`).
+    pub(super) fn spies_leave(&mut self, cid: u32, of: Option<usize>) {
+        let leaving: Vec<(u32, u32)> = (self.spies.values())
+            .filter(|spy| spy.city == Some(cid) && spy.captured_by.is_none())
+            .filter(|spy| of.is_none_or(|owner| spy.owner == owner))
+            .map(|spy| {
+                let on_its_way = spy.ready_turn > self.turn && spy.mission.is_none();
+                let wait = on_its_way && spy.owner <= self.current;
+                (spy.id, u32::from(wait))
+            })
+            .collect();
+        for (spy, turns) in leaving {
+            self.spy_return_home(spy, turns);
+        }
+    }
+
+    /// The Spies of two new allies leave each other's cities.
+    pub(super) fn allied_spies_leave(&mut self, one: usize, other: usize) {
+        if self.spies.is_empty() {
+            return;
+        }
+        for (host, guest) in [(one, other), (other, one)] {
+            for cid in self.player_city_ids(host) {
+                self.spies_leave(cid, Some(guest));
+            }
+        }
+    }
+
     /// Turns a Spy takes to reach `city` and settle in.
     ///
     /// Distance does not matter. The destination's best way in does, by the

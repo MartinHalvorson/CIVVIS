@@ -491,6 +491,8 @@ fn domination_monument_skips_pillaged_repair_and_keeps_frozen_parity() {
         tile.district = Some(crate::name!("campus"));
         tile.pillaged = true;
     }
+    // A Campus is repaired only by those who know Writing.
+    game.players[0].techs.insert(crate::name!("writing"));
     game.board_written();
     let warrior = unit("warrior");
     for &c in &cities {
