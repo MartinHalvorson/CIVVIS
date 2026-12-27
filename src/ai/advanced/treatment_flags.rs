@@ -1233,6 +1233,11 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `trade-routes-price-full-yields`: price Democracy,
+        /// Wisselbanken, Collectivization, E-Commerce, Suzerain, Wonder, and
+        /// Trading Post trade yields plus active-build Production turn shaving;
+        /// see `advanced/trade_routes_price_full_yields.rs`.
+        trade_routes_price_full_yields => enable_trade_routes_price_full_yields, disable_trade_routes_price_full_yields;
     }
 
     toggles! {
