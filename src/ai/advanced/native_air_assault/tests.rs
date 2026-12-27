@@ -168,3 +168,46 @@ fn continuation_cannot_open_war_resume_recovery_or_attack_our_city() {
         assert_eq!(g.log.len(), before, "{case}");
     }
 }
+
+#[test]
+fn kutaisi_keeps_the_deferred_cavalry_only_for_a_safe_direct_capture() {
+    for case in ["deferred", "none", "spent", "distant", "lethal", "missing"] {
+        let (mut g, mut ai, target, knight, _) = fixture();
+        let cid = g.city_at(target).unwrap();
+        g.cities.get_mut(&cid).unwrap().hp = 1;
+        std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 55.0);
+        g.remove_unit(knight);
+        let origin = if case == "distant" {
+            (18, 10)
+        } else {
+            (19, 10)
+        };
+        let cavalry = g.spawn_test_unit("cavalry", 0, origin);
+        let armor = g.spawn_test_unit("modern_armor", 0, (20, 13));
+        match case {
+            "spent" => g.units.get_mut(&cavalry).unwrap().attacks_left = 0,
+            "lethal" => {
+                g.units.get_mut(&cavalry).unwrap().hp = 32;
+                std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 85.0);
+            }
+            "missing" => g.remove_unit(cavalry),
+            _ => {}
+        }
+        ai.observe_air_assault_frame(BTreeSet::from([target]), 0);
+        let before = g.log.len();
+        let deferred = (case != "none").then_some(cavalry);
+        assert!(ai.resume_with_taker(&mut g, 0, target, deferred), "{case}");
+        let expected = if case == "deferred" { cavalry } else { armor };
+        assert_eq!(
+            ai.planned_air_city_assault().unwrap().cavalry,
+            Some(expected),
+            "{case}"
+        );
+        assert_eq!(g.cities[&cid].owner, 0, "{case}");
+        if case == "deferred" {
+            assert!(matches!(g.log.since(before).next(),
+                Some((_, crate::game::Action::Attack { unit, target: at }))
+                if *unit == cavalry && *at == target));
+        }
+    }
+}
