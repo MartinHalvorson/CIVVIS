@@ -1011,7 +1011,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
@@ -4353,16 +4353,7 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = self.strength_under_city_fire(&defender, pid, false);
-        let emergency_bonus = self.players[pid]
-            .counters
-            .get(&format!("emergency_city_strike_vs:{}", defender.owner))
-            .copied()
-            .unwrap_or(0) as f64;
-        // The Encampment strikes by its own walls and not by the city's.
-        let walls = self.city_max_wall_hp(&self.cities[&cid]);
-        let attack = self.strike_from_behind_walls(cid, district.pos, district.wall_hp, walls)
-            + emergency_bonus;
+        let (attack, defense) = self.district_unit_strike_strengths(cid, &district, &defender);
         let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
@@ -6783,7 +6774,8 @@ impl Game {
                 .abilities
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
-            + building_effect("influence_points"))
+            + building_effect("influence_points")
+            + self.leader_influence(pid))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

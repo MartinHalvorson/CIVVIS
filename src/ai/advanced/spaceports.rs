@@ -408,10 +408,18 @@ impl AdvancedAi {
         }
     }
 
-    /// The science lane's production pass: the Spaceport queues rebalanced,
-    /// then `science_production`.
+    /// The science lane's production pass: on planning seats, schedule active
+    /// endgame launches first so `science_spaceport_target` reflects newly
+    /// queued launches before excess Spaceports are rebalanced; frozen/legacy
+    /// seats preserve the historical rebalance-first order.
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
+            return;
+        }
+        if self.plays_planning_rules() && self.schedule_science_endgame(g, pid) {
+            self.rebalance_science_spaceport_queues(g, pid, plan);
+            self.science_spaceport_production(g, pid);
+            self.repair_stalled_science_project_queues(g, pid);
             return;
         }
         self.rebalance_science_spaceport_queues(g, pid, plan);

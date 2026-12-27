@@ -966,6 +966,10 @@ impl Game {
     /// Accumulate improved strategic resources, then pay fuel maintenance.
     /// Every unit using an under-supplied fuel loses the same Strength, the
     /// unpaid share of 20 (`game/fuel_shortage.rs`).
+    ///
+    /// The cap comes last, after what the units and the Power Plants burn: a
+    /// full stock whose income covers its fuel stays full. `docs/FIDELITY.md`,
+    /// "A full stockpile stays full while its income covers the fuel".
     pub(super) fn process_strategic_resources(&mut self, pid: usize) {
         if self.players[pid].is_barbarian {
             self.players[pid].strategic_resource_shortages.clear();
@@ -1006,8 +1010,7 @@ impl Game {
             } else {
                 self.strategic_stockpile(pid, resource)
             };
-            accumulated[i] =
-                (held + self.strategic_resource_rate(pid, resource.as_str())).min(capacity);
+            accumulated[i] = held + self.strategic_resource_rate(pid, resource.as_str());
         }
         self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {
@@ -1025,5 +1028,11 @@ impl Game {
             }
         }
         self.process_power(pid);
+        let stocks = &mut self.players[pid].strategic_resources;
+        for resource in resources.iter() {
+            if let Some(stock) = stocks.get_mut(resource) {
+                *stock = stock.min(capacity);
+            }
+        }
     }
 }

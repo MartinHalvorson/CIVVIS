@@ -281,7 +281,11 @@ impl Game {
         }
         self.send_convert_apostle(pid, cid, district);
         self.emancipation_raises_a_unit(pid, cid, district);
-        if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
+        // `MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False.
+        if effect("culture_bomb") > 0.0 && self.players[pid].is_major() {
+            self.culture_bomb(cid, pos, false);
+        }
+        if self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
         let treaty = self.congress_side_on("border_control_treaty", pid);
