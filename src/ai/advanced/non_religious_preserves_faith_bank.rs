@@ -141,7 +141,6 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::name::Name;
 
     fn non_religious_founder_board() -> (Game, u32) {
         let mut g = Game::new_full(3, 36, 22, 93_401, 250, 0, false);
