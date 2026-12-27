@@ -126,8 +126,7 @@ impl AdvancedAi {
         spec: &BuildingSpec,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.renewables_and_hydro_power_the_grid || !self.plays_planning_rules() || spec.wonder
-        {
+        if !self.renewables_and_hydro_power_the_grid || !self.plays_planning_rules() {
             return 0.0;
         }
         let base_power = spec
