@@ -139,7 +139,7 @@ assert.throws(() => check(folder, other, worker), /deal differs for 2 seats on s
 import {releaseReplay} from './workshop_parity.mjs';
 const app = folder + '/test companion';
 // Let both stubs agree even when all of their attacks disappear.
-function writePair(battles) {
+function writePair(battles, leftX = 5) {
 writeFileSync(app, `#!/usr/bin/env python3
 import json, pathlib, sys
 shots = json.loads('${JSON.stringify(battles)}')
@@ -151,7 +151,7 @@ for turn in sys.stdin:
     frame = board.get('frame', 0)
     stale = plan == 'right' and frame and pathlib.Path(__file__).with_suffix('.old').exists()
     order = dict(kind='produce', subject=196610, verb='UNIT_SCOUT' if stale else 'UNIT_BUILDER', x=None, y=None)
-    move = dict(kind='unit', subject=0, verb='MOVE_TO', x=5, y=6)
+    move = dict(kind='unit', subject=0, verb='MOVE_TO', x=${leftX} if plan == 'left' and frame else 5, y=6)
     rows = [order, move]
     if not frame:
         rows.extend(dict(zip(('kind','subject','verb','x','y'), r)) for r in shots.get(str(board['turn']), []))
@@ -169,8 +169,9 @@ local function decide(self, message)
     if head:find('"format":"genome"', 1, true) then return '{"strategy":"'..plan..'"}' end
     local turn, frame = head:match('"turn":(%d+)'), head:match('"frame":(%d+)')
     local extra = frame == "0" and shots[tonumber(turn)]
+    local x = plan == "left" and frame ~= "0" and ${leftX} or 5
     return turn.."\t"..frame..(extra and "\t5" or "\t2")..
-           "\nproduce\t196610\tUNIT_BUILDER\t\t\nunit\t0\tMOVE_TO\t5\t6\n"..(extra or "")
+           "\nproduce\t196610\tUNIT_BUILDER\t\t\nunit\t0\tMOVE_TO\t"..x.."\t6\n"..(extra or "")
 end
 CivvisPlanner = {new=function() return {memory={size=1}, decide=decide} end}
 `);
@@ -178,10 +179,14 @@ CivvisPlanner = {new=function() return {memory={size=1}, decide=decide} end}
 const agents = roster.slice(0, 2);
 writePair({});
 assert.throws(() => releaseReplay(true, app, folder, agents), /missed bombardment, melee assault/);
-writePair({
+const attacks = {
   101: [['city_strike',65536,null,50,30], ['unit',3145750,'MOVE_TO',47,27], ['unit',3145750,'RANGE_ATTACK',46,28]],
   185: [['unit',11534359,'RANGE_ATTACK',17,13], ['unit',8126498,'MOVE_TO',16,13], ['unit',8126498,'ATTACK',17,13]]
-});
+};
+writePair(attacks);
+assert.throws(() => releaseReplay(true, app, folder, agents), /identical orders/);
+// A destination chosen only on replans distinguishes the two strategies.
+writePair(attacks, 4);
 const replay = releaseReplay(true, app, folder, agents);
 import {readdirSync} from 'node:fs';
 const fixtures = readdirSync('../tests/fixtures/differential')
