@@ -11,6 +11,7 @@ fn pillaged_capital() -> (Game, u32, Pos) {
         .expect("fixture: a settler");
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("fixture: the capital founds");
+    game.players[0].techs.insert(crate::name!("writing"));
     for pid in [0, 1] {
         for uid in game.player_unit_ids(pid) {
             game.remove_unit(uid);

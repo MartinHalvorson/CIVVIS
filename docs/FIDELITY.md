@@ -12306,8 +12306,8 @@ The logs hold 259 of our own Neighborhoods that were whole before partisans rose
 Every one was pillaged after, with the partisans within four tiles of it a turn later:
 Pike and Shot, AT Crews or Modern AT, by what the city itself could train.
 
-**In a city that has turned free (2026-12-26).** A Spy already there keeps its whole menu:
-the library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
+**In a city that has turned free (2026-12-26).** A Spy there would keep its whole menu, but
+none is ever there: see "Spies leave a city that changes hands". The library refuses the other missions at a city-state only (`f7586c`, `f76aa0`) and
 Fabricate Scandal everywhere else (`f73ac0`). CIVVIS offered it the scandal and nothing
 more. Unrest there also adds 75, and 25 for each of the Spy's levels, to what the city's
 tally holds for the Spy's owner (`f768c8`, `2ce5b0`), so it can decide whom the city
@@ -12317,6 +12317,24 @@ Spies stood in 200 logged games is one.
 🟡 Among several ranged units the game's computer picks by a judgement of its own;
 here the one with the most Combat Strength, then Ranged or Bombard. 🟡 The scandal and
 the Dam are from the library alone.
+
+## Spies leave a city that changes hands (2026-12-27)
+
+"Your agent has fled the city since a new empire is in power there." CIVVIS left every Spy
+where it was, with its mission, against whoever held the city next: a player who conquered
+the city went on siphoning their own Gold.
+
+- **The city passes to somebody else**, by war, Loyalty or a deal (`320840`), **or is razed**
+  (`8b5538`): every Spy in it, the old owner's guards and the new owner's own agents too,
+  drops its mission and stands in its own capital (`ae89c0`). It may leave again the same
+  turn. In 1,360 logged games this befell 170 Spies of ours with a later row to look at:
+  158 stood in our capital in the next one. Of the other 12, three stood in a city that was
+  not our first, four were still there for the rest of that turn, and five were off the map, on
+  their way somewhere else.
+- **An Alliance is signed** (`92546c`): each ally's Spies leave the other's cities. 🟡 Read
+  and in the shipped text, not counted in the logs.
+- **A Spy on its way there** turns back at its owner's next turn, also if the city's owner
+  has become an ally (`96ecc0`). 🟡 Read, not seen.
 
 ## Spies the unit list leaves out (2026-12-25)
 
@@ -12589,7 +12607,7 @@ The city menu of 240 logged games, wherever something was pillaged:
 The two listed all the same are one city's on the last turn of its game.
 
 A pillaged Aerodrome trains no aircraft either. The library asks its three questions
-of the unit's own district, whole, pillaged and contaminated, in one place
+of the unit's own district, pillaged, contaminated and held by an enemy, in one place
 (`2acecc`), and until 2026-12-26 our menu listed the Biplane and its successors all
 the same. 🟡 No logged city of ours had a pillaged Aerodrome on its menu.
 
@@ -12607,6 +12625,44 @@ order leaves, its work waits, and the city keeps the turn for its next build.
 fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
 Reactor asks for no district in the rows and stayed listed in some pillaged
 Industrial Zones and not in others; ours still waits for the repair.
+
+## An enemy on a district (2026-12-27)
+
+"The district is occupied by an enemy" (`LOC_BUILDING_CONSTRUCT_IS_OCCUPIED`).
+`game/city/enemy_ground.rs`. An enemy who can fight and stands on a district keeps its
+city from work there, whether or not they have pillaged it. Barbarians count. A
+city-state's districts are left out (`aed6ec`). CIVVIS had this for new buildings and for
+repairs, for any enemy unit at all, and not for the rest.
+
+| With an enemy fighter on the ground | Logged games (640, rivals' units and Barbarians) | CIVVIS had |
+|---|---|---|
+| A building of the district, last turn on the menu | left out on 2,883 of 2,883 readings; without an enemy listed on 505,051 of 509,275 | left out |
+| The same for Gold or Faith | not for sale on 289 of 289 | not for sale |
+| The same with an enemy Builder or Battering Ram there alone | listed on 913 of 927 | left out |
+| Repair of a pillaged district | left out on 1,770 of 1,773 | left out |
+| Repair of a pillaged building in a whole district | left out on 1,086 of 1,088 | left out |
+| A district laid out and not finished | left out on 1,085 of 1,085 | listed |
+| A Wonder already begun, by its own ground | left out on 23 of 23 | listed |
+| A unit that needs the district | left out on 22 of 22 | listed |
+| A project of the district | listed on 5,504 of 5,510 | listed |
+| The ground of a district not yet laid out | offered on 147,163 of 147,595 | offered |
+
+**The order under way** leaves the queue when the city's turn begins, 243 of 243 for
+buildings and 261 of 261 for districts, and what was paid into it waits: 469 of 470 that
+came back. CIVVIS finished it under the enemy's feet. A building gets nothing more that
+turn (Yangsan's Library stood at 29 before and after). A district gets that turn's work
+first and leaves then (Baghdad's Commercial Hub went from 16 to 25), as the library has it:
+`2ac428` takes the order off and goes on to add the work.
+
+**A repair needs the technology or civic** of what was broken: "Cannot repair, requires
+Technology" (`95e894`). It matters in a city that was taken. A district whose technology
+its owner lacked was offered on 0 of 26 readings, a building whose own was lacking on 0 of
+46 (680 games). CIVVIS offered both. A ruined City Center holds up no other repair: with it
+ruined, what decides is fallout on the district's own plot.
+
+🟡 Read in the library, not seen in the logs: a Wonder also waits while an enemy stands on
+the city's own district that it needs beside it (`2ab4c0`), and so does a ship in a city
+whose Harbor is its only port (`2acecc`).
 
 ## What a finished build leaves over (2026-12-24)
 

@@ -16,20 +16,25 @@ struct Leg {
     kind: String,
     from: Plot,
     to: Plot,
+    strike: bool,
 }
 
 impl Leg {
     fn read(event: &Value, kind: &str) -> Option<Self> {
-        if kind != "host_move"
-            || event["state_change"] != false
-            || !event["locally_visible"].is_boolean()
-        {
-            return None;
-        }
+        let from = match kind {
+            "host_move"
+                if event["state_change"] == false && event["locally_visible"].is_boolean() =>
+            {
+                xy(event, "from_x", "from_y")?
+            }
+            "strike" if event["verb"] == "ATTACK" => xy(event, "unit_x", "unit_y")?,
+            _ => return None,
+        };
         Some(Self {
             kind: event["unit_kind"].as_str()?.to_owned(),
-            from: xy(event, "from_x", "from_y")?,
+            from,
             to: xy(event, "x", "y")?,
+            strike: kind == "strike",
         })
     }
 }
@@ -44,6 +49,9 @@ pub(super) struct Steps {
 
 impl Steps {
     pub(super) fn note(&mut self, event: &Value, kind: &str, turn: u32, line: usize) {
+        if kind == "strike" && event["verb"] != "ATTACK" {
+            return;
+        }
         if let Some(id) = event["unit"].as_i64() {
             self.by_unit
                 .entry((turn, id))
@@ -120,12 +128,13 @@ impl ArrivalLog {
             .filter(|(line, _)| first.line < *line && *line < last.line);
         let mut at = (unit.x, unit.y);
         let mut visited = vec![at];
+        let mut attack = None;
         for order in &frame.orders {
             if order.kind != "unit" || order.subject != Some(id) {
                 continue;
             }
             let leg = moves.next()?.1.as_ref()?;
-            if order.verb.as_deref() != Some("MOVE_TO")
+            if attack.is_some()
                 || order.pos != Some(leg.to)
                 || leg.from != at
                 || leg.kind != unit.kind
@@ -133,7 +142,26 @@ impl ArrivalLog {
             {
                 return None;
             }
-            at = leg.to;
+            match order.verb.as_deref() {
+                Some("MOVE_TO") if !leg.strike => {
+                    at = leg.to;
+                    visited.push(at);
+                }
+                // The strike says where the Knight stood, not that it won.
+                // Only a final melee order can follow the confirmed walk.
+                Some("ATTACK") if leg.strike && end.0 == frame.turn => attack = Some(leg.to),
+                _ => return None,
+            }
+        }
+        // The next board can arrive on either side of the advance.
+        // If the unit went on, require its exact callback into that hex.
+        if let Some((_, step)) = moves.next() {
+            let dest = attack?;
+            let step = step.as_ref()?;
+            if step.strike || step.kind != unit.kind || step.from != at || step.to != dest {
+                return None;
+            }
+            at = dest;
             visited.push(at);
         }
         (visited.len() >= 3 && moves.next().is_none() && at == (now.x, now.y)).then_some(())
