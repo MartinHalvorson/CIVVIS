@@ -17,6 +17,9 @@ pub struct Parameters {
     pub city_amenities_for_free: f64,
     /// The lowest blow between equals. See [`Self::blow_low`].
     pub combat_base_damage: u32,
+    /// Points of wall one point of Production mends, at every game speed.
+    #[serde(default = "newest::<10>")]
+    pub combat_heal_city_outer_defenses: f64,
     /// How many whole numbers from there up are as likely; 0 is no die at all.
     pub combat_max_extra_damage: u32,
     /// Era Score that ends an era in a Normal Age, before every shift.
@@ -33,6 +36,9 @@ pub struct Parameters {
     pub favor_per_owned_original_capital: f64,
     pub fortify_bonus_per_turn: f64,
     pub fortify_turn_max: i32,
+    /// Culture and Tourism of a Great Work of Writing: its rows of `GreatWorks`.
+    #[serde(default = "newest::<2>")]
+    pub great_work_of_writing: f64,
     /// Best first. In the file, by name.
     #[serde(deserialize_with = "bands")]
     pub happiness: Vec<HappinessBand>,
@@ -51,7 +57,7 @@ pub struct Parameters {
     pub religion_spread_unit_capture: f64,
     /// The native base game overrides this to 70. Keep the implicit 50 for
     /// shipped Gathering Storm tables and their existing rules fingerprint.
-    #[serde(default = "population_science")]
+    #[serde(default = "newest::<50>")]
     pub science_percentage_yield_per_pop: f64,
     /// Before Gathering Storm a strategic resource was no stock that fills and
     /// is spent: a unit asks for one or two connected sources and uses none up.
@@ -59,14 +65,22 @@ pub struct Parameters {
     pub strategic_resources_are_sources: bool,
     /// Percent on a technology from an era the world has not reached.
     pub tech_cost_percent_change_after_game_era: f64,
+    /// Tourism that makes one visitor, for every civilization of the start.
+    #[serde(default = "newest::<200>")]
+    pub tourism_tourism_to_move_citizen: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+    /// Percent of the Production between two units that an upgrade is charged for.
+    #[serde(default = "newest::<100>")]
+    pub upgrade_net_production_percent_cost: f64,
     /// By the id `src/game/congress.rs` proposes them under.
     pub world_congress: SpecMap<Resolution>,
 }
 
-fn population_science() -> f64 {
-    50.0
+/// Gathering Storm's value of a row only an older rule set has otherwise. It
+/// is not in our file, so that the fingerprint of these rules stays.
+fn newest<const VALUE: u32>() -> f64 {
+    f64::from(VALUE)
 }
 
 fn yes() -> bool {

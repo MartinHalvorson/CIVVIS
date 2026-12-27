@@ -281,11 +281,14 @@ SYSTEM_FILES = (
     "beliefs", "buildings", "civs", "districts", "governments", "improvements", "policies",
     "projects", "tree_effects", "wonders",
 )
-# Rows of ``GlobalParameters`` the engine has a default for and no row.
-UNWRITTEN = ("SCIENCE_PERCENTAGE_YIELD_PER_POP",)
-# Numbers that are written in the engine's source.
-ENGINE_CONSTANTS = {
-    "TOURISM_TOURISM_TO_MOVE_CITIZEN": "the game says how many tourists a rival has",
+# Rows of ``GlobalParameters`` no file of ours has, with what the engine takes
+# then (``newest`` in ``crates/civvis-rules/src/rules/parameters.rs``).
+UNWRITTEN = {
+    "COMBAT_HEAL_CITY_OUTER_DEFENSES": 10,
+    "GREAT_WORK_OF_WRITING": 2,
+    "SCIENCE_PERCENTAGE_YIELD_PER_POP": 50,
+    "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,
+    "UPGRADE_NET_PRODUCTION_PERCENT_COST": 100,
 }
 
 
@@ -307,6 +310,20 @@ def database_of(assets: Path, ruleset: str, folder: Path):
     }
     database = fidelity.load_cache_database(path, require_gathering_storm=ruleset == NEWEST)
     return database, path, civs
+
+
+def unwritten(path) -> dict[str, float]:
+    """What the game has for each number of :data:`UNWRITTEN`."""
+    rows = dict(rows_of(path, "select Name, Value from GlobalParameters"))
+    # Culture and Tourism of a Great Work of Writing are alike. Gathering Storm
+    # left a few people with what everybody's paid before it.
+    ((culture, tourism),) = rows_of(path, """
+        select YieldChange, Tourism from GreatWorks join GreatWork_YieldChanges
+        using (GreatWorkType) where GreatWorkObjectType = 'GREATWORKOBJECT_WRITING'
+        group by YieldChange, Tourism order by count(*) desc limit 1""")
+    assert culture == tourism, "the engine has one number for both"
+    rows["GREAT_WORK_OF_WRITING"] = culture
+    return {name: float(rows[name]) for name in UNWRITTEN}
 
 
 def fill(older: fidelity.Database) -> None:
@@ -791,8 +808,8 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
                 why = "CIVVIS does not have it"
             if why is None and entry in unknown_boosts:
                 why = bbg.UNKNOWN_BOOST
-            if why is None and table == "GlobalParameters" and entry in ENGINE_CONSTANTS:
-                why = ENGINE_CONSTANTS[entry]
+            if table == "GlobalParameters" and entry in UNWRITTEN:
+                continue
             if why is None and ours.write(table, entry, field, value):
                 written[table] = written.get(table, 0) + 1
             elif why is None:
@@ -856,11 +873,13 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
     written["Sources"] = count_sources(older_path, ours)
     written["Cards"] = write_cards(older, ours)
     written["Systems"] = drop_systems(older_path, ours)
-    for name in UNWRITTEN:
-        value = float(older.tables["GlobalParameters"][(name,)]["Value"])
-        if value != float(stock.tables["GlobalParameters"][(name,)]["Value"]):
+    before, after = unwritten(stock_path), unwritten(older_path)
+    if before != UNWRITTEN:
+        problems.append(f"the engine has {UNWRITTEN} where the game has {before}")
+    for name, value in after.items():
+        if value != before[name]:
             ours.file("parameters")[name.lower()] = bbg.whole(value)
-            written["GlobalParameters"] += 1
+            written["GlobalParameters"] = written.get("GlobalParameters", 0) + 1
     files = {
         name: part
         for name in sorted(ours.files)

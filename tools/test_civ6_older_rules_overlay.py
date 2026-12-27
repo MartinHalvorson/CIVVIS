@@ -18,7 +18,8 @@ DATA = bbg.fidelity.REPO / "data"
 FOLDERS = [older.MODS / name for name, _, _ in older.RULE_SETS.values()]
 # Parameters the newest rules have without a row in ``data/``.
 WITH_A_DEFAULT = {
-    "emergencies", "loyalty", "science_percentage_yield_per_pop", "strategic_resources_are_sources",
+    "emergencies", "loyalty", "strategic_resources_are_sources",
+    *(name.lower() for name in older.UNWRITTEN),
 }
 
 
@@ -287,6 +288,13 @@ class WhatItWrote(unittest.TestCase):
                 if path.stem == "great_people":
                     added = {name for name in added if not {"kind", "era", "cost"} <= part[name].keys()}
                 self.assertEqual(sorted(added), [], path.name)
+
+    def test_the_engine_takes_what_the_newest_game_has_where_no_file_says(self):
+        source = bbg.fidelity.REPO / "crates/civvis-rules/src/rules/parameters.rs"
+        taken = re.findall(
+            r'default = "newest::<(\d+)>"\)\]\n    pub (\w+): f64,', source.read_text(encoding="utf-8")
+        )
+        self.assertEqual({name.upper(): int(value) for value, name in taken}, older.UNWRITTEN)
 
     def test_the_engine_holds_every_file(self):
         source = (bbg.fidelity.REPO / "crates/civvis-rules/src/rules.rs").read_text(encoding="utf-8")

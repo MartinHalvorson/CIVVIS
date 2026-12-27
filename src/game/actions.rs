@@ -5854,7 +5854,7 @@ impl Game {
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
         let tourism = self.great_work_tourism(pid, kind);
         let (culture, faith) = match kind {
-            "writing" => (2.0, 0.0),
+            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
             "art" | "religious_art" | "artifact" => (3.0, 0.0),
             "music" => (4.0, 0.0),
             "relic" => (0.0, 4.0),

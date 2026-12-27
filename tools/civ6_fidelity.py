@@ -1952,7 +1952,7 @@ ENGINE_PARAMETERS = {
     "TOURISM_TRADE_ROUTE_BONUS": 25,
     "TOURISM_DIFFERENT_RELIGION_REDUCTION": 50,
     "TOURISM_CULTURE_PER_CITIZEN": 100,  # one domestic tourist per 100 Culture
-    "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
+    "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # rules/parameters.rs
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
     "COMBAT_MINIMUM_DAMAGE": 1,
@@ -2616,6 +2616,11 @@ def project_governments(database: Database) -> dict[str, dict]:
         if slot:
             entry = slots.setdefault(slug(row["GovernmentType"], "GOVERNMENT_"), {})
             entry[slot] = entry.get(slot, 0) + number(row.get("NumSlots"))
+    # Before Gathering Storm the game counted each point of this three times.
+    times = next((
+        number(row.get("Value")) for row in database.rows("GlobalParameters")
+        if row["Name"] == "TOURISM_CONFLICTING_GOVERNMENT_MULTIPLIER"
+    ), 1)
     projected = {}
     for row in database.rows("Governments"):
         name = slug(row["GovernmentType"], "GOVERNMENT_")
@@ -2624,7 +2629,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
-            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
+            "tourism_intolerance": -times * number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")

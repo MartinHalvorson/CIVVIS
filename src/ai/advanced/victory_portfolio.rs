@@ -592,7 +592,6 @@ impl AdvancedAi {
         }
         let tourism = g.tourism_per_turn(pid).max(0.0);
         let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-        let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
         let native_rate = rivals
             .iter()
             .map(|other| {
@@ -600,7 +599,7 @@ impl AdvancedAi {
                     + religious * g.international_tourism_multiplier(pid, *other, true)
             })
             .sum::<f64>()
-            / (starting as f64 * crate::game::TOURISM_PER_VISITOR);
+            / g.tourism_per_visitor().max(1.0);
         let rate = native_rate;
         if rate <= 0.0 {
             return forecast;

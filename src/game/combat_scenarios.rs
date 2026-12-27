@@ -507,7 +507,8 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
     // TOURISM_CULTURE_PER_CITIZEN 100 and TOURISM_TOURISM_TO_MOVE_CITIZEN 200.
     g.players[0].culture_lifetime = 950.0;
     assert_eq!(g.domestic_tourists(0), 9);
-    assert_eq!(TOURISM_PER_VISITOR, 200.0);
+    let visitor = g.tourism_per_visitor() / g.starting_major_count() as f64;
+    assert_eq!(visitor, 200.0);
 }
 
 #[test]

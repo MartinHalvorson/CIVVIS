@@ -122,9 +122,11 @@ impl Game {
     /// GOLD_EQUIVALENT_OTHER_YIELDS          2
     /// PURCHASE_DIVISOR                      5
     /// ```
+    ///
+    /// The third is not the same in every rule set, so it stands in
+    /// [`crate::rules::Parameters`].
     pub(super) const UPGRADE_BASE_COST: f64 = 10.0;
     pub(super) const UPGRADE_MINIMUM_COST: f64 = 15.0;
-    pub(super) const UPGRADE_NET_PRODUCTION_PERCENT_COST: f64 = 100.0;
     pub(super) const GOLD_EQUIVALENT_OTHER_YIELDS: f64 = 2.0;
     pub(super) const PURCHASE_DIVISOR: f64 = 5.0;
 
@@ -207,8 +209,9 @@ impl Game {
         // scales its base by itself: a Black Army is 102 on Online, not 102.5,
         // and costs a Horseman 125 Gold, not 130.
         let whole = |cost: f64| self.game_speed.scale(cost).floor();
+        let percent = self.rules.parameters.upgrade_net_production_percent_cost;
         let net = (whole(spec.cost) - whole(from)).max(0.0)
-            * (Self::UPGRADE_NET_PRODUCTION_PERCENT_COST / 100.0)
+            * (percent / 100.0)
             * Self::GOLD_EQUIVALENT_OTHER_YIELDS;
         let bodies = match formation {
             0 => 1.0,

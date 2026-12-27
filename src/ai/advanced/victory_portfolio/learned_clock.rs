@@ -1066,14 +1066,13 @@ pub(super) fn holy_sites(g: &Game, pid: usize) -> usize {
 pub(super) fn visitor_rate(g: &Game, pid: usize, from: &[usize]) -> f64 {
     let tourism = g.tourism_per_turn(pid).max(0.0);
     let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-    let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
     from.iter()
         .map(|other| {
             (tourism - religious) * g.international_tourism_multiplier(pid, *other, false)
                 + religious * g.international_tourism_multiplier(pid, *other, true)
         })
         .sum::<f64>()
-        / (starting as f64 * crate::game::TOURISM_PER_VISITOR)
+        / g.tourism_per_visitor().max(1.0)
 }
 
 /// How fast the Culture bar rises: the most culture a turn any rival makes,

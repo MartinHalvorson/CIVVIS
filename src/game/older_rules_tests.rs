@@ -150,6 +150,45 @@ fn what_an_expansion_brought_is_not_there_before_it() {
     }
 }
 
+/// Prices and pay an expansion changed. The game's own numbers: a Swordsman asks
+/// for 50 Production more than a Warrior, and Gathering Storm charges all of it.
+#[test]
+fn prices_an_expansion_changed_are_the_older_ones() {
+    for (base, upgrade, mended, writing, visitor) in [
+        (OLDER[0], 85.0, 10.0, 4.0, 200.0),
+        (OLDER[1], 85.0, 1.0, 4.0, 150.0),
+        (BaseRuleset::Civ6, 110.0, 10.0, 2.0, 200.0),
+    ] {
+        let (mut g, city) = board(base);
+        let quoted = g.unit_upgrade_price_to(0, "warrior", "swordsman");
+        assert_eq!(quoted.unwrap().0, upgrade, "{base:?}");
+
+        let whole = g.city_max_wall_hp(&g.cities[&city]);
+        g.cities.get_mut(&city).unwrap().wall_hp = whole - 60;
+        let repair = g.wall_repair_production(&g.cities[&city]);
+        assert_eq!(repair, 60.0 / mended, "{base:?}");
+
+        let hall = crate::name!("amphitheater");
+        g.cities.get_mut(&city).unwrap().buildings.insert(hall);
+        g.board_written();
+        let culture = |g: &Game| g.city_yields(city).culture;
+        let bare = culture(&g);
+        // Everybody's was the same before Gathering Storm, and Rumi's is still.
+        g.grant_great_work(0, "writing", 2, "Rumi");
+        g.board_written();
+        let rumi = culture(&g) - bare;
+        g.grant_great_work(0, "writing", 2, "Ovid");
+        g.board_written();
+        let ovid = culture(&g) - bare - rumi;
+        // Both by what the city's mood makes of it.
+        assert!((4.0..5.0).contains(&rumi), "{base:?}: {rumi}");
+        assert!((ovid / writing - rumi / 4.0).abs() < 1e-9, "{base:?}");
+        assert_eq!(g.printed_work_tourism("writing"), writing, "{base:?}");
+
+        assert_eq!(g.tourism_per_visitor(), 2.0 * visitor, "{base:?}");
+    }
+}
+
 /// A seat is never dealt a civilization the rule set does not have, asked for or
 /// not.
 #[test]

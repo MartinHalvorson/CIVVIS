@@ -16,7 +16,6 @@
 //! where the kind has 2, and the four writers' works pay 4 Culture as well.
 
 use super::automatic_themes::{printed_yields, AutomaticThemes};
-use super::tourism::printed_work_tourism;
 use super::*;
 
 /// The types of an artist's three works, from `GreatWorks`.
@@ -543,7 +542,7 @@ impl Game {
         // on a Great Work, and a resolution that ends the kind's ends this too.
         let theme = |kind: &str| {
             if self.great_work_tourism(pid, kind) > 0.0 {
-                printed_work_tourism(kind)
+                self.printed_work_tourism(kind)
             } else {
                 0.0
             }
@@ -559,7 +558,8 @@ impl Game {
             .enumerate()
             .filter(|(place, piece)| themes.hold(*place) && !is_art(piece))
         {
-            let (culture, faith) = printed_yields(piece);
+            let writing = self.rules.parameters.great_work_of_writing;
+            let (culture, faith) = printed_yields(piece, writing);
             extras.culture += culture;
             extras.faith += faith;
             let printed = if piece.doubles_tourism { 2.0 } else { 1.0 };

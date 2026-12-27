@@ -4549,7 +4549,7 @@ impl Game {
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
-                    "writing" => ys.culture += 2.0 * count,
+                    "writing" => ys.culture += self.rules.parameters.great_work_of_writing * count,
                     "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
                     "music" | "any" => ys.culture += 4.0 * count,
                     "relic" => {

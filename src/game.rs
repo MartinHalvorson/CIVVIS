@@ -1148,7 +1148,6 @@ pub struct VictoryRaces {
     pub score: f64,
     pub score_points: i64,
 }
-pub const TOURISM_PER_VISITOR: f64 = 200.0;
 
 /// Faith for a pantheon at STANDARD speed. Read it through
 /// `Game::pantheon_faith_cost`, never directly: the number that matters is this one

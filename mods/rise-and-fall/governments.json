@@ -1,21 +1,21 @@
 {
   "autocracy": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 2
+    "tourism_intolerance": 6
   },
   "chiefdom": {
     "diplomatic_favor_per_turn": null
   },
   "classical_republic": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 1
+    "tourism_intolerance": 3
   },
   "communism": {
     "diplomatic_favor_per_turn": null,
     "effects": {
       "science_pct": null
     },
-    "tourism_intolerance": 6
+    "tourism_intolerance": 18
   },
   "corporate_libertarianism": null,
   "democracy": {
@@ -25,31 +25,31 @@
       "allied_suzerain_trade_food": null,
       "allied_suzerain_trade_production": null
     },
-    "tourism_intolerance": 3
+    "tourism_intolerance": 9
   },
   "digital_democracy": null,
   "fascism": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 5
+    "tourism_intolerance": 15
   },
   "merchant_republic": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 2
+    "tourism_intolerance": 6
   },
   "monarchy": {
     "diplomatic_favor_per_turn": null,
     "effects": {
       "walled_city_diplomatic_favor": null
     },
-    "tourism_intolerance": 3
+    "tourism_intolerance": 9
   },
   "oligarchy": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 2
+    "tourism_intolerance": 6
   },
   "synthetic_technocracy": null,
   "theocracy": {
     "diplomatic_favor_per_turn": null,
-    "tourism_intolerance": 4
+    "tourism_intolerance": 12
   }
 }

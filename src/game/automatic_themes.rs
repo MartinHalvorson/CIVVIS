@@ -37,11 +37,12 @@ fn takes(slot: &str, work: &str) -> bool {
     }
 }
 
-/// A work's Culture and Faith before anything scales them.
-pub(super) fn printed_yields(piece: &GreatWorkPiece) -> (f64, f64) {
+/// A work's Culture and Faith before anything scales them, where `writing` is
+/// the Culture of a Great Work of Writing.
+pub(super) fn printed_yields(piece: &GreatWorkPiece, writing: f64) -> (f64, f64) {
     match piece.kind.as_str() {
         "writing" if piece.doubles_tourism => (4.0, 0.0),
-        "writing" => (2.0, 0.0),
+        "writing" => (writing, 0.0),
         "art" | "religious_art" | "artifact" => (3.0, 0.0),
         "music" => (4.0, 0.0),
         "relic" => (0.0, 4.0),

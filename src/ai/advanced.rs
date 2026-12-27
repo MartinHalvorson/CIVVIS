@@ -12949,10 +12949,10 @@ impl AdvancedAi {
     ///
     /// - **Ours.** `foreign_tourists` is the sum over rivals of that rival's
     ///   accumulated tourism pressure divided by
-    ///   `starting_majors * TOURISM_PER_VISITOR`, so one more visitor from
+    ///   [`Game::tourism_per_visitor`], so one more visitor from
     ///   every rival costs that much pressure each. `tourism_per_turn` is the
     ///   pressure we add to every rival each turn, which makes our gain
-    ///   `rivals * tourism_per_turn / (majors * TOURISM_PER_VISITOR)` visitors
+    ///   `rivals * tourism_per_turn / tourism_per_visitor` visitors
     ///   a turn.
     /// - **Theirs.** A rival's domestic tourists are its lifetime culture over
     ///   a hundred, less its own citizens already travelling. Its city culture
@@ -13056,12 +13056,9 @@ impl AdvancedAi {
 
     /// Our foreign tourists at the clock.
     fn culture_forecast_ours(&self, g: &Game, pid: usize, race: &CultureRace) -> f64 {
-        // `starting_major_count` is private to the engine, so count the same
-        // set here: `foreign_tourists` divides by the STARTING majors, not the
-        // living ones, and an eliminated civilization must not shrink the
-        // price of a visitor.
-        let starting = g.players.iter().filter(|player| player.is_major()).count();
-        let per_visitor = starting as f64 * crate::game::TOURISM_PER_VISITOR;
+        // Counts the STARTING majors, not the living ones: an eliminated
+        // civilization must not shrink the price of a visitor.
+        let per_visitor = g.tourism_per_visitor();
         if per_visitor > 0.0 {
             let tourism = g.tourism_per_turn(pid);
             let pressure = race.rivals as f64 * tourism;

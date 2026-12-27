@@ -119,7 +119,8 @@ fn prices_and_distances_on_the_pages_are_the_engines() {
     let laser = lines(&rules, "projects/terrestrial_laser_station", "Effect");
     assert_eq!(figure(&laser[1]), power::TERRESTRIAL_LASER_POWER);
     let walls = lines(&rules, "projects/repair_outer_defenses", "Cost").concat();
-    let mended = format!("every {} points", turn::WALL_MENDED_PER_PRODUCTION);
+    let a_point_mends = rules.parameters.combat_heal_city_outer_defenses;
+    let mended = format!("every {a_point_mends} points");
     assert!(walls.contains(&mended), "{walls}");
 }
 

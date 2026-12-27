@@ -426,12 +426,13 @@ mod tests {
         let mut g = game();
         g.turn = 200;
         g.players[0].civics.insert(crate::name!("cold_war"));
+        let per_visitor = g.tourism_per_visitor();
         for rival in 1..4 {
             g.record_contact(0, rival);
             g.players[rival].culture_lifetime = 10_000.0;
             g.players[0]
                 .tourism_pressure
-                .insert(rival, 10.0 * 4.0 * crate::game::TOURISM_PER_VISITOR);
+                .insert(rival, 10.0 * per_visitor);
         }
         Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 200.0);
         g.players[0].science_projects.extend([

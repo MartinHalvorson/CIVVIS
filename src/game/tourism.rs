@@ -658,18 +658,6 @@ impl CityTourism {
     }
 }
 
-/// Shipped per-work Tourism: writings 2, works of art 2, artifacts 3, music 4,
-/// relics 8.
-pub(super) fn printed_work_tourism(kind: &str) -> f64 {
-    match kind {
-        "writing" | "art" | "religious_art" => 2.0,
-        "artifact" => 3.0,
-        "music" | "any" => 4.0,
-        "relic" => 8.0,
-        _ => 0.0,
-    }
-}
-
 /// The name the Heritage Organization has for a kind of Great Work.
 fn law_target(kind: &str) -> &str {
     if kind == "religious_art" {
@@ -702,8 +690,8 @@ impl Game {
 
     /// Tourism that makes one visitor. Counts the seats, so a caller walking
     /// every pair reads it once rather than once per pair.
-    fn tourism_per_visitor(&self) -> f64 {
-        self.starting_major_count() as f64 * TOURISM_PER_VISITOR
+    pub(crate) fn tourism_per_visitor(&self) -> f64 {
+        self.starting_major_count() as f64 * self.rules.parameters.tourism_tourism_to_move_citizen
     }
 
     fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
@@ -2145,6 +2133,19 @@ impl Game {
         self.city_tourism(pid).iter().map(CityTourism::total).sum()
     }
 
+    /// Shipped per-work Tourism: writings 2 (4 before Gathering Storm), works of
+    /// art 2, artifacts 3, music 4, relics 8.
+    pub(super) fn printed_work_tourism(&self, kind: &str) -> f64 {
+        match kind {
+            "writing" => self.rules.parameters.great_work_of_writing,
+            "art" | "religious_art" => 2.0,
+            "artifact" => 3.0,
+            "music" | "any" => 4.0,
+            "relic" => 8.0,
+            _ => 0.0,
+        }
+    }
+
     pub(super) fn great_work_tourism(&self, pid: usize, kind: &str) -> f64 {
         self.great_work_tourism_with(pid, kind, 0.0)
     }
@@ -2176,7 +2177,7 @@ impl Game {
             return 0.0;
         }
         let pct = 100.0 + self.great_work_tourism_pct(pid, kind) + local_pct;
-        (printed_work_tourism(kind) * pct / 100.0).trunc()
+        (self.printed_work_tourism(kind) * pct / 100.0).trunc()
     }
 
     /// Culture victory: visiting tourists must exceed the largest rival
@@ -2215,14 +2216,18 @@ impl Game {
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
         let made = self.turn;
+        let writing = self.rules.parameters.great_work_of_writing;
         let pieces = &mut self.players[pid].great_work_pieces;
         let earlier = pieces
             .iter()
             .filter(|piece| piece.kind == kind && piece.creator == creator)
             .count();
+        let piece = GreatWorkPiece::new(kind, era, creator, earlier);
         pieces.push(GreatWorkPiece {
             made,
-            ..GreatWorkPiece::new(kind, era, creator, earlier)
+            // Before Gathering Storm every writing pays what its best ones do.
+            doubles_tourism: piece.doubles_tourism && (kind != "writing" || writing < 4.0),
+            ..piece
         });
     }
 
