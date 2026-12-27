@@ -5863,6 +5863,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// A person is at the table and one computer seat was dealt Religion, so
+    /// the others leave it to that one. See
+    /// `advanced/one_faith_at_the_table.rs`.
+    table_has_one_faith: bool,
     /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
     /// city it still owes spends a charge there first. See
     /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
@@ -10663,6 +10667,7 @@ mod nusantara_settles_the_shore;
 mod obsolete_army_holds_its_upgrade_gold;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
+mod one_faith_at_the_table;
 mod one_upgrade_lifts_every_city;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
