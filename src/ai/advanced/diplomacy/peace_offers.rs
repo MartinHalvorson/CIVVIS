@@ -16,6 +16,10 @@ enum PeaceReason {
     ReclaimsACityState { minor: usize, envoys: i64 },
     /// See `home_front_truce.rs`.
     HomeFront { city: u32 },
+    /// Fighting two+ majors while another enemy is a materially larger or
+    /// homeland/victory threat: consolidate by making peace on the weaker
+    /// secondary front.
+    ConsolidateTwoFront { primary: usize },
     /// `stalled-surge-takes-the-peace`: turns since the air surge declared.
     StalledSurge { age: u32 },
     /// They are too strong for us: in the war board's words where it judges
@@ -105,6 +109,9 @@ impl AdvancedAi {
         }
         if let Some(city) = self.home_front_truce_city(g, pid, rival, plan) {
             reasons.push(PeaceReason::HomeFront { city });
+        }
+        if let Some(primary) = self.secondary_war_front_threat(g, pid, rival, plan, my_power) {
+            reasons.push(PeaceReason::ConsolidateTwoFront { primary });
         }
         if let Some(age) = stalled_surge {
             reasons.push(PeaceReason::StalledSurge { age });
@@ -227,8 +234,13 @@ impl AdvancedAi {
         if self.culture_leader_war_is_kept(g, pid, rival) {
             return true;
         }
-        // A threatened Science seat asks whatever stands to be won.
-        if reasons.contains(&PeaceReason::ScienceInDanger) {
+        // A threatened Science seat or a two-front consolidation asks whatever
+        // stands to be won on the weaker side front.
+        if reasons.contains(&PeaceReason::ScienceInDanger)
+            || reasons
+                .iter()
+                .any(|reason| matches!(reason, PeaceReason::ConsolidateTwoFront { .. }))
+        {
             return false;
         }
         // An open city of theirs is ours to take within a few turns. See
@@ -390,6 +402,10 @@ impl AdvancedAi {
                 "a local capturer threatens {} while a second war is open",
                 g.cities[city].name
             ),
+            PeaceReason::ConsolidateTwoFront { primary } => format!(
+                "consolidating two-front war to focus on primary threat {}",
+                g.players[*primary].civ
+            ),
             PeaceReason::StalledSurge { age } => format!(
                 "stalled-surge-takes-the-peace: the air surge declared this war {age} turns ago and the campaign has not advanced in {} turns",
                 g.turn.saturating_sub(self.last_campaign_progress)
@@ -430,4 +446,110 @@ impl AdvancedAi {
             PeaceReason::Stalled => "the war has stalled".to_string(),
         }
     }
+
+    /// When fighting two or more major civilizations, identify whether `rival`
+    /// is a weaker secondary front we should make peace with so our army can
+    /// concentrate on a materially more dangerous primary enemy (`Some(primary)`).
+    ///
+    /// Guarded on `self.plays_planning_rules()` so legacy and frozen rival
+    /// chairs stay unchanged.
+    pub(super) fn secondary_war_front_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        plan: &StrategicPlan,
+        my_power: f64,
+    ) -> Option<usize> {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || self.forced_target_player.is_some()
+            || !g.is_at_war(pid, rival)
+            || g.fight_to_the_last(pid, rival)
+            || g.emergency_war_pair(pid, rival)
+            || !g
+                .players
+                .get(rival)
+                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            || self.urgent_victory_threat(g, rival)
+            || self.last_capital_war_kept(g, pid, rival)
+            || self.faith_war_keeps_the_war(g, pid, rival)
+            || self
+                .domination_finish_front(g, pid)
+                .is_some_and(|(target, _)| target == rival)
+        {
+            return None;
+        }
+        // Finish taking an enemy city that is literally about to fall right now
+        // before signing peace on that front.
+        let rival_city_about_to_fall = g.cities.values().any(|city| {
+            city.owner == rival
+                && city.hp <= 40
+                && city.wall_hp == 0
+                && g.units.values().any(|unit| {
+                    unit.owner == pid
+                        && unit.hp >= 30
+                        && g.wdist(unit.pos, city.pos) <= 2
+                        && g.rules.units[unit.kind].is_melee_capable()
+                })
+        });
+        if rival_city_about_to_fall {
+            return None;
+        }
+
+        let sight = g.player_vision_frame(pid);
+        let rival_power = g.military_power(rival);
+        let own_cities = g.player_city_ids(pid);
+        let enemy_at_our_gates = |enemy: usize| -> bool {
+            g.units.values().any(|unit| {
+                unit.owner == enemy
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.sees(&sight, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+                    && own_cities.iter().any(|cid| {
+                        let city = &g.cities[cid];
+                        let under_pressure = plan.threatened_city == Some(*cid)
+                            || city.hp < 200
+                            || (city.last_attacked > 0
+                                && g.turn.saturating_sub(city.last_attacked) <= 4);
+                        let radius = if under_pressure { 6 } else { 4 };
+                        g.wdist(unit.pos, city.pos) <= radius
+                    })
+            })
+        };
+        let rival_at_gates = enemy_at_our_gates(rival);
+
+        g.players
+            .iter()
+            .filter(|p| {
+                p.id != pid
+                    && p.id != rival
+                    && p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && g.is_at_war(pid, p.id)
+            })
+            .filter_map(|other| {
+                let other_power = g.military_power(other.id);
+                let other_urgent = self.urgent_victory_threat(g, other.id);
+                let other_at_gates = enemy_at_our_gates(other.id);
+                let homeland_threat =
+                    other_at_gates && (!rival_at_gates || other_power >= rival_power * 1.15);
+                let stronger_invader =
+                    other_power >= my_power * 0.85 && other_power >= rival_power * 1.40;
+                (other_urgent || homeland_threat || stronger_invader).then_some((
+                    other_urgent,
+                    other_at_gates,
+                    (other_power * 100.0) as i64,
+                    other.id,
+                ))
+            })
+            .max()
+            .map(|(_, _, _, other_id)| other_id)
+    }
 }
+
+#[cfg(test)]
+#[path = "two_front_peace_tests.rs"]
+mod two_front_peace_tests;

@@ -21,11 +21,17 @@ impl AdvancedAi {
             let affordable = g.players[pid].gold >= deal.request_gold + deal.request_gpt
                 && (deal.request_gpt <= 0.0
                     || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
+            let secondary_front_white_peace = deal.peace
+                && deal.request_gold <= 0.0
+                && deal.request_gpt <= 0.0
+                && self
+                    .secondary_war_front_threat(g, pid, deal.from, plan, g.military_power(pid))
+                    .is_some();
             // `edge-unit-rushes-from-the-capital`: the rush takes no friendship
             // from the owner of its target and no peace from the rival its war
             // is pressing. See `advanced/edge_unit_takes_the_soft_city.rs`.
             let accept = affordable
-                && worth >= 0.0
+                && (worth >= 0.0 || secondary_front_white_peace)
                 && !(deal.peace && self.refuses_peace_from(g, pid, deal.from, plan))
                 && !self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
             if deal.peace && !accept {
@@ -66,6 +72,12 @@ impl AdvancedAi {
 
     /// Whether what we are fighting `rival` for is worth more than any peace.
     fn refuses_peace_from(&self, g: &Game, pid: usize, rival: usize, plan: &StrategicPlan) -> bool {
+        if self
+            .secondary_war_front_threat(g, pid, rival, plan, g.military_power(pid))
+            .is_some()
+        {
+            return false;
+        }
         self.holds_air_front(g, pid, rival, plan)
             || self.faith_war_keeps_the_war(g, pid, rival)
             || self.culture_leader_war_is_kept(g, pid, rival)
