@@ -1,5 +1,6 @@
 """Exercise the local proof harness without starting the game or writing to Steam."""
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
@@ -81,10 +82,38 @@ class TrialTests(unittest.TestCase):
                 compare()
             self.assertEqual(len(starts), 4)
 
+    def test_late_matched_opening_is_the_second_round_even_when_turn_one_is_skipped(self):
+        folder = self.root / "late"
+        starts = []
+
+        def play(game):
+            if game.number == 1:
+                game.first, game.until = 208, 210
+                auto = game.root / w.lab.DOCUMENTS / "Saves/Single/auto"
+                auto.mkdir(parents=True)
+                (auto / "AutoSave_0209.Civ6Save").write_bytes(b"late")
+            starts.append((game.first, game.until, game.opening, game.map_script, game.start_era))
+            return {"timing": {}}
+
+        def compare(era="ERA_INFORMATION", script="InlandSea.lua"):
+            return w.matched(folder, self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], 3,
+                             map_script=script, start_era=era)
+
+        with patch.object(w.Trial, "exercise", play), patch.object(w.lab, "leave_seat"):
+            compare()
+            compare()
+            self.assertEqual(starts, [(208, 210, None, "InlandSea.lua", "ERA_INFORMATION")]
+                             + [(209, 211, b"late", "InlandSea.lua", "ERA_INFORMATION")] * 2)
+            for mismatch in (dict(era="ERA_ANCIENT"), dict(era="ERA_MODERN"), dict(script="Continents.lua")):
+                with self.assertRaisesRegex(ValueError, "settings"):
+                    compare(**mismatch)
+            self.assertEqual(len(starts), 3)
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for wanted in ((), modes):
-            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted)
+            game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, modes=wanted,
+                           map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
                 (game.root / w.lab.DOCUMENTS / "Mods").mkdir(parents=True)
@@ -94,6 +123,9 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(given, set(wanted))
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
+                self.assertEqual(front["MapScript"], "InlandSea.lua")
+                self.assertEqual(front["StartEra"], "ERA_INFORMATION")
+                self.assertIn("GameConfiguration.SetStartEra(cfg.StartEra)", w.lab.MENU)
                 raise RuntimeError("far enough")
 
             with patch.object(w, "available"), patch.object(w.lab, "make_home", home), \
@@ -102,6 +134,73 @@ class TrialTests(unittest.TestCase):
             w.shutil.rmtree(game.root)
         self.assertNotIn("GAMEMODE_RANDOM", w.MODES)
         self.assertEqual(len(w.MODES), 8)
+
+    def test_late_start_tracks_the_host_turn_on_a_fresh_game_and_on_reload(self):
+        def trial(first, last):
+            return w.Trial(self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], last,
+                           first=first, start_era="ERA_INFORMATION")
+
+        new, loaded = trial(1, 4), trial(210, 211)
+        with patch.object(w.lab.Game, "turn", side_effect=[-1, 208, 209, 210, 211]):
+            self.assertEqual([new.turn() for _ in range(3)], [-1, 208, 209])
+            self.assertEqual([loaded.turn() for _ in range(2)], [210, 211])
+        self.assertEqual((new.first, new.until), (208, 211))
+        self.assertEqual((loaded.first, loaded.until), (210, 211))
+
+    def test_board_requires_observed_era_origin_and_edges_even_after_reload(self):
+        log = self.root / "Automation.log"
+        game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], 211, first=210,
+                       map_script="InlandSea.lua", start_era="ERA_INFORMATION")
+        human = dict(map="InlandSea.lua", size="MAPSIZE_DUEL", walled=True)
+        good = "CIVVISLAB board 208 ERA_INFORMATION false\n"
+        log.write_text(good * 2, encoding="utf-8")
+        self.assertEqual(game.board(log, human)["origin"], 208)
+        for changed in (dict(map="Continents.lua"), dict(size="MAPSIZE_SMALL"), dict(walled=None)):
+            with self.assertRaisesRegex(ValueError, "board"):
+                game.board(log, human | changed)
+        for wrong in ("", good + good.replace("208", "209"), good.replace("208", "1"),
+                      good.replace("INFORMATION", "ANCIENT"), good.replace("false", "true")):
+            log.write_text(wrong, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "board"):
+                game.board(log, human)
+
+    def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
+        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
+        report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
+                      ruleset=w.RULESETS[0], modes=["GAMEMODE_HEROES"])
+        who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
+                   ruleset=report["ruleset"], modes=report["modes"])
+
+        def observed(seat, turns):
+            stream = []
+            for index, t in enumerate(turns):
+                prefix = [dict(seat=1, turn=t)]
+                if not index and seat:
+                    prefix.append(seat)
+                prefix.append(dict(kind="state", turn=t))
+                stream.append((b"".join(json.dumps(e).encode() + b"\n" for e in prefix), b"reply"))
+            w.check_board(1, stream, report)
+
+        observed(who, [3, 4])
+        for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
+                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}):
+            with self.assertRaisesRegex(ValueError, "board"):
+                observed(who | changed, [3, 4])
+        for turns in ([210, 211], [1, 2], [4, 3], [3]):
+            with self.assertRaisesRegex(ValueError, "round"):
+                observed(who, turns)
+        with self.assertRaisesRegex(ValueError, "board"):
+            observed(None, [3, 4])
+
+    def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 4, relative=True)
+        text = target.read_text(encoding="utf-8")
+        self.assertIn("GameConfiguration.GetStartTurn()", text)
+        self.assertIn("+1<=4", text)
+        self.assertIn("CIVVISLAB board ", text)
 
     def test_opening_never_replaces_an_existing_directory(self):
         with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
@@ -219,6 +318,16 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_in_a_late_start_the_draw_is_due_by_its_second_round(self):
+        log = self.root / "Automation.log"
+        draw = "CIVVISLAB draw 208 1=jack nil\nCIVVISLAB draw 209 1=jack 1=jack\nCIVVISLAB draw 210 1=jack 1=jack\n"
+        log.write_text(draw)
+        self.assertEqual(w.draw(log, 208, 210, [1], origin=208), "1=jack")
+        log.write_text(draw.replace("209 1=jack 1=jack", "209 1=jack nil"))
+        with self.assertRaisesRegex(ValueError, "saved seats"):
+            w.draw(log, 208, 210, [1], origin=208)
+        self.assertEqual(w.draw(log, 210, 210, [1], origin=208), "1=jack")
+
     def test_turns_after_the_opening_must_match_the_draw_in_the_save(self):
         log = self.root / "Automation.log"
         hand = "1=jack,2=siege"
@@ -253,11 +362,17 @@ class TrialTests(unittest.TestCase):
         with log.open("a") as f:
             f.write(f"GameplayScripts - Registering {script}\n")
         events = t.out / "events.jsonl"
-        events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2"}\n')
+        events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2",'
+                          '"map":"Continents.lua","size":"MAPSIZE_DUEL"}\n')
+        (t.out / "Automation.log").write_text("CIVVISLAB board 1 ERA_ANCIENT true\n")
         result = dict(first=1, last=1, reported_applied=1)
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
             self.assertEqual(t.report()["lineup"], "site")
+            with patch.object(t, "native", self.root / "worker"), \
+                    patch("workshop_live_replay.capture", return_value={1: [(b'{"turn":1}\n', b"reply")]}):
+                with self.assertRaisesRegex(ValueError, "missing board"):
+                    t.report()
             t.live_rules = True
             with self.assertRaisesRegex(ValueError, "tactical profile"):
                 t.report()

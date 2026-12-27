@@ -114,10 +114,14 @@ makes of each mode:
 * **Tech and Civic Shuffle.** It plans on the real prerequisites of every
   technology the game has revealed. A civic is chosen from the ordinary tree,
   and Civ VI's own route leads there.
-* **Monopolies and Corporations.** It builds Industries. A city with a
-  Corporation can make its luxury's Product when the project is available.
-  The rival can move a specific copy to another city's empty Product slot.
-  A transfer shares the turn's allowance for moving Great Works.
+* **Monopolies and Corporations.** It builds Industries. When the planner
+  chooses a Corporation, the rival recruits a Great Merchant and sends that
+  individual to the chosen Industry. The Merchant resumes ordinary work
+  if the site is lost or the trip takes 12 turns. Civ VI checks the build
+  on arrival. A city with a Corporation can make its luxury's Product when
+  the project is available. The rival can move a specific copy to another
+  city's empty Product slot. A transfer shares the turn's allowance for
+  moving Great Works.
 * **Secret Societies.** The rival spends its first free Governor Title on a
   society it has met. Culture and Religion prefer the Voidsingers. From the
   Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of

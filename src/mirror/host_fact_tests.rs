@@ -766,6 +766,7 @@ fn physical_great_people_without_activation_plots_reach_production_planning() {
             id: 77,
             kind: "UNIT_GREAT_SCIENTIST".to_string(),
             great_person: Some(StateGreatPerson {
+                corporation_site: None,
                 individual: Some("GREAT_PERSON_INDIVIDUAL_HILDEGARD_OF_BINGEN".to_string()),
                 class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                 required_district: Some("DISTRICT_HOLY_SITE".to_string()),
@@ -820,6 +821,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 78,
                 kind: "UNIT_GREAT_SCIENTIST".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string()),
                     class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                     required_district: Some("DISTRICT_THEATER".to_string()),
@@ -836,6 +838,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 79,
                 kind: "UNIT_GREAT_ENGINEER".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_JAMES_OF_ST_GEORGE".to_string()),
                     class: Some("GREAT_PERSON_CLASS_ENGINEER".to_string()),
                     required_district: Some("DISTRICT_CITY_CENTER".to_string()),
@@ -886,6 +889,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
 fn a_slot_starved_person_with_highlighted_plots_is_still_a_need() {
     let mut game = crate::game::Game::new_full(1, 20, 14, 95_104, 80, 0, false);
     let person = |empty_slots: Option<u32>, can_activate: bool| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_MARK_TWAIN".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
@@ -969,6 +973,7 @@ fn every_offered_plot_full_is_a_need_however_many_slots_the_empire_owns() {
         slot_open: Some(false),
     };
     let writer = |empty_slots: Option<u32>| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_HG_WELLS".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
