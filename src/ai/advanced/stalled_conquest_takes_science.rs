@@ -361,9 +361,27 @@ impl AdvancedAi {
                 return;
             }
         }
-        let Some(lane) = self.stalled_conquest_lane(g, pid) else {
+        let Some(mut lane) = self.stalled_conquest_lane(g, pid) else {
             return;
         };
+        // SCRATCH: what a stalled conquest leaves for, every second seat.
+        match crate::ai::hx("HX_SIEGE", pid).unwrap_or(0.0) as i32 {
+            1 => lane = VictoryTarget::Science,
+            2 => {
+                self.play_industry_first();
+                self.victory_target = None;
+                self.forced_target_player = None;
+                self.chose_its_lane = false;
+                self.plan = None;
+                return;
+            }
+            3 => lane = VictoryTarget::Diplomacy,
+            4 => {
+                self.play_industry_first();
+                lane = VictoryTarget::Science;
+            }
+            _ => {}
+        }
         think!(self.journal(), Strategy, Strategy,
                "Handing the Domination lane to {}", lane.as_str();
                "stalled-conquest-takes-science: turn {} and no rival capital is ours; a Domination victory needs every one",
