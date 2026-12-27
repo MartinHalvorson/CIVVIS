@@ -61,7 +61,7 @@ fn coast() -> (Game, AdvancedAi, u32) {
 fn builder_walks_away_from_the_job_to_embark_and_reaches_it() {
     let (mut g, mut ai, uid) = coast();
     let first = g.route_step(uid, JOB, 0).unwrap();
-    assert_eq!(first, (10, 8));
+    assert_eq!(first, WEST, "the road goes round by the beach");
     assert_eq!(detour(&ai, &g, 0, uid, first, JOB), Some(WEST));
     let mut path = vec![START];
     for _ in 0..12 {

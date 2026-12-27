@@ -21,11 +21,20 @@ impl Game {
                 self.complete_unit(pid, cid, item, *unit, *formation)
             }
             Item::Building { building } => {
+                if !self.cities[&cid].buildings.contains(building) {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
                 self.complete_building(pid, cid, *building);
                 true
             }
             Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
-            Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
+            Item::Wonder { wonder, pos } => {
+                let finished = self.complete_wonder(pid, cid, *wonder, *pos);
+                if finished {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
+                finished
+            }
             Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
             Item::Project { project } => self.complete_project(pid, cid, item, *project),
             Item::Product { product } => self.complete_product(pid, cid, *product),
@@ -135,6 +144,9 @@ impl Game {
         if effect("reactor_accident_risk") > 0.0 {
             city.reactor_age = 0;
         }
+        if effect("coastal_city_housing") > 0.0 {
+            city.keepsakes.lighthouse_came_first = 0;
+        }
         self.drop_work_excluded_by(cid, building);
         self.note_dedicated_building(pid, &building, &spec);
         self.note_building_completed_moments(pid, &building);
@@ -219,12 +231,17 @@ impl Game {
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        // Its foundation's price, or today's where it never had one.
+        let item = Item::District { district, pos };
+        let price = self.item_cost_for_city(pid, cid, &item);
         self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
+        city.district_prices.retain(|(name, _)| *name != district);
+        city.district_prices.push((district, price));
         if self.district_is_family(district, crate::name!("dam")) {
             self.clear_dams_that_lost_the_river(pos);
         }
@@ -339,6 +356,7 @@ impl Game {
         if repair != "district" {
             if !city.ruined.remove(&repair) {
                 city.pillaged_buildings.remove(&repair);
+                city.repaid_buildings.remove(&repair);
                 city.building_eras.insert(repair, self.world_era);
             }
             return true;

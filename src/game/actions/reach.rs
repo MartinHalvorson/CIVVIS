@@ -141,6 +141,7 @@ impl Game {
             | Action::MoveTo { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
+            | Action::Jump { unit, .. }
             | Action::AirPatrol { unit, .. } => return self.watch_step([Some(*unit), None]),
             Action::Swap { unit, other } => return self.watch_step([Some(*unit), Some(*other)]),
             Action::Produce { city, item } => return self.watch_order(pid, *city, item),

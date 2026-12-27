@@ -27,12 +27,25 @@ pub(in crate::game) struct PlacedDistrict {
     /// The district it is, or the one it stands in for.
     pub(in crate::game) family: Name,
     pub(in crate::game) pos: Pos,
+    specialty: bool,
     pub(in crate::game) works: bool,
 }
 
 pub(in crate::game) struct PlacedDistricts(SmallList<PlacedDistrict, 16>);
 
 impl PlacedDistricts {
+    #[inline]
+    pub(in crate::game) fn working(&self) -> impl Iterator<Item = &PlacedDistrict> {
+        self.0.iter().filter(|placed| placed.works)
+    }
+
+    /// How many specialty districts work, as
+    /// `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` counts them.
+    #[inline]
+    pub(in crate::game) fn working_specialties(&self) -> usize {
+        self.working().filter(|placed| placed.specialty).count()
+    }
+
     /// Whether what stands in `seat` works, as far as its district goes.
     #[inline]
     pub(in crate::game) fn seat_works(&self, seat: Seat) -> bool {
@@ -58,6 +71,7 @@ impl Game {
             name: crate::name!("city_center"),
             family: crate::name!("city_center"),
             pos: city.pos,
+            specialty: false,
             works: false,
         });
         for (&name, &pos) in &city.districts {
@@ -65,6 +79,7 @@ impl Game {
                 name,
                 family: self.rules.district_family_of(name),
                 pos,
+                specialty: self.rules.districts[name].specialty,
                 works: self.district_is_active(city, name, pos),
             });
         }

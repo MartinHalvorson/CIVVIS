@@ -85,7 +85,7 @@ fn the_museum_scales_with_the_terrain_classes_of_swedens_cities() {
     let (mut game, site) = sweden_after_nationalism(41_102);
     let mut on = AdvancedAi::new();
     on.enable_sweden_builds_open_air_museums();
-    assert_eq!(AdvancedAi::open_air_museum_terrain_classes(&game, 0), 1);
+    assert_eq!(game.kinds_of_terrain_settled(0), 1);
     let one = on.open_air_museum_value(&game, 0, site, "open_air_museum", GrandStrategy::Culture);
     // A second city centre on Tundra Hills adds the Tundra class; a third on
     // Plains adds nothing.
@@ -109,7 +109,7 @@ fn the_museum_scales_with_the_terrain_classes_of_swedens_cities() {
         game.place_city(0, pos, None);
     }
     assert_eq!(game.player_city_ids(0).len(), 3);
-    assert_eq!(AdvancedAi::open_air_museum_terrain_classes(&game, 0), 2);
+    assert_eq!(game.kinds_of_terrain_settled(0), 2);
     let two = on.open_air_museum_value(&game, 0, site, "open_air_museum", GrandStrategy::Culture);
     // 2 Culture at the Culture lane's 4.2 plus 2 Tourism at 35, per class.
     assert!(

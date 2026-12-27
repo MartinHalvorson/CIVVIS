@@ -103,7 +103,7 @@ const WORDS: &[(&str, &str)] = &[
      "+{} Gold on each Trade Route from this city to another civilization for every Luxury there"),
     // Resources and Power.
     ("iron_per_turn", "+{} Iron a turn"),
-    ("strategic_resource_accumulation", "+{} a turn of each Strategic resource this city has improved"),
+    ("strategic_resource_accumulation", "Every source of a Strategic resource in this city gives {} more a turn for each different kind the city has improved"),
     ("strategic_stockpile", "Room to store {} more of each Strategic resource (at Standard speed)"),
     ("product_slots", "{} slots for Products, in the Monopolies and Corporations mode"),
     ("coal_per_power", "1 Coal makes {power_generated} Power for cities within {regional_range} tiles that need it"),
@@ -196,7 +196,7 @@ const WORDS: &[(&str, &str)] = &[
      "Your Relics and Holy Cities keep their full Tourism against players with The Enlightenment"),
     ("seaside_resort_tourism_pct", "+{}% Tourism from your Seaside Resorts"),
     ("city_improvement_park_tourism_pct", "+{}% Tourism from this city's improvements and National Parks"),
-    ("rock_concert_tourism", "A Rock Band's concert here starts at {} Tourism"),
+    ("rock_concert_tourism", "A Rock Band's concert here is worth {} Tourism more"),
 ];
 
 /// The effects that say who can build it rather than what it does.

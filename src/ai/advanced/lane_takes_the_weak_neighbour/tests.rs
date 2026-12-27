@@ -175,6 +175,22 @@ fn a_city_taken_restarts_the_clock() {
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
 }
 
+/// Game 10 on film: the neighbour's cities fell to others while we marched.
+#[test]
+fn a_city_somebody_else_took_before_our_war_does_not() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.take_the_weak_neighbour(&g, 0);
+    let patience = g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
+    g.turn += patience - 1;
+    let taken = g.player_city_ids(1)[1];
+    g.cities.get_mut(&taken).unwrap().owner = 2;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    g.turn += 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
+}
+
 #[test]
 fn the_stalled_conquest_clock_leaves_it_alone() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);

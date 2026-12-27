@@ -1,0 +1,214 @@
+"""Exercise the local proof harness without starting the game or writing to Steam."""
+import hashlib
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workshop_trial as w  # noqa: E402
+
+
+class TrialTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(tempfile.TemporaryDirectory(prefix="game test "))
+        self.root = Path(self.root)
+        self.enterContext(patch.object(w.lab, "LAB", self.root))
+        self.trial = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1)
+
+    def test_cpu_clock_and_unavailable_samples(self):
+        with patch.object(w.subprocess, "run", return_value=SimpleNamespace(stdout=" 01:20.45\n")) as ps:
+            self.assertEqual(w.process_cpu(71), 80.45)
+            self.assertEqual(ps.call_args.args[0][-1], "71")
+            ps.return_value.stdout = "1:02:03.4"
+            self.assertAlmostEqual(w.process_cpu(71), 3723.4)
+            ps.return_value.stdout = ""
+            self.assertIsNone(w.process_cpu(71))
+            ps.side_effect = OSError("gone")
+            self.assertIsNone(w.process_cpu(71))
+
+    def test_timing_omits_missing_rounds_and_separates_loading(self):
+        t = self.trial
+        t.first, t.until, t.launched, t.process = 2, 4, 10.0, SimpleNamespace(pid=7)
+        with patch.object(w.lab.Game, "turn", side_effect=[-1, 1, 2, 2, 4, 5]), \
+                patch.object(w.time, "monotonic", side_effect=[25, 30, 34]), \
+                patch.object(w, "process_cpu", side_effect=[4.5, 17.0]) as cpu:
+            self.assertEqual([t.turn() for _ in range(5)], [-1, 1, 2, 2, 4])
+            self.assertIsNone(t.timing())
+            self.assertEqual(t.turn(), 5)
+            self.assertEqual(cpu.call_count, 2)
+        self.assertEqual(t.timing(), dict(load_wall_s=15, load_cpu_s=4.5, rounds_wall_s=9,
+                                         rounds_cpu_s=12.5, round_wall_s=[None, None, 4]))
+        t.marks[2] = 25, None
+        self.assertIsNone(t.timing()["rounds_cpu_s"])
+
+    def test_matched_reloads_the_same_bytes_in_both_trials_and_verifies_draw(self):
+        folder = self.root / "opening"
+        starts = []
+        roster = ["1=jack"]
+        raw = b"game bytes"
+
+        def play(game):
+            starts.append((game.first, game.until, game.opening))
+            game.draw = roster[0]
+            if game.first == 1:
+                auto = game.root / w.lab.DOCUMENTS / "Saves/Single/auto"
+                auto.mkdir(parents=True)
+                (auto / "AutoSave_0002.Civ6Save").write_bytes(raw)
+            return {"timing": {"rounds_cpu_s": 2}}
+
+        def compare(size="MAPSIZE_DUEL"):
+            return w.matched(folder, self.root / "stage", size, "site", w.RULESETS[0], 5)
+
+        with patch.object(w.Trial, "exercise", play), patch.object(w.lab, "leave_seat"):
+            self.assertEqual(compare()["opening_sha256"], hashlib.sha256(raw).hexdigest())
+            compare()
+            self.assertEqual(starts, [(1, 3, None), (2, 6, raw), (2, 6, raw)])
+            roster[0] = "1=siege"
+            with self.assertRaisesRegex(ValueError, "assignment"):
+                compare()
+            with self.assertRaisesRegex(ValueError, "settings"):
+                compare("MAPSIZE_TINY")
+            (folder / "AutoSave_0002.Civ6Save").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "different opening"):
+                compare()
+            self.assertEqual(len(starts), 4)
+
+    def test_opening_never_replaces_an_existing_directory(self):
+        with patch.object(w.Trial, "exercise") as play, self.assertRaisesRegex(ValueError, "local trial"):
+            w.matched(self.root, self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 5)
+        play.assert_not_called()
+
+    def test_simulated_player_never_follows_a_borrowed_seat(self):
+        source = Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua"
+        target = self.root / "Agent.lua"
+        target.write_bytes(source.read_bytes())
+        w.gate_human(self.root, 3)
+        text = target.read_text(encoding="utf-8")
+        self.assertIn("rivals = true", text)
+        self.assertIn("Game.GetLocalPlayer()==0 and (Game.GetCurrentGameTurn() or 0)<=3", text)
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 3)
+        target.write_bytes(source.read_bytes())
+        (self.root / "Another.lua").write_bytes(source.read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 3)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+
+    def test_compact_controller_is_gated_and_mixed_copies_are_ambiguous(self):
+        agent = self.root / "Agent.lua"
+        original = self.root / "Original.lua"
+        rendered = w.install.prelude({"RunTag": "trial"}) + w.install.agent_body()
+        agent.write_text(rendered, encoding="utf-8")
+        original.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
+        self.assertEqual(agent.read_text(encoding="utf-8"), rendered)
+        original.unlink()
+        w.gate_human(self.root, 7)
+        gated = agent.read_text(encoding="utf-8")
+        self.assertIn("rivals = true", gated)
+        self.assertIn("Game.GetLocalPlayer()==0 and (Game.GetCurrentGameTurn() or 0)<=7", gated)
+        with self.assertRaisesRegex(RuntimeError, "isolate"):
+            w.gate_human(self.root, 7)
+
+    def test_expected_seats_include_the_last_player_and_respect_split(self):
+        self.assertEqual(w.seats("MAPSIZE_DUEL", "siege"), [1])
+        self.assertEqual(w.seats("MAPSIZE_TINY", "split"), [1, 3])
+        self.assertEqual(w.seats("MAPSIZE_HUGE", "site"), list(range(1, 12)))
+
+    def test_only_one_item_is_hidden_only_for_the_trial(self):
+        item = self.root / w.rivals.PUBLIC_ITEM
+        with patch.object(w, "available"), patch.object(w.lab.env, "macos_workshop_dir", return_value=self.root), \
+                patch.object(w.lab, "program", return_value=self.root / "Civ6"):
+            normal = w.lab.Game(1, self.root, None, 1)
+            self.assertEqual(self.trial.launch_command(), normal.launch_command())
+            item.mkdir()
+            (item / "do-not-touch").write_bytes(b"ok")
+            cmd = self.trial.launch_command()
+            self.assertEqual(cmd[0], "/usr/bin/sandbox-exec")
+            self.assertIn(f"ITEM={item.resolve()}", cmd)
+            self.assertIn("deny file-read*", cmd[-2])
+            self.assertEqual(normal.launch_command(), [cmd[-1]])
+            self.assertEqual((item / "do-not-touch").read_bytes(), b"ok")
+
+    def test_stops_on_other_games_halt_or_recent_keyboard_input(self):
+        with patch.object(w.gamelock, "operator_halt_description", return_value="operator halt"), \
+                patch.object(w.lab, "seat_taken") as check:
+            with self.assertRaisesRegex(RuntimeError, "operator halt"):
+                w.available()
+            check.assert_not_called()
+        with patch.object(w.gamelock, "operator_halt_description", return_value=None), \
+                patch.object(w.lab, "seat_taken", return_value="another game") as check, \
+                patch.object(w.operator_presence, "hid_idle_seconds", return_value=0):
+            with self.assertRaisesRegex(RuntimeError, "another game"):
+                w.available()
+            check.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "desktop"):
+                w.available()
+
+    def test_failure_releases_the_lock_and_removes_only_the_private_home(self):
+        key = w.lab.SEAT
+        with patch.object(w.lab, "leave_seat") as leave, self.assertRaisesRegex(RuntimeError, "failed"), w.profile():
+            private = w.lab.LAB
+            self.assertNotEqual(private, self.root)
+            raise RuntimeError("failed")
+        leave.assert_called_once_with()
+        self.assertFalse(private.exists())
+        self.assertEqual(w.lab.LAB, self.root)
+        self.assertEqual(w.lab.SEAT, key)
+        self.assertTrue(self.root.is_dir())
+
+    def test_turns_after_the_opening_must_match_the_draw_in_the_save(self):
+        log = self.root / "Automation.log"
+        hand = "1=jack,2=siege"
+        for first in (1, 2):
+            lines = [f"CIVVISLAB draw {t} {hand} {hand}" for t in (2, 3)]
+            log.write_text("\n".join(lines + lines[-1:]))
+            self.assertEqual(w.draw(log, first, 3, [1, 2]), hand)
+            for bad in (lines[0], lines[1], lines[0].replace(hand, "1=jack") + "\n" + lines[1],
+                        "\n".join(lines).replace(hand, hand + ",corrupt"),
+                        lines[0] + "\n" + lines[1].replace("jack", "holy"),
+                        lines[0] + "\n" + lines[1].replace("jack", "holy", 1)):
+                log.write_text(bad)
+                with self.assertRaises(ValueError):
+                    w.draw(log, first, 3, [1, 2])
+
+    def test_stopped_or_early_games_cannot_produce_a_report(self):
+        with patch.object(self.trial, "play", return_value="broken off"), \
+                patch.object(self.trial, "stop") as stop, patch.object(self.trial, "report") as report:
+            with self.assertRaisesRegex(RuntimeError, "incomplete trial"):
+                self.trial.exercise()
+            stop.assert_called_once_with()
+            report.assert_not_called()
+
+    def test_a_module_without_the_test_controller_path_is_insufficient(self):
+        t = self.trial
+        t.out.mkdir()
+        log = t.out / "Modding.log"
+        log.write_text("Applying Component - CivvisPlanner (ImportFiles)\n")
+        with self.assertRaisesRegex(ValueError, "did not register"):
+            t.report()
+        script = (t.root / w.lab.DOCUMENTS / "Mods/CivvisRivals/CivvisSolo.lua").resolve()
+        with log.open("a") as f:
+            f.write(f"GameplayScripts - Registering {script}\n")
+        events = t.out / "events.jsonl"
+        events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2"}\n')
+        result = dict(first=1, last=1, reported_applied=1)
+        with patch.object(w.workshop_game, "verify", return_value=result), \
+                patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
+            self.assertEqual(t.report()["lineup"], "site")
+            for key in result:
+                result[key] = 0
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    t.report()
+                result[key] = 1
+            setup.return_value = ("mixed", None)
+            with self.assertRaisesRegex(ValueError, "ruleset"):
+                t.report()
+
+
+if __name__ == "__main__":
+    unittest.main()

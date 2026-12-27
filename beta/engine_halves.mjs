@@ -2,7 +2,7 @@
 // The engine in two parts, so that a first visit's world plays before all of
 // the engine has come.
 //
-//   node beta/engine_halves.mjs LANE
+//   node beta/engine_halves.mjs LANE [ENGINE_CACHE]
 //
 // A first visit draws its world at once and then waits for the engine: 4.1 MB
 // that has to arrive to the last byte before it can run, 7 s of a phone's
@@ -451,7 +451,43 @@ if (!isMainThread && workerData?.halvesOf) {
 
 // ----------------------------------------------------------------- publishing
 
-export async function publish(lane, { say = () => {}, worlds = null } = {}) {
+// A promotion and every subsequent publish repeat /test's count on the same
+// engine. Keep one 0 or 1 per function beside the cached engine.
+// The shim includes the opening bank. The two scripts say which requests to
+// make and how to count them. A different engine, bank, tool or runtime gets
+// a fresh count. Neither the parts nor their playback checks come from here.
+function openingCounts(cache, bytes, shim) {
+  if (!cache) return null;
+  try {
+    const source = (url) => sha256(fs.readFileSync(new URL(url, import.meta.url)));
+    const key = sha256(JSON.stringify([process.version, process.versions.v8, process.platform, process.arch,
+      sha256(bytes), sha256(shim), source(import.meta.url), source("../tools/engine_hints.mjs")]));
+    return path.join(cache, `openings-${key}.txt`);
+  } catch { return null; }
+}
+
+function readCounts(file, count) {
+  if (!file) return null;
+  try {
+    const data = fs.readFileSync(file, "utf8"), bits = data.slice(64);
+    if (bits.length !== count || /[^01]/.test(bits) || data.slice(0, 64) !== sha256(path.basename(file) + bits)) return null;
+    return Uint8Array.from(bits, Number);
+  } catch { return null; }
+}
+
+function keepCounts(file, wanted, say) {
+  const tmp = `${file}.${crypto.randomUUID()}`, bits = wanted.join("");
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, sha256(path.basename(file) + bits) + bits);
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    try { fs.unlinkSync(tmp); } catch {}
+    say(`   could not keep the opening counts (${error.code})`);
+  }
+}
+
+export async function publish(lane, { say = () => {}, worlds = null, cache = null } = {}) {
   const shimPath = path.join(lane, "shim.js"), shim = fs.readFileSync(shimPath, "utf8"), folder = path.join(lane, FOLDER);
   fs.rmSync(folder, { recursive: true, force: true });
   if (!shim.includes(PLACEHOLDER)) return say("   this revision's shim.js takes its engine whole"), null;
@@ -467,26 +503,43 @@ export async function publish(lane, { say = () => {}, worlds = null } = {}) {
   };
   if (!worlds && played.length < 2) throw new Error("the lane has no opening worlds to count");
 
-  // The longest first, so that no thread is left with it at the end.
-  const count = engine.bodies.length, wanted = new Uint8Array(count), modules = [await WebAssembly.compile(noting(engine))];
-  const order = played.map((_, at) => at).sort((a, b) => (played[b].turns ?? 0) - (played[a].turns ?? 0) || a - b);
-  const told = await play(order.map((at) => ({ at, modules, count })));
-  for (const { notes } of told) notes.forEach((entered, which) => { if (entered) wanted[which] = 1; });
+  const count = engine.bodies.length, file = worlds ? null : openingCounts(cache, bytes, shim);
+  const kept = readCounts(file, count), wanted = kept ?? new Uint8Array(count);
+  const examples = [0, played.length - 1];
+  let expected;
+  if (kept) {
+    say("   reusing opening function counts, replaying both checks against the whole engine");
+  } else {
+    // The longest first, so that no thread is left with it at the end.
+    const modules = [await WebAssembly.compile(noting(engine))];
+    const order = played.map((_, at) => at).sort((a, b) => (played[b].turns ?? 0) - (played[a].turns ?? 0) || a - b);
+    const told = await play(order.map((at) => ({ at, modules, count })));
+    for (const { notes } of told) notes.forEach((entered, which) => { if (entered) wanted[which] = 1; });
+    expected = examples.map((at) => told[order.indexOf(at)]);
+  }
 
   const { first, second, early, late, links } = halved(engine, wanted);
   if (!WebAssembly.validate(first) || !WebAssembly.validate(second)) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(first, second), bytes) !== 0) throw new Error("worker.js does not make the engine of its two parts");
   // The first world on the first part alone, as a visit plays it, and the last
-  // on both: what they answer is what the engine answered.
+  // on both. A fresh count has already played these on the whole engine.
+  // When reusing counts, play the two originals alongside the two checks.
   const [alone, behind] = await Promise.all([first, second].map((part) => WebAssembly.compile(part)));
-  const again = [{ at: 0, modules: [alone] }, { at: played.length - 1, modules: [alone, behind] }];
-  (await play(again)).forEach(({ heard, turn }, which) => {
-    const { at } = again[which];
-    if (heard !== told[order.indexOf(at)].heard) {
+  const again = [{ at: examples[0], modules: [alone] }, { at: examples[1], modules: [alone, behind] }];
+  if (kept) {
+    const modules = [await WebAssembly.compile(bytes)];
+    again.push(...examples.map((at) => ({ at, modules })));
+  }
+  const answers = await play(again);
+  expected ??= answers.slice(examples.length);
+  examples.forEach((at, which) => {
+    const { heard, turn } = answers[which];
+    if (heard !== expected[which].heard) {
       throw new Error(`the world of seed ${played[at].seed} is another on the engine's parts (turn ${turn})`);
     }
   });
 
+  if (file && !kept) keepCounts(file, wanted, say);
   fs.mkdirSync(folder, { recursive: true });
   const parts = {};
   for (const [name, part] of Object.entries({ first, second })) {
@@ -500,16 +553,16 @@ export async function publish(lane, { say = () => {}, worlds = null } = {}) {
   }
   const table = { ...parts, bytes: [first.length, second.length] };
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_HALVES = ${JSON.stringify(table)};`));
-  say(`   ${played.length} worlds counted: ${early.toLocaleString("en-US")} functions first (${first.length.toLocaleString("en-US")} bytes), `
+  say(`   ${played.length} worlds ${kept ? "from cached counts" : "counted"}: ${early.toLocaleString("en-US")} functions first (${first.length.toLocaleString("en-US")} bytes), `
     + `${late.toLocaleString("en-US")} behind them (${second.length.toLocaleString("en-US")} bytes), ${links.toLocaleString("en-US")} called across`);
   return { table, early, late, links };
 }
 
 if (isMainThread && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [lane] = process.argv.slice(2);
-  if (!lane) { console.error("usage: engine_halves.mjs LANE"); process.exit(2); }
+  const [lane, cache] = process.argv.slice(2);
+  if (!lane) { console.error("usage: engine_halves.mjs LANE [ENGINE_CACHE]"); process.exit(2); }
   const began = Date.now();
-  publish(lane, { say: (line) => console.log(line) })
+  publish(lane, { cache, say: (line) => console.log(line) })
     .then((made) => { if (made) console.log(`   in ${((Date.now() - began) / 1000).toFixed(0)} s`); })
     .catch((error) => { console.error(`   ${error.stack || error}`); process.exit(1); });
 }

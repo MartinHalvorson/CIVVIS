@@ -73,7 +73,7 @@ impl Game {
             if holds(&WETLANDS, tile.feature) {
                 paid.production += ground.wetland_production;
             }
-            let settled = pos == center || tile.improvement.is_some() && !tile.pillaged;
+            let settled = pos == center || !parks::is_unimproved(tile) && !tile.pillaged;
             if settled && holds(&FLOODPLAINS, tile.feature) {
                 paid.production += ground.improved_floodplains_production;
             }
@@ -90,12 +90,6 @@ impl Game {
         if ground.charming_appeal_faith != 0.0 && pos != center && self.tile_appeal(pos) >= CHARMING
         {
             paid.faith += ground.charming_appeal_faith;
-        }
-        // On top of the City Center's minimum, as Russia's Tundra is
-        // (`add_mother_russia_plot`).
-        if pos == center && paid != Yields::default() {
-            yields.food = yields.food.max(2.0);
-            yields.production = yields.production.max(1.0);
         }
         yields.add(paid);
     }

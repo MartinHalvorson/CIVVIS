@@ -44,12 +44,18 @@ fn known_units<'a>(viewer: &Viewer<'a>) -> BTreeMap<u32, &'a Unit> {
 fn unit_extras(viewer: &Viewer, u: &Unit, out: &mut Fields) {
     let (g, pid) = (viewer.g, viewer.pid);
     out.put("embarked", g.is_embarked(u));
+    if let Some(person) = g.commander_person(u.id) {
+        out.put("person", person);
+    }
     // Reachability is an interactive-player affordance. Computing it
     // for every unit of the currently observed AI can dominate late-
     // game spectator responses even though spectate mode has no legal
     // movement actions.
     if u.owner == pid && viewer.interactive {
         out.put("reachable", g.reachable(u.id));
+        // What it has at the start of a turn, with a leader's, a Great
+        // General's or a promotion's share. The type's own Movement read "5/4".
+        out.put("max_moves", g.unit_max_moves(u.id));
         // The per-edge companion: which single steps the remaining
         // movement affords, so a client can draw how the range is
         // entered. Only the engine knows step costs, rivers and ZOC,

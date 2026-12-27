@@ -741,7 +741,7 @@ impl Game {
         // read-only scope around this menu. Otherwise each ordinary quote is
         // unique to this one enumeration, and the BTreeMap key plus insertion
         // is pure overhead.
-        let cache_unit_prices = !memo.outermost;
+        let cache_unit_prices = !memo.is_outermost();
         let mut actions = Vec::new();
         let mut empire_actions = Vec::new();
         for cid in city_ids {
@@ -1039,6 +1039,7 @@ impl Game {
                     });
                 }
                 acts.extend(self.paradrop_actions(pid, uid));
+                acts.extend(self.jump_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()
@@ -1171,6 +1172,9 @@ impl Game {
             }
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
+            }
+            if self.can_retire_commander(pid, uid) {
+                acts.push(Action::RetireGreatPerson { unit: uid });
             }
             if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
@@ -1407,7 +1411,13 @@ impl Game {
     /// nuclear strikes, the Moon, Great People, governors and the rest of
     /// `EMPIRE`.
     fn push_empire_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
+        let may_change_government = self
+            .government_change_cost(pid)
+            .is_some_and(|price| price <= p.gold);
         for (g, spec) in &self.rules.governments {
+            if !may_change_government {
+                break;
+            }
             let ok = spec
                 .civic
                 .as_ref()
@@ -1758,14 +1768,9 @@ impl Game {
             .iter()
             .filter(|deal| deal.to == pid && deal.expires >= self.turn)
         {
-            // A peace clause is only acceptable while the war it settles
-            // is being fought and has run its minimum turns; offering the
-            // acceptance anyway would advertise an action that can only
-            // fail. Rejecting a dead offer stays available either way.
-            let settleable = !deal.peace
-                || (self.is_at_war(deal.from, deal.to)
-                    && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable && self.alliance_still_open(deal) {
+            // The acceptance of an offer that has died would be advertised
+            // only to be refused. Rejecting it stays available either way.
+            if self.deal_still_stands(deal).is_ok() {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });
@@ -2147,9 +2152,9 @@ impl Game {
             .rules
             .resources
             .iter()
-            .filter(|(_, spec)| {
+            .filter(|(name, spec)| {
                 matches!(spec.class.as_str(), "luxury" | "strategic")
-                    && self.unlocked(viewer, &spec.tech, &spec.civic)
+                    && self.resource_visible_to(viewer, **name)
             })
             .map(|(name, spec)| (*name, spec))
             .collect();
@@ -2157,12 +2162,9 @@ impl Game {
         // who they are asking, and counting it from a single holdings census
         // walks each city once for the whole round of offers rather than once
         // per resource per counterparty.
-        let viewer_holdings = self.luxury_holdings(viewer);
-        let viewer_holds: Vec<i32> = resources
-            .iter()
-            .map(|&(resource, spec)| {
-                self.resource_access_count_with_holdings(viewer, resource, spec, &viewer_holdings)
-            })
+        let viewer_holdings = self.holdings(viewer);
+        let viewer_holds: Vec<i32> = (resources.iter())
+            .map(|&(resource, _)| viewer_holdings.available(resource))
             .collect();
         const GREAT_WORK_KINDS: [&str; 6] = [
             "writing",
@@ -2189,9 +2191,9 @@ impl Game {
         let viewer_favor_sell = self.players[viewer].diplomatic_favor >= 20.0;
         let mut deals = Vec::new();
         for partner in partners {
-            let partner_holdings = self.luxury_holdings(partner);
+            let partner_holdings = self.holdings(partner);
             for (&(resource, spec), &held) in resources.iter().zip(&viewer_holds) {
-                if !self.unlocked(partner, &spec.tech, &spec.civic) {
+                if !self.resource_visible_to(partner, resource) {
                     continue;
                 }
                 let class = spec.class.as_str();
@@ -2201,12 +2203,7 @@ impl Game {
                 if !can_sell && !can_buy {
                     continue;
                 }
-                let partner_holds = self.resource_access_count_with_holdings(
-                    partner,
-                    resource,
-                    spec,
-                    &partner_holdings,
-                );
+                let partner_holds = partner_holdings.available(resource);
                 if can_sell && partner_holds == 0 {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);

@@ -145,9 +145,10 @@ end
 
 local function makeCity(spec)
     local dists = {}
-    if spec.centerDamage then
+    -- Civ VI knows a siege by the district of the city center. The city itself has no such function.
+    if spec.centerDamage or spec.siege ~= nil then
         dists[#dists + 1] = {
-            GetType = constant(0), GetDamage = constant(spec.centerDamage),
+            GetType = constant(0), GetDamage = function() return spec.centerDamage or 0 end, IsUnderSiege = function() return spec.siege == true end,
             IsComplete = constant(true), IsPillaged = constant(false),
         }
     end
@@ -166,7 +167,6 @@ local function makeCity(spec)
         GetID = constant(spec.id),
         GetOwner = constant(spec.owner or 1),
         GetPopulation = constant(spec.pop or 4),
-        IsUnderSiege = constant(spec.siege == true),
         GetBuildings = constant({HasBuilding = function(_, idx) return spec.capital == true and idx == 0 end}),
         GetDistricts = constant({Members = function() return ipairs(dists) end}),
     }
@@ -559,6 +559,23 @@ do
     }
     assert(h.step("moonshot", "GUARD") == "assign:GOVERNOR_THE_DEFENDER:1:131072")
     assert(h.spent() == 1, "reassignment must cost 0 titles")
+end
+
+-- He goes to the besieged city although its walls hold and a larger one lies elsewhere. There he stays while its garrison
+-- recovers between two attacks, and goes on only when the fighting has moved. He used to leave and come back every other turn.
+do
+    local front, rear = {id = 131072, pop = 4, siege = true, centerDamage = 0}, {id = 196608, pop = 7, siege = false, centerDamage = 0}
+    local h = harness({points = 1, cities = {{id = 65536, pop = 10, capital = true, campus = true}, front, rear}, atWarWith = {[2] = true}})
+    assert(h.step("moonshot", "GUARD") == "appoint:GOVERNOR_THE_DEFENDER")
+    assert(h.step("moonshot", "GUARD") == "assign:GOVERNOR_THE_DEFENDER:1:131072", "the besieged one")
+    for _, damage in ipairs({25, 5, 0, 30, 0}) do
+        front.centerDamage, front.siege = damage, damage > 0
+        assert(h.step("moonshot", "GUARD") == nil, "he stays")
+    end
+    front.centerDamage, rear.centerDamage = 10, 90
+    assert(h.step("moonshot", "GUARD") == nil, "also while both are attacked")
+    front.centerDamage = 0
+    assert(h.step("moonshot", "GUARD") == "assign:GOVERNOR_THE_DEFENDER:1:196608", "the fighting has moved")
 end
 
 -- 3. Strict 0-cheat & legal guards:

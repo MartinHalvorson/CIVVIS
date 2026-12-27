@@ -50,7 +50,8 @@
 //! - **The plan.** XII `napoleon-keeps-one-line` keeps a strategy for 24
 //!   Standard turns before another peaceful one replaces it; XVIII
 //!   `napoleon-marches-to-meet-it` does not turn the plan to Recovery for a
-//!   threat the soldiers within four tiles of the city outweigh 1.3 to 1.
+//!   land threat the soldiers within four tiles of the city outweigh 1.3 to 1.
+//!   That comparison cannot dismiss a warship in reach of the city.
 //!
 //! Every gene is off by default, and with all of them off nothing here runs.
 
@@ -444,7 +445,7 @@ impl AdvancedAi {
         // guard this with `!read.threatened` so outmatched field armies preserve
         // strength without cancelling Maxim XLII's city-sally defense under siege.
         if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED))
-            || (self.victory_planning && read.outmatched(OUTMATCHED) && !read.threatened)
+            || (self.plays_planning_rules() && read.outmatched(OUTMATCHED) && !read.threatened)
         {
             w.trade_caution *= 1.6;
             w.mv_threat *= 2.0;
@@ -762,7 +763,24 @@ impl AdvancedAi {
                 theirs += strength;
             }
         }
-        theirs > 0.0 && ours >= MEET_IT_RATIO * theirs
+        if theirs <= 0.0 || ours < MEET_IT_RATIO * theirs {
+            return false;
+        }
+        // A fleet alone never passes the land comparison. Seeing one enemy
+        // Scout beside it must not suddenly make the same fleet harmless.
+        // Check the next attack against this city, since a nearby ship
+        // might be stranded in a lake.
+        !g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.domain.as_deref() == Some("sea")
+                && spec.class == "military"
+                && unit.owner != pid
+                && g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS + 1) <= MEET_IT_RADIUS
+                && g.is_at_war(pid, unit.owner)
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.attack_reach(unit.id).binary_search(&city.pos).is_ok()
+        })
     }
 }
 

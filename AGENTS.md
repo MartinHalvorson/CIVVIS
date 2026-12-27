@@ -3,6 +3,17 @@
 These rules apply to every human and automated coding agent in this repository.
 Read [docs/VERSION_CONTROL.md](docs/VERSION_CONTROL.md) before changing files.
 
+## The owner writes the root README
+
+Keep `README.md` in the owner's words. Change it only when the owner explicitly
+asks for a README edit. Preserve supplied wording exactly and limit any other
+edits to the requested change. Put routine updates in the relevant docs.
+If a test fails or a link breaks, flag it to the owner. Neither a failing check
+nor a general request to update documentation authorizes a README edit.
+
+For an authorized change, summarize the specific request on a single
+`- Owner's README request:` line in the PR's ownership block.
+
 ## Current objective
 
 - Run `python3 tools/live_status.py` first. It prints where the live seat
@@ -78,8 +89,11 @@ python3 tools/civvis_collab.py start <task-slug> --machine <machine-id> \
 ## Finding code
 
 `python3 tools/codemap.py <words>` searches every module, tool and doc by what
-each says about itself. `--gene TAG` gives a gene's flag, every read of it and
-whether it is armed live. `--turn` prints the order an AI seat plays its turn.
+each says about itself. `--gene TAG` gives a gene's flag, every read of it,
+whether it is armed live and what it was worth in the newest 200,000 games of
+self-play. Read that before you test a gene or turn one on: most effects are
+under half a point of win rate, which a test of a few hundred games cannot see.
+`--turn` prints the order an AI seat plays its turn.
 It reads the source each time and writes no file, so it cannot be stale.
 Every shipping Rust module opens with a `//!` line saying what it is for, and
 `tools/test_codemap.py` fails when one does not. For what live games actually
@@ -109,7 +123,8 @@ order, and read the same report on the next games to confirm it.
 - Sharing a file with another PR is normal and is not a violation. You must
   coordinate only when you rewrite the same *lines* as another open PR: agree in
   the older PR, then add its number to `Coordinated with:`. Collisions are
-  reported as notices on drafts and only block once a PR is marked ready. See
+  reported as notices on drafts and only block once a PR is marked ready. A
+  draft titled `Experiment` is never merged and collides with nobody. See
   [docs/collaboration-policy.md](docs/collaboration-policy.md).
 - If work moves to another computer or agent, record an explicit handoff in the
   draft PR, push the current commit, and stop the old writer before the new one
@@ -229,11 +244,40 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A rule goes on for our seats on a test that could have failed.** A rule
+  that does nothing reads `helps` or `leans-helps` on 96 games of one shape one
+  time in six, and its wins differ by -7 to +8 points
+  (`docs/DEITY_GENE_SCREEN.md`, "What the labels are worth"). Nine PRs of
+  2026-12-26 switched rules on after such tests, with reported gains summing to
+  +20 and +13 points; together the rules are worth -0.9 points (standard error
+  1.3) on 600 fresh maps a shape (#10574). So a new rule merges off, behind its
+  gene. The PR that switches it on for our seats screens the gene on both
+  whole-game shapes, on maps no earlier test of the rule has used, in two
+  blocks of at least 150 maps (`python3 tools/deity_gene_screen.py run
+  --profile rhai-5-live-whole --mode paired --genes TAG --games 150
+  --confirm-blocks 2 --hosted --work-dir DIR`, and again with
+  `rhai-5-live-science`), and quotes for each shape the two-block status and
+  the wins with their standard error. It goes on when the status is
+  `confirmed-helps` on every shape where it changes a game. Do not add up the
+  gains of separate PRs.
 - **A change to the engine or the AI that should not change play is played.**
   Build `gene_screen` before and after it and run
   `python3 tools/compare_games.py OLD NEW`: both play the same random games to
   the end, and every row and reason must be the same. Name a reason the changed
   code gives with `--reach`, or a game that never got there passes for proof.
+  A change that adds a rule, off by default, is compared the same way: the
+  tool sees that NEW carries a rule OLD does not, plays every game on a fixed
+  list and leaves the rule's name and count out of what it compares.
+- **A new rule is pushed with its record that it fires.** The gate runs
+  `python3 tools/gene_fires.py --max 0`, which is red for a rule in the
+  registry that no screen has shown to change a game, whatever else the push
+  holds, and the gate's other jobs compile and test all the same. In six hours
+  of 2026-12-26 that check failed 47 of the 80 red gate runs; in 43 runs its
+  job was the only red one, and those took 18.5 of the gate's 106.8
+  runner-hours while jobs waited nine minutes for a runner. The record needs
+  the local build the rule's own test needs: make it
+  (`docs/GENE_SCREEN.md`, "And since 2026-08-23 a gate says so") before the
+  first push that has the rule in the registry.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

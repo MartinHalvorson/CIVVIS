@@ -340,6 +340,7 @@ impl AdvancedAi {
             [] if sources.len() == 1 => sources[0],
             _ => return None,
         };
+        let visible = g.player_vision_frame(pid);
         let threatened = g.city_religion(source) != Some(religion)
             || g.units.values().any(|unit| {
                 unit.owner != pid
@@ -355,6 +356,8 @@ impl AdvancedAi {
                     // Keep the old warning floor for slow/embarked units.
                     && g.wdist(unit.pos, source.pos)
                         <= (g.unit_max_moves(unit.id).ceil() as i32 + 1).max(4)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
             });
         if !threatened {
             return None;

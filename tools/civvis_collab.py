@@ -276,6 +276,10 @@ HELD_UNLESS_RED_ON_MAIN = {
 #: minutes, so it is on the list long before `ship` could merge without it.
 HELD_WHERE_STARTED = {
     "site-rehearsal": "site-rehearsal / publish",
+    # The targeted planner and release PRs must pass the real native,
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    "wasm-qualify": "wasm-qualify",
+    "archive-parity": "archive-parity",
 }
 
 
@@ -283,6 +287,10 @@ def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The checks this pull request has to pass: the required ones, and those
     of `HELD_WHERE_STARTED` that were started for it."""
     names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    # GitHub adds the comparison only after the platform matrix finishes.
+    # A faster Rust gate must not let a packaging PR merge in that interval.
+    if any(name.startswith("hotseat-bundle (") for name in names):
+        names.add("archive-parity")
     return (*REQUIRED_CHECKS, *(check for job, check in HELD_WHERE_STARTED.items() if job in names))
 
 
@@ -303,18 +311,14 @@ ADVISORY_CHECKS = {
         "red on a merged pull request in three days (#7398, a change to "
         "documents) was the package install, not the Lua. Promote it when "
         "there is evidence it can be red for what a change did.",
-    "wasm-qualify":
-        "A manual build of an explicitly requested snapshot, which may be "
-        "historical or broken independently of the workflow revision. Its PR "
-        "self-test runs only when its workflow file changes, so it cannot be "
-        "required on every PR. Source CI remains required; workflow edits "
-        "must record a successful qualification self-test before shipping.",
+    "workshop-planner":
+        "Only a manual Hot Seat draft or publication runs this job. Its "
+        "success is a prerequisite for hotseat-release. Pull requests skip "
+        "it and run wasm-qualify for changes to the planner boundary.",
     "hotseat-bundle":
-        "Builds and runs the hotseat companion download on macOS and Windows "
-        "runners (docs/CIV6_HOTSEAT_RELEASE.md). It runs only when the "
-        "packaging files change, so it cannot be required on every PR; a PR "
-        "that changes them records its passing run before shipping. Its "
-        "Windows job is evidence about the bundle, never about the game.",
+        "The platform jobs feed archive-parity, which requires the Mac and "
+        "Windows x64 builds and checks every available download. The optional "
+        "ARM64 job cannot block a packaging PR by itself.",
     "hotseat-release":
         "A job of the `hotseat-bundle` workflow that only a manual run with "
         "its `release` input set can start (it puts the archives on the "
@@ -325,6 +329,11 @@ ADVISORY_CHECKS = {
         "after the merge, because a moved order is no fault. On a pull request "
         "it runs only when the check itself changes; record that run before "
         "shipping.",
+    "cloudflare-usage":
+        "Reads how many of the day's free Worker requests Cloudflare has "
+        "counted (tools/cloudflare_usage.py). On a pull request it runs only "
+        "when the tool or its workflow changes, touches no issue and is green "
+        "whatever the count: a reading, with nothing in it to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "
@@ -405,6 +414,7 @@ FIELD_LABELS = {
     "task": "Task",
     "paths": "Claimed paths",
     "coordinated": "Coordinated with",
+    "readme": "Owner's README request",
 }
 PLACEHOLDERS = {"", "todo", "tbd", "fill me", "n/a"}
 
@@ -1137,6 +1147,29 @@ def drop_pin_only_collisions(
     ]
 
 
+def drop_rebuilt_by_ship(collisions: Sequence[str]) -> List[str]:
+    """Remove the documents `ship` rebuilds by itself from a collision list.
+
+    A document in `REGENERATED_ON_MERGE` is written by a tool from sources in
+    the tree. When two pull requests change its same lines, the one that
+    merges second meets a conflict there, and `settle_merge_conflict` settles
+    it by running the tool on the merged sources: no author decides anything.
+    The same-lines refusal still asked for a note in the other pull request
+    and its number in this body first. On 2026-12-26 one ship of a new rule
+    left that note on four pull requests in a minute, each saying "Nothing to
+    do by hand: `ship` regenerates it", because every change that adds a rule
+    adds a row to the same short table of `docs/GENE_RANKING_EVIDENCE.md`.
+
+    Only those documents. What a generator reads (`docs/gene_ledger.json`,
+    the registry) is a source, a conflict there is the author's, and it is
+    compared as before; so is a set of names (`MERGED_AS_NAME_SETS`), where
+    two changes to which rules are armed are worth each other's notice. And a
+    pull request that collides in such a document and in a source besides is
+    still refused, for the source.
+    """
+    return [path for path in collisions if path not in REGENERATED_ON_MERGE]
+
+
 def as_range_map(
     files: Iterable[str],
     ranges: Optional[Dict[str, Optional[List[Tuple[int, int]]]]],
@@ -1249,7 +1282,17 @@ def validate_pr(
         )
     for key, label in FIELD_LABELS.items():
         value = claims.get(key, "").strip().lower()
-        if value in PLACEHOLDERS:
+        if key == "readme":
+            # The launcher's generic "operator request" covers no README edits.
+            if "README.md" in files and (
+                not has_ownership_heading or value in PLACEHOLDERS | {"none", "operator request"}
+            ):
+                errors.append(
+                    "Leave the root README.md unchanged unless the owner explicitly requested "
+                    "this edit. Record the specific request under '## Ownership claim' on a "
+                    f"'- {label}:' line."
+                )
+        elif value in PLACEHOLDERS:
             errors.append(f"PR body field '{label}' must be filled")
 
     if branch_match:
@@ -1286,9 +1329,19 @@ def validate_pr(
         shared = sorted(set(mine) & set(theirs))
         if not shared:
             continue
-        collisions = drop_pin_only_collisions(
+        on_the_same_lines = drop_pin_only_collisions(
             colliding_paths(mine, theirs), added_lines
         )
+        collisions = drop_rebuilt_by_ship(on_the_same_lines)
+        if not collisions and on_the_same_lines:
+            # See `drop_rebuilt_by_ship`: there is nothing for two authors to
+            # agree on in a document neither of them writes.
+            notes.append(
+                f"PR #{other_number} edits the same lines of "
+                f"{', '.join(on_the_same_lines[:5])}, which `ship` rebuilds from "
+                "the merged sources for whichever merges second, no action needed"
+            )
+            continue
         if not collisions:
             # Same file, disjoint regions. Git merges this cleanly, so it is
             # information for the author, never a gate.
@@ -1759,6 +1812,25 @@ def from_outside(pr: Dict[str, Any]) -> bool:
     return (head["repo"] or {}).get("full_name") != base["repo"].get("full_name")
 
 
+#: How the title of a pull request that is only an experiment begins
+#: (`docs/VERSION_CONTROL.md`, "An experiment on a runner"; the gate measures
+#: such a draft's cost by the same word, `.github/workflows/speed.yml`).
+EXPERIMENT_TITLE = "Experiment"
+
+
+def experiment_draft(pr: Dict[str, Any]) -> bool:
+    """Whether a pull request is a draft titled as an experiment: made to
+    measure something, and never merged.
+
+    Both must hold. Marked ready it can merge, and without the title it is
+    ordinary work that is not finished yet. The word stands alone: a change to
+    the site's Experiments page is titled `Experiments page: ...` and merges.
+    """
+    draft = pr.get("draft", pr.get("isDraft", False))
+    title = str(pr.get("title") or "")
+    return bool(draft) and re.match(rf"{EXPERIMENT_TITLE}(?![A-Za-z])", title) is not None
+
+
 #: What two pull requests are compared on: for each other one that shares a
 #: path with this one, the lines it rewrites, and the numbers it coordinates with.
 OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
@@ -1771,11 +1843,22 @@ def edits_of_other_prs(
 
     One from outside is not waited for: anybody can open one, and it would
     refuse every change to the lines it names for as long as it stays open.
+
+    Nor is a draft titled as an experiment (`experiment_draft`). It is never
+    merged, so no change of ours will have to merge with its lines, and it
+    stays open for hours over hundreds of files. None of the 56 opened from
+    2026-12-23 to 12-26 merged. On 12-26 two of them (#10498 over 357 files,
+    #10531 over 450) were named by at least 42 refused ships in ten hours,
+    each answered with a note on a pull request nobody will merge and a
+    second ship. When such a pull request is itself checked, it is compared
+    with every other one as before.
     """
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
-        if int(other["number"]) != number and not from_outside(other)
+        if int(other["number"]) != number
+        and not from_outside(other)
+        and not experiment_draft(other)
     ]
     other_rows = other_pr_file_rows(
         repository,
@@ -3409,6 +3492,53 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     )
 
 
+def shared_rust_type(repo: Path, rollup: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """Look for separate changes to a Rust definition and a use of that type.
+
+    #10743 added a Tile field while #10740 added an exhaustive pattern for
+    Tile in the same file. Git merged them cleanly and main stopped building.
+    Look for that combination in either order, once the gate has finished.
+    This is a hint to retest, limited to named types in diff hunk headings
+    and explicit uses on changed lines. The compiler decides the result.
+    """
+    def paths(span: str) -> Set[str]:
+        return set(git(repo, "diff", "--no-renames", "--name-only", "--diff-filter=M",
+                       span, "--", "*.rs").splitlines())
+
+    ours = paths("origin/main...HEAD")
+    if not ours:
+        return None
+    shared = ours & paths("HEAD...origin/main")
+    if not shared:
+        return None
+
+    def edits(span: str, path: str) -> Tuple[Set[str], Set[str]]:
+        patch = git(repo, "diff", "--no-renames", "--no-color", "--no-ext-diff",
+                    "--no-textconv", "-U0", span, "--", f":(literal){path}")
+        types = set(re.findall(
+            r"^@@ .* @@ (?:pub(?:\([^)]+\))? )?(?:struct|enum)\s+(\w+)", patch, re.M))
+        lines = "\n".join(line[1:] for line in patch.splitlines()
+                          if line.startswith(("+", "-")) and not line[1:].lstrip().startswith("//"))
+        return types, set(re.findall(r"\b([A-Z]\w*)\s*(?:\{|::)", lines))
+
+    # Only ask GitHub for the tested revision when both touched the same
+    # source. Without a notice use the branch point as a conservative bound.
+    runs = [row for row in rollup if row.get("name") == GATE_RUN_CHECK]
+    newest = max(runs, key=lambda r: str(r.get("startedAt") or r.get("started_at") or ""),
+                 default=None)
+    tested = gate_tested_main(rollup, newest) if newest else None
+    span = "HEAD...origin/main"
+    if tested and ref_contains(repo, tested, "origin/main"):
+        span = f"{tested}..origin/main"
+    for path in sorted(shared):
+        definitions, uses = edits("origin/main...HEAD", path)
+        main_definitions, main_uses = edits(span, path)
+        overlap = (definitions & main_uses) | (main_definitions & uses)
+        if overlap:
+            return f"{min(overlap)} in {path}"
+    return None
+
+
 def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
     """Whether a required check failed on this head and `main` has moved since.
 
@@ -3909,8 +4039,8 @@ class Shipment:
         # this successful terminal state.
         self.look()
         self.local_head = git(self.root, "rev-parse", "HEAD")
-        # The exception for a head worth keeping is made once: real conflicts
-        # and excessive staleness still return from `watch` to be merged here.
+        # Keep a head once. A conflict, a very old base or an untested
+        # Rust type change brings us back here to take in main.
         if not (first and not self.merge_main and self.keeps_head()):
             merged_main = merge_current_main(self.root)
             if merged_main and git(self.root, "status", "--porcelain"):
@@ -3990,7 +4120,7 @@ class Shipment:
                 # `strict: false` (see `base_staleness`), armed auto-merge
                 # lands a green run even when the head trails the trunk, and
                 # the gate on `main` tests the actual squash result. Only two
-                # cases still need a fresh head:
+                # cases need a fresh head while checks are still running:
                 if str(self.pr.get("mergeStateStatus") or "").upper() == "DIRTY":
                     # A textual conflict. GitHub can neither auto-merge nor
                     # update-branch this; only a real merge in the worktree
@@ -4005,7 +4135,8 @@ class Shipment:
                         return
                     time.sleep(self.poll_seconds)
                     continue
-            self.act_on_checks(registry_blocker)
+            if self.act_on_checks(registry_blocker):
+                return
 
     def stop_watching(self) -> None:
         """Say what the checks have come to now that the time is up.
@@ -4080,8 +4211,8 @@ class Shipment:
 
     # --- What the checks have come to ---------------------------------------
 
-    def act_on_checks(self, registry_blocker: Optional[int]) -> None:
-        """Merge, run a check again, stop, or wait, as the checks stand."""
+    def act_on_checks(self, registry_blocker: Optional[int]) -> Optional[str]:
+        """Merge, wait or stop. Return a reason if a new head is needed."""
         rollup = self.pr.get("statusCheckRollup") or []
         state, names = self.check_state()
         if state == "failed":
@@ -4096,6 +4227,17 @@ class Shipment:
             self.rest(names)
             return
         self.retryable_since.clear()
+        if (state == "success" and not registry_blocker
+                and not self.auto_merge_armed and not self.pr.get("autoMergeRequest")):
+            overlap = shared_rust_type(self.root, rollup)
+            if overlap:
+                if checks_at_work(rollup):
+                    self.deadline = min(self.last_deadline, time.monotonic() + self.budget)
+                    self.rest(["checks before retesting " + overlap])
+                    return None
+                print(f"untested change to the definition and use of {overlap},"
+                      " merging main to test them together")
+                return overlap
         if state == "success":
             if registry_blocker:
                 print(f"waiting for older ready registry PR #{registry_blocker}")

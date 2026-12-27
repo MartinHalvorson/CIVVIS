@@ -104,19 +104,50 @@ end
 -- alone was gone within a turn in 52 of 100 cases with a barbarian beside it, in 14 with one two tiles away and in 2 with one
 -- farther off; with a soldier on its tile it was 15 and 1. So known enemies count within two tiles: those in sight, and where
 -- they stood a turn ago those that have gone out of sight. Barbarian Scouts take nobody, and nobody takes them in our city.
-local peril, holds, refuge
+local peril, holds, refuge, nearbyPlots
 do
+-- Both searches visit the same neighborhoods many times. Keep only
+-- the map's ordered plot indices, never its objects or an observation.
+-- Limit each radius to 1,024 centers even on the largest maps. A slot
+-- reused by another center is rebuilt from the game's own range check.
+local neighborhoods = {[3] = {}, [4] = {}}
+function nearbyPlots(plot, radius)
+    local index, cache = plot:GetIndex(), neighborhoods[radius]
+    local slot = index % 1024
+    local plots = cache[slot]
+    if plots and plots.center == index then return plots end
+    local x, y = plot:GetX(), plot:GetY()
+    plots = {center = index}
+    for dx = -radius, radius do
+        for dy = -radius, radius do
+            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, radius)
+            if at then plots[#plots+1] = at:GetIndex() end
+        end
+    end
+    cache[slot] = plots
+    return plots
+end
+
+-- A person who sees a Settler walk alone can declare a surprise war and take it in one turn. One did in a test game, after a
+-- Warrior had kept beside the Settler for four turns of peace. So Settlers also keep from a person's soldiers, unless a
+-- friendship, an alliance or a new treaty rules out that war.
+local function mayStrike(diplo, owner)
+    local other = Players[owner]
+    return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
+end
+
 local watch = {}
-local function look(id, own, at)
-    if own.tiles[at:GetIndex()] then return end
-    own.tiles[at:GetIndex()] = true
-    local sight, diplo = PlayersVisibility[id], Players[id]:GetDiplomacy()
-    for _, unit in ipairs(sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+local function look(id, own, at, sight, diplo)
+    local x, y = at:GetX(), at:GetY()
+    if not sight:IsVisible(x, y) then return end
+    local units = Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY)
+    if not units or not units[1] then return end
+    for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        local wild = owner ~= id and Players[owner]:IsBarbarian()
-        if (wild and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or owner ~= id and diplo:IsAtWarWith(owner)) and sight:IsUnitVisible(unit)
-            and (kind.Combat > 0 or kind.RangedCombat > 0) then
-            own.last[owner .. "," .. unit:GetID()] = {x = at:GetX(), y = at:GetY(), field = kind.Domain, turn = own.turn}
+        if owner ~= id and (kind.Combat > 0 or kind.RangedCombat > 0) and sight:IsUnitVisible(unit) then
+            local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
+            local calm = not foe and mayStrike(diplo, owner)
+            if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
         end
     end
 end
@@ -130,39 +161,52 @@ function holds(player, plot)
     return false
 end
 
--- `guarded`: a fit soldier goes there too.
-function peril(player, plot, guarded)
+-- `guarded`: a fit soldier goes there too. `wary`: soldiers of a person at peace count as well. The second answer is whether
+-- one of those is within four tiles.
+function peril(player, plot, guarded, wary)
     local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
         for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
-        own.turn, own.tiles, watch[id] = turn, {}, own
+        own.turn, own.tiles, own.checked, watch[id] = turn, {}, {}, own
     end
-    for dx = -4, 4 do
-        for dy = -4, 4 do
-            local at = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 4)
-            if at then look(id, own, at) end
+    -- Each tile is already examined at most once this turn. A second
+    -- route through the same center cannot add a tile, but it can have a
+    -- different escort or new sightings from a search elsewhere.
+    local center = plot:GetIndex()
+    if not own.checked[center] then
+        local sight, diplo = PlayersVisibility[id], player:GetDiplomacy()
+        for _, index in ipairs(nearbyPlots(plot, 4)) do
+            if not own.tiles[index] then
+                own.tiles[index] = true
+                look(id, own, Map.GetPlotByIndex(index), sight, diplo)
+            end
         end
+        own.checked[center] = true
     end
-    if plot:IsCity() and plot:GetOwner() == id then return 0 end
-    local field, chance = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0
-    guarded = guarded or holds(player, plot)
+    if not next(own.last) then return 0, false end
+    local field, chance, watched = plot:IsWater() and "DOMAIN_SEA" or "DOMAIN_LAND", 0, false
+    local home = plot:IsCity() and plot:GetOwner() == id
+    guarded = guarded or not home and holds(player, plot)
     for _, foe in pairs(own.last) do
         local far = foe.field == field and Map.GetPlotDistance(x, y, foe.x, foe.y) or 9
-        if far <= 2 then chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5) end
+        watched = watched or foe.calm and far <= 4
+        if far <= 2 and not home and (wary or not foe.calm) then
+            chance = chance + (far == 2 and (guarded and 0.01 or 0.14) or guarded and 0.12 or 0.5)
+        end
     end
-    return math.min(chance, 0.9)
+    return math.min(chance, 0.9), watched
 end
 
 -- Where one of our people in danger goes this turn: the safest tile it reaches, of several the one nearest to `goal`. nil: it is
--- no safer anywhere.
-function refuge(player, unit, busy, goal)
+-- no safer anywhere. Only one that is at sea looks for a tile there too.
+function refuge(player, unit, busy, goal, wary)
     local here, to = Map.GetPlot(unit:GetX(), unit:GetY()), goal and Map.GetPlotByIndex(goal)
-    local best, least, near = nil, peril(player, here) - 0.05, 99
+    local best, least, near = nil, peril(player, here, false, wary) - 0.05, 99
     for _, index in ipairs(UnitManager.GetReachableMovement(unit) or {}) do
         local plot = Map.GetPlotByIndex(index)
-        if not busy[index] and not plot:IsWater() and not occupied(player:GetID(), plot) then
-            local chance, far = peril(player, plot), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
+        if not busy[index] and (here:IsWater() or not plot:IsWater()) and not occupied(player:GetID(), plot) then
+            local chance, far = (peril(player, plot, false, wary)), Map.GetPlotDistance(plot:GetX(), plot:GetY(), (to or here):GetX(), (to or here):GetY())
             if chance < least or chance == least and (far < near or best and far == near and index < best) then best, least, near = index, chance, far end
         end
     end
@@ -172,6 +216,10 @@ function refuge(player, unit, busy, goal)
 end
 end
 
+-- Only the entry point is needed by the rest of the report. Let the
+-- builder's private helpers and tables leave the main chunk's registers.
+local crewOrders
+do
 -- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
 -- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
 -- it should not be. nil: there is no such tile.
@@ -229,14 +277,16 @@ local function madeOf(player, plot)
 end
 
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
--- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both.
-local refused, begun, aims = {}, {}, {}
-local function crewOrders(id, ready)
+-- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
+-- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
+local refused, aims = {}, {}
+function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
-    local closed, last, aimed, aim = refused[id] or {}, begun[id] or {}, aims[id] or {}, {}
+    local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)
-    refused[id], begun[id], aims[id] = closed, {}, aim
+    refused[id], aims[id] = closed, aim
+    for _, index in ipairs(denied or {}) do closed[index] = turn + 10 end
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
@@ -247,12 +297,9 @@ local function crewOrders(id, ready)
             fled[away[#away]] = true
             orders[#orders+1] = {unit = uid, steps = away}
         elseif plot and ready[uid] then
-            local index, work = plot:GetIndex(), siteWorth(player, plot) > 0
-            -- It was told to improve this very tile a turn ago, and the game did not take it.
-            if work and last[uid] == index then closed[index] = turn + 10 end
-            if work and open(index) then
-                begun[id][uid] = index
-                orders[#orders+1] = {unit = uid, plot = index, build = offered(unit) or madeOf(player, plot)}
+            local index = plot:GetIndex()
+            local build = open(index) and siteWorth(player, plot) > 0 and (offered(unit) or madeOf(player, plot))
+            if build then orders[#orders+1] = {unit = uid, plot = index, build = build}
             else crew[#crew+1] = unit end
         end
     end
@@ -289,4 +336,5 @@ local function crewOrders(id, ready)
         end
     end
     return orders
+end
 end

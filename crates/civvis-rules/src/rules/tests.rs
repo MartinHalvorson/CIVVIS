@@ -432,6 +432,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Moved again (2026-12-26) by the Aztecs' note: only luxuries of their own
+    // serve two more cities and add to an attack. No number changed.
     // Republican Legacy adds the wildcard and both specialty district
     // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Tata and Ibuka extend the Information Era merchant queue. They grant
@@ -560,7 +562,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
-    // `game/city/districts/leader_adjacency.rs`.
+    // `game/adjacency/leaders.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
@@ -729,9 +731,29 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // have the accents of their names.
     // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
+    // 2026-12-26: a Seastead's Tourism is its Culture, not a second number.
+    // 2026-12-26: a Stepwell keeps its city's Food in a drought, as an Aqueduct does.
+    // 2026-12-26: Castles, Computers and Near Future Governance ask for a tier of
+    // government, not for a count of slots.
+    // 2026-12-26: ten Great People give what they left out: Ibn Fadlan's Faith, James
+    // Young's Oil, the Movement of Hanno's ship and seven commanders' experience.
+    // 2026-12-26: Communications Office pays for each title of a city's Governor.
+    // 2026-12-26: a Garde Impériale's and a Hetairoi's kills earn Great General
+    // points, a Malón Raider pillages for 1 Movement, a Jong shares its Movement.
+    // 2026-12-26, words only: Kongo's note says what its cities' religion gives it.
+    // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
+    // each may be used; Military Organization gives Generals their 2 Movement.
+    // 2026-12-26: Bolívar's Comandante Generals are units.
+    // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
+    // 2026-12-26, words only: the Maya's note says what a Farm gives.
+    // 2026-12-26, words only: Elite Forces' note says which units pay.
+    // 2026-12-26: an Outback Station stands on no Hills but a Desert's, and a Warak'aq
+    // attacks twice a turn.
+    // 2026-12-26: RHAI v5's extra Strategic resources for its AI seats, as
+    // runtime attachments (`rhai5_strategics*`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1cfec0bcb665f49c"
+        "fnv1a64:2db058999587e9bc"
     );
 }
 
@@ -1770,7 +1792,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     let rules = Rules::embedded();
     assert_eq!(rules.techs.len(), 77);
     assert_eq!(rules.civics.len(), 61);
-    assert_eq!(rules.units.len(), 134);
+    assert_eq!(rules.units.len(), 137);
     assert_eq!(rules.buildings.len(), 85);
     assert_eq!(rules.districts.len(), 35);
     assert_eq!(rules.wonders.len(), 53);

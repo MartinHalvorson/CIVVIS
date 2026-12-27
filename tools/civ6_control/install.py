@@ -110,20 +110,32 @@ def lua_value(value) -> str:
 # took up about 70 KiB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
+# Consume complete short strings and trailing comments before considering
+# spaces around separators. Keep operators like '..' and '-' out of this
+# pass so it cannot join numerals or turn subtraction into a comment.
+_LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|--[^\r\n]*)|[ \t]*([=,;])[ \t]*''')
 
 
-def installed_lua(source: str) -> str:
+def installed_lua(source: str, *, compact: bool = False) -> str:
     """Omit blank lines, full-line comments and indentation from the installed copy.
 
     A long bracket, an escaped newline or a whitespace escape can put the
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
-    ordinary text inside Lua strings. Keep all bytes after the indentation.
+    ordinary text inside Lua strings. Only the shared agent body
+    asks to remove extra spaces around separators within code lines.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
-    return "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
+    code = "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
+    return _LUA_SPACING.sub(lambda m: m[1] or m[2], code) if compact else code
+
+
+def agent_body() -> str:
+    """Use the same rendered controller for the app, live seats and Workshop."""
+    source = (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+    return installed_lua(source, compact=True)
 
 
 def prelude(config: dict) -> str:
@@ -353,13 +365,16 @@ def check_syntax(path: Path) -> str | None:
 
 def _write_script(written: Path, script: str) -> None:
     """Write one configured script, refusing a size or syntax Civ VI would drop."""
-    size = len(script.encode("utf-8"))
+    # Write exactly the bytes we checked. Windows text mode can add a CR
+    # per line, enough to push a large seat past the game's limit.
+    data = script.encode("utf-8")
+    size = len(data)
     if size > LUA_SIZE_KNOWN_GOOD:
         raise SystemExit(
             f"{written.name} would install at {size} bytes, above the "
             f"{LUA_SIZE_KNOWN_GOOD} known to load; Civ VI drops a "
             f"larger script without a word (pin 2ddcd5889, G86)")
-    written.write_text(script)
+    written.write_bytes(data)
     error = check_syntax(written)
     if error:
         raise SystemExit(f"{written.name} does not parse: {error}")
@@ -1304,7 +1319,7 @@ def _write_mod(target: Path, config: dict) -> None:
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
     # This identifies only the controller, not the other mod scripts or DLLs.
     agent_path = MOD_SOURCE / "CivvisControlAgent.lua"
-    agent = installed_lua(agent_path.read_text(encoding="utf-8"))
+    agent = agent_body()
     agent_config = dict(config, AgentBodySha256=hashlib.sha256(agent.encode("utf-8")).hexdigest())
     cover = hotseat_cover_wanted(config)
     see_through = hotseat_see_through_wanted(config)

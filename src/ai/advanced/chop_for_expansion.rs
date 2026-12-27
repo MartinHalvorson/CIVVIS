@@ -210,10 +210,7 @@ mod tests {
         let payout = g.builder_operation_payout(0, wood, "chop_woods");
         assert_eq!(
             payout,
-            vec![(
-                "production".to_string(),
-                (20.0 * g.builder_harvest_scale(0)).floor()
-            )],
+            vec![("production".to_string(), g.builder_harvest_base(0, 20.0))],
             "the shipped Feature_Removes base for Forest, grown by progress and speed"
         );
         assert!(payout[0].1 >= 10.0, "never below the Online-speed base");

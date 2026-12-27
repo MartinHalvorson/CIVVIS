@@ -53,10 +53,19 @@ end
 -- Civ VI's own AI asks this of every player, and makes no plans where the answer is yes
 -- (CivvisSolo.sql). In a game a person set up the seats are found once, as it loads, and
 -- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
--- its plans to settle and to fight. `CivvisAiFixRest` is there only while the program is
--- (CivvisSoloMark.lua, `standIn`, just before each seat's turn).
+-- its plans to settle and to fight. CivvisAiFixRest lists the computers
+-- available for Civ VI while either controller is running.
 GameEvents.CivvisSoloPlays.Add(function(pid)
-	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
+	if not ours(pid) then return false; end
+	if type(X.CivvisSoloSeats) ~= "table" then return true; end
+	-- The built-in engine can stop mid-turn. Keep the marked seat out
+	-- of Civ VI's second pass until the handoff finishes (CivvisSolo.sql).
+	local open = X.CivvisSoloOpen;
+	if X.CivvisSoloPlanner and open and open.seat == pid then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. Give it its operations on that turn too.
+	local rest = X.CivvisAiFixRest;
+	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
@@ -110,9 +119,15 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
-	if ours(pid) then yields(pid, "started"); end
+	local mine = ours(pid);
+	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
-	if ours(pid) and Players[pid]:IsHuman() then
+	local marked = mine and Players[pid]:IsHuman();
+	local planner = X.CivvisSoloPlanner;
+	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
+		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());
+	end
+	if marked then
 		-- Leave AI fix the same race if the player closes the app. Keep
 		-- existing timing and guard state when the goal has not changed.
 		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
@@ -155,11 +170,12 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 end);
 
 -- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
-GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
+GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, defenderDistrict)
 	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
-	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
+	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target,
+		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
 end);
 
 -- What changes the game itself is done on the game core's own thread. This script is the

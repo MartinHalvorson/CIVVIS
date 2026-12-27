@@ -20,7 +20,9 @@ fn native_walled_duel_with_city_states(
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
+        tile.hills = false;
     }
+    g.map.clear_rivers();
     let home = (11, 10);
     g.found_city_for(0, home, None);
     let city = g.player_city_ids(0)[0];

@@ -40,6 +40,9 @@
 //! at turn 75, and Culture did worse than that (16 of 216 against 25 of 209 in
 //! the same games). `docs/VICTORY_GENES.md`, section 12, has the other tables.
 //!
+//! **With three players it goes to Diplomacy** where every victory is open
+//! ([`AdvancedAi::congress_among_three`], 2026-12-26).
+//!
 //! **A duel is left from turn 75 too**, where a better race than Science is open
 //! ([`AdvancedAi::stalled_duel_lane`]).
 //! In teams and on a live board nothing changes, nor for a bench seat told to
@@ -90,6 +93,23 @@ impl AdvancedAi {
     /// board: the tables a conquest is left early at.
     fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
         Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && !self.conquest_keeps_the_live_clock(g, pid)
+    }
+
+    /// Whether a race given up with exactly three players goes to Diplomacy: on
+    /// level terms with every victory open, off a live board. The World Congress
+    /// is won first there since its leader outbids (#10525). On the same 300 maps
+    /// at Prince a Domination seat won 121 this way and 73 by Culture. It pays
+    /// most where no other seat plays for the Congress, 99 against 52 of 189, and
+    /// no less where the other seats follow the same rule. No rival's race can be
+    /// read off the board in time: at turn 75, 28% of the rivals on Diplomacy
+    /// show more Diplomatic points, and 7% of the others.
+    pub(super) fn congress_among_three(&self, g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.diplomatic
+            && rules.religious
+            && Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid) == Some(2)
             && !self.conquest_keeps_the_live_clock(g, pid)
     }
 
@@ -152,11 +172,15 @@ impl AdvancedAi {
     }
 
     /// The lane a stalled conquest takes: a duel's own
-    /// ([`Self::stalled_duel_lane`]), Culture where that wins most
+    /// ([`Self::stalled_duel_lane`]), Diplomacy with three players
+    /// ([`Self::congress_among_three`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
     fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
+        }
+        if self.congress_among_three(g, pid) {
+            return Some(VictoryTarget::Diplomacy);
         }
         if self.stalled_conquest_plays_culture(g, pid) {
             return Some(VictoryTarget::Culture);
@@ -207,7 +231,7 @@ impl AdvancedAi {
     /// `phase_specialization_active` opens for a Domination seat).
     fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
         let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
-        if !self.victory_planning || g.max_turns == 0 {
+        if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());

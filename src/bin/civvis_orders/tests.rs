@@ -41,6 +41,60 @@ fn startup_genome_keeps_default_and_forced_identity_without_withholds() {
 }
 
 #[test]
+fn the_current_menu_alone_authorizes_our_request_for_disaster_aid() {
+    use civvis::mirror::{self, LiveMirror};
+    let mut state = mirror::state_from_json(
+        r#"{"turn":121,"favor":30,"request_aid_cost":30,
+        "cities":[{"id":1,"name":"Roma","x":3,"y":3,"pop":5,"capital":true}]}"#,
+    )
+    .unwrap();
+    state.seat.players = 4;
+    state.seat.local_player = 2;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: state.turn,
+        width: 16,
+        height: 16,
+        chunk: 1,
+        plots: vec![grass(3, 3)],
+    }]);
+    let mut board = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let offers = board.game.requests_open_to(0);
+    assert_eq!(offers.len(), 1);
+    assert_eq!((offers[0].kind.as_str(), offers[0].target), ("send_aid", 0));
+    let ask = Action::CallSpecialSession {
+        request: offers[0].id,
+    };
+    board.game.apply(0, &ask).unwrap();
+    assert_eq!(board.game.players[0].diplomatic_favor, 0.0);
+    let row = translate(&ask, &board, &state).unwrap();
+    assert_eq!(
+        (row.kind, row.verb.as_deref()),
+        ("request_aid", Some("WC_EMERGENCY_REQUEST_AID"))
+    );
+    assert_eq!((row.subject, row.pos), (None, None));
+    let other = Action::CallSpecialSession { request: 42 };
+    assert!(translate(&other, &board, &state).is_none());
+
+    for (frame, favor, cost) in [
+        (1, Some(30.0), Some(30.0)),
+        (0, Some(29.0), Some(30.0)),
+        (0, None, Some(30.0)),
+        (0, Some(40.0), Some(31.0)),
+        (0, Some(40.0), None),
+    ] {
+        state.frame = frame;
+        state.favor = favor;
+        state.request_aid_cost = cost;
+        board.sync(&snapshot, &state, 0);
+        assert!(board.game.requests_open_to(0).is_empty());
+        assert!(translate(&ask, &board, &state).is_none());
+    }
+    state.request_aid_cost = Some(30.0);
+    board.sync(&snapshot, &state, 0);
+    assert_eq!(board.game.requests_open_to(0).len(), 1);
+}
+
+#[test]
 fn royal_society_contribution_reaches_the_native_command_at_its_intended_district() {
     use civvis::mirror::StateDistrict;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -4044,10 +4098,134 @@ fn a_capture_is_verified_by_arrival_or_by_the_civilian_gone() {
     ));
 }
 
-/// `Action::Swap` crosses as `SWAP` aimed at the PARTNER'S tile — the
-/// positional pair the shipped `Civ6Common.lua:160-161` hands
-/// `UNITOPERATION_SWAP_UNITS` — instead of falling through to
-/// `unit_action_untranslated`.
+#[test]
+fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
+    let (snapshot, state) = local_barbarian_defense_board();
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let (&unit, &host) = mirror.civ6_of.iter().find(|(_, h)| **h == 101).unwrap();
+    let to = civvis::hex::offset_to_axial(7, 5);
+    let target = civvis::hex::offset_to_axial(8, 6);
+    for (action, command, at) in [
+        (
+            Action::PriorityTarget { unit, target },
+            "PRIORITY_TARGET",
+            (8, 6),
+        ),
+        (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
+        (Action::Jump { unit, to: target }, "MOVE_JUMP", (8, 6)),
+        (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
+        (
+            Action::PlunderTradeRoute { unit },
+            "PLUNDER_TRADE_ROUTE",
+            (5, 5),
+        ),
+    ] {
+        let order = translate(&action, &mirror, &state).expect("the command crosses");
+        assert_eq!(order.kind, "unit");
+        assert_eq!(order.subject, Some(host));
+        assert_eq!(order.verb.as_deref(), Some(command));
+        assert_eq!(order.pos, Some(at));
+        let mut batch = vec![
+            order,
+            Order {
+                kind: "unit",
+                subject: Some(host),
+                verb: Some("FORTIFY".into()),
+                pos: None,
+            },
+        ];
+        assert_eq!(
+            filter_live_fortify_orders(&mut batch, &mirror, &mirror.game, 0, &state),
+            1
+        );
+        assert_eq!(batch[0].verb.as_deref(), Some(command));
+    }
+
+    // A raid after a walk is bound to the intended destination. Dropping
+    // onto another tile also changes the start of any subsequent move.
+    let mut positions = std::collections::BTreeMap::new();
+    let mut send = |action| translate_with_pos(&action, &mirror, &state, &mut positions);
+    send(Action::Move { unit, to }).unwrap();
+    assert_eq!(
+        send(Action::PlunderTradeRoute { unit }).unwrap().pos,
+        Some((7, 5))
+    );
+    send(Action::Paradrop { unit, to: target }).unwrap();
+    assert!(send(Action::Move { unit, to: target }).is_none());
+    send(Action::Jump { unit, to }).unwrap();
+    assert!(send(Action::Move { unit, to }).is_none());
+    for missing in [
+        Action::PriorityTarget {
+            unit: u32::MAX,
+            target,
+        },
+        Action::Paradrop { unit: u32::MAX, to },
+        Action::Jump { unit: u32::MAX, to },
+        Action::BuildRailroad { unit: u32::MAX },
+        Action::PlunderTradeRoute { unit: u32::MAX },
+    ] {
+        assert!(send(missing).is_none());
+    }
+}
+
+#[test]
+fn tactical_commands_need_actual_receipts() {
+    let (tiles, before) = local_barbarian_defense_board();
+    let mut after = before.clone();
+    after
+        .units
+        .iter_mut()
+        .find(|unit| unit.id == 101)
+        .unwrap()
+        .x = 7;
+    let check = |verb: &str, state, evidence: &[serde_json::Value]| {
+        let order = IssuedOrder {
+            kind: "unit".into(),
+            subject: Some(101),
+            verb: Some(verb.into()),
+            pos: Some((7, 5)),
+        };
+        verify_order_later(
+            &order,
+            30,
+            &before,
+            state,
+            &tiles,
+            evidence,
+            Later::default(),
+        )
+    };
+    assert!(matches!(check("PARADROP", &after, &[]), Verdict::Verified));
+    assert!(matches!(check("MOVE_JUMP", &after, &[]), Verdict::Verified));
+    assert!(
+        matches!(check("MOVE_JUMP", &before, &[]), Verdict::Failed(reason) if reason == "not_jumped")
+    );
+    assert!(
+        matches!(check("PARADROP", &before, &[]), Verdict::Failed(reason) if reason == "not_paradropped")
+    );
+    assert!(matches!(
+        check("PLUNDER_TRADE_ROUTE", &after, &[]),
+        Verdict::Unverifiable
+    ));
+    let strike = |id, x| {
+        serde_json::json!({
+            "kind": "combat", "turn": 30, "attacker": {"id": id}, "defender": {"x": x, "y": 5}
+        })
+    };
+    assert!(matches!(
+        check("PRIORITY_TARGET", &before, &[strike(101, 7)]),
+        Verdict::Verified
+    ));
+    assert!(!matches!(
+        check(
+            "PRIORITY_TARGET",
+            &before,
+            &[strike(102, 7), strike(101, 6)]
+        ),
+        Verdict::Verified
+    ));
+}
+
 #[test]
 fn a_coastal_raid_crosses_as_its_verb_aimed_at_the_shore() {
     let (snapshot, state) = local_barbarian_defense_board();
@@ -10425,6 +10603,7 @@ fn grass(x: i32, y: i32) -> Plot {
         im: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,

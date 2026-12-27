@@ -7,7 +7,7 @@
 //! three improvements in ten stood where nobody worked. Here a walk costs
 //! what the ground charges for it, a job is worth what a citizen would
 //! collect ([`jobs`]), and the first step is the one that opens the best run
-//! ([`best_run`]).
+//! ([`Runs::best`]).
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -119,40 +119,98 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     found
 }
 
-/// The most a run of up to `charges` more jobs adds for each turn spent on
-/// it, one that has already added `gain` in `turns` and ends on the last of
-/// `done`. `walks` holds the turns from each job to each other.
-fn best_run(
-    walks: &[[f64; SHORTLIST]; SHORTLIST],
-    open: &[(f64, Job)],
-    done: &mut Vec<usize>,
-    turns: f64,
-    gain: f64,
-    charges: usize,
-) -> f64 {
-    let mut best = gain / turns;
-    let Some(last) = done.last().filter(|_| charges > 0) else {
-        return best;
-    };
-    let walks_on = &walks[*last];
-    for next in 0..open.len() {
-        if done.contains(&next) {
-            continue;
+/// The runs of jobs a Builder could string together.
+pub(super) struct Runs<'a> {
+    /// Each job with the turn it would be done on, were it the first.
+    open: &'a [(f64, Job)],
+    /// How many jobs may follow the first.
+    more: usize,
+    /// The turns from each job to each other.
+    walks: [[f64; SHORTLIST]; SHORTLIST],
+    /// The fewest turns another job takes, the walk to it included.
+    quickest: f64,
+    /// The most that one more job adds, and that two more add.
+    richest: [f64; LONGEST_RUN - 1],
+}
+
+impl<'a> Runs<'a> {
+    pub(super) fn new(
+        open: &'a [(f64, Job)],
+        more: usize,
+        turns: impl Fn(Pos, Pos) -> f64,
+    ) -> Self {
+        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
+        let mut nearest = f64::INFINITY;
+        let linked = if more > 0 { open } else { &[] };
+        for (a, (_, from)) in linked.iter().enumerate() {
+            for (b, (_, to)) in linked[..a].iter().enumerate() {
+                let turns = turns(from.at, to.at);
+                walks[a][b] = turns;
+                walks[b][a] = turns;
+                nearest = nearest.min(turns);
+            }
         }
-        let job = open[next].1;
-        done.push(next);
-        let run = best_run(
-            walks,
+        let mut gains: Vec<f64> = open.iter().map(|(_, job)| job.gain).collect();
+        gains.sort_by_shared(|a, b| b.total_cmp(a));
+        let mut sum = 0.0;
+        let richest = std::array::from_fn(|more| {
+            sum += gains.get(more).copied().unwrap_or(0.0);
+            sum
+        });
+        Self {
             open,
-            done,
-            turns + walks_on[next] + 1.0,
-            gain + job.gain,
-            charges - 1,
-        );
-        done.pop();
-        best = best.max(run);
+            more,
+            walks,
+            quickest: nearest + 1.0,
+            richest,
+        }
     }
-    best
+
+    /// The job that opens the run that adds the most a turn, the earliest of
+    /// equals.
+    pub(super) fn opener(&self) -> Option<Job> {
+        let mut found = None;
+        let mut best = f64::NEG_INFINITY;
+        for (first, &(turns, job)) in self.open.iter().enumerate() {
+            let run = self.best(1 << first, first, turns, job.gain, self.more, best);
+            if run > best {
+                best = run;
+                found = Some(job);
+            }
+        }
+        found
+    }
+
+    /// The most a run of up to `more` jobs further adds for each turn spent on
+    /// it, one that has already added `gain` in `turns`, did the jobs `done`
+    /// and ends on `last`; or `beaten` when none adds more.
+    fn best(&self, done: u32, last: usize, turns: f64, gain: f64, more: usize, beaten: f64) -> f64 {
+        let mut best = beaten.max(gain / turns);
+        // The richest jobs, each the shortest walk away, would add this much.
+        // A hair is added so that rounding never rules out a run.
+        let (mut most, mut spent) = (0.0_f64, turns);
+        for richest in &self.richest[..more] {
+            spent += self.quickest;
+            most = most.max((gain + richest) / spent);
+        }
+        if more == 0 || most * (1.0 + 1e-9) <= best {
+            return best;
+        }
+        for (next, &(_, job)) in self.open.iter().enumerate() {
+            if done & 1 << next == 0 {
+                let turns = turns + self.walks[last][next] + 1.0;
+                best = self.best(
+                    done | 1 << next,
+                    next,
+                    turns,
+                    gain + job.gain,
+                    more - 1,
+                    best,
+                );
+            }
+        }
+        best
+    }
 }
 
 impl AdvancedAi {
@@ -237,24 +295,8 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
-        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
-        if more > 0 {
-            for (a, (_, from)) in open.iter().enumerate() {
-                for (b, (_, to)) in open[..a].iter().enumerate() {
-                    let turns = (f64::from(g.wdist(from.at, to.at)) * HEX_TURNS).ceil();
-                    walks[a][b] = turns;
-                    walks[b][a] = turns;
-                }
-            }
-        }
-        (0..open.len())
-            .map(|first| {
-                let (turns, job) = open[first];
-                let run = best_run(&walks, &open, &mut vec![first], turns, job.gain, more);
-                (run, first)
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
-            .map(|(_, first)| open[first].1)
+        let walk = |from, to| (f64::from(g.wdist(from, to)) * HEX_TURNS).ceil();
+        Runs::new(&open, more, walk).opener()
     }
 
     /// One step of a Builder in the opening, or `None` to leave it to the

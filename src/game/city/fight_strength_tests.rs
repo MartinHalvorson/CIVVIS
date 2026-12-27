@@ -145,7 +145,7 @@ fn a_rival_seen_through_fog_is_not_counted_twice() {
 }
 
 #[test]
-fn a_city_strikes_with_its_wounds() {
+fn a_city_strikes_from_behind_what_is_left_of_its_walls() {
     let (mut game, city, pos) = rival_city("prince");
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
     let target = game
@@ -156,12 +156,19 @@ fn a_city_strikes_with_its_wounds() {
     let raider = game.spawn_test_unit("warrior", 0, target);
     let (whole, defense) = game.city_unit_strike_strengths(city, raider).unwrap();
     assert_eq!(whole, 40.0);
-    game.cities.get_mut(&city).unwrap().hp = 90;
-    assert_eq!(
-        game.city_unit_strike_strengths(city, raider).unwrap(),
-        (40.0 - 5.5, defense)
-    );
-    // Its Encampment has wounds of its own.
+    let home = game.cities.get_mut(&city).unwrap();
+    home.buildings.push(crate::name!("walls"));
+    home.hp = 90;
+    let walls = game.city_max_wall_hp(&game.cities[&city]);
+    assert_eq!(walls, 100);
+    for (left, off) in [(walls, 0.0), (45, 5.5), (0, 10.0)] {
+        game.cities.get_mut(&city).unwrap().wall_hp = left;
+        assert_eq!(
+            game.city_unit_strike_strengths(city, raider).unwrap(),
+            (40.0 - off, defense)
+        );
+    }
+    // Its Encampment has walls of its own.
     assert_eq!(game.city_printed_ranged_strength(city), 40.0);
 }
 
@@ -183,10 +190,19 @@ fn a_city_strikes_a_ship_as_hard_as_a_soldier() {
 }
 
 #[test]
-fn bastions_is_added_to_the_strike_the_host_prints() {
+fn bastions_is_in_the_strike_a_city_prints_and_added_once_more() {
     let (mut game, city, _) = rival_city("prince");
+    let (printed, blow) = (
+        game.city_printed_ranged_strength(city),
+        game.city_ranged_strength(city),
+    );
+    game.players[1].policies.insert(crate::name!("bastions"));
+    assert_eq!(game.city_printed_ranged_strength(city), printed + 5.0);
+    assert_eq!(game.city_ranged_strength(city), blow + 10.0);
+    game.players[1].policies.clear();
     Arc::make_mut(&mut game.observed_city_ranged_strength).insert(city, 40.0);
     game.players[1].policies.insert(crate::name!("bastions"));
+    assert_eq!(game.city_printed_ranged_strength(city), 40.0);
     assert_eq!(game.city_ranged_strength(city), 45.0);
 }
 
@@ -225,6 +241,95 @@ fn a_unit_brings_its_intelligence_to_a_city() {
         (before.0 .1, before.1 .1),
         "the city"
     );
+}
+
+/// 1,103 logged shots of ours at a unit with "+3 Intel on opponent's movements"
+/// did what the 3 say. A city has none of its own for its shot.
+#[test]
+fn a_unit_keeps_its_intelligence_and_its_religion_under_a_citys_fire() {
+    let (mut game, city, pos) = rival_city("prince");
+    let raider = game.spawn_unit("swordsman", 0, game.nbrs(pos)[0]);
+    let both = |game: &Game| {
+        let (attack, defense) = game.city_unit_strike_strengths(city, raider).unwrap();
+        let encampment = game.strength_under_city_fire(&game.units[&raider], 1, false);
+        (attack, [defense, encampment])
+    };
+    let (attack, before) = both(&game);
+    game.players[0].observed_visibility.insert(1, 2.0);
+    game.players[1].observed_visibility.insert(0, 1.0);
+    let intel = game.visibility_combat_bonus(0, 1);
+    assert!(intel > 0.0);
+    assert_eq!(both(&game), (attack, before.map(|was| was + intel)));
+    game.players[0].observed_visibility.insert(1, 1.0);
+    game.players[1].observed_visibility.insert(0, 2.0);
+    assert_eq!(both(&game), (attack, before), "the city's own lead");
+    // Wars of Religion.
+    game.players[0].religion = Some("Buddhism".into());
+    game.players[1].religion = Some("Islam".into());
+    let card = crate::name!("wars_of_religion");
+    game.players[0].policies.insert(card);
+    let faith = game.wars_of_religion_strength(0, 1);
+    assert!(faith > 0.0);
+    assert_eq!(both(&game), (attack, before.map(|was| was + faith)));
+}
+
+/// `OPPONENT_IS_DISTRICT` names no side. A logged Bombard was hit for 10 the
+/// turn before it had Shells and for 5 and 5 the two turns after.
+#[test]
+fn what_is_strong_against_districts_is_strong_under_their_fire() {
+    let (mut game, _, pos) = rival_city("prince");
+    let at = game.nbrs(pos)[0];
+    let gained = |game: &mut Game, kind: &str, give: &dyn Fn(&mut Game, u32)| {
+        let unit = game.spawn_test_unit(kind, 0, at);
+        let fire = |game: &Game| game.strength_under_city_fire(&game.units[&unit], 1, true);
+        let plain = fire(game);
+        give(game, unit);
+        let more = fire(game) - plain;
+        game.remove_unit(unit);
+        more
+    };
+    let promoted = |name: &'static str| {
+        move |game: &mut Game, unit: u32| {
+            let unit = game.units.get_mut(&unit).unwrap();
+            unit.promotions.insert(Name::new(name));
+        }
+    };
+    assert_eq!(gained(&mut game, "bombard", &promoted("shells")), 10.0);
+    // The other two with the same effect are for attacks.
+    let incendiaries = promoted("incendiaries");
+    assert_eq!(gained(&mut game, "crossbowman", &incendiaries), 0.0);
+    let rolling = promoted("rolling_barrage");
+    assert_eq!(gained(&mut game, "battleship", &rolling), 0.0);
+    let ottoman = |game: &mut Game, _: u32| game.players[0].civ = "Ottomans".into();
+    assert_eq!(gained(&mut game, "bombard", &ottoman), 5.0);
+    game.players[0].civ = "Rome".into();
+
+    for (kind, more) in [
+        ("gaesatae", 5.0),
+        ("hypaspist", 5.0),
+        ("de_zeven_provincien", 7.0),
+        ("berserker", 0.0),
+        ("swordsman", 0.0),
+    ] {
+        let unit = game.spawn_test_unit(kind, 0, at);
+        let unit = game.units[&unit].clone();
+        let fire = game.strength_under_city_fire(&unit, 1, true);
+        let plain = game.unit_strength(&unit, true) + game.tile_defense_bonus(at);
+        assert_eq!(fire - plain, more, "{kind}");
+        game.remove_unit(unit.id);
+    }
+}
+
+/// Sixty-eight logged shots at robots fall in two heaps, 30 points apart.
+#[test]
+fn the_siege_cannon_steadies_a_robot_under_a_citys_fire() {
+    let (mut game, _, pos) = rival_city("prince");
+    let robot = game.spawn_test_unit("giant_death_robot", 0, game.nbrs(pos)[0]);
+    let fire = |game: &Game| game.strength_under_city_fire(&game.units[&robot], 1, true);
+    let before = fire(&game);
+    let tech = crate::name!("advanced_power_cells");
+    game.players[0].techs.insert(tech);
+    assert_eq!(fire(&game) - before, 30.0);
 }
 
 #[test]

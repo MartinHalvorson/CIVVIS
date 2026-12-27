@@ -716,6 +716,24 @@ seaTier2.has[ID.CYBERNETICS], seaTier2.now, seaTier2H.turn = true, ID.FUTURE_TEC
 seaTier2H:start(1)
 assert(seaTier2.now == ID.SEASTEADS, "swing then takes newly unlocked Seasteads")
 
+-- Case 4b: at the end of the Information Era the interface shows nothing past Mars yet: both goals lie in the second column of
+-- the last era. The first column is then what leads there. The rival used to be left without an order for the rest of the game.
+local twoColumns = {
+    [ID.ADVANCED_AI] = {ID.ROBOTICS}, [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY}, [ID.PREDICTIVE_SYSTEMS] = {ID.NUCLEAR_FUSION},
+    [ID.SEASTEADS] = {ID.ADVANCED_AI}, [ID.SMART_MATERIALS] = {ID.CYBERNETICS}, [ID.ADVANCED_POWER_CELLS] = {ID.PREDICTIVE_SYSTEMS},
+    [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS}, [ID.FUTURE_TECH] = {ID.TELECOMMUNICATIONS},
+}
+local informed = {}
+for i = 1, #specs do if specs[i][3] ~= "ERA_FUTURE" then informed[i] = true end end
+local farSea, farSeaH = turnGS(ID.FUTURE_TECH, informed, {mode = "swing", dvp = 12, interface = true, futurePrereqs = twoColumns})
+for _ = 1, 4 do
+    if farSea.has[ID.SEASTEADS] then break end
+    assert(farSea.now ~= ID.FUTURE_TECH and specs[farSea.now][3] == "ERA_FUTURE", "it looks for Seasteads: " .. tostring(NAME[farSea.now]))
+    farSea.has[farSea.now], farSea.now, farSeaH.turn = true, ID.FUTURE_TECH, farSeaH.turn + 1
+    farSeaH:start(1)
+end
+assert(farSea.has[ID.SEASTEADS], "and comes to it")
+
 -- Case 5: Seasteads hidden and interface absent or empty -> nothing ordered; Base/XP1 -> stops at Computers.
 assert(turnGS(ID.ROCKETRY, swingAtComp, {mode = "swing",
     futurePrereqs = {[ID.SEASTEADS] = {ID.TELECOMMUNICATIONS}}}).orders == 0,
@@ -750,6 +768,14 @@ for _, lane in ipairs({"swing", "holy"}) do
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, science=999}).now == ID.CARTOGRAPHY)
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, allMet=true, science=999}).now == ID.EDUCATION)
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, science=999}).now == ID.EDUCATION)
+    -- One that is behind learns Education before it looks for them. It used to get no order at all from Shipbuilding on, for
+    -- ships came first by one rule and schools by the other.
+    local sails = {ID.SHIPBUILDING, ID.WRITING, ID.MASONRY, ID.ARCHERY, ID.ASTROLOGY}
+    local got = traceLane(lane, closure(sails), {founded=true, coast=true})
+    local place = indexMap(got)
+    assert(place.EDUCATION and place.CARTOGRAPHY and place.EDUCATION < place.CARTOGRAPHY, lane .. " behind, on the coast: " .. table.concat(got, " "))
+    assert(turnGS(ID.EDUCATION, closure({ID.BUTTRESS, ID.ASTROLOGY, ID.WRITING, ID.MASONRY, ID.ARCHERY}), {mode=lane, founded=true, coast=true, full=true}).now == ID.CARTOGRAPHY,
+        "with no land left ships still come first")
 end
 -- Full holy progression after Astrology:
 local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
@@ -979,6 +1005,16 @@ do
     follows({WOOD, WOOD, WOOD}, nil, "HORSEBACK_RIDING", "on the way")
     follows({WOOD, WOOD, WOOD}, riders, "CONSTRUCTION", "the goal")
     follows({WOOD, WOOD}, riders, "CURRENCY", "too few")
+    -- Two cities share the same two forests. Seeing each again cannot
+    -- bring Construction forward in either a forecast or a real order.
+    local t, h = turnGS(-1, riders, {land = {WOOD, WOOD}})
+    h:addCity(0)
+    for _, city in h.players[1]:GetCities():Members() do city.GetX, city.GetY = constant(0), constant(0) end
+    t.now = -1
+    assert(h.env.ExposedMembers.CivvisRivalsComing(1)[1] == ID.CURRENCY, "two forests counted once")
+    h.turn = h.turn + 1
+    h:start(1)
+    assert(t.now == ID.CURRENCY, "same order after looking ahead")
     for _, tile in ipairs({{feature = "FOREST", owner = 2}, {feature = "FOREST", improved = true}, {feature = "FOREST", district = true},
         {feature = "FOREST", resource = "WINE"}, {feature = "JUNGLE"}, {}}) do
         follows({WOOD, WOOD, tile}, closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL, ID.IRRIGATION}),
@@ -989,6 +1025,26 @@ do
     follows({WOOD, WOOD, WOOD}, riders, "CURRENCY", "it knows how")
 end
 -- Boosts earned by the cities (Cities.lua, boostJobs).
+do
+    -- One survey per forecast. Make Sheep appear with Pottery so the second
+    -- choice has to use knowledge acquired during this very forecast.
+    local sheep, wood = {resource = "SHEEP"}, {feature = "FOREST"}
+    local t, h = turnGS(-1, {}, {land = {sheep, sheep, sheep, sheep, sheep, wood, wood, wood}})
+    t.now = -1
+    h.info.Resources.RESOURCE_SHEEP.PrereqTech = "TECH_POTTERY"
+    local lookup, calls, lost = h.env.Map.GetPlotXYWithRangeCheck, 0, false
+    h.env.Map.GetPlotXYWithRangeCheck = function(...)
+        calls = calls + 1
+        if not lost then return lookup(...) end
+    end
+    local plan = h.env.ExposedMembers.CivvisRivalsComing(1)
+    assert(#plan == 14 and plan[1] == ID.POTTERY and plan[2] == ID.ANIMAL_HUSBANDRY, "newly visible Sheep")
+    assert(calls == 49, "one survey for resources, hills and forests")
+    -- A second request, even on this turn, has to see the loss of the land.
+    lost, calls = true, 0
+    plan = h.env.ExposedMembers.CivvisRivalsComing(1)
+    assert(calls == 49 and plan[1] == ID.POTTERY and plan[2] == ID.WRITING, "fresh survey")
+end
 do
     -- They go by the research's own timetable: the technology under way, then the next ones as they will be chosen.
     -- The first case is a rival's very first turn, when one that is behind weighs its first technologies by their price.

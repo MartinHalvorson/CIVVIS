@@ -427,6 +427,8 @@ mod league_abilities_tests;
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod orders_on_offer_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -517,6 +519,11 @@ pub(crate) fn vacate_land_combat_purchase_slot(game: &mut Game, player: usize, c
 pub mod adjacency;
 pub mod quests;
 
+mod query_tables;
+pub use query_tables::QueryMemo;
+pub(crate) use query_tables::QueryTables;
+use query_tables::NEXT_CITY;
+
 mod actions;
 mod airborne;
 use actions::Currency;
@@ -551,7 +558,6 @@ mod policy_ledger;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
-mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -572,6 +578,7 @@ mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+mod borrowed_beliefs;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -589,7 +596,7 @@ mod combat_forecast;
 mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
-/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+/// The generals and admirals on the map. See `game/great_commanders.rs`.
 mod great_commanders;
 /// What an Envoy costs in Influence. See `game/influence.rs`.
 mod influence;
@@ -621,6 +628,8 @@ mod leader_reach;
 /// The parts of eight leaders' traits that were still missing. See
 /// `game/leader_remainders.rs`.
 mod leader_remainders;
+/// Saladin the Sultan, Sejong, Ramses II and Wu Zetian.
+mod leader_scholars;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
@@ -641,6 +650,10 @@ pub use combat_ledger::{
     edge_bin, online_equivalent_turn, CombatLedger, EdgeCell, EdgeLedger, EdgeTable, EDGE_BINS,
     EDGE_SIDES, EDGE_TURN_BUCKETS,
 };
+/// City ledger: what majors' blows did to each player's City Centers. See
+/// `game/city_blow_ledger.rs`.
+mod city_blow_ledger;
+pub use city_blow_ledger::{city_blow_band, CityBlowLedger, CITY_BLOW_BANDS, SIEGE_GAP};
 /// Completion: finishing a city's item, wonder effects, and placing new
 /// units. See `game/completion.rs`.
 mod completion;
@@ -693,6 +706,7 @@ mod governor_posts;
 mod healing;
 /// Housing: a city's housing, its sources, and its effect on growth. See
 /// `game/housing.rs`.
+mod holdings;
 mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
@@ -738,10 +752,15 @@ mod antiquities;
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
 mod automatic_themes;
-pub use antiquities::Antiquity;
+pub use antiquities::{Antiquity, PastEvent};
+/// What follows from a player's own state, kept until it changes. See
+/// `game/player_facts.rs`.
+mod player_facts;
+use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
@@ -823,6 +842,9 @@ mod housing_source_tests;
 
 #[cfg(test)]
 mod city_state_unique_tests;
+
+#[cfg(test)]
+mod whose_religion_tests;
 
 #[cfg(test)]
 mod modifier_tests;
@@ -951,7 +973,7 @@ mod government_runtime_tests;
 mod district_building_wonder_runtime_tests;
 
 pub fn growth_threshold(pop: i32) -> f64 {
-    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).powf(1.5).trunc()
+    15.0 + 8.0 * (pop - 1) as f64 + crate::math::powf((pop - 1) as f64, 1.5).trunc()
 }
 
 /// Gathering Storm victory thresholds on standard speed.
@@ -1130,30 +1152,6 @@ pub const TOURISM_PER_VISITOR: f64 = 200.0;
 /// here for the whole project.
 pub const PANTHEON_FAITH_STANDARD: f64 = 25.0;
 
-/// The pantheons that pay a Holy Site for the ground around it: the effect, the
-/// plot each row is paid for, and whether it asks for Hills or for flat land.
-///
-/// Every row is the same shipped modifier — `DISTRICT_HOLY_SITE`,
-/// `YIELD_FAITH`, `Amount 1`, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS` —
-/// differing only in its `TerrainType`/`FeatureType`, which is why the engine
-/// carries one predicate and a table rather than a branch each. The plot
-/// name is matched against a terrain OR a feature so both shipped modifier
-/// types (`MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` and
-/// `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY`) read the same way.
-const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str, Option<bool>); 6] = [
-    // DESERT_FOLKLORE_FAITHDESERT{,HILLS}ADJACENCY
-    ("holy_site_desert_faith", "desert", None),
-    // DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY, and its HILLS row, which the
-    // league's rules leave out.
-    ("holy_site_tundra_faith", "tundra", Some(false)),
-    ("holy_site_tundra_hills_faith", "tundra", Some(true)),
-    // SACRED_PATH_FAITHFEATUREADJACENCY, FEATURE_JUNGLE
-    ("holy_site_jungle_faith", "jungle", None),
-    // BBG_SACRED_PATH_{WOODS,MARSHES}_FAITH_ADJACENCY, the league's.
-    ("holy_site_forest_faith", "forest", None),
-    ("holy_site_marsh_faith", "marsh", None),
-];
-
 /// How far from a Holy Site a kill still pays God of War.
 /// `PLOT_EIGHT_INCLUDE_HOLY_SITE`: `REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`
 /// with `MinRange 0` and `MaxRange 8`, and the shipped text says the same —
@@ -1223,6 +1221,9 @@ const MILITARY_AID_REQUEST_GRIEVANCES_MIN: f64 = 200.0;
 /// the event boundary rather than recursively through `add_grievances`.
 const ALLIED_GRIEVANCE_SHARE: f64 = 0.50;
 const FRIEND_GRIEVANCE_SHARE: f64 = 0.25;
+/// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25: what is left of the two shares when
+/// Grievances stand between the two sides already.
+const PROVOKED_GRIEVANCE_PART: f64 = 0.25;
 
 /// One named declaration framework.  Values are expressed against the
 /// ordinary Formal War declaration, capture, and raze bases above.  Razing
@@ -1294,7 +1295,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
         "reconquest_war" | "reconquest" => CasusBelliProfile {
             id: "reconquest_war",
             declaration_multiplier: 0.0,
-            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too.
+            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too, for the
+            // cities that were ours.
             capture_multiplier: 0.0,
             raze_multiplier: 0.0,
         },
@@ -1308,6 +1310,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
             id: "liberation_war",
             declaration_multiplier: 0.0,
             capture_multiplier: 1.0,
+            // `RazeWarmongerPercent` 600, which no razed city is charged by: see
+            // `Game::war_profile_for`.
             raze_multiplier: 2.0,
         },
         "colonial_war" | "colonial" => CasusBelliProfile {
@@ -1418,7 +1422,7 @@ const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
 /// How much harder than an even blow one lands at these strengths.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    ((att - def) * LN_BLOW_STEP).exp()
+    crate::math::exp((att - def) * LN_BLOW_STEP)
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -1849,63 +1853,6 @@ type SuzerainMapCache = std::cell::RefCell<Option<(u64, BTreeMap<usize, Option<u
 type SuzerainStamp = (u64, u64, u32);
 type SuzerainStable = std::cell::RefCell<Option<(SuzerainStamp, Vec<Option<Option<usize>>>)>>;
 
-/// Per-seat derived rules indices, tech/civic bitsets, and pre-summed policy
-/// totals, keyed by per-seat non-sight mutation epoch and rules `Arc` identity.
-#[derive(Clone)]
-struct PlayerFastEntry {
-    epoch: u64,
-    rules: Arc<Rules>,
-    civ: String,
-    is_minor: bool,
-    is_barbarian: bool,
-    pantheon: Option<String>,
-    government: Option<String>,
-    civ_idx: Option<usize>,
-    uses_civ6: bool,
-    pantheon_idx: Option<usize>,
-    gov_idx: Option<usize>,
-    era: usize,
-    /// [`Game::game_progress_ratio`].
-    progress: f64,
-    tech_bits: u128,
-    civic_bits: u128,
-    techs_snapshot: Vec<Name>,
-    civics_snapshot: Vec<Name>,
-    policies_snapshot: Vec<Name>,
-    policy_key_mask: u64,
-    policy_totals: Option<Vec<(Name, f64)>>,
-}
-
-pub(crate) struct TechCivicEraTable {
-    tech_era: Vec<u8>,
-    civic_era: Vec<u8>,
-}
-
-impl TechCivicEraTable {
-    fn build(rules: &Rules) -> Self {
-        let tech_era = rules
-            .techs
-            .values()
-            .map(|spec| spec.era.min(u8::MAX as usize) as u8)
-            .collect();
-        let civic_era = rules
-            .civics
-            .values()
-            .map(|spec| spec.era.min(u8::MAX as usize) as u8)
-            .collect();
-        Self {
-            tech_era,
-            civic_era,
-        }
-    }
-}
-
-#[inline]
-fn with_tech_civic_era_table<R>(rules: &Rules, f: impl FnOnce(&TechCivicEraTable) -> R) -> R {
-    f(rules
-        .tech_civic_era_table
-        .get_or_init(|| TechCivicEraTable::build(rules)))
-}
 /// Per-pid shared-vision viewer sets, beside the diplomacy epoch they were
 /// built from. Indexed by pid; a pid nobody has asked about this epoch keeps
 /// its slot `None` rather than being folded speculatively.
@@ -2080,7 +2027,28 @@ impl Clone for VisionFrameCache {
 }
 
 impl HeightField {
-    const UNKNOWN: i16 = i16::MIN;
+    /// No height yet. Zero, so a new table is zeroed memory and nothing has to
+    /// write it: a board that is being rebuilt moves its geometry with every city
+    /// it places, and each time the tables start over.
+    const UNKNOWN: i16 = 0;
+
+    /// A height as a table holds it, one higher.
+    #[inline]
+    fn slot(height: i32) -> i16 {
+        height as i16 + 1
+    }
+
+    #[inline]
+    fn height(slot: i16) -> i32 {
+        i32::from(slot) - 1
+    }
+
+    #[inline]
+    fn grow(cache: &mut Vec<i16>, tiles: usize) {
+        if cache.len() < tiles {
+            *cache = vec![HeightField::UNKNOWN; tiles];
+        }
+    }
 
     fn none() -> HeightField {
         HeightField {
@@ -2107,9 +2075,7 @@ impl HeightField {
         if tiles == 0 {
             return None;
         }
-        if cache.is_empty() {
-            cache.resize(tiles, HeightField::UNKNOWN);
-        }
+        HeightField::grow(cache, tiles);
         Some(cache)
     }
 }
@@ -2123,13 +2089,60 @@ fn vision_key(parts: &[u64]) -> u64 {
 
 #[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut key = SEED;
+    let mut key = VisionKey::new();
     for part in parts {
-        key = (key ^ part).wrapping_mul(SEED);
-        key ^= key >> 29;
+        key = key.with(part);
     }
-    vision_avalanche(key)
+    key.done()
+}
+
+/// A [`vision_key`] whose parts come one at a time.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+#[derive(Clone, Copy)]
+struct VisionKey(u64);
+
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl VisionKey {
+    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    #[inline]
+    fn new() -> Self {
+        Self(Self::SEED)
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
+        Self(key ^ (key >> 29))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        vision_avalanche(self.0)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[derive(Clone, Copy)]
+struct VisionKey(civvis_foundation::residues::Stamp);
+
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+impl VisionKey {
+    #[inline]
+    fn new() -> Self {
+        Self(civvis_foundation::residues::Stamp::from(1))
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        Self(self.0.with(part))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        self.0.spread()
+    }
 }
 
 /// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
@@ -2142,6 +2155,7 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
 /// the opposite way cancel about once in a million. Twelve-player Pangaea
 /// hit it on turn 160: two Cuirassiers stepped apart and the seat was
 /// handed the sight frame of where they had stood.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
@@ -2149,6 +2163,15 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
     key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     key ^ (key >> 33)
+}
+
+/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub(crate) fn vision_avalanche(key: u64) -> u64 {
+    civvis_foundation::residues::Stamp::from(0)
+        .with(key)
+        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -2296,18 +2319,7 @@ struct MonopolyInputs {
     cities: u64,
 }
 
-/// Memoized answers to expensive read-only queries.
-///
-/// Most entries live only while a [`QueryMemo`] guard is held. The production
-/// catalog and monopoly census are deliberately retained between those short
-/// read-only scopes and are invalidated at their respective mutation
-/// boundaries.
-///
-/// For the guard-scoped entries, the guard borrows the game immutably, so the
-/// borrow checker — not a hand-written stamp over the citizen plan, worked
-/// tiles, districts, buildings, techs, policies, religion and wonders — is
-/// what guarantees the cache cannot go stale. Nothing can reach a `&mut Game`
-/// while one of those entries is live.
+/// By city, then by kind of work.
 type GreatWorksByCity = BTreeMap<u32, BTreeMap<String, usize>>;
 const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("writing", "great_work:writing"),
@@ -2317,17 +2329,7 @@ const GREAT_WORK_COUNTERS: [(&str, &str); 6] = [
     ("music", "great_work:music"),
     ("relic", "great_work:relic"),
 ];
-type TourismByPlayer = crate::fast_map::FastMap<usize, Arc<[tourism::CityTourism]>>;
-type HousedWorksByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorksByCity>>;
 type GreatWorkPiecesByCity = BTreeMap<u32, Vec<GreatWorkPiece>>;
-type HousedPiecesByPlayer = crate::fast_map::FastMap<usize, Arc<GreatWorkPiecesByCity>>;
-type GreatWorkSlotsByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, String)>>;
-type GreatWorkHousing = crate::fast_map::FastMap<(usize, String, usize), bool>;
-type WonderEffectsByPlayer =
-    crate::fast_map::FastMap<usize, crate::fast_map::FastMap<crate::name::Name, f64>>;
-type NationalParksByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, [Pos; 4])>>;
-type RegionalSlotsByPlayer = crate::fast_map::FastMap<usize, Arc<Vec<RegionalSlot>>>;
-type TerritoryAccessByClass = crate::fast_map::FastMap<(usize, u8), Arc<Vec<bool>>>;
 
 /// One active regional building of an empire and the ground it reaches, in
 /// the empire's city then building order. What it sends is still read per
@@ -2343,63 +2345,6 @@ struct RegionalSlot {
     amenity: f64,
     /// James Watt's 2 on a Factory. Only the city that has it is paid them.
     at_home: f64,
-}
-
-/// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`
-/// guard: keyed on (player, city, unit kind, formation, gold?) → price.
-/// Only keyed lookups read this cache; action order comes from the ruleset
-/// sweep. Hashing the interned name avoids ordering it by ruleset text.
-/// Hashed with the crate's fast hasher: a lookup is asked for every price a
-/// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
-
-/// Answer `key` from one query-memo slot, or compute it and keep it there.
-///
-/// Every slot of [`QueryCache`] is `None` outside a [`Game::query_memo`]
-/// scope, when every ask computes afresh, and a table inside one, filled by
-/// the first ask for each key. No borrow of the slot is held while `compute`
-/// runs, so it may consult this slot or any other. This is the lookup the
-/// engine's memoised reads used to write out one by one.
-#[inline]
-pub(crate) fn remembered<K, V: Clone, M: MemoMap<K, V>>(
-    slot: &std::cell::RefCell<Option<M>>,
-    key: K,
-    compute: impl FnOnce() -> V,
-) -> V {
-    if let Some(value) = slot.borrow().as_ref().and_then(|memo| memo.recall(&key)) {
-        return value.clone();
-    }
-    let value = compute();
-    if let Some(memo) = slot.borrow_mut().as_mut() {
-        memo.keep(key, value.clone());
-    }
-    value
-}
-
-/// A map a memo scope keeps its answers in: asked by key, never walked.
-pub(crate) trait MemoMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V>;
-    fn keep(&mut self, key: K, value: V);
-}
-
-impl<K: Ord, V> MemoMap<K, V> for BTreeMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V> {
-        self.get(key)
-    }
-
-    fn keep(&mut self, key: K, value: V) {
-        self.insert(key, value);
-    }
-}
-
-impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V> {
-    fn recall(&self, key: &K) -> Option<&V> {
-        self.get(key)
-    }
-
-    fn keep(&mut self, key: K, value: V) {
-        self.insert(key, value);
-    }
 }
 
 /// The movement floods [`Game::threat_reach`] has already answered, and the
@@ -2802,164 +2747,19 @@ impl UnitPowerTable {
     }
 }
 
-pub(in crate::game) const MEMO_ACTIVE_YIELDS: u8 = 1 << 0;
-pub(in crate::game) const MEMO_ACTIVE_MOVEMENT: u8 = 1 << 1;
-
+/// Answers to read-only queries that are kept from one query to the next, each
+/// until something it was read from changes. Those kept only while a
+/// [`QueryMemo`] lives are in [`QueryTables`].
 #[derive(Default)]
 pub struct QueryCache {
-    pub(in crate::game) memo_active: std::cell::Cell<u8>,
-    yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
-    // Mali alone can change its city Production by switching between units
-    // and other items. A menu sweep prices many items in the same city.
-    alternate_production: std::cell::Cell<Option<(u32, f64)>>,
-    // Appeal is read far more often than anything else in this cache: the
-    // settle and district planners sweep whole regions of the map, and every
-    // sweep asks the same tiles again. Measured over a 150-turn six-player
-    // game, `tile_appeal` was called 1,240,472 times and 97.1% of those calls
-    // recomputed an answer the engine had already produced for that tile that
-    // turn -- 34 evaluations per tile per turn, of which one was new.
-    appeal: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, i32>>>,
-    /// `modeled_tile_yields` per plot.
-    ///
-    /// ★★★★ THE SAME PLOT PRICED TWICE PER CITY, EVERY TIME. One city-yield
-    /// derivation asks every owned plot for its yields to plan the citizens,
-    /// then asks the worked plots again to sum them; the 2026-09-26 profile
-    /// put `modeled_tile_yields` at 7.6% of a ladder game's CPU, 2.2% of it
-    /// that second ask. A plot's modeled yields read the map, its owner's
-    /// techs, civics and policies and its neighbours — nothing a `&self`
-    /// query can change — so the answer is kept for the memo scope, exactly
-    /// like `appeal`.
-    tile_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, Yields>>>,
-    /// `district_yields` per standing district. One city-yield derivation
-    /// asks each of its districts three times — the citizen strategy, the
-    /// citizen plan's fixed food, then the sum — and a district's yields
-    /// read only the board, so the answer is kept for the memo scope like
-    /// `tile_yields`.
-    district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    /// Includes the domain check, so a repeated terrain query need only read the memo.
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
-    /// Every unit currently flying a patrol, as `(owner, tile)`.
-    ///
-    /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
-    /// walked `units` in full to find out whether an enemy fighter was
-    /// patrolling the tile being stepped onto — and `flow_past` asks it for
-    /// every neighbour of every tile it expands, so a single unit's movement
-    /// flood scanned the world hundreds of times. The answer cannot change
-    /// inside a `&self` query, so it is computed once per memo scope. Almost
-    /// always empty: a patrol needs a fighter, and Flight is deep enough
-    /// that most games never see one.
-    air_patrols: std::cell::RefCell<Option<AirPatrols>>,
-    /// What each unit's movement costs before the tile is even named.
-    ///
-    /// ★★★★ A UNIT-WIDE FACT ASKED PER NEIGHBOUR, BY STRING. `flow_past`
-    /// reaches `unit_step_cost`, `unit_max_moves_at` and
-    /// `formation_enters_enemy_zoc` once for every neighbour of every tile it
-    /// expands, and each of those descended a `BTreeMap<String, f64>` — one
-    /// `memcmp` per level — for `woods_move_cost`, `hills_move_cost`,
-    /// `amphibious`, `movement` and the rest, plus a seven-tile occupancy
-    /// sweep for the support aura. None of it depends on the tile, so a flood
-    /// over three hundred tiles asked the same questions three hundred times.
-    /// The answers are computed once per unit per memo scope instead.
-    movement: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, MovementProfile>>>,
-    /// Per-player pre-filtered unlocked & owned builder-buildable improvements
-    /// split by water/land, shared across tile scans within a `QueryMemo`.
-    builder_candidates: std::cell::RefCell<Option<BuilderCandidatesByPlayer>>,
     /// `Game::threat_reach` per unit, kept across scopes while nothing it
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
-    amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
-    /// The city's modeled housing in this immutable query. Keep the
-    /// observed host adjustment separate, as in `Game::city_housing`.
-    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
-    // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
-    // for every unit kind in the ruleset, at all three formations and both
-    // currencies, and `legal_actions_within`'s purchase family repeats the
-    // same sweep, none of the asks sharing an answer. The price reads live
-    // unit occupancy (`purchase_slot_open`), which a caller can change without
-    // going through `Game::apply` — `relocate` is `pub(crate)`, and
-    // `a_soldier_is_bought_into_a_city_with_room_for_one` exercises exactly
-    // that from a test. So this is scoped like `appeal` and
-    // `movement`, not like `producible`: cached only for the life of one
-    // `QueryMemo` guard, which is also the only span the codebase already
-    // guarantees nothing mutates the world out from under a `&self` query.
-    purchase_price: std::cell::RefCell<Option<PurchasePriceMemo>>,
-    /// Per-player Builder work count within one immutable decision. Several
-    /// production gates ask for the same empire census; keep the integer
-    /// rather than copying citizen plans. Policy tracing bypasses it.
-    worked_backlog: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, usize>>>,
-    /// Per player, the production-ground census the Builder quota reads
-    /// (`BasicAi::production_tile_backlog`: worked and idle tiles a production
-    /// improvement fits), within one immutable decision. A pass over the
-    /// cities asks it once per city of the same empire. Policy tracing
-    /// bypasses it, as it does `worked_backlog`.
-    production_backlog: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (usize, usize)>>>,
-    // Territory access depends only on `(unit.owner, access_class)` (normal,
-    // ignores-closed-borders, or Rock Band), not on `unit.id`. Sharing one
-    // entry per equivalence class avoids rebuilding identical access tables
-    // for every unit of the same seat within a query scope.
-    unit_territory_access: std::cell::RefCell<Option<TerritoryAccessByClass>>,
-    // Four empire-wide derivations that callers reach for one city at a
-    // time. Each is keyed by player, because that is the scope it is
-    // computed over, not the scope it is read at.
-    lux_alloc: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>>>,
-    lux_names: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, BTreeSet<Name>>>>,
-    housed_works: std::cell::RefCell<Option<HousedWorksByPlayer>>,
-    housed_pieces: std::cell::RefCell<Option<HousedPiecesByPlayer>>,
-    // A city-state's patron, which is a poll of every major's effective envoy
-    // count. Deciding whether a step crosses a hostile border asks it, so a
-    // route search asks it of the same city-state at every tile it considers.
-    suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
-    /// Names that might be living city-states. Used only to rule out a
-    /// unique bonus while the query guard holds the roster immutable.
-    city_state_names: std::cell::Cell<Option<u64>>,
-    /// Epoch-validated copy of `city_state_names` for queries outside a memo.
+    /// `QueryTables::city_state_names`, for as long as the players' epoch it was
+    /// read at stands.
     city_state_names_stable: std::cell::Cell<Option<(u64, u64)>>,
-    /// Last computed `(owner, war_mask)` within the active `QueryMemo` scope
-    /// (cleared when the outermost `QueryMemo` drops; immutable `&self` scope).
-    war_mask_last: std::cell::Cell<Option<(usize, u64)>>,
-    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals,
-    /// Arc-shared across speculative clones and copy-on-write on epoch refresh.
-    player_fast: std::cell::RefCell<Vec<Option<Arc<PlayerFastEntry>>>>,
-    // Every Great Work slot the empire owns, and whether one more work of a
-    // kind would find a home. Deciding what a Builder or an Archaeologist may
-    // do on a tile asks the second of these, and the answer is the same at
-    // every tile.
-    gw_slots: std::cell::RefCell<Option<GreatWorkSlotsByPlayer>>,
-    gw_housing: std::cell::RefCell<Option<GreatWorkHousing>>,
-    // What every regional building in the empire sends this city. Both its
-    // yields and its Amenities are read through it, so a single valuation of
-    // one city walks the whole empire's buildings twice.
-    regional: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, (Yields, f64)>>>,
-    // Two facts the luxury allocation asks of every city while it values
-    // the whole empire's Amenities. Each city's regional sources ask whether
-    // every source city is powered, and each city's own Amenities walk every
-    // owned tile of the empire looking for National Parks, so one allocation
-    // repeated both empire-wide answers once per city.
-    powered: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, bool>>>,
-    national_parks: std::cell::RefCell<Option<NationalParksByPlayer>>,
-    // Where each empire's regional buildings stand and how far they reach.
-    // Every city's regional effects walked every building of every city of
-    // its owner to find them, so one luxury allocation walked them once per
-    // city.
-    regional_slots: std::cell::RefCell<Option<RegionalSlotsByPlayer>>,
-    // Wonders are an empire-wide source, but city yields and rule gates ask
-    // for one named effect at a time. Aggregate every effect for a player on
-    // the first lookup in a memo scope so the same wonder set is not walked
-    // once per effect key. The scope is what makes this safe: callers cannot
-    // mutate a city or transfer a wonder while the guard is alive.
-    wonder_effects: std::cell::RefCell<Option<WonderEffectsByPlayer>>,
-    /// `city_tourism` per player. A Culture seat's Trader prices
-    /// every origin and destination pair, and each pair asks for the whole
-    /// empire's Tourism.
-    tourism: std::cell::RefCell<Option<TourismByPlayer>>,
-    /// `player_yield_extras` per player. The standings read every rival's
-    /// income for each seat, from two forecasts.
-    yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
-    /// `tree_effect` per player and effect (the effect's interned id). Tile
-    /// yields, traversal classes and formation checks ask the same few
-    /// effects of the same seat over and over, and each answer walks the
-    /// effect's source nodes through the seat's technology and civic sets.
-    tree_effects: std::cell::RefCell<Option<crate::fast_map::FastMap<(usize, u32), f64>>>,
+    /// Shared with the boards copied from this one until either writes to its own.
+    player_facts: std::cell::RefCell<Vec<Option<Arc<PlayerFacts>>>>,
     /// The air-patrol list from the last unit-roster epoch it was built on.
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
@@ -2971,10 +2771,6 @@ pub struct QueryCache {
     /// Per-owner class-0 territory access table kept across queries while
     /// players/cities/turn/open-borders deals have not moved.
     unit_territory_access_stable: std::cell::RefCell<Option<TerritoryAccessStable>>,
-    /// `domestic_tourists` per player. Each seat's victory tracker reads every
-    /// rival's count and each count walks every player, which made one frame
-    /// cubic in the number of civilizations.
-    domestic_tourists: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, i64>>>,
     // `note_first_monopoly_moments` runs after successful actions. Its answer
     // is player-independent until a connected resource, city owner, world
     // resource, or suzerainty changes, so retain the expensive census across
@@ -3460,12 +3256,12 @@ impl QueryCache {
 impl Clone for QueryCache {
     /// A clone starts with no open `QueryMemo` maps, while inheriting
     /// epoch-validated read-only caches (using cheap `Arc`/bit copies) so
-    /// speculative lookahead clones do not rebuild `PlayerFastEntry`,
+    /// speculative lookahead clones do not rebuild `PlayerFacts`,
     /// suzerain tables, air patrols, or territory access from scratch.
     fn clone(&self) -> Self {
         Self {
             city_state_names_stable: std::cell::Cell::new(self.city_state_names_stable.get()),
-            player_fast: std::cell::RefCell::new(self.player_fast.borrow().clone()),
+            player_facts: std::cell::RefCell::new(self.player_facts.borrow().clone()),
             air_patrols_stable: std::cell::RefCell::new(self.air_patrols_stable.borrow().clone()),
             suzerain_stable: std::cell::RefCell::new(self.suzerain_stable.borrow().clone()),
             unit_territory_access_stable: std::cell::RefCell::new(
@@ -3482,9 +3278,6 @@ impl Clone for QueryCache {
     }
 }
 
-/// Scope over which `Game::city_yields`, `Game::traversal_class`, and the
-/// empire-wide read aggregates answer from a cache. Dropping the outermost
-/// guard clears it.
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 
@@ -3504,10 +3297,6 @@ impl YieldsCsBonusMaskEntry {
         mask: 0,
     };
 }
-
-/// Per-`(pid, water)` pre-filtered builder improvements — see
-/// `Game::builder_improvement_candidates`.
-type BuilderCandidatesByPlayer = crate::fast_map::FastMap<(usize, bool), Arc<Vec<(Name, usize)>>>;
 
 /// What a movement flood asks about one unit and gets the same answer for at
 /// every tile it considers — see [`Game::step_terms`], [`Game::move_terms`]
@@ -3606,371 +3395,6 @@ struct TerritoryAccessStamp {
 struct TerritoryAccessStable {
     stamp: TerritoryAccessStamp,
     by_mover: Vec<Option<(u64, Arc<Vec<bool>>)>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum QueryMemoKind {
-    Full,
-    Movement,
-    CityYields,
-}
-
-pub struct QueryMemo<'a> {
-    game: &'a Game,
-    outermost: bool,
-    kind: QueryMemoKind,
-}
-
-impl QueryMemo<'_> {
-    #[inline]
-    pub(crate) fn is_outermost(&self) -> bool {
-        self.outermost
-    }
-}
-
-/// Strictly policy-independent `QueryCache` maps shared (moved in/out without
-/// cloning) across candidate policy counterfactuals on an otherwise immutable
-/// board. Every field here has zero dependency on any player's policy deck.
-#[derive(Default)]
-pub(crate) struct PolicyMemoReusable {
-    appeal: crate::fast_map::FastMap<Pos, i32>,
-    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
-    national_parks: NationalParksByPlayer,
-    regional_slots: RegionalSlotsByPlayer,
-    wonder_effects: WonderEffectsByPlayer,
-    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
-}
-
-/// `shared_reads`-guarded `QueryCache` maps captured right after the
-/// empire-shared pre-warm in `ReadingParts::build`. Cloned into a candidate's
-/// `QueryMemo` only when `shared_inert == true` (proving the candidate card
-/// cannot alter any entry recorded here).
-#[derive(Clone, Default)]
-pub(crate) struct PolicyMemoShared {
-    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
-    powered: crate::fast_map::FastMap<u32, bool>,
-    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
-    amenities: crate::fast_map::FastMap<u32, i64>,
-}
-
-pub(crate) struct PolicyMemoReusableGuard<'a> {
-    game: &'a Game,
-    reusable: &'a mut PolicyMemoReusable,
-    active: bool,
-}
-
-impl Drop for PolicyMemoReusableGuard<'_> {
-    fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        let memo = &self.game.query_memo;
-        if let Some(map) = memo.appeal.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.appeal);
-        }
-        if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.lux_names);
-        }
-        if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.national_parks);
-        }
-        if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.regional_slots);
-        }
-        if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.wonder_effects);
-        }
-        if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.reusable.tree_effects);
-        }
-    }
-}
-
-#[derive(Default)]
-struct QueryMemoSpares {
-    populated_mask: u32,
-    yields: crate::fast_map::FastMap<u32, Yields>,
-    appeal: crate::fast_map::FastMap<Pos, i32>,
-    tile_yields: crate::fast_map::FastMap<Pos, Yields>,
-    district_yields: crate::fast_map::FastMap<(Name, Pos), Yields>,
-    traversal: crate::fast_map::FastMap<u32, Option<TraversalClass>>,
-    movement: crate::fast_map::FastMap<u32, MovementProfile>,
-    amenities: crate::fast_map::FastMap<u32, i64>,
-    housing: crate::fast_map::FastMap<u32, HousingSources>,
-    unit_territory_access: TerritoryAccessByClass,
-    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
-    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
-    suzerain: crate::fast_map::FastMap<usize, Option<usize>>,
-    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
-    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
-    builder_candidates: BuilderCandidatesByPlayer,
-    purchase_price: PurchasePriceMemo,
-    worked_backlog: crate::fast_map::FastMap<usize, usize>,
-    production_backlog: crate::fast_map::FastMap<usize, (usize, usize)>,
-    housed_works: HousedWorksByPlayer,
-    housed_pieces: HousedPiecesByPlayer,
-    gw_slots: GreatWorkSlotsByPlayer,
-    gw_housing: GreatWorkHousing,
-    powered: crate::fast_map::FastMap<u32, bool>,
-    national_parks: NationalParksByPlayer,
-    regional_slots: RegionalSlotsByPlayer,
-    wonder_effects: WonderEffectsByPlayer,
-    tourism: TourismByPlayer,
-    domestic_tourists: crate::fast_map::FastMap<usize, i64>,
-    yield_extras: crate::fast_map::FastMap<usize, Yields>,
-}
-
-thread_local! {
-    static QUERY_MEMO_SPARES: std::cell::RefCell<QueryMemoSpares> =
-        std::cell::RefCell::new(QueryMemoSpares::default());
-}
-
-const QUERY_MEMO_SPARE_MAX_CAP: usize = 256;
-
-#[inline]
-pub(in crate::game) fn take_query_spare<K, V>(
-    spare: &mut crate::fast_map::FastMap<K, V>,
-    mask: &mut u32,
-    bit: u32,
-) -> Option<crate::fast_map::FastMap<K, V>> {
-    if (*mask & (1u32 << bit)) != 0 {
-        *mask &= !(1u32 << bit);
-        Some(std::mem::take(spare))
-    } else {
-        Some(crate::fast_map::FastMap::default())
-    }
-}
-
-#[inline]
-fn recycle_query_map<K, V>(
-    slot: &std::cell::RefCell<Option<crate::fast_map::FastMap<K, V>>>,
-    spare: &mut crate::fast_map::FastMap<K, V>,
-    mask: &mut u32,
-    bit: u32,
-) {
-    if let Some(mut map) = slot.borrow_mut().take() {
-        let cap = map.capacity();
-        if cap > 0 && cap <= QUERY_MEMO_SPARE_MAX_CAP {
-            if !map.is_empty() {
-                map.clear();
-            }
-            *spare = map;
-            *mask |= 1u32 << bit;
-        }
-    }
-}
-
-impl QueryMemo<'_> {
-    #[inline(never)]
-    fn drop_outermost(&mut self) {
-        let q = &self.game.query_memo;
-        if self.kind == QueryMemoKind::Movement {
-            q.memo_active
-                .set(q.memo_active.get() & !MEMO_ACTIVE_MOVEMENT);
-            QUERY_MEMO_SPARES.with(|cell| {
-                let mut spares = cell.borrow_mut();
-                let s = &mut *spares;
-                recycle_query_map(&q.traversal, &mut s.traversal, &mut s.populated_mask, 4);
-                recycle_query_map(&q.movement, &mut s.movement, &mut s.populated_mask, 5);
-                recycle_query_map(
-                    &q.unit_territory_access,
-                    &mut s.unit_territory_access,
-                    &mut s.populated_mask,
-                    8,
-                );
-                recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-                recycle_query_map(
-                    &q.tree_effects,
-                    &mut s.tree_effects,
-                    &mut s.populated_mask,
-                    13,
-                );
-            });
-            q.war_mask_last.set(None);
-            return;
-        }
-        if self.kind == QueryMemoKind::CityYields {
-            q.memo_active.set(q.memo_active.get() & !MEMO_ACTIVE_YIELDS);
-            QUERY_MEMO_SPARES.with(|cell| {
-                let mut spares = cell.borrow_mut();
-                let s = &mut *spares;
-                recycle_query_map(&q.yields, &mut s.yields, &mut s.populated_mask, 0);
-                recycle_query_map(&q.appeal, &mut s.appeal, &mut s.populated_mask, 1);
-                recycle_query_map(
-                    &q.district_yields,
-                    &mut s.district_yields,
-                    &mut s.populated_mask,
-                    3,
-                );
-                recycle_query_map(&q.amenities, &mut s.amenities, &mut s.populated_mask, 6);
-                recycle_query_map(&q.housing, &mut s.housing, &mut s.populated_mask, 7);
-                recycle_query_map(&q.lux_alloc, &mut s.lux_alloc, &mut s.populated_mask, 9);
-                recycle_query_map(&q.lux_names, &mut s.lux_names, &mut s.populated_mask, 10);
-                recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-                recycle_query_map(&q.regional, &mut s.regional, &mut s.populated_mask, 12);
-                recycle_query_map(
-                    &q.tree_effects,
-                    &mut s.tree_effects,
-                    &mut s.populated_mask,
-                    13,
-                );
-                recycle_query_map(
-                    &q.housed_works,
-                    &mut s.housed_works,
-                    &mut s.populated_mask,
-                    18,
-                );
-                recycle_query_map(
-                    &q.housed_pieces,
-                    &mut s.housed_pieces,
-                    &mut s.populated_mask,
-                    19,
-                );
-                recycle_query_map(&q.gw_slots, &mut s.gw_slots, &mut s.populated_mask, 20);
-                recycle_query_map(&q.gw_housing, &mut s.gw_housing, &mut s.populated_mask, 21);
-                recycle_query_map(&q.powered, &mut s.powered, &mut s.populated_mask, 22);
-                recycle_query_map(
-                    &q.national_parks,
-                    &mut s.national_parks,
-                    &mut s.populated_mask,
-                    23,
-                );
-                recycle_query_map(
-                    &q.regional_slots,
-                    &mut s.regional_slots,
-                    &mut s.populated_mask,
-                    24,
-                );
-                recycle_query_map(
-                    &q.wonder_effects,
-                    &mut s.wonder_effects,
-                    &mut s.populated_mask,
-                    25,
-                );
-            });
-            q.alternate_production.set(None);
-            q.city_state_names.set(None);
-            q.war_mask_last.set(None);
-            return;
-        }
-        q.memo_active.set(0);
-        QUERY_MEMO_SPARES.with(|cell| {
-            let mut spares = cell.borrow_mut();
-            let s = &mut *spares;
-            recycle_query_map(&q.yields, &mut s.yields, &mut s.populated_mask, 0);
-            recycle_query_map(&q.appeal, &mut s.appeal, &mut s.populated_mask, 1);
-            recycle_query_map(&q.tile_yields, &mut s.tile_yields, &mut s.populated_mask, 2);
-            recycle_query_map(
-                &q.district_yields,
-                &mut s.district_yields,
-                &mut s.populated_mask,
-                3,
-            );
-            recycle_query_map(&q.traversal, &mut s.traversal, &mut s.populated_mask, 4);
-            recycle_query_map(&q.movement, &mut s.movement, &mut s.populated_mask, 5);
-            recycle_query_map(&q.amenities, &mut s.amenities, &mut s.populated_mask, 6);
-            recycle_query_map(&q.housing, &mut s.housing, &mut s.populated_mask, 7);
-            recycle_query_map(
-                &q.unit_territory_access,
-                &mut s.unit_territory_access,
-                &mut s.populated_mask,
-                8,
-            );
-            recycle_query_map(&q.lux_alloc, &mut s.lux_alloc, &mut s.populated_mask, 9);
-            recycle_query_map(&q.lux_names, &mut s.lux_names, &mut s.populated_mask, 10);
-            recycle_query_map(&q.suzerain, &mut s.suzerain, &mut s.populated_mask, 11);
-            recycle_query_map(&q.regional, &mut s.regional, &mut s.populated_mask, 12);
-            recycle_query_map(
-                &q.tree_effects,
-                &mut s.tree_effects,
-                &mut s.populated_mask,
-                13,
-            );
-            recycle_query_map(
-                &q.builder_candidates,
-                &mut s.builder_candidates,
-                &mut s.populated_mask,
-                14,
-            );
-            recycle_query_map(
-                &q.purchase_price,
-                &mut s.purchase_price,
-                &mut s.populated_mask,
-                15,
-            );
-            recycle_query_map(
-                &q.worked_backlog,
-                &mut s.worked_backlog,
-                &mut s.populated_mask,
-                16,
-            );
-            recycle_query_map(
-                &q.production_backlog,
-                &mut s.production_backlog,
-                &mut s.populated_mask,
-                17,
-            );
-            recycle_query_map(
-                &q.housed_works,
-                &mut s.housed_works,
-                &mut s.populated_mask,
-                18,
-            );
-            recycle_query_map(
-                &q.housed_pieces,
-                &mut s.housed_pieces,
-                &mut s.populated_mask,
-                19,
-            );
-            recycle_query_map(&q.gw_slots, &mut s.gw_slots, &mut s.populated_mask, 20);
-            recycle_query_map(&q.gw_housing, &mut s.gw_housing, &mut s.populated_mask, 21);
-            recycle_query_map(&q.powered, &mut s.powered, &mut s.populated_mask, 22);
-            recycle_query_map(
-                &q.national_parks,
-                &mut s.national_parks,
-                &mut s.populated_mask,
-                23,
-            );
-            recycle_query_map(
-                &q.regional_slots,
-                &mut s.regional_slots,
-                &mut s.populated_mask,
-                24,
-            );
-            recycle_query_map(
-                &q.wonder_effects,
-                &mut s.wonder_effects,
-                &mut s.populated_mask,
-                25,
-            );
-            recycle_query_map(&q.tourism, &mut s.tourism, &mut s.populated_mask, 26);
-            recycle_query_map(
-                &q.domestic_tourists,
-                &mut s.domestic_tourists,
-                &mut s.populated_mask,
-                27,
-            );
-            recycle_query_map(
-                &q.yield_extras,
-                &mut s.yield_extras,
-                &mut s.populated_mask,
-                28,
-            );
-        });
-        q.alternate_production.set(None);
-        *q.air_patrols.borrow_mut() = None;
-        q.city_state_names.set(None);
-        q.war_mask_last.set(None);
-    }
-}
-
-impl Drop for QueryMemo<'_> {
-    #[inline]
-    fn drop(&mut self) {
-        if self.outermost {
-            self.drop_outermost();
-        }
-    }
 }
 
 impl VisionCache {
@@ -4471,13 +3895,9 @@ struct ZocMover<'a> {
 
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
-    path: Vec<Pos>,
     parent: Vec<u32>,
     seen: Vec<bool>,
-    distance: Vec<i32>,
-    astar_touched: Vec<usize>,
     bfs_touched: Vec<usize>,
     /// Dense movement-flood state. The old flood used a `BTreeMap<Pos, V>`
     /// for every relaxation; these vectors keep the same strict-improvement
@@ -4526,15 +3946,6 @@ struct PlannedRoute {
     /// stopping tile. Looking up the unit's live position makes repeated
     /// calls before a move harmless and advances naturally after one.
     path: Vec<Pos>,
-}
-
-/// Everything a player's luxury access is counted from, taken once rather
-/// than once per luxury: their own connected resources, those of the
-/// city-states they are suzerain of, and those of an Amani host.
-struct LuxuryHoldings {
-    own: crate::fast_map::FastMap<Name, i32>,
-    clients: Vec<crate::fast_map::FastMap<Name, i32>>,
-    amani: Option<crate::fast_map::FastMap<Name, i32>>,
 }
 
 /// Everything one Loyalty tick needs to apply atomically. Free Cities keep
@@ -4677,8 +4088,7 @@ impl Players {
     /// Mutate ONLY seat `index`'s slotted policy set for a scoped what-if
     /// (`Game::with_toggled_policy`) that always restores the exact original
     /// set before returning, keeping `epoch_beyond_sight()` and `seat_epoch`
-    /// warm for unrelated caches (`suzerain_stable`, `player_fast` tech/civic
-    /// bitsets).
+    /// warm for unrelated caches (`suzerain_stable`, `player_facts`).
     #[inline]
     pub(in crate::game) fn mutate_policies_only(
         &mut self,
@@ -5607,7 +5017,7 @@ pub struct Unit {
     /// What Natural Wonders and Comandante Generals taught the unit: bits of
     /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
-    pub wonder_lore: u8,
+    pub wonder_lore: u16,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
     /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -5622,6 +5032,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// Combat beliefs of a religion its owner did not found
+    /// (`game/borrowed_beliefs.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub shared_beliefs: Vec<Name>,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
@@ -6284,7 +5698,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
-    use super::{vision_key, Arc, City, IdMap};
+    use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -6310,45 +5724,33 @@ mod city_roster {
 
         #[inline]
         fn of(city: &City) -> Self {
-            let mut geom = vision_key(&[
-                Self::CITY_GEOM_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.encampment_pillaged as u64,
-                city.districts.len() as u64,
-                city.wonders.len() as u64,
-            ]);
+            let place = |(q, r): Pos| (u64::from(q as u32) << 32) | u64::from(r as u32);
+            let mut geom = VisionKey::new()
+                .with(Self::CITY_GEOM_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(u64::from(city.encampment_pillaged))
+                .with(city.defending_districts.len() as u64)
+                .with(city.districts.len() as u64)
+                .with(city.wonders.len() as u64);
             for state in &city.defending_districts {
-                geom = vision_key(&[
-                    geom,
-                    state.pos.0 as u64,
-                    state.pos.1 as u64,
-                    state.pillaged as u64,
-                ]);
+                geom = geom.with(place(state.pos)).with(u64::from(state.pillaged));
             }
             for (district, position) in city.districts.iter() {
-                geom = vision_key(&[
-                    geom,
-                    district.id() as u64,
-                    position.0 as i64 as u64,
-                    position.1 as i64 as u64,
-                ]);
+                geom = geom.with(u64::from(district.id())).with(place(*position));
             }
-            let mut owned = vision_key(&[
-                Self::CITY_OWNED_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.owned_tiles.len() as u64,
-            ]);
-            for position in &city.owned_tiles {
-                owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
+            let mut owned = VisionKey::new()
+                .with(Self::CITY_OWNED_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(city.owned_tiles.len() as u64);
+            for &position in &city.owned_tiles {
+                owned = owned.with(place(position));
             }
             Self {
                 owner: city.owner,
-                geom,
-                owned,
+                geom: geom.done(),
+                owned: owned.done(),
             }
         }
     }
@@ -7350,7 +6752,7 @@ pub struct HostMaintenance {
 /// The four location classes used for passive unit healing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HealingLocation {
-    District,
+    CityCenter,
     FriendlyTerritory,
     NeutralTerritory,
     EnemyTerritory,
@@ -7359,7 +6761,7 @@ pub enum HealingLocation {
 impl HealingLocation {
     pub fn rate(self) -> i32 {
         match self {
-            HealingLocation::District => 20,
+            HealingLocation::CityCenter => 20,
             HealingLocation::FriendlyTerritory => 15,
             HealingLocation::NeutralTerritory => 10,
             HealingLocation::EnemyTerritory => 5,
@@ -7746,6 +7148,15 @@ pub struct City {
     pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
+    /// The Production each finished district was placed at, at this game's speed.
+    /// Repairing one costs a quarter of it. A district that is not listed, as on a
+    /// live board or in an older save, is repaired at its bare price.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_prices: Vec<(Name, f64)>,
+    /// Pillaged buildings that a nuclear strike hit. It cancels the city's work on
+    /// them, three quarters of the repair included, so they are paid for in full.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub repaid_buildings: BTreeSet<Name>,
     #[serde(default)]
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
@@ -7837,6 +7248,10 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Its place in its owner's list of cities. A new city takes the place left
+    /// empty last ([`Player::empty_roster_places`]), or the next one.
+    #[serde(default)]
+    pub roster_place: u16,
     /// Loyalty brought this city to its owner, who has not said yet whether to
     /// keep it. Ending the turn keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -8257,6 +7672,9 @@ pub struct EmergencyProposal {
     /// does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub called_by: Option<usize>,
+    /// Who had the city before it was occupied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_from: Option<usize>,
 }
 
 /// A passed Emergency. A member's contributions are its score
@@ -8278,7 +7696,8 @@ pub struct Emergency {
     /// The faith a Religious Emergency's Holy City was turned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub religion: Option<String>,
-    /// Turns that city has been off that faith since.
+    /// Turns that city has been off that faith since. In every other kind 1
+    /// once the target has lost the city, if only for a moment.
     #[serde(default, skip_serializing_if = "is_unset_turn")]
     pub turns_held: u32,
 }
@@ -8300,6 +7719,16 @@ pub struct HostCompetition {
     /// from a lead of our own. `None` where nobody else's score is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rival: Option<f64>,
+}
+
+/// A scored competition a live game has finished: the scores at the end, by the
+/// host's player ids, and which of them is ours.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostResult {
+    pub kind: String,
+    pub turn: u32,
+    pub scores: BTreeMap<usize, f64>,
+    pub us: usize,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -9388,7 +8817,7 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+/// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
 const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
@@ -9436,13 +8865,14 @@ fn rule_hot_bit(key: &str) -> u16 {
                 RULE_HOT_GREAT_WORK
             } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
                 match rest {
-                    b"oil_per_turn" => RULE_HOT_GP_OIL,
+                    b"oil_per_turn" | b"reveals_oil" => RULE_HOT_GP_OIL,
                     b"library_science" => RULE_HOT_GP_LIBRARY,
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold"
+                    | b"city_state_route_faith"
                     | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
                     b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
@@ -9924,6 +9354,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
+    /// share in (`game/borrowed_beliefs.rs`).
+    #[serde(default)]
+    pub borrowed_beliefs: Vec<Name>,
     /// Optional Secret Societies game-mode membership. The three society
     /// replacement buildings in this ruleset are gated by this choice.
     #[serde(default)]
@@ -9939,6 +9373,21 @@ pub struct Player {
     /// in the order they finished.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub district_families_finished_now: Vec<Name>,
+    /// The places in the list of cities ([`City::roster_place`]) that a city lost or
+    /// razed has left empty, the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empty_roster_places: Vec<u16>,
+    /// The plots of other players' land this player's Builders have improved,
+    /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
+    /// counts is asked of the plot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub improved_abroad: Vec<Pos>,
+    /// The improved plots that had an Amenity of the Temple of Artemis when it
+    /// was razed or drowned. They keep it; an improvement made later has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artemis_outlived: Vec<Pos>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10204,10 +9653,14 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
             underbuilt_districts: None,
             district_families_finished_now: Vec::new(),
+            empty_roster_places: Vec::new(),
+            improved_abroad: Vec::new(),
+            artemis_outlived: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -10336,6 +9789,11 @@ pub enum Action {
     PerformConcert {
         unit: u32,
     },
+    /// Use a Great General or a Great Admiral where they stand. See
+    /// `game/great_commanders/field.rs`.
+    RetireGreatPerson {
+        unit: u32,
+    },
     /// Pay Gold to turn an obsolete unit into its successor, keeping its
     /// experience and same-class promotions.
     UpgradeUnit {
@@ -10367,6 +9825,12 @@ pub enum Action {
     },
     /// Spec Ops jump out of a plane over `to`.
     Paradrop {
+        unit: u32,
+        to: Pos,
+    },
+    /// A Giant Death Robot with Enhanced Mobility jumps to `to`, over whatever
+    /// lies between.
+    Jump {
         unit: u32,
         to: Pos,
     },
@@ -11386,9 +10850,10 @@ pub enum PlayOnMode {
     UntilNextVictory,
     /// Keep the world live no matter which later victory requirements are met.
     Indefinite,
-    /// Every civilization left plays on until only one remains. Nothing else
-    /// can end the world: every other result is refused and no two
-    /// civilizations can be at peace, so the survivor is the only verdict.
+    /// Every civilization left plays on until one owns every city on the map,
+    /// the city-states' and the Free Cities' among them. Nothing else can end
+    /// the world: every other result is refused and no two civilizations can
+    /// be at peace, so the survivor is the only verdict.
     LastCivStanding,
 }
 
@@ -11427,7 +10892,7 @@ pub struct Decided {
     /// The turn the victory was declared on, not the turn play resumed.
     pub turn: u32,
     /// What ends this continuation: the next distinct result, nothing, or
-    /// the last civilization left standing.
+    /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
 }
@@ -11457,7 +10922,7 @@ pub const DRAW_RESULT: &str = "draw";
 /// checkboxes, so it is not one of [`VictoryConditions::NAMES`]: the flag is
 /// an arena objective, and only a battle set up around one can end this way.
 pub const FLAG_VICTORY: &str = "flag";
-/// The result of a world played on until one civilization was left. It is not
+/// The result of a world played on until one civilization owned every city. It is not
 /// one of [`VictoryConditions::NAMES`] either: no lobby checkbox asks for it,
 /// and only playing on to it can lead here.
 pub const LAST_CIV_VICTORY: &str = "last_civ_standing";
@@ -11720,9 +11185,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
-    /// The Great Generals, Great Admirals and Comandante Generals the host
-    /// shows this seat, which help the units beside them. Empty in native
-    /// games, where a Great Person is used the turn it is recruited.
+    /// The Great Generals, Great Admirals and Comandante Generals on the map,
+    /// which help the units beside them. The host shows them to a live board;
+    /// a simulated game keeps the list in step with its units
+    /// (`game/great_commanders/field.rs`).
     pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
@@ -11843,8 +11309,8 @@ pub struct HostMirror {
     /// host reads their selections off `GetReview`; a native game resolves
     /// the session itself, so the self-play harness names the seats our
     /// strategies play and [`Game::join_the_cast`] does the same move at
-    /// resolution. The control mod calls no Special Session and votes on no
-    /// hostile Emergency, so these seats do neither. Empty everywhere else:
+    /// resolution. As in the control mod, these seats ask only for their
+    /// own disaster aid and vote on no hostile Emergency. Empty everywhere else:
     /// nothing changes. Not carried in a save.
     pub congress_host_joiners: BTreeSet<usize>,
     /// Seats that sign no friendship and no alliance with each other, as the
@@ -12182,10 +11648,6 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
-    /// The host's own seats play RHAI v5, by the mod id the game reported at
-    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
-    /// reconstruction. Not carried in a save: the run's seat event has it.
-    pub rivals_play_rhai_5: bool,
     /// Civ VI pays computer players Prince yields and combat XP even when
     /// the mirrored seat has yet to meet a human. Self-play leaves this off.
     pub(crate) host_prince_bonuses: bool,
@@ -12387,10 +11849,10 @@ pub struct Game {
     /// rebuilt on demand whenever the world moves under it.
     routing: std::cell::RefCell<RoutingCache>,
     route_scratch: std::cell::RefCell<RouteScratch>,
-    /// Memoized read-only answers; see [`QueryCache`]. Never saved, with
-    /// short-lived entries cleared by their guard, production catalogs cleared
-    /// by a successful action, and the monopoly census cleared by actions that
-    /// can change its inputs; empty in any clone.
+    /// What a [`QueryMemo`] keeps while it lives. Never saved, and empty in any
+    /// clone.
+    memo: QueryTables,
+    /// Answers kept from one query to the next. Never saved.
     query_memo: QueryCache,
     /// `rules` plus the synthetic unknown terrain, shared by every decision
     /// view, beside the ruleset it was built from. Never saved.
@@ -12440,6 +11902,12 @@ pub struct Game {
     /// The view's rival cities carry no buildings. Empty on the committed
     /// board. See `player_view/concert_halls.rs`.
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the city each idle Spy abroad stands in and
+    /// what it may start there. The view's rival cities carry no districts,
+    /// works or technologies, and the game lists its operations to the player
+    /// all the same. Empty on the committed board. See
+    /// [`Game::spy_menus_abroad`].
+    spy_menus: BTreeMap<u32, (u32, Vec<Action>)>,
     /// On a seat's decision view, the seat and the Luxuries it enjoys that
     /// the view's own tiles do not show: its client city-states'. `None` on
     /// the committed board. See `player_view/client_luxuries.rs`.
@@ -12460,6 +11928,10 @@ pub struct Game {
     /// maintenance keeps those branches from copying fog memory and doing
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
+    /// The mirror rebuilds this board and writes seat 0's memory of it when it
+    /// stands. What its cities and units see on their way there is explored and
+    /// counted for the turn, but not remembered.
+    memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
     /// Key into `rules.difficulties`. Prince is the unhandicapped reference.
@@ -12647,11 +12119,15 @@ pub struct Game {
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
-    /// What the ground keeps (`antiquities.rs`): the first event on each plot
-    /// until the sites are laid, and after that what lies at each site.
+    /// What lies at each Antiquity Site and Shipwreck (`antiquities.rs`).
     pub antiquities: CowMap<Pos, Antiquity>,
-    /// Whether the Antiquity Sites and Shipwrecks have been laid.
+    /// The first event on each plot that may leave an Antiquity Site, and with
+    /// `true` the first ship to go down there, until those are laid.
+    pub past_events: CowMap<(Pos, bool), PastEvent>,
+    /// Whether the Antiquity Sites have been laid.
     pub antiquities_laid: bool,
+    /// Whether the Shipwrecks have been laid.
+    pub wrecks_laid: bool,
     pub routes: Vec<TradeRoute>,
     /// The way each route's Trader walks (`trade_routes/range.rs`).
     pub route_ways: Vec<RouteWay>,
@@ -12670,9 +12146,6 @@ pub struct Game {
     /// given on.
     pub deforestation_points: i32,
     pub deforestation_turns: u32,
-    /// Meteor showers landed so far - the Apocalypse pack budgets a fixed
-    /// number per game.
-    pub meteor_strikes: u32,
     /// The lobby's disaster-intensity setting, 0 (none) to 4 (hyperreal).
     pub disaster_intensity: u8,
     /// Chaos Monkey's dial: how many times a turn the disaster wheel spins
@@ -12695,6 +12168,9 @@ pub struct Game {
     /// what of each is still going on (`game/black_swan.rs`). Empty in every
     /// game nobody struck one on.
     pub black_swans: Vec<BlackSwan>,
+    /// World Wonders razed with their city or drowned by the rising sea. Their
+    /// ground is bare and nobody may build them again.
+    pub lost_wonders: CowSet<Name>,
     /// Retired named Great People leave the global market permanently.
     pub retired_great_people: CowSet<String>,
     /// Recruitment price fixed when each named person enters the market.
@@ -12849,9 +12325,10 @@ enum Fertility {
     Culture,
 }
 
-/// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
+/// The percentage of the map's volcanoes awake at each intensity at which one
+/// goes back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to
+/// Hyperreal.
+const ACTIVE_VOLCANO_PERCENT: [usize; 5] = [45, 60, 70, 80, 95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
@@ -12951,6 +12428,9 @@ impl Game {
             .cities
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
+        if changed {
+            self.move_to_the_list_of(cid, owner);
+        }
         if let Some(city) = self.cities.get_mut(&cid) {
             city.owner = owner;
         }
@@ -12965,6 +12445,9 @@ impl Game {
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         self.invalidate_routing_paths();
         let mut infrastructure: BTreeSet<Pos> = city
             .districts
@@ -13831,7 +13314,8 @@ impl Game {
 
     /// Announce agenda stances that have changed since last turn. A leader
     /// says nothing while merely indifferent, which keeps the log to the
-    /// moments a relationship actually turned.
+    /// moments a relationship actually turned, and nothing to a civilization
+    /// it has not met: what it makes of them is told when they meet.
     fn process_agendas(&mut self) {
         const THRESHOLD: f64 = 15.0;
         let majors: Vec<usize> = self
@@ -13886,7 +13370,7 @@ impl Game {
                 1.0
             };
             for subject in majors.iter().copied() {
-                if subject == observer {
+                if subject == observer || !self.has_met(observer, subject) {
                     continue;
                 }
                 let raw = match measure.as_str() {
@@ -13921,7 +13405,14 @@ impl Game {
                 let message = match stance {
                     1 => format!("{observer_civ} approves of {subject_civ} ({agenda_name})"),
                     -1 => format!("{observer_civ} disapproves of {subject_civ} ({agenda_name})"),
-                    _ => format!("{observer_civ}'s view of {subject_civ} has cooled"),
+                    _ if previous < 0 => {
+                        format!(
+                            "{observer_civ} no longer disapproves of {subject_civ} ({agenda_name})"
+                        )
+                    }
+                    _ => format!(
+                        "{observer_civ} no longer approves of {subject_civ} ({agenda_name})"
+                    ),
                 };
                 self.note(subject, "Diplomacy", message.clone(), None);
                 self.note(observer, "Diplomacy", message, None);
@@ -14115,14 +13606,8 @@ impl Game {
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
         let mover = unit.owner;
         let key = (mover, self.unit_territory_access_class(unit));
-        if let Some(access) = self
-            .query_memo
-            .unit_territory_access
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&key))
-        {
-            return access.clone();
+        if let Some(access) = self.memo.unit_territory_access.peek(&key) {
+            return Arc::clone(&access);
         }
         let n = self.players.len();
         let use_stable = key.1 == 0 && mover < n && !self.query_memo.policy_reads_on.get();
@@ -14147,11 +13632,7 @@ impl Game {
                             for (owner, &ok) in hit.iter().enumerate() {
                                 debug_assert_eq!(ok, self.unit_has_territory_access(unit, owner));
                             }
-                            if let Some(memo) =
-                                self.query_memo.unit_territory_access.borrow_mut().as_mut()
-                            {
-                                memo.insert(key, Arc::clone(&hit));
-                            }
+                            self.memo.unit_territory_access.keep(key, Arc::clone(&hit));
                             return hit;
                         }
                     }
@@ -14268,9 +13749,7 @@ impl Game {
             };
             entry.by_mover[mover] = Some((policy_sig, Arc::clone(&access)));
         }
-        if let Some(memo) = self.query_memo.unit_territory_access.borrow_mut().as_mut() {
-            memo.insert(key, access.clone());
-        }
+        self.memo.unit_territory_access.keep(key, access.clone());
         access
     }
 
@@ -14366,14 +13845,14 @@ impl Game {
         if n > 64 || owner >= n {
             return None;
         }
-        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
             if cached == owner {
                 return Some(mask);
             }
         }
         let mask = self.war_mask_for(owner)?;
-        if self.query_memo.memo_active.get() != 0 {
-            self.query_memo.war_mask_last.set(Some((owner, mask)));
+        if self.memo.any_open() {
+            self.memo.war_mask_last.set(Some((owner, mask)));
         }
         Some(mask)
     }
@@ -14391,7 +13870,7 @@ impl Game {
         if a == b {
             return false;
         }
-        if let Some((cached, mask)) = self.query_memo.war_mask_last.get() {
+        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
             let n = self.players.len();
             if cached == a && b < n {
                 return (mask & (1u64 << b)) != 0;
@@ -14575,106 +14054,6 @@ impl Game {
         })
     }
 
-    /// Sum global abilities from every researched technology and civic.
-    ///
-    /// ★★ KEPT FOR THE MEMO SCOPE. The answer reads nothing but the ruleset
-    /// and this seat's technologies and civics, and an open scope holds the
-    /// game borrowed, so neither can change under it. One site game asked
-    /// this 1.5% of its time, mostly the same few effects of the same seat
-    /// from every tile of every city.
-    ///
-    /// Interned keys reach the sources by slot, including on memo hits.
-    /// The same index accepts dynamic modifier keys by their text.
-    #[inline]
-    pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
-        match self.rules.tree_effects.get_key_value(effect) {
-            Some((name, sources)) => {
-                #[cfg(not(test))]
-                if sources.all_in_mask {
-                    if let Some((tb, cb)) = self.player_tech_civic_bits(pid) {
-                        let tm = tb & sources.tech_mask;
-                        let cm = cb & sources.civic_mask;
-                        if tm == 0 && cm == 0 {
-                            return -0.0;
-                        }
-                        let mut total = -0.0;
-                        if tm != 0 {
-                            for &(bit, value) in &sources.tech_bits {
-                                if (tm & (1u128 << bit)) != 0 {
-                                    total += value;
-                                }
-                            }
-                        }
-                        if cm != 0 {
-                            for &(bit, value) in &sources.civic_bits {
-                                if (cm & (1u128 << bit)) != 0 {
-                                    total += value;
-                                }
-                            }
-                        }
-                        return total;
-                    }
-                }
-                crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
-                    self.tree_effect_from(pid, Some(sources))
-                })
-            }
-            None => self.tree_effect_from(pid, None),
-        }
-    }
-
-    fn tree_effect_from(
-        &self,
-        pid: usize,
-        sources: Option<&crate::rules::TreeEffectSources>,
-    ) -> f64 {
-        let Some(sources) = sources else {
-            // Match `std::iter::empty::<f64>().sum()`, which returns `-0.0`.
-            return -0.0;
-        };
-        let bits = self.player_tech_civic_bits(pid);
-        if let Some((tb, cb)) = bits {
-            if sources.all_in_mask {
-                let tm = tb & sources.tech_mask;
-                let cm = cb & sources.civic_mask;
-                if tm == 0 && cm == 0 {
-                    return -0.0;
-                }
-                let mut total = -0.0;
-                if tm != 0 {
-                    for &(bit, value) in &sources.tech_bits {
-                        if (tm & (1u128 << bit)) != 0 {
-                            total += value;
-                        }
-                    }
-                }
-                if cm != 0 {
-                    for &(bit, value) in &sources.civic_bits {
-                        if (cm & (1u128 << bit)) != 0 {
-                            total += value;
-                        }
-                    }
-                }
-                return total;
-            }
-        }
-        // Node lists are in tree order, so this adds the same values in the
-        // same sequence as walking the player's own trees did, starting from
-        // `-0.0` to match `Iterator::sum::<f64>()`.
-        let mut total = -0.0;
-        for &(node, value) in &sources.techs {
-            if self.has_tech_with_bits(pid, bits, node) {
-                total += value;
-            }
-        }
-        for &(node, value) in &sources.civics {
-            if self.has_civic_with_bits(pid, bits, node) {
-                total += value;
-            }
-        }
-        total
-    }
-
     fn city_has_established_governor(&self, pid: usize, cid: u32) -> bool {
         self.players[pid]
             .governor_roster
@@ -14728,16 +14107,6 @@ impl Game {
         }
     }
 
-    /// Whether this seat is one of the official Civilization VI identities
-    /// entitled to the ruleset's unique content.  Historical and Today roster
-    /// entries are deliberately neutral even where an older rules row happens
-    /// to share their civilization name.
-    #[inline]
-    pub fn uses_civ6_content(&self, pid: usize) -> bool {
-        self.with_player_fast(pid, |entry| entry.uses_civ6)
-            .unwrap_or(false)
-    }
-
     /// Whether this player may use content marked unique to `civilization`.
     #[inline]
     pub fn owns_civ_unique(&self, pid: usize, civilization: &str) -> bool {
@@ -14785,238 +14154,9 @@ impl Game {
         (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
     }
 
-    fn compute_tech_civic_bits_and_era(&self, player: &Player) -> (usize, u128, u128) {
-        with_tech_civic_era_table(&self.rules, |eras| {
-            let mut era = 0usize;
-            let mut tech_bits = 0u128;
-            for &tech in &player.techs {
-                if let Some(idx) = self.rules.techs.position_of(tech) {
-                    if let Some(&e) = eras.tech_era.get(idx) {
-                        era = era.max(e as usize);
-                    }
-                    if idx < 128 {
-                        tech_bits |= 1u128 << idx;
-                    }
-                }
-            }
-            let mut civic_bits = 0u128;
-            for &civic in &player.civics {
-                if let Some(idx) = self.rules.civics.position_of(civic) {
-                    if let Some(&e) = eras.civic_era.get(idx) {
-                        era = era.max(e as usize);
-                    }
-                    if idx < 128 {
-                        civic_bits |= 1u128 << idx;
-                    }
-                }
-            }
-            (era, tech_bits, civic_bits)
-        })
-    }
-
-    fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
-        let player = &self.players[pid];
-        let civ_idx = self.rules.civs.position_str(player.civ.as_str());
-        let uses_civ6 = player.is_major() && leader_roster::uses_civ6_mechanics(&player.civ);
-        let pantheon_idx = player
-            .pantheon
-            .as_deref()
-            .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
-        let gov_idx = player
-            .government
-            .as_deref()
-            .and_then(|gov| self.rules.governments.position_str(gov));
-        let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
-        PlayerFastEntry {
-            epoch,
-            rules: Arc::clone(&self.rules),
-            civ: player.civ.clone(),
-            is_minor: player.is_minor,
-            is_barbarian: player.is_barbarian,
-            pantheon: player.pantheon.clone(),
-            government: player.government.clone(),
-            civ_idx,
-            uses_civ6,
-            pantheon_idx,
-            gov_idx,
-            era,
-            progress: self.count_progress(player),
-            tech_bits,
-            civic_bits,
-            techs_snapshot: player.techs.iter().copied().collect(),
-            civics_snapshot: player.civics.iter().copied().collect(),
-            policies_snapshot: Vec::new(),
-            policy_key_mask: 0,
-            policy_totals: None,
-        }
-    }
-
-    fn refresh_player_fast_entry(&self, pid: usize, epoch: u64, entry: &mut PlayerFastEntry) {
-        let player = &self.players[pid];
-        if entry.civ != player.civ
-            || entry.is_minor != player.is_minor
-            || entry.is_barbarian != player.is_barbarian
-        {
-            entry.civ.clone_from(&player.civ);
-            entry.is_minor = player.is_minor;
-            entry.is_barbarian = player.is_barbarian;
-            entry.civ_idx = self.rules.civs.position_str(player.civ.as_str());
-            entry.uses_civ6 = player.is_major() && leader_roster::uses_civ6_mechanics(&player.civ);
-        }
-        if entry.pantheon != player.pantheon {
-            entry.pantheon.clone_from(&player.pantheon);
-            entry.pantheon_idx = player
-                .pantheon
-                .as_deref()
-                .and_then(|belief| self.rules.beliefs.pantheon.position_str(belief));
-        }
-        if entry.government != player.government {
-            entry.government.clone_from(&player.government);
-            entry.gov_idx = player
-                .government
-                .as_deref()
-                .and_then(|gov| self.rules.governments.position_str(gov));
-        }
-        if entry.policy_totals.is_some()
-            && (entry.policies_snapshot.len() != player.policies.len()
-                || !entry.policies_snapshot.iter().eq(player.policies.iter()))
-        {
-            entry.policy_totals = None;
-            entry.policy_key_mask = 0;
-        }
-        if entry.techs_snapshot.len() != player.techs.len()
-            || entry.civics_snapshot.len() != player.civics.len()
-            || !entry.techs_snapshot.iter().eq(player.techs.iter())
-            || !entry.civics_snapshot.iter().eq(player.civics.iter())
-        {
-            let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
-            entry.era = era;
-            entry.progress = self.count_progress(player);
-            entry.tech_bits = tech_bits;
-            entry.civic_bits = civic_bits;
-            entry.techs_snapshot.clear();
-            entry.techs_snapshot.extend(player.techs.iter().copied());
-            entry.civics_snapshot.clear();
-            entry.civics_snapshot.extend(player.civics.iter().copied());
-        }
-        entry.epoch = epoch;
-    }
-
-    /// Snapshot the `shared_reads`-guarded `QueryCache` maps from an active
-    /// `QueryMemo` right after the empire-shared pre-warm completes.
-    pub(crate) fn snapshot_policy_memo_shared(&self) -> PolicyMemoShared {
-        let memo = &self.query_memo;
-        PolicyMemoShared {
-            lux_alloc: memo.lux_alloc.borrow().clone().unwrap_or_default(),
-            powered: memo.powered.borrow().clone().unwrap_or_default(),
-            regional: memo.regional.borrow().clone().unwrap_or_default(),
-            amenities: memo.amenities.borrow().clone().unwrap_or_default(),
-        }
-    }
-
-    /// Take the strictly policy-independent `QueryCache` maps out of an active
-    /// `QueryMemo` before it drops so subsequent candidate counterfactuals can
-    /// reuse them without cloning.
-    pub(crate) fn take_policy_memo_reusable(&self) -> PolicyMemoReusable {
-        let memo = &self.query_memo;
-        PolicyMemoReusable {
-            appeal: memo
-                .appeal
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            lux_names: memo
-                .lux_names
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            national_parks: memo
-                .national_parks
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            regional_slots: memo
-                .regional_slots
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            wonder_effects: memo
-                .wonder_effects
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-            tree_effects: memo
-                .tree_effects
-                .borrow_mut()
-                .as_mut()
-                .map(std::mem::take)
-                .unwrap_or_default(),
-        }
-    }
-
-    /// Seed the active `QueryMemo` with the `shared_reads`-guarded maps when
-    /// the candidate card is proven inert against `shared_reads`.
-    pub(crate) fn seed_policy_memo_shared(&self, shared: &PolicyMemoShared) {
-        let memo = &self.query_memo;
-        if let Some(map) = memo.lux_alloc.borrow_mut().as_mut() {
-            map.clone_from(&shared.lux_alloc);
-        }
-        if let Some(map) = memo.powered.borrow_mut().as_mut() {
-            map.clone_from(&shared.powered);
-        }
-        if let Some(map) = memo.regional.borrow_mut().as_mut() {
-            map.clone_from(&shared.regional);
-        }
-        if let Some(map) = memo.amenities.borrow_mut().as_mut() {
-            map.clone_from(&shared.amenities);
-        }
-    }
-
-    /// Temporarily move `reusable`'s strictly policy-independent maps into the
-    /// active outermost `QueryMemo` and swap them back out when the returned
-    /// guard drops (before the `QueryMemo` itself drops).
-    pub(crate) fn attach_policy_memo_reusable<'a>(
-        &'a self,
-        reusable: &'a mut PolicyMemoReusable,
-        active: bool,
-    ) -> PolicyMemoReusableGuard<'a> {
-        if active {
-            let memo = &self.query_memo;
-            if let Some(map) = memo.appeal.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.appeal);
-            }
-            if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.lux_names);
-            }
-            if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.national_parks);
-            }
-            if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.regional_slots);
-            }
-            if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.wonder_effects);
-            }
-            if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
-                std::mem::swap(map, &mut reusable.tree_effects);
-            }
-        }
-        PolicyMemoReusableGuard {
-            game: self,
-            reusable,
-            active,
-        }
-    }
-
     /// Temporarily toggle one policy card on `pid`, run read-only `what_if`,
     /// and restore the exact original deck without bumping
-    /// `players.epoch_beyond_sight()` or recomputing unchanged tech/civic
-    /// bitsets in `player_fast`.
+    /// `players.epoch_beyond_sight()`.
     pub(crate) fn with_toggled_policy<R>(
         &mut self,
         pid: usize,
@@ -15024,18 +14164,6 @@ impl Game {
         remove: bool,
         what_if: impl FnOnce(&Self) -> R,
     ) -> R {
-        let saved_policy_cache = {
-            let mut slots = self.query_memo.player_fast.borrow_mut();
-            slots.get_mut(pid).and_then(|slot| {
-                slot.as_mut().map(|arc| {
-                    let entry = Arc::make_mut(arc);
-                    let totals = entry.policy_totals.take();
-                    let mask = std::mem::replace(&mut entry.policy_key_mask, 0);
-                    let snap = std::mem::take(&mut entry.policies_snapshot);
-                    (totals, mask, snap)
-                })
-            })
-        };
         self.players.mutate_policies_only(pid, |policies| {
             if remove {
                 policies.remove(&card);
@@ -15052,346 +14180,17 @@ impl Game {
                 policies.remove(&card);
             }
         });
-        {
-            let mut slots = self.query_memo.player_fast.borrow_mut();
-            if let Some(Some(arc)) = slots.get_mut(pid) {
-                let entry = Arc::make_mut(arc);
-                if let Some((totals, mask, snap)) = saved_policy_cache {
-                    entry.policy_totals = totals;
-                    entry.policy_key_mask = mask;
-                    entry.policies_snapshot = snap;
-                } else {
-                    entry.policy_totals = None;
-                    entry.policy_key_mask = 0;
-                    entry.policies_snapshot.clear();
-                }
-            }
-        }
         self.board_written();
         result
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn populate_player_fast(&self, pid: usize, epoch: u64) {
-        let mut slots = self.query_memo.player_fast.borrow_mut();
-        if slots.len() <= pid {
-            slots.resize(pid + 1, None);
-        }
-        if let Some(arc) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&arc.rules, &self.rules) {
-                let entry = Arc::make_mut(arc);
-                self.refresh_player_fast_entry(pid, epoch, entry);
-                return;
-            }
-        }
-        slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
-    }
-
-    #[inline]
-    fn with_player_fast<R>(
-        &self,
-        pid: usize,
-        read: impl FnOnce(&PlayerFastEntry) -> R,
-    ) -> Option<R> {
-        let epoch = self.players.seat_epoch(pid)?;
-        {
-            let slots = self.query_memo.player_fast.borrow();
-            if let Some(Some(entry)) = slots.get(pid) {
-                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
-                    return Some(read(entry));
-                }
-            }
-        }
-        self.populate_player_fast(pid, epoch);
-        let slots = self.query_memo.player_fast.borrow();
-        slots.get(pid)?.as_deref().map(read)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_civ_and_pantheon_idx(
-        &self,
-        pid: usize,
-    ) -> Option<(Option<usize>, Option<usize>)> {
-        self.with_player_fast(pid, |entry| (entry.civ_idx, entry.pantheon_idx))
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_civ_spec(&self, pid: usize) -> Option<&crate::rules::CivSpec> {
-        let idx = self.with_player_fast(pid, |entry| entry.civ_idx)??;
-        self.rules.civs.value_at(idx)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_pantheon_spec(
-        &self,
-        pid: usize,
-    ) -> Option<&crate::rules::BeliefSpec> {
-        let idx = self.with_player_fast(pid, |entry| entry.pantheon_idx)??;
-        self.rules.beliefs.pantheon.value_at(idx)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_gov_spec(&self, pid: usize) -> Option<&crate::rules::GovSpec> {
-        let idx = self.with_player_fast(pid, |entry| entry.gov_idx)??;
-        self.rules.governments.value_at(idx)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
-        self.with_player_fast(pid, |entry| entry.era)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_fast_progress(&self, pid: usize) -> Option<f64> {
-        self.with_player_fast(pid, |entry| entry.progress)
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_tech_civic_bits(&self, pid: usize) -> Option<(u128, u128)> {
-        self.with_player_fast(pid, |entry| (entry.tech_bits, entry.civic_bits))
-    }
-
-    #[allow(clippy::type_complexity)]
-    #[inline]
-    pub(in crate::game) fn player_fast_yield_ctx(
-        &self,
-        pid: usize,
-    ) -> Option<(u128, u128, Option<usize>, Option<usize>, usize, bool)> {
-        self.with_player_fast(pid, |entry| {
-            (
-                entry.tech_bits,
-                entry.civic_bits,
-                entry.civ_idx,
-                entry.pantheon_idx,
-                entry.era,
-                entry.uses_civ6,
-            )
-        })
-    }
-
-    #[inline]
-    pub(in crate::game) fn player_fast_prod_ctx(
-        &self,
-        pid: usize,
-    ) -> Option<(u128, u128, Option<usize>, bool)> {
-        self.with_player_fast(pid, |entry| {
-            (
-                entry.tech_bits,
-                entry.civic_bits,
-                entry.civ_idx,
-                entry.uses_civ6,
-            )
-        })
-    }
-
-    #[inline]
-    pub(in crate::game) fn has_tech_with_bits(
-        &self,
-        pid: usize,
-        bits: Option<(u128, u128)>,
-        tech: Name,
-    ) -> bool {
-        if let (Some((tech_bits, _)), Some(idx)) = (bits, self.rules.techs.position_of(tech)) {
-            if idx < 128 {
-                return (tech_bits & (1u128 << idx)) != 0;
-            }
-        }
-        self.players[pid].techs.contains(&tech)
-    }
-
-    #[inline]
-    pub(in crate::game) fn has_civic_with_bits(
-        &self,
-        pid: usize,
-        bits: Option<(u128, u128)>,
-        civic: Name,
-    ) -> bool {
-        if let (Some((_, civic_bits)), Some(idx)) = (bits, self.rules.civics.position_of(civic)) {
-            if idx < 128 {
-                return (civic_bits & (1u128 << idx)) != 0;
-            }
-        }
-        self.players[pid].civics.contains(&civic)
-    }
-
-    #[inline]
-    pub(in crate::game) fn unlocked_with_bits(
-        &self,
-        pid: usize,
-        bits: Option<(u128, u128)>,
-        tech: &Option<Name>,
-        civic: &Option<Name>,
-    ) -> bool {
-        if let Some(t) = tech {
-            if !self.has_tech_with_bits(pid, bits, *t) {
-                return false;
-            }
-        }
-        if let Some(c) = civic {
-            if !self.has_civic_with_bits(pid, bits, *c) {
-                return false;
-            }
-        }
-        true
-    }
-
-    #[inline]
-    pub(in crate::game) fn has_tech(&self, pid: usize, tech: Name) -> bool {
-        if let Some(idx) = self.rules.techs.position_of(tech) {
-            if idx < 128 {
-                if let Some(bits) = self.with_player_fast(pid, |entry| entry.tech_bits) {
-                    return (bits & (1u128 << idx)) != 0;
-                }
-            }
-        }
-        self.players[pid].techs.contains(&tech)
-    }
-
-    #[inline]
-    pub(in crate::game) fn has_civic(&self, pid: usize, civic: Name) -> bool {
-        if let Some(idx) = self.rules.civics.position_of(civic) {
-            if idx < 128 {
-                if let Some(bits) = self.with_player_fast(pid, |entry| entry.civic_bits) {
-                    return (bits & (1u128 << idx)) != 0;
-                }
-            }
-        }
-        self.players[pid].civics.contains(&civic)
-    }
-
-    /// Pre-summed numeric policy-card total for an interned effect key across
-    /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
-    #[inline]
-    pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
-        let Some((player, epoch)) = self.players.0.get(pid) else {
-            return 0.0;
-        };
-        if player.policies.is_empty() {
-            return 0.0;
-        }
-        let epoch = *epoch;
-        {
-            let slots = self.query_memo.player_fast.borrow();
-            if let Some(Some(entry)) = slots.get(pid) {
-                if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
-                    if let Some(totals) = entry.policy_totals.as_ref() {
-                        if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
-                            return 0.0;
-                        }
-                        return totals
-                            .iter()
-                            .find_map(|&(key, sum)| (key == named).then_some(sum))
-                            .unwrap_or(0.0);
-                    }
-                }
-            }
-        }
-        self.player_policy_effect_sum_slow(pid, epoch, named)
-    }
-
-    /// Fast rejection for unit-scoped policy queries when `player_fast` already
-    /// holds the player's slotted policy effect totals for the current epoch.
-    #[inline]
-    pub(in crate::game) fn player_policy_may_have_effect(&self, pid: usize, named: Name) -> bool {
-        let Some((player, epoch)) = self.players.0.get(pid) else {
-            return false;
-        };
-        if player.policies.is_empty() {
-            return false;
-        }
-        let epoch = *epoch;
-        let slots = self.query_memo.player_fast.borrow();
-        if let Some(Some(entry)) = slots.get(pid) {
-            if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
-                if let Some(totals) = entry.policy_totals.as_ref() {
-                    if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
-                        return false;
-                    }
-                    return totals.iter().any(|&(key, _)| key == named);
-                }
-            }
-        }
-        true
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn player_policy_effect_sum_slow(&self, pid: usize, epoch: u64, named: Name) -> f64 {
-        let player = &self.players.0[pid].0;
-        let mut slots = self.query_memo.player_fast.borrow_mut();
-        if slots.len() <= pid {
-            slots.resize(pid + 1, None);
-        }
-        if let Some(arc) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&arc.rules, &self.rules) {
-                if arc.epoch != epoch {
-                    let entry = Arc::make_mut(arc);
-                    self.refresh_player_fast_entry(pid, epoch, entry);
-                }
-                if let Some(totals) = arc.policy_totals.as_ref() {
-                    if (arc.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
-                        return 0.0;
-                    }
-                    return totals
-                        .iter()
-                        .find_map(|&(key, sum)| (key == named).then_some(sum))
-                        .unwrap_or(0.0);
-                }
-            } else {
-                slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
-            }
-        } else {
-            slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
-        }
-        let mut totals: Vec<(Name, f64)> = Vec::new();
-        let mut mask = 0u64;
-        for &card in &player.policies {
-            if let Some(spec) = self.rules.policies.get_interned(card) {
-                for (key, value) in spec.effects.iter_named() {
-                    mask |= 1u64 << (key.id() & 63);
-                    if let Some((_, sum)) = totals.iter_mut().find(|(k, _)| *k == key) {
-                        *sum += value;
-                    } else {
-                        totals.push((key, value));
-                    }
-                }
-            }
-        }
-        let answer = if (mask & (1u64 << (named.id() & 63))) == 0 {
-            0.0
-        } else {
-            totals
-                .iter()
-                .find_map(|&(key, sum)| (key == named).then_some(sum))
-                .unwrap_or(0.0)
-        };
-        if let Some(arc) = slots[pid].as_mut() {
-            let entry = Arc::make_mut(arc);
-            entry.policies_snapshot.clear();
-            entry
-                .policies_snapshot
-                .extend(player.policies.iter().copied());
-            entry.policy_key_mask = mask;
-            entry.policy_totals = Some(totals);
-        }
-        answer
     }
 
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
     #[inline]
     pub fn has_ability(&self, pid: usize, ability: &str) -> bool {
-        if let Some((true, Some(civ_idx))) =
-            self.with_player_fast(pid, |entry| (entry.uses_civ6, entry.civ_idx))
-        {
-            if self
-                .rules
-                .civs
-                .value_at(civ_idx)
-                .is_some_and(|c| c.ability == ability)
-            {
-                return true;
-            }
+        let civ = self.civ6_place(pid);
+        let civ = civ.and_then(|place| self.rules.civs.value_at(place));
+        if civ.is_some_and(|civ| civ.ability == ability) {
+            return true;
         }
         (!self.rules.effect_index.granted_abilities.is_empty()
             || self
@@ -15411,15 +14210,9 @@ impl Game {
     /// express as a modifier stay keyed by name in [`Game::has_ability`].
     #[inline]
     pub fn civ_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
-        let Some((true, Some(civ_idx))) =
-            self.with_player_fast(pid, |entry| (entry.uses_civ6, entry.civ_idx))
-        else {
-            return 0.0;
-        };
-        self.rules
-            .civs
-            .value_at(civ_idx)
-            .and_then(|civ| effect.in_effects(&civ.effects))
+        let civ = self.civ6_place(pid);
+        let civ = civ.and_then(|place| self.rules.civs.value_at(place));
+        civ.and_then(|civ| effect.in_effects(&civ.effects))
             .unwrap_or(0.0)
     }
 
@@ -15494,7 +14287,7 @@ impl Game {
                 }
             }
             self.break_promises_on_conversion(pid, target_owner);
-            self.call_religious_emergency(pid, cid, &religion);
+            self.call_religious_emergency(cid, &religion);
             if self.grants_city_state_unique_bonus(pid, "Fez")
                 && self.players[pid].religion.as_deref() == Some(religion.as_str())
             {
@@ -15678,15 +14471,7 @@ impl Game {
         let targets: Vec<u32> = self.player_city_ids(pid);
         // Exodus of the Evangelists pays for the first time each city takes
         // the founder's religion; only `targets` receive pressure below.
-        let before: Vec<(u32, Option<String>)> = targets
-            .iter()
-            .map(|&cid| {
-                (
-                    cid,
-                    self.city_religion(&self.cities[&cid]).map(str::to_string),
-                )
-            })
-            .collect();
+        let before = self.religions_of(&targets);
         let mut route_religions: Vec<(String, f64)> = Vec::new();
         for cid in targets {
             let cpos = self.cities[&cid].pos;
@@ -15769,6 +14554,7 @@ impl Game {
             }
         }
         self.award_conversion_era_score(&before);
+        self.answer_for_turned_holy_cities(&before);
         self.check_religious_victory();
     }
 
@@ -15904,7 +14690,7 @@ impl Game {
         if self.query_memo.policy_reads_on.get() {
             return paid();
         }
-        remembered(&self.query_memo.yield_extras, pid, paid)
+        self.memo.yield_extras.remembered(pid, paid)
     }
 
     /// The income paid to the player before the percentages on the whole
@@ -16173,7 +14959,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
@@ -16192,7 +14978,7 @@ impl Game {
         let mut cache = self.vision.borrow_mut();
         cache
             .wonders(stamp, || {
-                let mut built: BTreeSet<Name> = BTreeSet::new();
+                let mut built: BTreeSet<Name> = self.lost_wonders.iter().copied().collect();
                 for city in self.cities.values() {
                     built.extend(city.wonders.keys().cloned());
                 }
@@ -16276,29 +15062,23 @@ impl Game {
         // completion, capture, or raze and become stale. Outside a memo
         // scope, retain the old scalar path: one-off callers should not pay
         // to allocate a table for an answer they will read once.
-        {
-            let memo = self.query_memo.wonder_effects.borrow();
-            match memo.as_ref() {
-                None => {
-                    return self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid && !city.wonders.is_empty())
-                        .flat_map(|city| city.working_wonders())
-                        .map(|(wonder, _)| {
-                            self.rules.wonders[wonder]
-                                .effects
-                                .get_name(effect_name)
-                                .unwrap_or(0.0)
-                        })
-                        .sum();
-                }
-                Some(all) => {
-                    if let Some(aggregate) = all.get(&pid) {
-                        return aggregate.get(&effect_name).copied().unwrap_or(0.0);
-                    }
-                }
-            }
+        let aggregates = &self.memo.wonder_effects;
+        if !aggregates.is_open() {
+            return self
+                .cities
+                .values()
+                .filter(|city| city.owner == pid && !city.wonders.is_empty())
+                .flat_map(|city| city.working_wonders())
+                .map(|(wonder, _)| {
+                    self.rules.wonders[wonder]
+                        .effects
+                        .get_name(effect_name)
+                        .unwrap_or(0.0)
+                })
+                .sum();
+        }
+        if let Some(aggregate) = aggregates.peek(&pid) {
+            return aggregate.get(&effect_name).copied().unwrap_or(0.0);
         }
 
         // Keyed by interned name: every later read in the scope is a hash of
@@ -16317,12 +15097,7 @@ impl Game {
             }
         }
         let value = aggregate.get(&effect_name).copied().unwrap_or(0.0);
-        self.query_memo
-            .wonder_effects
-            .borrow_mut()
-            .as_mut()
-            .expect("a wonder aggregate is built only inside a memo scope")
-            .insert(pid, aggregate);
+        aggregates.keep(pid, aggregate);
         value
     }
 
@@ -16521,19 +15296,6 @@ impl Game {
         })
     }
 
-    #[inline]
-    fn unlocked(&self, pid: usize, tech: &Option<Name>, civic: &Option<Name>) -> bool {
-        match (tech, civic) {
-            (None, None) => true,
-            (Some(t), None) => self.has_tech(pid, *t),
-            (None, Some(c)) => self.has_civic(pid, *c),
-            (Some(t), Some(c)) => {
-                let bits = self.player_tech_civic_bits(pid);
-                self.has_tech_with_bits(pid, bits, *t) && self.has_civic_with_bits(pid, bits, *c)
-            }
-        }
-    }
-
     /// Whose borders a tile is inside, if anybody's.
     fn tile_owner(&self, position: Pos) -> Option<usize> {
         self.map
@@ -16548,6 +15310,10 @@ impl Game {
     /// works it out once rather than re-deciding every city-state's patron for
     /// each luxury in the ruleset.
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
+        let player = &self.players[pid];
+        if player.envoys.is_empty() && player.governor_roster.is_empty() {
+            return Vec::new();
+        }
         self.players
             .iter()
             .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
@@ -16905,6 +15671,11 @@ impl Game {
     fn do_move_to(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
         if self.own_unit_ref(pid, uid)?.moves_left <= 0.0 {
             return Err("no moves left".into());
+        }
+        // No route leads into the Bermuda Triangle. A step from beside it does.
+        let closed = self.map.get(to).and_then(|tile| tile.feature);
+        if closed.is_some_and(wonder_visits::closed_to_routes) {
+            return self.do_move(pid, uid, to);
         }
         let path = self
             .path_to(uid, to)
@@ -17397,6 +16168,13 @@ impl Game {
                 && self.emergency_still_stands(&proposal);
             if valid {
                 heard.push(proposal);
+            } else {
+                self.lock_out_emergency(
+                    &proposal.kind,
+                    proposal.target,
+                    proposal.requested,
+                    &BTreeSet::new(),
+                );
             }
         }
         self.pending_emergencies = heard;
@@ -17422,67 +16200,37 @@ impl Game {
         });
     }
 
+    /// `EMERGENCY_TRIGGER_TAKE_CITY` and `EMERGENCY_TRIGGER_CAPTURE_CITY_STATE`:
+    /// `target` keeps a city it took from `defeated`. A Military Emergency also
+    /// asks for a target "leading in some victory type", which everybody is:
+    /// one of the types is being the last civilization standing, where the
+    /// game has the same nothing to compare for each.
     fn request_city_capture_emergency(&mut self, target: usize, city: u32, defeated: usize) {
-        if !self.emergencies_are_heard_against(target)
-            || self
-                .pending_emergencies
-                .iter()
-                .any(|proposal| proposal.city == city)
-            || self
-                .active_emergencies
-                .iter()
-                .any(|emergency| emergency.city == city)
-        {
-            return;
-        }
-
         let city_state = self.players[defeated].is_city_state();
-        if !city_state && !self.leads_a_victory(target) {
+        let called = if city_state {
+            self.cities[&city].original_owner == defeated
+        } else {
+            self.players[defeated].is_major() && self.conquest_may_be_answered(target, defeated)
+        };
+        if !called || !self.emergencies_are_heard_against(target) {
             return;
         }
-
-        let eligible: BTreeSet<usize> = self
-            .players
-            .iter()
-            .filter(|player| {
-                player.id != target
-                    && player.alive
-                    && player.is_major()
-                    && !self.are_friends(player.id, target)
-                    && !self.are_allied(player.id, target)
-            })
-            .filter(|player| {
-                if city_state {
-                    player
-                        .envoys
-                        .iter()
-                        .any(|(minor, count)| *minor == defeated && *count > 0)
-                } else {
-                    self.has_a_city_on_the_continent_of(player.id, city)
-                }
-            })
-            .map(|player| player.id)
-            .collect();
-        if eligible.is_empty() {
-            return;
-        }
-
-        let id = self.next_id;
-        self.next_id += 1;
-        self.pending_emergencies.push(EmergencyProposal {
-            id,
-            kind: if city_state { "city_state" } else { "military" }.to_string(),
-            target,
-            city,
-            original_owner: self.cities[&city].original_owner,
-            eligible,
-            requested: self.turn,
-            religion: None,
-            called_by: None,
+        let kind = if city_state { "city_state" } else { "military" };
+        let mut guests = self.emergency_guests(target, kind);
+        guests.retain(|guest| {
+            if city_state {
+                self.players[*guest]
+                    .envoys
+                    .iter()
+                    .any(|(minor, count)| *minor == defeated && *count > 0)
+            } else {
+                self.has_a_city_on_the_continent_of(*guest, city)
+            }
         });
         // A one-round ballot has to start before the first player acts.
         // Earlier players would miss a session opened during this capture, so
         // `process_congress` opens it.
+        self.call_emergency(kind, target, city, None, guests);
     }
 
     fn record_emergency_presence(&mut self, member: usize) {
@@ -17532,7 +16280,12 @@ impl Game {
             return;
         };
         let emergency = self.active_emergencies.remove(index);
-        self.lock_out_emergency(&emergency);
+        self.lock_out_emergency(
+            &emergency.kind,
+            emergency.target,
+            self.turn,
+            &emergency.members,
+        );
         if success {
             for member in emergency.members.iter().filter(|member| {
                 emergency
@@ -17588,14 +16341,8 @@ impl Game {
             return;
         }
         self.share_emergency_visibility();
-        let mut settled = self.settle_religious_emergencies();
-        settled.extend(self.active_emergencies.iter().filter_map(|emergency| {
-            (self.turn >= emergency.ends || !self.cities.contains_key(&emergency.city))
-                .then_some((emergency.id, false))
-        }));
-        // One already settled above is gone when its second entry comes up.
-        for (id, success) in settled {
-            self.resolve_emergency(id, success);
+        for (id, members_won) in self.settle_emergencies() {
+            self.resolve_emergency(id, members_won);
         }
     }
 
@@ -18211,7 +16958,6 @@ impl Game {
             let phase = self.climate_phase;
             self.process_climate();
             self.process_disasters(self.climate_phase != phase);
-            self.process_meteors();
             self.process_black_swans();
             self.barbarian_phase();
             self.process_eras();
@@ -18368,26 +17114,9 @@ impl Game {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
         if !self.visibility_suppressed {
             bump(&mut self.players[pid], "kills");
-            if let Some(kind) = weapon {
-                let mut key = String::with_capacity("kill_with:".len() + kind.len());
-                key.push_str("kill_with:");
-                key.push_str(kind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
-            }
-            {
-                let vkind = victim.kind.as_str();
-                let mut key = String::with_capacity("kill_kind:".len() + vkind.len());
-                key.push_str("kill_kind:");
-                key.push_str(vkind);
-                if let Some(v) = self.players[pid].counters.get_mut(&key) {
-                    *v += 1;
-                } else {
-                    self.players[pid].counters.insert(key, 1);
-                }
+            let fallen = victim.kind.as_str();
+            for name in std::iter::once(fallen).chain(self.replaced_unit(fallen)) {
+                bump(&mut self.players[pid], &format!("kill_kind:{name}"));
             }
             // The loss side of the same ledger. Only `kills` and `barbs_killed`
             // existed, so a game could say what an empire took from the
@@ -18402,46 +17131,31 @@ impl Game {
             // pure telemetry counters so hypothetical kills do not trigger
             // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
             // the kill triggers that can unlock a pending boost.
-            if let Some(kind) = weapon {
-                let pending = match kind {
-                    "slinger" => {
-                        let t = crate::name!("archery");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "spearman" => {
-                        let t = crate::name!("military_tactics");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "musketman" => {
-                        let t = crate::name!("square_rigging");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "knight" => {
-                        let t = crate::name!("military_science");
-                        !self.players[pid].techs.contains(&t)
-                            && !self.players[pid].boosted_techs.contains(&t)
-                    }
-                    "quadrireme" => {
-                        let c = crate::name!("naval_tradition");
-                        !self.players[pid].civics.contains(&c)
-                            && !self.players[pid].boosted_civics.contains(&c)
-                    }
-                    _ => false,
-                };
-                if pending {
-                    bump(&mut self.players[pid], &format!("kill_with:{kind}"));
-                }
-            }
-            if victim.kind == crate::name!("fighter") {
+            if victim.kind == crate::name!("fighter")
+                || self.replaced_unit(victim.kind.as_str()) == Some("fighter")
+            {
                 let t = crate::name!("guidance_systems");
                 if !self.players[pid].techs.contains(&t)
                     && !self.players[pid].boosted_techs.contains(&t)
                 {
                     bump(&mut self.players[pid], "kill_kind:fighter");
                 }
+            }
+        }
+        if let Some(kind) = weapon {
+            self.tally_kill_with(pid, kind);
+            // `GARDE_GREAT_GENERAL_POINTS` and `HETAIROI_GREAT_GENERAL_POINTS`:
+            // for any kill, Barbarians too, and the same at every game speed.
+            let points = self.rules.units.get(kind).and_then(|spec| {
+                spec.effects
+                    .get_name(crate::name!("kill_general_points"))
+                    .filter(|&points| points > 0.0)
+            });
+            if let Some(points) = points {
+                *self.players[pid]
+                    .gpp
+                    .entry("general".to_string())
+                    .or_insert(0.0) += points;
             }
         }
         if self.players[victim.owner].is_barbarian {
@@ -18478,16 +17192,19 @@ impl Game {
                     .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
+                // A Corps' 10 and a unit at sea count here as they do for any
+                // other reward: so paid in all 42 logged kills.
+                // It is cut to a whole number before the game's speed and after.
+                let quarter = (self.strength_a_kill_pays_on(victim) * 0.25).floor();
+                let points = self.one_time_yield(quarter);
                 *self.players[pid]
                     .gpp
                     .entry(point_kind.to_string())
-                    .or_insert(0.0) += self
-                    .game_speed
-                    .scale(self.rules.units[victim.kind].strength * 0.25);
+                    .or_insert(0.0) += points;
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.players[pid].religion.clone() {
+            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities
@@ -18495,6 +17212,7 @@ impl Game {
                     .filter(|city| self.wdist(city.pos, victim.pos) <= 10)
                     .map(|city| city.id)
                     .collect();
+                let before = self.religions_of(&targets);
                 for city_id in targets {
                     if !self.city_ignores_foreign_religion(&self.cities[&city_id], &religion) {
                         *self
@@ -18506,6 +17224,7 @@ impl Game {
                             .or_insert(0.0) += pressure;
                     }
                 }
+                self.answer_for_turned_holy_cities(&before);
                 self.check_religious_victory();
             }
         }
@@ -18549,6 +17268,8 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+#[cfg(test)]
+mod fortify_order_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;
@@ -18609,6 +17330,9 @@ mod host_resource_price_tests;
 
 #[cfg(test)]
 mod host_upgrade_resource_tests;
+
+#[cfg(test)]
+mod unit_ability_gifts_tests;
 
 #[cfg(test)]
 mod regional_building_tests;

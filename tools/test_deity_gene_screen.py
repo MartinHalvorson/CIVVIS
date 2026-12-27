@@ -175,6 +175,9 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(even[: len(shared)], shared)
         self.assertEqual(shared[shared.index("--rival-peace-rate") + 1], "65")
         self.assertIn("--rival-statue", whole.gene_screen_args)
+        self.assertIn("--assigned-lanes-stay", whole.gene_screen_args, "the seat plays as a live seat")
+        self.assertNotIn("--assigned-lanes-stay", shared)
+        self.assertEqual(shared[shared.index("--rival-victory-pace") + 1], "700")
         self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
         self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")
 
@@ -937,6 +940,23 @@ class TestMultiBlockAndButterflyBias(unittest.TestCase):
             self.assertIn("Block Comp z", md)
             self.assertIn("confirmed-hurts (2/2)", md)
             self.assertIn("**sign-flip**", md)
+
+    def test_a_pooled_lean_is_not_a_confirmation(self) -> None:
+        """Blocks of one sign confirm only a pooled `helps` or `hurts`."""
+        status = lambda signal, **kw: dgs.block_confirmation_status(
+            zero_blocks=kw.get("zero", 0),
+            num_blocks=2,
+            sign_flip=kw.get("flip", False),
+            sign_consistent=kw.get("consistent", True),
+            pooled_signal=signal,
+        )
+        self.assertEqual(status("helps"), "confirmed-helps")
+        self.assertEqual(status("hurts"), "confirmed-hurts")
+        for lean in ("leans-helps", "leans-hurts", "flat"):
+            self.assertEqual(status(lean), "consistent-weak", lean)
+        self.assertEqual(status("helps", flip=True, consistent=False), "sign-flip")
+        self.assertEqual(status("helps", zero=2), "inert")
+        self.assertEqual(status("helps", zero=1, consistent=False), "partial-inert")
 
     def test_overlapping_block_seeds_raises_value_error(self) -> None:
         profile = dgs.PROFILES["rhai-5-live"]

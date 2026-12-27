@@ -1055,10 +1055,7 @@ impl Game {
                 || !no_attached
                 || (owner_is_minor_or_barb
                     && tables.has_tlatoani_effect
-                    && self
-                        .player_civ_and_pantheon_idx(u.owner)
-                        .and_then(|(c, _)| c)
-                        .is_some()))
+                    && self.player_civ_place(u.owner).is_some()))
         {
             bonus += self.tlatoani_strength(u);
         }
@@ -1150,6 +1147,7 @@ impl Game {
             {
                 match owner.religion.as_deref() {
                     Some(rel) => self.unit_religious_combat_belief_bonus(u, owner, rel, tables),
+                    None if !u.shared_beliefs.is_empty() => self.religious_combat_belief_bonus(u),
                     None => 0.0,
                 }
             } else {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Steam Workshop packages for Civilization VI. The default is CIVVIS AI fix.
 
-CIVVIS AI fix runs entirely inside Civ VI. Its compiler reads the simulator's Elo
-tables at build time. A subscriber needs only the files in content/.
+CIVVIS AI fix runs entirely inside Civ VI. Its build translates and replays
+the deployment planner in Lua. A subscriber needs only the files in content/.
 
 The separate --companion build is for the desktop Hot Seat controller:
 
@@ -266,7 +266,7 @@ def build(target: Path) -> Path:
                                   base + install.installed_lua(src.read_text(encoding="utf-8")))
         else:
             shutil.copy2(src, target / src.name)
-    agent = install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8"))
+    agent = install.agent_body()
     context = (install.MOD_SOURCE / "CivvisControlAgent.xml").read_text(encoding="utf-8")
     for seat in CONTEXT_SEATS:
         name = install.HOTSEAT_AGENT.format(seat=seat)
@@ -366,7 +366,7 @@ def build_item(target: Path, *, companion: bool = False) -> Path:
             raise ValueError(f"Use an empty folder or a CIVVIS companion build: {target}")
         return build(target)
     from civ6_control import rivals
-    return rivals.build(target)
+    return rivals.build(target, subscriber=True)
 
 
 def _check_target(item: str, standalone: bool, public_beta: bool) -> None:
@@ -438,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="with --play: continue games that were saved with this older build")
     check.add_argument("--same", type=Path, metavar="BUILD",
                        help="play every game with this build too, and stop at an order they do not share (needs lupa)")
+    check.add_argument("--jobs", type=int, help="maximum parallel games with --play or --same (default half the CPUs)")
     live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
@@ -456,8 +457,10 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("verify --expect-ai needs --logs")
         if args.after and not args.play:
             ap.error("verify --after needs --play")
+        if args.jobs is not None and (args.jobs < 1 or not (args.play or args.same)):
+            ap.error("verify --jobs needs a positive count and --play or --same")
         print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai, play=args.play,
-                                after=args.after, same=args.same), indent=2))
+                                after=args.after, same=args.same, workers=args.jobs), indent=2))
     elif args.cmd == "check-subscription":
         from civ6_control.rivals.verify import subscription
         try:
@@ -493,9 +496,10 @@ def main(argv: list[str] | None = None) -> int:
                         encoding="utf-8")
         print(item)
         if args.public_beta:
-            print(f'upload: python3 tools/civ6_control/workshop_upload.py check "{args.out}", '
-                  'or with the steamcmd below')
-        print(f'steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
+            print(f'compare with civvis.ai: python3 tools/civ6_control/workshop_upload.py site "{args.out}"')
+            print(f'check Steam: python3 tools/civ6_control/workshop_upload.py check "{args.out}"')
+        else:
+            print(f'steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
         print(sideload())
     elif args.cmd == "unsideload":

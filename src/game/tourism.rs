@@ -35,7 +35,6 @@ struct TourismNames {
     coast: Name,
     lake: Name,
     geothermal_fissure: Name,
-    reef: Name,
     seaside_resort_tourism_pct: Name,
     golden_gate_bridge: Name,
     renewable_power_bonus: Name,
@@ -64,7 +63,6 @@ impl TourismNames {
             coast: crate::name!("coast"),
             lake: crate::name!("lake"),
             geothermal_fissure: crate::name!("geothermal_fissure"),
-            reef: crate::name!("reef"),
             seaside_resort_tourism_pct: crate::name!("seaside_resort_tourism_pct"),
             golden_gate_bridge: crate::name!("golden_gate_bridge"),
             renewable_power_bonus: crate::name!("renewable_power_bonus"),
@@ -105,14 +103,14 @@ struct ImpTourismRow {
     after_flight: f64,
     faith_after_flight: f64,
     food_after_flight: f64,
-    adjacent_reef: f64,
     power: f64,
     is_national_park: bool,
-    is_seastead: bool,
     is_seaside_resort: bool,
     is_renewable_gen: bool,
     any_direct_tourism: bool,
-    can_add_culture: bool,
+    /// Its Culture is Tourism too, from Flight or from the day it is built.
+    culture_after_flight: bool,
+    culture_at_once: bool,
     is_mine: bool,
 }
 
@@ -268,10 +266,8 @@ impl TourismRuleTables {
                 .unwrap_or(0.0);
             // `TOURISMSOURCE_FOOD`: the Kampung, and nothing else.
             let food_after_flight = eff.get("food_tourism_after_flight").copied().unwrap_or(0.0);
-            let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
             let power = eff.get("power").copied().unwrap_or(0.0);
             let is_national_park = s == "national_park";
-            let is_seastead = s == "seastead";
             let is_seaside_resort = s == "seaside_resort";
             let is_renewable_gen = matches!(
                 s,
@@ -282,14 +278,12 @@ impl TourismRuleTables {
                 || after_flight != 0.0
                 || faith_after_flight != 0.0
                 || food_after_flight != 0.0
-                || (is_seastead && adjacent_reef != 0.0)
                 || is_national_park;
             let is_mine = s == "mine";
-            let can_add_culture = spec.yields.culture != 0.0
-                || eff.keys().any(|k| k.as_str().contains("culture"))
-                || matches!(s, "sphinx" | "ziggurat" | "great_wall" | "city_park");
-            if any_direct_tourism || power != 0.0 || is_renewable_gen || can_add_culture || is_mine
-            {
+            let culture_after_flight = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.contains(&s);
+            let culture_at_once = crate::rules::CULTURE_DRAWS_AT_ONCE.contains(&s);
+            let any_culture = culture_after_flight || culture_at_once || is_mine;
+            if any_direct_tourism || power != 0.0 || is_renewable_gen || any_culture {
                 if let Ok(slot) = u16::try_from(improvements.len()) {
                     if slot != u16::MAX {
                         imp_slot[imp.id() as usize] = slot;
@@ -299,14 +293,13 @@ impl TourismRuleTables {
                             after_flight,
                             faith_after_flight,
                             food_after_flight,
-                            adjacent_reef,
                             power,
                             is_national_park,
-                            is_seastead,
                             is_seaside_resort,
                             is_renewable_gen,
                             any_direct_tourism,
-                            can_add_culture,
+                            culture_after_flight,
+                            culture_at_once,
                             is_mine,
                         });
                     }
@@ -556,8 +549,7 @@ struct HousedGwBoardKey {
     owner_cities_gen: u64,
     counts: [usize; 6],
     legacy_artists: i64,
-    tech_bits: u128,
-    civic_bits: u128,
+    knowledge: u64,
     world_era_modern: bool,
     extra_sig: u64,
 }
@@ -765,9 +757,9 @@ impl Game {
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {
-        crate::game::remembered(&self.query_memo.domestic_tourists, pid, || {
-            self.domestic_tourists_uncached(pid)
-        })
+        self.memo
+            .domestic_tourists
+            .remembered(pid, || self.domestic_tourists_uncached(pid))
     }
 
     fn domestic_tourists_uncached(&self, pid: usize) -> i64 {
@@ -1127,7 +1119,6 @@ impl Game {
         if !player.attached_modifiers.is_empty() {
             return None;
         }
-        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let world_era_modern = self.world_era >= 5;
         let names = TourismNames::get();
         let mut extra_sig =
@@ -1294,17 +1285,16 @@ impl Game {
             owner_cities_gen: self.cities.owner_generation(pid),
             counts,
             legacy_artists,
-            tech_bits,
-            civic_bits,
+            knowledge: self.knowledge_key(pid),
             world_era_modern,
             extra_sig,
         })
     }
 
     pub(super) fn great_work_slots(&self, pid: usize) -> Vec<(u32, String)> {
-        crate::game::remembered(&self.query_memo.gw_slots, pid, || {
-            self.great_work_slots_arc(pid).as_ref().clone()
-        })
+        self.memo
+            .gw_slots
+            .remembered(pid, || self.great_work_slots_arc(pid).as_ref().clone())
     }
 
     fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 7]) {
@@ -1391,12 +1381,8 @@ impl Game {
     /// Borrow a player's memoized Great Work slots without cloning the `Vec` or
     /// its `String` slot kinds on every query.
     fn with_great_work_slots<R>(&self, pid: usize, f: impl FnOnce(&[(u32, String)]) -> R) -> R {
-        if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
-            if let Some(map) = guard.as_ref() {
-                if let Some(slots) = map.get(&pid) {
-                    return f(slots);
-                }
-            }
+        if let Some(slots) = self.memo.gw_slots.peek(&pid) {
+            return f(&slots);
         }
         let slots = self.great_work_slots_arc(pid);
         f(&slots)
@@ -1481,20 +1467,11 @@ impl Game {
         // take every kind but artifacts (`GreatWork_ValidSubTypes`).
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
-            if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
-                if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
-                    if slots.is_empty() {
-                        return false;
-                    }
-                    count_gw_slot_pools(slots)
-                } else {
-                    drop(guard);
-                    let (slots, slot_counts) = self.great_work_slots_cached(pid);
-                    if slots.is_empty() {
-                        return false;
-                    }
-                    slot_counts
+            if let Some(slots) = self.memo.gw_slots.peek(&pid) {
+                if slots.is_empty() {
+                    return false;
                 }
+                count_gw_slot_pools(&slots)
             } else {
                 let (slots, slot_counts) = self.great_work_slots_cached(pid);
                 if slots.is_empty() {
@@ -1934,7 +1911,7 @@ impl Game {
     /// Share the ordered allocation within a query instead of copying it for
     /// each city. An escaped snapshot stays immutable after the query ends.
     pub(crate) fn housed_great_works(&self, pid: usize) -> Arc<GreatWorksByCity> {
-        crate::game::remembered(&self.query_memo.housed_works, pid, || {
+        self.memo.housed_works.remembered(pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
                 let (counts, named_total) = Self::standard_great_work_counts(player);
@@ -2075,30 +2052,32 @@ impl Game {
 
     /// Kenzo Tange, `EFFECT_ADJUST_DISTRICT_TOURISM_ADJACENCY_YIELD_MODIFIER`:
     /// Tourism equal to the Science, Culture and Production a district has
-    /// from what it stands beside, and to half the Gold and Faith.
-    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos) -> f64 {
+    /// from what it stands beside, and to half the Gold and Faith. With the
+    /// Mausoleum at Halicarnassus he has two charges, and in a city that got
+    /// both the percentages add up: twice the first, and the whole of the others.
+    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos, uses: i16) -> f64 {
         if !self.district_is_active(city, district, pos) {
             return 0.0;
         }
-        // The cards that double an adjacency double this as well, and each
-        // yield pays in whole numbers (0x4e50cc).
+        // The cards that double an adjacency double this as well. Each yield is
+        // a whole number before the percentage and after it (0x4e50cc).
         let beside = self.district_yields_for_city(city, district, pos, None);
         [
-            beside.science,
-            beside.culture,
-            beside.production,
-            beside.gold / 2.0,
-            beside.faith / 2.0,
+            (beside.science, 1.0),
+            (beside.culture, 1.0),
+            (beside.production, 1.0),
+            (beside.gold, 0.5),
+            (beside.faith, 0.5),
         ]
         .into_iter()
-        .map(f64::trunc)
+        .map(|(amount, share)| (amount.trunc() * share * f64::from(uses)).trunc())
         .sum()
     }
 
     pub(super) fn city_adjacency_tourism(&self, city: &City) -> f64 {
         city.districts
             .iter()
-            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos))
+            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos, 1))
             .sum()
     }
 
@@ -2129,9 +2108,9 @@ impl Game {
 
     /// Each of `pid`'s cities' Tourism a turn.
     pub(super) fn city_tourism(&self, pid: usize) -> Arc<[CityTourism]> {
-        crate::game::remembered(&self.query_memo.tourism, pid, || {
-            self.city_tourism_with_sources(pid, None)
-        })
+        self.memo
+            .tourism
+            .remembered(pid, || self.city_tourism_with_sources(pid, None))
     }
 
     /// Current modeled Tourism at every map tile. Values sum to
@@ -2145,9 +2124,7 @@ impl Game {
         // totals: a frame document draws every major's Tourism lens and then
         // asks each major's `tourism_per_turn`, which swept the same empire
         // again.
-        if let Some(memo) = self.query_memo.tourism.borrow_mut().as_mut() {
-            crate::game::MemoMap::keep(memo, pid, cities);
-        }
+        self.memo.tourism.keep(pid, cities);
         sources
     }
 
@@ -2255,7 +2232,7 @@ impl Game {
     /// [`Self::great_works_as_hung`] moves them. The host's own housing of our
     /// works on a live board stands as it is.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
-        crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
+        self.memo.housed_pieces.remembered(pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
                 let (_, named_total) = Self::standard_great_work_counts(player);

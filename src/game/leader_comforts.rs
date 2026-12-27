@@ -11,8 +11,9 @@ use super::*;
 /// A row of the table. One civilization has one at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LeaderComfort {
-    /// Mayab: no Housing from fresh water or the coast, a whole Housing from
-    /// each Farm, and an Amenity for each luxury beside the City Center.
+    /// Mayab: no Housing from fresh water or the coast, 1 Housing from each Farm
+    /// on top of anybody's half, however far from the city, and an Amenity for
+    /// each luxury beside the City Center.
     Maya,
     /// Kupe's Voyage: +3 Housing and +1 Amenity from the Palace.
     Kupe,
@@ -73,13 +74,6 @@ impl Game {
         Some(row)
     }
 
-    /// Whether the city's civilization has Amenities of its own, which the
-    /// luxury split has to know to tell one board from another.
-    #[inline]
-    pub(super) fn has_leader_amenities(&self, pid: usize) -> bool {
-        self.leader_comfort(pid).is_some()
-    }
-
     /// Put `city`'s Housing right for its civilization and leader, once the
     /// rules every city shares have been added up.
     #[inline]
@@ -93,13 +87,18 @@ impl Game {
             Some(LeaderComfort::Maya) => {
                 sources.water = Self::city_housing_floor(false, false, has_aqueduct);
                 let farm = crate::name!("farm");
-                let farms = city.owned_tiles.iter().filter(|&&at| {
-                    self.map
-                        .get(at)
-                        .is_some_and(|tile| tile.improvement == Some(farm) && !tile.pillaged)
-                        && self.wdist_capped(city.pos, at, 3) <= 3
-                });
-                sources.improvements += 0.5 * farms.count() as f64;
+                let mut farms = 0;
+                for &at in &city.owned_tiles {
+                    let tile = self.map.get(at).filter(|tile| !tile.pillaged);
+                    farms += usize::from(tile.is_some_and(|tile| {
+                        tile.improvement == Some(farm) && !self.pays_its_builder_abroad(tile)
+                    }));
+                }
+                if self.city_has_palace(city) {
+                    let abroad = self.works_abroad(city.owner);
+                    farms += abroad.filter(|tile| tile.improvement == Some(farm)).count();
+                }
+                sources.improvements += farms as f64;
             }
             Some(LeaderComfort::Kupe) if self.city_has_palace(city) => {
                 sources.buildings += 3.0;
@@ -110,7 +109,9 @@ impl Game {
                     .filter(|&at| self.map.get(at).is_some_and(Tile::has_river));
                 sources.districts += 2.0 * on_a_river.count() as f64;
             }
-            Some(LeaderComfort::Australia) if self.city_water(city).1 => {
+            Some(LeaderComfort::Australia)
+                if city.keepsakes.sea_came_late == 0 && self.city_water(city).1 =>
+            {
                 sources.water += 3.0;
             }
             _ => {}

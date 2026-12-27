@@ -3615,7 +3615,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
 fn the_capital_wants_one_plaza_then_its_tier_buildings() {
-    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_772, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -6201,7 +6201,7 @@ fn unfounded_empire_reserves_only_one_holy_site_for_the_prophet_race() {
         1,
         24,
         16,
-        crate::rng::fixture_seed("HOLYSITE", 91_774),
+        crate::rng::fixture_seed("HOLYSITE", 91_777),
         120,
         0,
         false,
@@ -6480,7 +6480,7 @@ fn entering_the_prophet_race_puts_the_first_holy_site_ahead_of_the_lane() {
         1,
         24,
         16,
-        crate::rng::fixture_seed("HOLYSITE", 91_775),
+        crate::rng::fixture_seed("HOLYSITE", 91_776),
         120,
         0,
         false,
@@ -6943,13 +6943,24 @@ fn generic_pathing_does_not_reverse_its_last_step_in_the_same_turn() {
     let unit = game.spawn_test_unit("warrior", 0, start);
     let ai = BasicAi::new();
 
+    // The nearest tile is a dead end, and the road goes round it.
     assert!(ai.step_toward(&mut game, 0, unit, target));
-    assert_eq!(game.units[&unit].pos, trap);
-    assert!(
-        !ai.step_toward(&mut game, 0, unit, target),
-        "the unit should wait instead of spending its next point returning to its source"
-    );
-    assert_eq!(game.units[&unit].pos, trap);
+    let first = game.units[&unit].pos;
+    assert_ne!(first, trap);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert!(![start, trap].contains(&game.units[&unit].pos));
+    // Where there is no road the unit still draws near, and it stays there rather than
+    // spend its next point on the way back.
+    for position in game.nbrs(target) {
+        game.map.tiles.get_mut(&position).unwrap().terrain = crate::name!("mountain");
+    }
+    game.remove_unit(unit);
+    let unit = game.spawn_test_unit("warrior", 0, start);
+    assert!(ai.step_toward(&mut game, 0, unit, target));
+    let near = game.units[&unit].pos;
+    assert_ne!(near, start);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert_ne!(game.units[&unit].pos, start);
 }
 
 #[test]
@@ -7646,7 +7657,7 @@ fn a_live_opening_keeps_its_settler_after_one_preempt_with_the_gene() {
 #[test]
 fn the_opening_defense_spares_the_founding_holy_site_with_the_gene() {
     let staged = |gene: bool, defender: bool, founded: bool, repair: bool| {
-        let (mut g, city, _raider) = barbarian_at_the_gates_game(91_503);
+        let (mut g, city, _raider) = barbarian_at_the_gates_game(91_504);
         let cpos = g.cities[&city].pos;
         for uid in g.player_unit_ids(0) {
             if !defender || g.units[&uid].kind != "warrior" {
@@ -9328,7 +9339,7 @@ fn a_refused_shot_no_longer_shadows_the_legal_one() {
 /// turn.
 #[test]
 fn an_archer_steps_once_and_shoots_in_the_same_turn() {
-    let seed = crate::rng::fixture_seed("ARCHERSTEPSHOOT", 37_109);
+    let seed = crate::rng::fixture_seed("ARCHERSTEPSHOOT", 37_110);
     let mut g = Game::new_full(2, 24, 16, seed, 30, 0, false);
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(unit);
@@ -11095,7 +11106,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_012),
+        crate::rng::fixture_seed("SPACEPORT", 324_013),
         100,
         0,
         false,

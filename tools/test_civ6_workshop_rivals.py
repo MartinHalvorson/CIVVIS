@@ -28,6 +28,11 @@ except ImportError:
 
 class RivalsBuild(unittest.TestCase):
     def setUp(self):
+        # Exercise the real subscription assembly. Translation and replay have a separate suite.
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
+        compiler = patch("workshop_planner.certified", return_value=(pages, {}))
+        compiler.start()
+        self.addCleanup(compiler.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.stage = Path(tmp.name) / "Workshop folder"
@@ -53,8 +58,11 @@ class RivalsBuild(unittest.TestCase):
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
         contexts = {f"{Path(f.text).stem}.lua" for f in actions if f.text.endswith(".xml")}
         self.assertEqual({f.text for f in actions} | contexts, listed)
-        engine = solo.payload()
+        engine = solo.payload(embedded=True)
         self.assertLess(engine.keys(), listed)
+        self.assertIn("CivvisPlanner.lua", listed)
+        self.assertIn("CivvisPlanner0000.lua", listed)
+        self.assertIn('include("CivvisPlanner")', (self.content / "CivvisSoloMark.lua").read_text())
         for path in self.content.iterdir():
             self.assertIn(path.suffix, {".xml", ".lua", ".modinfo", ".sql"})
             text = path.read_text(encoding="utf-8")
@@ -84,13 +92,14 @@ class RivalsBuild(unittest.TestCase):
             "local due = math.max(0, had - cost) - unit:GetMovesRemaining()",
             "unit:ChangeMovesRemaining(due)",
             # An improvement only where the game lets this rival build it, for one charge of the Builder.
-            "if plot and ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then\n"
-            "            ImprovementBuilder.SetImprovementType(plot, job.build, id)",
+            "if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end",
             "if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end",
             # A city only where the game allows one, for the Settler.
-            "and cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then",
-            "cities:Create(goal:GetX(), goal:GetY())\n"
-            "            if cities:GetCount() > before then UnitManager.Kill(unit) end",
+            "if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then\n"
+            "                local before = cities:GetCount()\n"
+            "                cities:Create(goal:GetX(), goal:GetY())\n"
+            "                founded = cities:GetCount() > before\n"
+            "                if founded then UnitManager.Kill(unit) end",
             # A pantheon once it has the Faith: the call takes the price itself.
             "if own:GetPantheon() >= 0 or not own:CanCreatePantheon() then return end",
             "if own:GetFaithBalance() < price then return end",
@@ -178,6 +187,19 @@ class RivalsBuild(unittest.TestCase):
             """)
             self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "site"))
             self.assertLess(choice[4], 50)
+            checkbox, = db.execute("""
+                SELECT Name, Domain, DefaultValue, SortIndex FROM Parameters
+                WHERE ConfigurationId='CIVVIS_SHOW_STRATEGIES' AND ConfigurationGroup='Game'
+                  AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
+                  AND Visible AND NOT ReadOnly
+            """)
+            self.assertEqual(checkbox, ("Show CIVVIS strategies", "bool", 0, choice[4] + 1))
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_QUICK_TURNS' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+            """)), [("CivvisQuickTurns", "Faster CIVVIS turns", "bool", 0)])
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -476,6 +498,36 @@ class RivalsBuild(unittest.TestCase):
         self.record = "8, 1, CIVVIS_CAMPUS, Following\n"
         self.ai.write_text(self.header + self.record, encoding="utf-8-sig")
 
+    def test_autoplay_must_have_used_the_build_being_verified(self):
+        self.log_fixture()
+        self.modding.write_text(self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)")
+        log = self.stage / "Automation.log"
+        actual = (self.content / "CivvisRivals.lua").read_text().split('"')[1]
+
+        def receipt(build, **settings):
+            event = dict(kind="autoplay", ai_fix_build=build, **settings)
+            return "CIVVISJSON " + json.dumps(event) + "\n"
+
+        # A workshop download can take precedence over a different staged
+        # package with the same mod ID. Both can use the same strategy names.
+        wrong = "000000000000"
+        log.write_text(receipt(actual) + receipt(wrong))
+        with self.assertRaisesRegex(ValueError, f"Autoplay.*{wrong}.*{actual}"):
+            verify.verify(self.content, logs=self.stage)
+        log.write_text(receipt(wrong) + "unrelated line\n" + receipt(actual))
+        self.assertEqual(verify.verify(self.content, logs=self.stage)["autoplay_build"], actual)
+
+        # A separate trial copy reports its own stamp. A manual launch can
+        # also leave an earlier controller log on disk.
+        log.write_text(receipt(wrong, ai_fix_trial=True))
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
+        log.write_text(receipt(wrong))
+        os.utime(log, (1, 1))
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
+        log.write_text(receipt(wrong))
+        self.modding.write_text(self.mod)
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
+
     def test_check_the_bonus_components_against_the_last_configured_game(self):
         self.log_fixture()
         config = self.stage / "GameCoreAppConfig.log"
@@ -567,6 +619,16 @@ class RivalsBuild(unittest.TestCase):
                     verify.verify(self.content, cache=self.stage, logs=self.stage)
             config.write_text(resolved)
             with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisShowStrategies'")
+            with self.assertRaisesRegex(ValueError, "unchecked box"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisShowStrategies'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisQuickTurns'")
+            with self.assertRaisesRegex(ValueError, "Faster CIVVIS turns"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisQuickTurns'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
@@ -805,10 +867,17 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single test match"):
             verify.subscription(self.stage)
 
+    def test_strategy_version_uses_the_build_commit_day_when_known(self):
+        with patch("_common.git", return_value="2026-12-24\n"):
+            payload = rivals.release()
+        self.assertIn('local strategyVersion = "20261224"', payload["CivvisReport.lua"])
+        with patch("_common.git", side_effect=FileNotFoundError):
+            self.assertIn('local strategyVersion = ""', rivals.release()["CivvisReport.lua"])
+
     @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
     def test_built_scripts_in_lua51(self):
         rt = LuaRuntime()
-        rt.globals().built = rt.table_from(rivals.files())
+        rt.globals().built = rt.table_from(rivals.release())
         path = install.MOD_SOURCE / "workshop_rivals_test.lua"
         rt.execute(path.read_text(encoding="utf-8"))
 
@@ -830,7 +899,7 @@ class RivalsBuild(unittest.TestCase):
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
         # Both reports read the same saved difficulties (including the
         # Firaxis half of a split table) and outstanding units.
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel",
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CIVVIS_SHOW_STRATEGIES", "CivvisHandicapLevel",
                                   "CivvisHandicapDifficulty", "CivvisHandicapStockLevel", "CivvisHandicapOpeningWarriors",
                                   "CivvisHandicapWaitingCities"})
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],

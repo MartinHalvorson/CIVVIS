@@ -57,90 +57,18 @@ fn with_turn_unit_land_military<R>(rules: &Rules, f: impl FnOnce(&TurnUnitLandMi
     f(table)
 }
 
-/// Empire-wide `QueryCache` maps carried across consecutive cities inside
-/// `begin_turn` whenever the previous city only banked food/production/culture
-/// without changing population, buildings, districts, wonders, borders, tiles,
-/// units, or player state. Moved in and out with O(1) `std::mem::swap` (zero
-/// cloning, zero speculative precomputation of other cities' yields).
+/// What one city's turn worked out and the empire's next city may use again:
+/// nothing changed in between but the city's own food, production and culture.
 #[derive(Default)]
-struct BeginTurnCityMemo {
-    valid: bool,
-    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
-    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
-    national_parks: NationalParksByPlayer,
-    regional_slots: RegionalSlotsByPlayer,
-    powered: crate::fast_map::FastMap<u32, bool>,
-    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
-    amenities: crate::fast_map::FastMap<u32, i64>,
-    wonder_effects: WonderEffectsByPlayer,
-    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
-    housed_works: HousedWorksByPlayer,
-    housed_pieces: HousedPiecesByPlayer,
-    appeal: crate::fast_map::FastMap<Pos, i32>,
-    suzerain: crate::fast_map::FastMap<usize, Option<usize>>,
+struct CarriedAnswers {
+    good: bool,
+    tables: QueryTables,
 }
 
-impl BeginTurnCityMemo {
-    #[inline]
-    fn invalidate(&mut self) {
-        if !self.valid {
-            return;
-        }
-        self.valid = false;
-        self.lux_alloc.clear();
-        self.lux_names.clear();
-        self.national_parks.clear();
-        self.regional_slots.clear();
-        self.powered.clear();
-        self.regional.clear();
-        self.amenities.clear();
-        self.wonder_effects.clear();
-        self.tree_effects.clear();
-        self.housed_works.clear();
-        self.housed_pieces.clear();
-        self.appeal.clear();
-        self.suzerain.clear();
-    }
-
-    fn swap_with(&mut self, memo: &QueryCache) {
-        if let Some(map) = memo.lux_alloc.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.lux_alloc);
-        }
-        if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.lux_names);
-        }
-        if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.national_parks);
-        }
-        if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.regional_slots);
-        }
-        if let Some(map) = memo.powered.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.powered);
-        }
-        if let Some(map) = memo.regional.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.regional);
-        }
-        if let Some(map) = memo.amenities.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.amenities);
-        }
-        if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.wonder_effects);
-        }
-        if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.tree_effects);
-        }
-        if let Some(map) = memo.housed_works.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.housed_works);
-        }
-        if let Some(map) = memo.housed_pieces.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.housed_pieces);
-        }
-        if let Some(map) = memo.appeal.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.appeal);
-        }
-        if let Some(map) = memo.suzerain.borrow_mut().as_mut() {
-            std::mem::swap(map, &mut self.suzerain);
+impl CarriedAnswers {
+    fn forget(&mut self) {
+        if std::mem::take(&mut self.good) {
+            self.tables.forget(NEXT_CITY);
         }
     }
 }
@@ -151,17 +79,15 @@ struct UnitResetUpdate {
     moves: f64,
     attacks: i32,
     heal: i32,
-    tile_fortification: i32,
-    land_military: bool,
-    acted: bool,
+    new_fortify: i32,
     started_in_zoc: bool,
 }
 
 thread_local! {
     static UNIT_RESET_SCRATCH: std::cell::RefCell<Vec<UnitResetUpdate>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static CITY_TURN_MEMO_SCRATCH: std::cell::RefCell<BeginTurnCityMemo> =
-        std::cell::RefCell::new(BeginTurnCityMemo::default());
+    static CARRIED_ANSWERS: std::cell::RefCell<CarriedAnswers> =
+        std::cell::RefCell::new(CarriedAnswers::default());
 }
 
 impl Game {
@@ -347,16 +273,14 @@ impl Game {
                         } else {
                             0
                         };
-                        let tile_fortification =
-                            pos_tile.map_or(0, |tile| units::tile_fortification(&self.rules, tile));
-                        let land_military = if u.fortified || !acted {
-                            land_mil_table.is_land_military(&self.rules, u.kind)
-                                && !((u.host_embarked.is_some()
-                                    || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
-                                    && self.is_embarked(u))
-                        } else {
-                            false
-                        };
+                        // Only a unit told to fortify digs in: one that stands
+                        // idle does not, and what a Fort gave a unit that has
+                        // since attacked does not come back.
+                        let digs_in = u.fortified
+                            && land_mil_table.is_land_military(&self.rules, u.kind)
+                            && !((u.host_embarked.is_some()
+                                || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
+                                && self.is_embarked(u));
                         // Snapshot ZOC for the new turn: none of the per-turn
                         // fields updated below affect enemy ZOC projection onto
                         // `u`, so computing it inside the active QueryMemo
@@ -369,14 +293,11 @@ impl Game {
                             false
                         };
                         let new_hp = (u.hp + heal).min(100);
-                        let mut new_fortify = if land_military && (u.fortified || !acted) {
+                        let new_fortify = if digs_in {
                             (u.fortify_turns + 1).min(fortify_turn_max)
-                        } else if acted {
-                            0
                         } else {
                             u.fortify_turns
                         };
-                        new_fortify = new_fortify.max(tile_fortification);
                         if u.moves_left.to_bits() == moves.to_bits()
                             && u.attacks_left == attacks
                             && !u.moved
@@ -393,9 +314,7 @@ impl Game {
                             moves,
                             attacks,
                             heal,
-                            tile_fortification,
-                            land_military,
-                            acted,
+                            new_fortify,
                             started_in_zoc,
                         });
                     }
@@ -410,12 +329,7 @@ impl Game {
                 u.zoc_stopped = false;
                 u.started_turn_in_zoc = upd.started_in_zoc;
                 u.hp = (u.hp + upd.heal).min(100);
-                if upd.land_military && (u.fortified || !upd.acted) {
-                    u.fortify_turns = (u.fortify_turns + 1).min(fortify_turn_max);
-                } else if upd.acted {
-                    u.fortify_turns = 0;
-                }
-                u.fortify_turns = u.fortify_turns.max(upd.tile_fortification);
+                u.fortify_turns = upd.new_fortify;
                 u.acted = false;
             });
         }
@@ -443,16 +357,16 @@ impl Game {
         } else {
             Vec::new()
         };
-        let mut city_memo = if city_count >= 2 {
-            let mut m = CITY_TURN_MEMO_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-            m.invalidate();
+        let mut carried = if city_count >= 2 {
+            let mut m = CARRIED_ANSWERS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            m.forget();
             Some(m)
         } else {
             None
         };
         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
             let (ys, city_upkeep, upkeep_updates) =
-                self.process_city_with_upkeep_with_memo(pid, cid, city_memo.as_mut());
+                self.process_city_carrying(pid, cid, carried.as_mut());
             totals.science += ys.science;
             totals.culture += ys.culture;
             totals.gold += ys.gold;
@@ -492,9 +406,9 @@ impl Game {
         } else {
             heap_upkeeps.iter().copied().sum::<f64>()
         };
-        if let Some(mut m) = city_memo {
-            m.invalidate();
-            CITY_TURN_MEMO_SCRATCH.with(|cell| {
+        if let Some(mut m) = carried {
+            m.forget();
+            CARRIED_ANSWERS.with(|cell| {
                 *cell.borrow_mut() = m;
             });
         }
@@ -859,14 +773,14 @@ impl Game {
         pid: usize,
         cid: u32,
     ) -> (Yields, f64, Vec<(u32, f64)>) {
-        self.process_city_with_upkeep_with_memo(pid, cid, None)
+        self.process_city_carrying(pid, cid, None)
     }
 
-    fn process_city_with_upkeep_with_memo(
+    fn process_city_carrying(
         &mut self,
         pid: usize,
         cid: u32,
-        mut city_memo: Option<&mut BeginTurnCityMemo>,
+        mut carried: Option<&mut CarriedAnswers>,
     ) -> (Yields, f64, Vec<(u32, f64)>) {
         let mut upkeep_updates = Vec::new();
         let pre_cities_gen = self.cities.generation();
@@ -884,13 +798,13 @@ impl Game {
         if let Some(Item::Wonder { wonder, pos }) = self.cities[&cid].queue.first().cloned() {
             self.begin_wonder(cid, wonder, pos);
         }
-        if let Some(memo) = city_memo.as_deref_mut() {
-            if memo.valid
+        if let Some(memo) = carried.as_deref_mut() {
+            if memo.good
                 && (self.cities.generation() != pre_cities_gen
                     || self.map.tiles.write_chain() != pre_wc
                     || self.players.epoch_beyond_sight() != pre_players_epoch)
             {
-                memo.invalidate();
+                memo.forget();
             }
         }
         let needs_strike_reset = {
@@ -922,16 +836,16 @@ impl Game {
         let pay_settler_first = pop >= 2
             && matches!(city_ref.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
             && self.settler_consumes_population(pid, cid);
-        let (ys, surplus) = if let Some(saved) = city_memo.as_deref_mut() {
-            let reused = saved.valid;
+        let (ys, surplus) = if let Some(saved) = carried.as_deref_mut() {
+            let reused = saved.good;
             let (ys, surplus) = {
                 let _memo = self.city_yields_query_memo();
                 if reused {
-                    saved.swap_with(&self.query_memo);
+                    self.memo.swap(&saved.tables, NEXT_CITY);
                 }
                 let result = self.city_turn_yields(pid, cid);
-                saved.swap_with(&self.query_memo);
-                saved.valid = true;
+                self.memo.swap(&saved.tables, NEXT_CITY);
+                saved.good = true;
                 result
             };
             if reused && Self::begin_turn_rate_audit_enabled() {
@@ -971,13 +885,8 @@ impl Game {
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
         self.give_up_a_lost_wonder(cid);
-        let (
-            repair_project,
-            paid_before,
-            production_multiplier,
-            district_project_stalled,
-            queue_non_empty,
-        ) = {
+        self.stop_work_on_pillaged_ground(cid);
+        let (repair_project, paid_before, production_multiplier, queue_non_empty) = {
             let city = &self.cities[&cid];
             let head = city.queue.first();
             let repair_project = matches!(
@@ -985,16 +894,10 @@ impl Game {
                 Some(Item::Project { project }) if project == "repair_outer_defenses"
             );
             let production_multiplier = self.item_prod_mult(pid, cid, head);
-            let district_project_stalled = matches!(
-                head,
-                Some(Item::Project { project })
-                    if !self.project_has_active_district(city, &self.rules.projects[project])
-            );
             (
                 repair_project,
                 city.production - Self::leftover_production(city),
                 production_multiplier,
-                district_project_stalled,
                 head.is_some(),
             )
         };
@@ -1031,11 +934,11 @@ impl Game {
                         self.set_defending_district_state(cid, fort);
                     }
                 }
-            } else if !district_project_stalled && queue_non_empty {
+            } else if queue_non_empty {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += produced;
                 city.leftover_production = 0.0;
-            } else if !queue_non_empty {
+            } else {
                 // A city without a build keeps the turn for its next one.
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += base_produced;
@@ -1118,12 +1021,14 @@ impl Game {
             city.border_culture += ys.culture * border_mult;
             if city.border_culture >= need_b {
                 city.border_culture -= need_b;
-                self.expand_borders(cid);
+                if self.expand_borders(cid) {
+                    self.cities.get_mut(&cid).unwrap().border_tiles_grown += 1;
+                }
                 mutated_yield_inputs = true;
             }
         }
-        if let Some(memo) = city_memo {
-            if memo.valid
+        if let Some(memo) = carried {
+            if memo.good
                 && (mutated_yield_inputs
                     || self.cities[&cid].pop != pop
                     || self.map.tiles.write_chain() != wc_mid
@@ -1131,7 +1036,7 @@ impl Game {
                     || self.players.epoch_beyond_sight() != players_epoch_mid
                     || self.units.sight_epoch() != units_epoch_mid)
             {
-                memo.invalidate();
+                memo.forget();
             }
         }
         let (need_city_heal, need_encampment_heal, need_fort_heal) = {
@@ -1145,6 +1050,9 @@ impl Game {
             )
         };
         let heal_city = need_city_heal && !self.city_under_siege(cid);
+        if need_city_heal {
+            self.tally_city_mending(pid, heal_city);
+        }
         let heal_encampment = need_encampment_heal
             && self
                 .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))

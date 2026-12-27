@@ -1,0 +1,248 @@
+//! The road found is the quickest there is, and a march along it takes as long as it says.
+use super::*;
+use crate::ai::BasicAi;
+
+/// Bare flat plains with nobody on them, and the middle tile.
+fn plains() -> (Game, Pos) {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
+    g.clear_mirror_cities();
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+        tile.owner_city = None;
+        tile.hills = false;
+        tile.road = 0;
+        tile.cliff_edges = [false; 6];
+    }
+    (g, (6, 8))
+}
+
+/// `uid` with all of its movement.
+fn rest(g: &mut Game, uid: u32) {
+    let whole = g.unit_max_moves(uid);
+    g.units.get_mut(&uid).unwrap().moves_left = whole;
+}
+
+/// The turns the AI's march takes to `to`, or `None` if it is not there in 60.
+fn march(g: &mut Game, uid: u32, to: Pos) -> Option<u32> {
+    let ai = BasicAi::new();
+    for turn in 1..=60 {
+        while g.units[&uid].moves_left > 0.0
+            && ai.step_toward_range(g, 0, uid, to, 0)
+            && !ai.is_waiting(g, uid)
+        {}
+        if g.units[&uid].pos == to {
+            return Some(turn);
+        }
+        g.turn += 1;
+        rest(g, uid);
+    }
+    None
+}
+
+/// The turns of the quickest road there is, on ground where nobody stands: every tile the
+/// unit can end each turn on, found as the game finds where it can go this turn.
+fn fewest_turns(g: &Game, uid: u32, to: Pos) -> Option<u32> {
+    let unit = &g.units[&uid];
+    let mut ends: BTreeMap<Pos, f64> = BTreeMap::from([(unit.pos, unit.moves_left)]);
+    let mut seen: HashSet<Pos> = HashSet::from([unit.pos]);
+    for turn in 1..=60 {
+        let mut next = BTreeMap::new();
+        for (from, moves) in ends {
+            // Rested by what it would have there, not where it stands now.
+            let whole = g.unit_base_max_moves_at(uid, from);
+            let mut reached: Vec<(Pos, f64)> = Vec::new();
+            g.flow_past_core_into(
+                uid,
+                from,
+                moves,
+                Some(whole),
+                None,
+                false,
+                &mut reached,
+                None,
+            );
+            for (end, _) in reached {
+                if end == to {
+                    return Some(turn);
+                }
+                if seen.insert(end) {
+                    next.insert(end, g.unit_base_max_moves_at(uid, end));
+                }
+            }
+        }
+        ends = next;
+    }
+    None
+}
+
+#[test]
+fn a_road_goes_around_hills_when_that_is_quicker() {
+    let (mut g, start) = plains();
+    let to = (start.0 + 4, start.1);
+    // Four tiles straight on, three of them hills; five around them on the flat.
+    for ahead in 1..4 {
+        g.map
+            .tiles
+            .get_mut(&(start.0 + ahead, start.1))
+            .unwrap()
+            .hills = true;
+    }
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    rest(&mut g, uid);
+    let road = g.route_preview(uid, to).unwrap();
+    assert_eq!(road.len(), 5, "{road:?}");
+    assert!(
+        road.iter().all(|(pos, _)| !g.map.tiles[pos].hills),
+        "{road:?}"
+    );
+    assert_eq!(road.last().unwrap().1, 2, "the third turn, not the fourth");
+    assert_eq!(march(&mut g, uid, to), Some(3));
+}
+
+#[test]
+fn a_road_follows_the_railroad_out_of_its_way() {
+    let (mut g, start) = plains();
+    let to = (start.0 + 8, start.1);
+    let rails: Vec<Pos> = (0..=8)
+        .map(|ahead| (start.0 + ahead, start.1 + 1))
+        .collect();
+    for pos in rails.iter().chain([&start, &to]) {
+        g.map.tiles.get_mut(pos).unwrap().road = 5;
+    }
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    rest(&mut g, uid);
+    let straight = g.wdist(start, to) as usize;
+    let road = g.route_preview(uid, to).unwrap();
+    assert!(road.len() > straight, "{road:?}");
+    // Nine or ten steps at a quarter each, against eight tiles at one each.
+    assert_eq!(road.last().unwrap().1, 1, "{road:?}");
+}
+
+#[test]
+fn of_two_roads_as_quick_it_takes_the_one_of_fewer_tiles() {
+    let (mut g, start) = plains();
+    // Two hills in a row at the end: the point left over on the first day buys nothing, and
+    // could be spent on a step to the side.
+    let to = (start.0 + 3, start.1);
+    let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in tiles.into_iter().filter(|pos| pos.0 >= start.0 + 2) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.hills = true;
+        tile.feature = Some(crate::name!("forest"));
+    }
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    rest(&mut g, uid);
+    assert_eq!(g.route_distance(uid, to, 0), Some(3));
+}
+
+#[test]
+fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
+    let (mut g, start) = plains();
+    let to = (start.0 + 3, start.1);
+    // It is uphill every way but back.
+    let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    let back = (start.0 - 1, start.1);
+    for pos in tiles.into_iter().filter(|&pos| pos != start && pos != back) {
+        g.map.tiles.get_mut(&pos).unwrap().hills = true;
+    }
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    g.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    let step = g.route_step(uid, to, 0).unwrap();
+    assert!(g.map.tiles[&step].hills);
+    let ai = BasicAi::new();
+    assert!(ai.step_toward_range(&mut g, 0, uid, to, 0));
+    assert!(ai.is_waiting(&g, uid));
+    assert_eq!(g.units[&uid].pos, start, "it waits for tomorrow");
+    g.turn += 1;
+    let mut short = g.clone();
+    rest(&mut g, uid);
+    assert!(ai.step_toward_range(&mut g, 0, uid, to, 0));
+    assert_eq!(g.units[&uid].pos, step);
+    // A night that gave it no more Movement is no reason to wait for another.
+    assert!(!ai.step_toward_range(&mut short, 0, uid, to, 0));
+    assert!(!ai.is_waiting(&short, uid));
+}
+
+#[test]
+fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
+    let (mut g, start) = plains();
+    // It stands on a hill and the first water tile says nothing of open ground.
+    g.map.tiles.get_mut(&start).unwrap().hills = true;
+    let uid = g.spawn_test_unit("maryannu_chariot_archer", 0, start);
+    rest(&mut g, uid);
+    let on_hill = g.unit_base_max_moves_at(uid, start);
+    let to = (start.0 + 7, start.1);
+    assert!(g.unit_base_max_moves_at(uid, (start.0 + 1, start.1)) > on_hill);
+    assert_eq!(g.route_preview(uid, to).unwrap().len(), 7);
+    let shut = (start.0 + 7, start.1 + 1);
+    for pos in g.nbrs(shut) {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+    }
+    assert_eq!(g.route_step(uid, shut, 0), None);
+}
+
+#[test]
+fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
+    let mut rng = crate::rng::Rng::new(77);
+    let (mut trips, mut slower) = (0, Vec::new());
+    for (seed, script) in [(1, MapScript::Pangaea), (2, MapScript::Continents)] {
+        let mut options = GameOptions::new(6, 74, 46, seed, 250, 9);
+        options.map_script = script;
+        let mut g = Game::new_with(options);
+        for id in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(id);
+        }
+        let everything: Vec<Pos> = g.map.tiles.keys().copied().collect();
+        g.players[0].explored.extend(everything);
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        let tiles = g.map.tiles.values().as_slice().iter();
+        let land: Vec<Pos> = tiles
+            .filter(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+            .map(|tile| tile.pos)
+            .collect();
+        let any_of = |rng: &mut crate::rng::Rng, tiles: &[Pos]| {
+            tiles[rng.randint(0, tiles.len() as i32 - 1) as usize]
+        };
+        for kind in ["settler", "scout", "horseman"] {
+            for _ in 0..40 {
+                let from = any_of(&mut rng, &land);
+                let near = |to: &Pos| (4..=15).contains(&g.wdist(from, *to));
+                let near: Vec<Pos> = land.iter().copied().filter(near).collect();
+                if near.is_empty() {
+                    continue;
+                }
+                let to = any_of(&mut rng, &near);
+                let uid = g.spawn_test_unit(kind, 0, from);
+                rest(&mut g, uid);
+                let quickest = fewest_turns(&g, uid, to);
+                let road = g.route_preview(uid, to);
+                assert_eq!(
+                    road.is_some(),
+                    quickest.is_some(),
+                    "{kind} {from:?} {to:?} {road:?}"
+                );
+                if let Some(quickest) = quickest {
+                    trips += 1;
+                    let marched = march(&mut g, uid, to).expect("it arrives");
+                    if marched > quickest {
+                        slower.push((kind, from, to, marched, quickest));
+                    }
+                }
+                g.remove_unit(uid);
+            }
+        }
+    }
+    assert!(trips > 200, "{trips}");
+    // A turn is planned with the movement of the tile it starts on, land or water, and the
+    // game settles that as the turn before it ends.
+    assert!(slower.len() * 50 <= trips, "{slower:?}");
+}

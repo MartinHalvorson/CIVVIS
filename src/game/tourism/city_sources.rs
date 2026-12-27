@@ -252,11 +252,13 @@ impl<'a> Attractions<'a> {
 
     /// Kenzo Tange's, in the city he retired in.
     fn district_adjacency(&self, city: &City, draw: &mut Draw) {
-        if city.keepsakes.adjacency_tourism == 0 {
+        let uses = city.keepsakes.adjacency_tourism;
+        if uses == 0 {
             return;
         }
         for (district, &plot) in &city.districts {
-            let beside = self.game.district_adjacency_tourism(city, *district, plot);
+            let game = self.game;
+            let beside = game.district_adjacency_tourism(city, *district, plot, uses);
             draw.add(plot, beside);
         }
     }
@@ -423,8 +425,8 @@ impl<'a> Attractions<'a> {
                 }
                 draw.add(plot, self.renewable_power(power));
             }
-            let gives_culture = row.can_add_culture || (self.is_gaul && row.is_mine);
-            if near && self.culture_draws && gives_culture {
+            let after_flight = row.culture_after_flight || (self.is_gaul && row.is_mine);
+            if near && (row.culture_at_once || (self.culture_draws && after_flight)) {
                 let culture = improved.gain(|yields| yields.culture);
                 draw.add(plot, culture * golden_gate.unwrap_or(1.0));
             }
@@ -465,11 +467,6 @@ impl<'a> Attractions<'a> {
                         + improved.gain(|yields| yields.food) * row.food_after_flight;
                 }
             }
-        }
-        if row.is_seastead && row.adjacent_reef != 0.0 {
-            let is_reef = |plot: &&Pos| self.game.map.tiles[*plot].feature == Some(self.names.reef);
-            let reefs = self.game.nbrs(improved.plot).iter().filter(is_reef).count();
-            tourism += reefs as f64 * row.adjacent_reef;
         }
         if row.is_seaside_resort {
             tourism = (tourism * self.seaside_resort_multiplier()).trunc();
@@ -527,7 +524,8 @@ impl<'a> Attractions<'a> {
     }
 }
 
-/// An improvement, and what it adds to its plot's yields once that is asked for.
+/// An improvement, and what its plot yields beyond the bare ground once that is
+/// asked for.
 struct Improved<'a> {
     empire: &'a Attractions<'a>,
     plot: Pos,
@@ -545,14 +543,21 @@ impl<'a> Improved<'a> {
         }
     }
 
+    /// The library's second reading (`2de630`) leaves out the improvement and with
+    /// it every modifier: a Wonder's Culture on Rainforest or a Lighthouse's Food
+    /// on Coast is drawn by whatever improvement stands there. What it keeps is
+    /// terrain, feature, resource, a disaster's soil and a Natural Wonder beside.
     fn gain(&self, of: impl Fn(&Yields) -> f64) -> f64 {
         let (with, without) = self.yields.get_or_init(|| {
             let Attractions { game, pid, .. } = *self.empire;
             let mut bare = *self.tile;
             bare.improvement = None;
+            bare.resource = bare
+                .resource
+                .filter(|resource| game.resource_visible_to(pid, *resource));
             (
                 game.player_tile_yields(pid, self.plot, self.tile),
-                game.player_tile_yields(pid, self.plot, &bare),
+                game.ground_tile_yields(self.plot, &bare),
             )
         });
         whole_gain(of(with), of(without))

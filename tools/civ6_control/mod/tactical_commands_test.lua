@@ -1,0 +1,110 @@
+-- Exercise the real order dispatcher without a running game.
+-- Run with lua5.1 tools/civ6_control/mod/tactical_commands_test.lua
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+local stub = {}
+setmetatable(stub, { __index = function() return stub end, __call = function() return stub end })
+setmetatable(_G, { __index = function() return stub end })
+CivvisControlConfig = { StrikePreview = false, CapMovesToReach = false }
+Automation = { Log = function() end }
+Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return 30 end }
+UnitCommandTypes = { PARAM_X = "command_x", PARAM_Y = "command_y" }
+UnitOperationTypes = { PARAM_X = "op_x", PARAM_Y = "op_y" }
+UnitOperationResults = { ROUTE_TYPE = "route" }
+local commands = {
+	UNITCOMMAND_PRIORITY_TARGET = { Hash = 101 },
+	UNITCOMMAND_PARADROP = { Hash = 102 },
+	UNITCOMMAND_PLUNDER_TRADE_ROUTE = { Hash = 103 },
+	UNITCOMMAND_MOVE_JUMP = { Hash = 105 },
+}
+GameInfo = { UnitCommands = commands, UnitOperations = { UNITOPERATION_BUILD_ROUTE = { Hash = 104 } } }
+local actor = {
+	GetID = function() return 45 end,
+	GetComponentID = function() return 450 end,
+	GetX = function() return 7 end,
+	GetY = function() return 5 end,
+}
+local allowed, war, gate, sent, operations = true, {}, nil, nil, 0
+UnitManager = {
+	GetUnit = function(pid, id) if pid == 0 and id == 45 then return actor end end,
+	CanStartCommand = function(...)
+		gate = { n = select("#", ...), ... }
+		return allowed
+	end,
+	RequestCommand = function(...) sent = { n = select("#", ...), ... } end,
+	CanStartOperation = function() operations = operations + 1 end,
+	RequestOperation = function() operations = operations + 1 end,
+}
+CombatManager = { IsAttackChangeWarState = function(id, x, y)
+	if id == 450 and x == 7 and y == 5 then return war end
+end }
+assert(loadfile(here .. "/CivvisControlAgent.lua"))()
+CivvisResolveActions()
+local function issue(verb, outcome, reason, x, y)
+	gate, sent = nil, nil
+	local row = { kind = "unit", subject = 45, verb = verb, x = x, y = y }
+	local ok, why = CivvisApplyOrder(stub, 0, row, 30)
+	assert(ok == outcome and why == reason, verb .. " returned " .. tostring(ok) .. " " .. tostring(why))
+	assert((sent ~= nil) == outcome and operations == 0)
+end
+
+-- The two WorldInput expansions pass the same coordinates to both calls.
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP" }) do
+	local hash = commands["UNITCOMMAND_" .. verb].Hash
+	issue(verb, true, verb, 9, 4)
+	assert(gate.n == 3 and gate[1] == actor and gate[2] == hash)
+	assert(gate[3].command_x == 9 and gate[3].command_y == 4)
+	assert(sent.n == 3 and sent[1] == actor and sent[2] == hash and sent[3] == gate[3])
+end
+-- UnitPanel.lua passes no third argument, even an empty parameters table.
+issue("PLUNDER_TRADE_ROUTE", true, "PLUNDER_TRADE_ROUTE", 7, 5)
+assert(gate.n == 4 and gate[1] == actor and gate[2] == 103 and gate[3] == false and gate[4] == true)
+assert(sent.n == 2 and sent[1] == actor and sent[2] == 103)
+issue("PLUNDER_TRADE_ROUTE", false, "plunder_position_changed", 6, 5)
+assert(not gate)
+allowed = false
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP", "PLUNDER_TRADE_ROUTE" }) do
+	issue(verb, false, "cannot_" .. verb, 7, 5)
+	assert(gate)
+	issue(verb, false, "no_plot_" .. verb, 7, nil)
+	assert(not gate)
+end
+allowed, war = true, { 2 }
+for _, verb in ipairs({ "PRIORITY_TARGET", "PLUNDER_TRADE_ROUTE" }) do
+	issue(verb, false, "would_declare_war:2", 7, 5)
+	assert(not gate)
+end
+commands.UNITCOMMAND_PARADROP, commands.UNITCOMMAND_PRIORITY_TARGET = nil, nil
+commands.UNITCOMMAND_MOVE_JUMP = nil
+CivvisResolveActions()
+for _, verb in ipairs({ "PRIORITY_TARGET", "PARADROP", "MOVE_JUMP" }) do
+	issue(verb, false, "unknown_cmd_" .. verb, 7, 5)
+	assert(not gate)
+end
+for _, verb in ipairs({ "PARADROP", "MOVE_JUMP" }) do
+	local expected = CivvisQueue.expectFor({ verb = verb, x = 9, y = 4 })
+	assert(expected.x == 9 and expected.y == 4)
+	assert(not CivvisQueue.isStrike({ verb = verb }))
+end
+assert(CivvisQueue.isStrike({ verb = "PRIORITY_TARGET" }))
+
+-- UnitPanel_Expansion2.lua:161. BUILD_ROUTE can also spend a charge
+-- building an ordinary road. Only act on a positive railroad offer.
+local route, strict = "ROUTE_ANCIENT_ROAD", true
+UnitManager.CanStartOperation = function(...)
+	local unit, hash, empty, want, loose = ...
+	assert(unit == actor and hash == 104 and empty == nil)
+	if select("#", ...) == 4 and want == true then return true, {route = route} end
+	return select("#", ...) == 5 and want == false and loose == false and strict
+end
+UnitManager.RequestOperation = function(...) sent = { n = select("#", ...), ... } end
+issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
+route = "ROUTE_RAILROAD"
+issue("BUILD_RAILROAD", false, "railroad_position_changed", 6, 5)
+strict = false
+issue("BUILD_RAILROAD", false, "cannot_BUILD_RAILROAD", 7, 5)
+strict = true
+issue("BUILD_RAILROAD", true, "BUILD_RAILROAD", 7, 5)
+assert(sent.n == 2 and sent[1] == actor and sent[2] == 104)
+UnitOperationResults = {}
+issue("BUILD_RAILROAD", false, "no_railroad_operation", 7, 5)
+print("Tactical unit commands passed")

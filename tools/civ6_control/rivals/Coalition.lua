@@ -50,7 +50,8 @@ local function inReach(player, city, sight)
     local x, y = city:GetX(), city:GetY()
     if not read(sight, "IsVisible", false, x, y) or not originalCapital(city) then return false end
     local plot = Map.GetPlot(x, y)
-    local area = read(plot, "GetArea")
+    -- Its number: GetArea gives an object, and nothing says that two calls give the same one.
+    local area = read(plot, "GetAreaID")
     if not area or not CityManager or not CityManager.GetDistrictAt or not DefenseTypes then return false end
     local center = CityManager.GetDistrictAt(plot)
     if read(center, "GetMaxDamage", -1, DefenseTypes.DISTRICT_OUTER) ~= 0 then return false end
@@ -66,9 +67,9 @@ local function inReach(player, city, sight)
             local distance = Map.GetPlotDistance(x, y, ux, uy)
             local melee, ranged = info.Combat or 0, info.RangedCombat or 0
             if distance <= 2 and math.max(melee, ranged) > 0 and math.max(melee, ranged) + 5 >= defence
-                and read(Map.GetPlot(ux, uy), "GetArea") == area then
+                and read(Map.GetPlot(ux, uy), "GetAreaID") == area then
                 force = force + 1
-                if melee > 0 and ranged == 0 then capture = true end
+                if melee > 0 and ranged == 0 and (info.Bombard or 0) == 0 then capture = true end
                 if capture and force >= 2 then return true end
             end
         end

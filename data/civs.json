@@ -87,7 +87,7 @@
     "leader": "Montezuma",
     "ability": "gifts_for_the_tlatoani",
     "unique_unit": "eagle_warrior",
-    "note": "Legend of the Five Suns: A Builder's charge can pay 20% of a district.\nGifts for the Tlatoani: Each Luxury serves six cities, not four. +1 Combat Strength when attacking for each different Luxury the Aztecs have.",
+    "note": "Legend of the Five Suns: A Builder's charge can pay 20% of a district.\nGifts for the Tlatoani: Each Luxury of their own serves two more cities. +1 Combat Strength when attacking for each different Luxury of their own. One from a city-state or a deal does neither.",
     "agenda": "tlatoani",
     "traits": [
       "aggressive_military"
@@ -212,7 +212,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives twice the usual Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital start with a Builder and make 10% more of every yield; cities farther away make 15% less. Units within 6 tiles of the Capital have +5 Combat Strength.",
+    "note": "Mayab: Fresh water and the coast give no Housing. Each Farm gives +1 more Housing, +1 Gold, and +1 Production for each Observatory beside it. A city has +1 Amenity for each Luxury beside its City Center.\nIx Mutal Ajaw: Cities within 6 tiles of the Capital start with a Builder and make 10% more of every yield; cities farther away make 15% less. Units within 6 tiles of the Capital have +5 Combat Strength.",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -351,7 +351,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +1 Faith. The Palace has four more slots for Great Works. Great Artist, Merchant and Musician points come 50% faster.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion.",
+    "note": "Nkisi: Each Relic, Artifact and Sculpture pays +2 Food, +2 Production, +4 Gold and +1 Faith. The Palace has four more slots for Great Works. Great Artist, Merchant and Musician points come 50% faster.\nReligious Convert: Kongo cannot build Holy Sites or have a Great Prophet. Each Mbanza and Theater Square brings an Apostle of its city's religion. When a religion that most of its cities follow takes on a belief, Kongo gets what the belief gives the founder.",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",

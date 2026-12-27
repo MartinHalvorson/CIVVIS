@@ -38,6 +38,9 @@ pub(super) struct FeatureAmenities {
 pub(super) struct ImprovementAmenities {
     pub(super) national_park: bool,
     pub(super) mound: bool,
+    /// Paid to `COLLECTION_OWNER_CITY`, not to whoever has the plot
+    /// (`Game::amenity_works_abroad`).
+    pub(super) to_owners_city: bool,
     /// A Camp, a Pasture or a Plantation: an Amenity near the Temple of Artemis.
     pub(super) near_artemis: bool,
     pub(super) own: f64,
@@ -63,7 +66,6 @@ pub(super) struct BuildingAmenities {
     pub(super) stadium: bool,
     pub(super) governor: f64,
     pub(super) geothermal: f64,
-    pub(super) per_luxury: f64,
 }
 
 /// What a building houses, and what else a city's Housing asks about it.
@@ -96,30 +98,6 @@ pub(super) struct RegionalBuilding {
     pub(super) uses_power: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ResourceClass {
-    Luxury,
-    Bonus,
-    Other,
-}
-
-pub(super) struct ResourceEntry {
-    pub(super) class: ResourceClass,
-    pub(super) needs_unlock: bool,
-    /// The improvements that connect it.
-    pub(super) connected_by: Box<[Name]>,
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::game) struct DistrictEntry {
-    pub(in crate::game) family: Name,
-    pub(in crate::game) specialty: bool,
-    pub(in crate::game) has_appeal_housing: bool,
-    pub(super) base_amenity: f64,
-    pub(super) geo_amenity: f64,
-    pub(in crate::game) base_housing: f64,
-}
-
 #[derive(Clone, Copy)]
 pub(in crate::game) struct WonderEntry {
     /// To its own city.
@@ -137,7 +115,8 @@ pub(in crate::game) struct WonderEntry {
 
 pub(in crate::game) struct AmenityRuleTables {
     /// How far the Temple of Artemis reaches, in tiles.
-    pub(super) artemis_range: i32,
+    pub(in crate::game) artemis_range: i32,
+    pub(super) ski_resort_amenity: f64,
     /// What every city has for nothing.
     pub(super) free_amenities: f64,
     pub(super) palace_amenity: f64,
@@ -146,12 +125,12 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(super) improvements: SpecMap<ImprovementAmenities>,
     pub(in crate::game) improvement_housing: SpecMap<ImprovementHousing>,
     pub(super) buildings: SpecMap<BuildingAmenities>,
+    /// The Grand Bazaar, and what it pays for each kind of luxury improved.
+    pub(super) paid_by_luxury: Vec<(Name, f64)>,
     pub(in crate::game) building_housing: SpecMap<BuildingHousing>,
+    /// What brings each of [`LATER_HOUSING`], and whether it is a technology.
+    pub(in crate::game) later_housing_by: [(Name, bool); LATER_HOUSING.len()],
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
-    /// The buildings that bear on how an empire's luxuries are shared out.
-    pub(super) luxury_buildings: SpecMap<()>,
-    pub(super) resources: SpecMap<ResourceEntry>,
-    pub(in crate::game) districts: SpecMap<DistrictEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
     pub(in crate::game) card_housing: EffectRows<6>,
@@ -214,6 +193,8 @@ impl AmenityRuleTables {
         };
         Self {
             artemis_range,
+            ski_resort_amenity: (rules.improvements.get_interned(names.ski_resort))
+                .map_or(0.0, |spec| worth_of(&spec.effects, "amenity")),
             free_amenities: rules.parameters.city_amenities_for_free,
             palace_amenity: palace.map_or(0.0, |spec| spec.amenity),
             palace_housing: palace.map_or(0.0, |spec| spec.housing),
@@ -221,11 +202,10 @@ impl AmenityRuleTables {
             improvements: improvements(rules, artemis_range > 0),
             improvement_housing: improvement_housing(rules),
             buildings: buildings(rules),
+            paid_by_luxury: paid_by_luxury(rules),
             building_housing: building_housing(rules),
+            later_housing_by: LATER_HOUSING.map(|(_, by, is_tech)| (Name::new(by), is_tech)),
             regional_buildings: regional_buildings(rules),
-            luxury_buildings: luxury_buildings(rules),
-            resources: resources(rules),
-            districts: districts(rules),
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
             card_housing: EffectRows::of(card_housing, cards()),
@@ -266,6 +246,7 @@ fn improvements(rules: &Rules, artemis_pays: bool) -> SpecMap<ImprovementAmeniti
             let row = ImprovementAmenities {
                 national_park: improvement == names.national_park,
                 mound: improvement == names.mound,
+                to_owners_city: [names.mound, names.ski_resort].contains(&improvement),
                 near_artemis: artemis_pays
                     && [names.camp, names.pasture, names.plantation].contains(&improvement),
                 own: worth_of(&spec.effects, "amenity"),
@@ -315,18 +296,19 @@ fn buildings(rules: &Rules) -> SpecMap<BuildingAmenities> {
             stadium: local && building == names.stadium,
             governor: worth(&spec.effects, names.governor_city_amenity),
             geothermal: worth(&spec.effects, names.geothermal_fissure_amenity),
-            per_luxury: worth(&spec.effects, names.city_luxury_amenity),
         };
-        let paid = [
-            row.own,
-            row.powered,
-            row.governor,
-            row.geothermal,
-            row.per_luxury,
-        ];
+        let paid = [row.own, row.powered, row.governor, row.geothermal];
         (row.stadium || paid.iter().any(|&paid| paid != 0.0)).then_some((building, row))
     });
     rows.collect()
+}
+
+fn paid_by_luxury(rules: &Rules) -> Vec<(Name, f64)> {
+    let effect = AmenityNames::get().city_luxury_amenity;
+    let rows = rules.buildings.iter();
+    rows.map(|(&building, spec)| (building, worth(&spec.effects, effect)))
+        .filter(|(_, each)| *each != 0.0)
+        .collect()
 }
 
 fn building_housing(rules: &Rules) -> SpecMap<BuildingHousing> {
@@ -380,61 +362,6 @@ fn regional_buildings(rules: &Rules) -> SpecMap<RegionalBuilding> {
             uses_power: powered_yields != spec.yields || powered_amenity != spec.amenity,
         };
         (building, row)
-    });
-    rows.collect()
-}
-
-fn luxury_buildings(rules: &Rules) -> SpecMap<()> {
-    let bears_on_amenities = |effect: &String| {
-        ["amenit", "regional", "power", "luxury"]
-            .iter()
-            .any(|part| effect.contains(part))
-    };
-    let rows = rules.buildings.iter().filter(|(&building, spec)| {
-        spec.amenity != 0.0
-            || spec.regional_range > 0
-            || !spec.regional_group.is_empty()
-            || spec.power != 0.0
-            || spec.worship_belief.is_some()
-            || spec.district == Some(crate::name!("government_plaza"))
-            || building == AmenityNames::get().stadium
-            || spec.effects.keys().any(bears_on_amenities)
-    });
-    rows.map(|(&building, _)| (building, ())).collect()
-}
-
-fn resources(rules: &Rules) -> SpecMap<ResourceEntry> {
-    let rows = rules.resources.iter().map(|(&resource, spec)| {
-        let own = (!spec.improvement.is_empty()).then(|| Name::new(&spec.improvement));
-        let others = (rules.improvements.iter())
-            .filter(|(&improvement, _)| own != Some(improvement))
-            .filter(|(_, at)| at.resources.contains(&resource))
-            .map(|(&improvement, _)| improvement);
-        let row = ResourceEntry {
-            class: match spec.class.as_str() {
-                "luxury" => ResourceClass::Luxury,
-                "bonus" => ResourceClass::Bonus,
-                _ => ResourceClass::Other,
-            },
-            needs_unlock: spec.tech.is_some() || spec.civic.is_some(),
-            connected_by: own.into_iter().chain(others).collect(),
-        };
-        (resource, row)
-    });
-    rows.collect()
-}
-
-fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {
-    let rows = rules.districts.iter().map(|(&district, spec)| {
-        let row = DistrictEntry {
-            family: rules.district_family_of(district),
-            specialty: spec.specialty,
-            has_appeal_housing: spec.effects.contains_key("appeal_housing_max"),
-            base_amenity: spec.amenity,
-            geo_amenity: worth_of(&spec.effects, "geothermal_amenity"),
-            base_housing: spec.housing,
-        };
-        (district, row)
     });
     rows.collect()
 }

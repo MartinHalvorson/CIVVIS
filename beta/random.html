@@ -1200,11 +1200,11 @@
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="../../home/">Home</a>
       <div class="site-folder">
-        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>
+        <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
@@ -1212,9 +1212,9 @@
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
           <a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>
           <span class="site-group">Thought exercises</span>
-          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
-          <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>
+          <a class="site-link sub-link" href="../../doctor-strange" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange's CIVVIS</a>
+          <a class="site-link sub-link" href="../../moneyball" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>
         </div>
       </div>
     </nav>
@@ -3917,7 +3917,8 @@
       // it stands. The first of them all names what the percent is of.
       let of = " of Lv " + stronger.level + " Deity games";
       const some = (group, how) => (group.length ? group.map(({ said, run, weeks: [first] }, i) => {
-        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how) + (run.clear ? "from " + pct(run.from) + " to " + pct(run.to) + of + " since " + first.label : pct(run.to) + of);
+        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how + "it would win ") + pct(run.to) + of
+          + (run.clear ? (run.to > run.from ? ", up from " : ", down from ") + pct(run.from) + " in the week of " + first.label : "");
         of = "";
         return line;
       }).join("") + "." : "");
@@ -3925,7 +3926,7 @@
       const [wins, diplomatic] = stronger.won;
       document.getElementById("civ-stronger-says").textContent = [
         some(up, "yes: "),
-        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of its " + fmt(wins) + " wins there were Diplomatic.",
+        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of the " + fmt(wins) + " games it won with every victory allowed, at any level, were Diplomatic victories.",
         some(sets.filter(({ run }) => !run.clear), "no clear change: "),
         some(moved(false), "weaker: "),
       ].filter(Boolean).join(" ");
@@ -6394,7 +6395,7 @@
       document.getElementById("elo-levels-note").textContent =
         "Every game is one CIVVIS agent against five AI of the level, on 6P Continents at Online speed. Real: Civilization VI’s own AI, over each"
         + " kind of game’s last " + data.days + " days, played by the CIVVIS of the day. Simulated: the same strategies, played for this chart on "
-        + data.taken + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weighs each strategy by how many real games it played."
+        + new Date(data.taken + "T00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weighs each strategy by how many real games it played."
         + " A rival’s Science win is counted at a level with ten or more of them on each side, both kinds of game and both strategies together.";
       document.getElementById("elo-levels").hidden = false;
     })(data.simulated_levels);
@@ -6744,10 +6745,10 @@
       // names the level chosen.
       for (const node of record.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
       document.getElementById("res-note-self").textContent = "Self-play: CIVVIS AI agents play all six civs, in the simulator; these are the "
-        + "tournament batches the agents' rules are tested in, a game counted once whichever of them won it"
-        + (data.self_play_taken ? ", counted " + day(data.self_play_taken) : "") + ".";
+        + "tournament batches the agents' rules are tested in. Each game counts once, whichever of them won it"
+        + (data.self_play_taken ? ". Counted " + day(data.self_play_taken) : "") + ".";
       document.getElementById("res-note-ai").textContent = "Against the AI: one CIVVIS AI agent inside Civilization VI against the game's own AI "
-        + "at the level chosen, the verification games. A victory by either side counts; an elimination or a stopped game has no "
+        + "at the level chosen. A victory by either side counts; an elimination or a stopped game has no "
         + "victory and is left out, and so is a game played to a turn limit short of 250. "
         + "The small charts leave out turns by which under one win in 200 had come; the table of spans holds every one.";
     };
@@ -6860,11 +6861,11 @@
       const [a, b] = [day(from), day(to)];
       return a.split(" ")[0] === b.split(" ")[0] ? a + "–" + b.split(" ")[1] : a + "–" + b;
     };
-    // A batch is named for the moment it began, `20261121T184151Z-b41a`: as
-    // the Tournaments page writes a moment, `2026-11-21 18:41`.
+    // A batch is named for the moment it began, `20261121T184151Z-b41a`,
+    // and said as `Nov 21, 18:41`.
     const began = (batch) => {
       const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(String(batch.batch));
-      return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : String(batch.began);
+      return m ? day(m[1] + "-" + m[2] + "-" + m[3]) + ", " + m[4] + ":" + m[5] : String(batch.began);
     };
     // A chart is drawn when its plot is first laid out and again when it
     // changes width.
@@ -6965,7 +6966,7 @@
       const newest = walked[walked.length - 1];
       const part = (x) => (100 * x).toFixed(x < 0.0995 ? 1 : 0) + "%";
       const keys = document.getElementById("rnd-path-keys");
-      for (const [name, cls] of [["Steps that stay", ""], ["Steps a walk as one step could save", "is-second"]]) {
+      for (const [name, cls] of [["Steps that stay", ""], ["Steps saved if each walk were one step", "is-second"]]) {
         const item = el("li");
         item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
         keys.append(item);
@@ -7322,7 +7323,7 @@
       for (const h of HOURS.slice().reverse()) {
         const tr = el("tr"), made = el("td");
         made.append(build(h.build));
-        tr.append(el("td", "", String(h.taken).replace("T", " ")), made, el("td", "", fmt(h.games)));
+        tr.append(el("td", "", day(h.taken.slice(0, 10)) + ", " + h.taken.slice(11, 16)), made, el("td", "", fmt(h.games)));
         for (const value of [null, ...h.p, null, null]) tr.append(el("td", "", value == null ? "—" : secs(Number(value))));
         tr.append(el("td", "", h.turns ? fmt(h.turns) + " turns" : "—"), el("td", "", h.turns ? (h.p[1] / h.turns).toFixed(3) + " s" : "—"));
         body.append(tr);
@@ -7336,7 +7337,7 @@
         tr.append(el("td", "", secs(Number((b.fastest || {}).secs))), el("td", "", fmt(b.turns) + " turns"), el("td", "", Number(b.a_turn).toFixed(2) + " s"));
         body.append(tr);
       }
-      const said = { latest: "The batch on the wash, and marked in the table, is the one counted above.", "7": "The batches on the wash, and marked in the table, are the ones counted above.", all: "" };
+      const said = { latest: "The shaded batch, also marked in the table, is the one counted above.", "7": "The shaded batches, also marked in the table, are the ones counted above.", all: "" };
       document.getElementById("perf-batches-counted").textContent = w.batches.length < BATCHES.length ? said[state.window] || "" : "";
       // The answer: the last batch's median beside the newest hour's.
       const was = BATCHES[BATCHES.length - 1], now = HOURS[HOURS.length - 1];

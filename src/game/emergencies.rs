@@ -6,15 +6,15 @@
 //!
 //! | Kind | Called by | Who may join | Standard turns | Members must |
 //! |---|---|---|---|---|
-//! | `religious` | a spread that turns another faith's Holy City | founders of a religion, no friend or ally of the target | 30 | keep the city off the new faith for half the turns |
-//! | `nuclear` | a nuclear weapon used on a city | no friend or ally of the target | 60 | take the target's Capital |
-//! | `betrayal` | a war on a partner of an Alliance that reached level 2 | everyone | 60 | take the target's Capital |
+//! | `religious` | another faith taking a Holy City | founders of a religion, no friend or ally of the target | 30 | keep the city off the new faith for more than half the turns |
+//! | `nuclear` | a nuclear weapon used on a city | no friend or ally of the target | 60 | see the target lose its Capital |
+//! | `betrayal` | a war on a partner of an Alliance that reached level 2 | everyone | 60 | see the target lose its Capital |
 //!
-//! The Military Emergency's two tests, of its target and of its members, are
-//! here as well.
-//!
-//! No row names the city of the last two. In four live Betrayal Emergencies
-//! against us it was our Capital; the Nuclear one is read the same way.
+//! The Military and City-State Emergencies are called in `game.rs`
+//! (`request_city_capture_emergency`). What all of them share is here: who is
+//! asked, when nobody is, which city it is about, and how it ends. No row says
+//! those; they are read in the installed game's library, with the live log
+//! beside it (`docs/FIDELITY.md`, "How an Emergency is called and won").
 
 use super::*;
 
@@ -104,14 +104,27 @@ pub(crate) fn emergency_strength_loss(kind: &str) -> i64 {
     }
 }
 
-/// `LockoutTime` 10 of the Religious Emergency, from its end and against the
-/// same target. Live ones that passed came back after 22 turns at the soonest,
-/// refused ones after 17. The other three wait one turn.
-const RELIGIOUS_LOCKOUT: u32 = 10;
-
-fn religious_lockout_key(target: usize) -> String {
-    format!("religious:{target}")
+/// `EmergencyAlliances.LockoutTime`, in turns at every speed.
+fn emergency_lockout(kind: &str) -> u32 {
+    match kind {
+        "religious" => 10,
+        "send_aid" | "send_military_aid" => 30,
+        _ => 1,
+    }
 }
+
+fn emergency_lockout_key(kind: &str, target: usize) -> String {
+    format!("{kind}:{target}")
+}
+
+/// Kept as long, for each who took part in it.
+fn emergency_member_key(target: usize, member: usize) -> String {
+    format!("joined:{target}:{member}")
+}
+
+/// The fewest who must be there to be asked, for aid as well. One of them may
+/// then join alone.
+pub(super) const FEWEST_ASKED: usize = 2;
 
 /// Whether it asks for Gold rather than for action against its target.
 pub(crate) fn emergency_is_aid(kind: &str) -> bool {
@@ -157,45 +170,6 @@ impl Game {
             && self.players[target].is_major()
     }
 
-    /// `REQUIRES_EMERGENCY_TARGET_IS_WINNING`, a Military Emergency's test of
-    /// its target: "leading in some victory type". Of 220 in live games 92 were
-    /// called on the leader in score and 175 on the leader of a lane.
-    pub(super) fn leads_a_victory(&self, pid: usize) -> bool {
-        let rivals: Vec<usize> = self
-            .players
-            .iter()
-            .filter(|player| player.id != pid && player.alive && player.is_major())
-            .map(|player| player.id)
-            .collect();
-        let score = self.score(pid);
-        if rivals.iter().all(|rival| self.score(*rival) <= score) {
-            return true;
-        }
-        let lanes = |player: usize| {
-            let races = self.victory_races(player, 0);
-            // Everyone starts with a Capital, so its own says nothing.
-            let taken = self
-                .cities
-                .values()
-                .filter(|city| city.is_capital && city.owner == player)
-                .filter(|city| city.original_owner != player)
-                .count() as f64;
-            [
-                ("science", races.science),
-                ("culture", races.culture),
-                ("religious", races.religious),
-                ("diplomatic", races.diplomatic),
-                ("domination", taken),
-            ]
-        };
-        let theirs: Vec<_> = rivals.iter().map(|rival| lanes(*rival)).collect();
-        lanes(pid).iter().enumerate().any(|(index, (lane, mine))| {
-            *mine > 0.0
-                && self.victory_lane_open(lane)
-                && theirs.iter().all(|rival| rival[index].1 <= *mine)
-        })
-    }
-
     /// `REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`, a Military Emergency's test
     /// of its members. A board without continents has only one.
     pub(super) fn has_a_city_on_the_continent_of(&self, pid: usize, city: u32) -> bool {
@@ -209,17 +183,20 @@ impl Game {
                 .any(|own| self.same_continent(self.cities[&own].pos, site))
     }
 
-    /// Everyone who may be asked to join against `target`. A friend or an ally
-    /// of the target is left out (`REQUIRES_PLAYER_NOT_ALLY`,
-    /// `REQUIRES_PLAYER_IS_NOT_EMERGENCY_TARGET_DECLARED_FRIEND`) of every kind
-    /// but Betrayal, whose member set has neither.
-    fn emergency_guests(&self, target: usize, kind: &str) -> BTreeSet<usize> {
+    /// Everyone who may be asked to join against `target`, or to help it: who
+    /// has met it and, unless it is for aid, is not on its team. A friend or an
+    /// ally of the target is left out (`REQUIRES_PLAYER_NOT_ALLY`,
+    /// `REQUIRES_PLAYER_IS_NOT_EMERGENCY_TARGET_DECLARED_FRIEND`) of every
+    /// hostile kind but Betrayal, whose member set has neither.
+    pub(super) fn emergency_guests(&self, target: usize, kind: &str) -> BTreeSet<usize> {
+        let aid = emergency_is_aid(kind);
         self.players
             .iter()
             .filter(|player| player.id != target && player.alive && player.is_major())
-            .filter(|player| !self.same_team(player.id, target))
+            .filter(|player| self.has_met(player.id, target))
+            .filter(|player| aid || !self.same_team(player.id, target))
             .filter(|player| {
-                kind == "betrayal"
+                aid || kind == "betrayal"
                     || (!self.are_friends(player.id, target) && !self.are_allied(player.id, target))
             })
             .filter(|player| kind != "religious" || player.religion.is_some())
@@ -227,24 +204,68 @@ impl Game {
             .collect()
     }
 
-    fn call_emergency(&mut self, kind: &str, target: usize, city: u32, religion: Option<String>) {
-        let heard = |other: &str, against: usize, place: u32| {
-            other == kind && against == target && place == city
-        };
-        if !self.emergencies_are_heard_against(target)
-            || self
-                .pending_emergencies
-                .iter()
-                .any(|proposal| heard(&proposal.kind, proposal.target, proposal.city))
+    /// Whether `target` answers for an Emergency of this kind already, waiting,
+    /// running or over for less than its lockout: there is one of a kind for
+    /// each target, about whichever city.
+    fn answers_for_one_already(&self, kind: &str, target: usize) -> bool {
+        self.pending_emergencies
+            .iter()
+            .any(|request| request.kind == kind && request.target == target)
             || self
                 .active_emergencies
                 .iter()
-                .any(|emergency| heard(&emergency.kind, emergency.target, emergency.city))
+                .any(|emergency| emergency.kind == kind && emergency.target == target)
+            || self.locked_out(&emergency_lockout_key(kind, target))
+    }
+
+    fn locked_out(&self, key: &str) -> bool {
+        self.competition_lockout_until
+            .get(key)
+            .is_some_and(|until| self.turn < *until)
+    }
+
+    /// Whether `taker` may have a Military Emergency called on it for a city of
+    /// `loser`: not while it answers for one of any kind itself, a request for
+    /// aid among them, nor while it takes part in one about `loser`.
+    pub(super) fn conquest_may_be_answered(&self, taker: usize, loser: usize) -> bool {
+        const KINDS: [&str; 7] = [
+            "military",
+            "city_state",
+            "religious",
+            "nuclear",
+            "betrayal",
+            "send_aid",
+            "send_military_aid",
+        ];
+        !KINDS
+            .iter()
+            .any(|kind| self.answers_for_one_already(kind, taker))
+            && !self
+                .active_emergencies
+                .iter()
+                .any(|emergency| emergency.target == loser && emergency.members.contains(&taker))
+            && !self.running_competitions().any(|running| {
+                running.target == Some(taker)
+                    || (running.target == Some(loser) && running.members.contains(&taker))
+            })
+            && !self.locked_out(&emergency_member_key(loser, taker))
+    }
+
+    /// Put a request to the world, if it can be heard and enough are there to
+    /// be asked. Who calls a Special Session for it is up to them
+    /// ([`Game::requests_open_to`]).
+    pub(super) fn call_emergency(
+        &mut self,
+        kind: &str,
+        target: usize,
+        city: u32,
+        religion: Option<String>,
+        eligible: BTreeSet<usize>,
+    ) {
+        if !self.emergencies_are_heard_against(target)
+            || self.answers_for_one_already(kind, target)
+            || eligible.len() < FEWEST_ASKED
         {
-            return;
-        }
-        let eligible = self.emergency_guests(target, kind);
-        if eligible.is_empty() {
             return;
         }
         let id = self.next_id;
@@ -259,39 +280,76 @@ impl Game {
             requested: self.turn,
             religion,
             called_by: None,
+            taken_from: self.cities[&city].occupied_from,
         });
     }
 
-    /// `EMERGENCY_TRIGGER_CONVERT_CITY`: `converter` turned `city` to
-    /// `religion` "through a Religious Spread action". It counts if the city is
-    /// the Holy City of another faith.
-    pub(super) fn call_religious_emergency(&mut self, converter: usize, city: u32, religion: &str) {
-        let desecrated = self.players.iter().any(|founder| {
-            founder.id != converter
-                && founder.holy_city == Some(city)
-                && founder
-                    .religion
-                    .as_deref()
-                    .is_some_and(|theirs| theirs != religion)
-        });
-        let locked = self
-            .competition_lockout_until
-            .get(&religious_lockout_key(converter))
-            .is_some_and(|until| self.turn < *until);
-        if desecrated && !locked {
-            self.call_emergency("religious", converter, city, Some(religion.to_string()));
+    /// `EMERGENCY_TRIGGER_CONVERT_CITY`: most of `city` follows `religion` now,
+    /// by a spread or by pressure. It counts if the city is the Holy City of
+    /// another faith and still its founder's, and is called on the one who
+    /// founded the new faith, whoever brought it there.
+    pub(super) fn call_religious_emergency(&mut self, city: u32, religion: &str) {
+        let owner = self.cities[&city].owner;
+        let desecrated = self.players[owner].holy_city == Some(city)
+            && self.players[owner]
+                .religion
+                .as_deref()
+                .is_some_and(|theirs| theirs != religion);
+        let founder = self
+            .players
+            .iter()
+            .find(|player| player.alive && player.religion.as_deref() == Some(religion))
+            .map(|player| player.id);
+        if let Some(founder) = founder.filter(|_| desecrated) {
+            let guests = self.emergency_guests(founder, "religious");
+            self.call_emergency(
+                "religious",
+                founder,
+                city,
+                Some(religion.to_string()),
+                guests,
+            );
+        }
+    }
+
+    /// What each of `cities` follows.
+    pub(super) fn religions_of(&self, cities: &[u32]) -> Vec<(u32, Option<String>)> {
+        cities
+            .iter()
+            .map(|city| {
+                let followed = self.city_religion(&self.cities[city]);
+                (*city, followed.map(str::to_string))
+            })
+            .collect()
+    }
+
+    /// Call a Religious Emergency for every Holy City that follows another
+    /// faith than it did `before`.
+    pub(super) fn answer_for_turned_holy_cities(&mut self, before: &[(u32, Option<String>)]) {
+        for (city, was) in before {
+            let owner = self.cities[city].owner;
+            if self.players[owner].holy_city != Some(*city) {
+                continue;
+            }
+            let now = self.city_religion(&self.cities[city]);
+            if let Some(now) = now.filter(|now| was.as_deref() != Some(*now)) {
+                let now = now.to_string();
+                self.call_religious_emergency(*city, &now);
+            }
         }
     }
 
     /// `EMERGENCY_TRIGGER_NUKE_USED`: "used a nuclear weapon on a city".
     pub(super) fn call_nuclear_emergency(&mut self, attacker: usize) {
         if let Some(capital) = self.cities.palace_city_id(attacker) {
-            self.call_emergency("nuclear", attacker, capital, None);
+            let guests = self.emergency_guests(attacker, "nuclear");
+            self.call_emergency("nuclear", attacker, capital, None, guests);
         }
     }
 
     /// `EMERGENCY_TRIGGER_WAR_DECLARED`, if the two once had an Alliance of
-    /// level 2 or more.
+    /// level 2 or more. Wars for a Defensive Pact, for an Emergency and for a
+    /// city-state's protection do not count; the caller leaves them out.
     pub(super) fn call_betrayal_emergency(&mut self, declarer: usize, betrayed: usize) {
         if !self.players[betrayed].is_major() {
             return;
@@ -306,7 +364,8 @@ impl Game {
             return;
         }
         if let Some(capital) = self.cities.palace_city_id(declarer) {
-            self.call_emergency("betrayal", declarer, capital, None);
+            let guests = self.emergency_guests(declarer, "betrayal");
+            self.call_emergency("betrayal", declarer, capital, None, guests);
         }
     }
 
@@ -315,23 +374,23 @@ impl Game {
     /// hostile one anybody's who is asked to join. A call opens the session at
     /// the turn's end. In live games calls are blocked from the last special
     /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
-    /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
-    /// calls none, as the live one.
+    /// and until then a request waits. As in the control mod, seats in
+    /// [`Game::congress_host_joiners`] request only their own disaster aid.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
         if self.league_skips_special_session(pid) {
             return Vec::new();
         }
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
-        if blocked
-            || self.congress_host_joiners.contains(&pid)
-            || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR
-        {
+        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
             return Vec::new();
         }
         self.pending_emergencies
             .iter()
             .filter(|request| {
+                if request.kind != "send_aid" && self.congress_host_joiners.contains(&pid) {
+                    return false;
+                }
                 let asks = if emergency_is_aid(&request.kind) {
                     request.target == pid
                 } else {
@@ -391,57 +450,131 @@ impl Game {
             && self.has_met(pid, proposal.target)
     }
 
-    /// Whether what called the Emergency still stands: the city follows the
-    /// new faith, or the target holds it.
+    /// Whether what called the Emergency still stands, asked until it begins
+    /// (`LOC_NOTIFICATION_EMERGENCY_AVERTED_*`): the city taken is not back
+    /// with who founded it or who lost it, and the city-state is still in the
+    /// target's hands. A third civilization may hold the city of a Military
+    /// Emergency. A city destroyed ends all but the last two, which are about
+    /// no city yet.
     pub(super) fn emergency_still_stands(&self, proposal: &EmergencyProposal) -> bool {
-        if emergency_is_aid(&proposal.kind) {
-            return true;
+        let city = self.cities.get(&proposal.city);
+        match proposal.kind.as_str() {
+            "religious" => city.is_some(),
+            "military" => city.is_some_and(|city| {
+                city.owner != proposal.original_owner && Some(city.owner) != proposal.taken_from
+            }),
+            "city_state" => city.is_some_and(|city| city.owner == proposal.target),
+            _ => true,
+        }
+    }
+
+    /// The city an Emergency is about once it begins: the target's Capital in
+    /// a Nuclear or a Betrayal one, and in a Military one if a third
+    /// civilization has the city by then.
+    pub(super) fn emergency_goal(&self, proposal: &EmergencyProposal) -> u32 {
+        let held = self
+            .cities
+            .get(&proposal.city)
+            .is_some_and(|city| city.owner == proposal.target);
+        let named = match proposal.kind.as_str() {
+            "nuclear" | "betrayal" => false,
+            "military" => held,
+            _ => true,
+        };
+        if named {
+            return proposal.city;
         }
         self.cities
-            .get(&proposal.city)
-            .is_some_and(|city| match &proposal.religion {
-                Some(religion) => self.city_religion(city) == Some(religion.as_str()),
-                None => city.owner == proposal.target,
-            })
+            .palace_city_id(proposal.target)
+            .unwrap_or(proposal.city)
     }
 
-    pub(super) fn lock_out_emergency(&mut self, emergency: &Emergency) {
-        if emergency.kind == "religious" {
-            self.competition_lockout_until.insert(
-                religious_lockout_key(emergency.target),
-                self.turn + RELIGIOUS_LOCKOUT,
-            );
+    /// Nobody calls another of this kind on `target` for `LockoutTime` turns
+    /// from `since`: the turn it ended, or for one that never began (voted
+    /// down, joined by nobody, called off) the turn it was asked for.
+    pub(super) fn lock_out_emergency(
+        &mut self,
+        kind: &str,
+        target: usize,
+        since: u32,
+        members: &BTreeSet<usize>,
+    ) {
+        let until = since + emergency_lockout(kind);
+        if until <= self.turn {
+            return;
+        }
+        self.competition_lockout_until
+            .insert(emergency_lockout_key(kind, target), until);
+        for member in members {
+            let key = emergency_member_key(target, *member);
+            let until = until.max(self.competition_lockout_until.get(&key).map_or(0, |t| *t));
+            self.competition_lockout_until.insert(key, until);
         }
     }
 
-    /// Count the turn for each Religious Emergency whose city is off the new
-    /// faith (`EMERGENCY_TRIGGER_CITY_RELIGIOUS_TURN`), and name those settled
-    /// by it: won once the city has been off it for half the turns, lost as
-    /// soon as too few turns are left for that. Of the 12 lost ones in live
-    /// games, 20 turns long, nine closed on turn 11 and three on turn 13.
-    pub(super) fn settle_religious_emergencies(&mut self) -> Vec<(u32, bool)> {
-        let turn = self.turn;
-        let mut settled = Vec::new();
-        for index in 0..self.active_emergencies.len() {
-            let emergency = &self.active_emergencies[index];
-            let Some(religion) = &emergency.religion else {
-                continue;
-            };
-            let Some(city) = self.cities.get(&emergency.city) else {
-                continue;
-            };
-            let held = self.city_religion(city) != Some(religion.as_str());
-            let emergency = &mut self.active_emergencies[index];
-            emergency.turns_held += u32::from(held);
-            let needed = (emergency.ends - emergency.started) / 2;
-            let left = emergency.ends.saturating_sub(turn);
-            if emergency.turns_held >= needed {
-                settled.push((emergency.id, true));
-            } else if emergency.turns_held + left < needed {
-                settled.push((emergency.id, false));
+    /// The target lost the city, whoever took it and whatever becomes of it.
+    /// That decides the Emergencies about it, for good; they end with the turn.
+    pub(super) fn note_emergency_goal(&mut self, city: u32, target: usize) {
+        for emergency in &mut self.active_emergencies {
+            if emergency.is_a_war() && emergency.city == city && emergency.target == target {
+                emergency.turns_held = 1;
             }
         }
+    }
+
+    /// The Emergencies that are over at the start of this turn, and whether
+    /// their members won. A Religious one counts the turn afterwards if its
+    /// city is off the new faith (`EMERGENCY_TRIGGER_CITY_RELIGIOUS_TURN`).
+    pub(super) fn settle_emergencies(&mut self) -> Vec<(u32, bool)> {
+        let mut settled = Vec::new();
+        for index in 0..self.active_emergencies.len() {
+            let players = &self.players;
+            self.active_emergencies[index]
+                .members
+                .retain(|member| players[*member].alive);
+            let emergency = &self.active_emergencies[index];
+            if let Some(members_won) = self.emergency_outcome(emergency) {
+                settled.push((emergency.id, members_won));
+                continue;
+            }
+            let freed = emergency.religion.as_deref().is_some_and(|religion| {
+                self.city_religion(&self.cities[&emergency.city]) != Some(religion)
+            });
+            self.active_emergencies[index].turns_held += u32::from(freed);
+        }
         settled
+    }
+
+    /// Who has won, once it is decided. The members do if the target is gone,
+    /// or no longer has the city, or in a Religious one after 11 turns off the
+    /// new faith of the 20 on Online (one more than half). The target does if
+    /// no member is left, when the time is up, and in a Religious one as soon
+    /// as too few turns are left. All 22 logged against our own seat fit: 14
+    /// lost on turn 11, eight won on turn 12 to 14.
+    fn emergency_outcome(&self, emergency: &Emergency) -> Option<bool> {
+        if !self.players[emergency.target].alive {
+            return Some(true);
+        }
+        if emergency.members.is_empty() {
+            return Some(false);
+        }
+        let holder = self.cities.get(&emergency.city).map(|city| city.owner);
+        let needed = if emergency.religion.is_some() {
+            (emergency.ends - emergency.started) / 2 + 1
+        } else {
+            1
+        };
+        let lost_by_the_target = holder.is_none()
+            || emergency.turns_held >= needed
+            || (emergency.is_a_war() && holder != Some(emergency.target));
+        let too_late = self.turn >= emergency.ends
+            || (emergency.religion.is_some()
+                && emergency.turns_held + emergency.ends + 1 < needed + self.turn);
+        if lost_by_the_target {
+            Some(true)
+        } else {
+            too_late.then_some(false)
+        }
     }
 
     /// `RELIGIOUS_EMERGENCY_MEMBER_RELIC_REWARD` and the Strength the target

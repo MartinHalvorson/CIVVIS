@@ -3966,3 +3966,172 @@ The engine before this change measures **16,075 decisions /
 `0xe29b_583d_305b_f82e`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v145 (2026-12-26) — a village's unit comes to the nearest city, and free units count
+
+A Builder, Trader or Scout from a village appears in the nearest city, and the Scout's reward
+is the strongest unit of its class. A Builder or Settler a city is given makes the next one
+dearer, as a trained one does. The rules are in `FIDELITY.md`, "Units nobody trained".
+
+The engine before this change measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The corrected engine measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v146 (2026-12-26) — a tile added up in the game's order, and where disasters fall
+
+A City Center is raised to 2 Food and 1 Production before its city's bonuses come on top. A
+drought takes a City Center's Food too, starts on seven open plots away from rivers and the
+sea, and stops the building and repair of Farms. Meteors come off the one disaster roll a
+turn by the size of the map, and the largest storms start on two plots together. A Preserve
+pays every city of its empire, and Buttress and Flight count a Wonder's era as the game
+does. The rules are in `FIDELITY.md`, "one disaster roll a turn" and "What one plot pays".
+
+The engine before this change measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The corrected engine measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v147 (2026-12-26) — nothing new on a pillaged building
+
+A new building, Wonder or unit waits until the building it needs is repaired, and a Wonder
+needs a neighbouring district that is not pillaged. An order whose district or building is
+pillaged leaves the queue and keeps the Production paid into it; the city goes on with its
+next order. The rule is in `FIDELITY.md`, "Nothing new on a pillaged building".
+
+The engine before this change measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The corrected engine measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v148 (2026-12-26) — a tile that came free does not raise the price of the next
+
+A Wonder's two tiles, a Lavra's, an Envoy's and a liberated city's no longer count among the
+tiles a city's Culture has taken, so the next one costs less. A Lavra's tile goes to the
+largest city with a Lavra that still has land to take. The rule is in `FIDELITY.md`, "What a
+city's next tile costs in Culture".
+
+The engine before this change measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The corrected engine measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v149 (2026-12-26) — a city that changes hands starts with nothing saved up
+
+A city taken, ceded, freed or revolted begins with an empty Food box, no Production kept over,
+no work in hand, the price of its next tile as at the start, and none of what its last owner's
+Great People left. The rule is in `FIDELITY.md`, "A city starts afresh with each owner".
+
+The engine before this change measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The corrected engine measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v150 (2026-12-26) — only a unit told to fortify digs in
+
+A soldier left idle stays as it is until it is told to fortify, a Fort gives its bonus to the
+unit that steps in and not again every turn, and a government changes free only on a turn a
+civic is finished or a policy slot comes or goes. The controllers now give the order themselves
+and wait for such a turn. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,481 decisions /
+`0x104a_cc1d_6746_df27`**. The corrected engine measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v151 (2026-12-26) — every planned route stops at a cliff
+
+A unit cannot embark or land across a cliff, and a route search now asks about that on every step.
+It asked on the next step only, so units were led to shores they could not climb. The choice of a
+new city's site, the count of ground left to settle and the shore an invasion gathers beside ask it
+too. The rule is in `FIDELITY.md`, "Cliffs: which ones there are, and what opens them".
+
+The engine before this change measures **15,413 decisions /
+`0xc4b8_c64e_aaa1_6b14`**. The corrected engine measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v152 (2026-12-26) — an eruption takes Bonus resources, and a hot world takes fertility back
+
+A volcano that erupts removes the Bonus resources beside it and leaves the ground of a Floodplain
+as it was, and from the fifth phase of climate change storms and droughts take away fertility that
+earlier disasters left. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The corrected engine measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v153 (2026-12-26) — broken walls weaken a strike, only a City Center heals 20, and occupied cities grow
+
+A city or an Encampment strikes with less Strength the more of its Walls is gone, a unit heals 20 a
+turn on a City Center alone and 15 on any other tile of its owner's, an occupied city grows like any
+other, a route to a civilization that is culturally dominated pays 4 more Gold, and clearing
+pays by whichever of the two trees is farther along. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The corrected engine measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v154 (2026-12-26) — the map generator does what the shipped map scripts do
+
+Rivers run by `RiversLakes.lua`, ridges by the library's own direction table, and lakes, cliffs,
+Oases, reefs, resources, start sites and their gifts follow the scripts in the places a visitor
+listed (#10727). Every rolled world is another world. The rules are in `FIDELITY.md`, "Rivers,
+lakes and what lies by them".
+
+The engine before this change measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The corrected engine measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v155 (2026-12-26) — repairs cost what was paid, and an Ancient Road does not bridge a river
+
+A pillaged building keeps three quarters of its Production towards the repair, one lost to a nuclear
+strike none, a pillaged district is repaired at the price it was placed at, and a step along an
+Ancient Road pays for the river it crosses. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v156 (2026-12-26) — camps, volcanoes, storms and antiquity sites follow the shipped library
+
+A Barbarian camp rises where nobody at all is looking, volcanoes wake sooner while the world is
+short of them, a storm strikes half as often on its last turn, and Antiquity Sites and Shipwrecks
+lie where the library puts them, each at its own civic. A visitor listed them (#10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The corrected engine measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v157 (2026-12-26) — a road is the one of fewest turns
+
+A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
+goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
+walk will be charged for it. A unit whose next step costs more than it has left today waits on
+its road and keeps its errand; that used to read as "no way there", and it was sent elsewhere.
+Searches for the nearest of many places, dry roads and roads that avoid danger still count
+tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
+
+The engine before this change measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The corrected engine measures **15,852 decisions /
+`0xa612_981d_774d_2cba`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

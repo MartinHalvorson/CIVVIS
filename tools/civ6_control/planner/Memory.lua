@@ -1,0 +1,254 @@
+-- Little-endian wasm32 memory, one Lua number per four-byte word. Every seat
+-- has all of its words in one dense array from the start, so a read needs no
+-- fallback, and one outside of the memory finds nil and stops the planner.
+-- Generated code reads and writes aligned words by itself.
+do
+    local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
+    -- What the memory holds at the start, as text: a second table of numbers
+    -- would take thirty times the room.
+    local start = {}
+    local function trap() error("planner memory out of bounds") end
+
+    function M.init(a,s)
+        start[#start+1] = {a,s}
+    end
+    function M.new()
+        local m = { size=initial, limit=initial*65536, fuel=1024 }
+        -- A complete word can go straight into the array. Fill the gap
+        -- before it, including the destination for a partial write that
+        -- needs to read its neighbors. Segments may overlap or go back.
+        local filled = 0
+        for _, part in ipairs(start) do
+            local a, s = part[1], part[2]
+            local stop = a+#s
+            if stop>m.limit then trap() end
+            local need, done
+            if a%4==0 and stop%4==0 then
+                need, done = a/4, stop/4
+            else
+                need = floor((stop+3)/4)
+                done = need
+            end
+            for i=filled,need-1 do m[i]=0 end
+            M.write(m,a,s)
+            if done>filled then filled = done end
+        end
+        for i=filled,initial*16384-1 do m[i]=0 end
+        return m
+    end
+
+    function M.grow(m,n)
+        local old = m.size
+        if n > maximum-old then return 4294967295 end
+        for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+        m.size, m.limit = old+n, (old+n)*65536
+        return old
+    end
+
+    local shift = {256,65536,16777216}
+    local function load8(m,a)
+        local t = a%4
+        local u = m[(a-t)/4]
+        if t==0 then return u%256 end
+        t = shift[t]
+        u = (u-u%t)/t
+        return u%256
+    end
+    local function store8(m,a,v)
+        local t = a%4
+        local i = (a-t)/4
+        local u = m[i]
+        v = v%256
+        if t==0 then m[i] = u-u%256+v return end
+        t = shift[t]
+        m[i] = u-u%(t*256)+v*t+u%t
+    end
+    local function load16(m,a)
+        local t = a%4
+        if t==3 then return load8(m,a)+256*load8(m,a+1) end
+        local u = m[(a-t)/4]
+        if t==0 then return u%65536 end
+        t = shift[t]
+        return (u-u%t)/t%65536
+    end
+    local function store16(m,a,v)
+        local t = a%4
+        v = v%65536
+        if t==3 then
+            store8(m,a,v)
+            store8(m,a+1,floor(v/256))
+            return
+        end
+        local i = (a-t)/4
+        local u = m[i]
+        if t==0 then m[i] = u-u%65536+v return end
+        t = shift[t]
+        m[i] = u-u%(t*65536)+v*t+u%t
+    end
+    local function load32(m,a)
+        local t = a%4
+        if t==0 then return m[a/4] end
+        local i, k = (a-t)/4, shift[t]
+        local u = m[i]
+        return (u-u%k)/k+m[i+1]%k*(4294967296/k)
+    end
+    local function store32(m,a,v)
+        local t = a%4
+        if t==0 then m[a/4]=v return end
+        local i, k = (a-t)/4, shift[t]
+        local top = 4294967296/k
+        local l = v%top
+        m[i] = m[i]%k+l*k
+        local x = m[i+1]
+        m[i+1] = x-x%k+(v-l)/top
+    end
+    M.load8, M.load16, M.load32 = load8, load16, load32
+    M.store8, M.store16, M.store32 = store8, store16, store32
+    function M.load64(m,a)
+        local t = a%4
+        if t==0 then return m[a/4],m[a/4+1] end
+        -- Both halves start at the same byte within their words.
+        local i, k = (a-t)/4, shift[t]
+        local u,v,w = m[i],m[i+1],m[i+2]
+        local top = 4294967296/k
+        local lo = v%k
+        return (u-u%k)/k+lo*top, (v-lo)/k+w%k*top
+    end
+    function M.store64(m,a,l,h)
+        local t = a%4
+        if t==0 then m[a/4],m[a/4+1]=l,h return end
+        local i, k = (a-t)/4, shift[t]
+        local top = 4294967296/k
+        local x,y = l%top,h%top
+        -- The middle word contains the end of l and the start of h.
+        -- Keep the bytes outside this write in the first and last words.
+        m[i] = m[i]%k+x*k
+        m[i+1] = (l-x)/top+y*k
+        local v = m[i+2]
+        m[i+2] = v-v%k+(h-y)/top
+    end
+
+    function M.fill(m,a,v,n)
+        if a+n>m.limit then trap() end
+        local x = (v%256)*16843009
+        while n>0 and a%4~=0 do
+            store8(m,a,v)
+            n,a=n-1,a+1
+        end
+        while n>=4 do
+            local size = math.min(floor(n/4),1024)
+            local off = a/4
+            for i=off,off+size-1 do m[i]=x end
+            n,a=n-4*size,a+4*size
+            M.step(m,size)
+        end
+        for i=a,a+n-1 do store8(m,i,v) end
+    end
+
+    -- A long unaligned move in the forward direction. Align just
+    -- the destination and combine two source words for each whole store.
+    local function forward(m,d,s,n)
+        local stop, off = d+n, s-d
+        while d%4~=0 do
+            store8(m,d,load8(m,d+off))
+            d = d+1
+        end
+        local t = off%4
+        local k, last = (off-t)/4, (stop-stop%4)/4
+        if t==0 then
+            for i=d/4,last-1 do m[i]=m[i+k] end
+        else
+            local low, high = shift[t], 4294967296/shift[t]
+            local u = m[d/4+k]
+            for i=d/4,last-1 do
+                local v = m[i+k+1]
+                m[i] = (u-u%low)/low+v%low*high
+                u = v
+            end
+        end
+        for i=last*4,stop-1 do store8(m,i,load8(m,i+off)) end
+    end
+
+    function M.copy(m,d,s,n)
+        if d+n>m.limit or s+n>m.limit then trap() end
+        if d%4+s%4+n%4==0 then
+            -- Read a whole word before storing it, even for overlapping slices.
+            local i, k = d/4, (s-d)/4
+            n = n/4
+            if k<0 and -k<n then
+                for j=i+n-1,i,-1 do m[j]=m[j+k] end
+            else
+                for j=i,i+n-1 do m[j]=m[j+k] end
+            end
+            if n>=64 then M.step(m,n) end
+        elseif d>s and d<s+n then
+            while n>=4 do
+                n=n-4
+                store32(m,d+n,load32(m,s+n))
+                if n%4096<4 then M.step(m,1024) end
+            end
+            for i=n-1,0,-1 do store8(m,d+i,load8(m,s+i)) end
+        else
+            local i=0
+            if d%4+s%4==0 then
+                i = n-n%4
+                local k = (s-d)/4
+                for j=d/4,(d+i)/4-1 do m[j]=m[j+k] end
+            else
+                -- Keep each yield after the same 4096 bytes, even when the
+                -- destination needs a short prefix to reach a word boundary.
+                while i+4096<=n do
+                    forward(m,d+i,s+i,4096)
+                    i=i+4096
+                    M.step(m,1024)
+                end
+                if i+32<=n then return forward(m,d+i,s+i,n-i) end
+                while i+4<=n do
+                    store32(m,d+i,load32(m,s+i))
+                    i=i+4
+                end
+            end
+            for j=i,n-1 do store8(m,d+j,load8(m,s+j)) end
+        end
+    end
+
+    function M.write(m,a,s)
+        if a+#s>m.limit then trap() end
+        local i=1
+        -- Both the heap image and most requests start on a word. Read
+        -- four words per Lua string call, retaining each 4 KiB yield.
+        if a%4==0 then
+            local j=a/4
+            for pos=1,#s-15,16 do
+                local b0,b1,b2,b3,c0,c1,c2,c3,d0,d1,d2,d3,e0,e1,e2,e3=byte(s,pos,pos+15)
+                m[j]  =b0+b1*256+b2*65536+b3*16777216
+                m[j+1]=c0+c1*256+c2*65536+c3*16777216
+                m[j+2]=d0+d1*256+d2*65536+d3*16777216
+                m[j+3]=e0+e1*256+e2*65536+e3*16777216
+                j=j+4
+                if (pos+15)%4096==0 then M.step(m,1024) end
+            end
+            a,i=j*4,#s-#s%16+1
+        end
+        while i+3<=#s do
+            local b,c,d,e=byte(s,i,i+3)
+            store32(m,a,b+c*256+d*65536+e*16777216)
+            a,i=a+4,i+4
+            if i%4096==1 then M.step(m,1024) end
+        end
+        for j=i,#s do store8(m,a+j-i,byte(s,j)) end
+    end
+    function M.read(m,a,n)
+        if a+n>m.limit then trap() end
+        local out,k={},0
+        while n>=4 do
+            local x=load32(m,a)
+            k=k+1
+            out[k]=char(x%256,floor(x/256)%256,floor(x/65536)%256,floor(x/16777216))
+            n,a=n-4,a+4
+            if k%1024==0 then M.step(m,1024) end
+        end
+        for i=1,n do out[k+i]=char(load8(m,a+i-1)) end
+        return concat(out)
+    end
+end

@@ -71,6 +71,74 @@ fn nothing_plays_the_blank_default() {
     );
 }
 
+/// A frozen rival chair is still a victory-planning seat, and plays none of
+/// the rules that are on for planning seats whatever their own switch says.
+#[test]
+fn a_frozen_rival_chair_plays_no_rule_of_the_planning_seats() {
+    let ours = AdvancedAi::new();
+    assert!(ours.victory_planning && ours.plays_planning_rules());
+    assert!(ours.shooters_man_the_capital_active());
+    assert!(ours.every_shooter_at_the_walls_active());
+    let mut chair = AdvancedAi::new();
+    chair.set_rival_rules_frozen();
+    assert!(chair.victory_planning, "its matched planning stays");
+    assert!(!chair.plays_planning_rules());
+    assert!(!chair.shooters_man_the_capital_active());
+    assert!(!chair.every_shooter_at_the_walls_active());
+    // Its own switch still turns a rule on: the frozen list is a list of them.
+    chair.enable_shooters_man_the_capital();
+    assert!(chair.shooters_man_the_capital_active());
+    assert!(!AdvancedAi::legacy().plays_planning_rules());
+}
+
+/// ⚠ A rule for our seats asks `plays_planning_rules()`. One that asks
+/// `victory_planning` is also played by the five chairs of a `rhai-5-live`
+/// field, around their frozen list, and its test then compares all six seats
+/// with the rule against all six without it. Forty-five such lines came in
+/// between 2026-12-22 and 2026-12-26; the uses left are the planning the
+/// field was matched with. This fails when one is added.
+#[test]
+fn no_new_rule_asks_victory_planning_itself() {
+    /// Uses outside tests on 2026-12-26. Lower it when one goes.
+    const MATCHED_WITH: usize = 89;
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a readable source directory") {
+            let path = entry.expect("a readable directory entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    assert!(files.len() > 300, "the walk saw only {} files", files.len());
+    // Split so this test does not count itself.
+    let field = concat!("self.", "victory_planning");
+    let mut uses = Vec::new();
+    for path in &files {
+        let name = path.to_string_lossy();
+        if name.ends_with("tests.rs") || name.contains("/tests/") {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).expect("a readable source file");
+        for (at, line) in source.lines().enumerate() {
+            if !line.trim_start().starts_with("//") {
+                uses.extend(line.matches(field).map(|_| format!("{name}:{}", at + 1)));
+            }
+        }
+    }
+    assert!(
+        uses.len() <= MATCHED_WITH,
+        "{} lines ask `victory_planning` where {MATCHED_WITH} did when the rival field was \
+         frozen: a rule for our seats asks `self.plays_planning_rules()`, so the frozen chairs \
+         do not take it. All of them: {uses:#?}",
+        uses.len()
+    );
+}
+
 /// ⭐ THE ONE REGISTRY IS WELL-FORMED. Every tag and every field appears once;
 /// a tag is the published spelling (`war-economy`) and a field the flag's
 /// (`war_economy`); the kinds partition the way the old lists did (repairs
@@ -1680,7 +1748,7 @@ fn the_default_controller_keeps_the_faith_army_ungated() {
 
 #[test]
 fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
-    let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
+    let mut game = Game::new(2, 20, 14, 91_482, 80, 0);
     let (hostile_pos, civilian_step) = game
         .map
         .tiles
@@ -1884,7 +1952,7 @@ fn install_test_holy_site(game: &mut Game, city: u32) {
 /// range but outside either city's blast disk, so the doctrine has to choose
 /// rather than receiving an accidental two-city strike.
 fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
-    let mut game = Game::new_full(2, 36, 22, 91_806, 300, 0, false);
+    let mut game = Game::new_full(2, 36, 22, 91_807, 300, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -3839,7 +3907,7 @@ fn imminent_city_attack_triggers_before_the_aggregate_ratio_is_critical() {
 
 #[test]
 fn a_freshly_hit_city_outranks_an_undamaged_city_under_the_same_army() {
-    let (mut game, recent, enemy_city) = timed_war_fixture(7_220);
+    let (mut game, recent, enemy_city) = timed_war_fixture(7_221);
     let quiet = game
         .player_city_ids(0)
         .into_iter()
@@ -8856,7 +8924,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_239);
+        let (mut game, city, _) = empire_with_a_capital(79_246);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -9406,6 +9474,8 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
         "great_person:strategic_destination_trade_gold".to_string(),
         2,
     );
+    assert_eq!(value(&game), city_bonus, "its owner cannot see the Iron");
+    game.players[1].techs.insert(crate::name!("bronze_working"));
     assert!(value(&game) > city_bonus);
 }
 
@@ -10502,7 +10572,7 @@ struct ThreatDetourBoard {
 }
 
 fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
-    let (mut game, home) = camp_bounty_board(92_046);
+    let (mut game, home) = camp_bounty_board(92_047);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     // The route fixture intentionally makes all nearby sites dry. Keep
@@ -10524,6 +10594,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
             tile.wonder = None;
         }
     }
+    game.map.clear_rivers();
     let settler = game.spawn_test_unit("settler", 0, home);
     let open = |g: &Game, position: Pos| {
         g.map.get(position).is_some_and(|tile| {
@@ -15631,7 +15702,7 @@ fn a_buildable_slot_outranks_a_sale() {
 /// then all but complete. An Engineer still ten turns out starts nothing.
 #[test]
 fn a_due_wonder_engineer_starts_the_cheapest_wonder_for_its_charges() {
-    let (mut game, capital) = great_person_housing_fixture(71_307);
+    let (mut game, capital) = great_person_housing_fixture(71_308);
     game.players[0].techs.insert(crate::name!("irrigation"));
     game.cities.get_mut(&capital).unwrap().pop = 7;
     // A river edge on a flat owned tile: the Hanging Gardens become legal.
@@ -20164,7 +20235,7 @@ fn the_held_turns_clock_makes_a_sheltered_walk_overdue_only_with_the_gene() {
 
 #[test]
 fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
-    let (mut game, settler) = walk_deadline_board(93_304);
+    let (mut game, settler) = walk_deadline_board(93_305);
     let overdue = AdvancedAi::overdue_settler_turns(&game);
     game.turn = overdue + 5;
     let mut ai = AdvancedAi::new();

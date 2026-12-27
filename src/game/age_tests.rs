@@ -1,7 +1,8 @@
 //! Rise & Fall Ages: the Normal-Age half of every Dedication, the era each
 //! Dedication can be chosen in, and the Dark/Normal/Golden/Heroic ladder.
-use super::{Action, Emergency, Game, GameSpeed, Item, TradeRoute};
+use super::{Action, Emergency, Game, GameSpeed, GreatCommander, Item, Leads, TradeRoute};
 use crate::name::Name;
+use std::sync::Arc;
 
 fn two_player_game() -> Game {
     let seed = crate::rng::fixture_seed("AGETWOPLAYER", 516);
@@ -792,6 +793,33 @@ fn monasticism_docks_culture_in_every_city_and_robber_barons_reads_its_own_build
 }
 
 #[test]
+fn an_evangelists_age_hurries_three_units_and_not_the_guru() {
+    // `UNIT_IS_RELIGIOUS` names three units. In 24 logged games with such an
+    // age, over 1,648 turns, those had 6 Movement and the Gurus beside them 4.
+    let mut game = two_player_game();
+    let position = game.units[&game.player_unit_ids(0)[0]].pos;
+    game.players[0]
+        .dedications
+        .insert("exodus_of_the_evangelists".to_string());
+    for (age, more) in [("normal", 0.0), ("golden", 2.0)] {
+        game.players[0].age = age.to_string();
+        for (kind, more) in [
+            ("missionary", more),
+            ("apostle", more),
+            ("inquisitor", more),
+            ("guru", 0.0),
+        ] {
+            let unit = game.spawn_unit(kind, 0, position);
+            assert_eq!(
+                game.unit_base_max_moves(unit),
+                game.rules.units[kind].moves + more,
+                "{kind} in a {age} age"
+            );
+        }
+    }
+}
+
+#[test]
 fn exodus_of_the_evangelists_pays_four_prophet_points_a_turn_in_a_golden_age() {
     // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS: +4 Great Prophet points
     // at the player level (live Rome, run civvis-20260816T223457Z t66: 8.04 a
@@ -1206,9 +1234,16 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
         "superior formation +1 and two-more-promotions +3 stack"
     );
 
-    game.players[0]
-        .great_people
-        .push("hannibal_barca".to_string());
+    let leads = |person: &str, leads| GreatCommander {
+        owner: 0,
+        pos: position,
+        leads,
+        unit: None,
+        person: Some(Name::new(person)),
+    };
+    game.great_commanders = Arc::new(vec![leads("hannibal_barca", Leads::Land(1))]);
+    let mut attacker = attacker;
+    attacker.kind = crate::name!("swordsman");
     game.players[0].era_score = 0;
     game.note_great_person_assisted_kill(0, &attacker);
     game.note_great_person_assisted_kill(0, &attacker);
@@ -1217,11 +1252,9 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
         "each Great General pays only for the first land offensive they oversee"
     );
 
-    game.players[0]
-        .great_people
-        .push("gaius_duilius".to_string());
+    Arc::make_mut(&mut game.great_commanders).push(leads("gaius_duilius", Leads::Sea(1)));
     let mut galley = attacker.clone();
-    galley.kind = crate::name!("galley");
+    galley.kind = crate::name!("quadrireme");
     game.note_great_person_assisted_kill(0, &galley);
     assert_eq!(
         game.players[0].era_score, 4,

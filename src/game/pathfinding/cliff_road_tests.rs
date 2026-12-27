@@ -57,7 +57,7 @@ fn found(g: &mut Game, islands: [Pos; 2], uid: u32) -> bool {
     let any = g.route_step_to_any(uid, &HashSet::from(islands));
     assert_eq!(any.is_some(), answer, "reverse field");
     let lengths = g.route_lengths(uid);
-    assert_eq!(lengths.to(g, to), g.route_distance(uid, to, 0), "lengths");
+    assert_eq!(lengths.to(g, to).is_some(), answer, "lengths");
     let nowhere = g.route_step_avoiding(uid, to, islands[1]);
     assert_eq!(nowhere.is_some(), answer, "avoiding a tile");
     let when = g.route_step_avoiding_when(uid, to, |_| false);

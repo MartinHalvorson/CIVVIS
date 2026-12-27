@@ -33,10 +33,11 @@ from pathlib import Path
 # pages; what they held is in `beta/site_pages_test.py` now.
 FAST_PREFIXES = ("docs/", "tools/", "beta/")
 
-# The two files of ``beta/`` that Rust still reads: the shim, which stands in
-# for the server in the browser, and the router. `tools/test_ci_scope_site.py`
+# The three files of ``beta/`` that Rust still reads: the shim, which stands in
+# for the server in the browser, the router, and the words for the AI's genes,
+# which the engine is built with. `tools/test_ci_scope_site.py`
 # reads every Rust source and fails unless this is exactly that list.
-SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
+SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/rule_words.json", "beta/shim.js"))
 
 # The records the site's charts are drawn from that are kept in the tree. The
 # rest of ``data/`` is the game's rules and the engine's own files, so each

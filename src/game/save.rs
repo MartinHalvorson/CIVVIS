@@ -260,6 +260,11 @@ pub(super) struct GameSer {
     antiquities: Vec<(Pos, Antiquity)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     antiquities_laid: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    past_events: Vec<((Pos, bool), PastEvent)>,
+    /// `None` in a save from before the two were laid apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrecks_laid: Option<bool>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -278,8 +283,6 @@ pub(super) struct GameSer {
     deforestation_points: i32,
     #[serde(default)]
     deforestation_turns: u32,
-    #[serde(default)]
-    meteor_strikes: u32,
     #[serde(default = "default_disaster_intensity")]
     disaster_intensity: u8,
     #[serde(
@@ -299,6 +302,8 @@ pub(super) struct GameSer {
     fires: Vec<Fire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     black_swans: Vec<BlackSwan>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lost_wonders: BTreeSet<Name>,
     #[serde(default)]
     retired_great_people: BTreeSet<String>,
     #[serde(default)]
@@ -371,6 +376,18 @@ impl From<GameSer> for Game {
             s.max_turns,
             0,
         );
+        let mut antiquities = s.antiquities;
+        let mut past_events = s.past_events;
+        // An older save has both in one list, which holds the events until the
+        // sites are laid. Only a sunk ship left one at sea.
+        if !s.antiquities_laid && s.wrecks_laid.is_none() {
+            past_events.extend(antiquities.drain(..).map(|(pos, left)| {
+                let sunk = s.map.get(pos).is_some_and(|tile| {
+                    matches!(tile.terrain.as_str(), "coast" | "ocean" | "lake")
+                });
+                ((pos, sunk), PastEvent { turn: 0, left })
+            }));
+        }
         let mut g = Game {
             seed: s.seed,
             difficulty: s.difficulty,
@@ -448,8 +465,10 @@ impl From<GameSer> for Game {
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
-            antiquities: s.antiquities.into_iter().collect(),
+            antiquities: antiquities.into_iter().collect(),
             antiquities_laid: s.antiquities_laid,
+            past_events: past_events.into_iter().collect(),
+            wrecks_laid: s.wrecks_laid.unwrap_or(s.antiquities_laid),
             routes: s.routes,
             route_ways: s.route_ways,
             world_era: s.world_era,
@@ -459,7 +478,6 @@ impl From<GameSer> for Game {
             forest_at_start: s.forest_at_start,
             deforestation_points: s.deforestation_points,
             deforestation_turns: s.deforestation_turns,
-            meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
@@ -468,6 +486,7 @@ impl From<GameSer> for Game {
             droughts: s.droughts,
             fires: s.fires,
             black_swans: s.black_swans,
+            lost_wonders: s.lost_wonders.into(),
             retired_great_people: s.retired_great_people.into(),
             great_person_offer_costs: s.great_person_offer_costs.into(),
             pending_deals: s.pending_deals,
@@ -855,6 +874,8 @@ impl From<Game> for GameSer {
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             antiquities: g.antiquities.into_iter().collect(),
             antiquities_laid: g.antiquities_laid,
+            past_events: g.past_events.into_iter().collect(),
+            wrecks_laid: (g.wrecks_laid != g.antiquities_laid).then_some(g.wrecks_laid),
             routes: g.routes,
             route_ways: g.route_ways,
             world_era: g.world_era,
@@ -864,7 +885,6 @@ impl From<Game> for GameSer {
             forest_at_start: g.forest_at_start,
             deforestation_points: g.deforestation_points,
             deforestation_turns: g.deforestation_turns,
-            meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),
@@ -873,6 +893,7 @@ impl From<Game> for GameSer {
             droughts: g.droughts,
             fires: g.fires,
             black_swans: g.black_swans,
+            lost_wonders: g.lost_wonders.into_inner(),
             retired_great_people: g.retired_great_people.into_inner(),
             great_person_offer_costs: g.great_person_offer_costs.into_inner(),
             pending_deals: g.pending_deals,

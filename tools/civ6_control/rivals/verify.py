@@ -14,7 +14,7 @@ from pathlib import Path
 import civ6_env as env
 from civ6_control import install
 
-from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, files
+from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, release
 from .priorities import PRIORITIES
 
 START_ERAS = {
@@ -148,7 +148,7 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
             SELECT ParameterId, DefaultValue, SupportsSinglePlayer, SupportsHotSeat,
                    SupportsLANMultiplayer, SupportsInternetMultiplayer, SupportsPlayByCloud
             FROM Parameters WHERE ConfigurationGroup = 'Game'
-              AND ConfigurationId IN ('CIVVIS_LINEUP', 'CIVVIS_OPEN_BOOK', 'CIVVIS_BONUSES')
+              AND ConfigurationId IN ('CIVVIS_LINEUP', 'CIVVIS_SHOW_STRATEGIES', 'CIVVIS_OPEN_BOOK', 'CIVVIS_BONUSES')
         """):
             local = key != "CivvisNetworkLineup"
             network = key in ("CivvisNetworkLineup", "CivvisBonuses")
@@ -158,6 +158,19 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
         defaults = bench_setup or {"lineup": install.AI_FIX_DEFAULT, "bonuses": "difficulty"}
         if options.get("CivvisLineup") != defaults["lineup"] or str(options.get("CivvisOpenBook")) != "0":
             raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
+        if str(options.get("CivvisShowStrategies")) != "0" or not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisShowStrategies' AND Domain='bool'
+              AND GroupId='BasicGameOptions' AND Visible AND NOT ReadOnly
+        """).fetchone():
+            raise ValueError("Show CIVVIS strategies must be an unchecked box on the basic Create Game screen")
+        if not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisQuickTurns' AND Domain='bool'
+              AND ConfigurationId='CIVVIS_QUICK_TURNS' AND ConfigurationGroup='Game'
+              AND GroupId='GameOptions' AND Visible AND NOT ReadOnly AND CAST(DefaultValue AS TEXT)='0'
+              AND SupportsSinglePlayer AND NOT SupportsHotSeat
+              AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+        """).fetchone():
+            raise ValueError("Faster CIVVIS turns must be off by default and available only in Single Player")
         if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisNetworkLineup' AND ConfigurationId='CIVVIS_LINEUP'
               AND GroupId='GameOptions' AND Domain='CivvisLineups' AND Visible AND NOT ReadOnly
@@ -445,12 +458,46 @@ def subscription(logs: Path, item: str | None = None, *, expect_ai: str = "civvi
     return {"workshop_item": detected, **build, **session}
 
 
+def _autoplay_build(logs: Path, modding: str, script: str) -> str | None:
+    """Steam can load another copy with the same mod ID and strategy names."""
+    current = modding.rpartition("Target in-game actions")[2]
+    applied = current.rpartition("Modding Framework - Applying Components")[2]
+    log = logs / "Automation.log"
+    if "Applying Component - CivvisControlAgentUI" not in applied or not log.is_file():
+        return None
+    core = (logs / "GameCore.log").stat()
+    if log.stat().st_mtime + 2 < getattr(core, "st_birthtime", core.st_mtime):
+        return None
+    last = None
+    with log.open(encoding="utf-8-sig", errors="replace") as lines:
+        for line in lines:
+            if '"autoplay"' not in line:
+                continue
+            _, marker, data = line.partition("CIVVISJSON ")
+            if not marker:
+                continue
+            try:
+                row = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("kind") == "autoplay":
+                # The separately named trial mod has its own stamp.
+                last = None if row.get("ai_fix_trial") else row.get("ai_fix_build")
+    if last is None:
+        return None
+    expected = script.partition("\n")[0].removeprefix('local build = "').removesuffix('"')
+    if last != expected:
+        raise ValueError(f"Autoplay ran AI fix {last}, expected {expected}. "
+                         "Check which copy registered CivvisRivals.lua in Modding.log.")
+    return expected
+
+
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
            expect_ai: str = "civvis", play: bool = False, after: Path | None = None,
-           same: Path | None = None) -> dict:
+           same: Path | None = None, workers: int | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
-    payload = files()
+    payload = release()
     if {p.name for p in content.iterdir()} != set(payload):
         raise ValueError("unexpected or missing files in the subscription")
     hashes = {}
@@ -461,7 +508,11 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
         hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result = {"payload_sha256": hashes}
     if logs:
-        result.update(_check_logs(logs, expect_ai=expect_ai))
+        modding = _read(logs / "Modding.log")
+        active = _autoplay_build(logs, modding, payload["CivvisRivals.lua"])
+        if active:
+            result["autoplay_build"] = active
+        result.update(_check_logs(logs, modding=modding, expect_ai=expect_ai))
     if cache:
         result.update(_check_cache(cache, payload, bench_setup=result.get("bench_setup")))
         choice = result.get("bonus_choice")
@@ -472,8 +523,8 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build
-        result["played"] = play_build(content, before=after)
+        result["played"] = play_build(content, before=after, workers=workers)
     if same:
         from .play import same as same_orders
-        result["same_orders"] = same_orders(content, same)
+        result["same_orders"] = same_orders(content, same, workers=workers)
     return result

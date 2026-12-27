@@ -13,6 +13,10 @@ name: to-prod-manual-only
 #
 #   Actions -> to-prod-manual-only -> Run workflow -> ref = main (or any sha/tag)
 #
+# To put the build before this one back, run site-back-manual-only: it takes a
+# minute instead of a build, and it stays. This one then goes forward again,
+# and takes away the `site-held` tag that stopped to-prod-auto-6h.
+#
 # The tag is a pointer, not a release: it is expected to move, which is why it
 # is pushed with force and why nothing else may use it. After moving it, this
 # runs the ordinary to-test-auto-30 job, so a promotion deploys exactly what
@@ -54,6 +58,10 @@ jobs:
           echo "promoting $sha"
           git tag -f site-stable "$sha"
           git push -f origin refs/tags/site-stable
+          if git rev-parse --verify --quiet refs/tags/site-held > /dev/null; then
+            git push origin :refs/tags/site-held
+            echo "to-prod-auto-6h promotes again"
+          fi
           echo "### Promoted \`$sha\` to civvis.ai" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:

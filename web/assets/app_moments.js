@@ -144,7 +144,9 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "Cities", place: true},
   {kicker: "City founded", test: /^(.+) founded (.+)$/, sound: "city",
    name: match => match[2], category: "Cities", place: true},
-  {kicker: "City captured", test: /^(.+) (?:captured|took over) (.+) from (.+)$/, sound: "war",
+  {kicker: "City captured", test: /^(.+) (?:captured|took over) (?:the city-state )?(.+?)(?: from .+)?$/, sound: "war",
+   name: match => match[2], category: "War", place: true, big: true},
+  {kicker: "City lost", test: /^(.+) lost (.+) to the Free Cities$/, sound: "war",
    name: match => match[2], category: "War", place: true, big: true},
   {kicker: "Great person", test: /^(.+) recruited (.+)$/, sound: "person",
    name: match => match[2], category: "People", place: true},
@@ -153,6 +155,31 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+// What a technology or civic unlocks for the civilization on screen. As in
+// Civilization VI, another people's unique units and buildings are not among
+// it, nor is anything our own unique ones take the place of.
+function treeUnlocks(spec) {
+  const civ = state?.players?.[state.player ?? state.view_player]?.civ;
+  const tables = ["units", "buildings", "districts", "improvements"];
+  const rule = entry => RULES[`${entry.kind}s`]?.[entry.id];
+  const replaced = new Set(!civ ? [] : tables.flatMap(table => Object.values(RULES[table] || {}))
+    .filter(row => row.unique_to === civ && row.replaces).map(row => row.replaces));
+  return (spec?.unlocks || []).filter(entry =>
+    !civ || !rule(entry) || (rule(entry).unique_to ? rule(entry).unique_to === civ : !replaced.has(entry.id)));
+}
+// Who or what stands on a tile an order is aimed at. A row and a column of the
+// map tell a player nothing.
+function targetWords(pos) {
+  const at = thing => thing.pos[0] === pos[0] && thing.pos[1] === pos[1];
+  const city = (state.cities || []).find(at), unit = city ? null : (state.units || []).find(u => at(u) && u.owner !== 0);
+  if (city) return city.name;
+  const tile = unit ? null : TMAP.get(key(pos));
+  return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
+    : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
+}
+// The turns a technology or civic takes from here, with its Eureka or
+// Inspiration and any earlier work on it already paid.
+const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
 let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
   if (momentUnlocksRules !== RULES) {
@@ -167,7 +194,7 @@ function momentUnlocks(table, name) {
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());
-  const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
+  const list = treeUnlocks(spec).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
 function momentFrom(event) {
@@ -227,8 +254,8 @@ function boostMoments() {
   if (!before) return [];
   return [...held].filter(id => !before.has(id)).map(id => {
     const [kind, name] = id.split(":");
-    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!",
-      sound: kind === "tech" ? "research" : "civic", big: false, name, pos: null,
+    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!", pos: null,
+      sound: kind === "tech" ? "research" : "civic", big: false, name: studyName(`${kind}s`, name),
       note: kind === "tech" ? "A head start on this research" : "A head start on this civic"};
   });
 }
@@ -244,7 +271,7 @@ function showNextMoment() {
   card.type = "button";
   card.className = `moment${moment.big ? " moment-big" : ""}`;
   card.innerHTML = `<span class="moment-kicker">${escapeAttr(moment.kicker)}</span>` +
-    `<b class="moment-name">${escapeAttr(titleCase(moment.name))}</b>` +
+    `<b class="moment-name">${escapeAttr(moment.name)}</b>` +
     (moment.note ? `<span class="moment-note">${escapeAttr(moment.note)}</span>` : "");
   const leave = () => {
     if (!card.isConnected) return;
@@ -695,7 +722,7 @@ const congressTarget = target => state.players[target] ? state.players[target].c
 // What a side of a resolution does (`congress_words` of /rules).
 function congressWords(resolution, side, target) {
   const sides = (RULES.congress_words || {})[resolution];
-  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target)).replace(/\b([Aa]) (?=[AEIO])/g, "$1n ")
     : `Option ${side}: ${congressTarget(target)}`;
 }
 // The ballot: a resolution each, with its target and how many votes to cast.
@@ -835,4 +862,107 @@ function pediaFind(query) {
     if (rank < bestRank) { best = entry; bestRank = rank; }
   }
   return {named, mentioned, best};
+}
+
+// ------------------------------------------------ why an order came to nothing
+// The page sends only orders the engine will take, so one it cannot follow was
+// dropped without a word: a press on a mountain, on the sea before Shipbuilding,
+// with no Movement left. It is answered where the press was. A reason is named
+// only where this page can read it; the last line is for the rest.
+function sayAtPress(words) {
+  if (words && mapPressAt) showMapHint(mapPressAt[0], mapPressAt[1], words);
+}
+// Whoever holds a tile against this player: a unit on it, or the city there.
+function rivalOn(tile) {
+  const at = key(tile.pos), other = one => one.owner !== state.player && key(one.pos) === at;
+  const city = state.cities.find(other), held = city || state.units.find(other);
+  if (!held) return null;
+  const player = state.players[held.owner] || {};
+  return {civ: player.civ || "another player", city: !!city, hostile: !!(player.at_war_with_me || player.is_barbarian)};
+}
+function cannotStrikeWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, rival = rivalOn(tile);
+  if (!rival) return "Nothing to attack there";
+  if (!rival.hostile) return `You are not at war with ${rival.civ}`;
+  if (!(spec.strength > 0 || spec.ranged_strength > 0 || spec.religious_strength > 0)) return "This unit cannot attack";
+  const reach = Math.max(1, spec.range || 0);
+  return whexDist(unit.pos, tile.pos) <= reach ? "It cannot attack that from here"
+    : `It must be ${reach > 1 ? `within ${reach} tiles of` : "beside"} its target to attack`;
+}
+// The player whose land is closed to this unit, or null.
+function closedTo(unit, tile) {
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return host && host.open_borders_to_me === false && !host.at_war_with_me && !host.is_barbarian &&
+    unit.type !== "trader" && RULES?.units?.[unit.type]?.class !== "religious" ? host : null;
+}
+// The technology this unit still needs for that water, or "": what the rules say opens it.
+function waterNeeds(unit, tile) {
+  const sails = RULES?.units?.[unit.type]?.domain === "sea";
+  const opens = tile.terrain === "ocean" ? "ocean_navigation" : !isWater(tile) || sails ? ""
+    : unit.type === "builder" || unit.type === "trader" ? `${unit.type}_embark` : "land_unit_embark";
+  const techs = Object.keys(RULES?.techs || {}).filter(tech => opens && RULES.techs[tech].effects?.[opens]);
+  return techs.some(tech => state.me?.techs?.includes(tech)) ? "" : techs[0] || "";
+}
+// Whether this unit can stand on that kind of tile at all, for Explore to aim at.
+function canGoOn(unit, tile) {
+  const ship = RULES?.units?.[unit.type]?.domain === "sea";
+  return !tileImpassable(tile) && !(ship && !isWater(tile)) && !waterNeeds(unit, tile) &&
+    !closedTo(unit, tile) && !rivalOn(tile)?.city;
+}
+function cannotGoWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, water = isWater(tile), at = key(tile.pos);
+  if (tile.unknown) return "You have not explored that tile yet";
+  if (spec.domain === "air") return "Aircraft change base with Rebase";
+  if (tileImpassable(tile)) {
+    const feature = (ruleSpec("features", tile.feature) || {}).impassable;
+    return `This tile is impassable (${titleCase(feature ? tile.feature : tile.terrain)})`;
+  }
+  const rival = rivalOn(tile);
+  if (rival) return rival.hostile ? cannotStrikeWords(unit, tile)
+    : rival.city ? "Units cannot enter another player's city in peace" : `${civPossessive(rival.civ)} unit is there`;
+  const host = closedTo(unit, tile), tech = waterNeeds(unit, tile);
+  if (host) return `${civPossessive(host.civ)} borders are closed to you`;
+  if (spec.domain === "sea" && !water && !tile.district && !tile.wonder) return "Ships cannot go on land";
+  if (tech) return `You need ${titleCase(tech)} to cross ${tile.terrain === "ocean" ? "Ocean" : "water"}`;
+  if (state.units.some(other => other.id !== unit.id && key(other.pos) === at)) return "Another of your units is there";
+  return "There is no way there for this unit";
+}
+// Why the Settler on this tile has no Found city button. "" where it has one.
+function noCityHereWords(unit) {
+  const tile = unit.type === "settler" && TMAP.get(key(unit.pos));
+  if (!tile || state.legal_actions.some(action => action.type === "found_city" && action.unit === unit.id)) return "";
+  const far = city => settleDistance(city.pos, unit.pos);
+  const near = state.cities.filter(city => far(city) < 4).sort((first, second) => far(first) - far(second))[0];
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return "No city can be founded here: " + (isWater(tile) ? "a city needs land."
+    : near ? `${near.name} is too close. Two cities need 3 tiles between them.`
+    : host ? `this is ${civPossessive(host.civ)} land.`
+    : !(unit.moves_left > 0) ? "no Movement left this turn."
+    : tile.feature === "oasis" || /^burn/.test(tile.feature) || (ruleSpec("features", tile.feature) || {}).natural_wonder
+      ? `not on ${titleCase(tile.feature)}.`
+    : "another city is too close, one you have not seen. Two cities need 3 tiles between them.");
+}
+
+// What the engine says of an order it refused, as a sentence. Those a player can
+// meet that speak of the engine's own affairs get words of their own.
+const REFUSALS = {
+  "unreachable": "This unit cannot get there this turn",
+  "invalid move": "This unit cannot go there",
+  "no moves left": "No Movement left this turn",
+  "unit has no movement left": "No Movement left this turn",
+  "not enough movement to attack": "Not enough Movement left to attack",
+  "stopped by zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "non-combat unit cannot act after entering zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "cannot afford": "You cannot pay for that",
+  "deal can no longer be fulfilled": "One side no longer has what the deal promises",
+  "invalid trade terms": "One side does not have what the deal promises",
+  "both civilizations must benefit from the trade": "They gain too little from that deal to accept it",
+  "trade outside league team terms": "Teams may not trade that",
+  "cannot produce that": "This city cannot make that now",
+  "tech unavailable": "You cannot research that yet",
+  "civic unavailable": "You cannot work on that civic yet",
+};
+function refusalWords(error) {
+  const said = REFUSALS[error] || String(error);
+  return said.replace(/^./, first => first.toUpperCase()).replace(/[^.!?]$/, "$&.");
 }

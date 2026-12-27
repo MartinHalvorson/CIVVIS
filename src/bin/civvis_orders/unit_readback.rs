@@ -77,7 +77,35 @@ impl<'a> UnitReadback<'a> {
                 Verdict::of(founded, "no_city")
             }
 
-            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" => self.strike(),
+            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
+            "PARADROP" | "MOVE_JUMP" => match order.pos {
+                Some(at) => self.still_ours(|unit| {
+                    let reason = if self.op == "MOVE_JUMP" {
+                        "not_jumped"
+                    } else {
+                        "not_paradropped"
+                    };
+                    Verdict::of(hex(unit) == at, reason)
+                }),
+                None => Verdict::failed("no_destination"),
+            },
+            "BUILD_RAILROAD" => {
+                let Some(site) = order.pos else {
+                    return Verdict::failed("no_railroad_site");
+                };
+                // A route from the opening sweep predates the order. The
+                // Engineer spends no charge on rail, so only a later plot
+                // observation can tell us what was actually built.
+                let plot = tiles
+                    .plot_later_in_turn(site, turn, before.frame)
+                    .or_else(|| tiles.plot_observed_since(site, turn.saturating_add(1)));
+                plot.map_or(Verdict::Unverifiable, |p| {
+                    Verdict::of(
+                        p.rt.as_deref() == Some("ROUTE_RAILROAD") && !p.rp,
+                        "no_railroad",
+                    )
+                })
+            }
             "COASTAL_RAID" => {
                 // The raider stays at sea. The proof is the shore tile it named.
                 let shore = order.pos.and_then(|pos| tiles.plot(pos));
@@ -337,9 +365,10 @@ impl<'a> UnitReadback<'a> {
         let overkill = by_land
             && matches!(refusal.as_deref(), None | Some("host_refused_strike"))
             && sibling_killed_target_at(evidence, turn, before, after, id, pos);
-        // The host logs no fight of a computer player's seat that a person cannot see.
-        let unseen = harmed && unseen_fights::could_have_landed(evidence, turn, id, verb, pos);
-        if overkill || (refusal.is_none() && (unsaid || unseen)) {
+        if overkill
+            || (refusal.is_none()
+                && (unsaid || unseen_fights::could_have_landed(self.all, id, harmed)))
+        {
             return Verdict::Unverifiable;
         }
         let unproven = by_land && harmed;

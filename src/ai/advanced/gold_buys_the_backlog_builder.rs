@@ -89,8 +89,8 @@ impl AdvancedAi {
         reserve
     }
 
-    /// Whether `cid` is clear of recent attacks, local barbarian raiders, and
-    /// nearby wartime hostile soldiers.
+    /// Whether `cid` is clear of recent attacks, local visible barbarian
+    /// raiders, and nearby visible wartime hostile soldiers.
     fn monumentality_city_safe(g: &Game, pid: usize, cid: u32, plan: &StrategicPlan) -> bool {
         if plan.threatened_city == Some(cid) {
             return false;
@@ -101,8 +101,11 @@ impl AdvancedAi {
         {
             return false;
         }
+        let visible = g.player_vision_frame(pid);
         !g.units.values().any(|unit| {
             unit.owner != pid
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
                 && g.rules.units[unit.kind].class == "military"
                 && g.wdist(unit.pos, city.pos) <= crate::ai::HOME_THREAT_RADIUS
                 && (BasicAi::is_barbarian_raider(g, unit) || g.is_at_war(pid, unit.owner))
@@ -477,12 +480,15 @@ impl AdvancedAi {
         let mut best: Option<(std::cmp::Reverse<usize>, bool, i64, i64, u32)> = None;
         {
             let _memo = g.query_memo();
+            let visible = g.player_vision_frame(pid);
             for cid in g.player_city_ids(pid) {
                 let city = &g.cities[&cid];
                 let attacked = city.last_attacked > 0
                     && g.turn.saturating_sub(city.last_attacked) <= BACKLOG_BUILDER_ATTACK_MEMORY;
                 let raided = g.units.values().any(|unit| {
                     BasicAi::is_barbarian_raider(g, unit)
+                        && g.sees(&visible, unit.pos)
+                        && g.unit_visible_to(unit.id, pid)
                         && g.wdist(unit.pos, city.pos) <= crate::ai::HOME_THREAT_RADIUS
                 });
                 if attacked

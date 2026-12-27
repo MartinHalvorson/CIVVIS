@@ -92,7 +92,9 @@ segment's own pace puts the boundary within the lead, the daemon starts one
 `<root>/logs/prebuild.log`). The lead is an hour until a boundary says
 otherwise: one that had to wait for its prebuild lengthens the next lead by
 three times the wait, up to three hours, and one that found it ready long
-before shortens it (`<root>/prebuild-lead.json`). A prebuild still running 25
+before shortens it (`<root>/prebuild-lead.json`). One that ends with nothing
+ready, because `main` did not compile for example, is started again ten
+minutes after its start. A prebuild still running 25
 minutes before the boundary is lifted out of the background while the games
 play on (macOS), because it costs them about one core then and all of them at
 the boundary. The prebuild fetches `origin/main`, builds and trains the

@@ -753,13 +753,18 @@ impl AdvancedAi {
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || (g.players[pid].gold_per_turn < 0.0
                 && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64)
-            || g.units.values().any(|unit| {
-                unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
-                    && g.rules.units[&unit.kind].class == "military"
-                    && g.wdist(city.pos, unit.pos) <= 6
-            })
         {
+            return None;
+        }
+        let visible = g.player_vision_frame(pid);
+        if g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.is_at_war(pid, unit.owner)
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.rules.units[&unit.kind].class == "military"
+                && g.wdist(city.pos, unit.pos) <= 6
+        }) {
             return None;
         }
         let item = Item::Building {

@@ -10,6 +10,8 @@ use crate::rules::{
     ERA_NAMES,
 };
 
+mod places;
+
 /// "1 Envoy", "3 Envoys".
 fn count(amount: f64, one: &str) -> String {
     format!(
@@ -152,6 +154,13 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
             "Each new Industrial Zone claims the tiles around it".into()
         }
         "oil_per_turn" => format!("+{amount} Oil a turn"),
+        "reveals_oil" => "Shows Oil on the map, whatever you have researched".into(),
+        "city_state_route_faith" => {
+            format!("+{amount} Faith from each of your Trade Routes to a city-state")
+        }
+        "promoted_unit_xp_pct" => {
+            format!("That unit earns {amount}% more experience from then on")
+        }
         "coal_per_turn" => format!("+{amount} Coal a turn"),
         "destination_foreign_trade_gold" => {
             format!(
@@ -303,7 +312,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
     let mut said = Vec::new();
     match gifts.errand {
         Some(GreatPersonErrand::AdjacentBarbarians) => {
-            said.push("Every Barbarian unit beside one of your land units joins you".into());
+            said.push("Every Barbarian unit next to this person joins you".into());
         }
         Some(GreatPersonErrand::BecomeSuzerain) => {
             said.push(
@@ -331,13 +340,17 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
             } else {
                 ""
             };
+            let faster = match gifts.unit_movement {
+                0.0 => String::new(),
+                more => format!(" with {} more Movement", number(more)),
+            };
             if let Some(unit) = &gifts.unit {
-                said.push(format!("A free {}{trained}", title(unit)));
+                said.push(format!("A free {}{trained}{faster}", title(unit)));
             }
             if let Some(class) = &gifts.unit_class {
                 let class = title(class).to_lowercase();
                 said.push(format!(
-                    "A free unit{trained}, the newest {class} one you can train"
+                    "A free unit{trained}{faster}, the newest {class} one you can train"
                 ));
             }
         }
@@ -363,6 +376,7 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
         .filter_map(|(key, amount)| effect(key, *amount, spec))
         .collect();
     said.extend(spec.gifts.as_deref().map(gifts).unwrap_or_default());
+    said.extend(places::place(spec));
     if spec.charges > 1 {
         said.push(format!(
             "{} charges: each one does all of this",
@@ -371,6 +385,76 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
     }
     said
 }
+
+/// What each of Bolívar's Comandante Generals does when he retires, and where
+/// he can. The game deals them out by era, so they stand in no list of people
+/// to recruit (`game/comandantes.rs`, whose `comandante_retires_at` is where).
+pub const COMANDANTES: [(&str, [&str; 2]); 10] = [
+    (
+        "antonio_jose_de_sucre",
+        [
+            "Raises the strongest land unit you can train, with a promotion. It never costs a strategic resource to keep",
+            "Retires on a tile with no military unit",
+        ],
+    ),
+    (
+        "antonio_narino",
+        ["1 Trade Route, and a Trader for it", "Retires anywhere"],
+    ),
+    (
+        "francisco_de_paula_santander",
+        ["1 Governor Title", "Retires anywhere"],
+    ),
+    (
+        "gregor_macgregor",
+        [
+            "A promotion for the unit on this tile, and half the Gold it costs to buy one",
+            "Retires on a tile with one of your military land units that can still earn a promotion",
+        ],
+    ),
+    (
+        "jose_antonio_paez",
+        [
+            "+4 Combat Strength for your cavalry within 2 tiles, for good",
+            "Retires within 2 tiles of one of your cavalry units",
+        ],
+    ),
+    (
+        "jose_felix_ribas",
+        [
+            "Enemy units within 2 tiles lose 30 health",
+            "Retires within 2 tiles of an enemy's military unit",
+        ],
+    ),
+    (
+        "manuel_piar",
+        [
+            "+7 Combat Strength for the unit on this tile, for good",
+            "Retires on a tile with one of your military land units",
+        ],
+    ),
+    (
+        "mariano_montilla",
+        [
+            "+4 Combat Strength against districts for your land units within 2 tiles, for good",
+            "Retires within 2 tiles of one of your military land units",
+        ],
+    ),
+    (
+        "rafael_urdaneta",
+        [
+            "Your land units within 2 tiles can move and attack again this turn",
+            "Retires within 2 tiles of one of your military land units",
+        ],
+    ),
+    (
+        "santiago_marino",
+        [
+            "+4 Combat Strength for your melee and anti-cavalry units within 2 tiles, for good",
+            "Retires within 2 tiles of one of your melee or anti-cavalry units",
+        ],
+    ),
+];
 
 #[cfg(test)]
 mod tests {
@@ -390,6 +474,9 @@ mod tests {
                 );
             }
         }
+        for (id, [_, place]) in super::COMANDANTES {
+            assert!(place.starts_with("Retires "), "{id}");
+        }
         let says = |id: &str| great_person_words(&rules.great_people[id]).join(" · ");
         assert_eq!(says("homer"), "2 Great Works of Writing");
         assert_eq!(
@@ -400,7 +487,10 @@ mod tests {
             says("john_a_roebling"),
             "One of your cities gets 2 Housing and 1 Amenity · 2 charges: each one does all of this"
         );
-        assert_eq!(says("gustavus_adolphus"), "A free Bombard with a promotion");
+        assert_eq!(
+            says("gustavus_adolphus"),
+            "A free Bombard with a promotion · Retires on a tile with no military unit"
+        );
         assert_eq!(
             says("stamford_raffles"),
             "A city-state you are Suzerain of joins your empire, and gets 10 Loyalty a turn"

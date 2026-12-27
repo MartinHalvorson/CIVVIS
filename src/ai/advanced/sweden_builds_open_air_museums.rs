@@ -39,28 +39,9 @@ const PER_TERRAIN_CLASS: f64 = 2.0;
 /// `improvement_value_with_appeal` pays a resort or a park.
 const TOURISM_PRICE: f64 = 35.0;
 
-/// The terrain classes the modifier counts. Hills share their flat class.
-const TERRAIN_CLASSES: [&str; 5] = ["snow", "tundra", "desert", "plains", "grassland"];
-
 const OPEN_AIR_MUSEUM: &str = "open_air_museum";
 
 impl AdvancedAi {
-    /// How many of the five terrain classes hold at least one of `pid`'s
-    /// city centres.
-    pub(super) fn open_air_museum_terrain_classes(g: &Game, pid: usize) -> usize {
-        g.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .filter_map(|city| g.map.get(city.pos))
-            .filter_map(|tile| {
-                TERRAIN_CLASSES
-                    .iter()
-                    .position(|class| *class == tile.terrain.as_str())
-            })
-            .collect::<BTreeSet<_>>()
-            .len()
-    }
-
     /// `sweden-builds-open-air-museums`: what an Open-Air Museum on `pos` is
     /// worth to the Builder beyond the zero its spec prices. Zero with the
     /// gene off, for any other improvement, on ground no Swedish city owns,
@@ -88,7 +69,7 @@ impl AdvancedAi {
         if g.players[pid].civ != "Sweden" {
             return 0.0;
         }
-        let per_turn = PER_TERRAIN_CLASS * Self::open_air_museum_terrain_classes(g, pid) as f64;
+        let per_turn = PER_TERRAIN_CLASS * g.kinds_of_terrain_settled(pid) as f64;
         if per_turn <= 0.0 {
             return 0.0;
         }

@@ -36,6 +36,8 @@ pub(crate) struct Tunnels {
     ranges: Vec<Range>,
     /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
+    /// For every tile, how many tiles away the nearest one beside a tunnel is.
+    to_door: Vec<u8>,
     /// No trip is longer than this, in tiles.
     longest: i32,
 }
@@ -82,6 +84,7 @@ impl Tunnels {
             holes,
             ranges: Vec::new(),
             beside: BTreeMap::new(),
+            to_door: vec![u8::MAX; tiles.len()],
             longest: 0,
         };
         let mut seen = vec![false; tiles.len()];
@@ -121,7 +124,35 @@ impl Tunnels {
             }
             tunnels.ranges.push(range);
         }
+        tunnels.measure_to_doors(game);
         Some(tunnels)
+    }
+
+    fn measure_to_doors(&mut self, game: &Game) {
+        let mut reached: Vec<u32> = self.beside.keys().copied().collect();
+        for &door in &reached {
+            self.to_door[door as usize] = 0;
+        }
+        let mut at = 0;
+        while let Some(&from) = reached.get(at) {
+            at += 1;
+            let further = self.to_door[from as usize].saturating_add(1);
+            for &near in game.map.neighbor_indices(from as usize).as_slice() {
+                let away = &mut self.to_door[near as usize];
+                if *away > further {
+                    *away = further;
+                    reached.push(near);
+                }
+            }
+        }
+    }
+
+    /// No way from the tile at `from` that goes through the mountains comes
+    /// within `range` tiles of the one at `to` in fewer steps: it leads to a
+    /// tunnel, takes one trip or more, and on from the last.
+    pub(in crate::game) fn fewest_steps(&self, from: usize, to: usize, range: i32) -> i32 {
+        let after = i32::from(self.to_door[to]) - range;
+        i32::from(self.to_door[from]) + 1 + after.max(0)
     }
 
     /// No trip is longer than this, in tiles.
@@ -229,7 +260,9 @@ impl Game {
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
-        if movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0 {
+        if tunnels.to_door[from] != 0
+            || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
+        {
             return Vec::new();
         }
         let tiles = self.map.tiles.values().as_slice();

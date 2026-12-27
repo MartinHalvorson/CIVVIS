@@ -26,6 +26,7 @@ use super::movement::Tunnels;
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use roads::{RoadGround, Roads};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -128,7 +129,7 @@ impl TravRuleFlags {
             if id >= feature_impassable.len() {
                 feature_impassable.resize(id + 1, false);
             }
-            feature_impassable[id] = spec.impassable;
+            feature_impassable[id] = spec.impassable || wonder_visits::closed_to_routes(name);
         }
         let mut district_naval_passage = Vec::new();
         let mut district_defensible = Vec::new();
@@ -319,7 +320,7 @@ fn extract_traversable_from_bits(
 
 const ROUTE_CITY_MASK_WORDS: usize = 8;
 const ROUTE_CITY_MASK_LIMIT: usize = ROUTE_CITY_MASK_WORDS * 64;
-const BOARD_OWNER_CITY_CACHE_CAP: usize = 16;
+const BOARD_OWNER_CITY_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 const OWNER_CITY_GEN_FAST_SLOTS: usize = 16;
 
 static NEXT_OWNER_CITY_GEN: AtomicU64 = AtomicU64::new(1);
@@ -615,103 +616,6 @@ impl RouteCityMaskSet {
     }
 }
 
-struct ZoneTravBitsEntry {
-    zones_ptr: usize,
-    zones_len: usize,
-    zones_weak: std::sync::Weak<Vec<u32>>,
-    bits: Arc<Vec<u64>>,
-    last_use: u32,
-}
-
-struct ZoneTravBitsSet {
-    ways: [Option<ZoneTravBitsEntry>; 4],
-    clock: u32,
-}
-
-impl ZoneTravBitsSet {
-    const fn empty() -> Self {
-        Self {
-            ways: [const { None }; 4],
-            clock: 0,
-        }
-    }
-
-    #[inline]
-    fn tick(&mut self) -> u32 {
-        if self.clock == u32::MAX {
-            for (i, slot) in self.ways.iter_mut().enumerate() {
-                if let Some(e) = slot.as_mut() {
-                    e.last_use = (i as u32) + 1;
-                }
-            }
-            self.clock = 5;
-        }
-        self.clock += 1;
-        self.clock
-    }
-}
-
-#[inline]
-fn zone_traversable_bits(zones: &Arc<Vec<u32>>) -> Arc<Vec<u64>> {
-    let zones_ptr = Arc::as_ptr(zones) as usize;
-    let zones_len = zones.len();
-    let set_idx = (zones_ptr.wrapping_mul(0x9E37_79B9) >> 6) & 7;
-    ZONE_TRAV_BITS_CACHE.with(|cell| {
-        let mut sets = cell.borrow_mut();
-        let set = &mut sets[set_idx];
-        for w in 0..set.ways.len() {
-            if let Some(entry) = set.ways[w].as_ref() {
-                if entry.zones_ptr == zones_ptr
-                    && entry.zones_len == zones_len
-                    && entry.zones_weak.strong_count() > 0
-                {
-                    let res = Arc::clone(&entry.bits);
-                    let stamp = set.tick();
-                    if let Some(e) = set.ways[w].as_mut() {
-                        e.last_use = stamp;
-                    }
-                    return res;
-                }
-            }
-        }
-        let mut bits = vec![0u64; zones_len.div_ceil(64)];
-        for (idx, &z) in zones.iter().enumerate() {
-            if z != 0 {
-                bits[idx >> 6] |= 1u64 << (idx & 63);
-            }
-        }
-        let built = Arc::new(bits);
-        let mut victim = 0usize;
-        let mut lru_use = u32::MAX;
-        for (w, s) in set.ways.iter().enumerate() {
-            match s {
-                None => {
-                    victim = w;
-                    break;
-                }
-                Some(e) if e.zones_weak.strong_count() == 0 => {
-                    victim = w;
-                    break;
-                }
-                Some(e) if e.last_use < lru_use => {
-                    lru_use = e.last_use;
-                    victim = w;
-                }
-                _ => {}
-            }
-        }
-        let stamp = set.tick();
-        set.ways[victim] = Some(ZoneTravBitsEntry {
-            zones_ptr,
-            zones_len,
-            zones_weak: Arc::downgrade(zones),
-            bits: Arc::clone(&built),
-            last_use: stamp,
-        });
-        built
-    })
-}
-
 #[inline]
 fn empty_flood_parents_arc() -> Arc<FloodParents> {
     static EMPTY: std::sync::OnceLock<Arc<FloodParents>> = std::sync::OnceLock::new();
@@ -799,35 +703,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 16;
-
-#[derive(Clone, Copy, Default)]
-struct AStarNode {
-    gen: u32,
-    dist: u16,
-    parent: u16,
-}
-
-#[derive(Default)]
-struct TlsAStarScratch {
-    astar_frontier: super::route_frontier::CompactRouteFrontier,
-    path: Vec<Pos>,
-    nodes: Vec<AStarNode>,
-    gen: u32,
-    coords_slot_ptr: usize,
-    coords_slot_weak: std::sync::Weak<Vec<u32>>,
-    coords_tile_len: usize,
-    coords_first_pos: Pos,
-    coords_last_pos: Pos,
-    coords_fits_i16: bool,
-    coords: Option<Arc<Vec<(i16, i16)>>>,
-    passable_zones_ptr: usize,
-    passable_zones_weak: std::sync::Weak<Vec<u32>>,
-    passable_blocked_ptr: usize,
-    passable_blocked_weak: std::sync::Weak<Vec<u64>>,
-    passable_tile_count: usize,
-    passable_bits: Vec<u64>,
-}
+const BOARD_ZONES_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
@@ -867,40 +743,6 @@ struct TlsMovementScratch {
     max_gen: u32,
 }
 
-/// Compact immutable 4-byte-per-tile `(2*q + r, r)` coordinate table (~13.6 KB
-/// for a 3,404-tile map vs ~550 KB for `&[Tile]`), keyed only by the map's
-/// stable `(slot_ptr, tile_len)` so it stays L1-cache resident and precomputes
-/// `2*q + r` for planar cylinder distance while keeping exact recovery of
-/// `q = (x - r) >> 1`.
-struct AStarCoordsEntry {
-    slot_ptr: usize,
-    slot_weak: std::sync::Weak<Vec<u32>>,
-    tile_len: usize,
-    first_pos: Pos,
-    last_pos: Pos,
-    fits_i16: bool,
-    coords: Arc<Vec<(i16, i16)>>,
-}
-
-#[inline]
-fn astar_meta_audit_enabled() -> bool {
-    use std::sync::atomic::{AtomicU8, Ordering};
-    static STATE: AtomicU8 = AtomicU8::new(0);
-    match STATE.load(Ordering::Relaxed) {
-        1 => false,
-        2 => true,
-        _ => {
-            #[cold]
-            fn init() -> bool {
-                let on = std::env::var_os("CIVVIS_ASTAR_META_AUDIT").is_some();
-                STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-                on
-            }
-            init()
-        }
-    }
-}
-
 thread_local! {
     static ZONE_CACHE: RefCell<Box<[ZoneCacheSet]>> = RefCell::new(
         (0..ZONE_CACHE_SETS)
@@ -916,9 +758,7 @@ thread_local! {
         const { RefCell::new(FloodRegionScratch::new()) };
     static REACHED_SCRATCH: RefCell<Vec<(usize, Pos)>> = const { RefCell::new(Vec::new()) };
     static RING1_SCRATCH: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-    static BOARD_ASTAR_COORDS_CACHE: RefCell<Vec<AStarCoordsEntry>> = const { RefCell::new(Vec::new()) };
-    static TLS_ASTAR_SCRATCH: RefCell<TlsAStarScratch> =
-        RefCell::new(TlsAStarScratch::default());
+    static ROADS: RefCell<Roads> = RefCell::new(Roads::default());
     static ROUTE_CITY_MASK_CACHE: RefCell<Box<[RouteCityMaskSet]>> = RefCell::new(
         (0..32)
             .map(|_| RouteCityMaskSet::empty())
@@ -931,183 +771,9 @@ thread_local! {
         const { RefCell::new([(0, 0, 0, 0); OWNER_CITY_GEN_FAST_SLOTS]) };
     static BOARD_OWNER_CITY_TILES_CACHE: RefCell<Vec<BoardOwnerCityEntry>> =
         const { RefCell::new(Vec::new()) };
-    static ZONE_TRAV_BITS_CACHE: RefCell<Box<[ZoneTravBitsSet]>> = RefCell::new(
-        (0..8)
-            .map(|_| ZoneTravBitsSet::empty())
-            .collect::<Vec<_>>()
-            .into_boxed_slice(),
-    );
     #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
-}
-
-type AstarCoords = Arc<Vec<(i16, i16)>>;
-
-#[cold]
-#[inline(never)]
-fn resolve_board_astar_coords(
-    slot_arc: &Arc<Vec<u32>>,
-    slot_ptr: usize,
-    tile_count: usize,
-    first_pos: Pos,
-    last_pos: Pos,
-    map_tiles: &[Tile],
-) -> (bool, Option<AstarCoords>) {
-    BOARD_ASTAR_COORDS_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        if let Some(pos) = cache.iter().position(|e| {
-            e.slot_ptr == slot_ptr
-                && e.tile_len == tile_count
-                && e.first_pos == first_pos
-                && e.last_pos == last_pos
-        }) {
-            if pos != 0 {
-                cache[..=pos].rotate_right(1);
-            }
-            let e = &cache[0];
-            return (e.fits_i16, e.fits_i16.then(|| Arc::clone(&e.coords)));
-        }
-        let mut fits_i16 = true;
-        let mut coords = Vec::with_capacity(tile_count);
-        for t in map_tiles {
-            let x2 = t.pos.0.checked_mul(2).and_then(|v| v.checked_add(t.pos.1));
-            if let (Some(x), Ok(r)) = (
-                x2.and_then(|v| i16::try_from(v).ok()),
-                i16::try_from(t.pos.1),
-            ) {
-                coords.push((x, r));
-            } else {
-                fits_i16 = false;
-                coords.clear();
-                break;
-            }
-        }
-        let shared = Arc::new(coords);
-        const MAX_COORDS_SLOTS: usize = 16;
-        if cache.len() >= MAX_COORDS_SLOTS {
-            if let Some(dead) = cache.iter().position(|e| e.slot_weak.strong_count() == 0) {
-                cache.remove(dead);
-            } else {
-                cache.pop();
-            }
-        }
-        cache.insert(
-            0,
-            AStarCoordsEntry {
-                slot_ptr,
-                slot_weak: Arc::downgrade(slot_arc),
-                tile_len: tile_count,
-                first_pos,
-                last_pos,
-                fits_i16,
-                coords: Arc::clone(&shared),
-            },
-        );
-        (fits_i16, fits_i16.then_some(shared))
-    })
-}
-
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn astar_cyl_search(
-    g: &Game,
-    uid: u32,
-    map_tiles: &[Tile],
-    passable: &[u64],
-    coords: &[(i16, i16)],
-    table: &[crate::world::NeighborIndices],
-    nodes: &mut [AStarNode],
-    astar_frontier: &mut super::route_frontier::CompactRouteFrontier,
-    cur_gen: u32,
-    goal_idx: usize,
-    w2: i32,
-    to_x: i32,
-    to_r: i32,
-    range: i32,
-) -> Option<usize> {
-    if range == 0 {
-        while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
-            let cur_node = nodes[cur_index];
-            if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
-                continue;
-            }
-            if estimate == traveled {
-                return Some(cur_index);
-            }
-            let next_distance = traveled + 1;
-            let next_distance_u16 = next_distance as u16;
-            let cur_tile = &map_tiles[cur_index];
-            for &neighbor_index in table[cur_index].as_slice() {
-                let index = neighbor_index as usize;
-                if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
-                    continue;
-                }
-                let slot = &mut nodes[index];
-                if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
-                    || g.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-                {
-                    continue;
-                }
-                *slot = AStarNode {
-                    gen: cur_gen,
-                    dist: next_distance_u16,
-                    parent: cur_index as u16,
-                };
-                if index == goal_idx {
-                    return Some(index);
-                }
-                let (x, r) = coords[index];
-                let dr_abs = (i32::from(r) - to_r).abs();
-                let at = (i32::from(x) - to_x).abs();
-                let min_t = at.min((at - w2).abs());
-                let to_go = (dr_abs + dr_abs.max(min_t)) >> 1;
-                let next_est = next_distance + to_go;
-                astar_frontier.push_after_pop(estimate, next_est, next_distance, index);
-            }
-        }
-        return None;
-    }
-    while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
-        let cur_node = nodes[cur_index];
-        if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
-            continue;
-        }
-        if estimate == traveled {
-            return Some(cur_index);
-        }
-        let next_distance = traveled + 1;
-        let next_distance_u16 = next_distance as u16;
-        let cur_tile = &map_tiles[cur_index];
-        for &neighbor_index in table[cur_index].as_slice() {
-            let index = neighbor_index as usize;
-            if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
-                continue;
-            }
-            let slot = &mut nodes[index];
-            if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
-                || g.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-            {
-                continue;
-            }
-            *slot = AStarNode {
-                gen: cur_gen,
-                dist: next_distance_u16,
-                parent: cur_index as u16,
-            };
-            if index == goal_idx {
-                return Some(index);
-            }
-            let (x, r) = coords[index];
-            let dr_abs = (i32::from(r) - to_r).abs();
-            let at = (i32::from(x) - to_x).abs();
-            let min_t = at.min((at - w2).abs());
-            let to_go = (dr_abs + dr_abs.max(min_t)) >> 1;
-            let next_est = next_distance + (to_go - range).max(0);
-            astar_frontier.push_after_pop(estimate, next_est, next_distance, index);
-        }
-    }
-    None
 }
 
 /// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
@@ -1130,7 +796,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
 }
 
 mod hidden_routes;
-pub mod quick_roads;
+mod roads;
 pub(crate) mod route_lengths;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
@@ -1520,625 +1186,45 @@ impl Game {
             }
         }
 
-        // A* keeps known-target routing cheap enough for high-throughput
-        // self-play: the zone check above has already rejected disconnected
-        // targets, so the consistent hex-distance heuristic bounds the search
-        // to roughly the corridor of the route itself, however long the
-        // detour. Tuple ordering gives deterministic tie-breaking.
-        // Same A*, same tie-breaking, using a single packed 8-byte generation-stamped
-        // node array per tile so reachable searches never push or reset touched lists.
-        const NO_PARENT_16: u16 = u16::MAX;
+        // The zone check above has already turned down what no road leads to, so
+        // the search keeps to roughly the corridor of the road it finds.
         let _memo = self.movement_query_memo();
-        let tile_count = self.map.tiles.len();
-        let tunnels = self.tunnels();
-        if tunnels.is_none() && self.plans_by_turns(unit.owner) {
-            if let Some(path) = self.quickest_road(
-                unit,
-                start_index,
-                to,
-                range,
-                territory_access.as_slice(),
-                traversal_zones.as_slice(),
-            ) {
-                let step = *path.get(1)?;
-                let remaining = path.len() - 1;
-                let mut routing = self.routing.borrow_mut();
-                routing.paths.retain(|route| route.unit != uid);
-                routing.paths.push(PlannedRoute { unit: uid, target: to, range, access_key, path });
-                return Some((step, remaining));
-            }
-        }
-        if tile_count >= usize::from(u16::MAX) || tunnels.is_some() {
-            return self.route_step_and_len_fallback(
+        let ground = RoadGround::new(
+            self,
+            unit.owner,
+            traversal_zones.as_slice(),
+            territory_access.as_slice(),
+        );
+        // Taken out while it is used, so a search within this one finds room.
+        let mut roads = ROADS.with(RefCell::take);
+        let road = self.quickest_road(unit, start_index, to, range, &ground, &mut roads);
+        if road.is_none() {
+            let neg_key = neg_key.filter(|_| self.tunnels().is_none());
+            self.record_unreachable_component(
                 uid,
-                unit,
-                start,
                 start_index,
-                to,
-                to_index,
                 range,
-                access_key,
-                territory_access.as_slice(),
+                &ground,
+                &roads,
                 &traversal_zones,
                 neg_key,
-                tunnels.as_deref(),
                 reachable_component,
             );
         }
-        TLS_ASTAR_SCRATCH.with(|cell| {
-            let Ok(mut s) = cell.try_borrow_mut() else {
-                return self.route_step_and_len_fallback(
-                    uid,
-                    unit,
-                    start,
-                    start_index,
-                    to,
-                    to_index,
-                    range,
-                    access_key,
-                    territory_access.as_slice(),
-                    &traversal_zones,
-                    neg_key,
-                    tunnels.as_deref(),
-                    reachable_component,
-                );
-            };
-            let TlsAStarScratch {
-                astar_frontier,
-                path,
-                nodes,
-                gen,
-                coords_slot_ptr,
-                coords_slot_weak,
-                coords_tile_len,
-                coords_first_pos,
-                coords_last_pos,
-                coords_fits_i16,
-                coords: coords_cache,
-                passable_zones_ptr,
-                passable_zones_weak,
-                passable_blocked_ptr,
-                passable_blocked_weak,
-                passable_tile_count,
-                passable_bits,
-            } = &mut *s;
-            if nodes.len() < tile_count {
-                nodes.resize(tile_count, AStarNode::default());
-            }
-            *gen = gen.wrapping_add(1);
-            if *gen == 0 {
-                nodes.fill(AStarNode::default());
-                *gen = 1;
-            }
-            let cur_gen = *gen;
-            astar_frontier.reset();
-            path.clear();
-            nodes[start_index] = AStarNode {
-                gen: cur_gen,
-                dist: 0,
-                parent: NO_PARENT_16,
-            };
-
-            let mut goal = None;
-            let city_slots = self.city_by_pos.slots().as_slice();
-            let any_territory_denied = territory_access.iter().any(|&ok| !ok);
-            let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) = self
-                .build_route_city_masks(
-                    unit.owner,
-                    territory_access.as_slice(),
-                    any_territory_denied,
-                );
-            // Every tile queued is measured against `to`. On a globe whose shared
-            // table already holds the target's row, that is one read a tile; on a
-            // planar cylinder map, hoist the width so the inner loop skips
-            // topology dispatch on every edge.
-            let toward = self
-                .map
-                .sphere()
-                .and_then(|sphere| sphere.cached_row_to(to));
-            let flat_cylinder_width = (toward.is_none()
-                && self.map.sphere().is_none()
-                && self.map.topology == crate::world::Topology::Cylinder)
-                .then_some(self.map.width);
-            let flat_rectangle = toward.is_none()
-                && self.map.sphere().is_none()
-                && self.map.topology == crate::world::Topology::Rectangle;
-            let zones = traversal_zones.as_slice();
-            let adj = self.map.cached_neighbor_indices();
-            let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
-                .as_deref()
-                .filter(|bits| bits.len() * 64 >= tile_count)
-                .map(Vec::as_slice);
-            // Expand `start_index`'s 6 neighbors out-of-line once before the
-            // A* loop so `neighbor_passer_indexed_with` and `can_stop_indexed`
-            // never bloat the hot search loop's instruction cache or register set.
-            let (start_blocked_dynamic, start_entered_outside, pushed_any) = self
-                .expand_astar_start(
-                    uid,
-                    unit,
-                    traversal,
-                    start,
-                    start_index,
-                    to,
-                    to_index,
-                    range,
-                    cur_gen,
-                    territory_access.as_slice(),
-                    any_territory_denied,
-                    city_bits_fit,
-                    &denied_city_bits,
-                    &foreign_city_bits,
-                    blocked_tile_slice,
-                    map_tiles,
-                    city_slots,
-                    zones,
-                    adj,
-                    flat_cylinder_width,
-                    flat_rectangle,
-                    nodes,
-                    astar_frontier,
-                );
-            let meta_audit = astar_meta_audit_enabled();
-            let word_count = tile_count.div_ceil(64);
-            let run_search = pushed_any || meta_audit;
-            let passable_slice: Option<&[u64]> = if run_search {
-                if let Some(blocked_arc) = blocked_tile_bits
-                    .as_ref()
-                    .filter(|bits| bits.len() * 64 >= tile_count)
-                {
-                    let z_ptr = Arc::as_ptr(&traversal_zones) as usize;
-                    let b_ptr = Arc::as_ptr(blocked_arc) as usize;
-                    let reuse = *passable_tile_count == tile_count
-                        && *passable_zones_ptr == z_ptr
-                        && *passable_blocked_ptr == b_ptr
-                        && passable_bits.len() >= word_count;
-                    if !reuse {
-                        let trav_bits_arc = zone_traversable_bits(&traversal_zones);
-                        let trav_bits = trav_bits_arc.as_slice();
-                        let blocked = blocked_arc.as_slice();
-                        if passable_bits.len() < word_count {
-                            passable_bits.resize(word_count, 0);
-                        }
-                        for w in 0..word_count {
-                            passable_bits[w] = trav_bits[w] & !blocked[w];
-                        }
-                        *passable_zones_ptr = z_ptr;
-                        *passable_zones_weak = Arc::downgrade(&traversal_zones);
-                        *passable_blocked_ptr = b_ptr;
-                        *passable_blocked_weak = Arc::downgrade(blocked_arc);
-                        *passable_tile_count = tile_count;
-                    }
-                    Some(&passable_bits[..word_count])
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            if meta_audit {
-                self.audit_astar_passable(
-                    unit.owner,
-                    tile_count,
-                    &traversal_zones,
-                    passable_slice,
-                    territory_access.as_slice(),
-                    any_territory_denied,
-                    city_bits_fit,
-                    &denied_city_bits,
-                    &foreign_city_bits,
-                    map_tiles,
-                    city_slots,
-                );
-            }
-            let coords_slice: Option<&[(i16, i16)]> = if tile_count > 0 && passable_slice.is_some()
-            {
-                let slot_arc = self.map.tiles.slot_arc();
-                let slot_ptr = Arc::as_ptr(slot_arc) as usize;
-                let first_pos = map_tiles[0].pos;
-                let last_pos = map_tiles[tile_count - 1].pos;
-                let reuse = *coords_slot_ptr == slot_ptr
-                    && *coords_tile_len == tile_count
-                    && *coords_first_pos == first_pos
-                    && *coords_last_pos == last_pos;
-                if !reuse {
-                    let (fits, arc_opt) = resolve_board_astar_coords(
-                        slot_arc, slot_ptr, tile_count, first_pos, last_pos, map_tiles,
-                    );
-                    *coords_slot_ptr = slot_ptr;
-                    *coords_slot_weak = Arc::downgrade(slot_arc);
-                    *coords_tile_len = tile_count;
-                    *coords_first_pos = first_pos;
-                    *coords_last_pos = last_pos;
-                    *coords_fits_i16 = fits;
-                    *coords_cache = arc_opt;
-                }
-                coords_cache
-                    .as_deref()
-                    .filter(|c| *coords_fits_i16 && c.len() == tile_count)
-                    .map(Vec::as_slice)
-            } else {
-                None
-            };
-            if meta_audit {
-                self.audit_astar_coords(coords_slice, map_tiles);
-            }
-            let cyl_dist = flat_cylinder_width.and_then(|width| {
-                (width > 0
-                    && i32::from(i16::MAX)
-                        .saturating_mul(3)
-                        .saturating_add(to.0.abs().saturating_mul(2))
-                        .saturating_add(to.1.abs())
-                        .saturating_add(width.saturating_mul(2))
-                        < i32::MAX / 2)
-                    .then_some((width << 1, (to.0 << 1) + to.1, to.1))
-            });
-            if pushed_any {
-                goal = if let (Some(passable), Some(coords), Some((w2, to_x, to_r)), Some(table)) =
-                    (passable_slice, coords_slice, cyl_dist, adj)
-                {
-                    astar_cyl_search(
-                        self,
-                        uid,
-                        map_tiles,
-                        passable,
-                        coords,
-                        table,
-                        nodes,
-                        astar_frontier,
-                        cur_gen,
-                        to_index.unwrap_or(usize::MAX),
-                        w2,
-                        to_x,
-                        to_r,
-                        range,
-                    )
-                } else {
-                    self.astar_generic_search(
-                        uid,
-                        unit.owner,
-                        start,
-                        start_index,
-                        to,
-                        to_index,
-                        range,
-                        cur_gen,
-                        territory_access.as_slice(),
-                        any_territory_denied,
-                        city_bits_fit,
-                        &denied_city_bits,
-                        &foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                        zones,
-                        adj,
-                        passable_slice,
-                        coords_slice,
-                        cyl_dist,
-                        flat_cylinder_width,
-                        flat_rectangle,
-                        toward.as_ref(),
-                        nodes,
-                        astar_frontier,
-                    )
-                };
-            }
-            let Some(mut cursor) = goal else {
-                self.record_unreachable_component(
-                    uid,
-                    unit.owner,
-                    start_index,
-                    tile_count,
-                    range,
-                    cur_gen,
-                    start_blocked_dynamic,
-                    start_entered_outside,
-                    territory_access.as_slice(),
-                    any_territory_denied,
-                    city_bits_fit,
-                    &denied_city_bits,
-                    &foreign_city_bits,
-                    map_tiles,
-                    city_slots,
-                    &traversal_zones,
-                    adj,
-                    nodes,
-                    neg_key,
-                    reachable_component,
-                );
-                return None;
-            };
-            path.push(map_tiles[cursor].pos);
-            while cursor != start_index {
-                let previous = nodes[cursor].parent;
-                if previous == NO_PARENT_16 {
-                    return None;
-                }
-                cursor = previous as usize;
-                path.push(map_tiles[cursor].pos);
-            }
-            path.reverse();
-            let step = *path.get(1)?;
-            let remaining = path.len().saturating_sub(1);
-            let mut routing = self.routing.borrow_mut();
-            if let Some(existing) = routing.paths.iter_mut().find(|route| route.unit == uid) {
-                existing.target = to;
-                existing.range = range;
-                existing.access_key = access_key;
-                std::mem::swap(&mut existing.path, path);
-                path.clear();
-            } else {
-                routing.paths.push(PlannedRoute {
-                    unit: uid,
-                    target: to,
-                    range,
-                    access_key,
-                    path: std::mem::take(path),
-                });
-            }
-            Some((step, remaining))
-        })
-    }
-
-    #[cold]
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn audit_astar_passable(
-        &self,
-        unit_owner: usize,
-        tile_count: usize,
-        traversal_zones: &Arc<Vec<u32>>,
-        passable_slice: Option<&[u64]>,
-        territory_access: &[bool],
-        any_territory_denied: bool,
-        city_bits_fit: bool,
-        denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        map_tiles: &[Tile],
-        city_slots: &[u32],
-    ) {
-        let zones = traversal_zones.as_slice();
-        let trav_bits_arc = zone_traversable_bits(traversal_zones);
-        let trav_bits = trav_bits_arc.as_slice();
-        for (idx, &z) in zones.iter().enumerate() {
-            let bit = (trav_bits[idx >> 6] & (1u64 << (idx & 63))) != 0;
-            assert_eq!(
-                bit,
-                z != 0,
-                "CIVVIS_ASTAR_META_AUDIT: stale zone_traversable_bits at index {idx} on turn {}",
-                self.turn
-            );
-        }
-        if let Some(passable) = passable_slice {
-            for idx in 0..tile_count {
-                let bit = (passable[idx >> 6] & (1u64 << (idx & 63))) != 0;
-                let expected = zones[idx] != 0
-                    && self.can_path_through_index_fast(
-                        unit_owner,
-                        idx,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        denied_city_bits,
-                        foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    );
-                assert_eq!(
-                    bit, expected,
-                    "CIVVIS_ASTAR_META_AUDIT: stale passable_bits at index {idx} on turn {}",
-                    self.turn
-                );
-            }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn audit_astar_coords(&self, coords_slice: Option<&[(i16, i16)]>, map_tiles: &[Tile]) {
-        if let Some(cs) = coords_slice {
-            for (idx, (&(x, r), t)) in cs.iter().zip(map_tiles.iter()).enumerate() {
-                let q = (i32::from(x) - i32::from(r)) >> 1;
-                assert_eq!(
-                    (q, i32::from(r)),
-                    t.pos,
-                    "CIVVIS_ASTAR_META_AUDIT: stale AStarCoords at index {idx} on turn {}",
-                    self.turn
-                );
-            }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn astar_generic_search(
-        &self,
-        uid: u32,
-        unit_owner: usize,
-        start: Pos,
-        start_index: usize,
-        to: Pos,
-        to_index: Option<usize>,
-        range: i32,
-        cur_gen: u32,
-        territory_access: &[bool],
-        any_territory_denied: bool,
-        city_bits_fit: bool,
-        denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        map_tiles: &[Tile],
-        city_slots: &[u32],
-        zones: &[u32],
-        adj: Option<&[crate::world::NeighborIndices]>,
-        passable_slice: Option<&[u64]>,
-        coords_slice: Option<&[(i16, i16)]>,
-        cyl_dist: Option<(i32, i32, i32)>,
-        flat_cylinder_width: Option<i32>,
-        flat_rectangle: bool,
-        toward: Option<&crate::sphere::RowTo<'_>>,
-        nodes: &mut [AStarNode],
-        astar_frontier: &mut super::route_frontier::CompactRouteFrontier,
-    ) -> Option<usize> {
-        let _ = (start, start_index);
-        while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
-            let cur_node = nodes[cur_index];
-            if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
-                continue;
-            }
-            #[cfg(debug_assertions)]
-            {
-                let cur = if cur_index == start_index {
-                    start
-                } else {
-                    map_tiles[cur_index].pos
-                };
-                debug_assert_eq!(estimate == traveled, self.wdist(cur, to) <= range);
-            }
-            if estimate == traveled {
-                return Some(cur_index);
-            }
-            let next_distance = traveled + 1;
-            let next_distance_u16 = next_distance as u16;
-            let cur_tile = &map_tiles[cur_index];
-            let neighbors = match adj {
-                Some(table) => table[cur_index],
-                None => self.map.neighbor_indices(cur_index),
-            };
-            if let Some(passable) = passable_slice {
-                if let Some(coords) = coords_slice {
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
-                            continue;
-                        }
-                        let slot = &mut nodes[index];
-                        if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
-                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-                        {
-                            continue;
-                        }
-                        *slot = AStarNode {
-                            gen: cur_gen,
-                            dist: next_distance_u16,
-                            parent: cur_index as u16,
-                        };
-                        if to_index == Some(index) {
-                            return Some(index);
-                        }
-                        let (x, r) = coords[index];
-                        let to_go = if let Some((w2, to_x, to_r)) = cyl_dist {
-                            let dr_abs = (i32::from(r) - to_r).abs();
-                            let at = (i32::from(x) - to_x).abs();
-                            let min_t = at.min((at - w2).abs());
-                            (dr_abs + dr_abs.max(min_t)) >> 1
-                        } else {
-                            let n = ((i32::from(x) - i32::from(r)) >> 1, i32::from(r));
-                            if let Some(width) = flat_cylinder_width {
-                                crate::hex::wdistance(n, to, width)
-                            } else if flat_rectangle {
-                                crate::hex::distance(n, to)
-                            } else {
-                                toward
-                                    .and_then(|row| row.distance_from(n))
-                                    .unwrap_or_else(|| self.wdist(n, to))
-                            }
-                        };
-                        let next_est = next_distance + (to_go - range).max(0);
-                        astar_frontier.push_after_pop(estimate, next_est, next_distance, index);
-                    }
-                } else {
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        if (passable[index >> 6] & (1u64 << (index & 63))) == 0 {
-                            continue;
-                        }
-                        let slot = &mut nodes[index];
-                        if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
-                            || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-                        {
-                            continue;
-                        }
-                        *slot = AStarNode {
-                            gen: cur_gen,
-                            dist: next_distance_u16,
-                            parent: cur_index as u16,
-                        };
-                        if to_index == Some(index) {
-                            return Some(index);
-                        }
-                        let n = map_tiles[index].pos;
-                        let to_go = if let Some(width) = flat_cylinder_width {
-                            crate::hex::wdistance(n, to, width)
-                        } else if flat_rectangle {
-                            crate::hex::distance(n, to)
-                        } else {
-                            toward
-                                .and_then(|row| row.distance_from(n))
-                                .unwrap_or_else(|| self.wdist(n, to))
-                        };
-                        let estimate = next_distance + (to_go - range).max(0);
-                        astar_frontier.push(estimate, next_distance, index);
-                    }
-                }
-            } else {
-                for &neighbor_index in neighbors.as_slice() {
-                    let index = neighbor_index as usize;
-                    if zones[index] == 0 {
-                        continue;
-                    }
-                    let slot = nodes[index];
-                    if (slot.gen == cur_gen && next_distance_u16 >= slot.dist)
-                        || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-                    {
-                        continue;
-                    }
-                    let enterable = self.can_path_through_index_fast(
-                        unit_owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        denied_city_bits,
-                        foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    );
-                    #[cfg(debug_assertions)]
-                    debug_assert_eq!(
-                        enterable,
-                        self.can_path_through_known_traversable(
-                            uid,
-                            map_tiles[index].pos,
-                            territory_access
-                        )
-                    );
-                    if !enterable {
-                        continue;
-                    }
-                    nodes[index] = AStarNode {
-                        gen: cur_gen,
-                        dist: next_distance_u16,
-                        parent: cur_index as u16,
-                    };
-                    if to_index == Some(index) {
-                        return Some(index);
-                    }
-                    let n = map_tiles[index].pos;
-                    let to_go = if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(n, to, width)
-                    } else if flat_rectangle {
-                        crate::hex::distance(n, to)
-                    } else {
-                        toward
-                            .and_then(|row| row.distance_from(n))
-                            .unwrap_or_else(|| self.wdist(n, to))
-                    };
-                    let estimate = next_distance + (to_go - range).max(0);
-                    astar_frontier.push(estimate, next_distance, index);
-                }
-            }
-        }
-        None
+        ROADS.with(|kept| kept.replace(roads));
+        let path = road?;
+        let step = *path.get(1)?;
+        let remaining = path.len() - 1;
+        let mut routing = self.routing.borrow_mut();
+        routing.paths.retain(|route| route.unit != uid);
+        routing.paths.push(PlannedRoute {
+            unit: uid,
+            target: to,
+            range,
+            access_key,
+            path,
+        });
+        Some((step, remaining))
     }
 
     #[cold]
@@ -2147,51 +1233,27 @@ impl Game {
     fn record_unreachable_component(
         &self,
         uid: u32,
-        unit_owner: usize,
         start_index: usize,
-        tile_count: usize,
         range: i32,
-        cur_gen: u32,
-        start_blocked_dynamic: bool,
-        start_entered_outside: bool,
-        territory_access: &[bool],
-        any_territory_denied: bool,
-        city_bits_fit: bool,
-        denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        map_tiles: &[Tile],
-        city_slots: &[u32],
+        ground: &RoadGround<'_>,
+        roads: &Roads,
         traversal_zones: &Arc<Vec<u32>>,
-        adj: Option<&[crate::world::NeighborIndices]>,
-        nodes: &[AStarNode],
         neg_key: Option<UnreachableComponentKey>,
         reachable_component: Option<&mut Option<TileBits>>,
     ) {
-        let zones = traversal_zones.as_slice();
         let can_cache_component = neg_key.is_some()
-            && !start_blocked_dynamic
-            && !start_entered_outside
-            && zones[start_index] != 0
-            && self.can_path_through_index_fast(
-                unit_owner,
-                start_index,
-                territory_access,
-                any_territory_denied,
-                city_bits_fit,
-                denied_city_bits,
-                foreign_city_bits,
-                map_tiles,
-                city_slots,
-            );
+            && !roads.first_step_taken
+            && !roads.first_step_off_ground
+            && ground.open(self, start_index);
         let want_caller_bits = range == 0 && reachable_component.is_some();
         if !can_cache_component && !want_caller_bits {
             return;
         }
-        let mut bits = TileBits::with_capacity(tile_count);
-        for (index, node) in nodes.iter().take(tile_count).enumerate() {
-            if node.gen == cur_gen && (node.dist != 0 || index == start_index) {
-                bits.insert(index);
-            }
+        let map_tiles = self.map.tiles.values().as_slice();
+        let adj = self.map.cached_neighbor_indices();
+        let mut bits = TileBits::with_capacity(map_tiles.len());
+        for index in roads.tiles() {
+            bits.insert(index);
         }
         if let (true, Some(neg_key)) = (can_cache_component, neg_key) {
             if want_caller_bits {
@@ -2212,7 +1274,7 @@ impl Game {
                 };
                 for &ni in nbrs {
                     let n_idx = ni as usize;
-                    if bits.contains(n_idx) || zones[n_idx] == 0 {
+                    if bits.contains(n_idx) || ground.zones[n_idx] == 0 {
                         continue;
                     }
                     if map_tiles[n_idx].owner_city.is_some() {
@@ -2256,433 +1318,6 @@ impl Game {
                 *slot = Some(bits);
             }
         }
-    }
-
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn expand_astar_start(
-        &self,
-        uid: u32,
-        unit: &Unit,
-        traversal: Option<TraversalClass>,
-        start: Pos,
-        start_index: usize,
-        to: Pos,
-        to_index: Option<usize>,
-        range: i32,
-        cur_gen: u32,
-        territory_access: &[bool],
-        any_territory_denied: bool,
-        city_bits_fit: bool,
-        denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
-        blocked_tile_slice: Option<&[u64]>,
-        map_tiles: &[Tile],
-        city_slots: &[u32],
-        zones: &[u32],
-        adj: Option<&[crate::world::NeighborIndices]>,
-        flat_cylinder_width: Option<i32>,
-        flat_rectangle: bool,
-        nodes: &mut [AStarNode],
-        astar_frontier: &mut super::route_frontier::CompactRouteFrontier,
-    ) -> (bool, bool, bool) {
-        let mut start_blocked_dynamic = false;
-        let mut start_entered_outside = false;
-        let mut pushed_any = false;
-        let start_tile = &map_tiles[start_index];
-        let start_passer =
-            self.neighbor_passer_indexed_with(unit, traversal, Some(territory_access), false);
-        let tables = movement::movement_tables(&self.rules);
-        let uflags = tables.unit_flags(unit.kind);
-        let war_mask = self.war_mask_cached(unit.owner);
-        let has_gp_plots = !self.great_person_plots.is_empty();
-        let neighbors = match adj {
-            Some(table) => table[start_index],
-            None => self.map.neighbor_indices(start_index),
-        };
-        let can_path_through = |index: usize| -> bool {
-            if let Some(blocked) = blocked_tile_slice {
-                let allowed = (blocked[index >> 6] & (1u64 << (index & 63))) == 0;
-                #[cfg(debug_assertions)]
-                debug_assert_eq!(
-                    allowed,
-                    self.can_path_through_index_fast(
-                        unit.owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        denied_city_bits,
-                        foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    )
-                );
-                allowed
-            } else {
-                self.can_path_through_index_fast(
-                    unit.owner,
-                    index,
-                    territory_access,
-                    any_territory_denied,
-                    city_bits_fit,
-                    denied_city_bits,
-                    foreign_city_bits,
-                    map_tiles,
-                    city_slots,
-                )
-            }
-        };
-        for &neighbor_index in neighbors.as_slice() {
-            let index = neighbor_index as usize;
-            let dest_tile = &map_tiles[index];
-            let n = dest_tile.pos;
-            let occ = self.occ.get_index(index);
-            let can_enter = if !has_gp_plots && occ.is_empty() {
-                start_passer(start_index, index, start_tile, dest_tile)
-            } else if occ.contains(&uid) {
-                self.can_enter_neighbor(uid, start, n)
-            } else {
-                start_passer(start_index, index, start_tile, dest_tile)
-                    && self.can_stop_indexed_with_tables(
-                        unit,
-                        tables,
-                        uflags,
-                        war_mask,
-                        has_gp_plots,
-                        index,
-                        n,
-                    )
-            };
-            #[cfg(debug_assertions)]
-            debug_assert_eq!(can_enter, self.can_enter_neighbor(uid, start, n));
-            if !can_enter {
-                if !start_blocked_dynamic && zones[index] != 0 && can_path_through(index) {
-                    start_blocked_dynamic = true;
-                }
-                continue;
-            }
-            if !start_entered_outside && (zones[index] == 0 || !can_path_through(index)) {
-                start_entered_outside = true;
-            }
-            nodes[index] = AStarNode {
-                gen: cur_gen,
-                dist: 1,
-                parent: start_index as u16,
-            };
-            let to_go = if to_index == Some(index) {
-                0
-            } else if let Some(width) = flat_cylinder_width {
-                crate::hex::wdistance(n, to, width)
-            } else if flat_rectangle {
-                crate::hex::distance(n, to)
-            } else {
-                self.wdist(n, to)
-            };
-            let estimate = 1 + (to_go - range).max(0);
-            astar_frontier.push(estimate, 1, index);
-            pushed_any = true;
-        }
-        (start_blocked_dynamic, start_entered_outside, pushed_any)
-    }
-
-    #[cold]
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn route_step_and_len_fallback(
-        &self,
-        uid: u32,
-        unit: &Unit,
-        start: Pos,
-        start_index: usize,
-        to: Pos,
-        to_index: Option<usize>,
-        range: i32,
-        access_key: u64,
-        territory_access: &[bool],
-        traversal_zones: &Arc<Vec<u32>>,
-        neg_key: Option<UnreachableComponentKey>,
-        tunnels: Option<&Tunnels>,
-        reachable_component: Option<&mut Option<TileBits>>,
-    ) -> Option<(Pos, usize)> {
-        const UNREACHED: i32 = i32::MAX;
-        const NO_PARENT: u32 = u32::MAX;
-        // A trip through the mountains is one step however long it is, so
-        // where there are tunnels no distance says how many steps are left.
-        // What a search did not reach is kept by what lies beside what it did.
-        let farthest = if tunnels.is_some() { 1 } else { i32::MAX };
-        let neg_key = neg_key.filter(|_| tunnels.is_none());
-        let map_tiles = self.map.tiles.values().as_slice();
-        let tile_count = map_tiles.len();
-        let mut game_guard = self.route_scratch.borrow_mut();
-        let s = &mut *game_guard;
-        let astar_frontier = &mut s.astar_frontier;
-        let path = &mut s.path;
-        let parent = &mut s.parent;
-        let distance = &mut s.distance;
-        let astar_touched = &mut s.astar_touched;
-        if parent.len() < tile_count {
-            parent.resize(tile_count, NO_PARENT);
-        }
-        if distance.len() < tile_count {
-            distance.resize(tile_count, UNREACHED);
-        }
-        for &slot in astar_touched.iter() {
-            parent[slot] = NO_PARENT;
-            distance[slot] = UNREACHED;
-        }
-        astar_touched.clear();
-        astar_frontier.reset(tile_count);
-        path.clear();
-        parent[start_index] = NO_PARENT;
-        distance[start_index] = 0;
-        astar_touched.push(start_index);
-        astar_frontier.push(self.wdist(start, to), 0, start_index);
-
-        let mut goal = None;
-        let mut start_blocked_dynamic = false;
-        let mut start_entered_outside = false;
-        let city_slots = self.city_by_pos.slots().as_slice();
-        let any_territory_denied = territory_access.iter().any(|&ok| !ok);
-        let (city_bits_fit, denied_city_bits, foreign_city_bits, _) =
-            self.build_route_city_masks(unit.owner, territory_access, any_territory_denied);
-        let toward = self
-            .map
-            .sphere()
-            .and_then(|sphere| sphere.cached_row_to(to));
-        let flat_cylinder_width = (toward.is_none()
-            && self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Cylinder)
-            .then_some(self.map.width);
-        let flat_rectangle = toward.is_none()
-            && self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Rectangle;
-        let zones = traversal_zones.as_slice();
-        while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
-            if traveled != distance[cur_index] {
-                continue;
-            }
-            if estimate == traveled {
-                goal = Some(cur_index);
-                break;
-            }
-            let next_distance = traveled + 1;
-            let neighbors = self.map.neighbor_indices(cur_index);
-            let ways = tunnels.map_or_else(Vec::new, |tunnels| {
-                self.ways_through(tunnels, unit, cur_index)
-            });
-            let next = neighbors.as_slice().iter().map(|&index| index as usize);
-            let next = next.chain(ways);
-            if cur_index == start_index {
-                for index in next {
-                    if next_distance >= distance[index] {
-                        continue;
-                    }
-                    let n = map_tiles[index].pos;
-                    if !self.can_enter_neighbor(uid, start, n) {
-                        if !start_blocked_dynamic
-                            && zones[index] != 0
-                            && self.can_path_through_index_fast(
-                                unit.owner,
-                                index,
-                                territory_access,
-                                any_territory_denied,
-                                city_bits_fit,
-                                &denied_city_bits,
-                                &foreign_city_bits,
-                                map_tiles,
-                                city_slots,
-                            )
-                        {
-                            start_blocked_dynamic = true;
-                        }
-                        continue;
-                    }
-                    if !start_entered_outside
-                        && (zones[index] == 0
-                            || !self.can_path_through_index_fast(
-                                unit.owner,
-                                index,
-                                territory_access,
-                                any_territory_denied,
-                                city_bits_fit,
-                                &denied_city_bits,
-                                &foreign_city_bits,
-                                map_tiles,
-                                city_slots,
-                            ))
-                    {
-                        start_entered_outside = true;
-                    }
-                    if distance[index] == UNREACHED {
-                        astar_touched.push(index);
-                    }
-                    distance[index] = next_distance;
-                    parent[index] = cur_index as u32;
-                    let to_go = if to_index == Some(index) {
-                        0
-                    } else if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(n, to, width)
-                    } else if flat_rectangle {
-                        crate::hex::distance(n, to)
-                    } else {
-                        toward
-                            .as_ref()
-                            .and_then(|row| row.distance_from(n))
-                            .unwrap_or_else(|| self.wdist(n, to))
-                    };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
-                    astar_frontier.push(estimate, next_distance, index);
-                }
-            } else {
-                let cur_tile = &map_tiles[cur_index];
-                for index in next {
-                    if next_distance >= distance[index]
-                        || zones[index] == 0
-                        || self.cliff_ends_road(uid, cur_tile, &map_tiles[index])
-                    {
-                        continue;
-                    }
-                    if !self.can_path_through_index_fast(
-                        unit.owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        &denied_city_bits,
-                        &foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    ) {
-                        continue;
-                    }
-                    if distance[index] == UNREACHED {
-                        astar_touched.push(index);
-                    }
-                    distance[index] = next_distance;
-                    parent[index] = cur_index as u32;
-                    let to_go = if to_index == Some(index) {
-                        0
-                    } else {
-                        let n = map_tiles[index].pos;
-                        if let Some(width) = flat_cylinder_width {
-                            crate::hex::wdistance(n, to, width)
-                        } else if flat_rectangle {
-                            crate::hex::distance(n, to)
-                        } else {
-                            toward
-                                .as_ref()
-                                .and_then(|row| row.distance_from(n))
-                                .unwrap_or_else(|| self.wdist(n, to))
-                        }
-                    };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
-                    astar_frontier.push(estimate, next_distance, index);
-                }
-            }
-        }
-        let Some(mut cursor) = goal else {
-            let can_cache_component = neg_key.is_some()
-                && !start_blocked_dynamic
-                && !start_entered_outside
-                && zones[start_index] != 0
-                && self.can_path_through_index_fast(
-                    unit.owner,
-                    start_index,
-                    territory_access,
-                    any_territory_denied,
-                    city_bits_fit,
-                    &denied_city_bits,
-                    &foreign_city_bits,
-                    map_tiles,
-                    city_slots,
-                );
-            let want_caller_bits = range == 0 && reachable_component.is_some();
-            if can_cache_component || want_caller_bits {
-                let mut bits = TileBits::with_capacity(tile_count);
-                for &index in astar_touched.iter() {
-                    bits.insert(index);
-                }
-                if let (true, Some(neg_key)) = (can_cache_component, neg_key) {
-                    if want_caller_bits {
-                        if let Some(slot) = reachable_component {
-                            *slot = Some(bits.clone());
-                        }
-                    }
-                    let mut border_blockers = Vec::new();
-                    let mut cliff_blockers = Vec::new();
-                    for &index in astar_touched.iter() {
-                        for &ni in self.map.neighbor_indices(index).as_slice() {
-                            let n_idx = ni as usize;
-                            if bits.contains(n_idx) || zones[n_idx] == 0 {
-                                continue;
-                            }
-                            if map_tiles[n_idx].owner_city.is_some() {
-                                border_blockers.push((ni, map_tiles[n_idx].owner_city));
-                            }
-                            if self.cliff_ends_road(uid, &map_tiles[index], &map_tiles[n_idx]) {
-                                cliff_blockers.push((index as u32, ni));
-                            }
-                        }
-                    }
-                    border_blockers.sort_unstable();
-                    border_blockers.dedup();
-                    let entry = UnreachableComponentEntry {
-                        key: neg_key,
-                        rules_weak: Arc::downgrade(&self.rules),
-                        slot_weak: Arc::downgrade(self.map.tiles.slot_arc()),
-                        city_slots_weak: Arc::downgrade(self.city_by_pos.slots()),
-                        zones_weak: Arc::downgrade(traversal_zones),
-                        border_blockers,
-                        cliff_blockers,
-                        bits,
-                    };
-                    UNREACHABLE_COMPONENT_CACHE.with(|cell| {
-                        let mut cache = cell.borrow_mut();
-                        if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
-                            if let Some(dead) = cache.iter().position(|e| {
-                                e.rules_weak.strong_count() == 0
-                                    || e.slot_weak.strong_count() == 0
-                                    || e.city_slots_weak.strong_count() == 0
-                                    || e.zones_weak.strong_count() == 0
-                            }) {
-                                cache.remove(dead);
-                            } else {
-                                cache.pop();
-                            }
-                        }
-                        cache.insert(0, entry);
-                    });
-                } else if want_caller_bits {
-                    if let Some(slot) = reachable_component {
-                        *slot = Some(bits);
-                    }
-                }
-            }
-            return None;
-        };
-        path.push(map_tiles[cursor].pos);
-        while cursor != start_index {
-            let previous = parent[cursor];
-            if previous == NO_PARENT {
-                return None;
-            }
-            cursor = previous as usize;
-            path.push(map_tiles[cursor].pos);
-        }
-        path.reverse();
-        let step = *path.get(1)?;
-        let remaining = path.len().saturating_sub(1);
-        let mut routing = self.routing.borrow_mut();
-        routing.paths.retain(|route| route.unit != uid);
-        routing.paths.push(PlannedRoute {
-            unit: uid,
-            target: to,
-            range,
-            access_key,
-            path: std::mem::take(path),
-        });
-        Some((step, remaining))
     }
 
     /// Exact number of hex steps in the deterministic long-range route used by
@@ -3866,10 +2501,8 @@ impl Game {
                             let cur_min_rem = (rem - cur_min_exit).max(0.0);
                             let source = position(cur_tile);
                             let source_is_water = tables.is_water(cur_tile);
-                            let cur_river_check = cur_tile.river_edges != [false; 6]
-                                && !source_is_water
-                                && terms.amphibious <= 0.0
-                                && !terms.ignores_river_movement_cost;
+                            let cur_river_check =
+                                cur_tile.river_edges != [false; 6] && !source_is_water;
                             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                             let cur_dest_only =
                                 dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -4136,10 +2769,8 @@ impl Game {
                         let cur_min_rem = (rem - cur_min_exit).max(0.0);
                         let source = position(cur_tile);
                         let source_is_water = tables.is_water(cur_tile);
-                        let cur_river_check = cur_tile.river_edges != [false; 6]
-                            && !source_is_water
-                            && terms.amphibious <= 0.0
-                            && !terms.ignores_river_movement_cost;
+                        let cur_river_check =
+                            cur_tile.river_edges != [false; 6] && !source_is_water;
                         let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                         let cur_dest_only =
                             dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -4392,10 +3023,7 @@ impl Game {
                 let source = position(cur_tile);
                 let source_is_water = tables.is_water(cur_tile);
                 let cur_road = cur_tile.road;
-                let cur_river_check = cur_tile.river_edges != [false; 6]
-                    && !source_is_water
-                    && terms.amphibious <= 0.0
-                    && !terms.ignores_river_movement_cost;
+                let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
                 let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                 let cur_dest_only = dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
                 let mut cur_embark_fac: Option<bool> = None;
@@ -7107,10 +5735,7 @@ impl Game {
             let source = position(cur_tile);
             let source_is_water = tables.is_water(cur_tile);
             let cur_road = cur_tile.road;
-            let cur_river_check = cur_tile.river_edges != [false; 6]
-                && !source_is_water
-                && terms.amphibious <= 0.0
-                && !terms.ignores_river_movement_cost;
+            let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
             let mut cur_embark_fac: Option<bool> = None;
             let fresh = cur_index == start_index && rem >= max_moves;
@@ -7372,11 +5997,9 @@ impl Game {
             } else {
                 let key = (u.owner, access_class);
                 let cached = self
-                    .query_memo
+                    .memo
                     .unit_territory_access
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&key))
+                    .peek(&key)
                     .map(|access| pack_denied(access.as_slice()));
                 cached.unwrap_or_else(|| {
                     let access = self.unit_territory_access(u);
@@ -7922,9 +6545,6 @@ mod arrival_budget_tests;
 
 #[cfg(test)]
 mod cliff_road_tests;
-
-#[cfg(test)]
-mod turns_wasted_probe;
 
 #[cfg(test)]
 mod kept_zones_tests;

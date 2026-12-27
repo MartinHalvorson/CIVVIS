@@ -23,12 +23,15 @@ impl Game {
     }
 
     /// Every copy of a Luxury past the first: copies that came by a deal count,
-    /// and copies sent away do not.
+    /// and copies sent away do not. One the World Congress has banned is none.
     fn spare_luxuries(&self, pid: usize) -> i32 {
+        let holdings = self.holdings(pid);
         let luxuries = self.rules.resources.iter();
         luxuries
-            .filter(|(_, spec)| spec.class == "luxury")
-            .map(|(name, _)| (self.resource_access_count(pid, name.as_str()) - 1).max(0))
+            .filter(|(name, spec)| {
+                spec.class == "luxury" && !self.congress_effect_active("luxury_policy", "B", name)
+            })
+            .map(|(name, _)| (holdings.copies(*name) - 1).max(0))
             .sum()
     }
 

@@ -335,6 +335,38 @@ class Counted(unittest.TestCase):
         self.assertIsNone(general_page.hotseat_time(played[1:] + others))
         self.assertIsNone(general_page.hotseat_time(None))
 
+    def test_a_firaxis_self_play_game_is_timed_by_the_harness_s_run_clock(self):
+        def game(day: int, seconds: object, **more) -> dict:
+            began = datetime.datetime(2026, 12, day, 1, 38, 28, tzinfo=datetime.timezone.utc)
+            return {"tag": "firaxis-selfplay-" + began.strftime("%Y%m%dT%H%M%SZ"), "at": began.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "ended": (began + datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"), "players": 6,
+                    "civvis_seats": 0, "firaxis_seats": 6, "result_kind": "victory", "seconds": seconds, **more}
+
+        # The run clock, and not the span from `at` to `ended` (two hours here).
+        played = [game(17, 331.9), game(18, 600.3), game(19, 420.0), game(20, 480), game(21, 540.5)]
+        took = {"p": [331.9, 480, 600.3], "games": 5, "from": "2026-12-17", "to": "2026-12-21"}
+        self.assertEqual(general_page.firaxis_self_play_time(played), took)
+        others = [
+            # Counted, with no clock of its own.
+            game(10, None), game(11, True), game(12, 0),
+            # Not Firaxis self-play: an AI mod's game and a Hot Seat test.
+            game(13, 60.0, rival_mods=["rhai-5"]), game(14, 60.0, civvis_seats=1, firaxis_seats=5),
+            # Stopped before anybody won.
+            game(15, 60.0, result_kind="stopped"),
+            # The same game twice.
+            dict(played[0]),
+        ]
+        self.assertEqual(general_page.firaxis_self_play_time(played + others), took)
+        self.assertIsNone(general_page.firaxis_self_play_time(played[1:] + others[:-1]))
+        self.assertIsNone(general_page.firaxis_self_play_time(None))
+        # And it reaches Home's row.
+        with mock.patch.object(general_page, "times", return_value={}), \
+                mock.patch.object(general_page.home_rankings, "results", return_value=[]), \
+                mock.patch.object(general_page.self_play_page, "reports", return_value=[]), \
+                mock.patch.object(general_page, "ledger_jsonl", return_value=played):
+            data = general_page.general(pathlib.Path(), datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc))
+        self.assertEqual((data["firaxis_self_play"]["total"], data["firaxis_self_play"]["time"]), (5, took))
+
     def test_a_kind_with_no_measure_keeps_the_time_home_is_written_with(self):
         with mock.patch.object(general_page, "times", return_value={}), \
                 mock.patch.object(general_page.home_rankings, "results", return_value=[]), \
@@ -418,7 +450,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(
             [(cls, tid, href, name, bool(max_slot), dur) for cls, tid, href, name, _, max_slot, dur in tiles],
             [
-                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "5.5–10 min"),
+                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "6–10 min"),
                 ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True, "4–6 s"),
                 ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Single Player Benchmarking", True, "10–31 min"),
                 ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "Firaxis Hotseat Testing", False, "2–5 hrs"),
@@ -497,7 +529,7 @@ class Pages(unittest.TestCase):
         # so Other, as Charts/ is named since 2026-12-25, opens it, from
         # this page too.
         self.assertEqual(names[:2], [("./", "General"), ("../elo-rankings/", "ELO Rankings")])
-        self.assertIn('<a class="site-link" href="./" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>', nav)
+        self.assertIn('<a class="site-link" href="./" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>', nav)
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">General</a>', nav)
 
@@ -630,6 +662,7 @@ def made() -> dict:
     # Times unlike the ones Home is written with, so a page that left its own
     # standing would be seen to.
     data["self_play"]["time"] = {"p": [2.2, 3.04, 9.6], "games": 11105, "from": "2026-12-22", "to": "2026-12-22"}
+    data["firaxis_self_play"]["time"] = {"p": [318, 411.4, 650], "games": 12, "from": "2026-11-24", "to": "2026-12-22"}
     data["firaxis"]["time"] = {"p": [300, 852, 1870], "games": 102, "from": "2026-12-10", "to": "2026-12-16"}
     data["hotseat_testing"]["time"] = {"p": [9360, 12600, 30000], "games": 12, "from": "2026-12-17", "to": "2026-12-22"}
     return data
@@ -827,7 +860,7 @@ class Drawn(unittest.TestCase):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
-            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5.5–10 min"),
+            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5–11 min"),
             ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True, False, "2–10 s"),
             ("games-firaxis", "Firaxis Single Player Benchmarking", self.record["firaxis"], True, False, "5–31 min"),
             ("games-hotseat-testing", "Firaxis Hotseat Testing", self.record["hotseat_testing"], False, False, "3–8 hrs"),
@@ -835,7 +868,8 @@ class Drawn(unittest.TestCase):
             ("games-centaur-games", "Centaur Games", self.record["centaur_games"], False, True, "1–5 hrs"),
         ]
         self.assertEqual(len(seen["tiles"]), 10)
-        self.assertEqual([tile["timeTitle"] for tile in seen["tiles"][1:4]], [
+        self.assertEqual([tile["timeTitle"] for tile in seen["tiles"][:4]], [
+            "Half of the games take under 6.9 min, and eight in ten take 5.3 min to 10.8 min: 12 games timed, Nov 24–Dec 22",
             "Half of the games take under 3 s, and eight in ten take 2.2 s to 9.6 s: 11,105 games timed, Dec 22",
             "Half of the games take under 14.2 min, and eight in ten take 5 min to 31.2 min: 102 games timed, Dec 10–Dec 16",
             "Half of the games take under 3.5 hours, and eight in ten take 2.6 hours to 8.3 hours: 12 games timed, Dec 17–Dec 22"])

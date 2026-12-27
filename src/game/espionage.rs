@@ -323,7 +323,44 @@ impl Game {
         })
     }
 
+    /// What each idle Spy of `pid` in another player's city may start there,
+    /// for the seat's decision view. Civilization VI shows a player this menu
+    /// (`EspionageChooser.lua:196-213`) wherever the Spy stands, so it is
+    /// nothing the seat should not know: a theft is on it when there is
+    /// something to steal.
+    pub(super) fn spy_menus_abroad(&self, pid: usize) -> BTreeMap<u32, (u32, Vec<Action>)> {
+        let idle = |spy: &&Spy| {
+            spy.owner == pid
+                && spy.captured_by.is_none()
+                && spy.mission.is_none()
+                && spy.ready_turn <= self.turn
+        };
+        self.spies
+            .values()
+            .filter(idle)
+            .filter_map(|spy| {
+                let city = self.cities.get(&spy.city?)?;
+                let menu = || (city.id, self.spy_operation_actions(spy, city));
+                (city.owner != pid).then(|| (spy.id, menu()))
+            })
+            .collect()
+    }
+
     pub(super) fn spy_operation_actions(&self, spy: &Spy, city: &City) -> Vec<Action> {
+        if let Some((stands_in, menu)) = self.spy_menus.get(&spy.id) {
+            if *stands_in == city.id {
+                // Another Spy may have begun one of these since the view was made.
+                let begun = |action: &&Action| {
+                    matches!(action, Action::SpyMission { mission, .. }
+                        if self.spy_mission_already_running(spy.owner, city.id, mission))
+                };
+                return menu
+                    .iter()
+                    .filter(|action| !begun(action))
+                    .cloned()
+                    .collect();
+            }
+        }
         let mut actions = Vec::new();
         let offensive = city.owner != spy.owner;
         // The host's own menu for this Spy, when it crossed: the operations
@@ -421,7 +458,9 @@ impl Game {
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
             };
-            if useful {
+            // The host's own offer settles it: a live board holds neither the
+            // rival's technologies nor the works its cities house.
+            if useful || host_menu.is_some_and(|menu| menu.contains(mission)) {
                 add(mission, target);
             }
         }
@@ -517,12 +556,51 @@ impl Game {
             .map(|spy| spy.id)
     }
 
-    /// The levels an active Counterspy takes off an intruder before its own level.
-    /// Every offensive row of Civ VI's `UnitOperations` carries
-    /// `EnemyProbChange="3"` and `EnemyLevelProbChange="1"`, and the game counts a
-    /// Spy's level from 1 where this engine counts from 0: a fresh Counterspy
-    /// costs 3 + 1 = 4 levels, one more per level after.
-    const COUNTERSPY_LEVELS: i64 = 4;
+    /// The levels an active Counterspy takes off an intruder: `EnemyProbChange` 3, and
+    /// `EnemyLevelProbChange` 1 for each level it has gained (`ae82ac` in the shipped
+    /// library multiplies by its level less 1). Fabricate Scandal has neither in its
+    /// row. Surveillance adds a level beside the post, and Seduction 2 to the six
+    /// missions that its rows name.
+    fn counterspy_levels(&self, guard: &Spy, mission: &SpyMission) -> i64 {
+        let seduced = matches!(
+            mission.kind.as_str(),
+            "disrupt_rocketry"
+                | "great_work_heist"
+                | "recruit_partisans"
+                | "sabotage_production"
+                | "siphon_funds"
+                | "steal_tech_boost"
+        );
+        let seduction = if seduced {
+            self.spy_promotion_effect(guard, "counterspy_defense_level") as i64
+        } else {
+            0
+        };
+        if mission.kind == "fabricate_scandal" {
+            return seduction;
+        }
+        let near = guard.mission.as_ref().is_some_and(|post| {
+            post.target == mission.target || self.nbrs(post.target).contains(&mission.target)
+        });
+        let watch = self.spy_promotion_effect(guard, "counterspy_entire_city") as i64;
+        3 + guard.level + seduction + if near { watch } else { 0 }
+    }
+
+    /// Whether the police wait at the City Center, the way out every Spy of ours takes.
+    /// They pick one finished exit of the city, each as often as 5 less its
+    /// `Districts.TravelTime` (`ae7d54` in the shipped library, "Police Exit Covered").
+    pub(super) fn police_cover_the_center(&mut self, city: u32) -> bool {
+        let city = &self.cities[&city];
+        let others: usize = [("aerodrome", 4), ("harbor", 3), ("commercial_hub", 2)]
+            .into_iter()
+            .filter(|(family, _)| {
+                self.city_district_family_position(city, Name::new(family))
+                    .is_some()
+            })
+            .map(|(_, weight)| weight)
+            .sum();
+        self.rng.below(others + 1) == 0
+    }
 
     /// Net offensive level after sources, promotions, policy/building hooks,
     /// governors, Diplomatic Quarter defenses, and active Counterspies.
@@ -549,14 +627,13 @@ impl Game {
         if city.owner == spy.owner {
             return level;
         }
+        level += self.wu_zetian_spy_levels(spy.owner);
         level += self.spy_modifiers(city.owner).3;
         level += self.governor_effect(city.owner, city.id, crate::name!("enemy_spy_level")) as i64;
         level -= self.spy_defense_level(city.id, mission.target);
         level -= self.counterspy_promotion_effect(city.owner, "enemy_spy_level") as i64;
         if let Some(counterspy) = self.defending_counterspy(city.owner, city.id, mission.target) {
-            let defender = &self.spies[&counterspy];
-            level -= Self::COUNTERSPY_LEVELS + defender.level;
-            level -= self.spy_promotion_effect(defender, "counterspy_defense_level") as i64;
+            level -= self.counterspy_levels(&self.spies[&counterspy], mission);
         }
         level
     }
@@ -567,10 +644,10 @@ impl Game {
         spy.level.max(0) + self.spy_promotion_effect(spy, "escape_level") as i64
     }
 
-    /// The odds a detected Spy gets out of the city it was caught in.
+    /// The odds a detected Spy gets out where the police wait at another exit.
     #[cfg(test)]
     pub(crate) fn spy_escape_chance(&self, spy: &Spy) -> f64 {
-        operation_odds::escape_chance(self.spy_escape_levels(spy))
+        operation_odds::escape_chance(self.spy_escape_levels(spy), false)
     }
 
     /// The strongest value of one effect carried by an active Counterspy of
@@ -1018,11 +1095,7 @@ impl Game {
                     })
                     .cloned()
                     .collect();
-                self.cities
-                    .get_mut(&city.id)
-                    .unwrap()
-                    .pillaged_buildings
-                    .extend(buildings);
+                self.pillage_buildings(city.id, buildings);
             }
             "recruit_partisans" => self.spawn_partisans(city.id),
             "foment_unrest" => {
@@ -1084,13 +1157,8 @@ impl Game {
                     // plus _LEVEL_ENVOYS_REMOVED 1 per level — the same
                     // base-plus-level shape Foment Unrest already follows.
                     let remove = 2 + spy.level.max(0);
-                    if let Some((_, envoys)) = self.players[victim]
-                        .envoys
-                        .iter_mut()
-                        .find(|(minor, _)| *minor == defender)
-                    {
-                        *envoys = (*envoys - remove).max(0);
-                    }
+                    let left = (self.raw_envoys_at(victim, defender) - remove).max(0);
+                    self.set_envoys(victim, defender, left);
                 }
             }
             _ => {}
@@ -1154,6 +1222,7 @@ impl Game {
             // Bodyguard of Lies pays for offensive work only — a counterspy
             // succeeding at home is not a Historic Moment.
             self.dedication_trigger(spy.owner, "spy_success", 1);
+            self.pay_wu_zetian_for_a_success(spy.owner, mission.city);
         }
         let captured = match outcome {
             Outcome::SuccessUndetected | Outcome::FailUndetected => {
@@ -1163,8 +1232,9 @@ impl Game {
                 return;
             }
             Outcome::SuccessMustEscape | Outcome::FailMustEscape => {
+                let police = self.police_cover_the_center(mission.city);
                 let roll = self.roll_three_dice();
-                match operation_odds::escape(self.spy_escape_levels(&spy), roll) {
+                match operation_odds::escape(self.spy_escape_levels(&spy), police, roll) {
                     Escape::Escaped => {
                         self.spy_return_home(spy_id, ESCAPE_ON_FOOT_TURNS);
                         return;
@@ -1176,6 +1246,9 @@ impl Game {
             Outcome::Captured => true,
             Outcome::Killed => false,
         };
+        // A city-state takes no prisoners: the game turns either capture into a kill.
+        let host = &self.players[defender];
+        let captured = captured && (!host.is_city_state() || host.is_free_city);
         self.break_promises_on_spying(spy.owner, defender);
         let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
         self.reward_defending_spy(defender, counterspy, spy.level);

@@ -1709,13 +1709,16 @@ fn siege_posts_keeping(
     taker: Option<u32>,
     previous: &BTreeMap<u32, Pos>,
 ) -> BTreeMap<u32, Pos> {
-    siege_posts_reaching(g, pid, city, force, taker, previous, &BTreeSet::new()).0
+    let stalled = BTreeSet::new();
+    siege_posts_reaching(g, pid, city, force, taker, previous, &stalled, false).0
 }
 
 /// [`siege_posts_keeping`], drawing each gun of `stalled` a post it can reach
 /// this turn or next when there is one (`siege-guns-take-a-reachable-post`,
 /// see `reachable_post::repick`), and the guns whose post that search drew.
-/// An empty `stalled` is the old search.
+/// `spotted` posts a gun its Balloon is about to join from the longer range
+/// (`balloon_post`). An empty `stalled` and no `spotted` is the old search.
+#[allow(clippy::too_many_arguments)]
 fn siege_posts_reaching(
     g: &Game,
     pid: usize,
@@ -1724,6 +1727,7 @@ fn siege_posts_reaching(
     taker: Option<u32>,
     previous: &BTreeMap<u32, Pos>,
     stalled: &BTreeSet<u32>,
+    spotted: bool,
 ) -> (BTreeMap<u32, Pos>, BTreeSet<u32>) {
     let mut drawn: BTreeSet<u32> = BTreeSet::new();
     let mut posts: BTreeMap<u32, Pos> = BTreeMap::new();
@@ -1844,6 +1848,22 @@ fn siege_posts_reaching(
             fire_taken.insert(here);
             continue;
         }
+        // The range it will have once its Balloon is beside it: it waits where
+        // that shot is open. See `siege_train/balloon_post.rs`.
+        let joined = spotted
+            .then(|| balloon_post::spotted_range(g, pid, uid, city, &posts))
+            .flatten();
+        if joined.is_some_and(|joined| {
+            (range + 1..=joined.range).contains(&g.wdist(here, city.pos)) && joined.covers(g, here)
+        }) && Some(here) != corridor
+            && !third_exposed(here)
+            && !fire_taken.contains(&here)
+            && g.unit_has_line_of_sight_from(uid, here, city.pos)
+        {
+            posts.insert(uid, here);
+            fire_taken.insert(here);
+            continue;
+        }
         // `siege-guns-take-a-reachable-post`: a gun that held its post for
         // `GUN_POST_PATIENCE_TURNS` without closing drops it for one it can
         // stand on this turn or next; with none, the old search below.
@@ -1872,9 +1892,16 @@ fn siege_posts_reaching(
         // tiles out for 22 turns of Invest while the walls went 164 -> 200.
         // An adjacent tile always has the line.
         // As for melee: last turn's firing post while it still serves.
+        let reach = joined.map_or(range, |joined| joined.range);
+        let in_reach = |pos: Pos| {
+            g.wdist(pos, city.pos) <= range || joined.is_some_and(|joined| joined.covers(g, pos))
+        };
         let kept = previous.get(&uid).copied().filter(|pos| {
+            let distance = g.wdist(*pos, city.pos);
             *pos != here
-                && g.wdist(*pos, city.pos) <= range
+                && distance <= reach
+                && (joined.is_none() || distance > range)
+                && in_reach(*pos)
                 && Some(*pos) != corridor
                 && !fire_taken.contains(pos)
                 && !ring_taken.contains(pos)
@@ -1889,12 +1916,13 @@ fn siege_posts_reaching(
             fire_taken.insert(pos);
             continue;
         }
-        let best = (1..=range).rev().find_map(|distance| {
+        let best = (1..=reach).rev().find_map(|distance| {
             let mut candidates: Vec<Pos> = g
                 .wring(city.pos, distance)
                 .into_iter()
                 .filter(|pos| {
                     *pos != here
+                        && in_reach(*pos)
                         && Some(*pos) != corridor
                         && !fire_taken.contains(pos)
                         && !ring_taken.contains(pos)
@@ -3342,7 +3370,8 @@ impl AdvancedAi {
             stage,
             SiegeStage::Invest | SiegeStage::Reduce | SiegeStage::Take
         ) {
-            siege_posts_reaching(g, pid, &city, &force, taker, &before, &stalled)
+            let spotted = self.siege_guns_take_a_reachable_post;
+            siege_posts_reaching(g, pid, &city, &force, taker, &before, &stalled, spotted)
         } else {
             (BTreeMap::new(), BTreeSet::new())
         };
@@ -5425,6 +5454,13 @@ mod breach_window;
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
 mod reachable_post;
 pub(super) use reachable_post::HeldPost;
+
+/// `siege-guns-take-a-reachable-post`: a gun its Balloon is about to join is
+/// posted from the longer range. See `siege_train/balloon_post.rs`.
+mod balloon_post;
+
+#[cfg(test)]
+mod balloon_post_tests;
 
 #[cfg(test)]
 mod reachable_post_tests;

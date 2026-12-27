@@ -89,11 +89,30 @@ jobs:
             [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$1^{commit}" 2>/dev/null
           }
 
-          # pages.dev rather than the custom domain, as to-prod-auto-6h reads
-          # it: a domain hiccup must not look like a site.
-          front="$(curl -fsS --max-time 10 "https://civvis.pages.dev/build.json" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
-            2>/dev/null || true)"
+          serving() {
+            curl -fsS --max-time 10 "https://civvis.pages.dev/build.json" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
+              2>/dev/null || true
+          }
+
+          # A promotion moves site-stable before the new site is live. On
+          # Dec 26 all five builds started on the outgoing revision minutes
+          # before the switch. Give a scheduled run ten chances to see it.
+          # The tag is only a reason to wait. Always build from the page.
+          front="$(serving)"
+          if [[ "${GITHUB_EVENT_NAME:-}" == schedule ]] && known "$front" &&
+             target="$(git rev-parse --verify --quiet 'refs/tags/site-stable^{commit}')" &&
+             [[ "$target" != "$front" ]] &&
+             git merge-base --is-ancestor "$front" "$target" &&
+             git merge-base --is-ancestor "$target" origin/main; then
+            echo "civvis.ai serves $front while $target is being promoted. Rechecking before release."
+            outgoing="$front"
+            for _ in {1..10}; do
+              sleep 30
+              front="$(serving)"
+              if [[ "$front" != "$outgoing" ]] && known "$front"; then break; fi
+            done
+          fi
           known "$front" || stay "could not read which commit civvis.ai serves"
           git merge-base --is-ancestor "$front" origin/main \
             || stay "civvis.ai serves ${front:0:9}, which is not on main"

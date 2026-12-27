@@ -69,13 +69,6 @@ impl BuildingTileYields {
         self.breathtaking_adjacent.add(other.breathtaking_adjacent);
         self.charming_adjacent.add(other.charming_adjacent);
     }
-
-    /// Whether one pays by the Appeal of the tiles beside its Preserve. A building of a district
-    /// that is pillaged is not among these, so the Preserve then works.
-    fn pays_by_appeal(&self) -> bool {
-        let nothing = Yields::default();
-        self.breathtaking_adjacent != nothing || self.charming_adjacent != nothing
-    }
 }
 
 /// What a Wonder adds to the tiles of the city it stands in.
@@ -260,7 +253,6 @@ pub(in crate::game) struct CityTileBonuses {
     auckland_production: f64,
     governor: Option<GovernorTileYields>,
     buildings: Option<BuildingTileYields>,
-    pays_by_appeal: bool,
     wonders: Option<WonderTileYields>,
     /// What Wonders anywhere in the empire add to its marshes and lakes.
     empire_marsh: Yields,
@@ -279,7 +271,9 @@ struct Beside {
     partners: usize,
     sea_resources: usize,
     fresh_water: bool,
-    preserve: bool,
+    /// What the buildings of the Preserves beside it pay a Breathtaking tile and a Charming one.
+    breathtaking: Yields,
+    charming: Yields,
 }
 
 /// What of [`Beside`] can pay a tile. The Nazca Lines pay any.
@@ -308,15 +302,20 @@ impl Game {
             .owner_city
             .and_then(|city| self.cities.get(&city))
             .filter(|city| city.owner == pid);
-        let bonuses = city.map(|city| (city, self.city_tile_bonuses(city, None)));
-        self.tile_yields_with(
-            worked_yield_tables(&self.rules),
-            pid,
-            pos,
-            None,
-            tile,
-            bonuses.as_ref().map(|(city, bonuses)| (*city, bonuses)),
-        )
+        let pays = |bonuses: Option<(&City, &CityTileBonuses)>| {
+            let tables = worked_yield_tables(&self.rules);
+            self.tile_yields_with(tables, pid, pos, None, tile, bonuses)
+        };
+        let Some(city) = city else {
+            return pays(None);
+        };
+        // A policy trace works them out every time, to note what they read.
+        let kept = &self.memo.tile_bonuses;
+        if !kept.is_open() || self.query_memo.policy_reads_on.get() {
+            return pays(Some((city, &self.city_tile_bonuses(city, None))));
+        }
+        let bonuses = kept.remembered(city.id, || Arc::new(self.city_tile_bonuses(city, None)));
+        pays(Some((city, &bonuses)))
     }
 
     /// [`Self::player_tile_yields`] for a caller that has the city's bonuses at hand.
@@ -330,7 +329,15 @@ impl Game {
         city: Option<(&City, &CityTileBonuses)>,
     ) -> Yields {
         if self.tile_pays_nothing(tile) {
-            return Yields::default();
+            // A City Center has its least all the same.
+            return match city {
+                Some((city, _)) if city.pos == pos => Yields {
+                    food: CITY_CENTER_FOOD,
+                    production: CITY_CENTER_PRODUCTION,
+                    ..Yields::default()
+                },
+                _ => Yields::default(),
+            };
         }
         // A citizen in Xi’an worked the same Plains for 1/1 on turns 7–8
         // and 2/2 on turn 9 when Animal Husbandry revealed Horses. Project
@@ -366,11 +373,13 @@ impl Game {
         let bonuses = city.map(|(_, bonuses)| bonuses);
         let wanted = self.wanted_beside(pid, tile, kind, bonuses);
         let mut beside = Beside::default();
+        let city_center = city.is_some_and(|(city, _)| city.pos == pos);
         let mut yields = self.paying_tile_yields_with_tables(
             tables,
             pos,
             tile_index,
             tile,
+            city_center,
             wanted.any(),
             bonuses.map(|bonuses| &*bonuses.neighbors),
             |neighbor| self.count_beside(tables, pid, tile, neighbor, &wanted, &mut beside),
@@ -390,6 +399,9 @@ impl Game {
         }
         if let Some((city, bonuses)) = city {
             self.add_city_bonuses(tables, city, bonuses, pos, tile, &beside, &mut yields);
+        }
+        if tile.drought {
+            self.apply_drought_food_penalty(tile, &mut yields);
         }
         yields
     }
@@ -430,7 +442,7 @@ impl Game {
                 && bonuses
                     .and_then(|bonuses| bonuses.buildings.as_ref())
                     .is_some_and(watered),
-            preserve: bonuses.is_some_and(|bonuses| bonuses.pays_by_appeal)
+            preserve: bonuses.is_some_and(|bonuses| bonuses.neighbors.has_any_preserve())
                 && parks::is_unimproved(tile)
                 && tile.district.is_none()
                 && tile.wonder.is_none(),
@@ -469,10 +481,15 @@ impl Game {
         if wanted.fresh_water && !beside.fresh_water {
             beside.fresh_water = self.rules.is_fresh_water_source(neighbor);
         }
-        if wanted.preserve && !beside.preserve && neighbor.owner_city == tile.owner_city {
-            beside.preserve = neighbor
-                .working_district()
-                .is_some_and(|district| self.district_is_family(district, names.preserve));
+        // Every Preserve of the empire's beside the tile pays it, whichever of its cities the
+        // tile belongs to: the game asks who owns the plot and which city has the Grove.
+        if wanted.preserve && !neighbor.pillaged && self.is_a_preserve(neighbor, names) {
+            let city = neighbor.owner_city.and_then(|city| self.cities.get(&city));
+            let city = city.filter(|city| city.owner == pid);
+            if let Some(row) = city.and_then(|city| self.building_tile_yields(tables, city)) {
+                beside.breathtaking.add(row.breathtaking_adjacent);
+                beside.charming.add(row.charming_adjacent);
+            }
         }
     }
 
@@ -503,7 +520,11 @@ impl Game {
                 self.add_pasture_research(pid, yields);
                 // `Pasture_Outback_Production` asks who owns the Pasture
                 // for Steam Power and nobody for the Outback Station.
-                if partners > 0.0 && self.has_tech(pid, crate::name!("steam_power")) {
+                if partners > 0.0
+                    && self.players[pid]
+                        .techs
+                        .contains(&crate::name!("steam_power"))
+                {
                     yields.production += partners
                         * partner_pays(
                             names.outback_station,
@@ -516,16 +537,17 @@ impl Game {
                 yields.food += research(names.plantation_food);
                 yields.gold += research(names.plantation_gold);
                 if partners > 0.0 {
-                    yields.production += if self.has_civic(pid, names.rapid_deployment) {
-                        partners
-                            * partner_pays(
-                                names.hacienda,
-                                "adjacent_hacienda_production_after_rapid_deployment",
-                            )
-                    } else {
-                        (partners / 2.0).floor()
-                            * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
-                    };
+                    yields.production +=
+                        if self.players[pid].civics.contains(&names.rapid_deployment) {
+                            partners
+                                * partner_pays(
+                                    names.hacienda,
+                                    "adjacent_hacienda_production_after_rapid_deployment",
+                                )
+                        } else {
+                            (partners / 2.0).floor()
+                                * partner_pays(names.hacienda, "adjacent_hacienda_pair_production")
+                        };
                 }
             }
             ImpYieldKind::Camp => {
@@ -583,12 +605,18 @@ impl Game {
             yields.faith += each("adjacent_resource_faith");
         }
         if tile.terrain == crate::name!("desert")
-            && self.has_civic(pid, crate::name!("civil_service"))
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("civil_service"))
         {
             yields.food += each("adjacent_desert_food_after_civil_service");
         }
         let is_flat_land = tables.terrain_flag(tile.terrain) & WYT_T_WATER == 0 && !tile.hills;
-        if is_flat_land && self.has_tech(pid, crate::name!("mass_production")) {
+        if is_flat_land
+            && self.players[pid]
+                .techs
+                .contains(&crate::name!("mass_production"))
+        {
             yields.production += each("adjacent_flat_production_after_mass_production");
         }
     }
@@ -644,7 +672,14 @@ impl Game {
             }
         }
         if let Some(buildings) = &bonuses.buildings {
-            self.add_building_tile_yields(tables, buildings, pos, tile, beside, yields);
+            self.add_building_tile_yields(tables, buildings, tile, beside, yields);
+        }
+        if beside.breathtaking != Yields::default() || beside.charming != Yields::default() {
+            match self.tile_appeal(pos) {
+                4.. => yields.add(beside.breathtaking),
+                2..=3 => yields.add(beside.charming),
+                _ => {}
+            }
         }
         if tile.feature == Some(crate::name!("marsh")) {
             yields.add(bonuses.empire_marsh);
@@ -675,7 +710,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(city, pos, tile, yields);
+            Self::add_mother_russia_plot(tile, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
@@ -686,7 +721,7 @@ impl Game {
             }
         }
         if let Some(land) = bonuses.leader_land {
-            yields.add(Self::leader_ground_yields(land, tile));
+            yields.add(self.leader_ground_yields(land, pos, tile));
         }
         if bonuses.great_mountains {
             self.add_great_mountains_plot(pos, tile, yields);
@@ -713,8 +748,8 @@ impl Game {
                 yields.production += effect("liang_production").unwrap_or(0.0);
             }
         } else if governor.is_some_and(|governor| governor.city_park) {
-            let total = effect("liang_total_culture").unwrap_or(spec.yields.culture);
-            yields.culture += (total - spec.yields.culture).max(0.0);
+            // `CITY_PARK_GOVERNOR_CULTURE`, on top of the Park's own.
+            yields.culture += effect("liang_culture").unwrap_or(0.0);
         }
     }
 
@@ -722,7 +757,6 @@ impl Game {
         &self,
         tables: &WorkedYieldTables,
         buildings: &BuildingTileYields,
-        pos: Pos,
         tile: &crate::world::Tile,
         beside: &Beside,
         yields: &mut Yields,
@@ -758,13 +792,6 @@ impl Game {
         }
         if tile.feature.is_some() && tables.is_passable(tile) {
             yields.add(buildings.passable_feature);
-        }
-        if beside.preserve {
-            match self.tile_appeal(pos) {
-                4.. => yields.add(buildings.breathtaking_adjacent),
-                2..=3 => yields.add(buildings.charming_adjacent),
-                _ => {}
-            }
         }
     }
 
@@ -807,7 +834,6 @@ impl Game {
             auckland_production,
             governor,
             buildings,
-            pays_by_appeal: buildings.is_some_and(|buildings| buildings.pays_by_appeal()),
             wonders,
             empire_marsh: Yields {
                 science: empire(crate::name!("empire_marsh_science")),
@@ -921,7 +947,8 @@ impl Game {
         )
     }
 
-    pub(super) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+    /// [`Game::modeled_tile_yields`] of `tile`, for a caller that asks once.
+    pub(crate) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
         let pos = tile.pos;
         let tile = without_pillaged_improvement(tile);
         let city = tile.owner_city.and_then(|city| self.cities.get(&city));
@@ -946,3 +973,6 @@ fn without_pillaged_improvement(
         std::borrow::Cow::Borrowed(tile)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -51,6 +51,18 @@ pub(crate) fn translate_with_pos(
     match action {
         // ---- a unit moves
         Action::MoveTo { unit, to } | Action::Move { unit, to } => bridge.step(*unit, *to),
+        // Both landings set the origin of the next order. Each has its own
+        // command (WorldInput_Expansion1.lua:36-42, WorldInput_Expansion2.lua:97-108).
+        Action::Paradrop { unit, to } | Action::Jump { unit, to } => {
+            let verb = if matches!(action, Action::Jump { .. }) {
+                "MOVE_JUMP"
+            } else {
+                "PARADROP"
+            };
+            let landing = bridge.aim(*unit, verb, *to)?;
+            bridge.running_pos.insert(*unit, *to);
+            Some(landing)
+        }
         Action::Swap { unit, other } => bridge.swap(*unit, *other),
         Action::AirRebase { unit, to } => bridge.aim(*unit, "REBASE", *to),
         // The shipped "Deploy": a fighter flies to a plot and intercepts from there.
@@ -73,11 +85,19 @@ pub(crate) fn translate_with_pos(
             bridge.aim(*unit, "ATTACK", *target)
         }
         Action::Ranged { unit, target } => bridge.ranged(*unit, *target),
+        // A ranged shot would hit the escort. The player targets its
+        // support with the plot command in WorldInput_Expansion1.lua:100-106.
+        Action::PriorityTarget { unit, target } => bridge.aim(*unit, "PRIORITY_TARGET", *target),
         // Strategic bombing is an air attack too (`UnitPanel.lua:3629`).
         Action::AirStrike { unit, target } | Action::AirPillage { unit, target } => {
             bridge.aim(*unit, "AIR_ATTACK", *target)
         }
         Action::CoastalRaid { unit, target } => bridge.aim(*unit, "COASTAL_RAID", *target),
+        // The host command has no parameters. Send the planned site as a
+        // guard against plundering the wrong route after a shortened walk.
+        Action::PlunderTradeRoute { unit } => {
+            bridge.aim(*unit, "PLUNDER_TRADE_ROUTE", bridge.stands(*unit)?)
+        }
         Action::Pillage { unit } => bridge.act(*unit, "PILLAGE"),
         Action::Fortify { unit } => bridge.fortify(*unit),
         Action::CityStrike { city, target } => {
@@ -107,6 +127,7 @@ pub(crate) fn translate_with_pos(
             pos,
         } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
         Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
+        Action::BuildRailroad { unit } => bridge.aim(*unit, "BUILD_RAILROAD", bridge.stands(*unit)?),
         Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
         Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
         Action::ContributeDistrict { unit, city } => bridge.contribute_district(*unit, *city),
@@ -118,6 +139,7 @@ pub(crate) fn translate_with_pos(
             bridge.aim(*unit, "TELEPORT_TO_CITY", bridge.city_pos(*city)?)
         }
         Action::PerformConcert { unit } => bridge.act(*unit, "TOURISM_BOMB"),
+        Action::RetireGreatPerson { unit } => bridge.act(*unit, "ACTIVATE_GREAT_PERSON"),
         Action::UpgradeUnit { unit } => bridge.act(*unit, "UPGRADE"),
         Action::DisbandUnit { unit } => bridge.act(*unit, "DELETE"),
         // A Spy's id is its unit's (`seat_live_spies`).
@@ -248,6 +270,9 @@ pub(crate) fn translate_with_pos(
             casus_belli,
         } => bridge.player("war", *player, native_war_statement(casus_belli)?),
         Action::MakePeace { player } => bridge.player("peace", *player, "MAKE_PEACE"),
+        Action::ProposeJointWar { player, target } => {
+            super::joint_war::invite(mirror_state, state, *player, *target)
+        }
         // The planner makes peace, friends and allies by a deal, so that the other
         // side's own valuation answers. The host has a session for each; an alliance
         // asks for the friendship first while there is none
@@ -292,6 +317,19 @@ pub(crate) fn translate_with_pos(
         Action::SendEnvoy { player } => bridge.minor("envoy", *player, "GIVE_INFLUENCE_TOKEN"),
         // The mod pays the host's own price, or refuses.
         Action::LevyMilitary { player } => bridge.minor("levy", *player, "LEVY_MILITARY"),
+        // Only the host's current, unblocked offer for our own civilization
+        // crosses. Calling a hostile Emergency can put its members at war.
+        Action::CallSpecialSession { request } => {
+            let cost = civvis::game::SPECIAL_SESSION_FAVOR;
+            if *request != mirror::HOST_AID_REQUEST
+                || state.frame != 0
+                || state.request_aid_cost != Some(cost)
+                || !state.favor.is_some_and(|f| f.is_finite() && f >= cost)
+            {
+                return None;
+            }
+            seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
+        }
 
         // ---- not sent
         //
@@ -304,7 +342,6 @@ pub(crate) fn translate_with_pos(
         Action::AcceptDeal { .. }
         | Action::RejectDeal { .. }
         | Action::CongressVote { .. }
-        | Action::CallSpecialSession { .. }
         | Action::EndTurn
         | Action::AssignGovernor { .. }
         // The caller folds every policy change into one order for the deck.
@@ -317,16 +354,11 @@ pub(crate) fn translate_with_pos(
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.
-        | Action::BuildRailroad { .. }
         | Action::DemandGold { .. }
-        | Action::PlunderTradeRoute { .. }
-        | Action::PriorityTarget { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
-        | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
-        | Action::Upgrade { .. }
-        | Action::Paradrop { .. } => None,
+        | Action::Upgrade { .. } => None,
     }
 }
 

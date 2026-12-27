@@ -250,7 +250,7 @@ impl Shop<'_, '_> {
         let price = || self.unit_price(unit, formation, currency);
         let price = if keep {
             let key = (self.buyer.pid, self.cid, unit, formation, currency);
-            remembered(&self.buyer.game.query_memo.purchase_price, key, price)
+            self.buyer.game.memo.purchase_price.remembered(key, price)
         } else {
             price()
         };
@@ -269,6 +269,20 @@ impl Shop<'_, '_> {
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
     pub(in crate::game::actions) fn add_units(&self, keep: bool, purchases: &mut Vec<Action>) {
+        // The host quotes single units only. Where the city can sell a
+        // Corps, Army, Fleet or Armada we must still interleave them in
+        // ruleset order, even for units whose single price is absent.
+        if let Some(names) = self.host_offers("unit:") {
+            if !self.menu.allows_formations() {
+                let units = &self.buyer.game.rules.units;
+                for (&unit, _) in names.filter_map(|name| units.get_key_value(name)) {
+                    for currency in Currency::ALL {
+                        purchases.extend(self.unit_purchase(unit, 0, currency, keep));
+                    }
+                }
+                return;
+            }
+        }
         for &unit in self.buyer.game.rules.units.keys() {
             let Some(largest) = self.largest_for_sale(unit) else {
                 continue;

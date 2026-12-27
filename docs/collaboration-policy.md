@@ -20,8 +20,11 @@ python3 tools/civvis_collab.py start <task-slug> \
 ```
 
 This creates the worktree, the uniquely named branch, and the draft PR with a
-correctly formatted ownership block. Everything the check wants is already
-filled in. You do not need to write the PR body by hand.
+correctly formatted ownership block. For a change to the root `README.md`,
+add a line beginning `- Owner's README request:` to that block. Summarize the
+specific edit the owner explicitly requested. The launcher leaves this to
+the author. The check verifies that a request is recorded. The author is
+responsible for confirming permission.
 
 If another open PR already claims one of your paths, the launcher prints a note
 and records that PR under `Coordinated with:` automatically. It does **not**
@@ -35,6 +38,7 @@ refuse to start. Shared files are normal in this repository.
 | Ownership block fields are filled | always | the launcher fills them; do not delete lines from the PR body |
 | Machine and agent IDs match the branch | always | do not edit those two lines |
 | Every changed file is covered by `Claimed paths:` | always | revert the stray file, or add it to `Claimed paths:` |
+| The ownership block records the owner's README request | PRs that change the root `README.md` | record the specific request or drop the README edit |
 | No `autosync:` commits | always | those commits are machine backups; never merge them into a task |
 | Your edits do not collide with another open PR | **ready PRs only** | see below |
 | Every validation checkbox is ticked | ready PRs only | run each check, then change `- [ ]` to `- [x]` |
@@ -65,11 +69,33 @@ The check reports the difference explicitly:
 
 - `::notice::PR #123 edits the same file(s) in different places, no action needed`
   Nothing to do. Git will merge both.
+- `::notice::PR #123 edits the same lines of docs/GENE_RANKING_EVIDENCE.md, which ship rebuilds ...`
+  Nothing to do. See "A document `ship` rebuilds" below.
 - `::error::edits collide with PR #123 on the same lines of web/index.html`
   Real conflict. Resolve it.
 
 While your PR is a **draft**, a collision is reported as a notice and does not
 fail the run. It only blocks once you mark the PR ready.
+
+A draft titled `Experiment` collides with nobody. It is made to measure
+something and is closed, never merged (`docs/VERSION_CONTROL.md`, "An
+experiment on a runner"), so no PR has to name it and it needs no note. Two of
+them, open over 357 and 450 files, were named by at least 42 refused ships in
+ten hours of 2026-12-26. Marked ready, or under another title, it is compared
+like any other PR, and when it is the PR being checked it is compared with
+every other one.
+
+A document `ship` rebuilds collides with nobody either. The ranking and its
+evidence table, and the evaluation manifest's outputs, are written by a tool
+from sources in the tree (`REGENERATED_ON_MERGE` in `tools/civvis_collab.py`).
+When two PRs change the same lines of one, `ship` runs the tool on the merged
+sources for whichever merges second, so there is nothing to agree on and no
+note to leave. Every PR that adds a rule adds a row to the same short table of
+`docs/GENE_RANKING_EVIDENCE.md`; on 2026-12-26 one such ship was refused until
+it had left a note on four PRs, each saying there was nothing to do by hand.
+What those tools read (the ledger, the registry) and the list of armed rules
+are compared as before, and a PR that collides there as well is refused for
+that.
 
 ### Resolving a collision
 

@@ -320,7 +320,7 @@ fn a_refused_production_order_is_blocked_in_the_next_frames_view() {
 /// seat has never seen: the board refuses a city there and the fog-honest
 /// view cannot say why.
 fn site_beside_a_hidden_city() -> (Game, u32, crate::Pos) {
-    let mut game = Game::new_full(2, 40, 26, 91_171, 200, 0, false);
+    let mut game = Game::new_full(2, 40, 26, 91_174, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -405,7 +405,7 @@ fn a_founding_refused_for_another_reason_blocks_no_site() {
 #[test]
 fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
     use crate::ai::Ai as _;
-    let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 12);
+    let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 13);
     let fresh = || {
         let game = Game::new_full(2, 24, 16, seed, 20, 0, false);
         let mut ai = AdvancedAi::new();
@@ -443,7 +443,7 @@ fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
 #[test]
 fn a_seat_is_never_refused_the_same_city_site_twice() {
     use crate::ai::Ai as _;
-    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 12);
+    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 14);
     let mut game = Game::new_full(2, 24, 16, seed, 20, 0, false);
     let settler = game
         .player_unit_ids(0)

@@ -53,7 +53,7 @@
   "digital_democracy": {"cost": 3000, "era": 7, "requires": ["globalization", "social_media"], "boost": {"trigger": "trained:rock_band"}},
   "synthetic_technocracy": {"cost": 3000, "era": 7, "requires": ["globalization", "social_media"], "boost": {"trigger": "tech:robotics"}},
   "corporate_libertarianism": {"cost": 3000, "era": 7, "requires": ["globalization", "social_media"], "boost": {"trigger": "improve_resource:uranium"}},
-  "near_future_governance": {"governor_title": 1, "cost": 3100, "era": 7, "requires": ["environmentalism", "globalization"], "boost": {"trigger": "government_slots", "count": 10, "percent": 90}, "modifiers": ["civic_award_three_influence_tokens"]},
+  "near_future_governance": {"governor_title": 1, "cost": 3100, "era": 7, "requires": ["environmentalism", "globalization"], "boost": {"trigger": "government_tier", "count": 4, "percent": 90}, "modifiers": ["civic_award_three_influence_tokens"]},
   "information_warfare": {"cost": 3200, "era": 8, "requires": [], "random_prereqs": true, "random_costs": [3200, 3300]},
   "global_warming_mitigation": {"cost": 3200, "era": 8, "requires": [], "random_prereqs": true, "random_costs": [3200, 3300], "modifiers": ["civic_award_three_influence_tokens", "civic_mitigation_grant_diplovp"]},
   "cultural_hegemony": {"cost": 3200, "era": 8, "requires": [], "random_prereqs": true, "random_costs": [3200, 3300]},

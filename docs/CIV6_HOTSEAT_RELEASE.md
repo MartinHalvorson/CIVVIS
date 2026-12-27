@@ -94,6 +94,15 @@ Each new item still needs a subscribed play test of its own.
      judged together.
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
+     **Microsoft Defender** finds nothing in the app. Measured on 2026-12-26 on
+     GitHub's Windows runners, x86-64 and ARM, on the published `3c08742a9`
+     with that day's signatures and the cloud check on: the zip and the
+     unpacked folder are clean, and with live protection on a fresh copy
+     passes 12 of 12 and keeps every file. Each build is scanned the same way
+     (the zip and the folder) before it can be published. If one is refused:
+     build again from the next commit; if that is refused too, report the file
+     to Microsoft as wrongly detected (the owner's to send) and leave the
+     published version up. Other antivirus programs are not tested.
 
    **Single-command install & launch (recommended, no browser security stop).**
    A copy fetched from a terminal carries no browser quarantine/Mark-of-the-Web
@@ -186,7 +195,7 @@ Each new item still needs a subscribed play test of its own.
    Pangaea** in the current menu), confirms it, seats CIVVIS in the opponent
    rows under yours, and starts. Under the original 6P Continents preset the
    game you get is said under the choice before you press Play: 6 players on
-   a Small Continents map at Online speed, every row at Deity, no game modes,
+   a Small Continents map at Online speed, Deity difficulty, no game modes,
    with a random leader for you (Gathering Storm rules), and CIVVIS seats
    playing fairly with no AI cheats or difficulty bonuses (only Civ VI's own AI
    rows receive Civ VI's difficulty bonuses; explicit `--agent-cheat-level`
@@ -1206,6 +1215,15 @@ decider and all.
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.
   A `draft` is visible to the owner only until its Publish button is pressed.
+  Each platform runs its unpacked worker on the recorded opening and midgame
+  for every Workshop strategy. Its frozen app must also write the same settings
+  and ordered commands as that worker on the self-check board. Before a draft
+  or publication, the job compares those results with the worker certified
+  against the browser, WebAssembly and Lua, then checks the ZIPs again against
+  the approved checksums. These recordings cover specific decisions only.
+  Windows ARM64 may be omitted until a download exists. If it already exists
+  on the release, retry a failed ARM64 build before replacing any archives.
+
 ### Operator release checklist (external prerequisites)
 
 Everything verifiable without signing secrets or a Windows Civilization VI PC

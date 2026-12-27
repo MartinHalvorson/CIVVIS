@@ -63,14 +63,16 @@ fn the_maya_drink_no_water_and_live_on_their_farms() {
     assert_eq!(edge(&game, id), (-1.0, 0));
     tile(&mut game, shore).terrain = crate::name!("lake");
     assert_eq!(edge(&game, id), (-3.0, 0));
-    // Two Farms, and a pillaged one that counts for neither of them.
+    // Two Farms, and a pillaged one that counts for neither of them: 1 Housing
+    // each that nobody else has. Cities with two read 3, and with one Plantation
+    // more than one Farm 2 (`docs/FIDELITY.md`, "Every leader replayed").
     for (index, pillaged) in [(1, false), (2, false), (3, true)] {
         let at = beside(&game, index);
         let farm = tile(&mut game, at);
         farm.improvement = Some(crate::name!("farm"));
         farm.pillaged = pillaged;
     }
-    assert_eq!(edge(&game, id), (-2.0, 0));
+    assert_eq!(edge(&game, id), (-1.0, 0));
 }
 
 #[test]
@@ -175,7 +177,6 @@ fn only_lincoln_pleases_the_factory_towns() {
 fn a_city_state_never_has_a_leaders_comforts() {
     let (mut game, id) = board("Maori");
     game.players[0].is_minor = true;
-    assert!(!game.has_leader_amenities(0));
     assert_eq!(game.leader_amenities(&game.cities[&id]), 0.0);
 }
 

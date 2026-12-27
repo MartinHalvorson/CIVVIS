@@ -278,12 +278,21 @@ enum SpyRemoval {
 
 impl SpyLossLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if super::host_log::indexed_events(
+            self,
+            events,
+            &["unit_lost"],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        ) {
+            return;
+        }
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
@@ -300,13 +309,17 @@ impl SpyLossLedger {
                 return;
             }
             self.offset += read as u64;
-            match Self::spy_removal(&line) {
-                Some(SpyRemoval::Loss(turn)) => self.turns.push(turn),
-                Some(SpyRemoval::Travel { unit, turn }) => {
-                    self.travel.insert((unit, turn));
-                }
-                None => {}
+            self.read(&line);
+        }
+    }
+
+    fn read(&mut self, line: &[u8]) {
+        match Self::spy_removal(line) {
+            Some(SpyRemoval::Loss(turn)) => self.turns.push(turn),
+            Some(SpyRemoval::Travel { unit, turn }) => {
+                self.travel.insert((unit, turn));
             }
+            None => {}
         }
     }
 
@@ -373,12 +386,21 @@ pub(super) struct BarterShortLedger {
 
 impl BarterShortLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if super::host_log::indexed_events(
+            self,
+            events,
+            &["barter_short", "LUXURY_ANY;"],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        ) {
+            return;
+        }
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
@@ -485,11 +507,10 @@ pub(super) struct DeclarationLedger {
 impl DeclarationLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
         use std::io::{BufRead, Seek, SeekFrom};
-        let Ok(mut file) = std::fs::File::open(events) else {
+        let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
-        let length = file.metadata().map_or(0, |meta| meta.len());
-        if length < self.offset {
+        if length.unwrap_or(0) < self.offset {
             *self = Self::default();
         }
         if file.seek(SeekFrom::Start(self.offset)).is_err() {

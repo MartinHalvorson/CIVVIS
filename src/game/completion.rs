@@ -60,17 +60,18 @@ impl TrainingClass {
 }
 
 /// `WONDER_FREE_TILES_UPON_COMPLETION`.
-const WONDER_FREE_TILES: usize = 2;
+pub(in crate::game) const WONDER_FREE_TILES: usize = 2;
 
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
         &mut self,
         pid: usize,
         cid: u32,
-        _wonder: &str,
+        wonder: &str,
         position: Pos,
         spec: &crate::rules::WonderSpec,
     ) {
+        self.note_wonder_slots(pid, Name::new(wonder));
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;
@@ -166,6 +167,11 @@ impl Game {
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
         ] {
+            // "Warrior Monks can only be received if player has founded a religion
+            // or if there is a majority religion for this player or city."
+            if unit == "warrior_monk" && self.faith_of_new_monks(pid, city_pos).is_none() {
+                continue;
+            }
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);
             }
@@ -380,12 +386,11 @@ impl Game {
         );
     }
 
-    /// The Venetian Arsenal's second ship: `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
-    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER`, and no row for raiders.
+    /// The Venetian Arsenal's second ship. `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
+    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER` name class tags, and a raider
+    /// carries `CLASS_NAVAL_RANGED` with its own: that is every ship.
     fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
-        let spec = &self.rules.units[unit];
-        spec.domain.as_deref() == Some("sea")
-            && spec.promotion_class != "naval_raider"
+        self.rules.units[unit].domain.as_deref() == Some("sea")
             && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
     }
 
@@ -610,6 +615,19 @@ impl Game {
                 return self.place_city_unit(city, Name::new(kind));
             }
         }
-        self.start_near(Name::new(kind), owner, &[pos])
+        let given = self.start_near(Name::new(kind), owner, &[pos])?;
+        self.count_a_unit_given_to_a_city(kind, owner, pos);
+        Some(given)
+    }
+
+    /// A unit that appears in its owner's city makes the next of its kind
+    /// dearer, though nobody trained it. One captured in the field does not.
+    fn count_a_unit_given_to_a_city(&mut self, kind: &str, owner: usize, pos: Pos) {
+        let in_a_city = self
+            .city_at(pos)
+            .is_some_and(|city| self.cities[&city].owner == owner);
+        if in_a_city && self.rules.units[kind].cost_per_copy > 0.0 {
+            bump(&mut self.players[owner], &format!("given:{kind}"));
+        }
     }
 }

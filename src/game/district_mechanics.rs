@@ -591,20 +591,35 @@ fn adjacency_rounding_policies_wonders_and_unique_families_are_runtime_correct()
 fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     let (mut game, _, position, ring) = controlled_game();
     assert_eq!(game.tile_appeal(position), 0);
-    assert_eq!(game.district_housing("neighborhood", position), 4.0);
-    assert_eq!(game.district_housing("preserve", position), 1.0);
-    assert_eq!(game.district_housing("mbanza", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        4.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        1.0
+    );
+    assert_eq!(game.district_housing(crate::name!("mbanza"), position), 5.0);
 
     for neighbor in ring.iter().take(4) {
         game.map.tiles.get_mut(neighbor).unwrap().feature = Some(crate::name!("forest"));
     }
     assert_eq!(game.tile_appeal(position), 4);
-    assert_eq!(game.district_housing("neighborhood", position), 6.0);
-    assert_eq!(game.district_housing("preserve", position), 3.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        6.0
+    );
+    assert_eq!(
+        game.district_housing(crate::name!("preserve"), position),
+        3.0
+    );
 
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
-    assert_eq!(game.district_housing("neighborhood", position), 5.0);
+    assert_eq!(
+        game.district_housing(crate::name!("neighborhood"), position),
+        5.0
+    );
 
     // Each step down, from Average (to -1) and Uninviting (to -3).
     for neighbor in &ring {
@@ -624,8 +639,12 @@ fn neighborhood_and_preserve_housing_follow_tile_appeal() {
             2 | 3 => (3.0, 0.0),
             _ => (2.0, 0.0),
         };
-        assert_eq!(housing("neighborhood"), homes, "{mines} mines");
-        assert_eq!(housing("preserve"), preserve, "{mines} mines");
+        assert_eq!(
+            housing(crate::name!("neighborhood")),
+            homes,
+            "{mines} mines"
+        );
+        assert_eq!(housing(crate::name!("preserve")), preserve, "{mines} mines");
     }
 }
 
@@ -1320,6 +1339,53 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
     );
 }
 
+/// `DISTRICT_THANH` carries the same discount as the specialty districts and counts
+/// itself against their average: Lady Triệu's cost 59 on turn 123 and 35 on 124 in
+/// civvis-t12-20261215T144144Z.
+#[test]
+fn a_thanh_is_discounted_and_stays_out_of_the_average() {
+    let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    game.players[0].civ = "Vietnam".to_string();
+    game.players[0].techs.clear();
+    game.players[0].civics.clear();
+    game.players[0]
+        .techs
+        .extend([crate::name!("bronze_working"), crate::name!("writing")]);
+    let tiles: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
+    let price = |game: &Game, base: f64| {
+        (base * (100.0 + 9.0 * game.game_progress_percent(0)) / 100.0).floor()
+    };
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    let build = |game: &mut Game, district: &str, pos: Pos| {
+        let districts = &mut game.cities.get_mut(&city).unwrap().districts;
+        districts.insert(Name::new(district), pos);
+    };
+    build(&mut game, "campus", tiles[1]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 16.0)
+    );
+    build(&mut game, "thanh", tiles[2]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    assert_eq!(
+        game.district_cost_for_placement(0, "campus"),
+        price(&game, 54.0),
+        "one finished Campus is the average of the one kind that counts"
+    );
+}
+
 /// The game compares every district family at a technology, a civic and a new
 /// city, and one family alone as a district of it is placed or finished.
 /// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology
@@ -1657,7 +1723,7 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
     );
     let neighborhood_housing: f64 = neighborhood_positions
         .iter()
-        .map(|position| game.district_housing("neighborhood", *position))
+        .map(|position| game.district_housing(crate::name!("neighborhood"), *position))
         .sum();
     assert_eq!(
         game.city_housing(&game.cities[&city]) - housing_before,
@@ -1944,7 +2010,7 @@ fn barbarian_scout_takes_the_settler_beside_it() {
 
 #[test]
 fn barbarian_scouts_report_only_cities_they_can_really_see() {
-    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true).with_opening_camps();
+    let mut game = Game::new_full(1, 26, 16, 88_103, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();
@@ -4110,6 +4176,11 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     assert!(ancient.congress.is_none());
 
     let mut medieval = emergency_game_with_capitals(3, 88_106, 300);
+    medieval.record_contact(0, 1);
+    medieval.record_contact(0, 2);
+    for tile in medieval.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     medieval.world_era = 2;
     medieval.congress = Some(CongressSession {
         convened: medieval.turn,
@@ -4337,8 +4408,11 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         failed.players[0].counters["emergency_city_state_route_gold"],
         2
     );
+    game.active_emergencies[0].contributions.insert(2, 5);
     game.capture_city(objective, 2);
     game.do_liberate_city(2, objective).unwrap();
+    game.turn += 1;
+    game.process_emergencies();
     assert!(game.active_emergencies.is_empty());
     assert_eq!(game.cities[&objective].owner, 1);
     assert_eq!(game.players[2].diplomatic_favor, 200.0);
@@ -4367,6 +4441,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 1);
     game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
@@ -4400,8 +4475,11 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     assert!(game.do_make_peace(0, 2).is_err());
 
     let mut success = game.clone();
+    success.active_emergencies[0].contributions.insert(2, 5);
     success.capture_city(objective, 2);
     success.do_liberate_city(2, objective).unwrap();
+    success.turn += 1;
+    success.process_emergencies();
     // 100 for liberating a living major's city, 100 for the emergency.
     assert_eq!(success.players[2].diplomatic_favor, 200.0);
     assert_eq!(success.players[2].counters["emergency_heal_in:0"], 5);

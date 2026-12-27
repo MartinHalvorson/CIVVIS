@@ -428,6 +428,7 @@ mod campus_sites;
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
 
+mod commanders;
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -502,6 +503,8 @@ mod weights;
 mod slinger_first;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
 pub use advanced::fight_model::host_enemy;
+#[cfg(feature = "embedded-orders")]
+pub use advanced::forget_settling_boards;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };
@@ -2542,6 +2545,9 @@ pub struct BasicAi {
     /// the shipped reversal guard reads; the rest of the trail is what
     /// [`BasicAi::whole_turn_backtrack_guard`] reads.
     last_path_step_from: RefCell<HashMap<u32, (u32, Vec<Pos>)>>,
+    /// Per unit: the turn it last decided to go on tomorrow, and where it stood. See
+    /// [`BasicAi::waits_for_tomorrow`].
+    waited: RefCell<HashMap<u32, (u32, Pos)>>,
     /// Give up an exploration target the host will not move the unit toward.
     ///
     /// ★★★★ AN ACCEPTED MOVE THAT NEVER MOVES IS INVISIBLE TO EVERY DETECTOR.
@@ -3235,6 +3241,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
+    waited: Option<(u32, Pos)>,
     patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
@@ -4221,6 +4228,7 @@ impl BasicAi {
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
+            waited: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
             shore_search: false,
             charted_fog_goal: false,
@@ -4384,6 +4392,7 @@ impl BasicAi {
         self.units(g, pid);
         self.resolve_city_dispositions(g, pid, false, false);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
     }
@@ -4878,6 +4887,11 @@ impl BasicAi {
             .into_iter()
             .filter_map(|(uid, trail)| map.get(&uid).map(|new| (*new, trail)))
             .collect();
+        let waited = std::mem::take(self.waited.get_mut());
+        *self.waited.get_mut() = waited
+            .into_iter()
+            .filter_map(|(uid, wait)| map.get(&uid).map(|new| (*new, wait)))
+            .collect();
         let explore_last = std::mem::take(self.explore_last.get_mut());
         *self.explore_last.get_mut() = explore_last
             .into_iter()
@@ -4901,6 +4915,9 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        self.waited
+            .get_mut()
+            .retain(|_, (turn, _)| turn.saturating_add(1) >= g.turn);
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -5104,6 +5121,7 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
+            waited: self.waited.borrow().get(&uid).copied(),
             patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
         }
     }
@@ -5163,6 +5181,10 @@ impl BasicAi {
                 self.last_path_step_from.borrow_mut().remove(&uid);
             }
         }
+        match state.waited {
+            Some(wait) => self.waited.get_mut().insert(uid, wait),
+            None => self.waited.get_mut().remove(&uid),
+        };
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
         if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
@@ -6775,6 +6797,9 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
+                    "great_general" | "great_admiral" | "comandante_general" => {
+                        self.commander_step(g, pid, uid)
+                    }
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),
@@ -6788,6 +6813,9 @@ impl BasicAi {
                     break;
                 }
                 took_a_turn = true;
+                if self.is_waiting(g, uid) {
+                    break;
+                }
             }
             if !took_a_turn {
                 self.hold_stood_down_unit(g, pid, uid);
@@ -7274,6 +7302,32 @@ impl BasicAi {
         true
     }
 
+    /// `next` on the unit's road costs more than it has left today, so it stays where it is and
+    /// goes on tomorrow: any other tile would only be nearer in a straight line. To whoever
+    /// sent it that is a step taken, and it keeps its errand. The loop over the unit's steps
+    /// ends there, by [`Self::is_waiting`].
+    ///
+    /// A rested unit can always pay for one step, so a night is enough. If it was not (a live
+    /// unit can have less Movement than we think it has), the unit does not wait there again.
+    pub(crate) fn waits_for_tomorrow(&self, g: &Game, uid: u32, next: Pos) -> bool {
+        let unit = &g.units[&uid];
+        if unit.moves_left <= 0.0 || g.step_movement_shortfall(uid, next).is_none() {
+            return false;
+        }
+        let mut waited = self.waited.borrow_mut();
+        if waited.get(&uid) == Some(&(g.turn.wrapping_sub(1), unit.pos)) {
+            return false;
+        }
+        waited.insert(uid, (g.turn, unit.pos));
+        true
+    }
+
+    /// Whether the unit has decided this turn to go on tomorrow from where it stands.
+    pub(crate) fn is_waiting(&self, g: &Game, uid: u32) -> bool {
+        let here = g.units.get(&uid).map(|unit| (g.turn, unit.pos));
+        here.is_some() && self.waited.borrow().get(&uid).copied() == here
+    }
+
     fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
         self.last_path_step_from
             .borrow()
@@ -7340,22 +7394,6 @@ impl BasicAi {
         if g.wdist(cur, target) <= stop_range {
             return false;
         }
-        // Experiment only: the road that takes the fewest turns, and a wait for
-        // tomorrow where its next step costs more than is left today.
-        if g.plans_by_turns(pid) {
-            if let Some(next) = g.route_step(uid, target, stop_range) {
-                if g.step_movement_shortfall(uid, next).is_some() {
-                    return false;
-                }
-                let march = self.spreading_abroad(g, pid, uid, target, stop_range);
-                if (!march || !self.revisits_this_turn(g.turn, uid, next, true))
-                    && g.can_move(uid, next)
-                    && self.path_move(g, pid, uid, next)
-                {
-                    return true;
-                }
-            }
-        }
         // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
         // from (69,19). The next frame finds the Missionary only one step
         // away at (69,18). Replanning sent it straight back to (69,19)
@@ -7365,6 +7403,16 @@ impl BasicAi {
         let march = self.spreading_abroad(g, pid, uid, target, stop_range);
         let turn = g.turn;
         let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
+        // The road first: it is the one of fewest turns, over water or around it. What
+        // follows is for a road that is shut just now, or that there is not.
+        if let Some(next) = g.route_step(uid, target, stop_range) {
+            if self.waits_for_tomorrow(g, uid, next) {
+                return true;
+            }
+            if fresh(next) && g.can_move(uid, next) && self.path_move(g, pid, uid, next) {
+                return true;
+            }
+        }
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7381,9 +7429,7 @@ impl BasicAi {
         // non-improving neighbours are dropped here rather than re-sorted
         // behind the dry ones — otherwise a dry tile that moves away from the
         // target would cut off the improving water tiles behind it and the
-        // unit would simply stop. A water step is still reachable: it sorts
-        // last, and the A* fallback below is untouched, so a genuine ocean
-        // crossing still happens when no dry neighbour makes progress.
+        // unit would simply stop. A water step is still reachable: it sorts last.
         let prefer_dry =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         if prefer_dry {
@@ -7398,23 +7444,16 @@ impl BasicAi {
             if g.wdist(next, target) >= g.wdist(cur, target) {
                 break; // sorted: no remaining neighbor makes progress
             }
-            // A neighbor can still be refused (stacking, ZOC); try the next
-            // improving tile before paying for A*.
+            // A neighbor can still be refused (stacking, ZOC); try the next.
             if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
 
-        // The common case above stays as cheap as the original greedy AI;
-        // invoke A* only when no legal neighbor makes geometric progress.
-        if let Some(next) = g
-            .route_step(uid, target, stop_range)
-            .filter(|p| g.can_move(uid, *p))
+        if g.route_step(uid, target, stop_range)
+            .is_some_and(|next| g.can_move(uid, next))
         {
-            if fresh(next) && self.path_move(g, pid, uid, next) {
-                return true;
-            }
-            // A peer can take the A* tile first; sidestep at equal distance so
+            // A peer can take the road's tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
@@ -7759,6 +7798,16 @@ impl BasicAi {
     }
 
     pub(crate) fn rock_band_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        self.rock_band_step_with_reachable(g, pid, uid, self.band_plays_what_it_can_reach)
+    }
+
+    pub(crate) fn rock_band_step_with_reachable(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reachable_fallback: bool,
+    ) -> bool {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
@@ -7783,7 +7832,7 @@ impl BasicAi {
             // higher-level stage is on the tour.
             can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
-        let acted = if self.band_plays_what_it_can_reach {
+        let acted = if reachable_fallback {
             self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
             self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)

@@ -222,6 +222,31 @@ impl Game {
             .find(|way| (way.origin, way.dest) == (origin, dest))
     }
 
+    /// The same while its Trader walks it.
+    pub(super) fn way_on_the_road(&self, origin: u32, dest: u32) -> Option<&RouteWay> {
+        self.kept_way(origin, dest).filter(|_| {
+            self.routes
+                .iter()
+                .any(|route| (route.origin, route.dest) == (origin, dest))
+        })
+    }
+
+    /// The tiles of a route's way, the city it leaves among them: of the way
+    /// it walks, or of the one it would take now. Where neither is known, of
+    /// the line between the two, and no way is shorter.
+    pub(in crate::game) fn route_length(&self, owner: usize, origin: &City, dest: &City) -> usize {
+        let steps = match self.way_on_the_road(origin.id, dest.id) {
+            Some(way) => way.tiles.len(),
+            None => self
+                .trade_route_way(owner, origin.pos, dest.pos)
+                .map_or(0, |way| way.tiles.len()),
+        };
+        1 + match steps {
+            0 => self.wdist(origin.pos, dest.pos) as usize,
+            _ => steps,
+        }
+    }
+
     /// Foreign routes that cross the City Center of `city` and go on. As one
     /// starts, the host adds it to `m_iNumForeignRoutesPassingThrough` of each
     /// foreign City Center on its way (`b59834`), the one it ends in too.

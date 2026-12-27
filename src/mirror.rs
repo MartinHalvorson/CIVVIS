@@ -55,7 +55,17 @@ use cities::*;
 mod city_power;
 mod climate_history;
 pub use climate_history::note_rivals_since;
+mod competition_prizes;
+pub use competition_prizes::CompetitionResults;
 mod dedication_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_search;
+#[cfg(target_arch = "wasm32")]
+pub use embedded_history::{
+    compact_embedded_history, embedded_cached_state, embedded_ledger_state,
+};
 mod era_history;
 pub use era_history::EraClock;
 mod great_people;
@@ -68,6 +78,7 @@ mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
 use native_city_rules::NativeCityRules;
+mod plot_index;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -219,6 +230,10 @@ pub struct Plot {
     pub i: bool,
     #[serde(default)]
     pub fw: Option<bool>,
+    /// Whether Woods were ever planted here (`Plot:HasFeatureBeenAdded`). Absent
+    /// elsewhere, and in every log from before 2026-12-26.
+    #[serde(default)]
+    pub fa: bool,
     /// Improvement type name already built here, e.g. `IMPROVEMENT_FARM`.
     #[serde(default)]
     pub im: Option<String>,
@@ -450,15 +465,14 @@ pub struct Snapshot {
     pub turn: u32,
     pub width: i32,
     pub height: i32,
-    revealed: BTreeMap<(i32, i32), Plot>,
-    /// The turn and frame each plot's record was written. `revealed` accumulates and
-    /// never forgets, so a plot last exported forty turns ago still sits in it
-    /// looking exactly like one exported this turn — fine for terrain, which
-    /// does not change, and wrong for anything read as the host's CURRENT
-    /// answer. [`apply_observed_plot_yields`] uses this to refuse a stale
-    /// reading rather than pay a tile what it paid before the sweep that
+    /// Every plot ever exported, with the turn and frame its record was written.
+    /// This accumulates and never forgets, so a plot last exported forty turns ago
+    /// still sits in it looking exactly like one exported this turn — fine for
+    /// terrain, which does not change, and wrong for anything read as the host's
+    /// CURRENT answer. [`apply_observed_plot_yields`] uses the turn to refuse a
+    /// stale reading rather than pay a tile what it paid before the sweep that
     /// dropped it.
-    stamped: BTreeMap<(i32, i32), (u32, u32)>,
+    revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
 }
@@ -501,8 +515,9 @@ impl Snapshot {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
         for plot in &chunk.plots {
-            self.revealed.insert((plot.x, plot.y), plot.clone());
-            self.stamped.insert((plot.x, plot.y), (chunk.turn, frame));
+            let written = (chunk.turn, frame);
+            self.revealed
+                .insert((plot.x, plot.y), plot.clone(), written);
         }
     }
 
@@ -511,9 +526,9 @@ impl Snapshot {
     /// sweep was missed by it — a truncated chunk, a dropped line — and what it
     /// says about the host right now is a guess.
     pub fn is_current(&self, pos: (i32, i32)) -> bool {
-        self.stamped
-            .get(&pos)
-            .is_some_and(|&(turn, _)| turn >= self.turn)
+        self.revealed
+            .known(&pos)
+            .is_some_and(|known| known.written().0 >= self.turn)
     }
 
     pub fn plot(&self, pos: (i32, i32)) -> Option<&Plot> {
@@ -523,48 +538,45 @@ impl Snapshot {
     /// A plot observation new enough to be evidence for an intervening order.
     /// Unlike `plot`, a cached observation from an earlier turn is not proof.
     pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
-        self.stamped
-            .get(&pos)
-            .filter(|&&(observed, _)| observed >= turn)
-            .and_then(|_| self.plot(pos))
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 >= turn)
+            .map(plot_index::Known::plot)
     }
 
     /// Only a later board of this same turn can witness a change before
     /// rollover. An unstamped opening sweep always has frame zero.
     pub fn plot_later_in_turn(&self, pos: (i32, i32), turn: u32, frame: u32) -> Option<&Plot> {
-        let &(observed, board) = self.stamped.get(&pos)?;
-        if observed == turn && board > frame {
-            self.plot(pos)
-        } else {
-            None
-        }
+        self.revealed
+            .known(&pos)
+            .filter(|known| known.written().0 == turn && known.written().1 > frame)
+            .map(plot_index::Known::plot)
     }
 
     /// Record a finished improvement (an `improved` event) on an already revealed
     /// plot. Returns false when the plot is not revealed; the event says nothing
     /// about terrain, so it cannot reveal one.
     pub fn set_improvement(&mut self, pos: (i32, i32), im: &str) -> bool {
-        match self.revealed.get_mut(&pos) {
-            Some(plot) => {
-                if plot.im.as_deref() != Some(im) {
-                    plot.io = None;
-                    // This completion rewrites the type, without a matching
-                    // observation of that improvement's pillage state.
-                    if let Some(stamp) = self.stamped.get_mut(&pos) {
-                        stamp.1 = 0;
-                    }
-                }
-                plot.im = Some(im.to_string());
-                // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
-                // measured before this improvement existed; keeping it would
-                // make the host-to-model correction below cancel the very Farm
-                // that was just finished, because the model has it and the
-                // reading does not. The next sweep brings a matching pair.
-                plot.yl = None;
-                true
-            }
-            None => false,
+        let Some(plot) = self.revealed.get_mut(&pos) else {
+            return false;
+        };
+        let new = plot.im.as_deref() != Some(im);
+        if new {
+            plot.io = None;
         }
+        plot.im = Some(im.to_string());
+        // ⚠ AND THE PLOT'S YIELD READING GOES WITH IT. The tuple was
+        // measured before this improvement existed; keeping it would
+        // make the host-to-model correction below cancel the very Farm
+        // that was just finished, because the model has it and the
+        // reading does not. The next sweep brings a matching pair.
+        plot.yl = None;
+        // This completion rewrites the type, without a matching
+        // observation of that improvement's pillage state.
+        if let Some(written) = self.revealed.written_mut(&pos).filter(|_| new) {
+            written.1 = 0;
+        }
+        true
     }
 
     /// Every plot this seat has revealed, in offset coordinates.
@@ -734,7 +746,8 @@ pub fn snapshot_from_events_at(
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, _))) = selected {
-        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+        let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
     }
@@ -800,6 +813,15 @@ fn state_line_can_match_turn(line: &str, turn: Option<u32>) -> bool {
         .is_none_or(|found| found == want)
 }
 
+/// A cached lexical hint is valid only for the current journal and range.
+fn cached_turn_hint(raw: &str, range: (usize, usize), want: u32) -> Option<bool> {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
+        Some(read.possible_turn(range, &[want.to_string()]))
+    })
+}
+
 /// Reject an old state's lexical turn hints before the unchanged exact
 /// classifier/header parser. Hints belong only to the raw log currently held
 /// by EventsRead; a retained older buffer uses the original path.
@@ -807,12 +829,7 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    let possible = EVENTS_READ.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        Some(read.possible_turn(range, &[want.to_string()]))
-    });
-    if possible == Some(false) {
+    if cached_turn_hint(raw, range, want) == Some(false) {
         return false;
     }
     state_line_can_match_turn(&raw[range.0..range.1], turn)
@@ -958,12 +975,23 @@ struct EventsRead {
     generation: u64,
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
-    hits: std::collections::HashMap<String, NeedleHits>,
+    hits: crate::fast_map::FastMap<String, NeedleHits>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    recent: embedded_search::Recent,
+    #[cfg(any(target_arch = "wasm32", test))]
+    history: embedded_history::History,
     /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
-    turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
+    turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
-    combat_hints: std::collections::HashMap<(usize, usize), bool>,
+    combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
+    /// What the boards and blows of a prefix of the text already said, so the
+    /// next board reads only what is new.
+    deaths: host_deaths::Kept,
+    people: Option<great_people_used::Kept>,
+    climate: climate_history::Kept,
+    prizes: Option<competition_prizes::Kept>,
+    dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
     /// only if it independently read the same bytes and asked for the same
@@ -989,6 +1017,27 @@ impl EventsRead {
             || hints
                 .iter()
                 .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+    }
+
+    /// The lines of the kept text that contain `needle`.
+    fn lines_with(&mut self, needle: &str) -> std::rc::Rc<Vec<(usize, usize)>> {
+        let raw = self.text.as_str();
+        let found = self
+            .hits
+            .entry(needle.to_string())
+            .or_insert_with(|| NeedleHits {
+                scanned: 0,
+                lines: std::rc::Rc::new(Vec::new()),
+            });
+        if found.scanned < raw.len() {
+            let lines = std::rc::Rc::make_mut(&mut found.lines);
+            #[cfg(target_arch = "wasm32")]
+            let scanned = self.recent.hits(raw, found.scanned, needle, lines);
+            #[cfg(not(target_arch = "wasm32"))]
+            let scanned = line_hits(raw, found.scanned, needle, lines);
+            found.scanned = scanned;
+        }
+        found.lines.clone()
     }
 
     fn is_current_text(&self, raw: &str) -> bool {
@@ -1023,7 +1072,65 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
     result
 }
 
+/// Feed one incremental board export to the standalone decision engine.
+/// All readers see the same prefix until the host submits another frame.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if reset || slot.as_ref().is_none_or(|read| read.path != path) {
+            SNAPSHOT_PREFIX.with(|prefix| *prefix.borrow_mut() = None);
+            let generation = EVENTS_GENERATION.with(|counter| {
+                counter.set(counter.get() + 1);
+                counter.get()
+            });
+            *slot = Some(EventsRead {
+                path: path.to_owned(),
+                text: Default::default(),
+                generation,
+                hits: Default::default(),
+                recent: Default::default(),
+                history: Default::default(),
+                turn_hints: Default::default(),
+                combat_hints: Default::default(),
+                deaths: Default::default(),
+                people: None,
+                climate: Default::default(),
+                prizes: None,
+                dedications: Default::default(),
+                requested_state: None,
+            });
+        }
+        let read = slot.as_mut().unwrap();
+        let text = std::rc::Rc::make_mut(&mut read.text);
+        let from = text.len();
+        // Settled turns leave the log, so it soon stops growing. Doubling it
+        // would hold twice the room, and the game never gives memory back.
+        if text.capacity() - from <= lines.len() {
+            text.reserve_exact(lines.len() + (256 << 10));
+        }
+        text.push_str(lines);
+        if !lines.is_empty() && !lines.ends_with('\n') {
+            text.push('\n');
+        }
+        if text.len() > from {
+            read.recent.append(text, from);
+        }
+    });
+}
+
 fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
+    // The planner inside the game has no file. Its log is what it was sent.
+    #[cfg(any(target_arch = "wasm32", test))]
+    if let Some(text) = EVENTS_READ.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|read| read.path == path && (cfg!(target_arch = "wasm32") || !path.exists()))
+            .map(|read| read.text.clone())
+    }) {
+        return Ok(text);
+    }
+
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
     let len = std::fs::metadata(path)?.len();
@@ -1106,8 +1213,17 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             text: text.clone(),
             generation,
             hits: Default::default(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            recent: Default::default(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            deaths: Default::default(),
+            people: None,
+            climate: Default::default(),
+            prizes: None,
+            dedications: Default::default(),
             requested_state: None,
         })
     });
@@ -1156,26 +1272,8 @@ fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize,
     EVENTS_READ
         .with(|cell| {
             let mut slot = cell.borrow_mut();
-            let read = slot.as_mut()?;
-            if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
-                return None;
-            }
-            let found = read
-                .hits
-                .entry(needle.to_string())
-                .or_insert_with(|| NeedleHits {
-                    scanned: 0,
-                    lines: std::rc::Rc::new(Vec::new()),
-                });
-            if found.scanned < raw.len() {
-                found.scanned = line_hits(
-                    raw,
-                    found.scanned,
-                    needle,
-                    std::rc::Rc::make_mut(&mut found.lines),
-                );
-            }
-            Some(found.lines.clone())
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            Some(read.lines_with(needle))
         })
         .unwrap_or_else(|| {
             let mut lines = Vec::new();
@@ -1602,10 +1700,25 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
         .iter()
         .rev()
         .copied()
-        .filter(|&range| state_line_can_match_turn_in_log(raw, range, Some(turn)))
+        .filter(|&range| {
+            // The Workshop decodes the whole board immediately below and
+            // checks its required top-level turn. Keep the lexical rejection
+            // (including escaped or nested keys), but avoid walking the entire
+            // board twice just to deserialize that same turn as a header.
+            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+            if let Some(possible) = cached_turn_hint(raw, range, turn) {
+                return possible;
+            }
+            state_line_can_match_turn_in_log(raw, range, Some(turn))
+        })
         .find_map(|(start, end)| {
             let state = state_from_json(&raw[start..end]).ok()?;
-            (state.turn == turn).then_some(((start, end), state))
+            if state.turn != turn {
+                return None;
+            }
+            #[cfg(target_arch = "wasm32")]
+            embedded_history::remember(raw, (start, end), &state);
+            Some(((start, end), state))
         })
 }
 
@@ -1774,17 +1887,35 @@ fn native_base_game_with_rules(
                 return game.clone_for_native_rebuild();
             }
         }
-        let mut game = crate::game::Game::new(
-            key.players,
-            key.width,
-            key.height,
-            key.seed,
-            500,
-            key.city_states,
+        let change = |rules: &mut crate::rules::RuleSheet| {
+            rules.enable_unknown_terrain();
+            key.city_rules.apply(rules);
+        };
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+        let mut game = {
+            let mut game = crate::game::Game::new(
+                key.players,
+                key.width,
+                key.height,
+                key.seed,
+                500,
+                key.city_states,
+            );
+            change(game.edit_rules());
+            game
+        };
+        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+        let mut game = crate::game::Game::empty_mirror(
+            crate::game::GameOptions::new(
+                key.players,
+                key.width,
+                key.height,
+                key.seed,
+                500,
+                key.city_states,
+            ),
+            change,
         );
-        let rules = game.edit_rules();
-        rules.enable_unknown_terrain();
-        key.city_rules.apply(rules);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1852,6 +1983,19 @@ fn rebuild_game_with_rules(
     city_states: usize,
     city_rules: NativeCityRules,
 ) -> crate::game::Game {
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, city_rules);
+    apply_tile_memory(&mut game, snapshot);
+    game
+}
+
+/// The board of [`rebuild_game`] before the seat remembers any of it.
+fn rebuild_ground(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
         snapshot.width,
@@ -1860,8 +2004,9 @@ fn rebuild_game_with_rules(
         city_states,
         city_rules,
     );
-
-    apply_terrain(&mut game, snapshot);
+    // The embedded template is blank, see `Game::empty_mirror`.
+    let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+    board::lay_terrain(&mut game, snapshot, blank);
     game
 }
 
@@ -2713,6 +2858,11 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// Each player's own difficulty, by the host's player id. A Hot Seat table
+    /// can have us at Prince and its computer players at Emperor; `difficulty`
+    /// is the game's one value and says Prince. Empty outside Hot Seat.
+    #[serde(default)]
+    pub player_difficulties: Vec<String>,
     /// The actual ruleset reported by the seat. Older logs may omit it.
     #[serde(default)]
     pub ruleset: Option<String>,
@@ -3254,6 +3404,8 @@ const RIVAL_KEYS: &[&str] = &[
     "our_grievances_against_them",
     "grievances_against_us",
     "grievance_change_per_turn",
+    "alliance_offers",
+    "joint_war_targets",
     "alliance_type",
     "alliance_level",
     "alliance_turns_left",
@@ -3389,7 +3541,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
-        "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
+        "culture", "public_stats", "score", "dvp", "favor", "request_aid_cost", "congress_dvp",
         "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
@@ -3743,6 +3895,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
 }
 
 pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
+    // Deployed orders use the same typed state but do not display the
+    // companion's schema-gap diagnostics. Decode directly on the common path.
+    // Retain the normal decoder for old recordings with duplicate keys.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Ok(state) = serde_json::from_str::<StateSnapshot>(line) {
+        return Ok(state);
+    }
+
     let value: serde_json::Value = serde_json::from_str(line)?;
     let schema_gaps = state_schema_gaps(&value);
     let mut state: StateSnapshot = serde_json::from_value(value)?;
@@ -3781,16 +3941,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     // Only combat evidence visible at the selected frame belongs to it.
     // In the old dispatch, a line naming both strings was processed for a
     // death before state selection, so include the selected byte itself.
-    let mut deaths = host_deaths::HostDeaths::default();
-    for &range in line_ranges_containing_rc(&raw, "\"combat\"")
-        .iter()
-        .take_while(|&&(start, _)| start <= best_start)
-    {
-        if combat_line_may_match_in_log(&raw, range) {
-            deaths.observe(&raw[range.0..range.1]);
-        }
-    }
-    state.confirmed_unit_deaths = deaths.through(state.turn);
+    state.confirmed_unit_deaths = host_deaths::through(&raw, best_start, state.turn);
 
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
@@ -3826,6 +3977,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
     state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
+    competition_prizes::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
@@ -4152,20 +4304,28 @@ fn civvis_node_name<T>(
     // `government_plaza` and nothing else; if two entries shared the stem this refuses
     // rather than picking one, because a confident wrong translation is what this
     // whole file exists to prevent. The boundary check stops `dam` matching `damascus`.
-    let mut matches = table
-        .keys()
-        .filter(|known| {
-            known
-                .as_str()
-                .strip_prefix(base.as_str())
-                .is_some_and(|rest| rest.starts_with('_'))
-        })
-        .map(|known| known.as_str().to_string());
+    let mut stem = base;
+    stem.push('_');
+    let mut matches = table.keys_beginning(&stem);
     let only = matches.next()?;
-    if matches.next().is_some() {
-        return None;
+    matches.next().is_none().then(|| only.to_string())
+}
+
+/// [`civvis_node_name`] for a name out of a list of all that a city can make. It
+/// says of what kind it is, and no table holds the name of another kind.
+fn named_as<T>(
+    table: &crate::specmap::SpecMap<T>,
+    civ6: &str,
+    prefix: &'static str,
+) -> Option<String> {
+    let other_kind = ["UNIT_", "BUILDING_", "DISTRICT_", "PROJECT_"]
+        .iter()
+        .any(|kind| *kind != prefix && civ6.starts_with(kind));
+    if other_kind {
+        None
+    } else {
+        civvis_node_name(table, civ6, prefix)
     }
-    Some(only)
 }
 
 /// What a reconstruction produced, including what it could NOT translate.
@@ -4367,6 +4527,9 @@ fn civvis_unit_name_unqualified(civ6: &str) -> Option<String> {
 /// spellings.  Construction and persistent sync must share this exact lookup;
 /// otherwise a unique unit visible at startup vanishes on the next state update.
 fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<String> {
+    if is_great_person(civ6) {
+        return None;
+    }
     let direct = civvis_unit_name(civ6);
     if rules.units.contains_key(&direct) {
         return Some(direct);
@@ -4426,9 +4589,9 @@ const GREAT_PERSON_PREFIX: &str = "great";
 ///
 /// ★★★★ **CIVVIS MODELS GREAT PEOPLE AS NAMED INDIVIDUALS, NOT AS UNITS.**
 /// `data/great_people.json` holds 29 of them (`hypatia`, `isaac_newton`, …) while
-/// `data/units.json` has 83 entries and none of `general`, `prophet`, `merchant`,
+/// `data/units.json` had 83 entries and none of `general`, `prophet`, `merchant`,
 /// `scientist`, `engineer`, `admiral`, `artist`, `writer` or `musician`. So every
-/// `UNIT_GREAT_*` standing on the board fails the ruleset lookup — 13 sightings of
+/// `UNIT_GREAT_*` standing on the board failed the ruleset lookup — 13 sightings of
 /// `UNIT_GREAT_GENERAL` in run `civvis-20260731T114437Z`, beside 162 genuinely
 /// untranslatable `UNIT_AZTEC_EAGLE_WARRIOR`.
 ///
@@ -4445,6 +4608,11 @@ const GREAT_PERSON_PREFIX: &str = "great";
 /// being counted as a bridge defect on the live run `civvis-20260731T172058Z` —
 /// `unmapped: UNIT_COMANDANTE_GENERAL`, which reads as "add a vocabulary entry" when
 /// there is no entry to add. See [`GREAT_PERSON_UNIQUES`].
+///
+/// Since 2026-12-26 a simulated game has Great Generals and Admirals as units of its
+/// own. The host's stay off a live board all the same: it says what they do to the
+/// units beside them (`mirror/great_commanders.rs`), and the orders of a live seat
+/// move them.
 fn is_great_person(civ6: &str) -> bool {
     if GREAT_PERSON_UNIQUES.contains(&civ6) {
         return true;
@@ -4803,8 +4971,11 @@ fn host_previews_on(
     let Ok(raw) = read_events(path) else {
         return previews;
     };
-    for line in lines_containing(&raw, "\"preview\"") {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+    // Every blow of the game was previewed. Read those of this turn only.
+    let mut lines = line_ranges_containing(&raw, "\"preview\"");
+    retain_possible_turns(&raw, &mut lines, &[turn]);
+    for (start, end) in lines {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&raw[start..end]) else {
             continue;
         };
         if event.get("kind").and_then(|k| k.as_str()) != Some("preview") {
@@ -5241,6 +5412,13 @@ fn host_menus_from(
 ) -> HostMenus {
     let reading = |value: f64| (value.is_finite() && value >= 0.0).then_some(value);
     let mut out = HostMenus::default();
+    // Every city is offered much the same, so a row is translated once.
+    let mut keys = crate::fast_map::FastMap::<(&str, Option<u8>), Option<String>>::default();
+    let mut key_of = |row, formation| {
+        keys.entry((row, formation))
+            .or_insert_with(|| host_production_key(rules, row, formation))
+            .clone()
+    };
     for (cid, civ6_id) in city_ids {
         let Some(city) = cities.iter().find(|city| city.id == *civ6_id) else {
             continue;
@@ -5254,7 +5432,7 @@ fn host_menus_from(
             let mut plots: BTreeMap<crate::name::Name, BTreeSet<crate::Pos>> = BTreeMap::new();
             let mut saved = BTreeMap::new();
             for row in menu {
-                let Some(key) = host_production_key(rules, &row.t, row.f) else {
+                let Some(key) = key_of(&row.t, row.f) else {
                     continue;
                 };
                 // Saved work on a paused unit, building or project. A district's
@@ -5329,7 +5507,7 @@ fn host_menus_from(
             let translated: BTreeMap<String, crate::game::HostPurchaseEntry> = menu
                 .iter()
                 .filter_map(|row| {
-                    host_production_key(rules, &row.t, None).map(|key| {
+                    key_of(&row.t, None).map(|key| {
                         (
                             key,
                             crate::game::HostPurchaseEntry {
@@ -6580,17 +6758,17 @@ fn civvis_production_item(
     if civ6.is_empty() {
         return None;
     }
-    if let Some(name) = civvis_node_name(&rules.units, civ6, "UNIT_") {
+    if let Some(name) = named_as(&rules.units, civ6, "UNIT_") {
         return Some(crate::game::Item::Unit {
             unit: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.buildings, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.buildings, civ6, "BUILDING_") {
         return Some(crate::game::Item::Building {
             building: crate::name::Name::new(&name),
         });
     }
-    if let Some(name) = civvis_node_name(&rules.wonders, civ6, "BUILDING_") {
+    if let Some(name) = named_as(&rules.wonders, civ6, "BUILDING_") {
         return Some(crate::game::Item::Wonder {
             wonder: crate::name::Name::new(&name),
             pos: centre.unwrap_or((0, 0)),
@@ -6622,7 +6800,7 @@ fn civvis_production_item(
     if let Some(name) = project_alias
         .filter(|name| rules.projects.contains_key(name))
         .map(str::to_string)
-        .or_else(|| civvis_node_name(&rules.projects, civ6, "PROJECT_"))
+        .or_else(|| named_as(&rules.projects, civ6, "PROJECT_"))
     {
         return Some(crate::game::Item::Project {
             project: crate::name::Name::new(&name),
@@ -6642,7 +6820,7 @@ fn civvis_production_item(
     // Nothing is invented here: Civilization VI assigns the plot when the district
     // is placed, and the export now carries it. Still None when the plot is absent,
     // because refusing to guess was never the wrong half.
-    if let Some(name) = civvis_node_name(&rules.districts, civ6, "DISTRICT_") {
+    if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
             .find(|d| d.kind.eq_ignore_ascii_case(civ6))
@@ -7450,6 +7628,8 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// [`HostPass::laid`].
+    laid: Option<u64>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
     /// fallback. A throwaway on the rebuild path, which has no predecessor.
     last_treasury: &'a mut Option<(u32, f64)>,
@@ -7472,6 +7652,9 @@ pub(crate) struct HostPass {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    /// Where the map's write history stood when the rebuild had laid the ground and
+    /// grown its frontier. The board phase restores what was written since.
+    laid: Option<u64>,
 }
 
 impl<'a> HostStepCtx<'a> {
@@ -7498,6 +7681,7 @@ impl<'a> HostStepCtx<'a> {
             max_turns: pass.max_turns,
             frontier_depth: pass.frontier_depth,
             skip_terrain: pass.skip_terrain,
+            laid: pass.laid,
             last_treasury,
         }
     }
@@ -7617,6 +7801,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
             ("great_people_used", BOTH, great_people_used::apply),
+            ("competition_prizes", BOTH, competition_prizes::apply),
             ("great_commanders", BOTH, great_commanders::apply),
             ("emergencies", BOTH, emergencies::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
@@ -7731,7 +7916,14 @@ fn step_seat_victories(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_difficulty(ctx: &mut HostStepCtx<'_>) {
-    if let Some(difficulty) = civvis_difficulty(&ctx.state.seat.difficulty)
+    // Where the players' own levels differ, the board plays the hardest: what the
+    // rivals are paid is what our rules and forecasts answer. A player below it is
+    // set apart ([`apply_player_difficulties`]).
+    let hardest = rivals::player_levels(ctx.game, ctx.state)
+        .and_then(|levels| levels.into_iter().max_by_key(|&(_, order)| order))
+        .map(|(difficulty, _)| difficulty);
+    if let Some(difficulty) = hardest
+        .or_else(|| civvis_difficulty(&ctx.state.seat.difficulty))
         .filter(|difficulty| ctx.game.rules.difficulties.contains_key(difficulty))
     {
         ctx.game.difficulty = difficulty;
@@ -7915,9 +8107,34 @@ fn step_host_competitions(ctx: &mut HostStepCtx<'_>) {
     apply_host_competitions(ctx.game, ctx.state);
 }
 
+/// The only Special Session a live seat can ask for is its own disaster aid.
+/// The host accepts a player and a discussion type. It supplies no request
+/// number or city. Keep this local id separate from simulated emergencies.
+pub const HOST_AID_REQUEST: u32 = u32::MAX;
+
 fn step_diplomatic_favor(ctx: &mut HostStepCtx<'_>) {
+    let pending = &mut ctx.game.pending_emergencies;
+    pending.retain(|p| p.id != HOST_AID_REQUEST);
     if let Some(favor) = ctx.state.favor.filter(|favor| favor.is_finite()) {
         ctx.game.players[0].diplomatic_favor = favor;
+        if ctx.state.frame == 0
+            && ctx.state.request_aid_cost == Some(crate::game::SPECIAL_SESSION_FAVOR)
+        {
+            // Let requests_open_to and the strategy decide if we can pay.
+            // Never carry an old menu onto a new board or a combat replan.
+            pending.push(crate::game::EmergencyProposal {
+                id: HOST_AID_REQUEST,
+                kind: "send_aid".into(),
+                target: 0,
+                city: 0,
+                original_owner: 0,
+                eligible: BTreeSet::new(),
+                requested: ctx.state.turn,
+                religion: None,
+                called_by: None,
+                taken_from: None,
+            });
+        }
     }
 }
 
@@ -7936,7 +8153,11 @@ fn step_terrain(ctx: &mut HostStepCtx<'_>) {
     if ctx.skip_terrain {
         return;
     }
-    apply_terrain(ctx.game, ctx.snapshot);
+    match ctx.laid {
+        // The memory follows two steps down, with the borders.
+        Some(laid) => board::restore_terrain(ctx.game, ctx.snapshot, laid),
+        None => apply_terrain(ctx.game, ctx.snapshot),
+    }
     if ctx.mode == MirrorMode::Sync {
         // Terrain that was already known does not change, but the frontier has
         // to be recomputed because its edge just moved. The rebuild grows its
@@ -8081,9 +8302,11 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_host_treaties(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
     apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_player_difficulties(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {
@@ -8199,6 +8422,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
                 tile.still_walked = submerged;
             }
             tile.fallout_until = plot.fo.unwrap_or(0);
+            tile.second_growth = plot.fa;
         }
     }
 }
@@ -8246,7 +8470,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_rules(
+    let mut game = rebuild_ground(
         snapshot,
         players.max(2),
         seed,
@@ -8261,6 +8485,7 @@ pub fn rebuild_from_state(
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     game.clear_mirror_cities();
 
     // ⚠ ONE ORDERED STEP LIST, WALKED BY BOTH PASSES. Everything this function
@@ -8275,6 +8500,7 @@ pub fn rebuild_from_state(
         // The bisect switch belongs to the sync path; a rebuild always applies
         // terrain.
         skip_terrain: false,
+        laid: None,
     };
     // A rebuild has no predecessor to difference a treasury against, so the
     // derived-income fallback has nothing to keep and this is never read back.
@@ -8372,6 +8598,13 @@ pub fn rebuild_from_state(
     // without assigning land, water, yields, or a continent underneath. An order the
     // real terrain cannot support is refused by Civilization VI and counted.
     grow_frontier(&mut game, snapshot, frontier_depth);
+    let pass = HostPass {
+        laid: Some(game.map.tiles.start_history()),
+        ..pass
+    };
+    // The seat's memory of the ground and the cities is written whole in the board
+    // phase (`tile_memory`, `city_memory`).
+    game.hold_the_memory(true);
 
     // The seat's own economy readings, still before the board. See
     // `HOST_STATE_STEPS`.
@@ -8719,7 +8952,8 @@ pub fn rebuild_from_state(
         if foreign_spy_is_hidden(owner, &name) {
             return None;
         }
-        if !game.rules.units.contains_key(&name) {
+        let great_person = is_great_person(&u.kind);
+        if !great_person && !game.rules.units.contains_key(&name) {
             // ★★★★ WHAT IT REPLACES, rather than nothing at all.
             //
             // A rival's unique unit is untranslatable and was therefore DISCARDED.
@@ -8765,11 +8999,11 @@ pub fn rebuild_from_state(
                 }
             }
         }
-        if !game.rules.units.contains_key(&name) {
-            // A Great Person is not a unit CIVVIS failed to name, it is a unit CIVVIS
-            // does not model — see `is_great_person`. Reported apart so the
-            // translation count stays a translation count.
-            if is_great_person(&u.kind) {
+        if great_person || !game.rules.units.contains_key(&name) {
+            // A Great Person is not a unit CIVVIS failed to name, it is one the host
+            // keeps — see `is_great_person`. Reported apart so the translation count
+            // stays a translation count.
+            if great_person {
                 dropped.push(format!("{}@{},{}:great_person", u.kind, u.x, u.y));
                 // ★★★★ NOT ON THE BOARD, BUT ON THE GROUND. The plot it stands on
                 // is occupied in the host's civilian layer, and a board that shows
@@ -9096,6 +9330,8 @@ pub fn rebuild_from_state(
             }
         }
     }
+
+    game.hold_the_memory(false);
 
     // Every whole-board pass, now that every city and unit — ours, the rivals'
     // and the minors' — is planted. See `HOST_STATE_STEPS`.
@@ -9790,6 +10026,7 @@ impl LiveMirror {
             max_turns: 0,
             frontier_depth,
             skip_terrain,
+            laid: None,
         };
         self.turns_synced += 1;
         for gap in &state.schema_gaps {
@@ -10818,7 +11055,13 @@ mod tests;
 mod transient_refusal_tests;
 
 #[cfg(test)]
+mod node_names_tests;
+
+#[cfg(test)]
 mod host_fact_tests;
+
+#[cfg(test)]
+mod host_alliance_tests;
 
 #[cfg(test)]
 mod garrison_fortify_quote_tests;
@@ -10878,6 +11121,8 @@ mod foreign_district_parent_tests;
 #[cfg(test)]
 mod defending_district_observation_tests;
 
+#[cfg(test)]
+mod grown_tiles_tests;
 #[cfg(test)]
 mod improvement_owner_tests;
 

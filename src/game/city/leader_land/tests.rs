@@ -290,3 +290,82 @@ fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
         paid(None, None, Some("wheat"))
     );
 }
+
+/// Nine live games of this Catherine: 0 or 1 Culture on 58 readings of a luxury
+/// apart from both, by the luxury, and 2 more on 41 of one beside either.
+#[test]
+fn the_second_catherine_is_paid_for_luxuries_beside_a_theater_square_or_a_chateau() {
+    let culture = |leader: Option<&str>, on: (&str, &str), beside: &[&str], pillaged: bool| {
+        let (mut g, plot, _) = land_of("France");
+        if let Some(leader) = leader {
+            let host = Arc::make_mut(&mut g.host);
+            Arc::make_mut(&mut host.observed_leader_types).insert(0, leader.into());
+        }
+        let near: Vec<Pos> = (g.nbrs(plot).into_iter())
+            .filter(|pos| g.city_at(*pos).is_none())
+            .collect();
+        for (what, pos) in beside.iter().zip(near) {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            match *what {
+                "chateau" => tile.improvement = Some(crate::name!("chateau")),
+                district => tile.district = Some(Name::new(district)),
+            }
+            tile.pillaged = pillaged;
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(Name::new(on.0));
+        tile.improvement = Some(Name::new(on.1));
+        g.modeled_tile_yields(plot).culture
+    };
+    let second = Some("LEADER_CATHERINE_DE_MEDICI_ALT");
+    let wine = ("wine", "plantation");
+    let plain = culture(second, wine, &[], false);
+    for (beside, pays) in [
+        (&["theater_square"][..], 2.0),
+        (&["chateau"], 2.0),
+        (&["chateau", "theater_square", "chateau"], 2.0),
+        (&["holy_site"], 0.0),
+    ] {
+        assert_eq!(culture(second, wine, beside, false) - plain, pays);
+        assert_eq!(culture(second, wine, beside, true) - plain, 0.0);
+        for other in [None, Some("LEADER_CATHERINE_DE_MEDICI")] {
+            assert_eq!(culture(other, wine, beside, false), plain);
+        }
+    }
+    let beside = &["theater_square"][..];
+    for apart in [("wine", "farm"), ("cattle", "pasture"), ("iron", "mine")] {
+        let bare = culture(second, apart, &[], false);
+        assert_eq!(culture(second, apart, beside, false), bare, "{apart:?}");
+    }
+}
+
+/// Nine live games of Roosevelt (Bull Moose), bare and improved plots: 2 Science
+/// or 2 Culture on every kind of Breathtaking plot with the neighbour, and none on
+/// a plot without the Appeal or without the neighbour.
+#[test]
+fn the_bull_moose_is_paid_for_a_breathtaking_view() {
+    let paid = |leader: &str, appeal: i32, beside: &[&str]| {
+        let (mut g, plot, _) = land_of("America");
+        Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        for (at, what) in g.nbrs(plot).into_iter().zip(beside) {
+            let tile = g.map.tiles.get_mut(&at).unwrap();
+            match *what {
+                "forest" => tile.feature = Some(Name::new(what)),
+                "mountain" => tile.terrain = Name::new(what),
+                _ => tile.wonder = Some(Name::new(what)),
+            }
+        }
+        Arc::make_mut(&mut g.observed_appeal).insert(plot, appeal);
+        g.board_written();
+        let paid = g.modeled_tile_yields(plot);
+        (paid.science, paid.culture)
+    };
+    let his = "LEADER_T_ROOSEVELT";
+    assert_eq!(paid(his, 4, &[]), (0.0, 0.0));
+    assert_eq!(paid(his, 4, &["mountain", "mountain"]), (2.0, 0.0));
+    assert_eq!(paid(his, 4, &["forest", "pyramids"]), (0.0, 2.0));
+    assert_eq!(paid(his, 5, &["forest", "mountain"]), (2.0, 2.0));
+    assert_eq!(paid(his, 3, &["forest", "mountain"]), (0.0, 0.0));
+    let rider = "LEADER_T_ROOSEVELT_ROUGHRIDER";
+    assert_eq!(paid(rider, 5, &["forest", "mountain"]), (0.0, 0.0));
+}

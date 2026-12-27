@@ -31,6 +31,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--quiet", "", "Print no progress."),
             flag("--trace", "", "Write every major's economy at set turns onto its row, as `trace`."),
             flag("--journal", "SEED,...", "Write the reasoning of these seeds' measured and pinned seats to OUT.journal.SEED.txt."),
+            flag("--journal-detail", "", "With --journal, keep the working under each decision too (candidates scored, each unit's steps), marked `·`."),
         ],
     ),
     (
@@ -65,6 +66,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--stock-civs", "", "Seat the same civilizations in every game."),
             flag("--victories", "LANE,...", "The victories that can be won."),
             flag("--victory-mask", "rotate:N | cycle:MASK,...", "Close some victories in each game, drawn from its seed: N of the five besides score, or the named masks in turn (lanes joined with +, or none). Still the standard shape."),
+            flag("--barbarian-difficulty", "RUNG", "The Barbarians' own rung, in place of Deity's."),
             flag("--no-native-competitions", "", "Hold no scored competitions, which pay Diplomatic Victory Points."),
             flag("--turn-structure", "simultaneous", "Every seat plans against the board as the turn began: faster, and a different game."),
             flag("--planners", "N", "The threads that plan a simultaneous turn; one for each major unless given."),
@@ -86,7 +88,6 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--handicap", "all | rivals", "Who plays with the rung's bonuses; `rivals` exempts the measured seats, as a live game does."),
             flag("--seat-civ", "CIV", "The civilization of every measured seat."),
             flag("--seat-pace", "", "The measured seats settle at the live seat's pace, which masks any gene that changes expansion."),
-            flag("--quick-roads", "WHO", "Experiment only: plan roads by turns, not tiles: 1 the measured seat, 2 everybody."),
             flag("--scout-walk", "N", "Experiment only: each tile of the walk takes N quarters of an uncovered tile from our explorers' goals."),
             flag("--first-eyes", "N", "Experiment only: the measured seat wants N land scouts up to turn 25."),
             flag("--gift-contact", "TURN", "Experiment only: the measured seat meets everybody on this turn, with no map."),

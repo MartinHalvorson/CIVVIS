@@ -75,9 +75,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
-      # One target failing should not deny the others a release; a
-      # partial set of downloads beats none, and the gap is visible on the
-      # release page.
+      # Get a result for every platform even if one fails. The publisher
+      # still needs the complete set and an Intel run of the final download.
       fail-fast: false
       matrix:
         include:
@@ -97,23 +96,13 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: civvis-macos-aarch64
-          # `macos-15-intel`, not `macos-13`: GitHub retired the macOS 13
-          # image, and a job asking for a retired label does not fail — it
-          # queues, and with `fail-fast: false` the other three legs go green
-          # around it, so the symptom is a release that looks fine and is
-          # missing exactly one download. Measured on the first dispatch:
-          # three targets built in under twelve minutes while this one sat
-          # unassigned for forty.
-          #
-          # ⚠ `timeout-minutes` DOES NOT BOUND THAT WAIT. It starts when a
-          # runner picks the job up, so a job no runner will ever claim is not
-          # covered by it at all; GitHub's own 24-hour queue limit is what
-          # eventually cancels one. This comment said the timeout killed it,
-          # and believing that is how run 31116714949 sat `queued` for 390
-          # hours before anybody looked (see the `publish` job below).
-          - os: macos-15-intel
+          # The 0.7.14 Intel compile took 48m37s, the ARM one 24m28s.
+          # Use an ARM host for both while keeping separate target libraries.
+          # The normal smoke tests run under Rosetta for the Intel target.
+          - os: macos-15
             target: x86_64-apple-darwin
             asset: civvis-macos-x86_64
+            cache_suffix: -arm64-host
     env:
       # What `civvis --version` answers. For the whole job: "Prove it runs"
       # calls cargo again, which would build again under another value. Empty on
@@ -146,19 +135,27 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-release-deps-v1-${{ matrix.target }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-release-deps-v1-${{ matrix.target }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}${{ matrix.cache_suffix }}
 
+      # Daily releases can still be building a site revision from before
+      # packed-viewer. Ask the checked-out manifest before passing that flag.
+      - name: Check whether this revision packs its viewer
+        shell: bash
+        run: |
+          if grep -q '^packed-viewer[[:space:]]*=' Cargo.toml; then
+            echo "VIEWER_FLAGS=--features=packed-viewer" >> "$GITHUB_ENV"
+          fi
       # The full `release` profile, not `ci`: this is the binary whose whole
       # selling point is speed, so it gets the single codegen unit and the LTO
       # pass that the test gate deliberately skips.
       - name: Build
-        run: cargo build --release --locked --bin civvis --target ${{ matrix.target }}
+        run: cargo build --release --locked --bin civvis ${{ env.VIEWER_FLAGS }} --target ${{ matrix.target }}
 
       # A binary that cannot play a game is not a release. This is cheap
       # (a small map, a few turns) and catches the class of failure where the
       # thing links fine and dies on first contact with its own embedded data.
       - name: Prove it runs
-        run: cargo run --release --locked --bin civvis --target ${{ matrix.target }} -- simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
+        run: cargo run --release --locked --bin civvis ${{ env.VIEWER_FLAGS }} --target ${{ matrix.target }} -- simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
 
       - name: Name it
         shell: bash
@@ -284,8 +281,32 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  # A test under Rosetta alone would lose the old Intel coverage. Run
+  # the finished download on real Intel hardware before publishing any
+  # of the five. Keep this runner label current. Run 31116714949 waited in
+  # the queue for 390 hours on a retired label. Timeout starts on assignment.
+  verify-intel:
     needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: civvis-macos-x86_64
+      - name: Play a game with the Intel Mac download
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          shasum -a 256 -c civvis-macos-x86_64.sha256
+          test "$(lipo -archs civvis-macos-x86_64)" = x86_64
+          chmod +x civvis-macos-x86_64
+          ./civvis-macos-x86_64 simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
+
+  publish:
+    needs: [build, verify-intel]
     # A pushed vX tag, or a daily release's `tag`. A native-candidate dispatch
     # has neither and never builds the matrix, so it never gets here.
     if: (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '') && inputs.native_source_sha == ''

@@ -44,7 +44,8 @@ pub const REPLAN_FRAMES: usize = 2;
 /// corrected is ever kept, and the view is dropped at the end of its frame.
 ///
 /// Only [`take_turn`] does this. The live Civilization VI seat calls
-/// [`plan_frame`] on its own mirror board and keeps nothing, as before.
+/// [`plan_frame`] on its own mirror board and has that board keep them for the
+/// length of the call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewYields {
     /// Kept between the plan's passes. What every production player does.
@@ -429,6 +430,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             break;
         }
         ai.finish_tournament_ballots(game, pid);
+        game.fortify_idle_soldiers(pid);
         if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }

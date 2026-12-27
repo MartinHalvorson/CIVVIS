@@ -41,7 +41,7 @@ fn building(kind: &str) -> Item {
 /// and its Library, Currency in hand), at peace, every queue holding `head`
 /// with nothing invested.
 fn empire(tag: &str, head: &Item) -> (Game, Vec<u32>) {
-    let (mut game, ranked) = emperor_empire(tag, 96_301);
+    let (mut game, ranked) = emperor_empire(tag, 96_309);
     for cid in &ranked {
         game.cities.get_mut(cid).unwrap().queue = vec![head.clone()];
     }

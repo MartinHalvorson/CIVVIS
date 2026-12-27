@@ -128,7 +128,17 @@ class SetupPage(unittest.TestCase):
     def test_site_lineup_explains_which_opponents_use_the_app(self):
         card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
         engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        intro = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
+        for fact in ("Additional Content → Mods", "version 13 or later", "all eight CIVVIS strategies",
+                     "unit tactics run inside the game", "version 12", "Civ VI moves the units",
+                     "desktop app", "Gathering Storm"):
+            self.assertIn(fact, intro)
+        for status in ("CIVVIS active", "Connected", "CIVVIS app", "CIVVIS stopped"):
+            self.assertIn(status, card)
         self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("In multiplayer", card)
+        self.assertIn("reload the save", engine)
+        self.assertNotIn("A Civ 6 mod cannot start a program", engine)
         self.assertIn("leaves combat to the game", card)
         self.assertIn("version 12 of the mod and the latest app", engine)
         self.assertIn("same planners that play on civvis.ai", engine)
@@ -173,6 +183,14 @@ class SetupPage(unittest.TestCase):
             self.assertRegex(PAGE, rf'<section class="bt-panel" role="tabpanel" id="bt-{os}" aria-labelledby="bt-tab-{os}" hidden>')
         # Without a script every panel shows.
         self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
+
+    def test_a_phone_is_told_what_can_be_done_from_it(self):
+        note = re.search(r'<div class="bt-phone" id="bt-phone" hidden>(.*?)</div>', PAGE, re.DOTALL)
+        self.assertIsNotNone(note, "the note is there, and a computer never sees it")
+        self.assertIn("subscribe on Steam from here", note.group(1))
+        self.assertIn("Send this page to my computer", note.group(1))
+        self.assertLess(note.start(), PAGE.index('id="steam-workshop"'))
+        self.assertIn('note.hidden = false;', PAGE)
 
     def test_there_is_no_linux_panel(self):
         self.assertNotIn('id="bt-linux"', PAGE)
@@ -353,10 +371,9 @@ class SetupPage(unittest.TestCase):
     def test_the_readme_points_here_for_setup(self):
         if untouched(*README_INPUTS):
             raise unittest.SkipTest(README_IS_MAINS)
-        # The next heading can change when the simulator is renamed.
+        # The anchors and setup links are stable. The owner chooses the headings.
         start = README.index('<a id="play-against-civvis-in-your-own-civ-6">')
         title = README.index("\n## ", start) + 1
-        self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
         section = README[start:README.index("\n## ", title)]
         # A link to the page, or to one of its two tabs: the page opens on
         # the system a link names (`#windows`, `#mac`; the script at the
@@ -418,6 +435,11 @@ class TheReadmeSectionHoldsWhoeverChangedTheReadme(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.assertEqual(self.outcome(self.GOOD, changed), "passed")
                 self.assertEqual(self.outcome(self.CUT, changed), "failed")
+
+    def test_the_owner_can_retitle_the_section_but_the_setup_link_must_work(self):
+        renamed = self.GOOD.replace("Battle CIVVIS AI in Civ 6", "Play against the AI")
+        self.assertEqual(self.outcome(renamed, None), "passed")
+        self.assertEqual(self.outcome(renamed.replace(URL, URL + "#missing"), None), "failed")
 
     def test_a_pull_request_that_changes_neither_is_not(self):
         for changed in (["src/game.rs"], ["docs/README.md", "beta/battle.html"], []):

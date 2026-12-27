@@ -1718,7 +1718,7 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
 
 #[test]
 fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
-    let mut seen = Game::new_full(2, 24, 16, 91_332_019, 250, 0, false);
+    let mut seen = Game::new_full(2, 24, 16, 91_332_024, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
     let mut hidden = seen.clone();
@@ -1783,6 +1783,37 @@ fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
     assert!(spent.0 < ready.0 && spent.1 < ready.1);
     game.players[0].gold += 1.0;
     assert_eq!(rank(&game), ready);
+    assert_eq!(game.map.tiles.epoch(), epoch);
+}
+
+/// An Industrial Zone pays for iron beside it from the turn its technology is
+/// known. The atlas went on serving the value from before.
+#[test]
+fn a_kept_site_value_follows_a_deposit_coming_into_sight() {
+    let mut game = Game::new_full(1, 24, 16, 91_332_018, 250, 0, false);
+    let site = (11, 7);
+    for pos in game.wdisk(site, 3) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        (tile.feature, tile.resource) = (None, None);
+    }
+    let ring = game.wdisk(site, 2).into_iter();
+    let deposit = ring.max_by_key(|&pos| game.wdist(site, pos)).unwrap();
+    game.map.tiles.get_mut(&deposit).unwrap().resource = Some(crate::name!("iron"));
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: game.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let value = |g: &Game| {
+        let kept = ai.settlement_atlas_value(g, 0, site);
+        assert_eq!(kept, ai.settlement_static_value_uncached(g, 0, site));
+        kept
+    };
+    let epoch = game.map.tiles.epoch();
+    let unseen = value(&game);
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    assert!(value(&game) > unseen);
     assert_eq!(game.map.tiles.epoch(), epoch);
 }
 
@@ -3317,7 +3348,7 @@ fn adaptive_production_reserves_a_real_siege_support_capability() {
 /// merely in an isolated helper.
 #[test]
 fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
-    let (mut game, capital, home) = empire_with_a_capital(79_126);
+    let (mut game, capital, home) = empire_with_a_capital(79_128);
     clear_barbarian_fixture(&mut game);
     game.at_war.clear();
     let weak = found_nearby_test_city(&mut game, 0, home);
@@ -4976,6 +5007,7 @@ fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     culture.players[1].culture_lifetime = 20_000.0;
     culture.players[2].government = Some("democracy".to_string());
     culture.players[2].culture_lifetime = 10_000.0;
+    culture.open_government(0);
     AdvancedAi::targeting(VictoryTarget::Culture).strategic_government(
         &mut culture,
         0,
@@ -4987,6 +5019,7 @@ fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     science.players[0]
         .civics
         .insert(crate::name!("synthetic_technocracy"));
+    science.open_government(0);
     AdvancedAi::targeting(VictoryTarget::Science).strategic_government(
         &mut science,
         0,
@@ -5006,6 +5039,7 @@ fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     science_fallback.players[0]
         .civics
         .insert(crate::name!("divine_right"));
+    science_fallback.open_government(0);
     AdvancedAi::new().strategic_government(&mut science_fallback, 0, GrandStrategy::Science);
     assert_eq!(
         science_fallback.players[0].government.as_deref(),
@@ -5017,6 +5051,7 @@ fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     religion_fallback.players[0]
         .civics
         .insert(crate::name!("exploration"));
+    religion_fallback.open_government(0);
     AdvancedAi::new().strategic_government(&mut religion_fallback, 0, GrandStrategy::Religion);
     assert_eq!(
         religion_fallback.players[0].government.as_deref(),
@@ -5037,6 +5072,7 @@ fn adaptive_government_does_not_repeat_lateral_anarchy() {
     game.players[1].government = Some("democracy".to_string());
     game.players[1].culture_lifetime = 20_000.0;
 
+    game.open_government(0);
     AdvancedAi::new().strategic_government(&mut game, 0, GrandStrategy::Culture);
 
     assert_eq!(game.players[0].government.as_deref(), Some("fascism"));
@@ -5049,6 +5085,7 @@ fn adaptive_government_does_not_repeat_lateral_anarchy() {
     game.players[0]
         .past_governments
         .insert("merchant_republic".to_string());
+    game.open_government(0);
     AdvancedAi::new().strategic_government(&mut game, 0, GrandStrategy::Conquest);
     assert!(game.players[0].government.is_none());
     assert_eq!(
@@ -5069,6 +5106,7 @@ fn advanced_turn_does_not_run_the_baseline_government_selector_first() {
     game.players[0]
         .past_governments
         .insert("chiefdom".to_string());
+    game.open_government(0);
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.take_turn(&mut game, 0);
@@ -5098,6 +5136,7 @@ fn adaptive_government_does_not_create_anarchy_by_downgrading_first() {
         .insert("communism".to_string());
     game.players[0].faith = 1_000.0;
 
+    game.open_government(0);
     AdvancedAi::new().strategic_government(&mut game, 0, GrandStrategy::Conquest);
 
     assert_eq!(game.players[0].government.as_deref(), Some("communism"));
@@ -5143,6 +5182,7 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
     let before_units = game.player_unit_ids(0).len();
     let ai = AdvancedAi::new();
 
+    game.open_government(0);
     ai.strategic_government(&mut game, 0, plan.strategy);
     assert_eq!(game.players[0].government.as_deref(), Some("theocracy"));
     assert!(ai.military_faith_spending(&mut game, 0, &plan));

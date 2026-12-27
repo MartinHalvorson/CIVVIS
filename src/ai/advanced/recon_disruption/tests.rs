@@ -12,7 +12,7 @@ fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
 /// A flat two-major board at peace with every starting unit cleared, the
 /// map explored by both, no terrain anywhere. Returns the game and a
 /// patch of open neutral ground far from both capitals.
-fn peace_field(seed: u64) -> (Game, Pos) {
+pub(super) fn peace_field(seed: u64) -> (Game, Pos) {
     let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
     for pid in 0..2 {
         let settler = game
@@ -64,7 +64,7 @@ fn peace_field(seed: u64) -> (Game, Pos) {
 }
 
 /// Start of turn for one unit: full movement, nothing spent.
-fn fresh(game: &mut Game, uid: u32) {
+pub(super) fn fresh(game: &mut Game, uid: u32) {
     let moves = game.unit_max_moves(uid);
     let unit = game.units.get_mut(&uid).unwrap();
     unit.moves_left = moves;
@@ -73,7 +73,7 @@ fn fresh(game: &mut Game, uid: u32) {
     unit.acted = false;
 }
 
-fn mountain(game: &mut Game, pos: Pos) {
+pub(super) fn mountain(game: &mut Game, pos: Pos) {
     let tile = game.map.tiles.get_mut(&pos).unwrap();
     tile.terrain = name!("mountain");
     tile.hills = false;
@@ -216,7 +216,7 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
 #[test]
 fn the_picket_draws_orders_in_a_real_game() {
     use crate::ai::Ai;
-    let mut game = Game::new_full(4, 44, 28, 26_082_413, 140, 2, true);
+    let mut game = Game::new_full(4, 44, 28, 26_082_414, 140, 2, true);
     // This pins the recon gene on the board it was written against; the
     // barbarian seat's rung moved to Emperor by default on 2026-09-11
     // and is not what is under test here.
@@ -324,7 +324,7 @@ fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
 
 #[test]
 fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
-    let (mut game, field) = peace_field(39);
+    let (mut game, field) = peace_field(40);
     let site = field;
     let settler_pos = game
         .wring(site, 2)
