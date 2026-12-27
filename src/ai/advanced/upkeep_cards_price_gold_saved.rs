@@ -51,7 +51,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let mut best: Option<(&'static str, f64)> = None;
         for card in ["levee_en_masse", "conscription"] {
-            let name = crate::name!(card);
+            let name = Name::new(card);
             if !player.policies.contains(&name) && !g.policy_available(pid, name) {
                 continue;
             }
@@ -69,7 +69,7 @@ impl AdvancedAi {
         }
         let (card, saved) = best?;
         let current_discount = g.unit_maintenance_discount(pid);
-        let already_held = player.policies.contains(&crate::name!(card));
+        let already_held = player.policies.contains(&Name::new(card));
         // Estimate baseline GPT without upkeep relief so slotting the card does
         // not immediately look "no longer needed" on the very next turn.
         let unassisted_gpt = if already_held {
