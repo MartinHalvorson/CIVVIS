@@ -1376,7 +1376,10 @@ def _person_board_lua(source: str, config: dict) -> str:
                     (source, marker), (agent, begin), (agent, end))):
                 raise ValueError(f"Expected one shared {name} section for Dev Playtesting")
             start = agent.index(begin) + len(begin)
-            source = source.replace(marker, agent[start:agent.index(end, start)])
+            section = agent[start:agent.index(end, start)]
+            if name == "public totals":
+                section += "return publicEmpireStats, publicSuzerainCounts();\n"
+            source = source.replace(marker, section)
     return installed_lua(source)
 
 

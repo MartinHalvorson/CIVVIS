@@ -467,10 +467,13 @@ do
 	local CivvisK = { readEra = try };
 	-- INSERT mirror totals
 	if CivvisK.mirrorStandings then
-		function P.devStandings(pid)
+		local function empireReaders(pid)
+			-- Returns the per-player reader and the table of suzerains.
 			-- INSERT public totals
-			return CivvisK.mirrorStandings(pid, PlayerManager.GetAliveMajorIDs(), nil, {},
-				publicEmpireStats, publicSuzerainCounts());
+		end
+		function P.devStandings(pid)
+			local read, suzerains = empireReaders(pid);
+			return CivvisK.mirrorStandings(pid, PlayerManager.GetAliveMajorIDs(), nil, {}, read, suzerains);
 		end
 	end
 end
