@@ -4,7 +4,9 @@ use super::*;
 
 fn flat_war_board() -> (Game, u32, Pos) {
     let mut g = Game::new_full(2, 32, 20, 81_234, 250, 0, false);
-    g.units.clear();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
     g.barb_camps.clear();
     g.at_war.clear();
     for tile in g.map.tiles.values_mut() {
