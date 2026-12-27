@@ -76,6 +76,7 @@ impl AdvancedAi {
     /// their Gathering Storm strategic stockpile cap, combat XP, Military
     /// Engineer unlock, and Corps/Army/Fleet/Armada direct-training discounts.
     /// Exact `0.0` when off.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn encampment_and_seaport_building_bonus(
         &self,
         g: &Game,
