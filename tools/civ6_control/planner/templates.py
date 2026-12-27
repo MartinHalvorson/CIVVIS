@@ -42,16 +42,29 @@ def _share(parts: list[str], group: list[int], limit: int) -> None:
                 parts[i] = f"{head}={heads[0]}\n"
         return
 
-    # D is the temporary image shared between pages. The constructor goes
-    # away after loading. Each F entry keeps its original call signature,
-    # including for indirect calls. No extra call in a running turn.
     args = iter(tokens)
     template = _NUMBER.sub(lambda _: next(args), body)
+    # All pages see the same F. A function only looks up other slots when
+    # called, so build its whole family at the first definition, before
+    # any aliases or wrappers can read them. Keep the constructor local.
+    # L chunks must wait for the table of their particular function.
+    original = sum(len(parts[i]) for i in group)
+    if heads[0].startswith("F"):
+        calls = "".join(f"f({head[2:-1]},{','.join(row)})\n"
+                        for head, row in zip(heads, zip(*params), strict=True))
+        block = f"do\nlocal function f(slot,{','.join(params.values())})\nF[slot]={template}end\n{calls}end\n"
+        if len(block) <= limit and len(block) < original:
+            parts[group[0]] = block
+            for i in group[1:]:
+                parts[i] = ""
+            return
+
+    # Keep the constructor in the temporary image for calls on later pages.
     make = "D.make" + heads[0][2:-1].replace("][", "_")
     instances = [f"{head}={make}({','.join(row)})\n"
                  for head, row in zip(heads, zip(*params), strict=True)]
     instances[0] = f"{make}=function({','.join(params.values())})\nreturn {template}end\n" + instances[0]
-    if max(map(len, instances)) > limit or sum(map(len, instances)) >= sum(len(parts[i]) for i in group):
+    if max(map(len, instances)) > limit or sum(map(len, instances)) >= original:
         return
     for i, code in zip(group, instances, strict=True):
         parts[i] = code

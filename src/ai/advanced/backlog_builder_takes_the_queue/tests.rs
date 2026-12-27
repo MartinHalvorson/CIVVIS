@@ -703,6 +703,7 @@ fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
 #[test]
 fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("writing"));
     let home = game.cities[&capital].pos;
     let site =
         game.wdisk(home, 1)

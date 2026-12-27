@@ -202,6 +202,41 @@ class EmbeddedController(unittest.TestCase):
             assert(a.CivvisOrdersReady(4) == 1 and not b.CivvisOrdersReady(4))
             local row = a.CivvisFetchOrders(4)[1]
             assert(row.kind == "unit" and row.verb == "MOVE_TO" and row.subject == 8)
+
+            -- Both transports share the seat defaults. If NeverWar is omitted,
+            -- both can agree yet refuse every declaration between rivals.
+            local function declare(agent, from, target)
+                local cfg = agent.CivvisControlConfig
+                assert(cfg.HotseatFreeForAll and cfg.HotseatSeat == from)
+                assert(cfg.HotseatFellowSeats == false and cfg.HotseatSpiesSpareSeats == false)
+                assert(cfg.HotseatSparesSeatFaith == false and cfg.HotseatBuysSeatFaith == false)
+                local allowed, sent = false, {}
+                local diplomacy = {
+                    IsAtWarWith=function() return false end,
+                    IsDiplomaticActionValid=function(_, action, id, check)
+                        return allowed and action == "DIPLOACTION_DECLARE_FORMAL_WAR" and id == target and check
+                    end,
+                }
+                local player = {GetDiplomacy=function() return diplomacy end}
+                agent.Players = {[target]={IsMajor=function() return true end}}
+                agent.PlayerOperations = {PARAM_PLAYER_ONE=1, PARAM_PLAYER_TWO=2, EXECUTE_SCRIPT=3}
+                agent.UI.RequestPlayerOperation = function(id, op, args)
+                    sent[#sent+1] = {id=id, op=op, args=args}
+                end
+                X.CivvisSoloOpen = {seat=from, turn=4, person=0}
+                agent.CivvisSolo.played = true
+                local order = {kind="war", subject=target, verb="DECLARE_FORMAL_WAR"}
+                local ok, why = agent.CivvisApplyOrder(player, from, order, 4)
+                assert(not ok and why == "cannot_declare" and #sent == 0, why)
+                allowed = true
+                ok, why = agent.CivvisApplyOrder(player, from, order, 4)
+                assert(ok and #sent == 1, why)
+                assert(sent[1].id == from and sent[1].op == agent.PlayerOperations.EXECUTE_SCRIPT)
+                local args = sent[1].args
+                assert(args.OnStart == "CivvisSoloWar" and args.Target == target and args.Statement == order.verb)
+            end
+            declare(a, 1, 2)
+            declare(b, 2, 1)
         """)
 
 

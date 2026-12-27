@@ -1085,6 +1085,7 @@ impl Game {
                 .alliances
                 .insert(deal.to, state.clone());
             self.players[deal.to].alliances.insert(deal.from, state);
+            self.allied_spies_leave(deal.from, deal.to);
         }
         if let Some(target) = deal.joint_war_target {
             self.agree_to_fight(deal.from, deal.to, target)?;

@@ -210,6 +210,11 @@ fn a_blast_ruins_the_wonders_and_the_palace_inside_it() {
 #[test]
 fn a_ruined_wonder_is_paid_for_again_and_waits_for_the_district_beside_it() {
     let (mut game, city, campus) = town(774_612);
+    game.players[0].techs.insert(crate::name!("pottery"));
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.players[0]
+        .civics
+        .insert(crate::name!("recorded_history"));
     let center = game.cities[&city].pos;
     let held = game.cities.get_mut(&city).unwrap();
     held.buildings.push(crate::name!("library"));
@@ -253,6 +258,7 @@ fn a_ruined_wonder_is_paid_for_again_and_waits_for_the_district_beside_it() {
 #[test]
 fn the_eiffel_tower_waits_for_the_city_center() {
     let (mut game, city, campus) = town(774_613);
+    game.players[0].techs.insert(crate::name!("steel"));
     let center = game.cities[&city].pos;
     let site = game.nbrs(center).into_iter().find(|pos| *pos != campus);
     let site = site.unwrap();
