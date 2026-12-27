@@ -5063,6 +5063,64 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
                 self.assertFalse(any("/commits?" in path for path in asked))
                 self.assertEqual(asked.count("/repos/o/r/compare/base5678...head1234"), 1)
 
+    def text_comparison(self):
+        row = {"filename": "docs/X.md", "patch": self.LINES_10_TO_12,
+               "status": "modified", "additions": 1, "deletions": 1, "changes": 2}
+        return dict(self.comparison(), merge_base_commit={"sha": "base5678"}, files=[row])
+
+    def test_one_comparison_supplies_the_commit_list_and_our_actual_hunks(self):
+        counts = dict(commits=2, changed_files=1, additions=1, deletions=1)
+        clean, said, asked = self.check({}, counts=counts, comparison=self.text_comparison())
+        self.assertEqual(clean, 0, said)
+        self.assertFalse(any("/pulls/77/" in path for path in asked), asked)
+        with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validate:
+            code, said, asked = self.check(
+                {80: self.other(self.LINES_10_TO_12)}, counts=counts,
+                comparison=self.text_comparison())
+        self.assertEqual(code, 1, said)
+        self.assertEqual(self.files_asked(asked), [80])
+        self.assertFalse(any("/pulls/77/" in path for path in asked), asked)
+        self.assertEqual(validate.call_args.kwargs["ranges"], {"docs/X.md": [(10, 12)]})
+        self.assertEqual(validate.call_args.kwargs["added_lines"], {"docs/X.md": ["new"]})
+
+    def test_an_incomplete_patch_or_uncertain_revision_reads_the_pr_files(self):
+        for case in ("behind", "base", "head", "missing", "renamed", "truncated", "totals",
+                     "count", "binary", "duplicate", "limit", "malformed", "no_changes"):
+            with self.subTest(case):
+                counts = dict(commits=2, changed_files=1, additions=1, deletions=1)
+                diff = self.text_comparison()
+                row = diff["files"][0]
+                if case == "behind":
+                    diff.update(status="diverged", behind_by=1)
+                elif case == "base":
+                    diff["merge_base_commit"]["sha"] = "old"
+                elif case == "head":
+                    diff["commits"][-1]["sha"] = "old"
+                elif case == "missing":
+                    del diff["files"]
+                elif case == "renamed":
+                    row["status"] = "renamed"
+                elif case == "truncated":
+                    row["patch"] = "@@ -10,3 +10,3 @@ fn f()\n-old"
+                elif case == "totals":
+                    counts["deletions"] = 2
+                elif case == "count":
+                    del counts["changed_files"]
+                elif case == "binary":
+                    del row["patch"]
+                elif case == "malformed":
+                    row["additions"] = True
+                elif case == "no_changes":
+                    row.update(patch="@@ -1 +1 @@\n ctx", additions=0, deletions=0, changes=0)
+                    counts.update(additions=0, deletions=0)
+                else:
+                    n = 2 if case == "duplicate" else 300
+                    counts.update(changed_files=n, additions=n, deletions=n)
+                    diff["files"] = [dict(row, filename="docs/X.md" if n == 2 else str(i))
+                                     for i in range(n)]
+                _, _, asked = self.check({}, counts=counts, comparison=diff)
+                self.assertEqual(sum("/pulls/77/files?" in path for path in asked), 1, asked)
+
     def test_incomplete_or_stale_comparisons_still_require_the_commit_list(self):
         for case in ("base", "head", "missing", "duplicate", "total", "ahead", "identity", "raw"):
             with self.subTest(case):
