@@ -34,8 +34,11 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
-/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
+/// `beliefs-read-the-holy-board`: see
+/// `advanced/beliefs_read_the_holy_board.rs`.
+mod beliefs_read_the_holy_board;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;

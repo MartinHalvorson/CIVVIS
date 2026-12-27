@@ -3554,6 +3554,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `beliefs-read-the-holy-board`: price Holy Site biome adjacency pantheons
+    // (Dance of the Aurora, Desert Folklore, Sacred Path) from candidate Holy
+    // Site plots and promote Choral Music / Feed the World ahead of Work Ethic
+    // when Holy Site adjacency is low (< +3). Opt-in; see
+    // `advanced/beliefs_read_the_holy_board.rs`.
+    Gene { tag: "beliefs-read-the-holy-board", field: "beliefs_read_the_holy_board", kind: Kind::OptIn, enable: AdvancedAi::enable_beliefs_read_the_holy_board, disable: AdvancedAi::disable_beliefs_read_the_holy_board },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

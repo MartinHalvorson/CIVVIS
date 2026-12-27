@@ -3185,6 +3185,12 @@ pub struct BasicAi {
     /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
     /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
     pub(crate) fertility_rites_last: bool,
+    /// `beliefs-read-the-holy-board`: honestly score Holy Site biome
+    /// adjacency pantheons (`Dance of the Aurora`, `Desert Folklore`,
+    /// `Sacred Path`) and pick `Choral Music`/`Feed the World` ahead of
+    /// `Work Ethic` when Holy Site adjacency is low. See
+    /// `advanced/beliefs_read_the_holy_board.rs`. Off by default.
+    pub(crate) beliefs_read_the_holy_board: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -4301,6 +4307,7 @@ impl BasicAi {
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
+            beliefs_read_the_holy_board: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
