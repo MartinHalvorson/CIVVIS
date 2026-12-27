@@ -4425,6 +4425,11 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // Stock `Item::Building` ignores Encampment and Seaport strategic stockpile
+    // caps (+10), combat XP (+25%), Military Engineer unlocks, and -25%
+    // Corps/Army/Fleet/Armada discounts. Opt-in; see
+    // `advanced/encampment_buildings_price_caps_and_xp.rs`.
+    Gene { tag: "encampment-buildings-price-caps-and-xp", field: "encampment_buildings_price_caps_and_xp", kind: Kind::OptIn, enable: AdvancedAi::enable_encampment_buildings_price_caps_and_xp, disable: AdvancedAi::disable_encampment_buildings_price_caps_and_xp },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
