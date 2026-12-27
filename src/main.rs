@@ -2001,7 +2001,7 @@ fn play_command(args: Vec<String>) {
                 }
             }
         });
-    let resumed: Option<Game> = args
+    let resumed: Option<civvis::protocol::Saved> = args
         .iter()
         .position(|value| value == "--resume")
         .and_then(|index| args.get(index + 1))
@@ -2014,10 +2014,11 @@ fn play_command(args: Vec<String>) {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
-            let game: Game = civvis::protocol::game_from_save(value).unwrap_or_else(|error| {
+            let saved = civvis::protocol::saved_from(value).unwrap_or_else(|error| {
                 eprintln!("cannot load checkpoint {path}: {error}");
                 std::process::exit(2);
             });
+            let game = &saved.game;
             // A save records the mods it was played under. Resuming
             // under a different set silently changes the rules
             // mid-game, so say so rather than pretend otherwise.
@@ -2041,7 +2042,7 @@ fn play_command(args: Vec<String>) {
                 );
                 std::process::exit(2);
             }
-            game
+            saved
         });
     let seed = {
         let s = arg(&args, "--seed", -1);
@@ -2133,7 +2134,7 @@ fn play_command(args: Vec<String>) {
         },
         match (mirrored, resumed) {
             (Some(game), _) => civvis::server::Opening::Mirror(game),
-            (None, Some(game)) => civvis::server::Opening::Resumed(game),
+            (None, Some(saved)) => civvis::server::Opening::Resumed(saved),
             (None, None) => civvis::server::Opening::Generated,
         },
         args.iter().any(|a| a == "--paused"),
