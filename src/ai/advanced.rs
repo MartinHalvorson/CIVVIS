@@ -5884,6 +5884,11 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `formations-lift-empire-strength`: form Corps, Armies, Fleets, and
+    /// Armadas decisively across all victory lanes to lift peak empire
+    /// combat strength and cut upkeep. See
+    /// `advanced/formations_lift_empire_strength.rs`. Opt-in.
+    formations_lift_empire_strength: bool,
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -9891,6 +9896,9 @@ mod faith_veto;
 /// `advanced/forcing_reply.rs`.
 mod forcing_reply;
 mod formation_refusals;
+/// `formations-lift-empire-strength`: see
+/// `advanced/formations_lift_empire_strength.rs`.
+mod formations_lift_empire_strength;
 mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
@@ -11856,6 +11864,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            formations_lift_empire_strength: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -22920,6 +22929,9 @@ impl AdvancedAi {
     }
 
     fn advanced_formations(&self, g: &mut Game, pid: usize) {
+        if self.formations_lift_empire_strength {
+            self.combine_formations_for_strength(g, pid);
+        }
         // The native bridge uses the shared action's actual civilization
         // and domain unlocks. Preserve the standalone planning anchor.
         let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
@@ -22929,7 +22941,11 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| g.rules.units[g.units[uid].kind].class == "military")
             .collect();
-        let max_combinations = military.len().saturating_sub(reserve);
+        let max_combinations = if self.formations_lift_empire_strength {
+            0
+        } else {
+            military.len().saturating_sub(reserve)
+        };
         let mut pairs = Vec::new();
         for (index, unit) in military.iter().enumerate() {
             for with in &military[index + 1..] {
