@@ -35,8 +35,8 @@ fn visible_barbarian_along_corridor_penalizes_route_while_frozen_stays_unchanged
         .find(|p| p.is_barbarian)
         .map(|p| p.id)
         .expect("barbarian player");
-    let _scout = g.spawn_unit(0, "scout", (8, 8));
-    let _raider = g.spawn_unit(barb_pid, "warrior", (9, 8));
+    let _scout = g.spawn_unit("scout", 0, (8, 8));
+    let _raider = g.spawn_unit("warrior", barb_pid, (9, 8));
     g.board_written();
 
     let stock = AdvancedAi::targeting(VictoryTarget::Science);
