@@ -1847,7 +1847,7 @@ impl Game {
         }
         h.usize(p.attached_modifiers.len());
         for m in &p.attached_modifiers {
-            h.bytes(m.as_bytes());
+            h.bytes(m.as_str().as_bytes());
         }
     }
 
