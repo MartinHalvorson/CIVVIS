@@ -61,7 +61,7 @@ fn housing_capped_early_city_prices_farm_housing_across_all_lanes() {
         .get_mut(&cap)
         .unwrap()
         .buildings
-        .insert(crate::name!("granary"));
+        .push(crate::name!("granary"));
     g.cities.get_mut(&cap).unwrap().pop = 1;
     let ample_bonus = on.improvement_housing_relief_bonus(
         &g,
