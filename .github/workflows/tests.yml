@@ -539,6 +539,7 @@ jobs:
           base="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)"
           if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base"; then
             git diff --name-only -z --diff-filter=d "$base" HEAD > "$RUNNER_TEMP/changed-files"
+            git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/controller-files"
             echo "CIVVIS_CHANGED_FILES=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"
             echo "this pull request changes $(tr -cd '\0' < "$RUNNER_TEMP/changed-files" | wc -c | tr -d ' ') files"
           else
@@ -550,6 +551,9 @@ jobs:
       # the whole tree.
       - name: Bring the evidence the checks read
         run: python3 tools/checkout_reports.py $([ -n "$CIVVIS_CHANGED_FILES" ] || echo --all)
+      # Include removed controllers and tests. Check all on main or a missing comparison.
+      - name: Exercise the assembled Workshop controller where it changed
+        run: python3 tools/check_workshop_controller.py --ci --changes "$RUNNER_TEMP/controller-files"
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision

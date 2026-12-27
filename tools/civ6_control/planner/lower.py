@@ -123,7 +123,7 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
-ATOMIC = re.compile(r"[\w.%()/*+-]+(==|~=|<=|>=|<|>)[\w.%()/*+-]+")
+ATOMIC = re.compile(r"[\w.%()\[\]/*+-]+(==|~=|<=|>=|<|>)[\w.%()\[\]/*+-]+")
 
 
 # The word-at-a-time byte search in Rust's slice routines and iterators.
@@ -706,8 +706,13 @@ class Function:
                 q = "x"
             self.emit(f"z={q}%4")
             self.emit(f"y=m[({q}-z)/4]")
-            self.emit("z=W[z]")
-            self.emit(f"{out.lo}=(y-y%z)/z%{size}")
+            if bits == 16:
+                # A naturally aligned half word starts at byte zero or two.
+                # Lua treats zero as true, so even a zero low half wins here.
+                self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
+            else:
+                self.emit("z=W[z]")
+                self.emit(f"{out.lo}=(y-y%z)/z%{size}")
         out.top = size - 1
         return out
 
