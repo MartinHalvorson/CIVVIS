@@ -5633,6 +5633,13 @@ impl Game {
             .for_each(Self::forget_last_snapshot);
     }
 
+    /// The same for `pid`'s alone.
+    pub(super) fn forget_last_snapshot_of(&mut self, pid: usize) {
+        if let Some(slot) = self.remembered_under.get_mut(pid) {
+            Self::forget_last_snapshot(slot);
+        }
+    }
+
     fn forget_last_snapshot(slot: &mut Arc<MemoryUnder>) {
         let under = Arc::make_mut(slot);
         under.stamp = 0;

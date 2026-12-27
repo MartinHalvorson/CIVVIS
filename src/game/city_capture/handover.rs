@@ -45,6 +45,7 @@ impl Game {
         }
         self.enter_estate(cid, estate);
         self.palace_after_handover(cid, old, had_palace);
+        self.show_the_new_owner(cid);
         self.restore_other_defending_districts(cid);
         self.hand_over_outer_defenses(cid, old_walls);
         self.conquistadors_convert(cid, new_owner);
