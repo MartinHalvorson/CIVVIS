@@ -29,12 +29,28 @@ fn plaza_ready_board(diplo_on: bool) -> (Game, u32, StrategicPlan) {
     // Give Tier-2 government + standing Government Plaza + Ancestral Hall so
     // Tier-2 Plaza buildings are legally producible.
     g.players[0].civics = g.rules.civics.keys().copied().collect();
-    g.players[0].government = Some(crate::name!("merchant_republic"));
+    g.players[0].government = Some("merchant_republic".to_string());
+    g.players[0]
+        .past_governments
+        .insert("merchant_republic".to_string());
+    let site = g.cities[&cap]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            let tile = &g.map.tiles[pos];
+            *pos != g.cities[&cap].pos
+                && tile.district.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .expect("plaza site");
+    g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("government_plaza"));
     g.cities
         .get_mut(&cap)
         .unwrap()
         .districts
-        .push(crate::name!("government_plaza"));
+        .insert(crate::name!("government_plaza"), site);
     g.cities
         .get_mut(&cap)
         .unwrap()
