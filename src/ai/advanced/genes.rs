@@ -4200,6 +4200,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Opt-in `encampments-anchor-threatened-frontiers`: value 1-2 frontier
+    // Encampments on non-Conquest border cities facing explored rival borders.
+    // See `advanced/encampments_anchor_threatened_frontiers.rs`.
+    Gene { tag: "encampments-anchor-threatened-frontiers", field: "encampments_anchor_threatened_frontiers", kind: Kind::OptIn, enable: AdvancedAi::enable_encampments_anchor_threatened_frontiers, disable: AdvancedAi::disable_encampments_anchor_threatened_frontiers },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

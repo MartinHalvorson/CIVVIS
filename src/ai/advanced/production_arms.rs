@@ -815,6 +815,8 @@ impl AdvancedAi {
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
             + self.encampment_seal_bonus(g, pid, family.as_str(), *pos)
+            // `encampments-anchor-threatened-frontiers`: 0.0 when off/frozen.
+            + self.frontier_encampment_anchor_bonus(g, pid, cid, plan, family.as_str(), *pos)
     }
 
     /// The `Item::Wonder` arm: what `wonder` is worth to this city.
