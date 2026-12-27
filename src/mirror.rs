@@ -101,6 +101,7 @@ pub(crate) use seat::*;
 mod settlement_loyalty;
 mod spy_posting;
 mod stand_ins;
+pub mod standings;
 mod state;
 pub use state::*;
 mod strategic_income;

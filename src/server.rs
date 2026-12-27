@@ -663,6 +663,8 @@ pub struct MirrorTable {
     pub lane: Option<crate::strategies::LiveLane>,
     /// The AI mod the other majors play with, by the label the page prints.
     pub rivals_mod: Option<String>,
+    /// Host readings for the playtest display only.
+    pub standings: crate::mirror::standings::Standings,
 }
 
 /// The world a server opens on.
@@ -672,7 +674,7 @@ pub enum Opening {
     /// A checkpoint, resumed in the mode the launch asked for (`--resume`).
     Resumed(crate::protocol::Saved),
     /// A game of Civilization VI rebuilt for repainting (`--mirror`).
-    Mirror(Game),
+    Mirror(Game, crate::mirror::standings::Standings),
 }
 
 pub struct Session {
@@ -2481,6 +2483,13 @@ impl Session {
         Self::restore(params, game, Some(table))
     }
 
+    pub(crate) fn mirror_standings(&self) -> Option<&crate::mirror::standings::Standings> {
+        self.mirror
+            .as_ref()
+            .map(|table| &table.standings)
+            .filter(|s| !s.is_empty())
+    }
+
     fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
         game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         // Launch flags may already carry setup selected for the next world.
@@ -2977,7 +2986,10 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false)
+            if let Some(table) = &self.mirror {
+                table.standings.apply(self.game.turn, player);
+            }
+            if (player["met"] == false && player["mirror_standing"] != true)
                 || !self
                     .game
                     .players
@@ -5022,7 +5034,14 @@ fn serve_opening_at_pace(
         }
         // The seat is the host's human slot, which the rebuild always puts
         // first; the follower names the lane with its first frame.
-        Opening::Mirror(game) => Session::from_mirror(params, game, MirrorTable::default()),
+        Opening::Mirror(game, standings) => Session::from_mirror(
+            params,
+            game,
+            MirrorTable {
+                standings,
+                ..MirrorTable::default()
+            },
+        ),
     };
     session.spectator_paused = initially_paused;
     println!("CIVVIS — playing at {url}");

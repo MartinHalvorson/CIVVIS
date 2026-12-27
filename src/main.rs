@@ -1879,7 +1879,7 @@ fn play_command(args: Vec<String>) {
     // Unrevealed ground remains explicit `unknown` terrain underneath
     // the fog; see `mirror::rebuild_game` for the separate traversable
     // frontier prior used by the live decider.
-    let mirrored: Option<Game> = args
+    let mirrored = args
         .iter()
         .position(|value| value == "--mirror")
         .and_then(|index| args.get(index + 1))
@@ -1990,14 +1990,22 @@ fn play_command(args: Vec<String>) {
                     if !rebuilt.unmapped.is_empty() {
                         println!("  untranslatable: {}", rebuilt.unmapped.join(","));
                     }
-                    rebuilt.game
+                    let standings = civvis::mirror::standings::Standings::from_events(
+                        &events,
+                        &state,
+                        civvis::mirror::modeled_major_player_count(&rebuilt.game),
+                    );
+                    (rebuilt.game, standings)
                 }
                 // No `state` event means the run is not exporting one; terrain
                 // alone is still worth showing, and saying so beats implying
                 // the empty empire is real.
                 None => {
                     println!("  no `state` event: terrain only, no cities or units");
-                    civvis::mirror::rebuild_game(&snapshot, players as usize, 1)
+                    (
+                        civvis::mirror::rebuild_game(&snapshot, players as usize, 1),
+                        Default::default(),
+                    )
                 }
             }
         });
@@ -2133,7 +2141,7 @@ fn play_command(args: Vec<String>) {
             disaster_frequency: chaos_arg(&args),
         },
         match (mirrored, resumed) {
-            (Some(game), _) => civvis::server::Opening::Mirror(game),
+            (Some((game, standings)), _) => civvis::server::Opening::Mirror(game, standings),
             (None, Some(saved)) => civvis::server::Opening::Resumed(saved),
             (None, None) => civvis::server::Opening::Generated,
         },
