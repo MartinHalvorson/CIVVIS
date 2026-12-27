@@ -562,6 +562,9 @@ impl AdvancedAi {
         /// Governor promotions and appoint high-value governors before filler
         /// promotions; see `advanced/governor_titles_buy_high_value_posts.rs`.
         governor_titles_buy_high_value_posts => enable_governor_titles_buy_high_value_posts, disable_governor_titles_buy_high_value_posts;
+        /// Opt-in gene `harbor-buildings-price-coast`; see
+        /// `advanced/harbor_buildings_price_coast.rs`.
+        harbor_buildings_price_coast => enable_harbor_buildings_price_coast, disable_harbor_buildings_price_coast;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;

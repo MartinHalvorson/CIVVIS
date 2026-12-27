@@ -4436,6 +4436,11 @@ pub const GENES: &[Gene] = &[
     // defense, Magnus black marketeer, off-lane Pingala space initiative).
     // See `advanced/governor_titles_buy_high_value_posts.rs`.
     Gene { tag: "governor-titles-buy-high-value-posts", field: "governor_titles_buy_high_value_posts", kind: Kind::OptIn, enable: AdvancedAi::enable_governor_titles_buy_high_value_posts, disable: AdvancedAi::disable_governor_titles_buy_high_value_posts },
+    // `harbor-buildings-price-coast`: price coastal tile effects on Lighthouse,
+    // Shipyard, Seaport, and Aquarium in `production_value` and claim high-ROI
+    // Shipyards in standing Lighthouse Harbors. See
+    // `advanced/harbor_buildings_price_coast.rs`.
+    Gene { tag: "harbor-buildings-price-coast", field: "harbor_buildings_price_coast", kind: Kind::OptIn, enable: AdvancedAi::enable_harbor_buildings_price_coast, disable: AdvancedAi::disable_harbor_buildings_price_coast },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

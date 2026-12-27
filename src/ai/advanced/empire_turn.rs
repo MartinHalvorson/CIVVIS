@@ -1506,6 +1506,10 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // `harbor-buildings-price-coast`: claim a high-ROI Shipyard in one
+        // quiet coastal city with a standing Lighthouse Harbor. Exact no-op
+        // while the gene is off.
+        self.claim_shipyard(g, pid, plan);
         // All cities share the Horse stockpile. Let a threatened city's
         // confirmed defender and the live upgrades commit theirs before
         // diverting a quiet city's routine development to the first Keshig.

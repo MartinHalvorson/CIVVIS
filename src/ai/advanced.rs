@@ -6584,6 +6584,11 @@ pub struct AdvancedAi {
     /// promotions. See `advanced/governor_titles_buy_high_value_posts.rs`.
     /// Opt-in.
     governor_titles_buy_high_value_posts: bool,
+    /// Opt-in gene `harbor-buildings-price-coast`: price coastal tile effects
+    /// on Lighthouse, Shipyard, Seaport, and Aquarium in `production_value`
+    /// and claim high-ROI Shipyards in standing Lighthouse Harbors. See
+    /// `advanced/harbor_buildings_price_coast.rs`.
+    harbor_buildings_price_coast: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10023,6 +10028,7 @@ mod duel_war_learns_the_castle;
 mod duel_war_learns_the_castle_2;
 /// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
 mod duel_war_learns_the_castle_3;
+mod harbor_buildings_price_coast;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -21559,8 +21565,11 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
+                let coastal_tile_value =
+                    self.coastal_building_tile_value(g, city, spec, plan.strategy, housing_need);
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
+                    + coastal_tile_value
                     + power_unlock
                     + powered_now
                     + multiplied_science
