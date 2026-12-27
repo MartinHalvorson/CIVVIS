@@ -209,6 +209,11 @@ impl AdvancedAi {
             .filter(|&cid| only.is_none_or(|city| city == cid))
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
+                if self.plays_planning_rules()
+                    && self.paused_district_finish_item(g, pid, cid).is_some()
+                {
+                    return None;
+                }
                 let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
