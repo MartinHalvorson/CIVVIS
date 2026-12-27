@@ -177,9 +177,13 @@ fn claim_culture_road_triggers_skips_near_done_head_and_routes_to_second_city() 
         .unwrap()
         .buildings
         .retain(|b| *b != "granary");
+    // 1.5 turns remaining against cap's 20+ production: > 1 turn (so
+    // `culture_theater_may_defer` defers it on frozen chairs), <= 2 turns (so
+    // `near_done_head_holds` protects it on planning seats).
+    let prod = g.city_yields(cap).production;
     g.cities.get_mut(&cap).unwrap().queue = vec![granary.clone()];
     g.cities.get_mut(&cap).unwrap().production =
-        (g.item_cost_for_city(0, cap, &granary) - 10.0).max(1.0);
+        (g.item_cost_for_city(0, cap, &granary) - prod * 1.5).max(1.0);
 
     let mut planning_board = g.clone();
     let plan = ai.assess(&planning_board, 0);
