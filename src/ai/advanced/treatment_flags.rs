@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `builders-dodge-visible-barbarians`: a Builder dodges
+        /// currently visible barbarian raiders in direct capture reach without
+        /// fog-memory paralysis and spends an exposed final charge. See
+        /// `advanced/builders_dodge_visible_barbarians.rs`.
+        builders_dodge_visible_barbarians => enable_builders_dodge_visible_barbarians, disable_builders_dodge_visible_barbarians;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

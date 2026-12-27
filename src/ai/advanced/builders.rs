@@ -842,7 +842,7 @@ impl AdvancedAi {
         }
         let current = g.units[&uid].pos;
         if self.builder_reach_safety_on() {
-            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
+            if let Some(acted) = self.builder_flee_or_spend_last_charge(g, pid, uid, strategy) {
                 return acted;
             }
         }

@@ -105,6 +105,20 @@ const RAIDER_U_RECON: u8 = 8;
 const RAIDER_U_NAVAL_RAIDER: u8 = 16;
 const RAIDER_U_NAVAL_MELEE: u8 = 32;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RaiderScope {
+    /// Historical scope: all at-war owners under `live_settler_capture_lessons`,
+    /// otherwise `barb_pid` alone.
+    Default,
+    /// Every at-war owner except barbarians (`builders-dodge-the-war-reach`).
+    WarOnly,
+    /// Every at-war non-barbarian owner (with existing memory rules) plus
+    /// currently visible barbarians only (`seen_now == true`, zero fog memory).
+    WarAndVisibleBarbarians,
+    /// Currently visible barbarians only (`seen_now == true`, zero fog memory).
+    VisibleBarbariansOnly,
+}
+
 #[derive(Clone, Copy, Default)]
 struct RaiderUnitEntry {
     flags: u8,
@@ -403,6 +417,7 @@ impl AdvancedAi {
     pub(super) fn builder_reach_safety_on(&self) -> bool {
         (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
             || self.builders_dodge_the_war_reach
+            || self.builder_dodges_visible_barbarians()
     }
 
     /// `builders-dodge-the-war-reach`: the Builder's reach leaves the
@@ -417,7 +432,8 @@ impl AdvancedAi {
 
     /// The reach a Builder answers: [`Self::barbarian_reach`], or under
     /// `builders-dodge-the-war-reach` alone every owner at war with us but
-    /// the barbarians.
+    /// the barbarians, widened to currently visible barbarians under
+    /// `builders-dodge-visible-barbarians`.
     pub(super) fn builder_reach(
         &self,
         g: &Game,
@@ -425,14 +441,20 @@ impl AdvancedAi {
         around: Pos,
         radius: i32,
     ) -> BarbarianReach {
-        self.raider_reach_in(
-            g,
-            pid,
-            around,
-            radius,
-            true,
-            self.builder_reach_is_war_only(),
-        )
+        let scope = if self.builder_reach_is_war_only() {
+            if self.builder_dodges_visible_barbarians() {
+                RaiderScope::WarAndVisibleBarbarians
+            } else {
+                RaiderScope::WarOnly
+            }
+        } else if !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+            && self.builder_dodges_visible_barbarians()
+        {
+            RaiderScope::VisibleBarbariansOnly
+        } else {
+            RaiderScope::Default
+        };
+        self.raider_reach_in(g, pid, around, radius, true, scope)
     }
 
     /// The reach of every visible hostile military unit that could capture a
@@ -490,11 +512,19 @@ impl AdvancedAi {
         radius: i32,
         civilian_capture_floor: bool,
     ) -> BarbarianReach {
-        self.raider_reach_in(g, pid, around, radius, civilian_capture_floor, false)
+        self.raider_reach_in(
+            g,
+            pid,
+            around,
+            radius,
+            civilian_capture_floor,
+            RaiderScope::Default,
+        )
     }
 
-    /// [`Self::raider_reach`], or with `war_only` the units of every owner
-    /// at war with us but the barbarians, whichever other gene is on.
+    /// [`Self::raider_reach`], parameterized by [`RaiderScope`] so Builder
+    /// safety can cover war opponents alone, war opponents plus currently
+    /// visible barbarians (without fog memory), or visible barbarians alone.
     fn raider_reach_in(
         &self,
         g: &Game,
@@ -502,7 +532,7 @@ impl AdvancedAi {
         around: Pos,
         radius: i32,
         civilian_capture_floor: bool,
-        war_only: bool,
+        scope: RaiderScope,
     ) -> BarbarianReach {
         let mut raiders = Vec::new();
         // Native/evaluator boards preserve their screened barbarian-only
@@ -510,17 +540,18 @@ impl AdvancedAi {
         // to any visible owner at war with the seat, even when no Barbarian
         // player is present in the mirrored unit table.
         let current_frame_includes_all_hostiles = self.live_settler_capture_lessons;
-        let uses_memory = current_frame_includes_all_hostiles;
+        let uses_memory =
+            current_frame_includes_all_hostiles && scope != RaiderScope::VisibleBarbariansOnly;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let in_scope_slow = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
-                && if war_only {
-                    owner != pid && !g.players[owner].is_barbarian
-                } else if current_frame_includes_all_hostiles {
-                    owner != pid
-                } else {
-                    Some(owner) == g.barb_pid
+                && match scope {
+                    RaiderScope::WarOnly => owner != pid && !g.players[owner].is_barbarian,
+                    RaiderScope::WarAndVisibleBarbarians => owner != pid,
+                    RaiderScope::VisibleBarbariansOnly => Some(owner) == g.barb_pid,
+                    RaiderScope::Default if current_frame_includes_all_hostiles => owner != pid,
+                    RaiderScope::Default => Some(owner) == g.barb_pid,
                 }
         };
         let in_scope_mask: Option<u64> = g.war_mask_cached(pid).map(|war_mask| {
@@ -528,17 +559,28 @@ impl AdvancedAi {
             if pid < 64 {
                 mask &= !(1u64 << pid);
             }
-            if war_only {
-                for (owner, player) in g.players.iter().enumerate() {
-                    if player.is_barbarian {
-                        mask &= !(1u64 << owner);
+            match scope {
+                RaiderScope::WarOnly => {
+                    for (owner, player) in g.players.iter().enumerate() {
+                        if player.is_barbarian {
+                            mask &= !(1u64 << owner);
+                        }
                     }
                 }
-            } else if !current_frame_includes_all_hostiles {
-                mask = match g.barb_pid {
-                    Some(barb) if barb < 64 => mask & (1u64 << barb),
-                    _ => 0,
-                };
+                RaiderScope::WarAndVisibleBarbarians => {}
+                RaiderScope::VisibleBarbariansOnly => {
+                    mask = match g.barb_pid {
+                        Some(barb) if barb < 64 => mask & (1u64 << barb),
+                        _ => 0,
+                    };
+                }
+                RaiderScope::Default if !current_frame_includes_all_hostiles => {
+                    mask = match g.barb_pid {
+                        Some(barb) if barb < 64 => mask & (1u64 << barb),
+                        _ => 0,
+                    };
+                }
+                RaiderScope::Default => {}
             }
             mask
         });
@@ -560,7 +602,11 @@ impl AdvancedAi {
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
         // A Builder asks where a soldier it no longer sees could come from;
         // see `advanced/builders_dodge_the_war_reach.rs`.
-        let seen_ground = (war_only && has_memory).then(|| self.battlefront_visibility(g, pid));
+        let seen_ground = (matches!(
+            scope,
+            RaiderScope::WarOnly | RaiderScope::WarAndVisibleBarbarians
+        ) && has_memory)
+            .then(|| self.battlefront_visibility(g, pid));
         with_raider_unit_meta(&g.rules, |unit_meta| {
             let mut add_raider = |kind: &crate::name::Name,
                                   owner: usize,
@@ -709,7 +755,10 @@ impl AdvancedAi {
                  visible_cache: &mut Option<Arc<crate::world::TileBits>>,
                  current_keys: &mut crate::fast_map::FastSet<i64>,
                  add_raider: &mut AddRaiderFn<'_>| {
-                    if !has_memory {
+                    let visible_only_owner = matches!(scope, RaiderScope::VisibleBarbariansOnly)
+                        || (matches!(scope, RaiderScope::WarAndVisibleBarbarians)
+                            && g.players[unit.owner].is_barbarian);
+                    if !has_memory || visible_only_owner {
                         if !ruler.reaches(unit.pos, radius) {
                             return;
                         }
@@ -799,6 +848,13 @@ impl AdvancedAi {
                 for (key, record) in &self.hostile_last_seen {
                     let elapsed = g.turn.saturating_sub(record.when);
                     if elapsed > HOSTILE_MEMORY_TURNS {
+                        continue;
+                    }
+                    if matches!(scope, RaiderScope::WarAndVisibleBarbarians)
+                        && g.players
+                            .get(record.owner)
+                            .is_some_and(|player| player.is_barbarian)
+                    {
                         continue;
                     }
                     if !in_scope(record.owner) || current_keys.contains(key) {

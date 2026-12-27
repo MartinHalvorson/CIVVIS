@@ -4824,6 +4824,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-dodge-visible-barbarians`: a Builder dodges currently visible
+    /// barbarian raiders in direct capture reach alongside at-war majors,
+    /// without fog-memory paralysis, and spends an exposed final charge rather
+    /// than dying with it unspent. See
+    /// `advanced/builders_dodge_visible_barbarians.rs`. Opt-in.
+    builders_dodge_visible_barbarians: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -9972,14 +9978,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10081,6 +10087,9 @@ mod builder_travel_turns;
 /// `builders-dodge-the-war-reach`: see
 /// `advanced/builders_dodge_the_war_reach.rs`.
 mod builders_dodge_the_war_reach;
+/// `builders-dodge-visible-barbarians`: see
+/// `advanced/builders_dodge_visible_barbarians.rs`.
+mod builders_dodge_visible_barbarians;
 /// `chop-feeds-the-long-build`: a Builder clears a forest into a district, a
 /// wonder or a space-race project. See `advanced/chop_feeds_the_long_build.rs`.
 mod chop_feeds_the_long_build;
@@ -11805,6 +11814,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            builders_dodge_visible_barbarians: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,

@@ -3696,6 +3696,13 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `builders-dodge-visible-barbarians`: production Builders currently skip
+    // all barbarians (`builders-work-through-raiders` + `war_only` reach) and
+    // lose 1.71 Builders/game to barbarians across 300 paired whole games (3.5x
+    // RHAI). Dodges currently visible barbarians only (zero fog memory) and
+    // spends an exposed final charge before capture. See
+    // `advanced/builders_dodge_visible_barbarians.rs`.
+    Gene { tag: "builders-dodge-visible-barbarians", field: "builders_dodge_visible_barbarians", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_dodge_visible_barbarians, disable: AdvancedAi::disable_builders_dodge_visible_barbarians },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
