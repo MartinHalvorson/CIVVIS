@@ -133,3 +133,72 @@ fn wu_zetian_has_a_better_spy_and_what_it_brings() {
         (room, 0)
     );
 }
+
+/// The host sold her a Spy of 150 Production for 300 Faith.
+#[test]
+fn wu_zetian_buys_a_spy_with_faith() {
+    let (mut game, capital) = city(122_605);
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    game.players[0].faith = 10_000.0;
+    game.players[0].gold = 10_000.0;
+    let price = |game: &Game, currency: &str| {
+        game.unit_purchase_cost_for_formation(0, capital, "spy", 0, currency)
+    };
+    led_by(&mut game, 0, "China", "LEADER_YONGLE");
+    assert_eq!((price(&game, "faith"), price(&game, "gold")), (None, None));
+    led_by(&mut game, 0, "China", "LEADER_WU_ZETIAN");
+    game.board_written();
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let faith = Game::round_purchase_cost(2.0 * game.item_cost_for(0, &spy));
+    assert_eq!(
+        (price(&game, "faith"), price(&game, "gold")),
+        (Some(faith), None)
+    );
+    let buy = Action::Buy {
+        city: capital,
+        unit: "spy".into(),
+        formation: 0,
+        currency: "faith".into(),
+    };
+    assert!(game.legal_actions(0).contains(&buy));
+    game.apply(0, &buy).unwrap();
+    assert_eq!(game.players[0].faith, 10_000.0 - faith);
+    assert_eq!(game.spies.values().filter(|spy| spy.owner == 0).count(), 1);
+    // The next one is dearer, and there is no room for it.
+    assert_eq!(price(&game, "faith"), None);
+    assert!(game.apply(0, &buy).is_err());
+}
+
+#[test]
+fn the_unifiers_soldier_wins_over_the_barbarians_beside_it() {
+    let (mut game, center, ring) = controlled_game(122_606);
+    let barbarian = game.players.len();
+    game.players
+        .push(Player::new(barbarian, "Barbarians", true));
+    game.players[barbarian].is_barbarian = true;
+    game.barb_pid = Some(barbarian);
+    let soldier = game.spawn_unit("swordsman", 0, center);
+    let archer = game.spawn_unit("archer", 0, ring[0]);
+    let raiders = [
+        game.spawn_unit("warrior", barbarian, ring[2]),
+        game.spawn_unit("archer", barbarian, ring[3]),
+    ];
+    let offered = |game: &Game, unit: u32| {
+        game.legal_actions(0)
+            .contains(&Action::ConvertBarbarians { unit })
+    };
+    led_by(&mut game, 0, "China", "LEADER_QIN");
+    assert!(!offered(&game, soldier));
+    led_by(&mut game, 0, "China", "LEADER_QIN_ALT");
+    game.board_written();
+    assert!(offered(&game, soldier));
+    assert!(!offered(&game, archer), "a ranged unit has no such action");
+    let convert = Action::ConvertBarbarians { unit: soldier };
+    game.apply(0, &convert).unwrap();
+    assert!(!game.units.contains_key(&soldier));
+    assert!(raiders.iter().all(|raider| game.units[raider].owner == 0));
+}

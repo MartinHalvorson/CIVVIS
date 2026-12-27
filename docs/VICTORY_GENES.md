@@ -1368,29 +1368,34 @@ Religion seat gives its race up once a rival it has met holds to a faith of its
 own. So the table spoiled its own crusade: in 520 six-player games beside a
 strong person that seat was still on Religion at the end in 84, and won 6.
 
-Beside one person the other computer seats now found no religion, and the seat
-dealt Religion plays its race to the end. In a game among computers nothing
+Beside people the other computer seats now found no religion, and the seat dealt
+Religion plays its race to the end. In a game among computers nothing
 changes. Nor does it in teams, where people are as many as computers or more,
 where Religion is closed, where no seat is dealt it, or on a live Civilization VI
 board.
 
 Measured as before: one seat alone had King's bonuses and counted as the person,
 every victory open, default seats without bonuses, the same maps with the rule
-and without. Games the person won, of 24 on each row:
+and without. Games the person won, on the same 42 maps for each opening, none of
+them used while the rule was made:
 
-| Players | It opens on | Without | With |
-|---|---|---:|---:|
-| 6 | Science | 14 | **1** |
-| 6 | Conquest | 17 | **4** |
-| 6 | Diplomacy | 14 | **7** |
-| 6 | Religion | 11 | **1** |
-| 6 | Culture | 5 | **2** |
-| 6 | all five | 61 of 120 | **15 of 120** |
-| 4 | all five | 73 of 120 | **38 of 120** |
-| 3 | all five | 81 of 120 | 75 of 120 |
+| It opens on | 6 players: without | with | 4 players: without | with | 3 players: without | with |
+|---|---:|---:|---:|---:|---:|---:|
+| Science | 28 | **3** | 27 | **12** | 38 | 23 |
+| Conquest | 34 | **11** | 23 | **16** | 39 | 31 |
+| Diplomacy | 25 | **11** | 29 | **25** | 34 | 36 |
+| Religion | 24 | **3** | 22 | **10** | 26 | 30 |
+| Culture | 13 | **5** | 18 | **15** | 23 | 33 |
+| all, of 210 | 124 | **33** | 119 | **78** | 160 | 153 |
 
-With three players only the Diplomacy seat is left to stand aside, and the
-difference is within chance.
+With six players 97 games went to the person only without the rule and 6 only with
+it, with four 61 and 20 (counted by map, z 10.3 and 4.9). With three only the
+Diplomacy seat is left to stand aside, and the difference is within chance (35 and
+28). The maps
+the rule was made on said the same: 61 to 15, 73 to 38 and 81 to 75, of 120.
+
+A person without bonuses, on Prince with six players, won 7 of 200 games without
+the rule and none with it.
 
 Two people at the table, each stood in for in the same way (either one's wins, 24
 maps for each of the five plans):
@@ -1403,9 +1408,9 @@ maps for each of the five plans):
 So it holds where computers outnumber people. With five or more players and other
 numbers of people that is an assumption.
 
-The Religion seat wins most of those games, around turn 130. A person set on
-conquest or Diplomacy often finishes by Science, which is why Science wins count
-on those rows too.
+With six players the Religion seat wins most of those games, around turn 130. A
+person set on conquest or Diplomacy often finishes by Science, which is why
+Science wins count on those rows too.
 
 **The person's own faith is answered at once.** On the first maps the rule alone
 made a person who plays for Religion stronger, 12 of 24 games against 10: with

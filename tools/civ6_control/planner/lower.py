@@ -235,6 +235,10 @@ class Fact:
 def lower(module: Module, index: int) -> Function:
     """Lower a function, then again with what its own assignments showed."""
     fn = Function(module, index)
+    # Another pass only consumes facts about non-parameter locals and
+    # the sets of locals written inside loops.
+    if len(fn.types) == fn.params and not fn.written:
+        return fn
     for _ in range(2):
         facts = fn.seen
         fn = Function(module, index, facts, fn.written)
@@ -250,11 +254,19 @@ def local_names(i: int) -> tuple[str, str, frozenset[str], frozenset[str]]:
     return lo, hi, frozenset((lo,)), frozenset((lo, hi))
 
 
+@lru_cache(maxsize=256)
+def slot_names(i: int) -> tuple[str, str, frozenset[str], frozenset[str]]:
+    """Only the names and dependency sets are shared. Each slot still gets a fresh Value."""
+    lo, hi = f"s{i}", f"t{i}"
+    return lo, hi, frozenset((lo,)), frozenset((lo, hi))
+
+
 class Function:
     def __init__(self, module: Module, index: int, facts: list[Fact] | None = None, loops: dict | None = None):
         self.facts = facts
         self.loops = loops or {}         # the locals each loop writes, by its place
         self.written: dict[int, set[int]] = {}
+        self.open_loops: list[set[int]] = []
         # What memory accesses, comparisons and assignments up to here say of
         # an i32 local's present value: least, most, low bits that are zero.
         self.known: dict[int, tuple[int, int, int]] = {}
@@ -324,29 +336,30 @@ class Function:
                        if i in known for d, e, f in (known[i],)}
 
     def slot(self, i: int, ty: int) -> Value:
-        lo = f"s{i}"
+        lo, hi, single, pair = slot_names(i)
         self.names.add(lo)
         if ty == I64:
-            hi = f"t{i}"
             self.names.add(hi)
-            return Value(I64, lo, hi, deps=frozenset((lo, hi)))
-        return Value(ty, lo, deps=frozenset((lo,)))
+            return Value(I64, lo, hi, deps=pair)
+        return Value(ty, lo, deps=single)
 
     def emit(self, line: str) -> None:
         self.here.lines.append(line)
 
     def start(self, block: Block, types) -> None:
         self.here = block
-        block.depth = sum(label.op == 3 for label in self.labels)
+        block.depth = len(self.open_loops)
         block.index = len(self.blocks)
         self.blocks.append(block)
         self.stack = [self.slot(i, ty) for i, ty in enumerate(types)]
 
     def clear(self, i: int) -> None:
         """Before slot i is written: whoever below still reads it moves out."""
+        if i == 0:
+            return
+        _, _, _, pair = slot_names(i)
         for q in range(min(i, len(self.stack))):
-            d = self.stack[q].deps
-            if f"s{i}" in d or f"t{i}" in d:
+            if not pair.isdisjoint(self.stack[q].deps):
                 self.spill(q)
 
     def norm(self, v: Value) -> Value:
@@ -359,9 +372,10 @@ class Function:
 
     def assign(self, lo: str, hi: str | None, v: Value) -> None:
         self.norm(v)
-        i = int(lo[1:])
-        if hi and lo[0] == "v" and self.facts and i >= self.params and self.facts[i].htop == 0:
-            hi, v = None, Value(I64, v.lo, None, deps=v.deps)
+        if hi and lo[0] == "v" and self.facts:
+            i = int(lo[1:])
+            if i >= self.params and self.facts[i].htop == 0:
+                hi, v = None, Value(I64, v.lo, None, deps=v.deps)
         if hi is None:
             if v.lo != lo:
                 self.emit(f"{lo}={v.lo}")
@@ -501,6 +515,9 @@ class Function:
             yes, no = self.says(c)
         label = Label(op, len(self.stack), 0 if ty == 64 else ty, Block())
         self.labels.append(label)
+        if op == 3:
+            # Balance the end of an unreachable loop too.
+            self.open_loops.append(set())
         if self.here is None:
             return
         if op != 2:
@@ -514,7 +531,7 @@ class Function:
             self.start(label.head, label.types)
             # The loop may come back with another value in what it writes.
             label.start = self.r.pos
-            self.written[label.start] = set()
+            self.written[label.start] = self.open_loops[-1]
             written = self.loops.get(label.start)
             self.known = {} if written is None else {i: k for i, k in self.known.items() if i not in written}
         elif op == 4:
@@ -541,9 +558,11 @@ class Function:
                 label.other = None
             return
         self.labels.pop()
+        if label.op == 3:
+            self.open_loops.pop()
         if label.other is not None:
             label.other.targets = [label.end]
-            label.other.depth = sum(other.op == 3 for other in self.labels)
+            label.other.depth = len(self.open_loops)
             label.other.index = len(self.blocks)
             self.blocks.append(label.other)
             label.reachable = True
@@ -1377,9 +1396,9 @@ class Function:
 
     def write(self, i: int) -> None:
         """local.set: whoever still reads the old value takes it first."""
-        names = (f"v{i}", f"w{i}")
+        lo, hi, _, pair = local_names(i)
         for q in range(len(self.stack) - 1):
-            if self.stack[q].deps & frozenset(names):
+            if not pair.isdisjoint(self.stack[q].deps):
                 self.spill(q)
         v = self.stack.pop()
         self.norm(v)
@@ -1391,25 +1410,24 @@ class Function:
         fact.zeros, fact.sp = min(fact.zeros, v.zeros), fact.sp and v.sp
         if self.types[i] == I32:
             self.known[i] = v.low, v.top, v.zeros
-        for label in self.labels:
-            if label.op == 3:
-                self.written[label.start].add(i)
+        for writes in self.open_loops:
+            writes.add(i)
         lines = self.here.lines
         wide = self.types[i] == I64
         old = f"{v.lo},{v.hi}=" if wide else f"{v.lo}="
         own = v.lo[0] == "s" and simple(v.lo) and (not wide or v.hi[0] == "t")
         # A result on its way to a local need not pass through the slot.
         if own and lines and lines[-1].startswith(old):
-            lines[-1] = (f"v{i},w{i}=" if wide else f"v{i}=") + lines[-1][len(old):]
+            lines[-1] = (f"{lo},{hi}=" if wide else f"{lo}=") + lines[-1][len(old):]
         elif own and wide and len(lines) > 1 and lines[-2].startswith(v.lo + "=") \
-                and lines[-1].startswith(v.hi + "=") and f"v{i}" not in NAME.findall(lines[-1]):
-            lines[-2] = f"v{i}=" + lines[-2][len(v.lo) + 1:]
-            lines[-1] = f"w{i}=" + re.sub(rf"\b{v.lo}\b", f"v{i}", lines[-1][len(v.hi) + 1:])
+                and lines[-1].startswith(v.hi + "=") and lo not in NAME.findall(lines[-1]):
+            lines[-2] = f"{lo}=" + lines[-2][len(v.lo) + 1:]
+            lines[-1] = f"{hi}=" + re.sub(rf"\b{v.lo}\b", lo, lines[-1][len(v.hi) + 1:])
         else:
-            self.assign(f"v{i}", f"w{i}" if wide else None, v)
-        self.names.add(f"v{i}")
+            self.assign(lo, hi if wide else None, v)
+        self.names.add(lo)
         if wide:
-            self.names.add(f"w{i}")
+            self.names.add(hi)
 
     def read(self) -> None:
         r = self.r

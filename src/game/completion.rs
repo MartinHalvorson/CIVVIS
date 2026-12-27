@@ -599,7 +599,8 @@ impl Game {
     }
 
     /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
-    /// coastal or a Harbor city lies where that city launches its own.
+    /// coastal or a Harbor city lies where that city launches its own. A preacher given to a
+    /// city is of its religion, though he had to stand beside it.
     pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
@@ -616,6 +617,14 @@ impl Game {
         }
         let given = self.start_near(Name::new(kind), owner, &[pos])?;
         self.count_a_unit_given_to_a_city(kind, owner, pos);
+        if spec.class == "religious" {
+            let city = self.city_at(pos).map(|city| &self.cities[&city]);
+            let faith = city.filter(|city| city.owner == owner);
+            if let Some(faith) = faith.and_then(|city| self.city_religion(city)) {
+                let faith = Some(faith.to_string());
+                self.units.get_mut(&given).unwrap().religion = faith;
+            }
+        }
         Some(given)
     }
 

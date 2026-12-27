@@ -187,3 +187,57 @@ fn trade_routes_own_moves_and_other_destinations_are_preserved() {
     assert_eq!(deferred, 0);
     assert_eq!(kept.len(), 3);
 }
+
+#[test]
+fn spy_missions_are_preserved_when_a_great_person_stands_on_the_target_plot() {
+    let mut scientist = person();
+    scientist.id = 8_978_462;
+    scientist.kind = "UNIT_GREAT_SCIENTIST".into();
+    scientist.x = 23;
+    scientist.y = 28;
+    let spy = mover(9_371_680, "UNIT_SPY", 0.0, 0.0);
+    let state = StateSnapshot {
+        units: vec![scientist.clone(), spy],
+        ..StateSnapshot::default()
+    };
+    let (kept, deferred) = defer_great_person_plot_conflicts(
+        vec![
+            order(9_371_680, "SPY_COUNTERSPY", Some((23, 28))),
+            order(9_371_681, "SPY_TRAVEL_NEW_CITY", Some((23, 28))),
+            order(scientist.id, "ACTIVATE_GREAT_PERSON", None),
+        ],
+        &state,
+    );
+    assert_eq!(deferred, 0);
+    assert_eq!(kept.len(), 3);
+}
+
+#[test]
+fn air_rebase_and_patrol_share_an_idle_great_persons_tile_but_yield_to_activation() {
+    let bomber = mover(10, "UNIT_BOMBER", 85.0, 0.0);
+    let fighter = mover(11, "UNIT_FIGHTER", 100.0, 100.0);
+    let state = StateSnapshot {
+        units: vec![person(), bomber, fighter],
+        ..StateSnapshot::default()
+    };
+    let (kept, deferred) = defer_great_person_plot_conflicts(
+        vec![
+            order(10, "REBASE", Some((25, 10))),
+            order(11, "PATROL", Some((25, 10))),
+        ],
+        &state,
+    );
+    assert_eq!(deferred, 0);
+    assert_eq!(kept.len(), 2);
+
+    let (kept, deferred) = defer_great_person_plot_conflicts(
+        vec![
+            order(10, "REBASE", Some((25, 10))),
+            order(person().id, "ACTIVATE_GREAT_PERSON", None),
+        ],
+        &state,
+    );
+    assert_eq!(deferred, 1);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].verb.as_deref(), Some("ACTIVATE_GREAT_PERSON"));
+}
