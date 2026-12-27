@@ -2755,7 +2755,7 @@ const korea = {id:1, victory_eta:[["science", 12], ["culture", 40]]};
 // While the game runs, both read as estimates.
 state = {turn:187, winner:null, winners:[], finished:false};
 eq(closestVictoryTitle(korea),
-  "Closest victory: Science in about 12 turns (turn 199) · then Culture 40 · estimated from this board and the pace of past games",
+  "Closest victory: Science in about 12 turns (turn 199) · then Culture in about 40 · estimated from this board and the pace of past games",
   "a live estimate");
 // Won: the winner's reads as won, the loser's stays an estimate.
 state = {turn:187, victory_turn:187, winner:0, winners:[0], finished:true, victory_type:"science"};
