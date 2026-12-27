@@ -1,22 +1,26 @@
 use super::*;
 use crate::game::Game;
-use crate::setup::{GameSpeed, MapSize, VictoryConditions};
+
+fn test_plan(g: &Game, strategy: GrandStrategy) -> StrategicPlan {
+    StrategicPlan {
+        strategy,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    }
+}
 
 fn fleet_board() -> (Game, u32, u32, u32) {
-    let mut g = Game::new_full(
-        6161,
-        2,
-        MapSize::Tiny,
-        GameSpeed::Online,
-        VictoryConditions::all(),
-    );
+    let mut g = Game::new_full(2, 24, 16, 6161, 200, 0, false);
     let settler = g
         .units
         .values()
         .find(|u| u.owner == 0 && u.kind == "settler")
         .map(|u| u.pos)
         .expect("player 0 starts with settler");
-    let cid = g.found_city_for(0, settler, None).expect("found city");
+    let cid = g.found_city_for(0, settler, None);
     let center = g.cities[&cid].pos;
     let nbrs: Vec<_> = g.nbrs(center).into_iter().collect();
     let p1 = nbrs[0];
@@ -31,10 +35,9 @@ fn fleet_board() -> (Game, u32, u32, u32) {
     }
     // Mercantilism unlocks naval Fleets before Nationalism!
     g.players[0].civics.insert(crate::name!("mercantilism"));
-    let u1 = g.spawn_unit(0, "frigate", p1);
-    let u2 = g.spawn_unit(0, "frigate", p2);
-    let u3 = g.spawn_unit(0, "frigate", p3);
-    // Give u1 a promotion so veteran + rookie is strongly preferred.
+    let u1 = g.spawn_unit("frigate", 0, p1);
+    let u2 = g.spawn_unit("frigate", 0, p2);
+    let u3 = g.spawn_unit("frigate", 0, p3);
     if let Some(u) = g.units.get_mut(&u1) {
         u.promotions.insert(crate::name!("helmsman"));
         u.level = 2;
@@ -45,7 +48,7 @@ fn fleet_board() -> (Game, u32, u32, u32) {
 #[test]
 fn off_by_default_and_frozen_parity() {
     let (mut g, u1, u2, u3) = fleet_board();
-    let plan = StrategicPlan::default();
+    let plan = test_plan(&g, GrandStrategy::Conquest);
 
     let off = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!off.formations_combine_fleets_corps_and_veterans);
@@ -63,7 +66,7 @@ fn off_by_default_and_frozen_parity() {
 fn forms_mercantilism_fleet_before_nationalism() {
     let (mut g, u1, _, _) = fleet_board();
     assert!(!g.players[0].civics.contains(&crate::name!("nationalism")));
-    let plan = StrategicPlan::default();
+    let plan = test_plan(&g, GrandStrategy::Conquest);
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_formations_combine_fleets_corps_and_veterans();
