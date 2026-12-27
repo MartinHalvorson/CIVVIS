@@ -504,6 +504,7 @@ impl Game {
             Action::WmdStrike { .. } => self.weary_of_launch(pid, blow),
             _ => self.weary_of_city_shot(pid, blow),
         }
+        self.weary_of_being_struck(pid, blow);
     }
 
     /// The action is done: bring up to date what hangs on it, and log it.

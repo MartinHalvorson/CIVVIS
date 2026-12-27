@@ -175,6 +175,8 @@ impl Game {
         city.production = 0.0;
         city.leftover_production = 0.0;
         city.production_progress.clear();
+        // In the new city every pillaged building is three quarters repaired again.
+        city.repaid_buildings.clear();
         city.strategic_resource_commitments.clear();
         city.border_culture = 0.0;
         city.border_tiles_grown = 0;

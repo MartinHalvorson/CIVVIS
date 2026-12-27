@@ -3917,7 +3917,8 @@
       // it stands. The first of them all names what the percent is of.
       let of = " of Lv " + stronger.level + " Deity games";
       const some = (group, how) => (group.length ? group.map(({ said, run, weeks: [first] }, i) => {
-        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how) + (run.clear ? "from " + pct(run.from) + " to " + pct(run.to) + of + " since " + first.label : pct(run.to) + of);
+        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how + "it would win ") + pct(run.to) + of
+          + (run.clear ? (run.to > run.from ? ", up from " : ", down from ") + pct(run.from) + " in the week of " + first.label : "");
         of = "";
         return line;
       }).join("") + "." : "");
@@ -3925,7 +3926,7 @@
       const [wins, diplomatic] = stronger.won;
       document.getElementById("civ-stronger-says").textContent = [
         some(up, "yes: "),
-        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of its " + fmt(wins) + " wins there were Diplomatic.",
+        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of the " + fmt(wins) + " games it won with every victory allowed, at any level, were Diplomatic victories.",
         some(sets.filter(({ run }) => !run.clear), "no clear change: "),
         some(moved(false), "weaker: "),
       ].filter(Boolean).join(" ");
