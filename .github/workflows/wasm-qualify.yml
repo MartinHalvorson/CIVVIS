@@ -25,6 +25,10 @@ on:
       # Full replay belongs on changes to the boundary, deployment roster or
       # release checks. Ordinary strategy work still takes the fast PR gate.
       - .github/scripts/workshop-worker-ci.sh
+      # The companion reads these at launch. The standalone worker embeds them.
+      - deploy/live-force-on.txt
+      - deploy/hotseat-force-on.txt
+      - deploy/lane-force-on/*.txt
       - src/strategies.rs
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
@@ -33,6 +37,8 @@ on:
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/build.rs
+      - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
       - src/ai.rs

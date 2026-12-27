@@ -78,6 +78,8 @@ mod builder_diagnostics;
 mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
+#[path = "civvis_orders/corporation.rs"]
+mod corporation;
 
 #[path = "civvis_orders/launch_spy_rescue.rs"]
 mod launch_spy_rescue;
@@ -4219,6 +4221,10 @@ fn great_person_orders_led(
         let Some(person) = &unit.great_person else {
             continue;
         };
+        if let Some(order) = corporation::assignment(state, unit, person) {
+            orders.push(order);
+            continue;
+        }
         // `generals-lead-the-army`: a General kept for a front walks to its
         // post (or holds beside it) and is never retired while it leads.
         if let Some(post) = led.get(&unit.id) {

@@ -716,6 +716,7 @@ fn captured_spies_remain_imprisoned_until_a_release_trade() {
     assert!(game.legal_spy_actions(0, spy_id).is_empty());
 
     game.players[0].gold = 500.0;
+    game.players[0].gold_per_turn = 10.0;
     assert!(game.quick_deals(0).iter().any(|deal| {
         deal.partner == 1
             && deal.category == "recover_spy"
@@ -1281,7 +1282,7 @@ fn every_espionage_promotion_changes_an_outcome() {
     );
     fired.insert("ace_driver");
 
-    // Disguise: one turn to reach a foreign city however far it is.
+    // Disguise: no time to settle in.
     let far = spy_with(&mut game, 0, home, "");
     let hidden = spy_with(&mut game, 0, home, "disguise");
     for spy in [far, hidden] {
@@ -1461,7 +1462,9 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
 }
 
 /// 1,246 live Online trips: 3 turns to a city with no way in but its City
-/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome. Disguise takes the
+/// settling off, and so does Bodyguard of Lies in a Golden Age: to a city with no way in,
+/// 8 of 52 logged trips took the longer time under it, and 494 of 1,130 without.
 #[test]
 fn a_spy_travels_by_the_destinations_best_way_in() {
     let (mut game, home, target, hub) = game_with_spy_cities(774_290);
@@ -1476,7 +1479,24 @@ fn a_spy_travels_by_the_destinations_best_way_in() {
     assert_eq!(turns(&mut game, "", home, target), 2);
     game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
     assert_eq!(turns(&mut game, "", home, target), 3);
-    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    assert_eq!(turns(&mut game, "disguise", home, target), 2);
+    let mut slow = game.clone();
+    for (speed, plain, settled) in [
+        (crate::setup::GameSpeed::Quick, 4, 2),
+        (crate::setup::GameSpeed::Standard, 7, 4),
+        (crate::setup::GameSpeed::Marathon, 21, 12),
+    ] {
+        slow.game_speed = speed;
+        assert_eq!(turns(&mut slow, "", home, target), plain, "{speed:?}");
+        assert_eq!(turns(&mut slow, "disguise", home, target), settled);
+    }
+    let mut lies = game.clone();
+    let dedications = &mut lies.players[0].dedications;
+    dedications.insert("bodyguard_of_lies".into());
+    assert_eq!(turns(&mut lies, "", home, target), 3, "no Golden Age");
+    lies.players[0].age = "golden".into();
+    assert_eq!(turns(&mut lies, "", home, target), 2);
+    assert_eq!(turns(&mut lies, "disguise", home, target), 2);
     install_spy_district(&mut game, target, "aerodrome");
     assert_eq!(turns(&mut game, "", home, target), 1);
     // The way back to one's own city needs no settling in.

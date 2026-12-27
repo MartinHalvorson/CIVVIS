@@ -128,7 +128,7 @@ class EmbeddedController(unittest.TestCase):
         lua.globals().other = base["LaneCongressRacer"]
         lua.globals().race = enabled and base["SoloCongressLanes"].get("religious", False)
         lua.execute(r"""
-            local X, loaded, opened = {}, 0, 0
+            local X, loaded, opened, rules = {}, 0, 0, "RULESET_EXPANSION_2"
             local quiet = function() end
             local event = {Add=quiet, Remove=quiet}
             local listeners = {}
@@ -141,6 +141,7 @@ class EmbeddedController(unittest.TestCase):
                 IsAnyMultiplayer=function() return false end,
                 GetValue=function(key)
                     if key == "CIVVIS_LIVE_RULES" then return extra end
+                    if key == "RULESET" then return rules end
                     if key == "CIVVIS_QUICK_TURNS" then return quick end
                     return "site"
                 end,
@@ -169,7 +170,8 @@ class EmbeddedController(unittest.TestCase):
                                 for i=1,38000 do checkpoint() end
                                 local plan = extra and "production" or "workshop:foundry"
                                 assert(id == 1 and input:find('"plan":"' .. plan .. '"', 1, true))
-                                return "4\t0\t1\nunit\t8\tMOVE_TO\t4\t7\n"
+                                return "4\t0\t3\nunit\t8\tMOVE_TO\t0\t7\nunit\t9\tMOVE_TO\t4\t0\n"
+                                    .. "war\t0\tDECLARE_FORMAL_WAR\t\t\n"
                             end}
                         end}
                         return
@@ -208,9 +210,15 @@ class EmbeddedController(unittest.TestCase):
                 mark.CivvisEmbedded.advance(X.CivvisSoloOpen,0.01)
                 if a.CivvisOrdersReady(4) then break end
             end
-            assert(a.CivvisOrdersReady(4) == 1 and not b.CivvisOrdersReady(4))
-            local row = a.CivvisFetchOrders(4)[1]
-            assert(row.kind == "unit" and row.verb == "MOVE_TO" and row.subject == 8)
+            assert(a.CivvisOrdersReady(4) == 3 and not b.CivvisOrdersReady(4))
+            -- Player zero and the map edges must survive decoding. Empty fields stay absent.
+            local rows = a.CivvisFetchOrders(4)
+            local west, south, war = rows[1], rows[2], rows[3]
+            assert(west.kind == "unit" and west.verb == "MOVE_TO" and west.subject == 8)
+            assert(south.kind == "unit" and south.verb == "MOVE_TO" and south.subject == 9)
+            assert(west.x == 0 and west.y == 7 and south.x == 4 and south.y == 0)
+            assert(war.kind == "war" and war.subject == 0 and war.verb == "DECLARE_FORMAL_WAR")
+            assert(war.x == nil and war.y == nil)
 
             -- The app can replan twice. Quick Turns may skip a costly second
             -- replan for new ground, but a strike must still open frame 2.
@@ -230,7 +238,7 @@ class EmbeddedController(unittest.TestCase):
 
             -- Both transports share the seat defaults. If NeverWar is omitted,
             -- both can agree yet refuse every declaration between rivals.
-            local function declare(agent, from, target)
+            local function declare(agent, from, target, order)
                 local cfg = agent.CivvisControlConfig
                 assert(cfg.HotseatFreeForAll and cfg.HotseatSeat == from)
                 assert(cfg.HotseatFellowSeats == false and cfg.HotseatSpiesSpareSeats == false)
@@ -250,7 +258,7 @@ class EmbeddedController(unittest.TestCase):
                 end
                 X.CivvisSoloOpen = {seat=from, turn=4, person=0}
                 agent.CivvisSolo.played = true
-                local order = {kind="war", subject=target, verb="DECLARE_FORMAL_WAR"}
+                order = order or {kind="war", subject=target, verb="DECLARE_FORMAL_WAR"}
                 local ok, why = agent.CivvisApplyOrder(player, from, order, 4)
                 assert(not ok and why == "cannot_declare" and #sent == 0, why)
                 allowed = true
@@ -260,8 +268,22 @@ class EmbeddedController(unittest.TestCase):
                 local args = sent[1].args
                 assert(args.OnStart == "CivvisSoloWar" and args.Target == target and args.Statement == order.verb)
             end
+            declare(a, 1, 0, war)
             declare(a, 1, 2)
             declare(b, 2, 1)
+
+            -- The same files in a scenario and in the tutorial: no planner is loaded and no seat opens,
+            -- even when a save names a lineup.
+            for _, other in ipairs({"RULESET_SCENARIO_NUBIA", "RULESET_TUTORIAL"}) do
+                rules, loaded, opened, listeners = other, 0, 0, {}
+                X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil
+                local early = context("CivvisSoloAgent1")
+                local scenario = context("CivvisSoloMark")
+                X.CivvisSoloPlanner = {wants=function() return true end, connect=function() error("a seat opened") end}
+                invitation()
+                assert(loaded == 0 and opened == 0 and not early.CivvisSolo, other)
+                assert(not scenario.CivvisEmbedded and not X.CivvisRivalsEngine, other)
+            end
         """)
 
 
@@ -290,7 +312,8 @@ class EmbeddedController(unittest.TestCase):
                     CivvisControlConfig=config, Events=events, LuaEvents=events, ExposedMembers=X,
                     CivvisStatic={attach=function() return true end}, DB={Query=function() return {{age=1}} end},
                     Game={GetLocalPlayer=function() return 0 end}, ContextPtr={}, UI={}, print=quiet,
-                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function() return "siege" end},
+                    GameConfiguration={IsAnyMultiplayer=function() return false end,GetValue=function(key)
+                        return key=="RULESET" and "RULESET_EXPANSION_2" or "siege" end},
                     PlayerConfigurations={[1]={IsParticipant=function() return true end,
                         GetCivilizationLevelTypeID=function() return 3 end}},
                     CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
@@ -470,6 +493,7 @@ class EmbeddedController(unittest.TestCase):
                             IsAnyMultiplayer=function() return false end,
                             GetValue=function(key)
                                 if key=="CIVVIS_LIVE_RULES" then return options.extra end
+                                if key=="RULESET" then return "RULESET_STANDARD" end
                                 return mode
                             end
                         },

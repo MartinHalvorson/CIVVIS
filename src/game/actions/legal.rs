@@ -103,11 +103,7 @@ impl Game {
                     }
                 }
                 if !spec.siege && u.attacks_left > 0 {
-                    for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                        if self.can_air_patrol_at(pid, to) {
-                            actions.push(Action::AirPatrol { unit: uid, to });
-                        }
-                    }
+                    self.add_air_patrols(u, &mut actions);
                 }
             }
             return actions;
@@ -1009,11 +1005,7 @@ impl Game {
                         }
                     }
                     if !spec.siege && u.attacks_left > 0 {
-                        for to in self.wdisk(u.pos, spec.moves.floor() as i32) {
-                            if self.can_air_patrol_at(pid, to) {
-                                acts.push(Action::AirPatrol { unit: uid, to });
-                            }
-                        }
+                        self.add_air_patrols(u, acts);
                     }
                 }
                 continue;
@@ -1818,11 +1810,16 @@ impl Game {
                     // Suzerain is. That derived war must be ended with the
                     // Suzerain, not through an inapplicable bilateral
                     // peace action against the city-state itself.
-                    if self.at_war.contains(&pair(pid, o.id))
+                    if !p.is_minor
+                        && self.at_war.contains(&pair(pid, o.id))
                         && !self.emergency_bars_peace(pid, o.id)
                         && self.peace_available_at(pid, o.id).is_none()
                     {
-                        acts.push(Action::MakePeace { player: o.id });
+                        if o.is_minor {
+                            acts.push(Action::MakePeace { player: o.id });
+                        } else if !self.peace_offer_waits(pid, o.id) {
+                            acts.push(Action::offer_peace(o.id));
+                        }
                     }
                 } else if !p.is_minor && !o.is_minor {
                     // A peace treaty is binding while it runs: no casus
@@ -2052,8 +2049,7 @@ impl Game {
             .floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
-        if gpt > self.empire_gold_per_turn(payer).max(0.0) || lump + gpt > self.players[payer].gold
-        {
+        if gpt > self.available_deal_gpt(payer) + 1e-9 {
             return None;
         }
         Some(DealItems {

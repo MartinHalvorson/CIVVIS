@@ -696,7 +696,7 @@ impl Game {
     }
 
     /// Read or lazily populate one viewer's unit-source stamp for its current
-    /// `owner_sight_epoch`. Moving another seat's unit leaves this viewer's
+    /// `kept_sight_epoch`. Moving another seat's unit leaves this viewer's
     /// cached stamp untouched.
     fn unit_vision_stamp_for_viewer(
         &self,
@@ -704,7 +704,7 @@ impl Game {
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
         let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
-        let epoch = self.units.owner_sight_epoch(viewer);
+        let epoch = self.kept_sight_epoch(viewer);
         if !has_unit_sight_mods
             && self
                 .vision_frames
@@ -759,7 +759,7 @@ impl Game {
         for &viewer in viewers {
             let mut h = (acc ^ (viewer as u64)).wrapping_mul(MUL);
             h ^= h >> 29;
-            h = (h ^ self.units.owner_sight_epoch(viewer)).wrapping_mul(MUL);
+            h = (h ^ self.kept_sight_epoch(viewer)).wrapping_mul(MUL);
             acc = h ^ (h >> 29);
         }
         acc
@@ -969,7 +969,7 @@ impl Game {
             .get(pid)
             .copied()?;
         if solo_viewer {
-            return (units_epoch == self.units.owner_sight_epoch(pid)).then_some(stamp);
+            return (units_epoch == self.kept_sight_epoch(pid)).then_some(stamp);
         }
         let current_epoch = self.with_visibility_viewers_at(pid, key.diplomacy, |viewers| {
             self.viewers_units_sight_epoch(viewers)
@@ -1169,7 +1169,7 @@ impl Game {
                     .iter()
                     .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
-            let units_epoch = self.units.owner_sight_epoch(pid);
+            let units_epoch = self.kept_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);
             let unit_stamp = self.unit_vision_stamp_for_viewer(pid, &mut by_owner);
             let stamp = vision_key(&[
@@ -1182,7 +1182,7 @@ impl Game {
             self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
                 let solo_viewer = viewers.len() == 1 && viewers.contains(&pid);
                 let units_epoch = if solo_viewer {
-                    self.units.owner_sight_epoch(pid)
+                    self.kept_sight_epoch(pid)
                 } else {
                     self.viewers_units_sight_epoch(viewers)
                 };

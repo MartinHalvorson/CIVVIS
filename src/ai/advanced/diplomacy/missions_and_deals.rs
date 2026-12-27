@@ -18,7 +18,7 @@ impl AdvancedAi {
                 continue;
             }
             let worth = self.incoming_deal_value(g, pid, &deal, plan);
-            let affordable = g.players[pid].gold >= deal.request_gold + deal.request_gpt
+            let affordable = g.players[pid].gold >= deal.request_gold
                 && (deal.request_gpt <= 0.0
                     || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
             // `edge-unit-rushes-from-the-capital`: the rush takes no friendship

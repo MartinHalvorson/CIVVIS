@@ -2,7 +2,9 @@
 //!
 //! [`Game::item_prod_mult`] is the one sum of them. What the trait of a civilization or
 //! leader adds comes from `game/leader_production.rs` where it asks for more than a kind of
-//! build, and from `data/civs.json` where it does not.
+//! build, and from `data/civs.json` where it does not. The few that name every unit, every
+//! building or every district are part of the city's own Production instead
+//! ([`Game::order_production_pct`]).
 //!
 //! Training a Corps or an Army takes from its cost instead (`item_cost_for_city`), as the
 //! quote on a live menu does.
@@ -11,6 +13,31 @@ use super::*;
 
 #[cfg(test)]
 mod tests;
+
+/// The kinds of order the game keeps a percentage for beside the city's own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OrderKind {
+    /// Units, and the Corps and Armies trained whole.
+    Unit,
+    /// Buildings and wonders.
+    Building,
+    District,
+    /// Projects, repairs, and no order at all.
+    Other,
+}
+
+impl OrderKind {
+    pub(super) fn of(item: Option<&Item>) -> Self {
+        match item {
+            Some(Item::Unit { .. } | Item::Formation { .. }) => Self::Unit,
+            Some(Item::Building { .. } | Item::Wonder { .. }) => Self::Building,
+            Some(Item::District { .. }) => Self::District,
+            Some(Item::Project { .. } | Item::Product { .. } | Item::Repair { .. }) | None => {
+                Self::Other
+            }
+        }
+    }
+}
 
 /// The sum for one build in one city.
 ///
@@ -71,17 +98,50 @@ impl Game {
         } else {
             speed.add(civilization);
         }
-        let kilwa_type = match item {
-            Item::Unit { .. } | Item::Formation { .. } => Some("militaristic"),
-            Item::Building { .. } | Item::District { .. } | Item::Wonder { .. } => {
-                Some("industrial")
-            }
-            Item::Project { .. } | Item::Product { .. } | Item::Repair { .. } => None,
-        };
-        if let Some(kind) = kilwa_type {
-            speed.add(self.kilwa_type_bonus_pct(pid, city, kind));
-        }
         (1.0 + speed.bonus) * rate
+    }
+
+    /// The percentage a kind of order adds to the city's own Production while it is
+    /// being made, in one sum with its Amenities and Loyalty. A row that names any unit,
+    /// any building or any district goes here (`EFFECT_ADJUST_ALL_UNIT_…`,
+    /// `…_BUILDING_…` and `…_DISTRICT_PRODUCTION_MODIFIER`, read by `2f8b28`), except
+    /// Mali's for buildings that are not wonders: see [`Game::item_prod_mult`].
+    pub(super) fn order_production_pct(&self, city: &City, order: OrderKind) -> f64 {
+        let pid = city.owner;
+        match order {
+            OrderKind::Other => 0.0,
+            // TRAIT_LESS_UNIT_PRODUCTION. At t44 of civvis-t11-20261208T215049Z a
+            // Settler earned 11 base with -10% Amenities and -30% here, giving 6.6.
+            // Colonization then applied to that rate, for 10 progress.
+            OrderKind::Unit => {
+                let less = if self.players[pid].is_major() && self.owns_civ_unique(pid, "Mali") {
+                    -30.0
+                } else {
+                    0.0
+                };
+                less + self.kilwa_type_bonus_pct(pid, city, "militaristic")
+            }
+            OrderKind::Building => self.kilwa_type_bonus_pct(pid, city, "industrial"),
+            OrderKind::District => {
+                self.kilwa_type_bonus_pct(pid, city, "industrial")
+                    + self.first_district_pct(city)
+                    + self.government_plaza_district_pct(city)
+            }
+        }
+    }
+
+    /// City Patron Goddess: `CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER`, Amount
+    /// 25, for a city that has no specialty district
+    /// (`REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` Amount 1 with Inverse set).
+    /// `MustBeFunctioning 0`, so a district that stands but is pillaged still ends the
+    /// bonus; one still under construction has not been placed yet and does not.
+    fn first_district_pct(&self, city: &City) -> f64 {
+        let first = self.pantheon_effect(city.owner, crate::name!("first_district_production_pct"));
+        if first != 0.0 && self.city_specialty_district_count(city) == 0 {
+            first
+        } else {
+            0.0
+        }
     }
 
     /// What `data/civs.json` has the player's civilization add toward a kind of build.
@@ -354,18 +414,6 @@ impl BuildSpeed<'_> {
         self.add_governor(crate::name!("district_production_pct"));
         self.add(game.gov_effects(pid).district_production_pct);
         self.add_government_works(family);
-        // City Patron Goddess: CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER,
-        // `EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER` Amount 25,
-        // subject `CITY_HAS_0_SPECIALTY_DISTRICTS_REQUIREMENTS` — which
-        // is `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` Amount 1 with
-        // Inverse set, i.e. the city has none. `MustBeFunctioning 0`, so
-        // a district that stands but is pillaged still ends the bonus;
-        // one still under construction has not been placed yet and does
-        // not. No id in this belief appears in `Expansion2_RemoveData.xml`.
-        let first = game.pantheon_effect(pid, crate::name!("first_district_production_pct"));
-        if first != 0.0 && game.city_specialty_district_count(self.city) == 0 {
-            self.add(first);
-        }
         self.add_cards_of_a_base(family);
         if family == "dam" {
             self.add(game.civ_effect(pid, crate::name!("dam_district_production_pct")));
