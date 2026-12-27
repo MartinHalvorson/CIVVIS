@@ -3,6 +3,15 @@ use std::collections::BTreeSet;
 
 fn gov_place_board(seed: u64) -> (Game, u32) {
     let mut g = Game::new_full(2, 24, 16, seed, 200, 0, false);
+    let settlers: Vec<_> = g
+        .units
+        .values()
+        .filter(|u| u.kind == "settler")
+        .map(|u| (u.owner, u.pos))
+        .collect();
+    for (owner, pos) in settlers {
+        g.found_city_for(owner, pos, None);
+    }
     let cid = g.cities.values().find(|c| c.owner == 0).unwrap().id;
     let center = g.cities[&cid].pos;
     for pos in g.nbrs(center).into_iter().take(5) {
@@ -35,7 +44,7 @@ fn governors_seek_chops_adjacencies_and_builders_is_opt_in() {
 #[test]
 fn magnus_liang_reyna_and_moksha_receive_board_payoff_bonuses_only_when_gene_on() {
     let (mut g, cid) = gov_place_board(93_301);
-    let off = AdvancedAi::new();
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
     let empty = BTreeSet::new();
     assert_eq!(
         off.governor_board_placement_bonus(
@@ -49,7 +58,7 @@ fn magnus_liang_reyna_and_moksha_receive_board_payoff_bonuses_only_when_gene_on(
         0.0
     );
 
-    let mut on = AdvancedAi::new();
+    let mut on = AdvancedAi::targeting(VictoryTarget::Science);
     on.enable_governors_seek_chops_adjacencies_and_builders();
 
     // Magnus sees 5 unimproved Woods tiles for +50% chop yields.
