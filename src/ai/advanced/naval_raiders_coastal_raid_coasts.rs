@@ -62,17 +62,15 @@ fn coastal_raid_target_score(
         return Some(score);
     }
     if let Some(district) = tile.district {
-        let mut score = if g.district_is_family(district, crate::name!("spaceport")) {
+        let fam = g.district_family(district);
+        let mut score = if fam == "spaceport" {
             360.0
-        } else if g.district_is_family(district, crate::name!("holy_site")) && wounded {
+        } else if fam == "holy_site" && wounded {
             245.0
-        } else if g.district_is_family(district, crate::name!("campus"))
-            || g.district_is_family(district, crate::name!("theater"))
-            || g.district_is_family(district, crate::name!("industrial_zone"))
-            || g.district_is_family(district, crate::name!("commercial_hub"))
-            || g.district_is_family(district, crate::name!("harbor"))
-            || g.district_is_family(district, crate::name!("aerodrome"))
-        {
+        } else if matches!(
+            fam.as_str(),
+            "campus" | "theater" | "industrial_zone" | "commercial_hub" | "harbor" | "aerodrome"
+        ) {
             195.0
         } else {
             150.0
@@ -85,7 +83,7 @@ fn coastal_raid_target_score(
                     !city.pillaged_buildings.contains(*b)
                         && g.rules.buildings[*b]
                             .district
-                            .is_some_and(|fam| g.district_is_family(district, fam))
+                            .is_some_and(|bf| g.district_family(bf) == fam)
                 })
                 .count();
             if unpillaged_buildings > 0 {
