@@ -1542,7 +1542,7 @@ local function resolveActions()
 	for _, name in ipairs({
 		"UNITCOMMAND_AUTOMATE", "UNITCOMMAND_PROMOTE", "UNITCOMMAND_WAKE",
 		"UNITCOMMAND_UPGRADE", "UNITCOMMAND_DELETE",
-		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
+		"UNITCOMMAND_PRIORITY_TARGET", "UNITCOMMAND_PARADROP", "UNITCOMMAND_MOVE_JUMP", "UNITCOMMAND_PLUNDER_TRADE_ROUTE",
 		"UNITCOMMAND_ACTIVATE_GREAT_PERSON", "UNITCOMMAND_ENTER_FORMATION",
 		"UNITCOMMAND_EXIT_FORMATION",
 		-- ★★★ CORPS AND ARMY, THE OTHER CONSOLIDATION AND THE ONLY ONE NEVER
@@ -14111,6 +14111,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						lk = water and shared.lake or nil,
 						i = try(function() return plot:IsImpassable(); end, false),
 						fw = try(function() return plot:IsFreshWater(); end, false),
+						-- Woods were planted here once: clearing them pays nothing.
+						fa = try(function() return plot:HasFeatureBeenAdded(); end, false) or nil,
 						-- ★★★★ WHAT IS ALREADY BUILT HERE. Without it the mirror shows a
 						-- permanently unimproved world, so CIVVIS re-orders the same
 						-- development every turn and never moves on. Measured on run
@@ -15444,11 +15446,19 @@ end;
 -- DiplomacyDealView.lua:1356-1421,1431-1476,1782-1797. The seat sees
 -- an available agreement, then specific targets and war types. No rival
 -- research or private contacts are needed. Never clear a working deal here.
+--
+-- At a free-for-all table (`HotseatFreeForAll`) every civilization plays for
+-- itself: two CIVVIS seats think alike and would take each other's invitation,
+-- which is a team. They may ask a player of another mod.
+CivvisTrade.playsApart = function(other)
+	return cfg.HotseatFreeForAll == true and CivvisTrade.seatKind(other) == "civvis";
+end;
 CivvisTrade.jointOptions = function(pid, other)
 	local war = DealAgreementTypes and DealAgreementTypes.JOINT_WAR;
 	if not war or not other or pid == other or not Players[other]:IsAlive()
 			or not Players[other]:IsMajor() then return; end
 	if cfg.SoloSeat == true and other ~= CivvisSolo.person() and not CivvisSolo.fellow(other) then return; end
+	if CivvisTrade.playsApart(other) then return; end
 	local player = Players[pid];
 	local foreign = GameInfo.Civics["CIVIC_FOREIGN_TRADE"];
 	if not foreign or not player:GetCulture():HasCivic(foreign.Index) then return; end
@@ -17555,7 +17565,8 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 			for _, side in ipairs({ giveNow, getNow }) do
 				for _, term in ipairs(side) do
 					if term.type == "AGREEMENT" and term.name == "JOINT_WAR" then
-						if count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
+						if CivvisTrade.playsApart(other)
+								or count ~= 1 or side ~= getNow or x == nil or type(term.war_type) ~= "number"
 								or type(term.target) ~= "number" or term.target == pid or term.target == other
 								or CivvisHotseatTeammate(pid, term.target) or CivvisHotseatTeammate(other, term.target)
 								or try(function() return diplomacy:HasMet(term.target)
@@ -24237,15 +24248,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		-- WorldInput_Expansion1.lua:36-42,100-106. These are commands
 		-- with plot parameters. An ordinary shot hits the escort instead.
+		-- WorldInput_Expansion2.lua:97-108 sends MOVE_JUMP with the same
+		-- coordinates as a paradrop. Let the host decide if it can land.
 		-- Plunder is the parameterless UnitPanel.lua:471,2513 command.
-		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE" then
+		if verb == "PRIORITY_TARGET" or verb == "PARADROP" or verb == "MOVE_JUMP" or verb == "PLUNDER_TRADE_ROUTE" then
 			local hash = CMD["UNITCOMMAND_" .. verb];
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
 			if x == nil or y == nil then return false, "no_plot_" .. verb; end
 			if verb == "PLUNDER_TRADE_ROUTE" and (unit:GetX() ~= x or unit:GetY() ~= y) then
 				return false, "plunder_position_changed";
 			end
-			if verb ~= "PARADROP" then
+			if verb == "PRIORITY_TARGET" or verb == "PLUNDER_TRADE_ROUTE" then
 				local refusal = CivvisLedger.refuseWarStarter(unit, subject, verb, x, y, turn);
 				if refusal then return false, refusal; end
 			end
@@ -25719,12 +25732,19 @@ end
 -- final points median 3 (Culture) and 4 (Religious) against 8 on the Science
 -- seats that race, none of them at 16+; the Religious seats cast no join vote
 -- and banked their Favor. Off unless the tag is armed.
+--
+-- `domination-and-adaptive-race-the-congress`: and a seat assigned Domination
+-- or left to choose its own victory (`civvis`), under `OtherCongressRacer`.
+-- Filmed games against RHAI, 2026-12-24 to 12-26: four of these seats' eight
+-- World Leader ballots put 3 votes against the leader with 169 to 325 Favor in
+-- the bank, and none claimed the points. Off unless the tag is armed.
 CivvisCongressRacer = function(config)
 	if CivvisDiploRacer(config) then return true; end
 	if type(config) ~= "table" or config.DiploRacer == false then return false; end
 	local lane = config.VictoryLane;
 	return (lane == "science" and config.ScienceCongressRacer == true)
-		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true);
+		or ((lane == "culture" or lane == "religious") and config.LaneCongressRacer == true)
+		or ((lane == "domination" or lane == "civvis") and config.OtherCongressRacer == true);
 end
 
 -- ★ FOUR COUNTS RE-READ ON THE DEITY LANE (106 live games, 2026-11-12/13;
@@ -29062,7 +29082,7 @@ CivvisQueue.expectFor = function(row)
 	local verb = tostring(row.verb or "");
 	local x, y = tonumber(row.x), tonumber(row.y);
 	-- Wait for the unit to reach its destination before acting there.
-	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP")
+	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE" or verb == "PARADROP" or verb == "MOVE_JUMP")
 			and x ~= nil and y ~= nil then
 		local expected = { x = x, y = y };
 		local requested = row._civvis_move_want;
@@ -29471,7 +29491,8 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 				for _, planned in ipairs(rows) do
 					if planned.kind == "unit" and tonumber(planned.subject) == holder.id
 							and (planned.verb == "MOVE_TO" or planned.verb == "SWAP" or planned.verb == "REBASE"
-								or planned.verb == "PARADROP" or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
+								or planned.verb == "PARADROP" or planned.verb == "MOVE_JUMP"
+								or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
 								or planned.verb == "DELETE" or planned.verb == "FORM_CORPS"
 								or planned.verb == "FORM_ARMY") then return nil; end
 				end
@@ -30337,7 +30358,8 @@ CivvisQueue.drain = function(player, pid, turn)
 						local row = entry.rows[entry.next];
 						local verb = tostring(row.verb or "");
 						if spent and (verb == "MOVE_TO" or verb == "CAPTURE" or verb == "SWAP"
-								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "PLUNDER_TRADE_ROUTE"
+								or verb == "REBASE" or verb == "PATROL" or verb == "PARADROP" or verb == "MOVE_JUMP"
+								or verb == "PLUNDER_TRADE_ROUTE"
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
@@ -30384,7 +30406,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 								-- A move issued from the queue is under way with no
 								-- entry left to say so; the unit behind it reads this.
-								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" then
+								if verb == "MOVE_TO" or verb == "REBASE" or verb == "PARADROP" or verb == "MOVE_JUMP" then
 									q.departing = q.departing or {};
 									q.departing[subject] = true;
 								end
@@ -30811,7 +30833,7 @@ end;
 -- UnitOperationDeactivated, and orders a person would barely look at: shown
 -- in passing, a short lead and half the floor's dwell.
 CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
-	CAPTURE = true, PARADROP = true };
+	CAPTURE = true, PARADROP = true, MOVE_JUMP = true };
 CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
 	HEAL = true, WAKE = true };
 -- `settleTurn`: whether this tick is the watch's (not counted against the
@@ -33168,6 +33190,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.strikes = 0;
 	CivvisFrames.revealed = 0;
 	CivvisFrames.movers = 0;
+	CivvisFrames.costly = false;
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
@@ -33383,6 +33406,13 @@ CivvisFrames.observe = function(player, pid, turn)
 		if moves > 0 then movers = movers + 1; end
 	end);
 	CivvisFrames.movers = movers;
+	-- The planner inside the game thinks while the player waits. In a recorded
+	-- Deity game the third look at a turn took a fifth of all its thinking to
+	-- turn 142, and in eight such games it gave 3% of the orders. The second
+	-- look always stays, and so does a third one while thinking is short,
+	-- which with five rivals it is for about the first 40 turns.
+	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
+		and CivvisSolo.channel.costly(turn);
 end;
 
 -- Why another frame should open now, or nil: frames are enabled, the cap is
@@ -33394,7 +33424,7 @@ CivvisFrames.why = function()
 	if CivvisFrames.strikes > 0 and current < CivvisFrames.max() then
 		return "strike";
 	end
-	if current < CivvisFrames.replanMax()
+	if current < CivvisFrames.replanMax() and not CivvisFrames.costly
 			and CivvisFrames.revealed > 0 and CivvisFrames.movers > 0 then
 		return "revealed";
 	end
@@ -34215,7 +34245,8 @@ local function applyOrders(player, pid, turn, rows)
 						transfer = ok and why == "gp_transfer_requested",
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
-					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE" or row.verb == "PARADROP") then
+					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE"
+							or row.verb == "PARADROP" or row.verb == "MOVE_JUMP") then
 						CivvisQueue.departing[subject] = true;
 					end
 					-- Hold the turn until this walk lands (see CivvisQueue.watch);

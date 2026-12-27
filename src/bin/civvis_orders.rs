@@ -4784,7 +4784,7 @@ fn filter_live_fortify_orders(
     before - orders.len()
 }
 
-/// Combat, raids and a drop spend the unit's opportunity to fortify.
+/// Combat, raids, drops and jumps spend the unit's opportunity to fortify.
 /// Remember them both in the current batch and on later boards this turn.
 fn spends_unit_action(verb: &str) -> bool {
     matches!(
@@ -4795,6 +4795,7 @@ fn spends_unit_action(verb: &str) -> bool {
             | "PILLAGE"
             | "PRIORITY_TARGET"
             | "PARADROP"
+            | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
     )

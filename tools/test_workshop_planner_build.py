@@ -44,10 +44,11 @@ class Build(unittest.TestCase):
             return {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
                     "CivvisPlanner0000.lua": "-- page\n"}
 
-        def replay(folder, wasm, events, agents):
+        def replay(folder, wasm, events, agents, sample):
             self.assertTrue(native.is_set() and translated.is_set())
             self.assertEqual((folder / "CivvisPlanner0000.lua").read_bytes(), b"-- page\n")
             self.assertIn('CivvisPlanner.shared="tested"', (folder / "CivvisPlanner.lua").read_text())
+            sample.update(seats=agents)
             return {name: events.name for name in agents}
 
         with tempfile.TemporaryDirectory() as tmp, \
@@ -66,8 +67,12 @@ class Build(unittest.TestCase):
                 check.assert_not_called()
                 self.assertTrue((native if fail == "lua" else translated).is_set())
                 return
-            pages, receipt = release.compile_and_test(jobs, Path(tmp))
+            samples = {}
+            pages, receipt = release.compile_and_test(jobs, Path(tmp), samples)
             self.assertEqual(receipt["sha256"], release.checksums(pages))
+            self.assertEqual(set(samples), {event.name for event in release.EVENTS})
+            for rows in samples.values():
+                self.assertCountEqual([name for row in rows for name in row["seats"]], plans)
             self.assertEqual(receipt["replay"],
                              {e.name: {name: e.name for name in plans} for e in release.EVENTS})
 

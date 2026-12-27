@@ -139,6 +139,8 @@ pub(super) struct Readings<'a> {
     lost_and_taken_at_100: AtTurn<(usize, usize)>,
     /// What became of every seat's Settlers (`settler_fates.rs`).
     settlers: settler_fates::Tally,
+    /// The raw turn each world era after the first began.
+    world_eras: Vec<u32>,
     mahabodhi: MahabodhiRace,
 }
 
@@ -182,6 +184,7 @@ impl<'a> Readings<'a> {
             techs_at_live_pace: AtTurn::new(LIVE_PACE_GAME_TURN, techs),
             lost_and_taken_at_100: AtTurn::new(100, cities_lost_and_taken),
             settlers: settler_fates::Tally::default(),
+            world_eras: Vec::new(),
             mahabodhi: MahabodhiRace::default(),
         }
     }
@@ -259,6 +262,7 @@ impl<'a> Readings<'a> {
                 hx_dump(game, seat);
             }
         }
+        note_world_eras(&mut self.world_eras, game.world_era, game.turn);
         self.mahabodhi.note(game);
         for &seat in &self.seating.majors {
             let readings = &mut self.seats[seat];
@@ -342,6 +346,7 @@ impl<'a> Readings<'a> {
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
+        row.world_era_turns = self.world_eras.clone();
         (row.rival_moods, row.rival_openings, row.rival_contacts) = self.moods.take(seat);
         if counts_wars {
             row.war_starts = readings.war_starts;
@@ -459,6 +464,16 @@ fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
         .filter(|(pid, _)| **pid != seat)
         .map(|(_, score)| *score)
         .fold(0.0, f64::max);
+}
+
+/// Note the turn each world era after the first is first seen: `eras[0]` is
+/// the turn the second era began. A game that opens in a later era, or skips
+/// one between two readings, dates the eras it passed with the turn it was
+/// seen past them.
+pub(super) fn note_world_eras(eras: &mut Vec<u32>, world_era: usize, turn: u32) {
+    while eras.len() < world_era {
+        eras.push(turn);
+    }
 }
 
 /// Who first built the Mahabodhi Temple and on which raw turn, read from the

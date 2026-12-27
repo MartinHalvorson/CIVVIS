@@ -1587,7 +1587,8 @@ pub(super) fn worked_yield_tables(rules: &crate::rules::Rules) -> &WorkedYieldTa
 /// any `adjacent_yields` feature or `nazca_line` improvement.
 struct AdjYieldMaskData {
     tile_count: usize,
-    rules: Arc<crate::rules::Rules>,
+    /// Not held, or the store below would keep the rules of 32 boards.
+    rules: std::sync::Weak<crate::rules::Rules>,
     has_any: bool,
     has_any_hacienda: bool,
     has_any_outback: bool,
@@ -1789,23 +1790,40 @@ impl Game {
         }
     }
 
-    /// The strength a city strikes with: the one it prints, less its wounds
-    /// (`docs/FIDELITY.md`, "The strength a city strikes with").
+    /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
+    /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
-        let hp = self.cities[&cid].hp;
-        (self.city_printed_ranged_strength(cid) - district_wounds(hp, 200)).max(0.0)
+        let city = &self.cities[&cid];
+        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The ranged strength a city or its Encampment starts from, wounds aside.
-    /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
-    /// the owner history/model, with the base-three fallback when no ranged
-    /// unit is known.
+    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// up to ten less as the walls go, whatever its own health.
+    pub(in crate::game) fn strike_from_behind_walls(
+        &self,
+        cid: u32,
+        wall_hp: i32,
+        max: i32,
+    ) -> f64 {
+        let breached = if max > 0 {
+            district_wounds(wall_hp, max)
+        } else {
+            0.0
+        };
+        // Bastions is in the printed figure, and the game adds it once more to the blow.
+        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
+    }
+
+    /// The ranged strength the game prints for a city, Bastions in it. Prefer the
+    /// host's own figure. Otherwise use the owner history/model, with the base-three
+    /// fallback when no ranged unit is known.
     pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
+            return *strength;
+        }
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
-        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
-            return *strength + cards;
-        }
         let current = self
             .units
             .values()
@@ -2081,9 +2099,7 @@ impl Game {
         let mut reused_data = {
             let borrowed = self.query_memo.adj_yield_neighbors.borrow();
             if let Some(cached) = borrowed.as_ref() {
-                if cached.data.tile_count == tile_count
-                    && Arc::ptr_eq(&cached.data.rules, &self.rules)
-                {
+                if cached.data.tile_count == tile_count && cached.data.rules.as_ptr() == rules_ptr {
                     if cached.epoch == epoch && cached.write_chain == write_chain {
                         return Arc::clone(cached);
                     }
@@ -2243,7 +2259,7 @@ impl Game {
         }
         Arc::new(AdjYieldMaskData {
             tile_count,
-            rules: Arc::clone(&self.rules),
+            rules: Arc::downgrade(&self.rules),
             has_any,
             has_any_hacienda,
             has_any_outback,
@@ -7165,7 +7181,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 782, 250, 2, false);
         let settler = *game
             .units
             .keys()

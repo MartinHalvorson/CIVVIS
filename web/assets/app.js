@@ -860,6 +860,7 @@ const INTERFACE_MODE_NOTE = {
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
   paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  jump: "JUMP — click a lit tile to land on, over mountains too (Esc to cancel)",
   airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
 // The tiles across a tile's edges, by key: on a globe the next tile can be a
@@ -868,14 +869,14 @@ function besideKeys(pos) {
   const cell = planetMap() && PLANET?.cells?.get(key(pos));
   return cell ? cell.nbrs : DIRS.map(d => key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
 }
-// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// The selected unit's orders to fly somewhere, for `mode` "paradrop", "jump" or
 // "airlift"; null for every other mode. An airlift is a move past the next tile.
 function flightOrders(mode) {
-  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  if (!sel || !state || !["paradrop", "jump", "airlift"].includes(mode)) return null;
   const beside = new Set(besideKeys(sel.pos));
   return (state.legal_actions || []).filter(action => action.unit === sel.id &&
-    (mode === "paradrop" ? action.type === "paradrop"
-      : action.type === "move" && !beside.has(key(action.to))));
+    (mode === "airlift" ? action.type === "move" && !beside.has(key(action.to))
+      : action.type === mode));
 }
 // The tiles the map lights for the selected unit: where it can walk this turn,
 // or where the flight that is armed can take it.
@@ -4973,6 +4974,7 @@ function nbrTile(pos, d) {
   return cells[row * width + col];
 }
 function whexDist(a, b) {
+  if (state && planetMap()) return globeSteps(a, b);
   if (!state || (!mapWrapsX() && !mapWrapsY())) return hexDist(a, b);
   const cols = mapWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
   const rows = mapWrapsY() ? [-state.map.height, 0, state.map.height] : [0];
@@ -9385,8 +9387,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
            !cameraFollowManual && !dragState && !touchGesture)
     setObservedPlayersView(true);
   const errEl = document.getElementById("err");
-  if (st.error) { errEl.textContent = st.error; errEl.style.display = "block";
-    setTimeout(() => errEl.style.display = "none", 2500); }
+  if (st.error) { errEl.textContent = refusalWords(st.error); errEl.style.display = "block";
+    setTimeout(() => errEl.style.display = "none", 4000); }
   const w = document.getElementById("winner");
   // A Tactics battle is decided by where the armies stand, and centring the
   // result card would hide exactly that answer. In the arena the verdict
@@ -9474,8 +9476,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // Last civ standing plays to the last civilization, so a result that
-      // already left only one has no further turn to offer.
+      // Last civ standing plays until one civilization owns every city, so a
+      // result that already left it so has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
       // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
@@ -23533,6 +23535,7 @@ function powerLensStatus(city) {
   return {kind:"shortage", fill:"#d85e50", supply, demand, label:"needs power"};
 }
 function loyaltyLensDistance(a, b) {
+  if (state && planetMap()) return tilesWithin(a, 9).get(key(b)) ?? Infinity;
   if (!state || !worldWrapsX()) return hexDist(a, b);
   const bColumn = offsetColumn(b);
   let best = Infinity;
@@ -27961,7 +27964,7 @@ function hudTurnPlate() {
   const playOnLabel = decided
     ? `Playing on past ${decided.civ || "the winner"}'s ${victoryVerdict(decided.victory_type, decided.victory_label)} on turn ${decided.turn}` +
       (decided.mode === "indefinite" ? " indefinitely"
-        : decided.mode === "last_civ_standing" ? " until one civ remains"
+        : decided.mode === "last_civ_standing" ? " until one civ owns every city"
         : " until the next victory")
     : "";
   const context = identityContext + (playOnLabel ? ` · ${playOnLabel}` : "");
@@ -32222,12 +32225,11 @@ function drawUbar() {
   const linked = u.linked_to !== null && u.linked_to !== undefined;
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
-  let h = unitPlaque(u, {linked, escortName});
+  const noCity = noCityHereWords(u);
+  let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
-  if (flightOrders("paradrop").length)
-    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
-  if (flightOrders("airlift").length)
-    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
+  for (const [mode, name] of [["paradrop", "✈ Paradrop"], ["jump", "⤴ Jump"], ["airlift", "✈ Airlift"]])
+    if (flightOrders(mode).length) h += `<button onclick='setInterfaceMode("${mode}")'>${name}</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
@@ -35141,16 +35143,16 @@ const GOVERNMENT_LENS_COLORS = {
   digital_democracy:"#5a9faf", synthetic_technocracy:"#6676b9",
 };
 const MAP_LENS_INFO = {
-  religion:"RELIGION LENS — territory follows its majority faith · city rings show pressure distribution",
-  continent:"CONTINENT LENS — each geographic continent has one color · water remains blue",
+  religion:"RELIGION LENS — land has the color of its city's main religion · the ring on a city shows each religion's share of the pressure there",
+  continent:"CONTINENT LENS — each continent has its own color",
   appeal:"APPEAL LENS — dark green Breathtaking · green Charming · gray Average · orange Uninviting · red Disgusting",
-  settler:"SETTLER — dark green fresh +3 Housing · light green coast +1 · gray dry +0 · red unavailable",
-  government:"GOVERNMENT LENS — territory is grouped by its civilization's current government",
-  political:"POLITICAL LENS — territory uses civilization colors · city-states are dark",
-  tourism:"TOURISM LENS — highlighted tiles show exact current Tourism per turn",
-  empire:"EMPIRE LENS — city borders · districts and adjacency · wonders",
-  loyalty:"LOYALTY LENS — population-pressure arrows · city Loyalty and change per turn",
-  power:"POWER LENS — city generation, demand, and powered status",
+  settler:"SETTLER LENS — tile edges show the water: dark green fresh, +3 Housing · light green coast, +1 · gray none · dashed red: you cannot settle · a dot: a recommended site",
+  government:"GOVERNMENT LENS — land has the color of its owner's government · point at a tile to read which",
+  political:"POLITICAL LENS — land has its civilization's color · city-states are dark",
+  tourism:"TOURISM LENS — the number is the Tourism a tile makes each turn · purple is little, gold the most",
+  empire:"EMPIRE LENS — each civilization's land, with dashed lines between its cities · squares are districts, with their adjacency bonus · wonders",
+  loyalty:"LOYALTY LENS — under a city: its Loyalty and the change each turn · green holds, orange falls, red is in danger · arrows: rival cities pulling on it",
+  power:"POWER LENS — under a city: the Power it gets / the Power it needs · red is short of Power, blue and green have enough",
 };
 
 // District planning is deliberately a client-side reading of the current
@@ -35247,42 +35249,37 @@ function districtLensLabel(yields, includeZero = false) {
 // Civilization VI — so their lenses show legal sites and say so, rather than
 // looking broken.
 function districtLensFamilyHasAdjacency(district) {
-  const family = districtLensFamily(district);
+  // One civilization's list holds the district it builds. Vietnam's Thành has
+  // adjacency, which says nothing of anybody else's Encampment.
+  const family = districtLensFamily(district), all = districtLensOmniscient();
   return Object.keys(RULES?.districts || {}).some(name =>
-    districtLensFamily(name) === family &&
+    (all ? districtLensFamily(name) === family : name === district) &&
     Object.keys(RULES.districts[name]?.adjacency || {}).length > 0);
 }
 function districtLensInfo(district) {
-  const none = districtLensFamilyHasAdjacency(district)
-    ? "" : " · no adjacency bonuses in Civ VI — showing legal sites";
-  if (districtLensOmniscient())
-    return `${titleCase(district)} ADJACENCY — every empire, omniscient view${none}`;
+  const said = `${titleCase(district).toUpperCase()} LENS — ` + (districtLensFamilyHasAdjacency(district)
+    ? "the number is what one would earn from the tiles beside it"
+    : "the lit tiles can take one · it earns nothing from the tiles beside it");
+  if (districtLensOmniscient()) return `${said} · for every civilization`;
   const viewer = districtLensViewer();
   const civ = state?.players?.[viewer]?.civ;
-  return `${titleCase(district)} ADJACENCY — visible map information only` +
-    (civ ? ` · ${civ} perspective` : "") + none;
+  return said + (civ ? ` · counts only the tiles ${civ} knows` : "");
 }
+// The offsets of the tiles within two, on a flat map (`settleDisk`, app_setup.js).
 const SETTLE_DISK = [];
 for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++)
   if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 2)
     SETTLE_DISK.push([q, r]);
 function settleWaterAccess(t) {
-  if (t.river || DIRS.some(d => {
-    const n = nbrTile(t.pos, d);
-    return n && (n.terrain === "lake" || n.feature === "oasis");
-  })) return "fresh";
-  if (DIRS.some(d => {
-    const n = nbrTile(t.pos, d);
-    return n && (n.terrain === "coast" || n.terrain === "ocean");
-  })) return "coast";
+  const beside = settleDisk(t.pos).filter(([, distance]) => distance === 1).map(([tile]) => tile);
+  if (t.river || beside.some(n => n.terrain === "lake" || n.feature === "oasis")) return "fresh";
+  if (beside.some(n => n.terrain === "coast" || n.terrain === "ocean")) return "coast";
   return "dry";
 }
 function settleValue(pos) {
   let value = 0;
-  for (const dd of SETTLE_DISK) {
-    const t = nbrTile(pos, dd);
-    if (!t || (t.owner !== null && t.owner !== undefined && t.owner !== state.player)) continue;
-    const distance = Math.max(Math.abs(dd[0]), Math.abs(dd[1]), Math.abs(dd[0] + dd[1]));
+  for (const [t, distance] of settleDisk(pos)) {
+    if (t.owner !== null && t.owner !== undefined && t.owner !== state.player) continue;
     const weight = distance <= 1 ? 1 : .45;
     const y = tileYieldFull(t);
     value += weight * (y.food * 2 + y.production * 2.2 + y.gold * .7 +
@@ -35297,7 +35294,7 @@ function settleValue(pos) {
   if (tile && Number.isFinite(tile.appeal)) value += Math.max(-3, tile.appeal) * .7;
   const enemyDistance = Math.min(20, ...state.cities
     .filter(city => city.owner !== state.player && !state.players[city.owner]?.is_barbarian)
-    .map(city => whexDist(pos, city.pos)));
+    .map(city => settleDistance(city.pos, pos)));
   if (enemyDistance < 6) value -= (6 - enemyDistance) * 6;
   return value;
 }
@@ -35329,10 +35326,9 @@ function settlerLensSites() {
     if (settleRecommendationQuality(site, lens) < .68) continue;
     const siteKey = key(site.tile.pos);
     let localBest = true;
-    for (const offset of SETTLE_DISK) {
-      if (offset[0] === 0 && offset[1] === 0) continue;
-      const neighbor = nbrTile(site.tile.pos, offset);
-      const candidate = neighbor && sites.get(key(neighbor.pos));
+    for (const [neighbor, distance] of settleDisk(site.tile.pos)) {
+      if (distance === 0) continue;
+      const candidate = sites.get(key(neighbor.pos));
       if (!candidate) continue;
       if (candidate.value > site.value + 1e-6 ||
           (Math.abs(candidate.value - site.value) <= 1e-6 &&
@@ -35927,7 +35923,7 @@ function syncDistrictLensList() {
     button.type = "button";
     button.dataset.districtLens = district;
     button.setAttribute("aria-pressed", "false");
-    button.title = `${titleCase(district)} adjacency lens — visible map information only`;
+    button.title = `${titleCase(district)} lens — what one would earn on each tile, from the tiles beside it`;
     button.style.setProperty("--district-lens-color", districtColor(district));
     const icon = document.createElement("span");
     icon.className = "map-lens-icon";
@@ -36046,7 +36042,7 @@ function modeline() {
   if (district) m.push(districtLensInfo(district));
   else if (mapLens && MAP_LENS_INFO[mapLens]) m.push(MAP_LENS_INFO[mapLens]);
   if (unitIntel) m.push(unitIntelNote());
-  if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
+  if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
   setTextIfChanged(el, m.join("   "));
@@ -37261,6 +37257,9 @@ cv.addEventListener("click", ev => {
 // move or attack. Left click remains a selection gesture unless a map verb is armed.
 let mapPointerType = "mouse";
 cv.addEventListener("pointerdown", event => { mapPointerType = event.pointerType || "mouse"; });
+let mapPressAt = null; // where an order was last given, for the words it gets (`sayAtPress`)
+for (const type of ["pointerdown", "pointerup"])
+  addEventListener(type, event => { mapPressAt = [event.clientX, event.clientY]; }, true);
 function unitCanBeOrderedTo(tile) {
   return (sel.reachable || []).some(reachable => key(reachable) === tile) ||
     state.legal_actions.some(action => action.unit === sel.id && action.target &&
@@ -37273,8 +37272,11 @@ function showMapHint(x, y, text) {
   hint.style.left = `${x}px`;
   hint.style.top = `${y}px`;
   hint.hidden = false;
+  // Whole on the screen, and there for as long as it takes to read.
+  const half = hint.offsetWidth / 2 + 8;
+  hint.style.left = `${Math.max(half, Math.min(innerWidth - half, x))}px`;
   clearTimeout(mapHintTimer);
-  mapHintTimer = setTimeout(() => { hint.hidden = true; }, 1600);
+  mapHintTimer = setTimeout(() => { hint.hidden = true; }, 1000 + text.length * 40);
 }
 function issueSelectedUnitOrder(pos) {
   if (!sel || SPEC || !state) return false;
@@ -37290,10 +37292,12 @@ function issueSelectedUnitOrder(pos) {
   }
   // Civ 6 queues a path beyond the movement remaining this turn. CIVVIS's
   // long-range route order provides the same contract across later turns.
-  if (sel.moves_left > 0 && !TMAP.get(k)?.unknown) {
+  const tile = TMAP.get(k);
+  if (sel.moves_left > 0 && !tile?.unknown) {
     orderTravel(sel.id, [pos[0], pos[1]]);
     return true;
   }
+  sayAtPress(tile && (tile.unknown ? cannotGoWords(sel, tile) : "No Movement left this turn"));
   draw();
   return false;
 }
@@ -37611,15 +37615,14 @@ function tileTipLines(t, pos, tileKey) {
       lines.push(`${water.label} · +${water.housing} Housing from water` +
         (settleSiteIsRecommended(site, lens) ? " · recommended site" : ""));
     }
-    else lines.push("Settlement unavailable");
+    else lines.push("No city can be founded here");
   }
   const selectedDistrict = districtLensDistrict();
   if (selectedDistrict) {
     const reading = districtLensData().values.get(tileKey);
     if (reading) {
-      const kind = reading.kind === "candidate" ? "candidate" : "existing district";
-      lines.push(`${titleCase(selectedDistrict)} ${kind}: ` +
-        `${tileDetailYieldWords(reading.yields, true) || "+0"} visible adjacency`);
+      lines.push(`${titleCase(selectedDistrict)}${reading.kind === "candidate" ? " here" : ""}: ` +
+        `${tileDetailYieldWords(reading.yields, true) || "+0"} from the tiles beside it`);
     }
   }
 
@@ -38083,9 +38086,15 @@ function unitTravelOrder(unit) {
   return held && held.order === "goto" ? held : null;
 }
 async function orderTravel(unitId, to) {
+  const at = state.units.find(candidate => candidate.id === unitId), from = at && key(at.pos);
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  return walkTravellers([unitId]);
+  const answer = await walkTravellers([unitId]);
+  const unit = state.units.find(candidate => candidate.id === unitId), tile = TMAP.get(key(to));
+  if (!answer || !unit || !tile) return;
+  // No way there: the order is gone already, and this says why.
+  if (answer.walks?.some(walk => walk.unit === unitId && walk.no_route)) sayAtPress(cannotGoWords(unit, tile));
+  else if (key(unit.pos) === from) sayAtPress("Too little Movement left: it goes next turn");
 }
 // How many turns of no progress end a journey. A refused step is usually not
 // a dead end: a unit with one movement point left cannot enter a two-cost
@@ -38127,7 +38136,11 @@ async function walkTravellers(unitIds) {
   for (const {held, unit} of setOut)
     if (unitOrders.get(unit.id) === held && journeyEnds(held, unit, answer))
       unitOrders.delete(unit.id);
+  // The step that ends a turn's walk is refused for want of Movement, and the unit
+  // goes on next turn. It is no failure, and it was shown as a red "unreachable".
+  answer.error = null;
   render(answer);
+  return answer;
 }
 // At the top of a turn every traveller takes its walk, in id order so the
 // same position always produces the same sequence.
@@ -38790,6 +38803,7 @@ function applyInterfaceMode(pos) {
   if (flights) {
     const flight = flights.find(action => key(action.to) === k);
     if (flight) { send(flight); return true; }
+    sayAtPress("It cannot land there: only on a lit tile");
     draw(); return true;
   }
   if (mode === "attack" || mode === "ranged") {
@@ -38798,6 +38812,7 @@ function applyInterfaceMode(pos) {
     const act = state.legal_actions.find(a => a.unit === sel.id &&
       wanted.includes(a.type) && key(a.target) === k);
     if (act) { send(act); return true; }
+    if (TMAP.has(k)) sayAtPress(cannotStrikeWords(sel, TMAP.get(k)));
     draw(); return true;
   }
   if (key(sel.pos) === k) { draw(); return true; }
@@ -38806,6 +38821,7 @@ function applyInterfaceMode(pos) {
     return true;
   }
   if (sel.moves_left > 0) { orderTravel(sel.id, [pos[0], pos[1]]); return true; }
+  sayAtPress("No Movement left this turn");
   draw(); return true;
 }
 
@@ -38831,40 +38847,55 @@ function healHere() {
 // long-range router the travel orders already use, so exploring is a standing
 // order that re-aims at the nearest edge of the known world each turn and
 // walks there. It ends when there is no frontier left it can reach.
-function exploreFrontier(from) {
+function exploreFrontier(unit, skip = []) {
   if (!state) return null;
-  let best = null, bestDist = Infinity;
-  for (const t of state.map.tiles) {
-    if (t.terrain === "mountain") continue;
-    if (besideKeys(t.pos).every(beside => TMAP.has(beside))) continue;
-    const dist = whexDist(from, t.pos);
-    if (dist > 0 && dist < bestDist) { bestDist = dist; best = t.pos; }
+  // Outward from the unit, a ring at a time, over the tiles it can go on: the nearest
+  // edge as the crow flies was often a coast or a peak, and there Explore ended.
+  const seen = new Set([key(unit.pos)]);
+  for (let ring = [unit.pos]; ring.length;) {
+    const next = [];
+    for (const pos of ring) for (const beside of besideKeys(pos)) {
+      if (seen.has(beside) || !TMAP.has(beside) || !canGoOn(unit, TMAP.get(beside))) continue;
+      seen.add(beside); next.push(beside.split(",").map(Number));
+    }
+    const edge = next.find(pos => !skip.includes(key(pos)) &&
+      besideKeys(pos).some(beside => !TMAP.has(beside)));
+    if (edge) return edge;
+    ring = next;
   }
-  return best;
+  return null;
 }
 async function resumeExplore(unitId) {
   const held = unitOrders.get(unitId);
   if (!held || held.order !== "explore" || SPEC || window.civvisSeatHandsOff) return;
   const unit = state.units.find(candidate => candidate.id === unitId);
-  const target = unit && exploreFrontier(unit.pos);
+  let target = unit && exploreFrontier(unit);
   if (!target) { unitOrders.delete(unitId); return; }
   // One leg at a time: the order stays, so the next turn re-aims rather than
   // walking to a stale frontier.
   let answer;
-  try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
-  catch (error) { return; }
+  // An edge there is no way to after all, behind a cliff or a crowd, is passed over.
+  for (const skip = []; target && skip.length < 4; target = exploreFrontier(unit, skip)) {
+    try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
+    catch (error) { return; }
+    const now = answer.units.find(candidate => candidate.id === unitId);
+    if (!now || key(now.pos) !== key(unit.pos) || !answer.walks?.some(walk => walk.no_route)) break;
+    skip.push(key(target));
+  }
   if (unitOrders.get(unitId) === held) {
     const after = answer.units.find(candidate => candidate.id === unitId);
     // A journey that ends with no ground gained is a unit that has run out of
     // world it can reach; anything else keeps exploring next turn.
-    if (!after || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
+    if (!after || !target || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
       unitOrders.delete(unitId);
     else unitOrders.set(unitId, {order: "explore", turn: answer.turn, hp: after.hp});
   }
+  answer.error = null; // as in walkTravellers
   render(answer);
 }
 function exploreHere() {
   if (!sel || SPEC || !state) return;
+  if (!exploreFrontier(sel)) { sayAtPress("Nothing left to explore from here"); return; }
   const id = sel.id;
   unitOrders.set(id, {order: "explore", turn: state.turn, hp: sel.hp});
   drawUbar(); drawTurnLoop();

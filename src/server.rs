@@ -1412,8 +1412,8 @@ pub struct Shared {
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
     /// Last civ standing left "Always on": when a result's countdown ends, the
-    /// same world plays on to its last civilization instead of a new one
-    /// starting. A viewer preference like the interval, off until asked for.
+    /// same world plays on until one civilization owns every city instead of
+    /// a new one starting. A viewer preference like the interval, off until asked for.
     pub always_play_on: AtomicBool,
     /// Set when the between-game countdown is changed while a finished game
     /// is being held on its result screen: the stepper then counts the new
@@ -4674,8 +4674,8 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
                 // Always on: the count ends in Last civ standing. The engine
-                // refuses it for a draw and for a world already down to one
-                // civilization, and those are succeeded as ever. A supervised
+                // refuses it for a draw and for a world whose cities are all
+                // one side's, and those are succeeded as ever. A supervised
                 // world is played on here too: its supervisor reads the world
                 // again after the count and leaves a live one standing.
                 let plays_on = left == 0

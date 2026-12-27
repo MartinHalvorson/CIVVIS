@@ -139,13 +139,16 @@ impl AdvancedAi {
         g.player_city_ids(pid).len() + walkers + others < floor
     }
 
-    /// A barbarian raider in the city's home ring. A camp merely in reach is
-    /// not enough: the controller's alarm reads one for as long as the camp
+    /// A visible barbarian raider in the city's home ring. A camp merely in reach
+    /// is not enough: the controller's alarm reads one for as long as the camp
     /// stands, and in civvis-20261008T131421Z it held both cities from t24
     /// to t45 while no raider came, the Settler gate open in each.
-    pub(super) fn early_settler_raider_near(g: &Game, home: Pos) -> bool {
+    pub(super) fn early_settler_raider_near(g: &Game, pid: usize, home: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             crate::ai::BasicAi::is_barbarian_raider(g, unit)
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
                 && g.wdist(unit.pos, home) <= crate::ai::HOME_THREAT_RADIUS
         })
     }
@@ -315,7 +318,7 @@ impl AdvancedAi {
                     // `no-city-limit`: a garrisoned city trains through
                     // raiders.
                     Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
-                    None => Self::early_settler_raider_near(g, city.pos),
+                    None => Self::early_settler_raider_near(g, pid, city.pos),
                 }
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
                 || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)

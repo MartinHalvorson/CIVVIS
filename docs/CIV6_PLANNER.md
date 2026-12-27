@@ -19,13 +19,23 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   native executable and compiler stay on the build machine.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
-  earlier orders can trigger a new decision in the same turn. The same
-  game-facing dispatcher handles orders in both modes.
+  earlier orders can trigger a new decision in the same turn. By default,
+  the built-in planner and desktop app get the same opportunities to review
+  newly explored land. The same dispatcher handles orders in both modes.
 * Civ VI supplies observations, validates orders and owns the final game
   state. Compare the same seat, strategy and sequence of observed events.
   Different game rules, hidden information, movement rejections and timing
   can all change what happens next. Matching planned orders alone cannot
   prove an order was executed or predict the winner of a game.
+
+For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
+turns**. On busy turns this lets the built-in planner defer a third look
+at newly explored land until next turn. A unit may miss a chance to use its
+remaining movement. Combat, new contacts and idle city queues can still
+trigger decisions. The game estimates round cost from the
+current seat's work and the number of CIVVIS seats
+(`port.costly` in `CivvisSoloEmbedded.lua`). It is off by default, including
+on saves without the setting. The desktop app always keeps the full review.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
@@ -178,6 +188,21 @@ inconclusive.
 
 ## Timing the packaged planner
 
+Each `tools/workshop_planner.py` report includes `planner_size`. It counts
+the loader and generated Lua files in UTF-8 bytes, including the largest
+file with Windows line endings. The build checks that size against the
+largest script known to load in Civ VI. Steam's download size and the
+size of the complete mod are separate measurements.
+
+A fresh build also records `lua_cpu_us` during the existing decision
+comparisons. Find it in `workshop-reports/planner.json` from qualification
+or run the build command above with `--refresh`. Each recording has one
+entry per Lua process. Page loading is shared by that process's seats.
+Each seat reports initialization, genome lookup, all decisions and its
+slowest turn in CPU microseconds. A turn includes its replans. These are
+short recorded samples, excluding rendering and the rest of the game.
+Cache hits omit timing data. For a speed comparison, use paired runs.
+
 Compare locally built stages on the same machine. Use a quiet host and the
 same Lua 5.1 build for both scripts. Run from the root of a source checkout.
 
@@ -201,3 +226,12 @@ the board, yielding between updates and executing moves. Verify the full
 game separately with the [Single Player trial](#isolated-game-check-on-macos).
 A replay measures one strategy on recorded boards. It cannot measure a
 change in win rate.
+
+The trial's `pace` shows both parts for every twenty turns, as the mean
+seconds of one rival's turn: `board_s` up to its first board, `thinking_s`
+in the planner, `orders_s` from an answer to the next board, `last_s` after
+the last answer and `closing_s` from its end turn to the next player.
+`work_per_s` is the planner's speed inside the game. It counts the same
+work for the same turn on every computer. Trials run Civ VI's own clock at
+three times its speed, and some waits end with that clock. Use `--clock 1`
+for the waits of a person's game.

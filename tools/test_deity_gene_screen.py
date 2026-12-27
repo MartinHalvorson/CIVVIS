@@ -175,6 +175,9 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(even[: len(shared)], shared)
         self.assertEqual(shared[shared.index("--rival-peace-rate") + 1], "65")
         self.assertIn("--rival-statue", whole.gene_screen_args)
+        self.assertIn("--assigned-lanes-stay", whole.gene_screen_args, "the seat plays as a live seat")
+        self.assertNotIn("--assigned-lanes-stay", shared)
+        self.assertEqual(shared[shared.index("--rival-victory-pace") + 1], "620")
         self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
         self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")
 

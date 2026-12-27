@@ -75,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x78af_c6f1_b601_e993;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xf51f_8e1a_e8a7_a0be;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 15_483;
+const ANCHOR_DECISIONS: usize = 17_518;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()

@@ -51,12 +51,17 @@ pub(crate) fn translate_with_pos(
     match action {
         // ---- a unit moves
         Action::MoveTo { unit, to } | Action::Move { unit, to } => bridge.step(*unit, *to),
-        // A drop changes where the next order starts, even though it uses
-        // a command rather than MOVE_TO (WorldInput_Expansion1.lua:36-42).
-        Action::Paradrop { unit, to } => {
-            let drop = bridge.aim(*unit, "PARADROP", *to)?;
+        // Both landings set the origin of the next order. Each has its own
+        // command (WorldInput_Expansion1.lua:36-42, WorldInput_Expansion2.lua:97-108).
+        Action::Paradrop { unit, to } | Action::Jump { unit, to } => {
+            let verb = if matches!(action, Action::Jump { .. }) {
+                "MOVE_JUMP"
+            } else {
+                "PARADROP"
+            };
+            let landing = bridge.aim(*unit, verb, *to)?;
             bridge.running_pos.insert(*unit, *to);
-            Some(drop)
+            Some(landing)
         }
         Action::Swap { unit, other } => bridge.swap(*unit, *other),
         Action::AirRebase { unit, to } => bridge.aim(*unit, "REBASE", *to),

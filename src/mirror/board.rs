@@ -246,6 +246,7 @@ fn write_plots(
             tile.flooded = false;
             tile.submerged = false;
             tile.still_walked = false;
+            tile.second_growth = false;
             tile.drought = false;
             tile.storm = None;
             tile.fallout_until = 0;
@@ -336,6 +337,7 @@ fn write_plots(
         tile.flooded = false;
         tile.submerged = false;
         tile.still_walked = false;
+        tile.second_growth = false;
         tile.drought = false;
         tile.storm = None;
         tile.fallout_until = 0;
@@ -685,6 +687,9 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 ///
 /// Idempotent.
 pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    if !game.keeps_tile_memory() {
+        return;
+    }
     let turn = snapshot.turn.max(1);
     // The memory is in the order of axial positions, the snapshot in that of the
     // host's columns.

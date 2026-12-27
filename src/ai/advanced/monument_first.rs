@@ -77,7 +77,7 @@ impl AdvancedAi {
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || Self::monument_city_under_arms(g, pid, city.pos)
-            || Self::early_settler_raider_near(g, city.pos)
+            || Self::early_settler_raider_near(g, pid, city.pos)
         {
             return None;
         }

@@ -1077,6 +1077,9 @@ impl Game {
             )
         };
         let heal_city = need_city_heal && !self.city_under_siege(cid);
+        if need_city_heal {
+            self.tally_city_mending(pid, heal_city);
+        }
         let heal_encampment = need_encampment_heal
             && self
                 .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))
