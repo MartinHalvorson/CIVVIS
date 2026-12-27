@@ -160,6 +160,45 @@ class Simulated(unittest.TestCase):
         self.assertEqual(len(refill.simulated_records([_game_row(), _rival_row(2, armies, {})])[0]), 1)
 
 
+class Duels(unittest.TestCase):
+    def test_every_level_has_its_curve_from_the_rust_source(self):
+        curves = refill.duel_curves()
+        self.assertEqual(tuple(curves), refill.LEVELS)
+        for points in curves.values():
+            self.assertEqual(len(points), 14)
+            self.assertEqual([turn for turn, _ in points], sorted(turn for turn, _ in points))
+        self.assertGreater(refill.on_the_line(curves["deity"], 100),
+                           refill.on_the_line(curves["king"], 100))
+
+    def test_a_duel_is_two_players_against_rhai_from_prince_up(self):
+        duel = {"difficulty": "DIFFICULTY_KING", "rival_mods": [refill.rhai_war_fit.MOD],
+                "seat": {"players": 2}}
+        self.assertTrue(refill.wanted_duel(duel))
+        self.assertFalse(refill.wanted_duel({**duel, "seat": {"players": 6}}))
+        self.assertFalse(refill.wanted_duel({**duel, "difficulty": "DIFFICULTY_CHIEFTAIN"}))
+        self.assertFalse(refill.wanted_duel({**duel, "rival_mods": []}))
+        self.assertFalse(refill.wanted_duel({**duel, "diagnostic": {}}))
+
+    def test_simulated_duels_go_into_the_table_of_their_level_over_their_own_curve(self):
+        curves = {level: [(1, 100.0 * rank)] for rank, level in enumerate(refill.LEVELS, 1)}
+        rows = []
+        for game, (level, army, after) in enumerate(
+                [("king", 200.0, 200.0), ("king", 200.0, 100.0), ("deity", 500.0, 500.0)]):
+            lost = {50: [6 if after < army else 0, 0]}
+            rows.append({**_game_row(game=game), "difficulty": level})
+            rows.append(_rival_row(1, {40: army, 50: after, 60: after},
+                                   {40: [0, 0], 50: lost[50], 60: lost[50]}, game=game))
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            path = Path(folder) / "rows.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            out = refill.report_duels(Path(folder), [path], curves=curves)
+        low, high = out["Prince and King"], out["Emperor and up"]
+        self.assertEqual((low["simulated_games"], high["simulated_games"]), (2, 1))
+        self.assertAlmostEqual(low["simulated"]["0"]["before"], 1.0)
+        self.assertAlmostEqual(low["simulated"]["6+"]["short_at"], 0.5)
+        self.assertAlmostEqual(high["simulated"]["0"]["at"], 1.0)
+
+
 class Table(unittest.TestCase):
     def test_a_band_is_set_against_the_decades_with_no_kill(self):
         # On the curve throughout, and a rival that fell a fifth under it and came half back.

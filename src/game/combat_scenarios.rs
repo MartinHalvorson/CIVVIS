@@ -507,7 +507,8 @@ fn the_tourism_multipliers_are_the_ones_the_parameters_name() {
     // TOURISM_CULTURE_PER_CITIZEN 100 and TOURISM_TOURISM_TO_MOVE_CITIZEN 200.
     g.players[0].culture_lifetime = 950.0;
     assert_eq!(g.domestic_tourists(0), 9);
-    assert_eq!(TOURISM_PER_VISITOR, 200.0);
+    let visitor = g.tourism_per_visitor() / g.starting_major_count() as f64;
+    assert_eq!(visitor, 200.0);
 }
 
 #[test]
@@ -5787,10 +5788,28 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
         g.unit_ids_at(defender_now).contains(&defender),
         "the occupancy index moves with it, or `units_at` hands out a stale id"
     );
+    assert_eq!(g.units[&hussar].pos, target, "and the Hussar follows");
 }
 
-/// A linked pair is pushed back as one. Where no tile takes both, the soldier
-/// goes and the link ends with it.
+/// Straight away first, else the tile clockwise of it, else the other.
+#[test]
+fn a_unit_pushed_back_goes_straight_away_if_it_can() {
+    let (g, target, ring) = controlled_game(5101);
+    let toward = g.map.direction_to(target, ring[0]).unwrap();
+    let ways = [3, 2, 4].map(|turn| g.map.step(target, toward + turn).unwrap());
+    for taken in 0..3 {
+        let mut g = g.clone();
+        let defender = g.spawn_unit("musketman", 1, target);
+        for pos in &ways[..taken] {
+            g.spawn_unit("musketman", 1, *pos);
+        }
+        assert!(g.force_retreat(defender, ring[0]));
+        assert_eq!(g.units[&defender].pos, ways[taken], "{taken} taken");
+    }
+}
+
+/// A linked pair is pushed back as one. Where no tile takes both, they stay, and the
+/// soldier pays for it.
 #[test]
 fn a_winged_hussar_pushes_a_linked_pair_back_together() {
     for room in [true, false] {
@@ -5808,14 +5827,10 @@ fn a_winged_hussar_pushes_a_linked_pair_back_together() {
         g.do_attack(0, hussar, target).expect("the attack resolves");
 
         let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
-        assert_ne!(soldier.pos, target);
-        if room {
-            assert_eq!(support.pos, soldier.pos);
-            assert_eq!(support.linked_to, Some(defender));
-        } else {
-            assert_eq!(support.pos, target);
-            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
-        }
+        assert_eq!(soldier.pos != target, room);
+        assert_eq!(support.pos, soldier.pos);
+        assert_eq!(support.linked_to, Some(defender));
+        assert_eq!(g.units[&hussar].pos == target, room);
         assert!(g.unit_ids_at(support.pos).contains(&tower));
     }
 }
@@ -6032,6 +6047,70 @@ fn a_forecast_brackets_the_blow_the_engine_then_strikes() {
         assert!((dealt_low..=dealt_high).contains(&dealt), "dealt {dealt}");
         assert!((taken_low..=taken_high).contains(&taken), "took {taken}");
     }
+}
+
+/// Every kind of blow on a city, at every state of its walls: what the card
+/// says the city and the walls lose is what the blow then takes.
+#[test]
+fn a_forecast_of_a_blow_on_a_city_brackets_what_the_city_and_its_walls_lose() {
+    let mut behind_walls = 0;
+    for seed in 0..12 {
+        for (kind, support, ranged) in [
+            ("warrior", None, false),
+            ("warrior", Some("battering_ram"), false),
+            ("warrior", Some("siege_tower"), false),
+            ("knight", None, false),
+            ("archer", None, true),
+            ("catapult", None, true),
+        ] {
+            for walls in [0, 35, 100] {
+                let (mut g, target, ring) = controlled_game(3200 + seed);
+                let cid = g.found_city_for(1, target, None);
+                let city = g.cities.get_mut(&cid).unwrap();
+                city.buildings.push(crate::name!("walls"));
+                city.wall_hp = walls;
+                let attacker = g.spawn_unit(kind, 0, ring[0]);
+                if let Some(support) = support {
+                    g.spawn_unit(support, 0, ring[1]);
+                }
+                g.units.get_mut(&attacker).unwrap().moves_left = 4.0;
+                let forecast = g
+                    .combat_forecast(0, attacker, target, ranged)
+                    .unwrap_or_else(|| panic!("{kind} may strike the city"));
+                assert_eq!(forecast.defender_walls_max, 100, "{kind}");
+                let [health_low, _, health_high] = forecast.health_lost(&g.rules.parameters);
+                let [walls_low, _, walls_high] = forecast.walls_lost(&g.rules.parameters);
+                let before = g.cities[&cid].hp;
+                let blow = if ranged {
+                    Action::Ranged {
+                        unit: attacker,
+                        target,
+                    }
+                } else {
+                    Action::Attack {
+                        unit: attacker,
+                        target,
+                    }
+                };
+                g.apply(0, &blow).unwrap();
+                let (health, stones) = (before - g.cities[&cid].hp, walls - g.cities[&cid].wall_hp);
+                let what = format!("{kind} with {support:?} at walls {walls}, seed {seed}");
+                assert!(
+                    (health_low..=health_high).contains(&health),
+                    "{what}: the city lost {health}, not {health_low} to {health_high}"
+                );
+                assert!(
+                    (walls_low..=walls_high).contains(&stones),
+                    "{what}: the walls lost {stones}, not {walls_low} to {walls_high}"
+                );
+                if walls == 100 && support != Some("siege_tower") {
+                    behind_walls += 1;
+                    assert_eq!(health_high, 1, "{what}: whole walls hold back the blow");
+                }
+            }
+        }
+    }
+    assert_eq!(behind_walls, 60);
 }
 
 #[test]

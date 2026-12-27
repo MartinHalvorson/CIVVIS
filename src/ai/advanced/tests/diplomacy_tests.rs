@@ -691,6 +691,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 
@@ -2337,7 +2338,7 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
     assert!(game.is_at_war(0, 1));
     assert!(science.peace_offers.contains(&1));
     // Only the authoritative accepted state closes this mirrored war.
-    game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    game.sign_test_peace(0, 1);
     science.advanced_diplomacy(&mut game, 0, &plan);
     assert!(!game.is_at_war(0, 1));
     assert!(!science.peace_offers.contains(&1));
@@ -2603,6 +2604,7 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     assert!(
@@ -2745,6 +2747,7 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires,
     };
 

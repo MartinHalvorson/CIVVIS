@@ -10594,6 +10594,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
             tile.wonder = None;
         }
     }
+    game.map.clear_rivers();
     let settler = game.spawn_test_unit("settler", 0, home);
     let open = |g: &Game, position: Pos| {
         g.map.get(position).is_some_and(|tile| {
@@ -18065,7 +18066,6 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
-            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },

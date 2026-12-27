@@ -424,6 +424,8 @@ pub struct PacedSeat {
     /// when, and those of them this one declared on.
     rival_wars: BTreeMap<usize, u32>,
     rivals_attacked: BTreeSet<usize>,
+    /// [`Pace::live_army`]: the chairs this one has offered peace this turn.
+    rivals_asked: BTreeSet<usize>,
     /// [`Pace::opening`]: the measured seats whose own declaration this chair
     /// is answering, for as long as that war runs. See
     /// [`PacedSeat::answer_the_seats_wars`].
@@ -465,6 +467,7 @@ impl PacedSeat {
             at_war_since: BTreeMap::new(),
             rival_wars: BTreeMap::new(),
             rivals_attacked: BTreeSet::new(),
+            rivals_asked: BTreeSet::new(),
             answered: BTreeSet::new(),
             prey: None,
             losses: rival_army::Losses::default(),
@@ -633,17 +636,21 @@ impl PacedSeat {
 
     /// The wars between RHAI's chairs, at the live rate (see the module): peace
     /// from [`RHAI_PAIR_WAR_MIN_TURNS`] on, war by [`RHAI_PAIR_WAR`], and no
-    /// bond or peace of their own making.
+    /// bond or peace of their own making. The later chair signs what the earlier
+    /// one offers on the same turn.
     fn fight_the_rivals(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
-        let offers: Vec<u32> = g
+        let offers: Vec<(u32, bool)> = g
             .pending_deals
             .iter()
             .filter(|deal| deal.to == pid && pace.between_chairs(deal))
-            .map(|deal| deal.id)
+            .map(|deal| (deal.id, deal.peace))
             .collect();
-        for deal in offers {
-            let _ = g.apply(pid, &Action::RejectDeal { deal });
+        for (deal, peace) in offers {
+            if !peace || g.apply(pid, &Action::AcceptDeal { deal }).is_err() {
+                let _ = g.apply(pid, &Action::RejectDeal { deal });
+            }
         }
+        self.rivals_asked.clear();
         for other in 0..g.players.len() {
             let player = &g.players[other];
             if other == pid
@@ -662,7 +669,8 @@ impl PacedSeat {
                     && g.turn >= since + RHAI_PAIR_WAR_MIN_TURNS
                     && keyed_roll(pace.seed, g.turn, pid, other, PAIR_PEACE_SALT) < RHAI_PAIR_PEACE
                 {
-                    let _ = g.apply(pid, &Action::MakePeace { player: other });
+                    let _ = g.apply(pid, &Action::offer_peace(other));
+                    self.rivals_asked.insert(other);
                 }
                 continue;
             }
@@ -898,8 +906,11 @@ impl Ai for PacedSeat {
             });
             self.refused += (before - g.pending_deals.len()) as u32;
             if pace.live_army && pace.pct > 0 {
-                g.pending_deals
-                    .retain(|deal| !(deal.from == pid && pace.between_chairs(deal)));
+                let asked = &self.rivals_asked;
+                g.pending_deals.retain(|deal| {
+                    !(deal.from == pid && pace.between_chairs(deal))
+                        || (deal.peace && asked.contains(&deal.to))
+                });
             }
             // The rate is of the seat's own offers: the chair sues for none.
             if pace.peace_rate.is_some() {
@@ -1897,11 +1908,18 @@ mod tests {
         assert!(g.pending_deals.is_empty(), "chairs strike no bond");
         assert!(!g.is_at_war(1, 2), "no war in the first 30 turns");
 
+        let (_, mut other, _) = bonded(30, true, 3);
         let mut war = Vec::new();
         for turn in 31..=250 {
             g.turn = turn;
             seat.fight_the_rivals(&mut g, 1, &pace);
             assert!(!g.is_at_war(1, 0), "the measured seat is not its business");
+            if g.peace_offer_waits(1, 2) {
+                assert!(g.is_at_war(1, 2), "an offer ends nothing by itself");
+                g.current = 2;
+                other.fight_the_rivals(&mut g, 2, &pace);
+                g.current = 1;
+            }
             if g.is_at_war(1, 2) {
                 war.push(turn);
                 assert!(seat.footing.is_some(), "it attacks where it declares");

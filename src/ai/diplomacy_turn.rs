@@ -141,7 +141,7 @@ impl BasicAi {
         }
     }
 
-    pub(super) fn diplomacy(&self, g: &mut Game, pid: usize) {
+    pub(crate) fn diplomacy(&self, g: &mut Game, pid: usize) {
         choose_dedications(g, pid, self.w.dedication_choice);
         let incoming: Vec<u32> = g
             .pending_deals
@@ -155,6 +155,9 @@ impl BasicAi {
                 .iter()
                 .find(|deal| deal.id == deal_id)
                 .is_some_and(|deal| {
+                    if let Some(worth) = g.trade_offer_worth(deal) {
+                        return worth > 0.25;
+                    }
                     let partner_power = g.military_power(deal.from);
                     let grievance = g.players[pid]
                         .grievances
@@ -200,7 +203,9 @@ impl BasicAi {
         }
         if let Some(session) = g.congress_session_for(pid) {
             for resolution in session.resolutions {
-                if resolution.ballots.contains_key(&pid) {
+                // A seat may have nothing to choose: Arms Control lists the
+                // civilizations with nuclear weapons, and it has met none.
+                if resolution.ballots.contains_key(&pid) || resolution.choices.is_empty() {
                     continue;
                 }
                 let own_a = format!("A:{pid}");
@@ -326,7 +331,8 @@ impl BasicAi {
             .map(|o| o.id)
             .collect();
         for o in &others {
-            if g.is_at_war(pid, *o)
+            if !self.minor
+                && g.is_at_war(pid, *o)
                 // A city-state follows its Suzerain into a derived war. It
                 // cannot settle that principal conflict itself, so only ask
                 // for peace when this pair is present in the declared set.
@@ -335,7 +341,11 @@ impl BasicAi {
                 && !g.fight_to_the_last(pid, *o)
                 && my_power < self.w.peace_ratio * g.military_power(*o)
             {
-                let _ = g.apply(pid, &Action::MakePeace { player: *o });
+                if g.players[*o].is_minor {
+                    let _ = g.apply(pid, &Action::MakePeace { player: *o });
+                } else if !g.peace_offer_waits(pid, *o) {
+                    let _ = g.apply(pid, &Action::offer_peace(*o));
+                }
             }
         }
         if self.minor {
@@ -701,7 +711,8 @@ impl BasicAi {
             }
             _ => return 0.0,
         };
-        if self.minor || self.barb {
+        // A person would have to agree first, and the war is declared this turn.
+        if self.minor || self.barb || g.is_human_seat(target) {
             return 0.0;
         }
         let mut raised = 0.0;
@@ -759,5 +770,38 @@ fn request_choice(g: &Game, pid: usize, proposal: &EmergencyProposal) -> Option<
         Some("A:support".to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{CongressResolution, CongressSession};
+
+    #[test]
+    fn a_seat_with_nobody_to_vote_on_skips_the_ballot() {
+        let mut g = Game::new_full(3, 48, 24, 611_216, 250, 0, false);
+        g.record_contact(1, 2);
+        g.turn = 150;
+        g.congress = Some(CongressSession {
+            convened: g.turn,
+            closes: g.turn + 1,
+            resolutions: vec![CongressResolution {
+                id: "arms_control".to_string(),
+                title: "Arms Control".to_string(),
+                // Only civilization 2 has nuclear weapons.
+                choices: vec!["A:2".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        let voted = |g: &Game, pid: usize| {
+            let session = g.congress.as_ref().unwrap();
+            session.resolutions[0].ballots.contains_key(&pid)
+        };
+        for (pid, votes) in [(0, false), (1, true)] {
+            g.current = pid;
+            BasicAi::new().diplomacy(&mut g, pid);
+            assert_eq!(voted(&g, pid), votes, "seat {pid}");
+        }
     }
 }

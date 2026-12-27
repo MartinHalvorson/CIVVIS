@@ -14,6 +14,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
@@ -385,6 +386,8 @@ impl Game {
         } else {
             0.0
         };
+        let sources = self.rules.parameters.strategic_resources_are_sources;
+        let base = if sources { f64::min(base, 1.0) } else { base };
         let amani_minor = if base > 0.0 && has_governors {
             self.established_governor_city(pid, names.amani)
                 .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
@@ -437,6 +440,16 @@ impl Game {
         } else {
             0.0
         };
+        let great_person = if resource == names.oil {
+            self.great_person_bonus(pid, "great_person:oil_per_turn")
+        } else if resource == names.coal {
+            self.great_person_bonus(pid, "great_person:coal_per_turn")
+        } else {
+            0.0
+        };
+        if sources {
+            return improved * base + suzerain_city_states + amani + great_person;
+        }
         // `PLAYER_HAS_NO_IMPROVED_*`: any improvement that is not pillaged ends
         // the bonus, a farm on the resource too. A source under a district or a
         // City Center has none.
@@ -449,13 +462,6 @@ impl Game {
             && self.grants_city_state_unique_bonus(pid, "Hattusa")
         {
             2.0
-        } else {
-            0.0
-        };
-        let great_person = if resource == names.oil {
-            self.great_person_bonus(pid, "great_person:oil_per_turn")
-        } else if resource == names.coal {
-            self.great_person_bonus(pid, "great_person:coal_per_turn")
         } else {
             0.0
         };
@@ -532,6 +538,7 @@ impl Game {
         let mut base = [0.0f64; 8];
         let mut any_unlocked = false;
         let mut check_spaceport = false;
+        let sources = self.rules.parameters.strategic_resources_are_sources;
         for (i, &res) in resources.iter().enumerate() {
             let Some(spec) = self.rules.resources.get_interned(res) else {
                 continue;
@@ -553,6 +560,9 @@ impl Game {
             } else {
                 0.0
             };
+            if sources {
+                base[i] = base[i].min(1.0);
+            }
             if res == names.aluminum {
                 check_spaceport = true;
             }
@@ -792,6 +802,19 @@ impl Game {
                 out[i] = 0.0;
                 continue;
             }
+            let great_person = if resource == names.oil {
+                self.great_person_bonus(pid, "great_person:oil_per_turn")
+            } else if resource == names.coal {
+                self.great_person_bonus(pid, "great_person:coal_per_turn")
+            } else {
+                0.0
+            };
+            if sources {
+                out[i] = (improved[i] + amani_counts[i] as f64) * base[i]
+                    + suzerain_rates[i]
+                    + great_person;
+                continue;
+            }
             let extra = if improved[i] > 0.0 {
                 if resource == names.horses || resource == names.iron {
                     self.policy_effect(pid, names.early_strategic_resource_rate)
@@ -823,13 +846,6 @@ impl Game {
                     .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Hattusa"))
             {
                 2.0
-            } else {
-                0.0
-            };
-            let great_person = if resource == names.oil {
-                self.great_person_bonus(pid, "great_person:oil_per_turn")
-            } else if resource == names.coal {
-                self.great_person_bonus(pid, "great_person:coal_per_turn")
             } else {
                 0.0
             };
@@ -934,6 +950,19 @@ impl Game {
             .unwrap_or(0.0)
     }
 
+    /// Take what a unit or a project costs out of the stock. Where a resource is
+    /// its sources ([`Parameters::strategic_resources_are_sources`]) there is
+    /// none to take it from, and the next unit may ask for the same source.
+    ///
+    /// [`Parameters::strategic_resources_are_sources`]: crate::rules::Parameters
+    pub(super) fn spend_strategic_resource(&mut self, pid: usize, resource: Name, amount: f64) {
+        if self.rules.parameters.strategic_resources_are_sources {
+            return;
+        }
+        let left = self.strategic_stockpile(pid, resource) - amount;
+        self.players[pid].strategic_resources.insert(resource, left);
+    }
+
     /// Accumulate improved strategic resources, then pay fuel maintenance.
     /// Every unit using an under-supplied fuel loses the same Strength, the
     /// unpaid share of 20 (`game/fuel_shortage.rs`).
@@ -969,27 +998,24 @@ impl Game {
                 }
             }
         });
+        let sources = self.rules.parameters.strategic_resources_are_sources;
         let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
-        let mut plant_emissions = SmallList::<f64, 16>::filled(0.0, resources.len());
-        let emissions = self.emissions_factor();
         for (i, &resource) in resources.iter().enumerate() {
-            accumulated[i] = (self.strategic_stockpile(pid, resource)
-                + self.strategic_resource_rate(pid, resource.as_str()))
-            .min(capacity);
-            plant_emissions[i] = self
-                .fuel_resource_profile(resource.as_str())
-                .map_or(0.0, |(_, power, co2, _)| power * co2 * emissions);
+            let held = if sources {
+                0.0
+            } else {
+                self.strategic_stockpile(pid, resource)
+            };
+            accumulated[i] =
+                (held + self.strategic_resource_rate(pid, resource.as_str())).min(capacity);
         }
-        let unit_co2_mult =
-            (1.0 - self.tree_effect(pid, "unit_co2_reduction_pct") / 100.0).max(0.0);
-        let player = &mut self.players[pid];
-        let mut maintenance_emissions = 0.0;
-        player.strategic_resource_shortages.clear();
+        self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {
             let acc = accumulated[i];
             let demand = demands[i];
             let paid = acc.min(demand);
-            maintenance_emissions += paid * plant_emissions[i] * 0.5 * unit_co2_mult;
+            self.give_off_carbon(pid, resource, paid, Burner::Unit);
+            let player = &mut self.players[pid];
             player.strategic_resources.insert(resource, acc - paid);
             let penalty = fuel_shortage::unpaid_fuel_penalty(paid, demand);
             if penalty > 0 {
@@ -998,7 +1024,6 @@ impl Game {
                     .insert(resource, penalty);
             }
         }
-        player.co2_emissions += maintenance_emissions;
         self.process_power(pid);
     }
 }

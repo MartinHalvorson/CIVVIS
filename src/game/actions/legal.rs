@@ -640,7 +640,10 @@ impl Game {
                 return;
             };
             let tile = &tiles[idx];
-            if tile.owner_city.is_some() || !explored.contains(&position) {
+            if tile.owner_city.is_some()
+                || !explored.contains(&position)
+                || self.is_seen_to_be_anothers(pid, position)
+            {
                 return;
             }
             let ring = self.wdist(city.pos, position);
@@ -1815,11 +1818,16 @@ impl Game {
                     // Suzerain is. That derived war must be ended with the
                     // Suzerain, not through an inapplicable bilateral
                     // peace action against the city-state itself.
-                    if self.at_war.contains(&pair(pid, o.id))
+                    if !p.is_minor
+                        && self.at_war.contains(&pair(pid, o.id))
                         && !self.emergency_bars_peace(pid, o.id)
                         && self.peace_available_at(pid, o.id).is_none()
                     {
-                        acts.push(Action::MakePeace { player: o.id });
+                        if o.is_minor {
+                            acts.push(Action::MakePeace { player: o.id });
+                        } else if !self.peace_offer_waits(pid, o.id) {
+                            acts.push(Action::offer_peace(o.id));
+                        }
                     }
                 } else if !p.is_minor && !o.is_minor {
                     // A peace treaty is binding while it runs: no casus

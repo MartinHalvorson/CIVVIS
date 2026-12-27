@@ -337,6 +337,10 @@ pub struct StateWorkedPlot {
 pub struct StateGreatWork {
     #[serde(default, rename = "type")]
     pub kind: String,
+    /// GetGreatWorkInSlot, the value the deal screen uses to identify
+    /// the instance. Old recordings only know the GreatWorks row.
+    #[serde(default)]
+    pub instance: Option<u32>,
     #[serde(default)]
     pub object: String,
     #[serde(default)]
@@ -1001,6 +1005,10 @@ pub struct StateUnit {
     /// question on its own — keep it for fidelity checks and diagnostics.
     #[serde(default = "unknown_strength")]
     pub moves: f64,
+    /// On this board an awake Trader with movement is unready and the host
+    /// denies both starting a route and changing its origin.
+    #[serde(default)]
+    pub trader_held: bool,
     /// Where a multi-turn host path will carry this unit at the start of its
     /// NEXT turn (`UnitManager.GetQueuedDestination`), in offset coordinates.
     /// A unit with one enters the next turn having already spent movement on

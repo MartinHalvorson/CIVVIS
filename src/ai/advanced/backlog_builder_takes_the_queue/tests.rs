@@ -703,6 +703,7 @@ fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
 #[test]
 fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("writing"));
     let home = game.cities[&capital].pos;
     let site =
         game.wdisk(home, 1)
@@ -818,6 +819,131 @@ fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity()
     frozen.set_rival_rules_frozen();
     let mut frozen_g = game;
     frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    let warrior = unit("warrior");
+    assert!(game.can_produce(0, capital, &warrior));
+    game.cities.get_mut(&capital).unwrap().queue = vec![warrior.clone()];
+    let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let base_prod = game.city_yields(capital).production;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: target_prod - base_prod,
+            ..Default::default()
+        },
+    );
+    game.board_written();
+    let prod = game.city_yields(capital).production;
+    // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Builder claim"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "second city receives the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_skips_bound_granary_reclaim_city_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("pottery"));
+    let cap_housing = game.city_housing(&game.cities[&capital]).ceil() as i32;
+    game.cities.get_mut(&capital).unwrap().pop = cap_housing.clamp(3, 6);
+    game.cities.get_mut(&second).unwrap().pop = 3;
+    game.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    // Make `capital` clearly faster so it would otherwise win the Builder claim,
+    // while 4 charges in hand exceed a third of the 6-9 tile backlog so
+    // `granary_waits_for_the_builder` is false and `claim_bound_granaries`
+    // would immediately evict a Builder placed in `capital`.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    let home = game.cities[&capital].pos;
+    let builder_id = game.spawn_unit("builder", 0, home);
+    game.units.get_mut(&builder_id).unwrap().charges = 4;
+    game.board_written();
+
+    let mut ai = armed();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    ai.enable_granary_claims_the_bound_queue();
+    let plan = ai.assess(&game, 0);
+    let granary = building("granary");
+    assert!(
+        ai.bound_granary_item(&game, 0, capital, &plan).is_some(),
+        "fixture: capital is housing-bound and eligible for a Granary"
+    );
+    assert!(
+        !BasicAi::granary_waits_for_the_builder(&game, 0, capital, &granary, 0),
+        "fixture: 4 charges > backlog/3 so Granary will not wait for the Builder"
+    );
+    assert!(
+        ai.bound_granary_item(&game, 0, second, &plan).is_none(),
+        "fixture: second city already holds a Granary"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_worked_backlog_builder_first(&mut live_g, 0, &plan);
+    ai.claim_bound_granaries(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&granary),
+        "housing-bound capital claims its Granary cleanly without bouncing a Builder"
+    );
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "empire's 1/turn early backlog Builder routes to the next clean city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_worked_backlog_builder_first(&mut frozen_g, 0, &plan);
     assert_eq!(
         frozen_g.cities[&capital].queue.first(),
         Some(&unit("builder")),

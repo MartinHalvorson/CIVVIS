@@ -4,7 +4,14 @@
 # Civ VI installation, desktop app, account or downloaded engine is needed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-jobs=${WORKSHOP_JOBS:-2}
+# The public Linux runner has four cores. The longest recording keeps one
+# Lua process busy per slot, long after the site build finishes. Keep the
+# caller's budget when set and don't grow more than four Lua heaps.
+jobs=${WORKSHOP_JOBS:-}
+if [[ -z "$jobs" ]]; then
+  jobs=$(nproc 2>/dev/null || echo 2)
+  if (( jobs > 4 )); then jobs=4; fi
+fi
 site=${1:?supply a matching browser module or --build-browser}
 shift
 scratch=$(mktemp -d)
@@ -45,7 +52,9 @@ if [[ -n "$publisher" ]]; then
   publisher=
 fi
 
+revision=$(git rev-parse HEAD)
 if [[ "$site" == --build-browser ]]; then
+  CIVVIS_COMMIT="$revision" \
   CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off \
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
     cargo rustc --lib --target wasm32-unknown-unknown --release --locked \
@@ -54,6 +63,8 @@ if [[ "$site" == --build-browser ]]; then
 fi
 node tools/workshop_parity.mjs "$site" "$worker_target/release/civvis_orders" "$scratch/content" \
   | tee "$scratch/parity.json"
+# The local comparison permits unstamped browsers. CI certifies this checkout.
+python3 tools/workshop_archive.py check-source "$revision" "$scratch/parity.json"
 
 # The site workflow caches target/ between unrelated builds. Publish only
 # completed reports from this run and keep them out of that cache.

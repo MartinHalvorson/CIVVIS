@@ -2552,7 +2552,7 @@ function debugDeckNow() {
     ? `The Civ AI took ${timeline.assisted} decision${timeline.assisted === 1 ? "" : "s"} in its layers this turn` : "";
   // A round being stepped a seat at a time is not the person's turn, and the
   // bar says whose it is for as long as nothing newer is being said.
-  const round = timeline.playing
+  const round = timeline.playing && !gameFinished()
     ? `${debugPlaysNext(timeline.playing)} · ▸| steps it, 1▶ lets the round finish` : "";
   // Turns ahead that another Civ AI played are said for as long as they
   // stand there: it is why going on from here plays instead of walking.
@@ -4765,7 +4765,7 @@ const DEBUG_READS = {
   my_grievances: "My Grievances against it", grievances_against_me: "Its Grievances against me",
   opinion_of_me: "Its opinion of me, from its agenda", relationship_opinion_of_me: "Its opinion of me, from our relations",
 };
-const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "victory_eta",
+const DEBUG_READS_KEPT_BACK = new Set(["id", "is_minor", "is_barbarian", "is_free_city", "player_rated", "my_envoys", "rival_envoys", "victory_eta",
   "p10_amenity_city", "odds_start", "odds_handicap_elo", "odds_prior_elo", "odds_standing_elo"]);
 const debugReadName = key => DEBUG_READS[key] || key.replaceAll("_", " ");
 function debugReadsOffered(readable) {
@@ -4926,6 +4926,15 @@ function debugSearchRoot() {
 function debugSearchPost(path, body) {
   return fetchJSON(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}, 600000);
 }
+// Why nothing can be played ahead here, for the player. The downloaded program
+// serves this page and keeps one engine, so it has no address for the copies
+// Autosearch and Moneyball play on, nor for the climb. Until 2026-12-27 the
+// player read "/autosearch returned HTTP 404".
+function debugCopiesRefused(what, why) {
+  return / returned HTTP 404$/.test(why)
+    ? `${what} plays many futures at once on copies of the game, and the downloaded program cannot make them. It runs on civvis.ai, in the browser`
+    : `${what} plays on copies of the game, and this build could not make them (${why}). It runs on civvis.ai, in the browser`;
+}
 // One request to one copy of the engine, answered lean. A search that has
 // been stopped hears nothing more from its copies.
 const DEBUG_SEARCH_OVER = "the search was stopped";
@@ -4978,7 +4987,10 @@ async function debugSearchStart() {
       begun = {error: String(error.message || error)};
     }
     if (search !== debugSearch || !search.live) return;
-    if (!begun || begun.error) throw new Error(`The engine could not begin this search: ${(begun && begun.error) || "it gave no answer"}`);
+    if (!begun || begun.error) {
+      const why = (begun && begun.error) || "it gave no answer";
+      throw new Error(why.endsWith(" returned HTTP 404") ? debugCopiesRefused("Autosearch", why) : `The engine could not begin this search: ${why}`);
+    }
     search.report = begun;
     let made;
     try {
@@ -4991,8 +5003,7 @@ async function debugSearchStart() {
     }
     if (search !== debugSearch || !search.live) return;
     if (!made || made.error || !(made.forks > 0)) {
-      throw new Error("Autosearch plays on copies of the game, and this build could not make them" +
-        ` (${(made && made.error) || "it has no forks"}). It runs in the browser build`);
+      throw new Error(debugCopiesRefused("Autosearch", (made && made.error) || "it has no forks"));
     }
     search.memory = made.memory_bytes || 0;
     // As many cores as copies were made: the tab may have had room for
@@ -11747,8 +11758,7 @@ async function moneyballDealBoard() {
   }
   if (deal !== moneyball.deal) return;
   if (!made || made.error || !(made.forks > 0)) {
-    moneyballSay("Moneyball plays its columns on copies of the game, and this build could not make them" +
-      ` (${(made && made.error) || "it has no forks"}). It runs on civvis.ai, in the browser`);
+    moneyballSay(debugCopiesRefused("Moneyball", (made && made.error) || "it has no forks"));
     return;
   }
   const queue = [...moneyball.dealt.columns];

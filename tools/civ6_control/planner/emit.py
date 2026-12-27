@@ -502,9 +502,19 @@ class Output:
         for i in range(0, len(parts), width):
             text = dispatch(parts[i:i+width])
             text = re.sub(r"(?m)^return ?(.*)$", lambda m: "return nil" + ("," + m[1] if m[1] else ""), text)
-            text = frame(text, where)
-            yield (f"L[{f.index}][{i // width}]=function(m,r,p)\n{temps}"
-                   f"while p>={i} and p<{i+width} do\n" + text + "end\nreturn p\nend\n")
+            # A chunk runs until the next jump out of its range. Keep its
+            # busiest registers local for that whole visit. Only a jump to
+            # another chunk needs them back in r. A return ends the call.
+            used = Counter(REGISTER.findall(text))
+            keep = [name for name, uses in used.most_common(16) if uses >= 20]
+            load = save = ""
+            if keep:
+                slots = [f"r[{where[name]}]" for name in keep]
+                load = f"local {','.join(keep)}={','.join(slots)}\n"
+                save = "".join(f"{slot}={name}\n" for slot, name in zip(slots, keep, strict=True))
+            text = frame(text, {name: slot for name, slot in where.items() if name not in keep})
+            yield (f"L[{f.index}][{i // width}]=function(m,r,p)\n{temps}{load}"
+                   f"while p>={i} and p<{i+width} do\n{text}end\n{save}return p\nend\n")
         yield (head + "local p,result,high=0\n"
                f"while p do p,result,high=L[{f.index}][(p-p%{width})/{width}](m,r,p) end\n"
                "return result,high\nend\n")

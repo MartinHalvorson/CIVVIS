@@ -526,3 +526,121 @@ fn bound_granary_does_not_displace_government_plaza_or_its_buildings() {
     ai.claim_bound_granaries(&mut g, 0, &plan);
     assert_eq!(head(&g, capital), Some(plaza));
 }
+
+/// Live Game 4 (Nicomedia t60): `claim_bound_granaries` displaced an invested
+/// Archer with 2.0 turns left, only for `claim_near_done_work_finishes` to
+/// immediately put the Archer back 3x on the same turn. Planning seats with
+/// `near-done-work-finishes` leave near-done invested heads alone, while
+/// frozen rivals stay bit-identical.
+#[test]
+fn bound_granary_spares_near_done_invested_head_for_planning_seats() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    let scout = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    let cost = g.item_cost_for_city(0, capital, &scout);
+    let prod = g.city_yields(capital).production.max(1.0);
+    // Invest enough production that ~1.5 turns remain (> 1.0t, <= 2.0t).
+    let invested = (cost - prod * 1.5).max(1.0);
+    queue(&mut g, capital, scout.clone());
+    g.cities.get_mut(&capital).unwrap().production = invested;
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&g, 0);
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(scout.clone()),
+        "planning seat spares invested 1.5-turn head instead of ping-ponging with near-done-work-finishes"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival keeps pre-fix behavior"
+    );
+}
+
+#[test]
+fn bound_granary_yields_when_domination_monument_would_reclaim_and_keeps_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
+    g.players[0].civ = "Gran Colombia".into();
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != crate::name!("monument"));
+    g.barb_camps.clear();
+    let home = g.cities[&capital].pos;
+    let second_site = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| (5..=8).contains(&g.wdist(**pos, home)) && !g.rules.is_water(tile))
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: second city site");
+    g.place_city(0, second_site, None);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 10.0,
+            ..Default::default()
+        },
+    );
+    g.board_written();
+    let warrior = unit("warrior");
+    queue(&mut g, capital, warrior.clone());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_domination_seat_raises_its_culture();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.bound_granary_item(&g, 0, capital, &plan).is_some(),
+        "fixture: housing-bound capital is eligible for a Granary"
+    );
+    assert!(
+        ai.domination_monument_item(&g, 0, capital, &plan).is_some(),
+        "fixture: capital is eligible for domination-seat-raises-its-culture"
+    );
+    assert!(
+        ai.domination_monument_passes(&g, 0, capital, &granary, true)
+            .is_some(),
+        "fixture: Domination Monument would immediately overwrite the Granary"
+    );
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(warrior),
+        "planning seat skips writing Granary right before domination-seat-raises-its-culture overwrites it"
+    );
+
+    let mut frozen_ai = ai;
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g;
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary),
+        "frozen rival preserves pre-fix Granary claim"
+    );
+}
