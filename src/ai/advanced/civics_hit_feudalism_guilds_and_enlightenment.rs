@@ -117,7 +117,10 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| {
                     g.cities[cid].districts.keys().any(|d| {
-                        matches!(g.district_family(*d), "industrial_zone" | "commercial_hub")
+                        matches!(
+                            g.district_family(*d).as_str(),
+                            "industrial_zone" | "commercial_hub"
+                        )
                     })
                 })
                 .count();
@@ -137,7 +140,7 @@ impl AdvancedAi {
                     let city = &g.cities[cid];
                     let has_econ_district = city.districts.keys().any(|d| {
                         matches!(
-                            g.district_family(*d),
+                            g.district_family(*d).as_str(),
                             "campus" | "commercial_hub" | "harbor" | "theater_square"
                         )
                     });
@@ -148,7 +151,7 @@ impl AdvancedAi {
                         || city.buildings.iter().any(|b| {
                             g.rules.buildings[b].district.is_some_and(|d| {
                                 matches!(
-                                    g.district_family(d),
+                                    g.district_family(d).as_str(),
                                     "campus" | "commercial_hub" | "harbor" | "theater_square"
                                 )
                             })
@@ -183,7 +186,7 @@ mod tests {
             "games_recreation",
             "defensive_tactics",
         ] {
-            g.players[0].civics.insert(crate::name!(civic));
+            g.players[0].civics.insert(Name::new(civic));
         }
         let mut cids = Vec::new();
         for (i, x) in [3, 8, 13, 18].into_iter().enumerate() {
@@ -238,7 +241,7 @@ mod tests {
 
         // 2. After Tier-2 government (Merchant Republic) and 2 Industrial Zones, hits Guilds.
         for civic in ["feudalism", "medieval_faires", "mercenaries", "exploration"] {
-            g.players[0].civics.insert(crate::name!(civic));
+            g.players[0].civics.insert(Name::new(civic));
         }
         g.players[0].government = Some("merchant_republic".to_string());
         for &cid in &cids[..2] {
