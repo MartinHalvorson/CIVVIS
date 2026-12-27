@@ -76,7 +76,26 @@ impl Game {
             + self.ground_strength(attacker, target)
             + self.vs_bonus(attacker, defender.owner);
         if self.is_embarked(attacker) && unamphibious {
-            att_base -= 10.0;
+            // All 230 recorded landings with an amphibious penalty had
+            // salt water beside the target, including eight from a lake.
+            // Inland, the turn 90 Pike and Shot Corps kept its +10 vs
+            // cavalry on top of the era's 50 and its +10 formation.
+            // Swap only the base so the usual attack modifiers still apply.
+            let inland_landing = self
+                .map
+                .get(attacker.pos)
+                .is_some_and(|tile| tile.terrain == crate::name!("lake"))
+                && self
+                    .map
+                    .get(target)
+                    .is_some_and(|tile| !self.rules.is_water(tile))
+                && !self.plot_borders(target, |tile| self.makes_a_coast(tile));
+            if inland_landing {
+                att_base += self.embarked_strength_of(attacker.owner)
+                    - self.rules.units[attacker.kind].strength.max(1.0);
+            } else {
+                att_base -= 10.0;
+            }
         }
         let attack = strength_in_a_blow(att_base, attacker.hp);
         if let Some(afloat) = self.struck_afloat(defender) {
@@ -2128,10 +2147,13 @@ impl Game {
 }
 
 #[cfg(test)]
+mod lake_landing_tests;
+
+#[cfg(test)]
 mod closed_border_and_stack_combat_tests {
     use super::*;
 
-    fn flat_combat_game(players: usize) -> Game {
+    pub(super) fn flat_combat_game(players: usize) -> Game {
         let mut game = Game::new_full(players, 24, 18, 19, 250, 0, true);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
