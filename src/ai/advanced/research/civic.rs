@@ -247,6 +247,11 @@ impl AdvancedAi {
             // tier-4 government filler once Cold War and a tier-3 government
             // are held on a Culture seat.
             .or_else(|| self.culture_post_cold_war_tourism_civic(g, pid, objective, plan))
+            // `civics-hit-feudalism-guilds-and-enlightenment`: route Feudalism
+            // (Serfdom), Guilds (Craftsmen/Town Charters), all-lane
+            // Enlightenment, and wartime Nationalism Corps ahead of long
+            // government-ladder marches.
+            .or_else(|| self.economic_power_spike_civic_goal(g, pid, plan, available))
     }
 
     /// The lane's own beeline.

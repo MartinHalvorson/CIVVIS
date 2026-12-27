@@ -73,6 +73,9 @@ mod purchases_and_founds_go_once_a_turn;
 
 /// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+/// `civics-hit-feudalism-guilds-and-enlightenment`: see
+/// `advanced/civics_hit_feudalism_guilds_and_enlightenment.rs`.
+mod civics_hit_feudalism_guilds_and_enlightenment;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -4825,6 +4828,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `civics-hit-feudalism-guilds-and-enlightenment`: route Feudalism,
+    /// Guilds, all-lane Enlightenment, and wartime Nationalism ahead of long
+    /// government-ladder marches. See
+    /// `advanced/civics_hit_feudalism_guilds_and_enlightenment.rs`. Off by
+    /// default.
+    civics_hit_feudalism_guilds_and_enlightenment: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11830,6 +11839,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            civics_hit_feudalism_guilds_and_enlightenment: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
