@@ -90,7 +90,7 @@ impl AdvancedAi {
             let Some(parent_family) = g
                 .rules
                 .buildings
-                .get(&building)
+                .get(building)
                 .and_then(|spec| spec.district)
             else {
                 continue;
@@ -189,7 +189,14 @@ mod tests {
         g.players[0].gold_per_turn = 20.0;
         crate::game::install_test_district(&mut g, cid, "commercial_hub");
         g.board_written();
-        let plan = StrategicPlan::new(GrandStrategy::Culture, 4);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
         (g, cid, plan)
     }
 
@@ -248,8 +255,8 @@ mod tests {
         g.cities
             .get_mut(&cid)
             .unwrap()
-            .item_progress
-            .insert(item, (cost - 0.5).max(0.0));
+            .production_progress
+            .insert(Game::item_progress_key(&item), (cost - 0.5).max(0.0));
         assert_eq!(ai.trade_building_purchase_pick(&g, 0, &plan), None);
     }
 }
