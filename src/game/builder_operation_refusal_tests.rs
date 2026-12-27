@@ -94,7 +94,7 @@ fn refused_repair_blocks_only_the_refused_plot() {
     std::sync::Arc::make_mut(&mut game.blocked_improvements)
         .entry(site)
         .or_default()
-        .insert(crate::name!("repair"));
+        .insert(Name::new("repair"));
     let before = (game.units[&builder].moves_left, game.log.len());
 
     assert_eq!(game.repairable_improvement_owner(site), None);

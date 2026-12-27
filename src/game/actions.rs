@@ -2961,7 +2961,7 @@ impl Game {
         if self
             .blocked_improvements
             .get(&position)
-            .is_some_and(|refused| refused.contains(&crate::name!("repair")))
+            .is_some_and(|refused| refused.contains(&Name::new("repair")))
         {
             return false;
         }

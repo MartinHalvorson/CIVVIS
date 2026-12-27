@@ -80,7 +80,7 @@ fn a_refused_repair_sends_this_builder_to_other_work_without_freezing() {
     let original = Arc::clone(&g.blocked_improvements);
     ai.set_refused_builder_operations(BTreeMap::from([(
         builder,
-        BTreeMap::from([(Some(start), BTreeSet::from([crate::name!("repair")]))]),
+        BTreeMap::from([(Some(start), BTreeSet::from([Name::new("repair")]))]),
     )]));
     assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
     assert!(
