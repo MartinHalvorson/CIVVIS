@@ -48,8 +48,8 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [*]Where HolyRoller plays, no other rival founds a religion. A notice warns you early when it spreads. Your own Missionaries can bring war.
 [*]A rival's policy cards keep working after a change of government.
 [*]The tutorial and the scenarios keep Civ VI's own opponents.
-[*]CIVVIS rivals no longer sell far below what something is worth to them. Offer too little and they say no. Ask what it would take and they name a price.
-[*]In Barbarian Clans, CIVVIS rivals clear Outposts. In Zombie Defense they see the zombies. In Secret Societies they join one. In Heroes and Legends they recruit Heroes.
+[*]CIVVIS rivals price deals fairly, with optional Quick Deals support. Offer too little and they refuse; ask what it takes and they name a price.
+[*]Optional modes: Barbarian Clans, Zombie Defense, all Secret Societies, all Heroes, Apocalypse, Dramatic Ages, and Tech & Civic Shuffle.
 [/list]
 
 [h2]Version 12[/h2]
