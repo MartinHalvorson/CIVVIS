@@ -8970,6 +8970,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `upkeep-cards-price-gold-saved`: price unit-maintenance
+    /// discount cards (`levee_en_masse`, `conscription`) by real Gold/turn
+    /// saved ahead of low-leverage Military cards. See
+    /// `advanced/upkeep_cards_price_gold_saved.rs`.
+    upkeep_cards_price_gold_saved: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -9860,6 +9865,7 @@ mod disrupt_waits_for_the_match_point;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+mod upkeep_cards_price_gold_saved;
 /// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
 mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
@@ -11892,6 +11898,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            upkeep_cards_price_gold_saved: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
