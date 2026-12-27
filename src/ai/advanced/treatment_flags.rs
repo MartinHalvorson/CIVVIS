@@ -946,6 +946,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `pantheons-guide-districts-and-buildings`: price River
+        /// Goddess, Divine Spark, City Patron Goddess, and Earth Goddess on
+        /// districts and buildings; see
+        /// `advanced/pantheons_guide_districts_and_buildings.rs`.
+        pantheons_guide_districts_and_buildings => enable_pantheons_guide_districts_and_buildings, disable_pantheons_guide_districts_and_buildings;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
