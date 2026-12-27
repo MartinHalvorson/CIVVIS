@@ -369,7 +369,7 @@ mod tests {
             if g.players[0].civics.insert(civic) {
                 if let Some(spec) = g.rules.civics.get(&civic) {
                     for req in &spec.requires {
-                        stack.push(Name::new(req.as_str()));
+                        stack.push(Name::new(req));
                     }
                 }
             }
