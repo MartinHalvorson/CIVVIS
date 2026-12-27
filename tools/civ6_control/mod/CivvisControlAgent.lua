@@ -6530,6 +6530,12 @@ function CivvisK.leadSociety(player, pid, turn)
 	if met == nil or not try(function() return governors:CanAppoint(); end, false) then return nil; end
 	return pay(met.name, 1, met.governor);
 end
+-- The titles spent, for the board. One that this turn's opening gave to a society
+-- still reads unspent in the same breath, and the engine would plan with it again.
+function CivvisK.titlesSpent(turn, spent)
+	if CivvisK.society.turn == turn and CivvisK.society.spent == spent then return spent + 1; end
+	return spent;
+end
 
 local function chooseCivic(player, pid)
 	local culture = try(function() return player:GetCulture(); end);
@@ -12535,12 +12541,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if governors ~= nil then
 		governor_points = try(function() return governors:GetGovernorPoints(); end);
 		governor_points_spent = try(function() return governors:GetGovernorPointsSpent(); end);
-		-- The title this turn's opening gave to a society (`CivvisK.leadSociety`) still
-		-- reads unspent in the same breath, and the engine would plan with it again.
-		if CivvisK.society.turn == turn and governor_points_spent ~= nil
-				and CivvisK.society.spent == governor_points_spent then
-			governor_points_spent = governor_points_spent + 1;
-		end
 		-- `GetGovernorList` returns two values. The generic `try` helper deliberately
 		-- retains only one, so preserve the shipped API's full return tuple here.
 		local okList, hasGovernors, appointed = pcall(function()
@@ -13350,7 +13350,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			return out;
 		end, nil),
 		governor_points = governor_points,
-		governor_points_spent = governor_points_spent,
+		governor_points_spent = CivvisK.titlesSpent(turn, governor_points_spent),
 		governors = governor_roster,
 		trade_capacity = try(function()
 			return player:GetTrade():GetOutgoingRouteCapacity();

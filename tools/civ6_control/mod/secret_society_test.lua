@@ -18,7 +18,7 @@ local NAMES = { "OWLS_OF_MINERVA", "HERMETIC_ORDER", "VOIDSINGERS", "SANGUINE_PA
 local ERA_OF_PHASE = { 0, 2, 4, 6 }
 local world, events
 local function reset(mode)
-    world = { titles = 0, spent = 0, met = {}, joined = nil, phase = 0, era = 0, techs = {}, sent = {},
+    world = { titles = 0, spent = 0, met = {}, joined = nil, phase = 0, era = 0, techs = {}, sent = {}, asked = 0,
         governors = { [0] = { Index = 0, Hash = 900 } }, promotions = {}, silent = false }
     events = {}
     world.governors.GOVERNOR_THE_EDUCATOR = world.governors[0]
@@ -37,9 +37,13 @@ end
 local governors = {
     GetGovernorPoints = function() return world.titles end,
     GetGovernorPointsSpent = function() return world.spent end,
-    CanAppoint = function() return world.titles > world.spent end,
+    CanAppoint = function()
+        world.asked = world.asked + 1
+        return world.titles > world.spent and not world.closed
+    end,
     HasGovernor = function(_, hash) return world.joined ~= nil and by(world.governors, "Hash", hash).name == world.joined end,
     CanEverAppointGovernor = function(_, hash)
+        world.asked = world.asked + 1
         local name = by(world.governors, "Hash", hash).name
         return world.joined == nil and world.met[name] == true
     end,
@@ -80,7 +84,7 @@ local function load_piece(text)
     local chunk = assert(loadstring(text)); setfenv(chunk, env); return chunk()
 end
 load_piece(assert(source:match("(function CivvisK%.readEra.-\nend)\n")))
-load_piece(assert(source:match("(CivvisK%.SOCIETY_PHASES = .-\nfunction CivvisK%.leadSociety.-\nend)\n")))
+load_piece(assert(source:match("(CivvisK%.SOCIETY_PHASES = .-\nfunction CivvisK%.titlesSpent.-\nend)\n")))
 local K = env.CivvisK
 
 -- The host carries out what was asked for, later in the turn.
@@ -111,6 +115,10 @@ check("and asks for nothing", #world.sent, 0)
 reset(true)
 world.met = { VOIDSINGERS = true }
 check("no title, no society", lead(18), nil)
+check("and the game is not asked", world.asked, 0)
+world.titles, world.closed = 1, true
+check("nor one while the game appoints nobody", lead(19), nil)
+world.closed = false
 world.titles = 1
 check("the first title joins the one it has met", lead(23), "VOIDSINGERS")
 check("as a Governor is appointed", world.sent[1].operation, "appoint")
@@ -147,6 +155,8 @@ world.met, world.titles = { OWLS_OF_MINERVA = true }, 4
 check("the Owls are joined", lead(23), "OWLS_OF_MINERVA")
 world.era = 2
 check("the Vault waits for Banking", lead(54), nil)
+world.era = 3
+check("also in the Renaissance", lead(62), nil)
 world.techs[31] = true
 check("and follows it", lead(66), "OWLS_OF_MINERVA")
 check("with the second phase", world.sent[2].params.promotion, 102)
@@ -172,6 +182,8 @@ check("but with the era of its second phase", lead(53), "HERMETIC_ORDER")
 check("which waits for Education", lead(54), nil)
 world.techs[27] = true
 check("and is then taken", lead(58), "HERMETIC_ORDER")
+world.era, world.titles = 6, 9
+check("the Ley Lines get no third title", lead(130), nil)
 
 -- The Pact gives Vampires, which the engine cannot order about.
 reset(true)
@@ -189,14 +201,13 @@ check("and nothing is on record", #events, 0)
 check("nor counted as spent", K.society.turn ~= 24, true)
 
 -- The board of the turn that paid: one title fewer, until the host says so itself.
-local piece = assert(source:match("\t\tif CivvisK%.society%.turn == turn and governor_points_spent ~= nil.-\n\t\tend\n"))
-local spent_on_board = load_piece("return function(turn, governor_points_spent)\n" .. piece
-    .. "\nreturn governor_points_spent\nend")
 K.society = { turn = 23, spent = 4 }
-check("the title that is on its way is counted", spent_on_board(23, 4), 5)
-check("once the host has it, the host's count stands", spent_on_board(23, 5), 5)
-check("another turn is left alone", spent_on_board(24, 4), 4)
-check("a host without an answer stays without one", spent_on_board(23, nil), nil)
+check("the title that is on its way is counted", K.titlesSpent(23, 4), 5)
+check("once the host has it, the host's count stands", K.titlesSpent(23, 5), 5)
+check("another turn is left alone", K.titlesSpent(24, 4), 4)
+check("a host without an answer stays without one", K.titlesSpent(23, nil), nil)
+check("and the board says so", source:find("governor_points_spent = CivvisK.titlesSpent(turn, governor_points_spent),",
+    1, true) ~= nil, true)
 
 -- It is paid as the turn opens, before the board goes out.
 local opening = assert(source:match("\nlocal function beginTurn%(player, pid, turn%)\n(.-)\nend\n"))
