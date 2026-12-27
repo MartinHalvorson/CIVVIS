@@ -1,9 +1,13 @@
 use super::*;
 
 fn game_with_capitals(seed: u64) -> (Game, Vec<u32>) {
-    let mut game = Game::new_full(2, 24, 16, seed, 200, 0, false);
+    game_of(2, seed)
+}
+
+fn game_of(players: usize, seed: u64) -> (Game, Vec<u32>) {
+    let mut game = Game::new_full(players, 24, 16, seed, 200, 0, false);
     let mut cities = Vec::new();
-    for pid in 0..2 {
+    for pid in 0..players {
         let settler = game
             .player_unit_ids(pid)
             .into_iter()
@@ -667,6 +671,37 @@ fn great_work_pieces_track_counters_through_grants_moves_and_deals() {
     assert_eq!(game.players[1].great_work_pieces[0].creator, "Homer");
 }
 
+/// "A civilization has used a nuclear weapon on a city": the world may be asked to
+/// answer it, if two know who fired.
+#[test]
+fn a_nuclear_strike_on_a_city_may_be_answered_by_those_who_know_who_fired() {
+    let (mut game, cities) = game_of(3, 91_802);
+    let target = game.cities[&cities[1]].pos;
+    game.world_era = 6;
+    game.players[0].explored.insert(target);
+    game.install_test_silo(cities[0]);
+    game.players[0]
+        .counters
+        .insert("project_effect:thermonuclear_devices".to_string(), 1);
+    game.record_contact(0, 1);
+    game.at_war.insert(pair(0, 1));
+    for met in [false, true] {
+        let mut game = game.clone();
+        if met {
+            game.record_contact(0, 2);
+        }
+        let strike = Action::WmdStrike {
+            city: cities[0],
+            target,
+            thermonuclear: true,
+        };
+        game.apply(0, &strike).unwrap();
+        let asked = game.pending_emergencies.iter();
+        let kinds: Vec<&str> = asked.map(|request| request.kind.as_str()).collect();
+        assert_eq!(kinds, if met { vec!["nuclear"] } else { vec![] });
+    }
+}
+
 #[test]
 fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     let (mut game, cities) = game_with_capitals(91_802);
@@ -707,13 +742,6 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     // The strike is enumerated once war and a device exist.
     assert!(game.legal_actions(0).contains(&strike));
 
-    // "A civilization has used a nuclear weapon on a city": the world may be
-    // asked to answer it.
-    let mut heard = game.clone();
-    heard.world_era = 6;
-    heard.apply(0, &strike).unwrap();
-    assert_eq!(heard.pending_emergencies[0].kind, "nuclear");
-
     let under_the_blast = game.player_unit_ids(1);
     game.apply(0, &strike).unwrap();
     // 48 of 59 strikes on our cities in live games left the Grievances between
@@ -730,7 +758,8 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     );
     assert_eq!(game.players[0].counters["wmd_strikes"], 1);
     let city = &game.cities[&struck];
-    assert_eq!(city.pop, 1, "all six worked in the blast, and one lives");
+    // All six worked in the blast. The game refuses a loss that leaves nobody.
+    assert_eq!(city.pop, 6);
     assert_eq!(city.wall_hp, 0, "ground zero levels the Outer Defenses");
     assert!(
         game.units

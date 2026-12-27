@@ -6555,6 +6555,7 @@ impl Game {
                             !self.owns_civ_unique(pid, owner)
                                 && (!can_cs || !self.grants_city_state_unique_bonus(pid, owner))
                         })))
+                    || (t.hills && spec.flat_terrain.contains(&t.terrain))
                     || (spec.requires_flat
                         && t.hills
                         && !seaside_volcanic
