@@ -181,7 +181,7 @@ mod tests {
             tile.resource = None;
             tile.improvement = None;
             tile.district = None;
-            tile.rivers = 0;
+            tile.river_edges = [false; 6];
         }
         let c1 = g.found_city_for(0, crate::hex::offset_to_axial(8, 8), None);
         g.found_city_for(1, crate::hex::offset_to_axial(18, 8), None);
@@ -194,7 +194,7 @@ mod tests {
         let (mut g, c1) = pantheon_fixture();
         g.players[0].pantheon = Some("river_goddess".to_string());
         let pos = g.nbrs(g.cities[&c1].pos).into_iter().next().unwrap();
-        g.map.tiles.get_mut(&pos).unwrap().rivers = 1;
+        g.map.tiles.get_mut(&pos).unwrap().river_edges[0] = true;
         g.board_written();
 
         let ai = AdvancedAi::new();
@@ -223,7 +223,7 @@ mod tests {
         let ring: Vec<Pos> = g.nbrs(g.cities[&c1].pos).into_iter().collect();
         let river_pos = ring[0];
         let dry_pos = ring[2];
-        g.map.tiles.get_mut(&river_pos).unwrap().rivers = 1;
+        g.map.tiles.get_mut(&river_pos).unwrap().river_edges[0] = true;
         g.players[0].pantheon = Some("river_goddess".to_string());
         g.board_written();
 
