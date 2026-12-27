@@ -391,6 +391,7 @@ impl AdvancedAi {
 
     /// Hook called from `add_the_cards_of_the_age` when
     /// `dark-age-cards-price-the-board` is enabled. Exact no-op when off.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_priced_dark_age_cards(
         &self,
         g: &Game,
@@ -577,7 +578,7 @@ mod tests {
         g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
         let pos = g.cities[&cap].pos;
         for _ in 0..3 {
-            g.spawn_unit(0, crate::name!("tank"), pos);
+            g.spawn_unit("tank", 0, pos);
         }
         g.board_written();
 
