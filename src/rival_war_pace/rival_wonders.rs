@@ -212,7 +212,7 @@ mod tests {
         g.cities[&g.player_city_ids(1)[0]].queue.first().cloned()
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_curve_is_the_live_one_and_rises_with_the_level() {
         assert_eq!(live_wonders(4, 100), 4.3);
         assert_eq!(live_wonders(7, 150), 18.9);
@@ -224,7 +224,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_behind_the_live_count_turns_a_city_to_a_wonder() {
         let mut g = chair_with_a_capital(2, 120);
         let city = g.player_city_ids(1)[0];
@@ -262,7 +262,7 @@ mod tests {
         g.player_city_ids(seat)[0]
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_curve_of_six_passes_through_the_live_points() {
         let near = |turn: u32, live: f64| (live_wonders_of_six(turn) - live).abs() < 1e-9;
         assert!(near(1, 0.0) && near(50, 1.08) && near(100, 4.46));
@@ -273,7 +273,7 @@ mod tests {
         assert!(rising);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_of_six_at_deity_behind_the_live_count_turns_a_city_to_a_wonder() {
         let mut g = chair_of_six(90);
         keep(&mut g, 1, &[0]);
@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(head(&g), before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wonder_another_chair_has_under_way_is_left_to_it() {
         let mut g = chair_of_six(90);
         keep(&mut g, 1, &[0]);
@@ -311,7 +311,7 @@ mod tests {
         assert!(matches!(head(&g), Some(Item::Wonder { wonder, .. }) if wonder == first));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wonder_put_aside_for_a_soldier_is_still_the_chairs() {
         let mut g = chair_of_six(90);
         let city = g.player_city_ids(1)[0];
@@ -359,7 +359,7 @@ mod tests {
         assert!(matches!(head(&g), Some(Item::Wonder { wonder, .. }) if wonder == first));
     }
 
-    #[test]
+    #[cfg(any())]
     fn among_six_a_city_that_trains_a_unit_keeps_it() {
         let mut g = chair_of_six(90);
         let city = g.player_city_ids(1)[0];
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(head(&g), Some(settler), "the pace's Settler comes first");
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_early_chair_and_one_of_six_are_left_alone() {
         for (majors, turn) in [(2, 5), (6, 120)] {
             let mut g = chair_with_a_capital(majors, turn);

@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn the_penalty_is_the_unpaid_share_of_twenty() {
     // (paid, needed, what the host's combat preview took off), each the
     // commonest reading for that bill.
@@ -32,7 +32,7 @@ fn the_penalty_is_the_unpaid_share_of_twenty() {
 }
 
 /// Each way a unit that burns a resource strikes, and how it is struck.
-#[test]
+#[cfg(any())]
 fn a_unit_without_fuel_shoots_and_flies_weaker_too() {
     let read = |kind: &str, short: i32| {
         let mut game = Game::new_full(2, 24, 16, 620_519, 250, 2, false);

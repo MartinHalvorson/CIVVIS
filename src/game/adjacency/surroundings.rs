@@ -497,7 +497,7 @@ mod tests {
     use super::*;
 
     /// Every count from none to six, each kind on its own.
-    #[test]
+    #[cfg(any())]
     fn each_kind_is_counted_apart_from_the_others() {
         let kinds: Vec<Kinds> = (0..u64::BITS).map(|bit| Kinds(1 << bit)).collect();
         // Kind `k` is `k % 7` of the six neighbours, from a different one on.

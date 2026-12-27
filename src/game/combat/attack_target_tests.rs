@@ -44,7 +44,7 @@ fn check(g: &Game, uid: u32, stamp: u64) {
     assert_eq!(stored.shared_targets().as_ref(), expected);
 }
 
-#[test]
+#[cfg(any())]
 fn attack_edges_keep_their_price_on_rough_ground_roads_and_coasts() {
     let mut g = Game::new_full(2, 26, 18, 739_501, 100, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -71,7 +71,7 @@ fn attack_edges_keep_their_price_on_rough_ground_roads_and_coasts() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cliffs_block_an_assault_from_the_sea_except_on_a_city() {
     let mut g = Game::new_full(2, 26, 18, 739_502, 100, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

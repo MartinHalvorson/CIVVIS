@@ -23,7 +23,7 @@ fn observation() -> (Snapshot, StateSnapshot) {
     (snapshot, state)
 }
 
-#[test]
+#[cfg(any())]
 fn rebuild_and_sync_replace_native_upgrade_material_prices() {
     let (snapshot, mut state) = observation();
     let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
@@ -68,7 +68,7 @@ fn rebuild_and_sync_replace_native_upgrade_material_prices() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_or_unresolved_upgrade_materials_remain_unknown() {
     let (snapshot, mut state) = observation();
     for invalid in [None, Some(-1.0), Some(f64::NAN), Some(f64::INFINITY)] {

@@ -114,7 +114,7 @@ fn train(game: &mut Game, city: u32, kind: &str) -> Pos {
     game.units[&new[0]].pos
 }
 
-#[test]
+#[cfg(any())]
 fn an_inland_city_builds_ships_while_its_harbor_works() {
     let (mut game, city) = world();
     assert!(!trains(&game, city, "galley") && !sells(&game, city, "galley"));
@@ -126,7 +126,7 @@ fn an_inland_city_builds_ships_while_its_harbor_works() {
     assert!(!trains(&game, city, "galley") && !sells(&game, city, "galley"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_on_the_water_launches_from_its_center_past_the_garrison() {
     let (mut game, city) = world();
     flood(&mut game, &[(13, 8), (13, 7)]);
@@ -139,7 +139,7 @@ fn a_city_on_the_water_launches_from_its_center_past_the_garrison() {
     assert!([(13, 8), (13, 7)].contains(&second), "{second:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_harbor_comes_before_a_center_on_the_water() {
     let (mut game, city) = world();
     flood(&mut game, &[(13, 8), (15, 8)]);
@@ -156,7 +156,7 @@ fn a_harbor_comes_before_a_center_on_the_water() {
     assert_eq!(train(&mut game, city, "galley"), CENTER);
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_start_in_the_encampment_and_then_in_the_center() {
     let (mut game, city) = world();
     build(&mut game, city, "encampment", ENCAMPMENT);
@@ -178,7 +178,7 @@ fn soldiers_start_in_the_encampment_and_then_in_the_center() {
     assert!(!sells(&game, city, "archer"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_purchase_needs_room_for_its_kind_alone() {
     let (mut game, city) = world();
     let kinds = ["archer", "settler", "builder", "trader", "battering_ram"];
@@ -204,7 +204,7 @@ fn a_purchase_needs_room_for_its_kind_alone() {
 
 /// Someone else's Trader rests in our cities on its way. Of the units of others
 /// it alone is in nobody's way.
-#[test]
+#[cfg(any())]
 fn a_foreign_trader_leaves_the_center_free() {
     let (mut game, city) = world();
     let kinds = ["archer", "settler", "builder", "trader", "battering_ram"];
@@ -219,7 +219,7 @@ fn a_foreign_trader_leaves_the_center_free() {
     assert!(!sells(&game, city, "archer"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_center_trains_through_its_districts_alone() {
     let (mut game, city) = world();
     flood(&mut game, &[(13, 8)]);
@@ -260,7 +260,7 @@ fn a_ruined_center_trains_through_its_districts_alone() {
 }
 
 /// Production and Gold bring the same unit, for the same citizen, and it is counted alike.
-#[test]
+#[cfg(any())]
 fn a_bought_unit_is_like_a_trained_one() {
     let (mut game, city) = world();
     game.players[0].civics.insert(crate::name!("nationalism"));

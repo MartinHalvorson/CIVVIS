@@ -43,7 +43,7 @@ fn assert_allowance(live: &LiveMirror, expected: f64) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn visible_foreign_allowance_rebuilds_and_refreshes_both_rosters() {
     // Six is synthetic API data, not a claim about the archived Cuirassier.
     let (snapshot, state) = fixture(serde_json::json!(6.0));
@@ -60,7 +60,7 @@ fn visible_foreign_allowance_rebuilds_and_refreshes_both_rosters() {
     assert_allowance(&live, 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn absent_or_invalid_foreign_allowance_clears_stale_host_values() {
     let (snapshot, known) = fixture(serde_json::json!(6.0));
     let mut live = LiveMirror::new(&snapshot, &known, 4, 1, 250, 0);

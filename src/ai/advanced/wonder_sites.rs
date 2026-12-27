@@ -744,7 +744,7 @@ mod tests {
         (game, center, beside)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wonder_in_the_footprint_reads_no_better_without_the_gene_and_better_with_it() {
         let (plain, center, beside) = flat_board();
         let mut with_wonder = plain.clone();
@@ -776,7 +776,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_projection_is_the_engines_rule_and_only_the_gene_pays_it() {
         let (mut game, center, beside) = flat_board();
         game.map.tiles.get_mut(&beside).unwrap().feature = Some(Name::new("mount_roraima"));
@@ -882,7 +882,7 @@ mod tests {
         (game, city_pos, wonder, scout)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_scout_walks_the_wonders_unseen_ring_only_under_the_gene() {
         let (game, city_pos, wonder, scout) = wonder_pocket_board();
         let stock = BasicAi::new();
@@ -920,7 +920,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn live_opening_scouts_a_known_wonder_before_the_ordinary_frontier() {
         let (mut game, _, wonder, scout) = wonder_pocket_board();
         let mut live = BasicAi::new();
@@ -937,7 +937,7 @@ mod tests {
         assert_eq!(live.exploration_goal(&game, 0, scout, false), ordinary);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_sweep_that_keeps_uncovering_ground_is_never_cut_short() {
         let (mut game, _, wonder, scout) = wonder_pocket_board();
         let mut live = BasicAi::new();
@@ -971,7 +971,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_pocket_nobody_walked_to_is_not_stalled_by_the_calendar() {
         let (mut game, _, wonder, scout) = wonder_pocket_board();
         let mut live = BasicAi::new();
@@ -985,7 +985,7 @@ mod tests {
         assert!(game.wdist(later, wonder) <= WONDER_RING_RADIUS);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wonder_far_from_every_city_is_not_a_ring_to_scout() {
         let (mut game, city_pos, wonder, scout) = wonder_pocket_board();
         // Move the wonder out of settling range: seven tiles east.

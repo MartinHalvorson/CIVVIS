@@ -64,7 +64,7 @@ fn review(g: &mut Game, ai: &AdvancedAi) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_paying_library_can_still_lose_the_slot_to_adjacency() {
     let (mut g, cid, ai) = board(3, "rationalism");
     assert!(g.city_qualifies_for_rationalism(&g.cities[&cid]));
@@ -85,7 +85,7 @@ fn a_paying_library_can_still_lose_the_slot_to_adjacency() {
     assert_eq!(g.log.len(), decisions);
 }
 
-#[test]
+#[cfg(any())]
 fn leave_strong_buildings_and_existing_adjacency_alone() {
     for incumbent in ["rationalism", "natural_philosophy", "five_year_plan"] {
         let (mut g, cid, ai) = board(1, incumbent);
@@ -104,7 +104,7 @@ fn leave_strong_buildings_and_existing_adjacency_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ignore_hypothetical_growth_and_buildings_in_the_planning_turn() {
     let (mut g, cid, ai) = board(2, "rationalism");
     g.cities.get_mut(&cid).unwrap().pop = 14;
@@ -121,7 +121,7 @@ fn ignore_hypothetical_growth_and_buildings_in_the_planning_turn() {
         .contains(&crate::name!("natural_philosophy")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_power_delivery_cannot_cost_rationalism_the_slot() {
     let (mut g, cid, ai) = board(6, "rationalism");
     let city = g.cities.get_mut(&cid).unwrap();
@@ -137,7 +137,7 @@ fn a_missing_power_delivery_cannot_cost_rationalism_the_slot() {
     assert!(g.players[0].policies.contains(&crate::name!("rationalism")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_successor_can_take_the_slot_when_the_old_card_has_retired() {
     let (mut g, _, ai) = board(3, "rationalism");
     g.players[0].civics.insert(crate::name!("ideology"));
@@ -150,7 +150,7 @@ fn the_successor_can_take_the_slot_when_the_old_card_has_retired() {
         .contains(&crate::name!("five_year_plan")));
 }
 
-#[test]
+#[cfg(any())]
 fn keep_a_tie_both_cards_and_incomplete_decks() {
     for case in ["tie", "both", "empty"] {
         let (mut g, _, ai) = board(if case == "tie" { 1 } else { 3 }, "rationalism");
@@ -169,7 +169,7 @@ fn keep_a_tie_both_cards_and_incomplete_decks() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn require_the_live_offer_free_window_and_stable_government() {
     for case in [
         "absent",

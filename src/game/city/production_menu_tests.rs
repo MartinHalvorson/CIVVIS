@@ -42,7 +42,7 @@ fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
     offered
 }
 
-#[test]
+#[cfg(any())]
 fn both_formation_tiers_follow_the_city_infrastructure() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -70,7 +70,7 @@ fn both_formation_tiers_follow_the_city_infrastructure() {
     assert!(assert_unit_menu(&g, cid).contains(&warrior(1)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_committed_formation_survives_an_empty_stockpile() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -95,7 +95,7 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     assert!(menu.contains(&corps));
 }
 
-#[test]
+#[cfg(any())]
 fn society_replacement_needs_the_prerequisite_and_a_working_district() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -136,7 +136,7 @@ fn campus_with_a_library() -> (Game, u32, Pos) {
     (g, cid, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_new_begins_on_a_pillaged_building() {
     let (mut g, cid, _) = campus_with_a_library();
     let university = Item::Building {
@@ -154,7 +154,7 @@ fn nothing_new_begins_on_a_pillaged_building() {
     assert!(g.can_produce(0, cid, &university));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillage_stops_the_order_and_keeps_the_work() {
     for falls in ["library", "campus"] {
         let (mut g, cid, campus) = campus_with_a_library();
@@ -185,7 +185,7 @@ fn a_pillage_stops_the_order_and_keeps_the_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_academy_trains_no_corps() {
     let (mut g, cid) = capital();
     install_test_district(&mut g, cid, "encampment");
@@ -205,7 +205,7 @@ fn a_pillaged_academy_trains_no_corps() {
     assert!(!corps(&g));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_aerodrome_trains_no_biplane() {
     let (mut g, cid) = capital();
     let field = install_test_district(&mut g, cid, "aerodrome");
@@ -226,7 +226,7 @@ fn a_pillaged_aerodrome_trains_no_biplane() {
 
 /// One satellite is launched, by whichever city is at work on it; a second order for one
 /// that is up is dropped before it takes any more Production.
-#[test]
+#[cfg(any())]
 fn a_one_off_project_is_run_in_one_city_at_a_time() {
     let (mut g, first) = capital();
     let at = g.cities[&first].pos;

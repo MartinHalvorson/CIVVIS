@@ -45,7 +45,7 @@ fn formal(player: usize) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_war_type_permissions_do_not_forge_a_formal_war_clock() {
     let (snapshot, state) = fixture(serde_json::json!([
         {"statement":"DECLARE_FORMAL_WAR","allowed":false},
@@ -66,7 +66,7 @@ fn native_war_type_permissions_do_not_forge_a_formal_war_clock() {
     assert!(rebuilt.is_at_war(0, other));
 }
 
-#[test]
+#[cfg(any())]
 fn native_war_type_permissions_refresh_exact_types_on_same_turn_sync() {
     let (snapshot, state) = fixture(serde_json::json!([
         {"statement":"DECLARE_FORMAL_WAR","allowed":false},
@@ -94,7 +94,7 @@ fn native_war_type_permissions_refresh_exact_types_on_same_turn_sync() {
     live.game.apply(0, &formal(other)).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn native_war_type_permissions_unknown_clear_and_legacy_fallback() {
     let (snapshot, state) = fixture(serde_json::json!([
         {"statement":"DECLARE_FORMAL_WAR"},

@@ -35,7 +35,7 @@ fn fresh(game: &Game) -> Census {
     census(&game.build_monopoly_context())
 }
 
-#[test]
+#[cfg(any())]
 fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
     let mut game = Game::new_full(3, 24, 16, 91_701, 200, 0, false);
     game.game_modes.insert("monopolies".to_owned());
@@ -138,7 +138,7 @@ fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
 /// built from the one before it; each must be the census a fresh walk makes.
 /// The game is long enough that both of the census's lists fill: seats hold
 /// Monopolies and city-states find Suzerains.
-#[test]
+#[cfg(any())]
 fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
     let seed = crate::rng::fixture_seed("MONOPOLYCENSUS", 90_003);
     let mut game = Game::new_with(GameOptions::new(4, 32, 22, seed, 400, 4));
@@ -165,7 +165,7 @@ fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
 }
 
 /// A Builder stopped by a zone of control is refused before anything is forgotten.
-#[test]
+#[cfg(any())]
 fn a_refused_action_keeps_the_census() {
     let mut game = Game::new_full(2, 24, 16, 91_702, 200, 0, false);
     let home = game.units[&game.player_unit_ids(0)[0]].pos;

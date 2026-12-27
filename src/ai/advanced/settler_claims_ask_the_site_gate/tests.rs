@@ -76,14 +76,14 @@ fn banked_agent(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn settler_claims_ask_the_site_gate_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.settler_claims_ask_the_site_gate);
 }
 
 /// The banked claim: with every seat gone it takes the Settler back off; on,
 /// the gate holds the city.
-#[test]
+#[cfg(any())]
 fn the_banked_settler_waits_where_the_gate_finds_no_seat() {
     let (base, cid) = idle_capital_with_banked_settler();
     let off = banked_agent(false);

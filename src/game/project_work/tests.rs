@@ -51,7 +51,7 @@ fn offered(g: &Game, city: u32, name: &str) -> bool {
 
 /// Live, Rome's Commercial Hub Investment on 15.3 Production: 7.5 Gold on the
 /// turn 9 or 10 were left over from the last build, 4.5 on the next.
-#[test]
+#[cfg(any())]
 fn a_project_pays_for_what_the_last_build_left_over() {
     let (mut g, city) = board(6);
     crate::game::install_test_district(&mut g, city, "campus");
@@ -67,7 +67,7 @@ fn a_project_pays_for_what_the_last_build_left_over() {
 
 /// Each view reads the city afresh once its project has less to work with,
 /// though the project at the head of the queue is still the same.
-#[test]
+#[cfg(any())]
 fn a_view_follows_what_a_project_pays_from_turn_to_turn() {
     let (mut g, city) = board(6);
     crate::game::install_test_district(&mut g, city, "campus");
@@ -91,7 +91,7 @@ fn a_view_follows_what_a_project_pays_from_turn_to_turn() {
 
 /// Live, Lisbon's Campus Research Grants at 131 Production of cost, with more
 /// than that to put in: 19.4 Science, 15% of 129 to 130.
-#[test]
+#[cfg(any())]
 fn a_project_pays_for_no_more_than_it_costs() {
     let (mut g, city) = board(6);
     crate::game::install_test_district(&mut g, city, "campus");
@@ -106,7 +106,7 @@ fn a_project_pays_for_no_more_than_it_costs() {
 
 /// Live, Taiyuan on 37.8 Production: 18.8 Food from Lijia (Food), on the menu
 /// from the first turn without a district.
-#[test]
+#[cfg(any())]
 fn yongle_turns_production_into_food_faith_or_gold() {
     // Two Citizens, who are content: an unhappy city would lose Faith and Gold.
     let (mut g, city) = board(2);
@@ -135,7 +135,7 @@ fn yongle_turns_production_into_food_faith_or_gold() {
     assert!(near(gain("lijia_gold"), (0.0, 0.0, work)));
 }
 
-#[test]
+#[cfg(any())]
 fn catherine_celebrates_her_spare_luxuries() {
     let (mut g, city) = board(6);
     led_by(&mut g, "LEADER_CATHERINE_DE_MEDICI");

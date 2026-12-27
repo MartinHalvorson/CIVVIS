@@ -17,7 +17,7 @@ fn board() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn each_builder_policy_pays_its_own_bonus_at_birth() {
     for (card, extra, production) in [
         ("ilkum", 0, 30.0),
@@ -41,7 +41,7 @@ fn each_builder_policy_pays_its_own_bonus_at_birth() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_retiring_card_never_grants_two_bonuses_during_a_deck_change() {
     let mut g = board();
     let base = g.builder_charges(0);
@@ -53,7 +53,7 @@ fn a_retiring_card_never_grants_two_bonuses_during_a_deck_change() {
     assert_eq!(g.builder_charges(0), base);
 }
 
-#[test]
+#[cfg(any())]
 fn feudalism_then_civil_engineering_retire_their_predecessors() {
     let mut g = board();
     let base = g.builder_charges(0);

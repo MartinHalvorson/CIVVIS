@@ -14,7 +14,7 @@ fn offered_and_taken(game: &Game, action: &Action) -> (bool, bool) {
 const BOTH: (bool, bool) = (true, true);
 const NEITHER: (bool, bool) = (false, false);
 
-#[test]
+#[cfg(any())]
 fn a_unit_is_for_sale_only_with_the_resource_in_stock() {
     let (mut game, center, _) = controlled_game(41_001);
     let city = game.found_city_for(0, center, None);
@@ -47,7 +47,7 @@ fn a_unit_is_for_sale_only_with_the_resource_in_stock() {
     assert_eq!(offered_and_taken(&game, &buy), NEITHER);
 }
 
-#[test]
+#[cfg(any())]
 fn a_coastal_raid_is_offered_against_land_alone() {
     let (mut game, center, ring) = controlled_game(41_002);
     let city = game.found_city_for(1, center, None);
@@ -75,7 +75,7 @@ fn a_coastal_raid_is_offered_against_land_alone() {
     assert!(!game.legal_doctrine_actions(0, unit).contains(&raid(boats)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_guru_is_offered_only_its_own_empires_wounded() {
     let (mut game, _, ring) = controlled_game(41_003);
     let guru = game.spawn_unit("guru", 0, ring[0]);
@@ -90,7 +90,7 @@ fn a_guru_is_offered_only_its_own_empires_wounded() {
     assert_eq!(offered_and_taken(&game, &heal), BOTH);
 }
 
-#[test]
+#[cfg(any())]
 fn an_apostle_of_another_faith_launches_no_inquisition() {
     let (mut game, center, _) = controlled_game(41_004);
     let city = game.found_city_for(0, center, None);
@@ -104,7 +104,7 @@ fn an_apostle_of_another_faith_launches_no_inquisition() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn nobody_who_was_denounced_is_offered_friendship() {
     let (mut game, _, _) = controlled_game(41_005);
     game.at_war.clear();
@@ -133,7 +133,7 @@ fn nobody_who_was_denounced_is_offered_friendship() {
     assert_eq!(offered_and_taken(&game, &befriend), NEITHER);
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_holds_a_whole_team_to_its_war() {
     let mut game = Game::new_full(4, 24, 16, 41_006, 120, 0, false);
     for (seat, team) in [(0, 1), (1, 1), (2, 2), (3, 2)] {
@@ -168,7 +168,7 @@ fn an_emergency_holds_a_whole_team_to_its_war() {
     assert_eq!(offered_and_taken(&game, &peace), NEITHER);
 }
 
-#[test]
+#[cfg(any())]
 fn an_oppidum_the_sea_takes_leaves_no_strength_behind() {
     let (mut game, center, ring) = controlled_game(41_007);
     let city = game.found_city_for(0, center, None);

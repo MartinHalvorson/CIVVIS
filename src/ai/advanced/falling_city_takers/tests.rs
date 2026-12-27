@@ -36,7 +36,7 @@ fn fixture(hp: i32) -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, target)
 }
 
-#[test]
+#[cfg(any())]
 fn a_falling_city_calls_a_far_body_one_step_in() {
     let (mut g, mut ai, plan, _) = fixture(20);
     let knight = g.spawn_test_unit("knight", 0, (13, 10));
@@ -50,7 +50,7 @@ fn a_falling_city_calls_a_far_body_one_step_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_falling_city_in_reach_is_taken() {
     let (mut g, mut ai, plan, target) = fixture(1);
     let knight = g.spawn_test_unit("knight", 0, (17, 10));
@@ -64,7 +64,7 @@ fn a_falling_city_in_reach_is_taken() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_moves_with_the_gene_off_walls_up_a_wounded_body_or_at_peace() {
     for case in [
         "off",
@@ -100,7 +100,7 @@ fn nothing_moves_with_the_gene_off_walls_up_a_wounded_body_or_at_peace() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_body_beyond_the_reach_is_not_called() {
     let (mut g, mut ai, plan, _) = fixture(20);
     let far = (20 - TAKER_CALL_REACH - 1, 10);

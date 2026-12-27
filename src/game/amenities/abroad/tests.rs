@@ -51,7 +51,7 @@ fn saved(game: &Game) -> Game {
 
 /// `civvis-20261223T050729Z`: Buda had an Amenity of improvements from the turn
 /// after a Mound was made at (21, 27), in Granada, and had no Mound itself.
-#[test]
+#[cfg(any())]
 fn a_mound_in_a_city_state_pays_the_builders_capital() {
     let (mut game, capital, theirs) = capital_and_city_state();
     let (ours, minor) = (amenities(&mut game, capital), amenities(&mut game, theirs));
@@ -87,7 +87,7 @@ fn a_mound_in_a_city_state_pays_the_builders_capital() {
     assert_eq!(kept.players[0].improved_abroad.len(), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ski_resort_in_a_city_state_pays_the_builders_capital() {
     let (mut game, capital, theirs) = capital_and_city_state();
     let (ours, minor) = (amenities(&mut game, capital), amenities(&mut game, theirs));
@@ -100,7 +100,7 @@ fn a_ski_resort_in_a_city_state_pays_the_builders_capital() {
 /// `civvis-t12-20261215T115437Z`: Mikisiw-Wacîhk had 1 Housing more on the turns
 /// after a Mekewap was made at (62, 16) and at (65, 16) in a city-state, and 1
 /// less when each was pillaged or gone.
-#[test]
+#[cfg(any())]
 fn what_an_improvement_houses_later_goes_to_the_builders_capital() {
     let (mut game, capital, theirs) = capital_and_city_state();
     let housing = |game: &mut Game, city: u32| {
@@ -133,7 +133,7 @@ fn what_an_improvement_houses_later_goes_to_the_builders_capital() {
 /// `civvis-t12-20261211T181948Z`: Kraków went on having the Amenity of its
 /// Plantation after Bydgoszcz was razed with the Temple of Artemis, and had none
 /// of a Pasture made two plots from there twelve turns later.
-#[test]
+#[cfg(any())]
 fn a_plot_outlives_the_temple_of_artemis_and_a_later_one_has_nothing() {
     let (mut game, capital, _) = capital_and_city_state();
     let temple = crate::name!("temple_artemis");

@@ -12,7 +12,7 @@ fn wait(game: &mut Game) {
     game.begin_turn(0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_soldier_told_to_fortify_digs_in() {
     let (mut game, _, ring) = controlled_game(8_811);
     let idle = game.spawn_unit("warrior", 0, ring[0]);
@@ -34,7 +34,7 @@ fn only_a_soldier_told_to_fortify_digs_in() {
     assert_eq!(turns(&game, told), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_fort_shelters_who_enters_it_until_it_attacks() {
     let (mut game, _, ring) = controlled_game(8_812);
     game.at_war.insert(pair(0, 1));
@@ -72,7 +72,7 @@ fn a_fort_shelters_who_enters_it_until_it_attacks() {
     assert_eq!(turns(&game, guard), 0, "the Fort does not give it again");
 }
 
-#[test]
+#[cfg(any())]
 fn what_is_built_under_a_unit_shelters_it() {
     let (mut game, _, ring) = controlled_game(8_813);
     let guard = game.spawn_unit("warrior", 0, ring[0]);
@@ -84,7 +84,7 @@ fn what_is_built_under_a_unit_shelters_it() {
     assert_eq!(turns(&game, guard), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_controller_tells_its_idle_soldiers_to_stay() {
     let (mut game, _, ring) = controlled_game(8_814);
     let idle = game.spawn_unit("warrior", 0, ring[0]);

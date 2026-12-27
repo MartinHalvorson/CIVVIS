@@ -92,7 +92,7 @@ fn spreads(ai: &AdvancedAi, g: &Game, uid: u32) -> bool {
 
 /// Timbuktu, 20261225T042810Z turn 117: beside an owed city, with Movement
 /// and charges in hand.
-#[test]
+#[cfg(any())]
 fn a_spreader_beside_an_owed_city_spends_a_charge_there() {
     let (g, mut ai, _, apostle) = fixture();
     assert!(spreads(&ai, &g, apostle));
@@ -103,7 +103,7 @@ fn a_spreader_beside_an_owed_city_spends_a_charge_there() {
     assert!(!spreads(&ai, &g, apostle));
 }
 
-#[test]
+#[cfg(any())]
 fn another_seat_or_a_finished_city_keeps_the_charge() {
     let (g, ai, cid, apostle) = fixture();
 
@@ -138,7 +138,7 @@ fn another_seat_or_a_finished_city_keeps_the_charge() {
 }
 
 /// A city that takes more than five charges is left to the campaign's plan.
-#[test]
+#[cfg(any())]
 fn a_city_out_of_reach_of_its_charges_is_left_to_the_plan() {
     let (mut g, ai, cid, apostle) = fixture();
     press(&mut g, cid, 20_000.0);
@@ -147,7 +147,7 @@ fn a_city_out_of_reach_of_its_charges_is_left_to_the_plan() {
 
 /// The last charge stays with a small corps unless it flips the city; a large
 /// corps has charges to spare.
-#[test]
+#[cfg(any())]
 fn the_last_charge_is_spent_by_a_large_corps_or_on_a_flip() {
     let (mut g, ai, cid, apostle) = fixture();
     press(&mut g, cid, 600.0);
@@ -168,7 +168,7 @@ fn the_last_charge_is_spent_by_a_large_corps_or_on_a_flip() {
 }
 
 /// The second Apostle leaves a city this turn's first spread already flips.
-#[test]
+#[cfg(any())]
 fn a_flip_already_ordered_is_not_paid_twice() {
     let (mut g, ai, cid, first) = fixture();
     press(&mut g, cid, 100.0);

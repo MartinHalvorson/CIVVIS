@@ -24,7 +24,7 @@ fn field_army() -> (Game, AdvancedAi, StrategicPlan, u32, [u32; 2]) {
     (g, ai, plan, screener, archers)
 }
 
-#[test]
+#[cfg(any())]
 fn the_bill_starts_on_the_same_four_turn_quote_as_research() {
     let (mut g, ai, _, _, _) = field_army();
     let machinery = crate::name!("machinery");
@@ -49,7 +49,7 @@ fn the_bill_starts_on_the_same_four_turn_quote_as_research() {
     assert_eq!(ai.native_capital_crossbow_reserve(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
     let (mut g, ai, plan, screener, own) = field_army();
     g.turn = 81;

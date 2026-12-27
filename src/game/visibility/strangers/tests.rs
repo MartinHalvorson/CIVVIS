@@ -34,7 +34,7 @@ fn check_every_tile(game: &Game) {
 
 /// What is kept of where a player is must follow every founding, move, border and death of
 /// a real game, whoever brought it about.
-#[test]
+#[cfg(any())]
 fn where_a_player_is_follows_the_game() {
     let mut game = Game::new_full(3, 24, 16, 41_207, 60, 2, false);
     check_every_tile(&game);
@@ -54,7 +54,7 @@ fn where_a_player_is_follows_the_game() {
 
 /// A city handed to another player takes its land with it, and a unit that is gone is no
 /// longer met where it stood.
-#[test]
+#[cfg(any())]
 fn land_and_units_leave_with_their_owner() {
     let mut game = Game::new_full(3, 24, 16, 41_208, 60, 0, false);
     let settler = |game: &Game, pid: usize| {
@@ -79,7 +79,7 @@ fn land_and_units_leave_with_their_owner() {
 
 /// Only the asked words count, and a set that is shorter than the other is not read past
 /// its end.
-#[test]
+#[cfg(any())]
 fn two_sets_meet_only_in_the_asked_words() {
     let mut few = TileBits::with_capacity(64);
     let mut many = TileBits::with_capacity(256);

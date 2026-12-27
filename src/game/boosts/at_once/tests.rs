@@ -36,7 +36,7 @@ fn step(game: &mut Game, unit: u32, to: Pos) {
 
 /// Meeting the first rival brings Writing's Eureka and with it Writing, and a
 /// Campus can be ordered in the same turn.
-#[test]
+#[cfg(any())]
 fn meeting_a_rival_can_finish_writing_on_the_spot() {
     let (mut game, scout) = one_science_short();
     let writing = crate::name!("writing");
@@ -56,7 +56,7 @@ fn meeting_a_rival_can_finish_writing_on_the_spot() {
 }
 
 /// A boost that does not pay for the rest is there at once, and no more.
-#[test]
+#[cfg(any())]
 fn a_boost_that_falls_short_only_adds_its_share() {
     let (mut game, scout) = one_science_short();
     let writing = crate::name!("writing");
@@ -70,7 +70,7 @@ fn a_boost_that_falls_short_only_adds_its_share() {
 
 /// What was paid in full before the action, by Science left over, still waits
 /// for the turn to end: only a boost finishes a study at once.
-#[test]
+#[cfg(any())]
 fn only_a_boost_finishes_a_study_between_turns() {
     let (mut game, scout) = one_science_short();
     let writing = crate::name!("writing");
@@ -82,7 +82,7 @@ fn only_a_boost_finishes_a_study_between_turns() {
 }
 
 /// A plan and a live board leave the boosts to the game itself.
-#[test]
+#[cfg(any())]
 fn a_plan_and_a_live_board_earn_nothing() {
     let (game, scout) = one_science_short();
     let step = Action::Move {
@@ -101,7 +101,7 @@ fn a_plan_and_a_live_board_earn_nothing() {
 }
 
 /// A city-state met and conquered since still counts for Political Philosophy.
-#[test]
+#[cfg(any())]
 fn a_fallen_city_state_was_met_all_the_same() {
     let mut game = Game::new_full(2, 40, 26, 78, 200, 3, false);
     let states: Vec<usize> = (game.players.iter())

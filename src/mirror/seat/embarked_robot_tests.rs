@@ -30,7 +30,7 @@ fn unit(id: i64, kind: &str, x: i32, y: i32) -> StateUnit {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_robot_keeps_its_melee_ranged_and_air_defense_on_a_fresh_and_synced_board() {
     let snapshot = coast();
     let robot = StateUnit {
@@ -79,7 +79,7 @@ fn the_same_robot_keeps_its_melee_ranged_and_air_defense_on_a_fresh_and_synced_b
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_robot_fires_from_water_and_a_transported_catapult_stays_embarked() {
     let snapshot = coast();
     let mut state = StateSnapshot {

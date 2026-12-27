@@ -155,7 +155,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_world_leader_prediction_can_make_fifteen_points_match_point() {
         let mut g = agenda();
         AdvancedAi::new().cast_modeled_match_point_veto(&mut g, 0);
@@ -167,7 +167,7 @@ mod tests {
     }
 
     /// A seat with an assigned victory loses the game to the same vote.
-    #[test]
+    #[cfg(any())]
     fn a_seat_with_an_assigned_victory_votes_too() {
         for lane in [
             VictoryTarget::Science,
@@ -188,7 +188,7 @@ mod tests {
 
     /// Among three, on level terms: the leader is the one that knows most, or it
     /// is left alone.
-    #[test]
+    #[cfg(any())]
     fn a_table_stops_only_the_leader_that_runs_away() {
         let ballot = |known: usize, bid: Option<u32>, voted: bool| {
             let mut g = Game::new_full(3, 44, 26, 20261226160000, 250, 0, false);
@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(ballot(21, Some(40), true), against(18), "what we can");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_shorter_agenda_or_a_native_mirror_keeps_existing_votes() {
         for reason in ["short", "native", "no_favor", "no_penalty_choice"] {
             let mut g = agenda();

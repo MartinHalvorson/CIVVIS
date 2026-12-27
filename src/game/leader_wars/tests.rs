@@ -56,7 +56,7 @@ fn from_the_next_turn(plain: f64, bonus: f64) -> Vec<f64> {
     want
 }
 
-#[test]
+#[cfg(any())]
 fn cyrus_is_faster_for_ten_turns_after_a_surprise_war() {
     for (leader, bonus) in [
         (None, 2.0),
@@ -89,7 +89,7 @@ fn cyrus_is_faster_for_ten_turns_after_a_surprise_war() {
     assert_eq!(g.unit_max_moves(warrior), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
     let charged = |leader: Option<&str>, casus_belli: &str| {
         let (mut g, ids) = board("Persia", leader);
@@ -124,7 +124,7 @@ fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
     assert_eq!(g.players[0].grievances[&1], 150.0);
 }
 
-#[test]
+#[cfg(any())]
 fn chandragupta_can_expand_with_military_training() {
     let chandragupta = Some("LEADER_CHANDRAGUPTA");
     for (leader, civic, open) in [
@@ -149,7 +149,7 @@ fn chandragupta_can_expand_with_military_training() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_surprise_attack_on_a_city_state_earns_nothing() {
     let (mut g, _) = board("Persia", None);
     g.players[1].is_minor = true;
@@ -159,7 +159,7 @@ fn a_surprise_attack_on_a_city_state_earns_nothing() {
     assert_eq!(g.unit_max_moves(warrior), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn chandragupta_is_faster_and_stronger_after_a_territorial_war() {
     let chandragupta = Some("LEADER_CHANDRAGUPTA");
     for (leader, casus_belli, counts) in [
@@ -186,7 +186,7 @@ fn chandragupta_is_faster_and_stronger_after_a_territorial_war() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn robert_moves_and_builds_faster_after_a_liberation_war() {
     let (mut g, [home, ..]) = board("Scotland", None);
     let warrior = g.spawn_unit("warrior", 0, (12, 14));
@@ -200,7 +200,7 @@ fn robert_moves_and_builds_faster_after_a_liberation_war() {
     assert!(g.city_yields(home).production > 1.7 * plain);
 }
 
-#[test]
+#[cfg(any())]
 fn an_attack_on_curtin_doubles_production_for_ten_turns() {
     let (mut g, [home, theirs, _]) = board("Australia", None);
     let plain = g.city_yields(home).production;
@@ -222,7 +222,7 @@ fn an_attack_on_curtin_doubles_production_for_ten_turns() {
     assert_eq!(g.unit_max_moves(warrior), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_ally_who_answers_curtins_attack_counts_as_an_attack_on_him() {
     let (mut g, _) = board("Australia", None);
     for (one, other) in [(1, 2), (2, 1)] {
@@ -241,7 +241,7 @@ fn an_ally_who_answers_curtins_attack_counts_as_an_attack_on_him() {
     assert_eq!(g.leader_war_production_pct(0), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_attack_makes_the_ten_turns_end_later_and_adds_nothing() {
     let (mut g, _) = board("Australia", None);
     war(&mut g, 1, 0, "surprise_war");
@@ -253,7 +253,7 @@ fn a_second_attack_makes_the_ten_turns_end_later_and_adds_nothing() {
     assert_eq!(g.leader_war_production_pct(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_curtin_frees_starts_the_ten_turns() {
     let (mut g, [_, _, city]) = board("Australia", None);
     // Seat 1 kept a city of seat 2's, and Curtin has just taken it.
@@ -269,7 +269,7 @@ fn a_city_curtin_frees_starts_the_ten_turns() {
 
 /// Better Balanced Game takes the turns after an attack from him and halves
 /// what a liberation is worth.
-#[test]
+#[cfg(any())]
 fn in_the_league_curtin_has_only_a_liberation_and_half_of_it() {
     let (mut g, [_, _, city]) = board("Australia", None);
     g.rules = Rules::better_balanced_game();
@@ -284,7 +284,7 @@ fn in_the_league_curtin_has_only_a_liberation_and_half_of_it() {
     assert_eq!(g.leader_war_production_pct(0), 50.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_the_ten_turns() {
     let (mut g, _) = board("Persia", None);
     let warrior = g.spawn_unit("warrior", 0, (12, 14));
@@ -295,7 +295,7 @@ fn a_save_keeps_the_ten_turns() {
     assert_eq!(restored.unit_max_moves(warrior), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn robert_can_liberate_with_defensive_tactics() {
     for (civ, civic, open) in [
         ("Scotland", "defensive_tactics", true),

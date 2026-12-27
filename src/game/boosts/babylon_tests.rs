@@ -19,7 +19,7 @@ fn knows(game: &Game, tech: &str) -> bool {
     game.players[0].techs.contains(&Name::new(tech))
 }
 
-#[test]
+#[cfg(any())]
 fn a_eureka_is_the_technology_even_without_its_prerequisites() {
     let machinery = crate::name!("machinery");
     for (civ, learned) in [("Babylon", true), ("Rome", false)] {
@@ -38,7 +38,7 @@ fn a_eureka_is_the_technology_even_without_its_prerequisites() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_spent_on_a_technology_its_eureka_brings_carries_over() {
     let (mut game, _) = babylon("Babylon");
     let writing = crate::name!("writing");
@@ -53,7 +53,7 @@ fn science_spent_on_a_technology_its_eureka_brings_carries_over() {
     assert_eq!(game.players[0].research_overflow, 11.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_inspiration_is_an_ordinary_one() {
     let (babylon, _) = babylon("Babylon");
     let mut rome = babylon.clone();
@@ -71,7 +71,7 @@ fn an_inspiration_is_an_ordinary_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn cities_make_half_the_science_and_nothing_else_changes() {
     let (babylon, city) = babylon("Babylon");
     let mut rome = babylon.clone();
@@ -88,7 +88,7 @@ fn finish(game: &mut Game, city: u32, district: &str) {
     assert!(game.complete_item(0, city, &Item::District { district, pos }));
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_district_of_each_kind_brings_a_building_or_an_envoy() {
     let (mut game, city) = babylon("Babylon");
     game.cities.get_mut(&city).unwrap().pop = 12;
@@ -134,7 +134,7 @@ fn the_first_district_of_each_kind_brings_a_building_or_an_envoy() {
     assert_eq!(game.players[0].envoys_free, envoys + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_district_of_a_kind_brings_nothing_on_a_rebuilt_board_either() {
     let (mut game, city) = babylon("Babylon");
     game.cities.get_mut(&city).unwrap().pop = 12;

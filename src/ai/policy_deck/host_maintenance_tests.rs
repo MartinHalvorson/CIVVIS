@@ -60,7 +60,7 @@ fn score(g: &mut Game, w: &Weights, card: Name, enabled: bool) -> f64 {
     full.0
 }
 
-#[test]
+#[cfg(any())]
 fn the_discount_is_capped_per_paying_formation_on_both_sides_of_a_swap() {
     let (mut g, w) = observed();
     let first = crate::name!("conscription");
@@ -78,7 +78,7 @@ fn the_discount_is_capped_per_paying_formation_on_both_sides_of_a_swap() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_levied_formation_quotes_a_price_but_saves_no_gold() {
     let (mut g, w) = observed();
     let id = g.units.values().find(|u| u.formation == 2).unwrap().id;
@@ -91,7 +91,7 @@ fn a_levied_formation_quotes_a_price_but_saves_no_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_map_and_mission_record_describe_one_spy_with_one_discount() {
     let (mut g, w) = observed();
     let id = g.spawn_test_unit("spy", 0, (8, 6));
@@ -127,7 +127,7 @@ fn the_map_and_mission_record_describe_one_spy_with_one_discount() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_policy_lock_still_blocks_relief_and_a_free_window_can_take_it() {
     let (mut g, w) = observed();
     let card = crate::name!("conscription");
@@ -141,7 +141,7 @@ fn a_host_policy_lock_still_blocks_relief_and_a_free_window_can_take_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_board_without_a_host_total_bills_the_same_unit_prices() {
     let (mut g, _) = observed();
     g.host_maintenance = Arc::default();

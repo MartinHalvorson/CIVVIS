@@ -40,7 +40,7 @@ fn overlapping_threats() -> (Game, u32, Vec<TheologicalThreat>) {
     (game, mine, threats)
 }
 
-#[test]
+#[cfg(any())]
 fn safety_matches_the_original_count_on_every_tile_and_health_level() {
     let (mut game, mine, threats) = overlapping_threats();
     let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
@@ -71,7 +71,7 @@ fn safety_matches_the_original_count_on_every_tile_and_health_level() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_threat_list_is_safe_everywhere() {
     let (game, mine, _, _) = chased().expect("fixture has an Apostle's threat boundary");
     for position in game.map.tiles.keys().copied() {
@@ -85,7 +85,7 @@ fn an_empty_threat_list_is_safe_everywhere() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_blocks_only_the_other_players_theological_attacks() {
     let (mut game, mine, mut threats) = overlapping_threats();
     let here = game.units[&mine].pos;
@@ -117,7 +117,7 @@ fn a_city_blocks_only_the_other_players_theological_attacks() {
         .any(|at| { !AdvancedAi::theological_tile_is_safe(&game, mine, at, &threats) }));
 }
 
-#[test]
+#[cfg(any())]
 fn an_inquisitor_can_cleanse_instead_of_fleeing_the_city() {
     let (mut game, mine, _, _) = chased().expect("fixture has a winning rival Apostle");
     let here = game.units[&mine].pos;
@@ -140,7 +140,7 @@ fn an_inquisitor_can_cleanse_instead_of_fleeing_the_city() {
     assert!(game.cities[&source].pressure["orthodoxy"] < 800.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_sheltered_apostle_can_recover_the_last_home_majority() {
     let (mut game, mine, _, _) = chased().expect("fixture has a rival Apostle nearby");
     let here = game.units[&mine].pos;

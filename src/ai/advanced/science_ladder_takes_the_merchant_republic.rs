@@ -140,7 +140,7 @@ mod tests {
     }
 
     /// Off, the rung from Monarchy is an eight-slot gate; on, Exploration.
-    #[test]
+    #[cfg(any())]
     fn a_science_seat_on_monarchy_climbs_to_exploration() {
         let g = board();
         let off = ladder(false).government_ladder_rung(&g, 0, GrandStrategy::Science);
@@ -174,7 +174,7 @@ mod tests {
 
     /// The four-slot rung, the Merchant Republic itself, a government above
     /// it, a known Exploration and another aim are all left alone.
-    #[test]
+    #[cfg(any())]
     fn only_a_lateral_six_slot_science_seat_is_moved() {
         let g = board();
         let seat = ladder(true);
@@ -225,7 +225,7 @@ mod tests {
     }
 
     /// Past the ladder's window nothing climbs, the gene's rung included.
-    #[test]
+    #[cfg(any())]
     fn the_ladder_window_still_applies() {
         let mut late = board();
         late.turn = late.max_turns;

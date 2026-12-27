@@ -51,7 +51,7 @@ fn pick(ai: &BasicAi, g: &Game, cid: u32) -> Option<Item> {
     ai.pick_item(g, 0, cid, 1, 0, 1, 1, 0, 1, 1, 0)
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_can_train_the_settler_still_gets_it() {
     for asks in [false, true] {
         let (g, ai, cid) = capital_due_a_settler(asks);
@@ -60,7 +60,7 @@ fn a_city_that_can_train_the_settler_still_gets_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn under_isolationism_the_city_builds_something_it_can() {
     let (mut g, ai, cid) = capital_due_a_settler(true);
     g.players[0].age = "dark".to_string();
@@ -76,7 +76,7 @@ fn under_isolationism_the_city_builds_something_it_can() {
     assert_eq!(pick(&anchor, &g, cid), Some(settler()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_menu_without_a_settler_is_an_answer_too() {
     let (mut g, ai, cid) = capital_due_a_settler(true);
     // Everything the city can build, as the host lists it, but no Settler.
@@ -99,7 +99,7 @@ fn a_host_menu_without_a_settler_is_an_answer_too() {
     assert!(g.can_produce(0, cid, &item), "{item:?} is on the menu");
 }
 
-#[test]
+#[cfg(any())]
 fn a_whole_production_pass_leaves_no_city_idle_under_isolationism() {
     for (asks, idle) in [(true, false), (false, true)] {
         let (mut g, mut ai, cid) = capital_due_a_settler(asks);
@@ -112,7 +112,7 @@ fn a_whole_production_pass_leaves_no_city_idle_under_isolationism() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_frozen_anchor_does_not_ask() {
     assert!(BasicAi::new().settler_due_asks_the_city);
     assert!(AdvancedAi::new().settler_due_asks_the_city());

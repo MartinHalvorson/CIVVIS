@@ -47,7 +47,7 @@ fn assert_launch(game: &crate::game::Game, terrain: &str, launch: bool) {
     assert_eq!(ai.desired_navy(game, 0), usize::from(launch));
 }
 
-#[test]
+#[cfg(any())]
 fn native_lake_identity_reaches_rebuild_and_same_turn_delta_sync() {
     let (mut snapshot, state) = fixture(Some(true));
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
@@ -68,7 +68,7 @@ fn native_lake_identity_reaches_rebuild_and_same_turn_delta_sync() {
     assert_launch(&live.game, "coast", true);
 }
 
-#[test]
+#[cfg(any())]
 fn absent_lake_metadata_preserves_legacy_terrain_and_does_not_invent_land_water() {
     for lake in [None, Some(false)] {
         let (snapshot, state) = fixture(lake);

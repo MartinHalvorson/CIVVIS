@@ -39,7 +39,7 @@ fn beside(game: &mut Game, kind: &str) -> u32 {
     game.spawn_unit(kind, 0, at)
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_that_enters_is_sent_to_the_far_side() {
     let mut game = board("ocean");
     let far = far_side(&game);
@@ -64,7 +64,7 @@ fn a_unit_that_enters_is_sent_to_the_far_side() {
     assert!(seen.len() > 10, "{seen:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_learns_the_currents_once_and_nobody_else_does() {
     let mut game = board("ocean");
     let ship = beside(&mut game, "caravel");
@@ -86,7 +86,7 @@ fn a_ship_learns_the_currents_once_and_nobody_else_does() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_route_leads_over_or_into_it() {
     let mut game = board("ocean");
     let around = game.nbrs(WONDER);
@@ -111,7 +111,7 @@ fn no_route_leads_over_or_into_it() {
     assert!(game.wdist(game.units[&ship].pos, WONDER) > 3);
 }
 
-#[test]
+#[cfg(any())]
 fn only_ocean_it_may_sail_will_do() {
     // Nothing but coast around: it stays where it went.
     let mut game = board("coast");

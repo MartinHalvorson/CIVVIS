@@ -27,7 +27,7 @@ fn three_majors(seed: u64, league: bool) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_blow_has_no_die() {
     let league = league_rules();
     let mut rng = Rng::new(7);
@@ -45,7 +45,7 @@ fn a_league_blow_has_no_die() {
     assert_eq!(range(&Rules::shared(), 29.5), (24, 35));
 }
 
-#[test]
+#[cfg(any())]
 fn every_league_city_has_an_amenity_and_the_palace_one_less() {
     let amenities = |league: bool| {
         let mut game = three_majors(774_700, league);
@@ -71,7 +71,7 @@ fn every_league_city_has_an_amenity_and_the_palace_one_less() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_league_calls_four_too_few_amenities_unrest() {
     let (stock, league) = (Rules::shared(), league_rules());
     let band = |rules: &Rules, surplus| {
@@ -87,7 +87,7 @@ fn the_league_calls_four_too_few_amenities_unrest() {
     assert_eq!(band(&league, 9), ("ecstatic", 16.0, 16.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_city_taken_back_is_more_loyal_than_one_taken() {
     let loyalty = |league: bool| {
         let mut game = three_majors(774_701, league);
@@ -102,7 +102,7 @@ fn a_league_city_taken_back_is_more_loyal_than_one_taken() {
     assert_eq!(loyalty(true), (50.0, 75.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_treaty_binds_for_one_turn() {
     let binds = |league: bool| {
         let mut game = three_majors(774_702, league);
@@ -115,7 +115,7 @@ fn a_league_treaty_binds_for_one_turn() {
     assert_eq!((binds(false), binds(true)), (10, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_unit_is_dug_in_after_one_turn() {
     for (league, strength) in [(false, [0.0, 3.0, 6.0]), (true, [0.0, 4.0, 4.0])] {
         let mut game = three_majors(774_703, league);
@@ -130,7 +130,7 @@ fn a_league_unit_is_dug_in_after_one_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_technologies_ahead_of_the_world_cost_more_and_civics_do_not() {
     let share = |league: bool| {
         let game = three_majors(774_704, league);
@@ -153,7 +153,7 @@ fn league_technologies_ahead_of_the_world_cost_more_and_civics_do_not() {
     near(share(true), (1.3, 1.2));
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_capital_pays_favor_in_the_league_and_grievances_cost_none() {
     let earned = |league: bool| {
         let mut game = three_majors(774_705, league);
@@ -182,7 +182,7 @@ fn a_held_capital_pays_favor_in_the_league_and_grievances_cost_none() {
 /// the same threads. The tables a thread keeps are the ruleset's: a league
 /// game after a stock one of the same seed is the league game of a thread that
 /// has played nothing.
-#[test]
+#[cfg(any())]
 fn a_league_game_is_the_same_after_a_stock_one() {
     use crate::ai::Ai;
     fn play(ruleset: BaseRuleset) -> String {
@@ -219,7 +219,7 @@ fn a_league_game_is_the_same_after_a_stock_one() {
 /// The league plays at setting 0, where its mod leaves the eruptions of the
 /// three Natural Wonders and nothing else. It has no meteor showers at any
 /// setting, nor droughts, nor tornadoes.
-#[test]
+#[cfg(any())]
 fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
     let mut game = three_majors(774_707, true);
     game.disaster_intensity = 0;

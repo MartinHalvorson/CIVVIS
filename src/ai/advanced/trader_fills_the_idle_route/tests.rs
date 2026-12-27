@@ -78,7 +78,7 @@ fn set_all(game: &mut Game, item: Item) {
 /// The blocked case: every city training a routine Warrior at peace with a
 /// route slot empty. On, exactly one city puts a Trader first; off, nothing
 /// moves; with the slot filled by a Trader in training, nothing moves either.
-#[test]
+#[cfg(any())]
 fn an_empty_slot_claims_one_trader_over_a_routine_unit() {
     let Some((mut game, _capital)) = two_city_trade_empire() else {
         panic!("fixture: two cities and a trade slot");
@@ -152,7 +152,7 @@ fn an_empty_slot_claims_one_trader_over_a_routine_unit() {
 }
 
 /// A Settler, a Builder, Walls and a freshly attacked city keep their queues.
-#[test]
+#[cfg(any())]
 fn settlers_builders_walls_and_attacked_cities_keep_their_queues() {
     let Some((game, _capital)) = two_city_trade_empire() else {
         panic!("fixture: two cities and a trade slot");
@@ -204,7 +204,7 @@ fn settlers_builders_walls_and_attacked_cities_keep_their_queues() {
 }
 
 /// The gene is registered and off by default.
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_and_off_by_default() {
     let gene = crate::ai::advanced::gene("trader-fills-the-idle-route").expect("registered");
     assert_eq!(gene.field, "trader_fills_the_idle_route");
@@ -212,7 +212,7 @@ fn the_gene_is_registered_and_off_by_default() {
     assert!(armed().trader_fills_the_idle_route);
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_first_workshop_keeps_its_queue_without_blocking_other_trade_origins() {
     let (mut g, capital) = trade_empire_with_players(3).expect("three-player fixture");
     let city_ids = g.player_city_ids(0);

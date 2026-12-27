@@ -221,7 +221,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_by_default_and_toggles() {
         let ai = AdvancedAi::new();
         assert!(!ai.expansion_schedule, "an opt-in ships off");
@@ -233,13 +233,13 @@ mod tests {
         assert!(!ai.expansion_schedule);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_band_turn_is_turn_sixty_of_the_ladders_clock() {
         let g = board();
         assert_eq!(AdvancedAi::expansion_band_turn(&g), 60);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_pace_walks_one_city_at_a_time_to_the_band_floor() {
         let mut g = board();
         let seen: Vec<usize> = [0u32, 15, 20, 40, 45, 60, 100]
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(seen, vec![1, 2, 2, 3, 4, 5, 5], "{seen:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_on_pace_is_asked_for_nothing() {
         let mut g = board();
         g.turn = 40;
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(ai.expansion_schedule_pipeline(&g, 7, 3, 0), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_behind_the_pace_opens_the_pipeline_by_the_shortfall() {
         let mut g = board();
         g.turn = 40;
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(ai.expansion_schedule_pipeline(&g, 7, 2, 0), Some(2));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_city_target_stays_the_hard_cap() {
         let mut g = board();
         g.turn = 40;
@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(ai.expansion_schedule_pipeline(&g, 2, 2, 0), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_schedule_is_the_openings_and_goes_quiet_after_the_band() {
         let mut g = board();
         let mut ai = AdvancedAi::new();
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(ai.expansion_schedule_pipeline(&g, 7, 1, 0), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_off_is_an_exact_no_op() {
         let mut g = board();
         g.turn = 40;

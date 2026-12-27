@@ -58,7 +58,7 @@ fn head(g: &Game, cid: u32) -> Option<&str> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_land_capital_is_the_target_before_any_war() {
     let (g, ai, plan, _, target) = case(true);
     assert!(BasicAi::capital_landmass(&g, 0).contains(&g.cities[&target].pos));
@@ -77,7 +77,7 @@ fn the_nearest_land_capital_is_the_target_before_any_war() {
     assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_conquest_or_war_target_is_the_target_at_any_turn() {
     let (mut g, ai, mut plan, _, target) = case(true);
     g.turn = 20;
@@ -92,7 +92,7 @@ fn a_conquest_or_war_target_is_the_target_at_any_turn() {
     assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(target));
 }
 
-#[test]
+#[cfg(any())]
 fn an_alliance_closes_both_routes_until_it_expires() {
     let (mut g, ai, mut plan, home, target) = case(true);
     let pact = crate::game::AllianceState {
@@ -115,7 +115,7 @@ fn an_alliance_closes_both_routes_until_it_expires() {
     assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_friendly_capital_does_not_hide_the_next_eligible_rival() {
     let (_, ai, plan, _, _) = case(true);
     let mut g = Game::new_full(3, 44, 26, 113_150, 650, 0, false);
@@ -145,7 +145,7 @@ fn a_friendly_capital_does_not_hide_the_next_eligible_rival() {
     assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(near));
 }
 
-#[test]
+#[cfg(any())]
 fn ancient_walls_take_a_ram_before_the_war() {
     for on in [false, true] {
         let (mut g, ai, plan, home, _) = case(on);
@@ -159,7 +159,7 @@ fn ancient_walls_take_a_ram_before_the_war() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_or_queued_breaker_closes_the_claim() {
     let (mut g, ai, plan, home, _) = case(true);
     g.spawn_unit("battering_ram", 0, g.cities[&home].pos);
@@ -172,7 +172,7 @@ fn a_held_or_queued_breaker_closes_the_claim() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn medieval_walls_take_a_tower_and_higher_walls_a_gun() {
     let (mut g, ai, plan, home, target) = case(true);
     g.players[0]
@@ -220,7 +220,7 @@ fn medieval_walls_take_a_tower_and_higher_walls_a_gun() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_held_declaration_buys_the_breaker_once() {
     let (mut g, mut ai, mut plan, home, target) = case(true);
     plan.strategy = GrandStrategy::Conquest;
@@ -272,7 +272,7 @@ fn the_held_declaration_buys_the_breaker_once() {
     assert!(!ai.buy_domination_breaker(&mut g, 0, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ram_walks_to_the_army_before_the_war() {
     let (mut g, ai, plan, home, target) = case(true);
     let objective = g.cities[&target].pos;

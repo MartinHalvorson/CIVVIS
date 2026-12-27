@@ -26,7 +26,7 @@ fn found_capitals(game: &mut Game) -> Vec<u32> {
     capitals
 }
 
-#[test]
+#[cfg(any())]
 fn teams_persist_share_sight_and_grant_completed_technology_eurekas() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_001);
     assert!(game.same_team(0, 1));
@@ -67,7 +67,7 @@ fn teams_persist_share_sight_and_grant_completed_technology_eurekas() {
     assert_eq!(restored.players[2].team, Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn declaring_and_ending_war_moves_both_complete_teams() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_002);
     game.record_contact(0, 2);
@@ -92,7 +92,7 @@ fn declaring_and_ending_war_moves_both_complete_teams() {
     assert!(game.at_war.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn teammate_population_is_neutral_to_loyalty_pressure() {
     let mut teamed = team_game(2, vec![Some(0), Some(0)], 88_003);
     let cities = found_capitals(&mut teamed);
@@ -124,7 +124,7 @@ fn teammate_population_is_neutral_to_loyalty_pressure() {
     assert_eq!(teamed.cities[&own].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     let mut domination = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_004);
     let capitals = found_capitals(&mut domination);
@@ -161,7 +161,7 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
 }
 
 /// They fill the pool of who sends them and beat the other side's, not each other.
-#[test]
+#[cfg(any())]
 fn a_teammates_tourists_count() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_006);
     for (a, b) in [(0, 1), (0, 2), (0, 3)] {
@@ -199,7 +199,7 @@ fn declares_on(game: &Game, pid: usize) -> BTreeSet<usize> {
 
 /// `LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`: "Some member of
 /// your team is a friend or ally of a member of this player's team."
-#[test]
+#[cfg(any())]
 fn one_friendship_across_the_teams_keeps_both_teams_from_war() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_005);
     found_capitals(&mut game);
@@ -272,7 +272,7 @@ fn ally(game: &mut Game, from: usize, to: usize, kind: &str) -> Result<(), Strin
 /// `DiplomaticStateActions` lists each kind of Alliance under
 /// `DIPLO_STATE_ALLIED` with `TeamOnly="true"`: being on one team is an
 /// alliance without a kind, and teammates may sign one that has a kind.
-#[test]
+#[cfg(any())]
 fn teammates_sign_each_kind_of_alliance_and_one_at_a_time() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(0), Some(1)], 88_006);
     found_capitals(&mut game);

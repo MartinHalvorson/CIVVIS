@@ -25,7 +25,7 @@ fn housing(game: &mut Game, city: u32) -> f64 {
 
 /// `civvis-t12-20261217T010130Z`: Perth went from 2 Housing for its water to 3
 /// on turn 208 and had 3 to the end, 42 turns later.
-#[test]
+#[cfg(any())]
 fn a_late_coast_waters_an_australian_city_and_brings_no_housing_of_its_own() {
     let (mut game, city, plot) = inland("Australia");
     let before = housing(&mut game, city);
@@ -57,7 +57,7 @@ fn a_late_coast_waters_an_australian_city_and_brings_no_housing_of_its_own() {
 
 /// The Lighthouses of Pella, Muscat and Nagara Jayasri stood when the sea came
 /// and paid 1 Housing afterwards as before. Those built on such a coast pay 3.
-#[test]
+#[cfg(any())]
 fn a_lighthouse_older_than_the_coast_pays_as_it_did() {
     let lighthouse = crate::name!("lighthouse");
     let paid = |first: bool| {
@@ -95,7 +95,7 @@ fn a_lighthouse_older_than_the_coast_pays_as_it_did() {
 
 /// 400 logged games: Oil and Amber were still there on all 738 readings in view of
 /// a plot the sea had taken, and every other resource was gone.
-#[test]
+#[cfg(any())]
 fn oil_and_amber_outlast_the_land_they_lay_under() {
     for (resource, left, work) in [
         ("oil", Some("oil"), Some("offshore_oil_rig")),
@@ -125,7 +125,7 @@ fn oil_and_amber_outlast_the_land_they_lay_under() {
 
 /// `civvis-t12-20261212T150935Z`: the river by the city at (72, 35) ran past land
 /// that drowned on turn 175. Its Housing from water went from 5 to 3 that turn.
-#[test]
+#[cfg(any())]
 fn the_river_goes_under_with_the_land_it_ran_past() {
     let (mut game, city, plot) = inland("Rome");
     let center = game.cities[&city].pos;

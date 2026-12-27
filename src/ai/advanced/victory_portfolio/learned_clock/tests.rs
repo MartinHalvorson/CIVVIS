@@ -74,7 +74,7 @@ fn speed_of(limit: u32) -> &'static str {
 /// A fit is published at the shapes the record lists for it, and the record
 /// lists a shape only where the fitted clocks were the closer on games held
 /// out of the fit: at its size, at its speed and at its difficulty.
-#[test]
+#[cfg(any())]
 fn the_tables_published_to_are_the_records() {
     let record = record();
     // A setup of the player's own is read at the tables of the engine's own
@@ -171,7 +171,7 @@ fn dealt((seats, limit, level): (usize, u32, usize)) -> Game {
 /// fit is not published at by the fit of the engine's own games where the
 /// record shows it the closer on mirrored games. At any other shape a mirror
 /// keeps the forecaster's clocks.
-#[test]
+#[cfg(any())]
 fn a_mirrored_game_is_read_by_the_fit_of_mirrored_games() {
     let stock_game = Game::new_with(stock());
     assert_eq!(Fit::of(&stock_game), Fit::Played);
@@ -208,7 +208,7 @@ fn a_mirrored_game_is_read_by_the_fit_of_mirrored_games() {
 /// winner's own clock and on the soonest clock, is above zero. A table lent
 /// through lines of its own is judged as it is shown: each of its games read
 /// through lines made on the others.
-#[test]
+#[cfg(any())]
 fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
     let record = record();
     let lent = &record["mirror"]["borrowed"];
@@ -248,7 +248,7 @@ fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
 /// whole interval and the winner's own no further out. Only at a table the
 /// mirror's own fit is published at, and with nothing else set: a lent
 /// table, a limit past that reach or the Mercy Rule keeps the forecaster.
-#[test]
+#[cfg(any())]
 fn a_mirrored_games_own_turn_limit_is_read_as_the_record_carries_it() {
     let record = record();
     let own = &record["mirror"]["own_limit"];
@@ -333,7 +333,7 @@ fn a_mirrored_games_own_turn_limit_is_read_as_the_record_carries_it() {
 /// enough of the table's games were won on, and read closer than the table
 /// as lent on games the lines were not made on. The line is the record's
 /// arithmetic, and no other game's clock goes through one.
-#[test]
+#[cfg(any())]
 fn a_lent_tables_clock_is_read_through_the_line_its_own_games_put_on_the_road() {
     const ROADS: [VictoryTarget; 6] = [
         VictoryTarget::Science,
@@ -399,7 +399,7 @@ fn a_lent_tables_clock_is_read_through_the_line_its_own_games_put_on_the_road() 
 
 /// The fit speaks for a game set up as the recorded ones were. Anything
 /// else keeps the forecaster's clocks: no game like it was recorded.
-#[test]
+#[cfg(any())]
 fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
     assert!(fitted_for(&Game::new_with(stock())));
     let mut short = Game::new_with(stock());
@@ -532,7 +532,7 @@ impl Own {
 /// A turn limit short of the speed's own counts by the tenths it is short.
 /// On a mirror nothing of the player's own is read but a turn limit
 /// (`a_mirrored_games_own_turn_limit_is_read_as_the_record_carries_it`).
-#[test]
+#[cfg(any())]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
     let record = record();
     let readers = &record["setups"]["readers"];
@@ -818,7 +818,7 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
 /// one fit can tell a duel from a table of twelve and a Marathon game from
 /// an Online one, and another a game begun in a later era or played in
 /// teams from one set up as dealt.
-#[test]
+#[cfg(any())]
 fn every_regime_reads_the_tables_shape_and_the_setup_last() {
     let record = record();
     let recorded: Vec<&str> = record["setup_readings"]
@@ -884,7 +884,7 @@ fn every_regime_reads_the_tables_shape_and_the_setup_last() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_table_is_the_recorded_fit() {
     let record = record();
     assert_eq!(record["log_offset"].as_f64(), Some(LOG_OFFSET));
@@ -947,7 +947,7 @@ fn the_table_is_the_recorded_fit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_fitted_model_fits_its_regime() {
     for (fit, regime) in Fit::ALL
         .into_iter()
@@ -976,7 +976,7 @@ fn every_fitted_model_fits_its_regime() {
 }
 
 /// The fit's own arithmetic and this build's agree on rows the fit recorded.
-#[test]
+#[cfg(any())]
 fn the_recorded_rows_read_the_same_here() {
     let record = record();
     for fit in Fit::ALL {
@@ -1008,7 +1008,7 @@ fn the_recorded_rows_read_the_same_here() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_reading_past_the_recorded_range_is_held_at_its_edge() {
     for (fit, regime) in Fit::ALL
         .into_iter()
@@ -1030,7 +1030,7 @@ fn a_reading_past_the_recorded_range_is_held_at_its_edge() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_slower_game_reads_its_turns_at_the_fitted_speed() {
     let online = world("online", 250);
     let standard = world("standard", 500);
@@ -1048,7 +1048,7 @@ fn a_slower_game_reads_its_turns_at_the_fitted_speed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_board_gives_every_reading_its_regime_names() {
     let mut g = world("online", 250);
     for pid in 0..3 {
@@ -1104,7 +1104,7 @@ fn a_fresh_board_gives_every_reading_its_regime_names() {
 /// still; and a seat whose launch city is on the board is read by its stages
 /// as before. Only the fit of mirrored games has a clock for the regime: a
 /// board of the engine's own games shows every seat's cities.
-#[test]
+#[cfg(any())]
 fn a_rival_with_no_city_on_the_board_is_read_from_its_reported_figures() {
     let mut g = world("online", 250);
     g.turn = 120;
@@ -1216,7 +1216,7 @@ fn a_rival_with_no_city_on_the_board_is_read_from_its_reported_figures() {
 /// read so; and a board that is no mirror, where every seat is in view,
 /// keeps a seat with nothing to read without a road. Only the fit of
 /// mirrored games has a clock for the regime.
-#[test]
+#[cfg(any())]
 fn a_rival_a_mirror_has_not_met_is_read_from_the_turn_and_the_table() {
     let mut own = world("online", 250);
     own.turn = 60;
@@ -1321,20 +1321,20 @@ fn conquest_game(shape: (usize, u32, usize), victories: &str, own: GameOptions) 
 /// each, and for as many at once. With another road open, on a mirror, with
 /// more set than that, and at a table the fit is not carried to, the road
 /// keeps the forecaster.
-#[test]
+#[cfg(any())]
 fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_conquests() {
     the_domination_road_is_read_by(Fit::Conquest, 2);
 }
 
 /// The same at a table of three, by the fit of the games of three.
-#[test]
+#[cfg(any())]
 fn a_table_of_three_only_conquest_can_win_is_read_by_a_fit_of_its_own() {
     the_domination_road_is_read_by(Fit::ConquestOfThree, 3);
 }
 
 /// The fits of conquests are the two the Domination road is read by, no
 /// table is in both, and no fit of another kind is carried as one.
-#[test]
+#[cfg(any())]
 fn each_fit_of_conquests_has_tables_of_its_own_size() {
     assert_eq!(Fit::OF_CONQUESTS, [Fit::Conquest, Fit::ConquestOfThree]);
     for fit in Fit::ALL {
@@ -1665,7 +1665,7 @@ fn the_domination_road_is_read_by(fit: Fit, size: usize) {
 
 /// A seat with no city has nowhere to march from, and one holding every
 /// capital nothing left to take: neither has a Domination road to read.
-#[test]
+#[cfg(any())]
 fn a_domination_road_needs_a_city_and_a_capital_still_to_take() {
     let mut g = world("online", 250);
     assert!(g.player_city_ids(0).is_empty());

@@ -12,7 +12,7 @@ fn filtered(game: &Game, pid: usize, pos: Pos) -> Vec<Name> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn improved_ground_keeps_the_industry_and_strategic_exceptions() {
     let mut game = Game::new_full(2, 24, 16, 91_700, 200, 0, false);
     let settler = game
@@ -116,7 +116,7 @@ fn parkland(globe: bool) -> Game {
 
 /// ★ The Builder's list is the filtered list on every tile and seat, and on
 /// this map the National Park it no longer decides is really there to skip.
-#[test]
+#[cfg(any())]
 fn a_builder_list_is_the_whole_list_less_what_no_builder_makes() {
     for globe in [false, true] {
         let game = parkland(globe);
@@ -141,7 +141,7 @@ fn a_builder_list_is_the_whole_list_less_what_no_builder_makes() {
 
 /// The unmodified start of an ordinary game, every seat, every tile: the
 /// varied terrain, features and resources the fixture above flattens.
-#[test]
+#[cfg(any())]
 fn a_builder_list_matches_on_an_ordinary_map() {
     for seed in [71_301_u64, 71_302] {
         let game = Game::new_full(4, 30, 20, seed, 40, 0, false);

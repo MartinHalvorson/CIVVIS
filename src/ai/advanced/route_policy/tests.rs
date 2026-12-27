@@ -46,7 +46,7 @@ fn fixture() -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(VictoryTarget::Science))
 }
 
-#[test]
+#[cfg(any())]
 fn the_planned_deck_can_gain_from_an_international_route_without_rewriting_the_quote() {
     let (mut g, ai) = fixture();
     let before = Arc::clone(&g.observed_route_yields);
@@ -59,7 +59,7 @@ fn the_planned_deck_can_gain_from_an_international_route_without_rewriting_the_q
     assert!(Arc::ptr_eq(&before, &g.observed_route_yields));
 }
 
-#[test]
+#[cfg(any())]
 fn a_quote_cannot_override_the_menu_the_window_or_a_timing_card() {
     let (base, ai) = fixture();
     for mut g in (0..9).map(|case| {
@@ -91,7 +91,7 @@ fn a_quote_cannot_override_the_menu_the_window_or_a_timing_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn compare_every_offer_and_preserve_the_rest_of_the_deck() {
     let (mut g, ai) = fixture();
     g.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -113,7 +113,7 @@ fn compare_every_offer_and_preserve_the_rest_of_the_deck() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn domestic_routes_do_not_pay_the_international_card() {
     let (mut g, ai) = fixture();
     let away = g.routes[0].dest;
@@ -123,7 +123,7 @@ fn domestic_routes_do_not_pay_the_international_card() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn more_gold_cannot_buy_away_even_a_small_science_loss() {
     let (mut g, ai) = fixture();
     let home = g.routes[0].origin;

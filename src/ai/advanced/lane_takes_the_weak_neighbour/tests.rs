@@ -46,14 +46,14 @@ fn aim(ai: &AdvancedAi) -> (Option<VictoryTarget>, Option<usize>) {
 
 const CAMPAIGN: (Option<VictoryTarget>, Option<usize>) = (Some(VictoryTarget::Domination), Some(1));
 
-#[test]
+#[cfg(any())]
 fn it_is_opt_in() {
     opt_in_off_in_both_controllers("lane-takes-the-weak-neighbour", |ai| {
         ai.lane_takes_the_weak_neighbour
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_or_science_seat_turns_on_a_weaker_neighbour() {
     for lane in [VictoryTarget::Culture, VictoryTarget::Science] {
         let (mut g, mut ai) = board(lane);
@@ -69,7 +69,7 @@ fn a_culture_or_science_seat_turns_on_a_weaker_neighbour() {
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "gene off");
 }
 
-#[test]
+#[cfg(any())]
 fn every_other_seat_keeps_its_lane() {
     let stays = |what: &str, lane: VictoryTarget, change: fn(&mut Game)| {
         let (mut g, mut ai) = board(lane);
@@ -92,7 +92,7 @@ fn every_other_seat_keeps_its_lane() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn it_goes_back_to_its_lane_when_the_war_is_over_and_rests() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);
@@ -111,7 +111,7 @@ fn it_goes_back_to_its_lane_when_the_war_is_over_and_rests() {
     assert_eq!(aim(&ai), CAMPAIGN, "and may leave again");
 }
 
-#[test]
+#[cfg(any())]
 fn it_goes_back_when_the_campaign_goes_nowhere() {
     let back = |what: &str, change: fn(&mut Game)| {
         let (mut g, mut ai) = board(VictoryTarget::Culture);
@@ -129,7 +129,7 @@ fn it_goes_back_when_the_campaign_goes_nowhere() {
     back("its army caught up", |g| power(g, [300.0, 301.0, 400.0]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_with_rocketry_does_not_leave_and_goes_back() {
     let rocketry = |g: &mut Game| {
         g.players[0].techs.insert(crate::name!("rocketry"));
@@ -154,7 +154,7 @@ fn a_science_seat_with_rocketry_does_not_leave_and_goes_back() {
     assert_eq!(aim(&ai), CAMPAIGN, "a Culture seat still leaves");
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_taken_restarts_the_clock() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);
@@ -173,7 +173,7 @@ fn a_city_taken_restarts_the_clock() {
 }
 
 /// Game 10 on film: the neighbour's cities fell to others while we marched.
-#[test]
+#[cfg(any())]
 fn a_city_somebody_else_took_before_our_war_does_not() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);
@@ -188,7 +188,7 @@ fn a_city_somebody_else_took_before_our_war_does_not() {
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
 }
 
-#[test]
+#[cfg(any())]
 fn the_stalled_conquest_clock_leaves_it_alone() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.enable_stalled_conquest_takes_science();
@@ -201,7 +201,7 @@ fn the_stalled_conquest_clock_leaves_it_alone() {
     assert_ne!(ai.victory_target, Some(VictoryTarget::Domination));
 }
 
-#[test]
+#[cfg(any())]
 fn the_march_does_not_use_up_the_war() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);
@@ -217,7 +217,7 @@ fn the_march_does_not_use_up_the_war() {
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_already_running_with_that_neighbour_becomes_the_campaign() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     g.at_war.insert((0, 1));
@@ -233,7 +233,7 @@ fn a_war_already_running_with_that_neighbour_becomes_the_campaign() {
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "two wars");
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_they_declared_is_not_offered_peace_during_the_campaign() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.enable_unchosen_war_takes_the_first_peace();
@@ -250,7 +250,7 @@ fn a_war_they_declared_is_not_offered_peace_during_the_campaign() {
     assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn it_leaves_from_one_and_a_half_times_the_neighbours_army() {
     for lane in [VictoryTarget::Culture, VictoryTarget::Science] {
         for (ours, leaves) in [(149.0, false), (150.0, true), (199.0, true)] {

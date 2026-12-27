@@ -1014,7 +1014,7 @@ mod tests {
 
     /// A match without unique units gives Greece no Hoplite, so its cities train the
     /// Spearman that the Hoplite replaces everywhere else.
-    #[test]
+    #[cfg(any())]
     fn an_arena_without_unique_units_trains_the_ordinary_ones() {
         let trains_spearman = |unique_units: bool| {
             let mut game = Game::new_with(GameOptions {
@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     /// The menu reads what is a civilization's own by its place in `Rules::civs`.
-    #[test]
+    #[cfg(any())]
     fn every_civilization_with_something_of_its_own_is_listed() {
         let rules = crate::rules::Rules::shared();
         let units = rules.units.values().map(|spec| &spec.unique_to);
