@@ -4825,6 +4825,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `coastal-garrison-holds-against-fleet`: hold a city's melee
+    /// land garrison inside the city center against visible enemy warships or
+    /// heavy sieges across all maps, speeds, and cities. See
+    /// `advanced/coastal_garrison_holds_against_fleet.rs`.
+    coastal_garrison_holds_against_fleet: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -9952,6 +9957,10 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod coastal_garrison_holds_against_fleet;
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
@@ -9972,14 +9981,11 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+mod duel_grows_first_then_guards;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
-/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
-/// middle game, then an army close to the rival's. One opt-in gene; see
-/// `advanced/duel_grows_first_then_guards.rs`.
-mod duel_grows_first_then_guards;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.

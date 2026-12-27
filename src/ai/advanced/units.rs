@@ -1470,6 +1470,7 @@ impl AdvancedAi {
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
         let battery_garrison = self.hold_native_capital_battery_garrison(g, pid);
+        let coastal_garrisons = self.coastal_fleet_garrisons(g, pid);
         let ground_air_cover = self.native_capital_ground_post(g, pid);
         // `bombed-city-raises-its-anti-air`: the covering anti-air units hold
         // their posts through the turn. Empty with the gene off.
@@ -1482,6 +1483,7 @@ impl AdvancedAi {
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
             .chain(battery_garrison.iter())
+            .chain(coastal_garrisons.iter())
             .chain(ground_air_cover.iter())
             .chain(anti_air_posts.iter())
             .filter_map(|uid| {
