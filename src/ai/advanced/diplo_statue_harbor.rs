@@ -357,7 +357,7 @@ impl AdvancedAi {
                 || (self.plays_planning_rules()
                     && (self.capital_door_defender_holds(g, pid, cid, item)
                         || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
-                        || self.science_road_build_holds(g, pid, cid, item)))
+                        || self.science_road_build_holds(g, pid, cid, plan, item)))
                 || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
             {
                 return;
