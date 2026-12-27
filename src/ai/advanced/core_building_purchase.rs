@@ -54,6 +54,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(u32, Name, f64, f64)> {
         if !self.plays_planning_rules()
+            || self.victory_target.is_none()
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()

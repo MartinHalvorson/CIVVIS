@@ -30,7 +30,7 @@ fn economy_board() -> (Game, u32, StrategicPlan) {
             g.players[0].techs.insert(Name::new(tech));
         }
     }
-    for civic in ["drama_and_poetry", "humanism"] {
+    for civic in ["drama_poetry", "humanism"] {
         if g.rules.civics.contains_key(civic) {
             g.players[0].civics.insert(Name::new(civic));
         }
