@@ -3697,6 +3697,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // 600-game live-baseline audit + live bridge audit: after #10731 armed
+    // World Congress racing across every lane, diplomacy.rs and civvis_orders.rs
+    // still protected Diplomatic Favor only on VictoryTarget::Diplomacy, so all
+    // other lanes sold their Favor to rivals (culture averaged 3.38 WL DVP vs
+    // diplomatic 4.21). Protects Diplomatic Favor on every Congress-racing lane
+    // while Diplomatic Victory is open and the treasury is solvent. Opt-in; see
+    // `advanced/congress_racers_keep_their_favor.rs`.
+    Gene { tag: "congress-racers-keep-their-favor", field: "congress_racers_keep_their_favor", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_racers_keep_their_favor, disable: AdvancedAi::disable_congress_racers_keep_their_favor },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `congress-racers-keep-their-favor` | off (unmeasured) | Opt-in gene `congress-racers-keep-their-favor`: every Congress-racing lane protects its Diplomatic Favor from bilateral and bridge sales while Diplomatic Victory is enabled; see `advanced/congress_racers_keep_their_favor.rs`. | 1 \| 1 |
 | `diplomat-founds-for-the-mahabodhi` | off (unmeasured) | At Deity, where Diplomacy settles the lobby, a seat plays the Religion opening until the Mahabodhi Temple is settled, then Diplomacy. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
