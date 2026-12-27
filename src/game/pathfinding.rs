@@ -319,7 +319,7 @@ fn extract_traversable_from_bits(
 
 const ROUTE_CITY_MASK_WORDS: usize = 8;
 const ROUTE_CITY_MASK_LIMIT: usize = ROUTE_CITY_MASK_WORDS * 64;
-const BOARD_OWNER_CITY_CACHE_CAP: usize = 16;
+const BOARD_OWNER_CITY_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 const OWNER_CITY_GEN_FAST_SLOTS: usize = 16;
 
 static NEXT_OWNER_CITY_GEN: AtomicU64 = AtomicU64::new(1);
@@ -799,7 +799,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 16;
+const BOARD_ZONES_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 
 #[derive(Clone, Copy, Default)]
 struct AStarNode {
