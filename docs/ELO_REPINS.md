@@ -4169,7 +4169,7 @@ Searches for the nearest of many places, dry roads and roads that avoid danger s
 tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
 
 The engine before this change measures **17,101 decisions /
-`0x0d9a_b433_9ec5_33c3`**. The corrected engine is being measured on this pull
-request. The legacy
-planning configuration and the five anchor profiles are unchanged. This re-pin
-records a rules boundary and does not establish stronger play.
+`0x0d9a_b433_9ec5_33c3`**. The corrected engine measures **16,256 decisions /
+`0x5732_e05d_4752_a460`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
