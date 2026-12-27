@@ -11012,8 +11012,9 @@ impl PlayOnMode {
 }
 
 /// The result a game most recently played on past. Keeping its exact winner
-/// and path prevents a persistent victory condition from immediately stopping
-/// the resumed world on the same verdict.
+/// and path, and those of every result before it, prevents a persistent
+/// victory condition from immediately stopping the resumed world on a verdict
+/// it has already given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decided {
     pub winner: usize,
@@ -11030,9 +11031,23 @@ pub struct Decided {
     /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
+    /// The results this world had already been played on past before this one,
+    /// oldest first: who won, and how. Those conditions still hold as well, so
+    /// each of them would end the world again on its next turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<(usize, String)>,
 }
 
 impl Decided {
+    /// Whether this world has already been given this result and played on.
+    pub fn already_given(&self, winner: usize, victory_type: &str) -> bool {
+        (self.winner == winner && self.victory_type == victory_type)
+            || self
+                .earlier
+                .iter()
+                .any(|(who, how)| *who == winner && how == victory_type)
+    }
+
     /// How this past result is written down and shown. See
     /// [`Game::victory_label`].
     pub fn victory_label(&self) -> String {
