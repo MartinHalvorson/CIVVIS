@@ -77,12 +77,15 @@ use super::*;
 pub(super) const REPAIR_SAFE_TILES: i32 = 2;
 
 impl AdvancedAi {
-    /// Whether a hostile land or naval soldier stands within
+    /// Whether a visible hostile land or naval soldier stands within
     /// [`REPAIR_SAFE_TILES`] of `pos`: a barbarian, or a major at war with us.
     pub(super) fn repair_site_threatened(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             unit.owner != pid
                 && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES) <= REPAIR_SAFE_TILES
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
                 && g.rules.units[unit.kind].class == "military"
                 && g.players.get(unit.owner).is_some_and(|owner| {
                     owner.is_barbarian || (!owner.is_minor && g.is_at_war(pid, unit.owner))
@@ -147,11 +150,29 @@ impl AdvancedAi {
             };
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
+                let city = &g.cities[&cid];
+                let city_under_fire = city.hp < CITY_MAX_HP
+                    || city.wall_hp < g.city_max_wall_hp(city)
+                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3);
+                let defending = matches!(
+                    item,
+                    Item::Unit { unit }
+                        if g.rules
+                            .units
+                            .get(unit)
+                            .is_some_and(|spec| spec.class == "military")
+                );
                 // A ruined city has no health, heals nothing and falls to the
                 // first soldier: only a build that lands this turn goes first.
+                // Otherwise, a city actively under fire or missing city/wall
+                // health keeps its military defender rather than ping-ponging
+                // with `redirect_unsafe_city_queue_for_defense` over a
+                // non-center district repair.
                 let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
                     g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
                         <= g.city_yields(cid).production
+                } else if city_under_fire && defending {
+                    true
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 };

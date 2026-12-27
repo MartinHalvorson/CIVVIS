@@ -10,7 +10,7 @@ fn setup_last_holdout(
     target: Option<VictoryTarget>,
     with_leaning: bool,
 ) -> (Game, AdvancedAi, u32) {
-    let mut g = Game::new_full(players, 40, 24, 581144, 250, 0, false);
+    let mut g = Game::new_full(players, 40, 24, 581145, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

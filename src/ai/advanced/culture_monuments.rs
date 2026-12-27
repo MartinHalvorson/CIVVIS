@@ -194,16 +194,19 @@ impl AdvancedAi {
             .is_some_and(|(monument, _)| monument == *item)
     }
 
-    /// Version two: whether an at-war major's land or naval soldier stands
-    /// within [`MONUMENT_THREAT_RADIUS`] tiles of `pos`.
+    /// Version two: whether an at-war major's visible land or naval soldier
+    /// stands within [`MONUMENT_THREAT_RADIUS`] tiles of `pos`.
     pub(super) fn monument_city_under_arms(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             unit.owner != pid
                 && g.players
                     .get(unit.owner)
                     .is_some_and(|owner| owner.is_major())
                 && g.is_at_war(pid, unit.owner)
-                && g.rules.units.get(&unit.kind).is_some_and(|spec| {
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military" && spec.domain.as_deref() != Some("air")
                 })
                 && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS
@@ -233,14 +236,28 @@ impl AdvancedAi {
             if head.as_ref() == Some(&monument) {
                 continue;
             }
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             if let Some(item) = &head {
-                if self.early_settler_floor_holds(g, pid, cid, plan)
+                let near_done_head = self.plays_planning_rules()
+                    && self.near_done_head_holds(g, pid, cid, plan, item);
+                if near_done_head
+                    || self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.deterrent_holds_against_culture(g, pid, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                    || (self.plays_planning_rules()
+                        && (self.producer_zone_claim_holds(g, pid, cid, plan, item)
+                            || self.factory_claim_holds(g, pid, cid, plan, item)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                            || self.science_road_build_holds(g, pid, cid, plan, item)))
                     // `science-seat-monuments` / `adaptive-and-diplomat-monuments`:
                     // science and the Science lane's trade district keep their queue.
                     || (science_like

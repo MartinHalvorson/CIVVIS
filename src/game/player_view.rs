@@ -27,7 +27,7 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) impassable_feature: Vec<bool>,
     pub(super) known_resources: Vec<bool>,
     pub(super) resource_non_bonus: Vec<bool>,
-    pub(super) gated_resources: Vec<(Name, Option<Name>, Option<Name>)>,
+    pub(super) gated_resources: Vec<Name>,
     pub(super) strategic_resources: Vec<Name>,
     pub(super) improvement_city_loyalty: Vec<f64>,
     pub(super) improvement_has_power: Vec<bool>,
@@ -119,7 +119,7 @@ impl TerrainFlagsTable {
         }
         let mut known_resources: Vec<bool> = Vec::new();
         let mut resource_non_bonus: Vec<bool> = Vec::new();
-        let mut gated_resources: Vec<(Name, Option<Name>, Option<Name>)> = Vec::new();
+        let mut gated_resources: Vec<Name> = Vec::new();
         let mut strategic_resources: Vec<Name> = Vec::new();
         for (&name, spec) in &rules.resources {
             let id = name.id() as usize;
@@ -134,7 +134,7 @@ impl TerrainFlagsTable {
                 resource_non_bonus[id] = true;
             }
             if spec.tech.is_some() || spec.civic.is_some() {
-                gated_resources.push((name, spec.tech, spec.civic));
+                gated_resources.push(name);
             }
             if spec.class == "strategic" {
                 strategic_resources.push(name);
@@ -1124,7 +1124,7 @@ impl ViewRatesContext {
 
     #[inline]
     fn need_follower_counts(&self, game: &Game, other: usize) -> bool {
-        if self.chinguetti_suzerains.contains(&other) {
+        if self.chinguetti_suzerains.contains(&other) || game.a_belief_pays_by_follower() {
             return true;
         }
         let player = &game.players[other];
@@ -1247,6 +1247,7 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        view.spy_menus = self.spy_menus_abroad(pid);
         let closed_to_bands = self.hosts_closed_to_bands(pid, &view);
         if !closed_to_bands.is_empty() {
             view.rock_band_barred_hosts = closed_to_bands;
@@ -1298,11 +1299,13 @@ impl Game {
             planning_role: self.planning_role,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
+            spy_menus: BTreeMap::new(),
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
+            memory_follows: false,
             // A view plans and never plays, so a blow on it lands at its mean, as
             // on the board a live decision plans on (`mirror::native_base_game`).
             rng: Rng::new(seed).with_mean_blows(),
@@ -1415,7 +1418,9 @@ impl Game {
             // What lies in the ground is nobody's to know before the dig, and
             // a plan made on this view lays no sites of its own.
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: true,
+            wrecks_laid: true,
             routes: self
                 .routes
                 .iter()
@@ -1458,7 +1463,7 @@ impl Game {
             next_regular_congress: self.next_regular_congress,
             active_congress_effects: self.active_congress_effects.clone(),
             competition: self.competition.clone(),
-            aid_requests: self.aid_requests.clone(),
+            aid_requests: self.aid_requests_shown_to(pid),
             competition_lockout_until: self.competition_lockout_until.clone(),
             native_competitions: self.native_competitions,
             last_special_session: self.last_special_session,
@@ -1842,7 +1847,7 @@ impl Game {
         }
         h.usize(p.attached_modifiers.len());
         for m in &p.attached_modifiers {
-            h.bytes(m.as_bytes());
+            h.bytes(m.as_str().as_bytes());
         }
     }
 
@@ -1899,6 +1904,14 @@ impl Game {
             let (mounds, resorts) = self.amenity_works_abroad(pid);
             h.usize(mounds);
             h.usize(resorts);
+            // Their Housing, by what each is.
+            for tile in self.works_abroad(pid) {
+                h.bytes(
+                    tile.improvement
+                        .map_or("", |built| built.as_str())
+                        .as_bytes(),
+                );
+            }
         }
     }
 
@@ -2053,6 +2066,8 @@ impl Game {
                 (0x1007, "emergency_city_state_route_gold"),
                 (0x1008, "great_person:factory_production"),
                 (0x100b, "great_person:domestic_route_gold_per_specialty_pct"),
+                (0x100c, "great_person:city_state_route_faith"),
+                (0x100d, "great_person:reveals_oil"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);
@@ -2147,6 +2162,12 @@ impl Game {
         let temple = self.cities.temple_of_artemis();
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
+        // Chinguetti pays by the faith of most of the empire, so one city's
+        // conversion can change what the routes of all the others bring.
+        if need_follower_counts {
+            let faith = self.majority_religion_of(other).unwrap_or_default();
+            shared_h.bytes(faith.as_bytes());
+        }
         self.cities.with_ids_for_owner(other, |cids| {
             shared_h.usize(cids.len());
             out_city_sigs.reserve(cids.len());
@@ -3313,7 +3334,7 @@ impl Game {
                 ch.u64(city.loyalty.to_bits());
             }
             // What one leader's own rules put on it.
-            ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
+            ch.u64(self.toqui_loyalty(&toqui, city.pos, Some(city)).to_bits());
             ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
             ch.u64(self.radio_oranje_loyalty(pid, cid).to_bits());
             ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));
@@ -4802,6 +4823,15 @@ impl Game {
         for &b in &p.religion_beliefs {
             h.u64(u64::from(b.id()));
         }
+        // What borrowed beliefs pay follows the majority of the day.
+        h.usize(p.borrowed_beliefs.len());
+        if !p.borrowed_beliefs.is_empty() {
+            for &b in &p.borrowed_beliefs {
+                h.u64(u64::from(b.id()));
+            }
+            let faith = view.majority_religion_of(other).unwrap_or_default();
+            h.bytes(faith.as_bytes());
+        }
         h.usize(p.envoys.len());
         for &(m, cnt) in &p.envoys {
             h.usize(m);
@@ -4948,9 +4978,7 @@ impl Game {
         let mut missed_rivals: Vec<(usize, usize, u64)> = Vec::new();
         for &other in met_others {
             if !has_view_city[other] {
-                let rate = if view.players[other].religion.is_some()
-                    && view.founder_belief_has_science_or_culture(other)
-                {
+                let rate = if view.founder_belief_has_science_or_culture(other) {
                     let extras = view.founder_belief_yields(other);
                     view.with_empire_percent(other, extras.science, extras.culture)
                 } else {
@@ -4988,9 +5016,7 @@ impl Game {
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
                         // Science or Culture, or is Kupe with no city in sight.
-                        let rate = if view.players[other].religion.is_some()
-                            && view.founder_belief_has_science_or_culture(other)
-                        {
+                        let rate = if view.founder_belief_has_science_or_culture(other) {
                             let extras = view.founder_belief_yields(other);
                             let voyage = view.kupes_voyage_yield(other);
                             let mut science = extras.science + voyage;
@@ -5050,9 +5076,7 @@ impl Game {
         if !missed_rivals.is_empty() {
             let _memo = view.query_memo();
             for (out_idx, other, r_stamp) in missed_rivals {
-                let (rate, city_rates) = if view.players[other].religion.is_some()
-                    && view.founder_belief_has_science_or_culture(other)
-                {
+                let (rate, city_rates) = if view.founder_belief_has_science_or_culture(other) {
                     let extras = view.founder_belief_yields(other);
                     let (mut science, mut culture) = (extras.science, extras.culture);
                     let mut city_rates: Vec<(f64, f64)> = Vec::new();

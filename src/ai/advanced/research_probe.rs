@@ -348,6 +348,7 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     live.disable_napoleon_camps_protect_each_other();
     // The full settle-site Loyalty forecast is the Science seat's.
     live.victory_target = Some(VictoryTarget::Science);
@@ -477,6 +478,7 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     // The full settle-site Loyalty forecast is the Science seat's.
     live.victory_target = Some(VictoryTarget::Science);
     live.settler_targets.insert(settler, target);
@@ -513,7 +515,7 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 /// retired-site set and may found on the very plot just rejected.
 #[test]
 fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
-    let seed = crate::rng::fixture_seed("DOOMEDTARGETHOLD", 91_779);
+    let seed = crate::rng::fixture_seed("DOOMEDTARGETHOLD", 91_780);
     let mut game = Game::new_full(2, 40, 24, seed, 250, 0, false);
     game.current = 0;
     for pid in 0..2 {

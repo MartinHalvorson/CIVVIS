@@ -10,7 +10,7 @@ fn two_idle_cities() -> (Game, u32, u32) {
 }
 
 fn idle_cities_with_players(players: usize) -> (Game, u32, u32) {
-    let mut game = Game::new_full(players, 32, 20, 936_221, 200, 0, false);
+    let mut game = Game::new_full(players, 32, 20, 936_222, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()

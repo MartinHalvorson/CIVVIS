@@ -29,7 +29,8 @@ local info = {
         {UnitType = "UNIT_SCOUT", Combat = 10, RangedCombat = 0, FormationClass = "FORMATION_CLASS_LAND_COMBAT", Domain = "DOMAIN_LAND", PromotionClass = "PROMOTION_CLASS_RECON", BaseMoves = 3},
         {UnitType = "UNIT_GALLEY", Combat = 30, RangedCombat = 0, FormationClass = "FORMATION_CLASS_NAVAL", Domain = "DOMAIN_SEA", PromotionClass = "PROMOTION_CLASS_NAVAL_MELEE", BaseMoves = 3},
         {UnitType = "UNIT_MISSIONARY", Combat = 0, RangedCombat = 0, FormationClass = "FORMATION_CLASS_CIVILIAN", Domain = "DOMAIN_LAND", BaseMoves = 2, ReligiousStrength = 100, SpreadCharges = 3},
-        {UnitType = "UNIT_INQUISITOR", Combat = 0, RangedCombat = 0, FormationClass = "FORMATION_CLASS_CIVILIAN", Domain = "DOMAIN_LAND", BaseMoves = 2, ReligiousStrength = 75, SpreadCharges = 3, RequiresInquisition = true}}),
+        {UnitType = "UNIT_INQUISITOR", Combat = 0, RangedCombat = 0, FormationClass = "FORMATION_CLASS_CIVILIAN", Domain = "DOMAIN_LAND", BaseMoves = 2, ReligiousStrength = 75, SpreadCharges = 3, RequiresInquisition = true},
+        {UnitType = "UNIT_BUILDER", Combat = 0, RangedCombat = 0, FormationClass = "FORMATION_CLASS_CIVILIAN", Domain = "DOMAIN_LAND", BaseMoves = 2}}),
     Yields = rows("YieldType", {{YieldType = "YIELD_FOOD"}, {YieldType = "YIELD_PRODUCTION"}, {YieldType = "YIELD_GOLD"}, {YieldType = "YIELD_SCIENCE"}, {YieldType = "YIELD_CULTURE"}, {YieldType = "YIELD_FAITH"}}),
     Resources = rows("ResourceType", {{ResourceType = "RESOURCE_SILK", ResourceClassType = "RESOURCECLASS_LUXURY"}, {ResourceType = "RESOURCE_IRON", ResourceClassType = "RESOURCECLASS_STRATEGIC"}}),
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS", Hills = true}, {TerrainType = "TERRAIN_DESERT"},
@@ -50,7 +51,7 @@ local info = {
     Routes = rows("RouteType", {}), GameSpeeds = {ONLINE = {CostMultiplier = 50}},
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_GOODY_HUT"}, {ImprovementType = "IMPROVEMENT_BARBARIAN_CAMP"}}),
 }
-local SETTLER, WARRIOR, SCOUT = 0, 1, 2
+local SETTLER, WARRIOR, SCOUT, BUILDER = 0, 1, 2, 6
 -- p plains, h hills, d desert, c coast, o ocean, m mountain; in capitals with fresh water; ? is land that nobody has seen.
 local ground = {p = {1, 1, 0}, h = {1, 2, 0}, d = {0, 0, 0}, c = {1, 0, 1}, o = {1, 0, 0}, m = {0, 0, 0}, ["?"] = {1, 1, 0}}
 local kinds = {p = 0, h = 1, d = 2, c = 3, o = 4, m = 5, ["?"] = 0}
@@ -62,7 +63,7 @@ local function apart(x1, y1, x2, y2)
 end
 
 -- `lines` from the south up. `more`: cities, units (owner, kind, x, y, moves), land = {["x,y"] = owner}, silk and iron = {["x,y"] = true},
--- techs, war = {[owner] = true}, rules.
+-- moat = {["x,y"] = true} for tiles with a river all around, crowd, techs, war = {[owner] = true}, rules.
 local function world(lines, more)
     more = more or {}
     local h = {turn = more.turn or 30, plots = {}, units = {}, cities = {}, wide = #lines[1], techs = more.techs or {}, war = more.war or {}, closed = {}, refuses = more.refuses or {}}
@@ -83,7 +84,8 @@ local function world(lines, more)
             plot.GetYield = function(_, i) return ground[kind][i + 1] or 0 end
             plot.GetResourceType = function() return more.silk and more.silk[key] and 0 or more.iron and more.iron[key] and 1 or -1 end
             plot.GetMovementCost, plot.GetRouteType, plot.IsRoutePillaged = constant(kind == "h" and 2 or 1), constant(-1), constant(false)
-            plot.IsRiverCrossingToPlot = constant(false)
+            plot.moat = more.moat and more.moat[key] == true
+            plot.IsRiverCrossingToPlot = function(_, other) return plot.moat ~= other.moat end
             plot.IsCity = function() return h.town[key] == true end
             plot.GetImprovementType = function() return more.built and more.built[key] or -1 end
             h.plots[index] = plot
@@ -154,7 +156,8 @@ local function world(lines, more)
             return ipairs(own)
         end}
     end
-    h.players = {}
+    -- Seat 0 is the person's. `friends`: with those no war is possible now.
+    h.players, h.people, h.friends = {}, more.people or {[0] = true}, more.friends or {}
     for id = 0, 6 do
         local cities = members(h.cities, id)
         cities.GetCount = function() local n = 0 for _, city in ipairs(h.cities) do if city.owner == id then n = n + 1 end end return n end
@@ -162,18 +165,29 @@ local function world(lines, more)
         cities.Create = function(_, x, y) h:city(id, x, y, 1) h.founded = {x = x, y = y, turn = h.turn} end
         local units = members(h.units, id)
         units.FindID = function(_, uid) return h.units[uid] end
-        h.players[id] = {GetID = constant(id), IsMajor = constant(id < 5), IsBarbarian = constant(id == 6),
+        h.players[id] = {GetID = constant(id), IsMajor = constant(id < 5), IsBarbarian = constant(id == 6), IsHuman = function() return h.people[id] == true end,
             GetCities = constant(cities), GetUnits = constant(units),
             GetResources = constant({IsResourceVisible = function(_, hash) return info.Resources[hash].Hash == hash end, GetResourceAmount = function(_, i) return more.owned and more.owned[i] or 0 end}),
             GetTechs = constant({HasTech = function(_, i) return h.techs[info.Technologies[i].TechnologyType] == true end,
                 GetScienceYield = function() return h.science or 0 end}),
-            GetDiplomacy = constant({HasMet = constant(true), IsAtWarWith = function(_, other) return h.war[other] == true end})}
+            GetDiplomacy = constant({HasMet = constant(true), IsAtWarWith = function(_, other) return h.war[other] == true end,
+                CanDeclareWarOn = function(_, other) return not h.war[other] and not h.friends[other] end})}
     end
     local function plotOf(where, y)
         if type(where) == "table" then return where end
         return y and at(where, y) or not y and h.plots[where] or nil
     end
     local sea = function() return h.techs.TECH_SHIPBUILDING == true end
+    -- What a step costs. A city costs one on any ground, and no river counts at a city. Some people cross hills like open ground.
+    local function price(from, to)
+        if to:IsCity() or h.light then return 1 end
+        return to:GetMovementCost() + (from.moat ~= to.moat and not from:IsCity() and 2 or 0)
+    end
+    -- With `crowd` nobody walks through somebody else's unit that he sees, as in the game.
+    local function held(unit, plot)
+        for _, other in ipairs(more.crowd and on(plot.x, plot.y) or {}) do if other.owner ~= unit.owner and not other.hidden then return true end end
+        return false
+    end
     -- The way with the fewest turns, and its turns so far, for a unit with two moves; land and water both, once the people can sail.
     local function way(unit, goal)
         local dist, from, open = {}, {}, {}
@@ -186,8 +200,9 @@ local function world(lines, more)
             if best == goal then break end
             for _, other in ipairs(near(h.plots[best])) do
                 local foreign = other:GetOwner() ~= -1 and other:GetOwner() ~= unit.owner
-                if not other:IsImpassable() and not foreign and (not other:IsWater() or sea() or h.plots[best]:IsWater()) and not h.closed[other.index] then
-                    local cost = dist[best] + other:GetMovementCost()
+                if not other:IsImpassable() and not foreign and (not other:IsWater() or sea() or h.plots[best]:IsWater()) and not h.closed[other.index]
+                    and not held(unit, other) then
+                    local cost = dist[best] + price(h.plots[best], other)
                     if not dist[other.index] or cost < dist[other.index] then dist[other.index], from[other.index], open[other.index] = cost, best, true end
                 end
             end
@@ -198,8 +213,8 @@ local function world(lines, more)
         return {plots = plots, turns = turns}, dist
     end
     local env = setmetatable({
-        GameInfo = info, Players = h.players, GlobalParameters = {MOVEMENT_RIVER_COST = 2}, MapLayers = {ANY = -1},
-        ExposedMembers = {}, eligible = function(player) return player:GetID() > 0 end,
+        GameInfo = info, Players = h.players, GlobalParameters = {MOVEMENT_RIVER_COST = 2, CITY_MOVEMENT_COST = 1}, MapLayers = {ANY = -1},
+        ExposedMembers = {}, eligible = function(player) return player:GetID() > 0 end, civvisSeat = function(id) return id > 0 end,
         Game = {GetCurrentGameTurn = function() return h.turn end},
         GameConfiguration = {GetStartTurn = constant(1), GetRuleSet = constant(more.rules or "RULESET_EXPANSION_2"), GetGameSpeedType = constant("ONLINE")},
         PlayerManager = {GetAlive = function() local list = {} for id = 0, 6 do list[#list+1] = h.players[id] end return list end,
@@ -232,11 +247,17 @@ local function world(lines, more)
             end,
             MoveUnit = function(unit, x, y)
                 assert(apart(unit.x, unit.y, x, y) == 1 and unit.moves > 0 and at(x, y), "one step")
+                if h.denies == at(x, y).index then return end
                 -- Two of a class do not share a tile; a soldier and a Settler do.
-                for _, other in ipairs(on(x, y)) do if (other.kind == SETTLER) == (unit.kind == SETTLER) or other.owner ~= unit.owner then return end end
-                unit.x, unit.y, unit.moves = x, y, 0
+                local class = info.Units[unit.kind].FormationClass
+                for _, other in ipairs(on(x, y)) do if info.Units[other.kind].FormationClass == class or other.owner ~= unit.owner then return end end
+                local cost = price(at(unit.x, unit.y), at(x, y))
+                unit.x, unit.y, unit.moves, unit.spent = x, y, 0, (unit.spent or 0) + cost
             end,
-            PlaceUnit = function(unit, x, y) assert(#on(x, y) == 0) unit.x, unit.y = x, y end,
+            PlaceUnit = function(unit, x, y)
+                assert(#on(x, y) == 0 and h.reach(unit)[at(x, y).index], "a free tile within its moves")
+                if not h.nailed then unit.x, unit.y = x, y end
+            end,
             FinishMoves = function(unit) assert(unit.moves > 0) unit.moves = 0 end,
             Kill = function(unit) h.units[unit.id] = nil end,
         },
@@ -248,8 +269,9 @@ local function world(lines, more)
             local plot = list[first]
             first = first + 1
             for _, other in ipairs(near(plot)) do
-                local cost = dist[plot.index] + other:GetMovementCost()
-                if not other:IsImpassable() and cost <= 2 and (not dist[other.index] or cost < dist[other.index])
+                local cost = dist[plot.index] + price(plot, other)
+                if first == 2 then cost = math.min(cost, 2) end -- one tile a turn is always possible
+                if not other:IsImpassable() and cost <= 2 and (not dist[other.index] or cost < dist[other.index]) and not held(unit, other)
                     and (not other:IsWater() or sea() or plot:IsWater()) then dist[other.index], list[#list+1] = cost, other end
             end
         end
@@ -440,9 +462,74 @@ if escorts then
     assert(order.goal == h.at(7, 5).index and #order.steps == 0 and not order.wait, "here and now")
     h:go(1)
     assert(h.founded and h.founded.x == 7 and h.founded.y == 5, "without another step")
+    -- Its companion was on the way to a place beside that one, and looks for another at once.
+    h = world(put(put(put(plain(18, 13), 7, 5, "P"), 9, 5, "P"), 6, 8, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 7, 5}, {1, SETTLER, 5, 9}}, silk = {["12,5"] = true}})
+    local both = h.settle(1)
+    assert(both[1].goal == h.at(9, 5).index and both[2].goal == h.at(6, 8).index)
+    h:unit(6, WARRIOR, 9, 6)
+    h.turn = h.turn + 1
+    both = h.settle(1)
+    assert(both[1].goal == h.at(7, 5).index and #both[1].steps == 0, "here and now")
+    assert(both[2] and both[2].goal ~= h.at(6, 8).index, "not beside it")
     h = world(put(plain(16, 11, "d"), 12, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 8, 5}, {6, WARRIOR, 10, 5}}})
     order = h.settle(1)[1]
     assert(not order or order.goal ~= h.at(8, 5).index or #order.steps > 0 or order.lost, "a desert is no place for a city")
+    -- A person's soldier takes a Settler that walks alone as soon as the person declares war, so in peace too it is kept away
+    -- from, or a soldier goes along. That holds for a rival that is not behind as well.
+    for _, science in ipairs({0, 99}) do
+        local function beside(more, options)
+            local all = options or {}
+            all.cities, all.units = {{1, 3, 5}}, more
+            local w = world(lines, all)
+            w.science = science
+            return w
+        end
+        local function shadowed(options) return beside({{1, SETTLER, 5, 5}, {0, WARRIOR, 7, 5}}, options) end
+        h = shadowed()
+        assert(far(h, h.settle(1)[1].steps, 7, 5) > 2, "out of the reach of a person's Warrior")
+        for _, friendly in ipairs({{friends = {[0] = true}}, {people = {}}, {people = {[0] = true, [1] = true, [2] = true}, own = true}}) do
+            h = shadowed(friendly)
+            if friendly.own then h.units[2].owner = 2 end
+            assert(h.settle(1)[1].goal == 5 * 16 + 7 and #h.settle(1)[1].steps > 0, "no war is possible, or it is no person's")
+        end
+        h = shadowed()
+        h.units[2].hidden = true
+        assert(h.settle(1)[1].goal == 5 * 16 + 7, "nobody knows of it")
+        -- One that stays beside the way for good: the Settler goes with a soldier and founds its city.
+        h = beside({{1, SETTLER, 5, 5}, {1, WARRIOR, 3, 5}, {0, WARRIOR, 7, 6}})
+        h:go(6, function(w)
+            local settler, soldier = w.units[1], w.units[2]
+            assert(not settler or w.at(settler.x, settler.y):IsCity() or w.peril(w.players[1], w.at(settler.x, settler.y), false, true) <= 0.12,
+                "never alone beside the person's Warrior")
+            assert(soldier, "its own Warrior")
+        end)
+        assert(h.founded, "the city stands within six turns")
+        -- The person's Warrior keeps beside the Settler, as in the game where one was lost: each turn it goes next to it. When
+        -- the rival's turn ends, the Settler has a soldier with it, is in the city or out of the Warrior's reach.
+        h = beside({{1, SETTLER, 3, 5}, {1, WARRIOR, 1, 7}, {0, WARRIOR, 6, 8}})
+        h:go(9, function(w)
+            local settler, soldier, stranger = w.units[1], w.units[2], w.units[3]
+            if not settler then return end
+            local function gap(plot) return apart(plot.x, plot.y, settler.x, settler.y) end
+            assert(soldier.x == settler.x and soldier.y == settler.y or w.at(settler.x, settler.y):IsCity() or gap(stranger) > 2,
+                "alone in its reach on turn " .. w.turn)
+            local best
+            for index = 0, 16 * 11 - 1 do
+                local plot = w.plots[index]
+                if apart(plot.x, plot.y, stranger.x, stranger.y) <= 2 and gap(plot) > 0 and not plot:IsCity() and (not best or gap(plot) < gap(best)) then best = plot end
+            end
+            stranger.x, stranger.y = best.x, best.y
+        end)
+        assert(h.founded, "and the city is founded all the same")
+        -- A Builder works on: only a war makes it leave.
+        h = beside({{0, WARRIOR, 8, 5}})
+        local spot = h.at(7, 5)
+        assert(h.peril(h.players[1], spot) == 0 and select(2, h.peril(h.players[1], spot)) == true)
+        assert(h.peril(h.players[1], spot, false, true) == 0.5 and h.peril(h.players[1], spot, true, true) == 0.12)
+        assert(select(2, h.peril(h.players[1], h.at(4, 5))) == true and select(2, h.peril(h.players[1], h.at(3, 5))) == false, "four tiles")
+        h.war[0], h.turn = true, h.turn + 1
+        assert(h.peril(h.players[1], spot) == 0.5, "at war it counts for everybody")
+    end
     -- A rival that is not behind only keeps away from the enemies it sees: no soldier goes along, none is called, and with
     -- its way closed and an enemy near a Settler is left to Civ VI's AI.
     local function rich(more)
@@ -487,6 +574,131 @@ end
 h.closed, h.reach = {}, env_reach
 local other = h.settle(1)[1]
 assert(other.goal ~= first and #other.steps > 0, "somewhere else")
+
+-- A rival with one city, on a hill in a bend of a river, a Settler in it and a Builder on the first tile of the Settler's way, as on
+-- turn two of every Deity game. No two of these people share a tile. In one game the Settler stood in the city for twelve turns
+-- and the Builder, who wanted to go through the city, for thirteen: the script added the hill and the river to the price of the
+-- jump, and at a city neither costs anything.
+local function bend(more)
+    local all = more or {}
+    all.cities, all.moat = {{1, 3, 5}}, {["3,5"] = true}
+    all.units = all.units or {{1, SETTLER, 3, 5}, {1, BUILDER, 4, 5}}
+    return world(put(put(plain(16, 11), 7, 5, "P"), 3, 5, "h"), all)
+end
+for _, science in ipairs({0, 99}) do
+    h = bend()
+    h.science = science
+    h:go(1)
+    assert(h.told[1].goal == h.at(7, 5).index and h.told[1].steps[1] == h.at(4, 5).index, "over the Builder's tile")
+    assert(h.units[1].x == 5 and h.units[1].y == 5 and h.units[1].shown == 0, "past him, with both of its moves")
+    h:go(2)
+    assert(h.founded and h.founded.x == 7 and h.founded.turn == 32)
+    -- Should the game not let it jump, it steps aside the next turn.
+    h = bend()
+    h.science, h.nailed = science, true
+    h:go(1)
+    assert(h.units[1].x == 3 and h.units[1].y == 5, "held up")
+    h:go(1)
+    assert(apart(h.units[1].x, h.units[1].y, 3, 5) == 1, "by another tile")
+    h:go(4)
+    assert(h.founded and h.founded.x == 7 and h.founded.y == 5 and h.founded.turn <= 34)
+    -- If the Builder has left by then it goes straight on.
+    h = bend()
+    h.science, h.nailed = science, true
+    h:go(1)
+    h.units[2].x, h.units[2].y = 9, 9
+    h:go(1)
+    assert(h.units[1].x == 5 and h.units[1].y == 5, "nobody is in its way any more")
+    -- How far it gets is the game's word, also where our own sum of the prices is higher.
+    h = world(put(put(put(plain(16, 11), 9, 5, "P"), 6, 5, "h"), 7, 5, "h"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 5, 5}, {1, BUILDER, 6, 5}}})
+    h.science, h.light = science, true
+    h:go(1)
+    assert(h.told[1].goal == h.at(9, 5).index and h.units[1].x == 7 and h.units[1].y == 5, "over the hills")
+end
+
+-- A place falls, for a city that nobody knew of stands near it. The Settler that was on the way there takes another one, but not
+-- the one that its companion is on the way to nor one beside that. In one game both then changed their minds.
+h = world(put(put(plain(20, 11), 7, 5, "P"), 13, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 9, 5}, {1, SETTLER, 14, 7}}})
+two = h.settle(1)
+assert(two[1].goal == h.at(7, 5).index and two[2].goal == h.at(13, 5).index)
+h:city(5, 8, 3)
+h.turn = h.turn + 1
+local aims = {}
+for _, job in ipairs(h.settle(1)) do aims[job.unit] = h.plots[job.goal] end
+assert(aims[2] == h.at(13, 5), "the second keeps its place")
+assert(aims[1] and apart(aims[1].x, aims[1].y, 8, 3) >= 4 and apart(aims[1].x, aims[1].y, 13, 5) >= 4, "and the first one leaves it alone")
+
+-- A mountain range with a pass, and another pass far away. A stranger steps into the near one: the Settler waits a turn for him
+-- instead of turning back at once. If he stays it goes around, and where a wall comes into sight it does not wait at all.
+local range = plain(18, 11)
+for y = 0, 9 do if y ~= 5 then put(range, 8, y, "m") end end
+put(range, 10, 5, "P")
+for _, science in ipairs({0, 99}) do
+    local function meets(change)
+        local w = world(range, {cities = {{1, 3, 5}}, units = {{1, SETTLER, 4, 5}}, crowd = true})
+        w.science = science
+        w:go(1)
+        assert(w.told[1].goal == w.at(10, 5).index and w.units[1].x == 6 and w.units[1].y == 5, "two tiles from the pass")
+        change(w)
+        w:go(1)
+        return w, w.units[1]
+    end
+    local w, settler = meets(function(w) w:unit(5, WARRIOR, 8, 5) end)
+    assert(settler.x == 6 and settler.y == 5 and settler.shown == 0 and w.told[1].wait, "it waits, and Civ VI's AI does not lead it away")
+    w.units[2].x = 12
+    w:go(3)
+    assert(w.founded and w.founded.x == 10 and w.founded.y == 5 and w.founded.turn == 34, "one turn late")
+    w, settler = meets(function(w) w:unit(5, WARRIOR, 8, 5) end)
+    w:go(1)
+    assert(settler.y > 5, "around, by the other pass")
+    w:go(12)
+    assert(w.founded and w.founded.x == 10 and w.founded.y == 5)
+    w, settler = meets(function(w) w.closed[w.at(8, 5).index] = true end)
+    assert(settler.y > 5, "around at once")
+    w, settler = meets(function(w)
+        w.closed[w.at(8, 5).index] = true
+        w:unit(5, WARRIOR, 7, 7).hidden = true
+    end)
+    assert(settler.y > 5, "nobody knows of a stranger who is not seen")
+    -- Nor does it wait beside an enemy.
+    w, settler = meets(function(w)
+        w.war[5] = true
+        w:unit(5, WARRIOR, 8, 5)
+    end)
+    assert(settler.x ~= 6 or settler.y ~= 5, "away from there")
+    -- A turn without any way does not make it forget how near it was.
+    w, settler = meets(function(w) w.closed[w.at(8, 5).index], w.closed[w.at(8, 10).index] = true, true end)
+    assert(settler.x == 6 and settler.y == 5, "there is no way")
+    w.closed = {}
+    w:unit(5, WARRIOR, 8, 5)
+    w:go(1)
+    assert(settler.x == 6 and settler.y == 5 and w.told[1].goal == w.at(10, 5).index, "it waits for him")
+    -- One that comes and goes does not hold it up for good.
+    w = meets(function(w) w:unit(5, WARRIOR, 8, 5) end)
+    for turn = 1, 7 do
+        w.units[2].x = turn % 3 < 2 and 8 or 12
+        w:go(1)
+    end
+    assert(w.founded, "a city on one side or the other")
+    -- The game does not let it into the pass, for somebody whom it does not see or for another reason, and there is no other
+    -- way: after three turns it takes another place.
+    for _, reason in ipairs({"hidden", "denied"}) do
+        w, settler = meets(function(w)
+            w.closed[w.at(8, 10).index] = true
+            if reason == "hidden" then w:unit(5, WARRIOR, 8, 5).hidden = true else w.denies = w.at(8, 5).index end
+        end)
+        w:go(1)
+        assert(settler.x == 7 and w.told[1].goal == w.at(10, 5).index, reason)
+        w:go(4)
+        assert(not w.told[1] or w.told[1].goal ~= w.at(10, 5).index, "elsewhere: " .. reason)
+    end
+end
+-- Where it waits for a stranger it founds no city, though the land is not bad there.
+h = world(range, {cities = {{1, 1, 5}}, units = {{1, SETTLER, 4, 5}}, crowd = true})
+h:go(1)
+h:unit(5, WARRIOR, 8, 5)
+h:go(1)
+assert(not h.founded and h.told[1].goal == h.at(10, 5).index and h.told[1].wait, "it keeps to its goal")
 
 -- The game refuses the place once it is there: it goes elsewhere.
 h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}, refuses = {["7,5"] = true}})

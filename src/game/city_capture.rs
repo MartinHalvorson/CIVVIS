@@ -15,6 +15,7 @@ use super::*;
 /// What passes to a city's new owner, and what does not. See `city_capture/handover.rs`.
 mod handover;
 mod league;
+mod shown_through_fog;
 
 impl Game {
     /// Begin a military conquest. Ownership changes immediately so the melee
@@ -22,8 +23,9 @@ impl Game {
     /// conqueror chooses the city's fate.
     pub(super) fn capture_city(&mut self, cid: u32, new_owner: usize) {
         let old = self.cities[&cid].owner;
+        self.tally_city_lost(old, new_owner);
         self.transfer_city(cid, new_owner, true);
-        self.win_emergency_by_capture(cid, old, new_owner);
+        self.note_emergency_goal(cid, old);
         // A battlefield puts no verdict to the captor. There is no reason to
         // raze the objective and nobody to liberate it for, so the city is
         // kept the moment it falls and the battle goes on — or ends, if that
@@ -31,30 +33,6 @@ impl Game {
         // stopping the turn.
         if self.is_arena() {
             let _ = self.do_keep_city(new_owner, cid);
-        }
-    }
-
-    /// A Military, Nuclear or Betrayal Emergency asks its members to capture
-    /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
-    /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
-    /// asks for its freedom, so that one waits for `do_liberate_city`.
-    fn win_emergency_by_capture(&mut self, cid: u32, target: usize, captor: usize) {
-        let won: Vec<u32> = self
-            .active_emergencies
-            .iter_mut()
-            .filter(|emergency| {
-                emergency.arms_its_members()
-                    && emergency.city == cid
-                    && emergency.target == target
-                    && emergency.members.contains(&captor)
-            })
-            .map(|emergency| {
-                *emergency.contributions.entry(captor).or_insert(0) += 1;
-                emergency.id
-            })
-            .collect();
-        for emergency in won {
-            self.resolve_emergency(emergency, true);
         }
     }
 
@@ -69,7 +47,7 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let max = self.city_max_wall_hp(city);
-        let steel = self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0;
+        let steel = self.has_urban_defenses(city);
         let handed_over = |wall_hp: i32| {
             if steel {
                 (max - (old_max - wall_hp).max(0)).max(0)
@@ -156,22 +134,35 @@ impl Game {
             .ok_or_else(|| "that city's fate is already resolved".to_string())
     }
 
-    /// What the war counts as for `attacker`, who takes the city.
-    fn war_profile_for(&self, attacker: usize, defender: usize) -> CasusBelliProfile {
-        let profile = self
-            .war_sides(attacker, defender)
-            .and_then(|(first, second)| self.wars.get(&pair(first, second)))
-            .and_then(|war| war.casus_belli.as_deref())
-            .and_then(casus_belli_profile)
-            // Unit-test scenarios and legacy saves can resolve a capture
-            // without a durable declaration record.  Preserve the old formal
-            // capture baseline rather than charging a surprise multiplier
-            // simply because the history predates the new field.
-            .unwrap_or_else(|| casus_belli_profile("formal_war").unwrap());
-        self.war_profile_of(attacker, profile)
+    /// What the war charges `conqueror` for taking `city` from `defeated`, or `None` if
+    /// it charges nothing (`docs/FIDELITY.md`, "What a taken city costs").
+    fn war_profile_for(
+        &self,
+        conqueror: usize,
+        defeated: usize,
+        city: &City,
+        razed: bool,
+    ) -> Option<CasusBelliProfile> {
+        let formal = casus_belli_profile("formal_war").unwrap();
+        let founded = city.original_owner == conqueror;
+        let record = self
+            .war_sides(conqueror, defeated)
+            .and_then(|(first, second)| self.wars.get(&pair(first, second)));
+        let declared = record
+            .and_then(|war| war.declared_between(conqueror, defeated))
+            .and_then(casus_belli_profile);
+        match declared {
+            None if founded && !razed => None,
+            None => Some(formal),
+            Some(war) if war.id == "reconquest_war" => (!founded).then_some(formal),
+            // Its own row asks for 600 percent for razing, and the game reads that row
+            // only while the city is still its founder's.
+            Some(war) if war.id == "liberation_war" => Some(formal),
+            Some(war) => Some(war),
+        }
     }
 
-    fn city_fate_grievances(
+    pub(super) fn city_fate_grievances(
         &self,
         conqueror: usize,
         defeated: usize,
@@ -181,64 +172,64 @@ impl Game {
         let Some(city) = self.cities.get(&cid) else {
             return 0.0;
         };
-        // Retaking a city you originally founded is never a grievance event;
-        // Reconquest makes that exception explicit, but the result is the
-        // same even when a player had no named casus at declaration time.
-        if city.original_owner == conqueror {
+        let Some(profile) = self.war_profile_for(conqueror, defeated, city, razed) else {
             return 0.0;
-        }
-        let profile = self.war_profile_for(conqueror, defeated);
-        let base = self.city_capture_base_grievances(cid);
-        if razed {
-            base * (CITY_RAZE_GRIEVANCES / CITY_CAPTURE_GRIEVANCES) * profile.raze_multiplier
-        } else {
-            base * profile.capture_multiplier
-        }
+        };
+        self.city_taking_grievances(
+            cid,
+            if razed {
+                CITY_RAZE_GRIEVANCES * profile.raze_multiplier
+            } else {
+                CITY_CAPTURE_GRIEVANCES * profile.capture_multiplier
+            },
+        )
     }
 
-    /// The capture charge is capped at 50. A city below the world's average
-    /// population produces the corresponding fraction, while a city at or
-    /// above that average reaches the cap. Captures call this after the
-    /// standard conquest population loss, matching the population that
-    /// actually changes hands.
-    pub(super) fn city_capture_base_grievances(&self, cid: u32) -> f64 {
+    /// `full` for a city with the average population of all the cities of the
+    /// civilizations still in the game, and in proportion less for a smaller one.
+    /// Captures call this after the standard conquest population loss, matching the
+    /// population that actually changes hands. The game counts in whole numbers.
+    pub(super) fn city_taking_grievances(&self, cid: u32, full: f64) -> f64 {
         let Some(city) = self.cities.get(&cid) else {
             return 0.0;
         };
-        let city_count = self.cities.len().max(1) as f64;
-        let average_population = self
-            .cities
-            .values()
-            .map(|other| other.pop.max(1) as f64)
-            .sum::<f64>()
-            / city_count;
-        CITY_CAPTURE_GRIEVANCES * (city.pop.max(1) as f64 / average_population.max(1.0)).min(1.0)
+        let (mut people, mut cities) = (0, 0);
+        for other in self.cities.values() {
+            if self.players[other.owner].is_major() {
+                people += i64::from(other.pop);
+                cities += 1;
+            }
+        }
+        let average = people / cities.max(1);
+        let full = (full + 1e-9).floor();
+        let missing = average - i64::from(city.pop);
+        if missing <= 0 {
+            return full;
+        }
+        full - (full * missing as f64 / average as f64).floor()
     }
 
+    /// Books what the taking or razing of `cid` costs. `former` held it before the
+    /// occupation (`9190b0` asks for that one), which is the taker for a city taken back:
+    /// that costs nothing. Returns what razing costs and what each was charged.
     pub(super) fn capture_rewards(
         &mut self,
         conqueror: usize,
-        defeated: usize,
+        former: usize,
         cid: u32,
         razed: bool,
-    ) -> f64 {
-        let grievances = self.city_fate_grievances(conqueror, defeated, cid, razed);
+    ) -> (f64, BTreeMap<usize, f64>) {
+        let grievances = self.city_fate_grievances(conqueror, former, cid, razed);
         bump(&mut self.players[conqueror], "captures");
-        if self.players[defeated].is_major()
-            && !self.cities.values().any(|other| other.owner == defeated)
-        {
-            self.first_historic_moment(
-                conqueror,
-                &format!("civilization_defeated:{defeated}"),
-                Some("MOMENT_CITY_TRANSFERRED_PLAYER_DEFEATED"),
-                None,
-            );
-        }
+        let mut charges = BTreeMap::new();
         // The last city is charged with every major instead, once its owner has
         // fallen: `last_city_grievances`.
-        let last_city = !self.cities.values().any(|other| other.owner == defeated);
-        if defeated != conqueror && self.players[defeated].is_major() && !last_city {
-            self.add_grievances(defeated, conqueror, grievances);
+        let last_city = !self.cities.values().any(|other| other.owner == former);
+        if former != conqueror && self.players[former].is_major() && !last_city {
+            // `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`, for one who holds Grievances
+            // against the loser.
+            charges =
+                self.add_war_grievances(former, conqueror, grievances, |balance| balance <= -1.0);
         }
         let duration = self
             .cities
@@ -252,7 +243,7 @@ impl Game {
                 self.turn as i64 + duration,
             );
         }
-        grievances
+        (grievances, charges)
     }
 
     fn city_state_elimination_grievances(
@@ -264,11 +255,13 @@ impl Game {
         if !self.players[defeated].is_city_state() || self.players[defeated].alive {
             return;
         }
+        // Whoever knew the city-state, or for a razed one whoever knows the conqueror.
+        let known = if razed { conqueror } else { defeated };
         for observer in 0..self.players.len() {
             if observer == conqueror
                 || !self.players[observer].is_major()
                 || !self.players[observer].alive
-                || !self.has_met(observer, defeated)
+                || !self.has_met(observer, known)
             {
                 continue;
             }
@@ -284,73 +277,112 @@ impl Game {
         }
     }
 
-    /// What every other major will hold against `conqueror` for `defeated`'s
-    /// last city: the city's own charge, twice it when the city is kept
-    /// (`RazeCity_Expansion2.lua:74`), and less for a leader at war with the
-    /// fallen one or who had denounced it. Read before the fall ends both.
+    /// What every other major will hold against `conqueror` for `defeated`'s last city
+    /// (`91940c`, `919c18`): the price of razing it, whole, or twice what a Surprise War
+    /// charges for the city, whatever war this was, and a fifth less where one of the two
+    /// had denounced the other. Whoever has not met the conqueror holds nothing, nor does
+    /// the one who signed for this war with it. Read before the fall ends both.
     fn last_city_grievances(
         &self,
         defeated: usize,
         conqueror: usize,
-        charge: f64,
-        razed: bool,
+        cid: u32,
+        razed: Option<f64>,
     ) -> Vec<(usize, f64)> {
         if !self.players[defeated].is_major() {
             return Vec::new();
         }
-        let charge = if razed {
-            charge
-        } else {
-            charge * LAST_CITY_MULTIPLIER
-        };
-        self.players
-            .iter()
+        let surprise = casus_belli_profile("surprise_war").unwrap();
+        let full = CITY_CAPTURE_GRIEVANCES * surprise.capture_multiplier;
+        let kept = (self.city_taking_grievances(cid, full) * LAST_CITY_PERCENT / 100.0).floor();
+        let comrade = self.signed_partner_against(conqueror, defeated);
+        (self.players.iter())
             .filter(|observer| {
                 observer.id != conqueror
                     && observer.id != defeated
                     && observer.is_major()
                     && observer.alive
+                    && self.has_met(observer.id, conqueror)
             })
-            .map(|observer| {
-                let left = if self.is_at_war(observer.id, defeated) {
-                    LAST_CITY_LEFT_AT_WAR
-                } else if self.denounced_active(observer.id, defeated) {
-                    LAST_CITY_LEFT_DENOUNCED
+            .filter_map(|observer| {
+                if razed.is_some() {
+                    return razed.map(|price| (observer.id, price));
+                }
+                let denounced = self.denounced_active(observer.id, defeated)
+                    || self.denounced_active(defeated, observer.id);
+                let off = if denounced {
+                    (kept * LAST_CITY_OFF_DENOUNCED / 100.0).floor()
                 } else {
-                    1.0
+                    0.0
                 };
-                (observer.id, charge * left)
+                (comrade != Some(observer.id)).then_some((observer.id, kept - off))
             })
             .collect()
     }
 
+    /// The first civilization that signed a Joint War against `target` with `pid`, while
+    /// the deal runs.
+    fn signed_partner_against(&self, pid: usize, target: usize) -> Option<usize> {
+        let signed = |player: usize| {
+            let war = self.wars.get(&pair(player, target))?;
+            war.joint_war_until.filter(|until| *until > self.turn)
+        };
+        let deal = signed(pid)?;
+        (self.players.iter())
+            .filter(|other| other.id != pid && other.id != target && other.alive)
+            .map(|other| other.id)
+            .find(|&other| signed(other) == Some(deal))
+    }
+
+    /// Books `charges` if `defeated` has fallen, and says whether it has.
     fn civilization_elimination_grievances(
         &mut self,
         defeated: usize,
         conqueror: usize,
-        charges: Vec<(usize, f64)>,
-    ) {
+        charges: &[(usize, f64)],
+    ) -> bool {
         if self.players[defeated].alive {
-            return;
+            return false;
         }
         for (observer, charge) in charges {
-            self.add_direct_grievances(observer, conqueror, charge);
+            self.add_direct_grievances(*observer, conqueror, *charge);
+        }
+        true
+    }
+
+    /// `cid` is ceded to its taker, at the peace (`41e5b8`) or when its former owner falls
+    /// (`af0ba0`). Everybody who was charged for its taking is charged the same again
+    /// (`919b3c`).
+    pub(super) fn cede_occupied_city(&mut self, cid: u32) {
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.occupied_from = None;
+        let (owner, charges) = (city.owner, city.occupation_charges.clone());
+        if !self.players[owner].is_major() {
+            return;
+        }
+        for (holder, amount) in charges {
+            if self.players[holder].alive && self.has_met(holder, owner) {
+                self.add_direct_grievances(holder, owner, amount);
+            }
         }
     }
 
-    /// Note that `captor` has not kept a city of `former`'s, for the peace
-    /// between them to give the charge back.
-    fn owe_capture_refund(&mut self, former: usize, captor: usize, amount: f64) {
-        if !self.is_at_war(former, captor) {
-            return;
+    /// `giver` has handed `cid` over in a deal: everybody who was charged for its taking
+    /// holds that much less against them (`919f58`,
+    /// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`). The charges stay with the city
+    /// (`41e7f4`).
+    pub(super) fn refund_occupation(
+        &mut self,
+        cid: u32,
+        giver: usize,
+        charges: BTreeMap<usize, f64>,
+    ) {
+        for (&holder, &amount) in &charges {
+            if holder != giver && self.players[holder].alive && self.has_met(holder, giver) {
+                self.relieve_direct_grievances(holder, giver, amount);
+            }
         }
-        if let Some((war, _, _)) = self.war_ledger(captor, former) {
-            war.capture_refunds.push(CaptureRefund {
-                former,
-                captor,
-                amount,
-            });
-        }
+        self.cities.get_mut(&cid).unwrap().occupation_charges = charges;
     }
 
     pub(super) fn do_keep_city(&mut self, pid: usize, cid: u32) -> Result<(), String> {
@@ -366,14 +398,17 @@ impl Game {
         self.note_league_city_state_keep(pid, cid, defeated);
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = None;
-        city.held_before = None;
-        let grievances = self.capture_rewards(pid, defeated, cid, false);
-        self.cities.get_mut(&cid).unwrap().occupation_grievance = Some(grievances);
+        let former = city.held_before.take().unwrap_or(defeated);
+        let (_, charges) = self.capture_rewards(pid, former, cid, false);
+        self.cities.get_mut(&cid).unwrap().occupation_charges = charges;
         self.request_city_capture_emergency(pid, cid, defeated);
-        let charges = self.last_city_grievances(defeated, pid, grievances, false);
+        let charges = self.last_city_grievances(former, pid, cid, None);
         self.check_last_city(defeated);
-        self.city_state_elimination_grievances(defeated, pid, false);
-        self.civilization_elimination_grievances(defeated, pid, charges);
+        self.city_state_elimination_grievances(former, pid, false);
+        if self.civilization_elimination_grievances(former, pid, &charges) {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.occupation_charges = charges.into_iter().collect();
+        }
         self.check_domination();
         Ok(())
     }
@@ -384,7 +419,8 @@ impl Game {
         if !self.city_can_be_razed_by(pid, &city) {
             return Err("that captured city cannot be razed".into());
         }
-        let grievances = self.capture_rewards(pid, defeated, cid, true);
+        let former = city.held_before.unwrap_or(defeated);
+        let (grievances, _) = self.capture_rewards(pid, former, cid, true);
         self.record_war_moment(
             pid,
             defeated,
@@ -396,16 +432,19 @@ impl Game {
         for wonder in city.wonders.keys() {
             self.lose_wonder(*wonder);
         }
-        for position in &city.owned_tiles {
-            if let Some(tile) = self.map.tiles.get_mut(position) {
-                if tile.owner_city == Some(cid) {
-                    tile.change_hands(None);
-                    // Its improvements go with the city. Roads, features and
-                    // resources stay.
-                    tile.improvement = None;
-                    tile.improvement_owner = None;
-                    tile.pillaged = false;
-                }
+        // Every tile that names the city, and not the city's own list of
+        // them: a seat's view keeps a rival city it remembers with its
+        // centre alone on that list (`player_view::public_city`), while the
+        // tiles it saw still name the city. A tile left naming a city the
+        // board no longer holds ends the game at the next `cities[&id]`.
+        for tile in self.map.tiles.values_mut() {
+            if tile.owner_city == Some(cid) {
+                tile.change_hands(None);
+                // Its improvements go with the city. Roads, features and
+                // resources stay.
+                tile.improvement = None;
+                tile.improvement_owner = None;
+                tile.pillaged = false;
             }
         }
         for (_, position) in city.districts.iter() {
@@ -423,6 +462,7 @@ impl Game {
         }
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.take_down_the_banner(cid);
         self.players[city.owner]
             .empty_roster_places
             .push(city.roster_place);
@@ -440,27 +480,23 @@ impl Game {
         if !city.wonders.is_empty() {
             self.trim_policies_to_slots(pid);
         }
-        let charges = self.last_city_grievances(defeated, pid, grievances, true);
+        let charges = self.last_city_grievances(former, pid, cid, Some(grievances));
         self.check_last_city(defeated);
-        self.city_state_elimination_grievances(defeated, pid, true);
-        self.civilization_elimination_grievances(defeated, pid, charges);
+        self.city_state_elimination_grievances(former, pid, true);
+        self.civilization_elimination_grievances(former, pid, &charges);
         self.check_domination();
         Ok(())
     }
 
-    /// Liberation creates a matching negative grievance with every living
-    /// major leader. The pairwise ledger is intentionally aggregate, so the
-    /// goodwill subtracts from that leader's current balance without ever
-    /// crossing zero into a fabricated grievance against the liberator.
-    fn relieve_liberation_grievances(&mut self, liberator: usize, relief: f64) {
-        let observers: Vec<usize> = self
-            .players
-            .iter()
-            .filter(|observer| observer.alive && observer.is_major() && observer.id != liberator)
-            .map(|observer| observer.id)
-            .collect();
-        for observer in observers {
-            self.relieve_direct_grievances(observer, liberator, relief);
+    /// Every other major that has met the liberator holds `WARMONGER_LIBERATE_POINTS`
+    /// less against it, down to nothing (`919810`), whoever's city it was and whoever
+    /// held it.
+    fn relieve_liberation_grievances(&mut self, liberator: usize) {
+        for observer in 0..self.players.len() {
+            let leader = &self.players[observer];
+            if leader.alive && leader.is_major() && self.has_met(observer, liberator) {
+                self.relieve_direct_grievances(observer, liberator, LIBERATION_RELIEF);
+            }
         }
     }
 
@@ -506,26 +542,7 @@ impl Game {
         original_owner: usize,
     ) -> Result<(), String> {
         let defeated = self.pending_city_capture(pid, cid)?;
-        let relief = if self.players[original_owner].is_minor {
-            CITY_STATE_LIBERATION_RELIEF
-        } else if self.players[defeated].is_free_city {
-            0.0
-        } else {
-            LIBERATION_RELIEF
-        };
-        let emergency_ids: Vec<u32> = self
-            .active_emergencies
-            .iter_mut()
-            .filter(|emergency| {
-                emergency.is_a_war() && emergency.city == cid && emergency.target == defeated
-            })
-            .map(|emergency| {
-                if emergency.members.contains(&pid) {
-                    *emergency.contributions.entry(pid).or_insert(0) += 1;
-                }
-                emergency.id
-            })
-            .collect();
+        self.note_emergency_goal(cid, defeated);
         let restored_to_game = !self.players[original_owner].alive;
         let had_palace = self.palace_before_handover(cid, original_owner);
         self.pass_to(cid, original_owner);
@@ -543,6 +560,7 @@ impl Game {
             state.wall_hp = 0;
         }
         self.palace_after_handover(cid, pid, had_palace);
+        self.show_the_new_owner(cid);
         self.invalidate_routing_paths();
         // The liberator's own soldiers go too.
         self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));
@@ -550,7 +568,7 @@ impl Game {
             self.trim_policies_to_slots(pid);
         }
         self.players[original_owner].alive = true;
-        self.relieve_liberation_grievances(pid, relief);
+        self.relieve_liberation_grievances(pid);
         // Gathering Storm's `FAVOR_FOR_LIBERATE_CITY_STATE` and
         // `FAVOR_FOR_LIBERATE_PLAYER_CITY` are 100, and
         // `FAVOR_FOR_REVIVE_PLAYER` adds 200 the first time it brings that major
@@ -567,7 +585,6 @@ impl Game {
             .entry("cities_liberated".to_string())
             .and_modify(|count| *count += 1)
             .or_insert(1);
-        self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
         self.leader_freed_a_city(pid);
         if self.players[original_owner].is_minor {
             // Shipped `Eras_XP1.LiberatedEnvoys`, which is 2 in the Ancient
@@ -578,21 +595,16 @@ impl Game {
                 .map(|era| era.liberated_envoys as i64)
                 .filter(|envoys| *envoys > 0)
                 .unwrap_or(9);
-            for player in self.players.iter_mut() {
-                player.envoys.retain(|(minor, _)| *minor != original_owner);
+            for other in (0..self.players.len()).filter(|&other| other != pid) {
+                self.set_envoys(other, original_owner, 0);
             }
-            self.players[pid]
-                .envoys
-                .push((original_owner, liberation_envoys));
+            self.set_envoys(pid, original_owner, liberation_envoys);
             for _ in 0..liberation_envoys {
                 self.expand_borders(cid);
             }
         }
         self.check_last_city(defeated);
         self.check_domination();
-        for emergency in emergency_ids {
-            self.resolve_emergency(emergency, true);
-        }
         Ok(())
     }
 }

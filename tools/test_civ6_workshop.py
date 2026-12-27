@@ -163,8 +163,10 @@ class BuildTest(unittest.TestCase):
 
     def test_the_person_facing_shape(self) -> None:
         self.assertNotIn("<FrontEndActions>", self.modinfo)
+        body = install.agent_body().encode("utf-8")
         for seat in workshop.CONTEXT_SEATS:
             self.assertIn(f"<File>CivvisControlAgentSeat{seat}.xml</File>", self.modinfo)
+            self.assertTrue((self.out / f"CivvisControlAgentSeat{seat}.lua").read_bytes().endswith(body))
         self.assertEqual(workshop.CONTEXT_SEATS, (0, 1, 2, 3, 4, 5))
         self.assertIn('<AddUserInterfaces id="CivvisHotseatCoverUI">', self.modinfo)
         self.assertNotIn("<File>CivvisControlAgent.xml</File>", self.modinfo)

@@ -54,11 +54,11 @@ SIDES = {
     # they are read from, whichever board's self-play is drawn: on the
     # four-player board a hardest level that is only a bound has nothing said.
     ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
-                   "HolyRoller, our best by self-play, is 148 above Lv 8 (Deity) in Civilization VI itself. That is clear of its ±70 margin."),
+                   "HolyRoller, our best by self-play, is 148 above Lv 8 (Deity) in Civilization VI itself, 1,822 to 1,674. That is clear of its ±70 margin."),
     ("4p", "off"): (reading(OURS, THEIRS, {}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself. The gap is known to ±61, so either could be the stronger."),
+                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
@@ -206,7 +206,7 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself."
+        met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983."
         most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
         why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won none of its games. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
@@ -229,7 +229,7 @@ class Graph(unittest.TestCase):
         view = {side: dict(data) for side, (data, _) in SIDES.items()}
         view["6p", "off"]["afresh"] = [[DAYS[3], 10]]
         address = self.written(view)
-        said = "The ratings of Dec 13 are from new games only; those before also counted the games of 10 older runs. So the step there shows every change to the agents since."
+        said = "The ratings of Dec 13 are from new games only; the ones just before it also counted older games. So the step on that day shows every change made to the agents since those older games."
         for width, words in ((1280, "rated from new games only"), (320, "new games only")):
             opened(self.dev, address, width)
             read = """(() => { const svg = document.querySelector("#elo-plot svg"), line = svg.querySelector(".elo-afresh");
@@ -255,7 +255,7 @@ class Graph(unittest.TestCase):
                     document.getElementById("elo-over-time-note").textContent]; })()""")
             self.assertEqual(lines, 2, width)
             self.assertTrue(boxes and all(one[1] <= two[0] for one, two in zip(boxes, boxes[1:])), (width, boxes))
-            self.assertEqual(note.count("are from new games only"), 2, width)
+            self.assertRegex(note, r"The ratings of \w+ \d+ and \w+ \d+ are from new games only; the ones just before each also counted older games\. So the step on those days")
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):

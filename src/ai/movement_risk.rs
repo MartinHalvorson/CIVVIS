@@ -300,9 +300,10 @@ impl BasicAi {
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let score = |pos| {
             let distance = g.wdist(pos, target);
-            // A routed detour is actual progress even if hex distance grows.
+            // The road's step is a step nearer even if hex distance grows, and
+            // worth one more than a tile that is only nearer in a straight line.
             let progress = if Some(pos) == routed {
-                distance.min(g.wdist(here, target) - 1 - i32::from(g.plans_by_turns(pid)))
+                distance.min(g.wdist(here, target) - 2)
             } else {
                 distance
             };
@@ -397,9 +398,7 @@ impl BasicAi {
                     if sees(storm.pos) {
                         damage += chance
                             * f64::from(g.storm_harm(&storm.kind, pid, position))
-                            * g.rules.disasters[&storm.kind]
-                                .damage(storm.severity)
-                                .expected_land_damage();
+                            * g.storm_damage_next_turn(storm);
                     }
                 }
             }

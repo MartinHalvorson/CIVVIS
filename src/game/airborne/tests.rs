@@ -229,6 +229,17 @@ fn an_airlift_runs_from_beside_one_airport_to_beside_another() {
 
     let stray = game.spawn_unit("infantry", 0, (14, 4));
     assert!(game.airlift_destinations(0, stray).is_empty());
+
+    let general = game.spawn_unit("great_general", 0, start);
+    assert!(!game.airlift_destinations(0, general).is_empty());
+    Arc::make_mut(&mut game.great_commanders).push(GreatCommander {
+        owner: 0,
+        pos: start,
+        leads: Leads::Land(2),
+        unit: Some(general),
+        person: Some(crate::name!("el_cid")),
+    });
+    assert!(game.airlift_destinations(0, general).is_empty());
 }
 
 #[test]
@@ -252,4 +263,90 @@ fn an_airstrip_serves_an_airlift_at_either_end() {
         .contains(&game.nbrs(FIELD)[0]));
     let plane = game.spawn_unit("fighter", 0, FIELD);
     assert!(game.airlift_destinations(0, plane).is_empty());
+}
+
+/// A Giant Death Robot of player 0 at `pos`, all its movement ahead of it.
+fn robot(game: &mut Game, pos: Pos) -> u32 {
+    let unit = game.spawn_unit("giant_death_robot", 0, pos);
+    let full = game.unit_max_moves(unit);
+    game.units.get_mut(&unit).unwrap().moves_left = full;
+    unit
+}
+
+#[test]
+fn a_robot_jumps_once_cybernetics_is_known() {
+    let (mut game, _, _) = world();
+    let unit = robot(&mut game, FIELD);
+    assert!(game.jump_destinations(0, unit).is_empty());
+    assert!(game.do_jump(0, unit, (9, 8)).is_err());
+
+    game.players[0].techs.insert(crate::name!("cybernetics"));
+    let full = game.unit_max_moves(unit);
+    game.units.get_mut(&unit).unwrap().moves_left = full;
+    watch(&mut game, &[(11, 8), (13, 8), (15, 8)]);
+    let far = |game: &Game| {
+        let spots = game.jump_destinations(0, unit).into_iter();
+        spots.map(|to| game.wdist(FIELD, to)).max()
+    };
+    assert_eq!(far(&game), Some(JUMP_RANGE));
+
+    // Nobody else jumps, Spec Ops included.
+    let tank = game.spawn_unit("modern_armor", 0, (8, 10));
+    let ops = jumper(&mut game, (8, 6));
+    let listed = |unit: u32| {
+        let legal = game.legal_actions(0);
+        let jumps =
+            |action: &&Action| matches!(action, Action::Jump { unit: who, .. } if *who == unit);
+        legal.iter().filter(jumps).count()
+    };
+    assert_eq!((listed(tank), listed(ops)), (0, 0));
+    assert_eq!(listed(unit), game.jump_destinations(0, unit).len());
+}
+
+#[test]
+fn a_jump_crosses_mountains_and_cliffs_and_ends_the_move() {
+    let (mut game, _, _) = world();
+    game.players[0].techs.insert(crate::name!("cybernetics"));
+    let start = (14, 4);
+    // A wall of mountains all round, two thick: no step leads out.
+    for pos in game.wdisk(start, 2) {
+        if pos != start {
+            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+        }
+    }
+    let unit = robot(&mut game, start);
+    let ring = |game: &Game| {
+        let disk = game.wdisk(start, 3).into_iter();
+        disk.filter(|pos| game.wdist(start, *pos) == 3)
+            .collect::<Vec<_>>()
+    };
+    let (out, sea) = (ring(&game)[0], ring(&game)[1]);
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    let post = ring(&game)[2];
+    watch(&mut game, &[post]);
+    assert!(game.route_step(unit, out, 0).is_none());
+    let spots = game.jump_destinations(0, unit);
+    assert!(spots.contains(&out));
+    assert!(spots.contains(&sea), "a Robot wades");
+    assert!(!spots.iter().any(|pos| game.wdist(start, *pos) <= 2));
+
+    // It takes all the movement, and leaves none.
+    game.units.get_mut(&unit).unwrap().moves_left -= 1.0;
+    assert!(game.do_jump(0, unit, out).is_err());
+    game.units.get_mut(&unit).unwrap().moves_left += 1.0;
+    game.apply(0, &Action::Jump { unit, to: out }).unwrap();
+    assert_eq!(game.units[&unit].pos, out);
+    assert_eq!(game.units[&unit].moves_left, 0.0);
+}
+
+#[test]
+fn a_robot_does_not_jump_out_of_an_enemy_zone_of_control() {
+    let (mut game, _, _) = world();
+    game.players[0].techs.insert(crate::name!("cybernetics"));
+    let unit = robot(&mut game, HOME);
+    let near = game.nbrs(HOME)[0];
+    game.spawn_unit("warrior", 1, near);
+    assert!(!game.jump_destinations(0, unit).is_empty());
+    game.at_war.insert(pair(0, 1));
+    assert!(game.jump_destinations(0, unit).is_empty());
 }

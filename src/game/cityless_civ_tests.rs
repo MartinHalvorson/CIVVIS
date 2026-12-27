@@ -240,12 +240,14 @@ fn a_last_settler_the_world_kills_takes_its_civ_with_it() {
     }
 }
 
-/// A captured city can be handed back to a civilization that is out of the
-/// game, which brings it back. Not in a world played to its last one.
+/// A captured city can be handed back to a civilization or a city-state that
+/// is out of the game, which brings it back. Not in a world played to its last
+/// civilization.
 #[test]
 fn nobody_out_of_the_final_war_is_liberated_back_into_it() {
-    for last_war in [false, true] {
+    for (last_war, city_state) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut game = three_capitals(90_306);
+        game.players[2].is_minor = city_state;
         if last_war {
             assert!(game.set_winner(0, "science"));
             assert!(game.play_on(PlayOnMode::LastCivStanding));

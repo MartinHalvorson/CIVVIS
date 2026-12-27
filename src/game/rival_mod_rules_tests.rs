@@ -113,3 +113,183 @@ fn rhai5_maintenance_relief_grows_from_one_to_four_gold_with_the_eras() {
         .insert(crate::name!("replaceable_parts"));
     assert_eq!(relief(&game), 4.0);
 }
+
+/// What `gene_screen --rival-mod rhai-5` seats on every chair for its
+/// Strategic resources, and the three tiers a Deity chair adds
+/// (`rival_mod_handicap_bundles`).
+const RHAI5_STRATEGICS: [&str; 6] = [
+    "rhai5_strategics",
+    "rhai5_strategics_military_engineering",
+    "rhai5_strategics_industrialization",
+    "rhai5_strategics_chemistry",
+    "rhai5_strategics_combined_arms",
+    "rhai5_strategics_nuclear_fusion",
+];
+const RHAI5_STRATEGICS_KING: &str = "rhai5_strategics_classical_king";
+const RHAI5_STRATEGICS_EMPEROR: &str = "rhai5_strategics_classical_emperor";
+const RHAI5_STRATEGICS_IMMORTAL: &str = "rhai5_strategics_classical_immortal";
+
+fn attach(game: &mut Game, pid: usize, bundles: &[&str]) {
+    for bundle in bundles {
+        assert!(
+            game.attach_modifier_to_player(pid, bundle).unwrap(),
+            "{bundle}"
+        );
+    }
+}
+
+/// One source of `resource` in each capital, improved by `how`, and nothing
+/// else improved there.
+fn one_source_each(game: &mut Game, resource: &str, how: &str) {
+    for pid in 0..2 {
+        let city = game.player_city_ids(pid)[0];
+        let home = game.cities[&city].pos;
+        for pos in game.cities[&city].owned_tiles.clone() {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let mine = game.cities[&city]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| *pos != home)
+            .unwrap();
+        let tile = game.map.tiles.get_mut(&mine).unwrap();
+        tile.resource = Some(Name::new(resource));
+        tile.improvement = Some(Name::new(how));
+        tile.pillaged = false;
+    }
+}
+
+/// The rate asked alone and asked in a batch, which are two pieces of code.
+fn rate(game: &Game, pid: usize, resource: &str) -> f64 {
+    let alone = game.strategic_resource_rate(pid, resource);
+    let asked = [Name::new(resource), crate::name!("horses")];
+    let batch = game.modeled_strategic_resource_rates_batch(pid, &asked);
+    assert_eq!(batch[0].1, alone, "{resource} asked with another");
+    alone
+}
+
+fn learn(game: &mut Game, techs: &[&str]) {
+    for pid in 0..2 {
+        for tech in techs {
+            game.players[pid].techs.insert(Name::new(tech));
+        }
+    }
+}
+
+/// `AI_BONUS_STRATEGICS_IRON` 1, `RH_EMPEROR_` and
+/// `RH_IMMORTAL_AT_CLASSICAL_EXTRA_IRON` 1 and 2, `AI_BONUS_STRATEGICS_IRON_2`
+/// and `_3` 1 each: a Deity seat's Iron mine pays 3, then 6, 7 and 8 where
+/// the game's pays 2.
+#[test]
+fn rhai5_at_deity_draws_three_to_four_times_the_iron_from_a_mine() {
+    let mut game = game_with_capitals(86_104);
+    one_source_each(&mut game, "iron", "mine");
+    learn(&mut game, &["bronze_working"]);
+    assert_eq!(rate(&game, 0, "iron"), 2.0);
+    attach(&mut game, 0, &RHAI5_STRATEGICS);
+    attach(
+        &mut game,
+        0,
+        &[
+            RHAI5_STRATEGICS_KING,
+            RHAI5_STRATEGICS_EMPEROR,
+            RHAI5_STRATEGICS_IMMORTAL,
+        ],
+    );
+    // Before the Classical era: the always-on 1.
+    assert_eq!(rate(&game, 0, "iron"), 3.0);
+    for (tech, pays) in [
+        ("iron_working", 6.0),
+        ("military_engineering", 7.0),
+        ("industrialization", 8.0),
+    ] {
+        learn(&mut game, &[tech]);
+        assert_eq!(rate(&game, 0, "iron"), pays, "with {tech}");
+        // The other seat learned it too and carries nothing.
+        assert_eq!(rate(&game, 1, "iron"), 2.0, "the other seat with {tech}");
+    }
+}
+
+/// A Classical civic opens the era as a Classical technology does.
+#[test]
+fn rhai5_classical_strategics_open_on_a_classical_civic_too() {
+    let mut game = game_with_capitals(86_105);
+    one_source_each(&mut game, "horses", "pasture");
+    learn(&mut game, &["animal_husbandry"]);
+    attach(&mut game, 0, &RHAI5_STRATEGICS);
+    attach(&mut game, 0, &[RHAI5_STRATEGICS_EMPEROR]);
+    assert_eq!(rate(&game, 0, "horses"), 3.0);
+    game.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    assert_eq!(rate(&game, 0, "horses"), 4.0);
+}
+
+/// Niter 2 always, 2 and 5 more by handicap from the Classical era, 2 more
+/// at Industrialization and at Chemistry: 15 a mine at Deity for the game's 2.
+/// Coal, in the same policy group as Niter, is paid its own amounts.
+#[test]
+fn rhai5_pays_each_strategic_resource_its_own_amount() {
+    let mut game = game_with_capitals(86_106);
+    one_source_each(&mut game, "niter", "mine");
+    learn(&mut game, &["military_engineering"]);
+    attach(&mut game, 0, &RHAI5_STRATEGICS);
+    attach(
+        &mut game,
+        0,
+        &[
+            RHAI5_STRATEGICS_KING,
+            RHAI5_STRATEGICS_EMPEROR,
+            RHAI5_STRATEGICS_IMMORTAL,
+        ],
+    );
+    assert_eq!(rate(&game, 0, "niter"), 4.0);
+    learn(&mut game, &["mathematics"]);
+    assert_eq!(rate(&game, 0, "niter"), 11.0);
+    learn(&mut game, &["industrialization"]);
+    assert_eq!(rate(&game, 0, "niter"), 13.0);
+    learn(&mut game, &["chemistry"]);
+    assert_eq!(rate(&game, 0, "niter"), 15.0);
+    assert_eq!(rate(&game, 1, "niter"), 2.0);
+
+    one_source_each(&mut game, "coal", "mine");
+    // 3 the game's, 1 always, 1 and 2 by handicap, 1 at Chemistry.
+    assert_eq!(rate(&game, 0, "coal"), 8.0);
+    learn(&mut game, &["combined_arms"]);
+    assert_eq!(rate(&game, 0, "coal"), 10.0);
+    assert_eq!(rate(&game, 1, "coal"), 3.0);
+}
+
+/// `RH_KING_`, `RH_EMPEROR_` and `RH_IMMORTAL_AT_RH_CLASSICAL_STOCKPILE`: 10,
+/// 10 and 50 more of each Strategic resource held, from the Classical era. A
+/// King seat's only extra a source is 2 Oil.
+#[test]
+fn rhai5_holds_more_strategics_by_handicap_from_the_classical_era() {
+    let mut game = game_with_capitals(86_107);
+    one_source_each(&mut game, "oil", "oil_well");
+    learn(&mut game, &["refining"]);
+    let held = game.strategic_stockpile_capacity(0);
+    let game_pays = rate(&game, 1, "oil");
+    assert!(
+        game_pays > 0.0,
+        "an improved Oil source pays the other seat"
+    );
+    attach(&mut game, 0, &RHAI5_STRATEGICS);
+    attach(&mut game, 0, &[RHAI5_STRATEGICS_KING]);
+    assert_eq!(game.strategic_stockpile_capacity(0), held);
+    assert_eq!(rate(&game, 0, "oil"), game_pays + 1.0);
+    learn(&mut game, &["currency"]);
+    assert_eq!(game.strategic_stockpile_capacity(0), held + 10.0);
+    assert_eq!(rate(&game, 0, "oil"), game_pays + 3.0);
+    attach(
+        &mut game,
+        0,
+        &[RHAI5_STRATEGICS_EMPEROR, RHAI5_STRATEGICS_IMMORTAL],
+    );
+    assert_eq!(game.strategic_stockpile_capacity(0), held + 70.0);
+    assert_eq!(rate(&game, 0, "oil"), game_pays + 8.0);
+    assert_eq!(game.strategic_stockpile_capacity(1), held);
+}

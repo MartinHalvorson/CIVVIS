@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Civ AI Interpretability · CIVVIS.ai</title>
-<meta name="description" content="How a CIVVIS AI agent decides, read from both ends: the steps of one turn in order, the plan its seats write down through a game, and every rule it is made of with what that rule is worth in wins.">
+<meta name="description" content="How a CIVVIS AI agent decides: the steps of one turn in order, the plan it follows through a game, and every rule it is made of, with what each rule is worth in wins.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-ai-interpretability/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -707,21 +707,21 @@
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="../../home/">Home</a>
       <div class="site-folder">
-        <a class="site-link" href="../general/" title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>
+        <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../tournaments/" title="Series of games that each test a question, in Civilization VI or in the simulator: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="./" aria-current="page">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts that AI agents made on their own and the developer has not reviewed yet.">Unreviewed Gen AI Charts</a>
           <span class="site-group">Thought exercises</span>
-          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
-          <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="Play one civilization, and jump back to a checkpoint when a timeline goes wrong.">CIVVIS: Edge of Tomorrow</a>
+          <a class="site-link sub-link" href="../../doctor-strange" title="Branch one world into parallel timelines and simulate rival AI strategies side by side.">Doctor Strange's CIVVIS</a>
+          <a class="site-link sub-link" href="../../moneyball" title="Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.">CIVVIS: Moneyball</a>
         </div>
       </div>
     </nav>
@@ -905,7 +905,7 @@
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
             One tournament batch of self-play: six players a game, a Continents map, Online speed, 250 turns.
-            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first and choose late.
+            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first, then play for Science.
             Six players share a game, so an even share of the wins is one in six.
           </p>
         </details>
@@ -1837,7 +1837,7 @@
         $("int-genes-key").replaceChildren();
         if (spread.length) {
           $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? " (all but one of those " + fmt(hurt) + " are switched off)." : " (" + (hurt === 2 ? "both" : "all " + fmt(hurt)) + " are switched off).") : ".")),
-            " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
+            " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Half of the rules are known to " + margin(spread[Math.floor(spread.length / 2)]) + " points or better.");
         }
         for (const [colour, text] of [["var(--g-on)", "On (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
           const item = el("li");
@@ -2048,7 +2048,7 @@
           $("int-apart-title").textContent = "The rules that depend on which victories are on";
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", each known to about " + margin(medianApartSe) + ". The charts above add all three kinds of game together.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", half of them known to " + margin(medianApartSe) + " or better. The charts above add all three kinds of game together, over other batches, so their figures differ.";
           for (const [cls, text] of [
             ["", "All victories (" + fmt(split.games[0]) + " games)"],
             [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],

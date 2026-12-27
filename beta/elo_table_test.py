@@ -201,6 +201,20 @@ def four_strategies() -> dict:
     return record
 
 
+def first_games() -> dict:
+    record = elo_record()
+    for row in record["scoreboard"]["rows"]:
+        if row["kind"] == "agent" and row["id"] == "jack":
+            row["elo"]["continents6"] = rated(1590, 510, 1, 1, bound="lower")
+        if row.get("id") in ("rhai-fair", "rhai-5-fair"):
+            row["elo"]["continents6_no_diplo"] = rated(947.8, 881, 1, 1, bound="upper",
+                                                       matchup="5 seats against CIVVIS MoonshotMaven")
+            # A different result in another column must not decide a tie here.
+            if row["id"] == "rhai-5-fair":
+                row["elo"]["continents6"] = rated(1750, 610, 1, 0, bound="lower")
+    return record
+
+
 class OneTable(unittest.TestCase):
     def test_every_page_with_the_table_takes_it_from_the_one_source(self):
         # Found by reading the pages, not by a list: any page that shows the
@@ -379,7 +393,7 @@ class Drawn(unittest.TestCase):
                 page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
-                                 ("floors", floors())):
+                                 ("floors", floors()), ("first", first_games())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -492,6 +506,26 @@ class Drawn(unittest.TestCase):
             print(f"attempt {attempt}: {page} had not drawn its scoreboard after 15s; opening it again.")
         self.fail(f"{page} never drew its scoreboard ({self.dev.console[-5:]})")
 
+    def test_one_game_shows_the_players_result_and_equal_elo_shares_a_place(self):
+        for page in PAGES:
+            read = self.scored("first", 1280, page)
+            fair = [(row, title) for row, title in zip(read["rows"], read["titles"]) if row[2].endswith(" Fair")]
+            self.assertEqual(len(fair), 2)
+            for row, title in fair:
+                self.assertEqual((row[1], row[5]), ("6", "≈948 ±881 1 loss"))
+                self.assertIn("5 seats against CIVVIS MoonshotMaven", title[4])
+                self.assertIn("provisional", title[4])
+            self.assertIn("≈ provisional Elo from one game", read["key"])
+            self.assertFalse(any(mark.startswith(("≤", "≥")) for mark in read["key"]))
+            self.dev.evaluate("document.querySelector('[data-fair-col=continents6] button').click()")
+            sorted_rows = self.dev.evaluate(self.FAIR_READ)["rows"]
+            self.assertEqual(sorted_rows[0][4], "≈1750 ±610 1 win")
+            self.assertTrue(sorted_rows[0][2].endswith("RHAI v5.222 Fair"))
+            self.assertEqual([row[1] for row in sorted_rows[:4]], ["1", "2", "2", "4"])
+            self.assertIn("≈1590 ±510 1 win", [row[4] for row in sorted_rows if row[0] == "is-agent"])
+            self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+            self.assertFalse(any(mark.startswith("≈") for mark in self.dev.evaluate(self.FAIR_READ)["key"]))
+
     def test_the_scoreboard_says_which_strategies_are_too_close_to_call(self):
         for page in PAGES:
             path = self.stage / f"{page}-four.html"
@@ -499,8 +533,8 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
-                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but the other three are too close to call."),
+                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller could be as strong."),
+                    ("continents6", "With every victory on, JackOfAllTrades is rated highest of the CIVVIS strategies, but the other three could each be as strong."),
                     ("pangaea2_domination", "In the two-player duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
                 self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
@@ -609,7 +643,7 @@ class Drawn(unittest.TestCase):
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Lv 4 (Prince) Firaxis · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "CIVVIS won 10 of 10 official games against it in the last 30 days")
-        self.assertIn('? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"', FAIR_SCRIPT)
+        self.assertIn('? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"', FAIR_SCRIPT)
         self.assertIn("no official game leads to Lv 4 (Prince) yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
@@ -621,9 +655,9 @@ class Drawn(unittest.TestCase):
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
         self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")
-        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
+        self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: more than the 150 luck alone can make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
-        for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
+        for column, says in (("continents6", "With every victory on, MoonshotMaven is rated highest of the CIVVIS strategies, but HolyRoller could be as strong."),
                              ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)

@@ -427,6 +427,10 @@ mod league_abilities_tests;
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod older_rules_tests;
+#[cfg(test)]
+mod orders_on_offer_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -442,6 +446,9 @@ mod modifier_attachment_tests;
 
 #[cfg(test)]
 mod rival_mod_rules_tests;
+
+#[cfg(test)]
+mod unseen_city_border_tests;
 
 #[cfg(test)]
 mod domestic_tourist_tests;
@@ -523,6 +530,7 @@ pub(crate) use query_tables::QueryTables;
 use query_tables::NEXT_CITY;
 
 mod actions;
+mod air_combat;
 mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
@@ -556,7 +564,6 @@ mod policy_ledger;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
-mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -577,6 +584,7 @@ mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+mod borrowed_beliefs;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -594,7 +602,7 @@ mod combat_forecast;
 mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
-/// The generals and admirals of a live board. See `game/great_commanders.rs`.
+/// The generals and admirals on the map. See `game/great_commanders.rs`.
 mod great_commanders;
 /// What an Envoy costs in Influence. See `game/influence.rs`.
 mod influence;
@@ -648,6 +656,10 @@ pub use combat_ledger::{
     edge_bin, online_equivalent_turn, CombatLedger, EdgeCell, EdgeLedger, EdgeTable, EDGE_BINS,
     EDGE_SIDES, EDGE_TURN_BUCKETS,
 };
+/// City ledger: what majors' blows did to each player's City Centers. See
+/// `game/city_blow_ledger.rs`.
+mod city_blow_ledger;
+pub use city_blow_ledger::{city_blow_band, CityBlowLedger, CITY_BLOW_BANDS, SIEGE_GAP};
 /// Completion: finishing a city's item, wonder effects, and placing new
 /// units. See `game/completion.rs`.
 mod completion;
@@ -729,6 +741,9 @@ pub mod pathfinding;
 mod policy_cards;
 mod policy_unlock;
 pub use policy_unlock::PolicyClock;
+/// What burning fuel gives off, and when the world counts it. See
+/// `game/emissions.rs`.
+mod emissions;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
@@ -746,7 +761,7 @@ mod antiquities;
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
 mod automatic_themes;
-pub use antiquities::Antiquity;
+pub use antiquities::{Antiquity, PastEvent};
 /// What follows from a player's own state, kept until it changes. See
 /// `game/player_facts.rs`.
 mod player_facts;
@@ -754,10 +769,12 @@ use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
+mod start_era;
 mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
@@ -835,6 +852,9 @@ mod housing_source_tests;
 
 #[cfg(test)]
 mod city_state_unique_tests;
+
+#[cfg(test)]
+mod whose_religion_tests;
 
 #[cfg(test)]
 mod modifier_tests;
@@ -963,7 +983,7 @@ mod government_runtime_tests;
 mod district_building_wonder_runtime_tests;
 
 pub fn growth_threshold(pop: i32) -> f64 {
-    15.0 + 8.0 * (pop - 1) as f64 + ((pop - 1) as f64).powf(1.5).trunc()
+    15.0 + 8.0 * (pop - 1) as f64 + crate::math::powf((pop - 1) as f64, 1.5).trunc()
 }
 
 /// Gathering Storm victory thresholds on standard speed.
@@ -1134,7 +1154,6 @@ pub struct VictoryRaces {
     pub score: f64,
     pub score_points: i64,
 }
-pub const TOURISM_PER_VISITOR: f64 = 200.0;
 
 /// Faith for a pantheon at STANDARD speed. Read it through
 /// `Game::pantheon_faith_cost`, never directly: the number that matters is this one
@@ -1163,10 +1182,9 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
-/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major holds against
-/// the liberator: once for a major's city, three times for a city-state.
+/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major that has met the
+/// liberator holds against it (`919810`), whoever's city it was.
 const LIBERATION_RELIEF: f64 = 32.0;
-const CITY_STATE_LIBERATION_RELIEF: f64 = 3.0 * LIBERATION_RELIEF;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
@@ -1176,16 +1194,14 @@ const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
 
 /// `FAVOR_COST_FOR_EMERGENCY`: what each request costs the one who calls it.
 pub const SPECIAL_SESSION_FAVOR: f64 = 30.0;
-/// Measured: 8 of 8 razed in live games cost exactly this with every major
-/// that had met the city-state.
-const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
+/// The 50 of a conquest times `WARMONGER_RAZE_PENALTY_PERCENT` 200 (`919c18`).
+const CITY_STATE_RAZE_GRIEVANCES: f64 = 2.0 * CITY_STATE_CONQUEST_GRIEVANCES;
 /// `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER`: a kept last city counts double.
-const LAST_CITY_MULTIPLIER: f64 = 200.0 / 100.0;
-/// `WARMONGER_REDUCTION_IF_AT_WAR`: what is left of the last city's charge for
-/// a leader itself at war with the fallen one.
-const LAST_CITY_LEFT_AT_WAR: f64 = 1.0 - 40.0 / 100.0;
-/// `WARMONGER_REDUCTION_IF_DENOUNCED`: and for one that had denounced it.
-const LAST_CITY_LEFT_DENOUNCED: f64 = 1.0 - 20.0 / 100.0;
+const LAST_CITY_PERCENT: f64 = 200.0;
+/// `WARMONGER_REDUCTION_IF_DENOUNCED`: for a leader who had denounced the fallen one, or
+/// was denounced by it. `WARMONGER_REDUCTION_IF_AT_WAR` 40 asks for a war with one still
+/// alive, so a last city never gets it (`92b64c`).
+const LAST_CITY_OFF_DENOUNCED: f64 = 20.0;
 /// `DiplomaticActions_XP2`, the same in its four rows: what asking for a
 /// promise costs in Favor, paid back when it is refused, and the Grievances of
 /// a refusal (`GrievancesForRefusal`) and of each thing done after one
@@ -1211,6 +1227,9 @@ const MILITARY_AID_REQUEST_GRIEVANCES_MIN: f64 = 200.0;
 /// the event boundary rather than recursively through `add_grievances`.
 const ALLIED_GRIEVANCE_SHARE: f64 = 0.50;
 const FRIEND_GRIEVANCE_SHARE: f64 = 0.25;
+/// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25: what is left of the two shares when
+/// Grievances stand between the two sides already.
+const PROVOKED_GRIEVANCE_PART: f64 = 0.25;
 
 /// One named declaration framework.  Values are expressed against the
 /// ordinary Formal War declaration, capture, and raze bases above.  Razing
@@ -1282,7 +1301,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
         "reconquest_war" | "reconquest" => CasusBelliProfile {
             id: "reconquest_war",
             declaration_multiplier: 0.0,
-            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too.
+            // `CaptureWarmongerPercent` and `RazeWarmongerPercent` are 0 too, for the
+            // cities that were ours.
             capture_multiplier: 0.0,
             raze_multiplier: 0.0,
         },
@@ -1296,6 +1316,8 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
             id: "liberation_war",
             declaration_multiplier: 0.0,
             capture_multiplier: 1.0,
+            // `RazeWarmongerPercent` 600, which no razed city is charged by: see
+            // `Game::war_profile_for`.
             raze_multiplier: 2.0,
         },
         "colonial_war" | "colonial" => CasusBelliProfile {
@@ -1336,11 +1358,9 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
 /// civilization has already run costs this many turns of Anarchy.
 pub const GOVERNMENT_BASE_ANARCHY_TURNS: u32 = 2;
 
-/// Extra damage a defender takes when a `force_retreat` attacker beats it and
-/// it has nowhere to withdraw to. Civilization VI's Winged Hussar deals its
-/// retreat damage in place of the move; cornering the loser is the punishment,
-/// not a reprieve.
-const FORCED_RETREAT_BLOCKED_DAMAGE: i32 = 10;
+/// Shipped `COMBAT_PUSHBACK_STRENGTH_MODIFIER`: how much stronger a `force_retreat`
+/// attacker strikes again at a unit that has nowhere to withdraw to.
+const FORCED_RETREAT_BLOCKED_STRENGTH: f64 = 10.0;
 /// Shipped `Eras_XP1.GameEraMinimumTurns`: every era is held open this many
 /// standard turns before the next one may begin, whatever the field has
 /// researched. It is the same 40 for every era in the table.
@@ -1367,18 +1387,34 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// within seven tiles of another. The nearest two stand eight apart.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
 
-/// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
-/// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
-/// at 85, 2 at 84) and strikes with the fraction: over 2,120 live previews the
-/// damage it names is this formula's to the point in 93%, and in 83% with the
-/// printed number (`docs/FIDELITY.md`, "The host's blow").
+/// Combat Strength a unit loses to its wounds: `WOUNDED_DAMAGE_MULTIPLIER`, 10,
+/// times the share of its health that is gone. The game reckons in 256ths and
+/// cuts the share to one before it multiplies, so 5 hit points lost cost 120/256
+/// and not half a point. Its preview prints the whole number (0 at 95, 1 at 94
+/// and at 85, 2 at 84) and the blow has the fraction (`docs/FIDELITY.md`, "The
+/// host's blow").
 #[inline]
 pub fn wounded_penalty(hp: i32) -> f64 {
-    f64::from(100 - hp.clamp(0, 100)) / 10.0
+    wounds_cost(100 - hp.clamp(0, 100))
+}
+
+/// [`wounded_penalty`] for so many hit points lost, which for an aircraft that is
+/// not coming back may be more than it had.
+#[inline]
+pub(crate) fn wounds_cost(lost: i32) -> f64 {
+    f64::from(10 * (lost.max(0) * 256 / 100)) / 256.0
 }
 
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
-    (base - wounded_penalty(hp)).max(0.0)
+    strength_in_a_blow(base, hp).max(0.0)
+}
+
+/// [`effective_strength`] as a blow is struck with it: below zero where the
+/// wounds take more than there is. The preview prints 0 for such a unit and
+/// strikes it as the weaker one it is.
+#[inline]
+pub fn strength_in_a_blow(base: f64, hp: i32) -> f64 {
+    base - wounded_penalty(hp)
 }
 
 /// What the stock host rolls for a blow between equals: a whole number, each of
@@ -1399,14 +1435,26 @@ pub const BLOW_MEAN: f64 = 29.5;
 /// The lowest and the highest blow as shares of the mean one.
 pub const BLOW_LOW_SHARE: f64 = BLOW_LOW / BLOW_MEAN;
 pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
-/// The natural logarithm of 1.04: a point of strength is 4% more damage,
-/// compounding (shipped `COMBAT_POWER_SCALING` 0.04).
-const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
+/// The shipped `COMBAT_POWER_SCALING`, 0.04, as the game holds it: 10 of 256.
+const BLOW_STEP: f64 = 10.0;
+/// More than any blow can take.
+const PAST_ANY_HEALTH: f64 = 100.0;
 
-/// How much harder than an even blow one lands at these strengths.
+/// How much harder than an even blow one lands at these strengths: `e` to the
+/// power of 0.04 for each point between them, reckoned in 256ths and cut to one
+/// at each step. A side with a strength of exactly 0 is not reckoned with at
+/// all: struck, it takes all a blow can take, and its own blow the least one can.
 #[inline]
 pub fn blow_scale(att: f64, def: f64) -> f64 {
-    ((att - def) * LN_BLOW_STEP).exp()
+    if def == 0.0 {
+        return PAST_ANY_HEALTH;
+    }
+    if att == 0.0 {
+        return 0.0;
+    }
+    // What a sum of strengths loses to binary fractions is far below a 256th.
+    let apart = ((att - def) * 256.0 + 1e-6).floor();
+    crate::math::exp((apart * BLOW_STEP / 256.0).floor() / 256.0)
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -1475,6 +1523,14 @@ pub fn damage_to_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
 }
 
+/// One blow on a city, as the two rolls it takes: one for the city behind the
+/// walls, one for the walls. The shipped library rolls each for itself
+/// (`370efc`), and 330 of 420 logged siege blows could not be one roll.
+pub fn blow_on_a_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> (i32, i32) {
+    let city = damage_to_city(att, def, parameters, rng);
+    (city, damage_to_city(att, def, parameters, rng))
+}
+
 /// [`damage`] with its roll taken at its mean: the blow a
 /// controller should expect without consuming the game RNG or rounding to a
 /// particular roll. Stated here, beside the roll it is the centre of, so the
@@ -1531,8 +1587,14 @@ pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Experiment only: the turn on which the measured seat meets everybody, with no map.
 pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: what each tile of the walk takes from an explorer's goal, in quarters of a tile uncovered.
+pub static SCOUT_WALK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+/// Experiment only: how many land scouts the measured seat wants up to turn 25, before the second city or after it.
+pub static FIRST_EYES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+/// Experiment only: from this turn, one free city for a measured seat that is down to this many cities.
+pub static RESERVE_CITY: std::sync::OnceLock<(u32, usize)> = std::sync::OnceLock::new();
 
 fn cube_round(q: f64, r: f64, s: f64) -> Pos {
     let mut rq = q.round();
@@ -1699,12 +1761,34 @@ impl Game {
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
     fn tree_cost(&self, cost: f64, era: usize, percent_ahead: f64) -> f64 {
-        let percent = match era.cmp(&self.world_era) {
+        let percent = self.era_cost_percent(era, percent_ahead);
+        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+    }
+
+    fn era_cost_percent(&self, era: usize, percent_ahead: f64) -> f64 {
+        // Standard Rules have one price: both rows came with Rise and Fall.
+        if !self.rules.has_ages() {
+            return 0.0;
+        }
+        match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
             std::cmp::Ordering::Greater => percent_ahead,
-        };
-        (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
+        }
+    }
+
+    /// The change to the price of a technology and of a civic, in percent, for
+    /// each era from the Ancient on. The page prices its two trees with it.
+    pub(crate) fn study_price_changes(&self) -> [Vec<f64>; 2] {
+        let techs = self
+            .rules
+            .parameters
+            .tech_cost_percent_change_after_game_era;
+        [techs, CIVIC_COST_PERCENT_AFTER_WORLD_ERA].map(|ahead| {
+            (0..ERA_NAMES.len())
+                .map(|era| self.era_cost_percent(era, ahead))
+                .collect()
+        })
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
@@ -2007,7 +2091,28 @@ impl Clone for VisionFrameCache {
 }
 
 impl HeightField {
-    const UNKNOWN: i16 = i16::MIN;
+    /// No height yet. Zero, so a new table is zeroed memory and nothing has to
+    /// write it: a board that is being rebuilt moves its geometry with every city
+    /// it places, and each time the tables start over.
+    const UNKNOWN: i16 = 0;
+
+    /// A height as a table holds it, one higher.
+    #[inline]
+    fn slot(height: i32) -> i16 {
+        height as i16 + 1
+    }
+
+    #[inline]
+    fn height(slot: i16) -> i32 {
+        i32::from(slot) - 1
+    }
+
+    #[inline]
+    fn grow(cache: &mut Vec<i16>, tiles: usize) {
+        if cache.len() < tiles {
+            *cache = vec![HeightField::UNKNOWN; tiles];
+        }
+    }
 
     fn none() -> HeightField {
         HeightField {
@@ -2034,9 +2139,7 @@ impl HeightField {
         if tiles == 0 {
             return None;
         }
-        if cache.is_empty() {
-            cache.resize(tiles, HeightField::UNKNOWN);
-        }
+        HeightField::grow(cache, tiles);
         Some(cache)
     }
 }
@@ -2050,13 +2153,60 @@ fn vision_key(parts: &[u64]) -> u64 {
 
 #[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut key = SEED;
+    let mut key = VisionKey::new();
     for part in parts {
-        key = (key ^ part).wrapping_mul(SEED);
-        key ^= key >> 29;
+        key = key.with(part);
     }
-    vision_avalanche(key)
+    key.done()
+}
+
+/// A [`vision_key`] whose parts come one at a time.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+#[derive(Clone, Copy)]
+struct VisionKey(u64);
+
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl VisionKey {
+    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    #[inline]
+    fn new() -> Self {
+        Self(Self::SEED)
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
+        Self(key ^ (key >> 29))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        vision_avalanche(self.0)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[derive(Clone, Copy)]
+struct VisionKey(civvis_foundation::residues::Stamp);
+
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+impl VisionKey {
+    #[inline]
+    fn new() -> Self {
+        Self(civvis_foundation::residues::Stamp::from(1))
+    }
+
+    #[inline]
+    fn with(self, part: u64) -> Self {
+        Self(self.0.with(part))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        self.0.spread()
+    }
 }
 
 /// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
@@ -2069,6 +2219,7 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
 /// the opposite way cancel about once in a million. Twelve-player Pangaea
 /// hit it on turn 160: two Cuirassiers stepped apart and the seat was
 /// handed the sight frame of where they had stood.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
@@ -2076,6 +2227,15 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
     key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     key ^ (key >> 33)
+}
+
+/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub(crate) fn vision_avalanche(key: u64) -> u64 {
+    civvis_foundation::residues::Stamp::from(0)
+        .with(key)
+        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -2540,6 +2700,12 @@ impl GovernorEffectTable {
             establish_turns,
             by_effect,
         }
+    }
+
+    /// The Governor with a title for `effect`, where the rules give it to one of them.
+    fn first_with(&self, effect: Name) -> Option<Name> {
+        let sources = self.by_effect.get(effect.id() as usize)?;
+        sources.first().map(|source| source.governor)
     }
 
     #[inline]
@@ -3799,13 +3965,9 @@ struct ZocMover<'a> {
 
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
-    path: Vec<Pos>,
     parent: Vec<u32>,
     seen: Vec<bool>,
-    distance: Vec<i32>,
-    astar_touched: Vec<usize>,
     bfs_touched: Vec<usize>,
     /// Dense movement-flood state. The old flood used a `BTreeMap<Pos, V>`
     /// for every relaxation; these vectors keep the same strict-improvement
@@ -4925,7 +5087,7 @@ pub struct Unit {
     /// What Natural Wonders and Comandante Generals taught the unit: bits of
     /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
-    pub wonder_lore: u8,
+    pub wonder_lore: u16,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
     /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -4940,6 +5102,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// Combat beliefs of a religion its owner did not found
+    /// (`game/borrowed_beliefs.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub shared_beliefs: Vec<Name>,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
@@ -5602,7 +5768,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
-    use super::{vision_key, Arc, City, IdMap};
+    use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -5628,45 +5794,33 @@ mod city_roster {
 
         #[inline]
         fn of(city: &City) -> Self {
-            let mut geom = vision_key(&[
-                Self::CITY_GEOM_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.encampment_pillaged as u64,
-                city.districts.len() as u64,
-                city.wonders.len() as u64,
-            ]);
+            let place = |(q, r): Pos| (u64::from(q as u32) << 32) | u64::from(r as u32);
+            let mut geom = VisionKey::new()
+                .with(Self::CITY_GEOM_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(u64::from(city.encampment_pillaged))
+                .with(city.defending_districts.len() as u64)
+                .with(city.districts.len() as u64)
+                .with(city.wonders.len() as u64);
             for state in &city.defending_districts {
-                geom = vision_key(&[
-                    geom,
-                    state.pos.0 as u64,
-                    state.pos.1 as u64,
-                    state.pillaged as u64,
-                ]);
+                geom = geom.with(place(state.pos)).with(u64::from(state.pillaged));
             }
             for (district, position) in city.districts.iter() {
-                geom = vision_key(&[
-                    geom,
-                    district.id() as u64,
-                    position.0 as i64 as u64,
-                    position.1 as i64 as u64,
-                ]);
+                geom = geom.with(u64::from(district.id())).with(place(*position));
             }
-            let mut owned = vision_key(&[
-                Self::CITY_OWNED_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.owned_tiles.len() as u64,
-            ]);
-            for position in &city.owned_tiles {
-                owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
+            let mut owned = VisionKey::new()
+                .with(Self::CITY_OWNED_BASE)
+                .with(u64::from(city.id))
+                .with(place(city.pos))
+                .with(city.owned_tiles.len() as u64);
+            for &position in &city.owned_tiles {
+                owned = owned.with(place(position));
             }
             Self {
                 owner: city.owner,
-                geom,
-                owned,
+                geom: geom.done(),
+                owned: owned.done(),
             }
         }
     }
@@ -6668,7 +6822,7 @@ pub struct HostMaintenance {
 /// The four location classes used for passive unit healing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HealingLocation {
-    District,
+    CityCenter,
     FriendlyTerritory,
     NeutralTerritory,
     EnemyTerritory,
@@ -6677,7 +6831,7 @@ pub enum HealingLocation {
 impl HealingLocation {
     pub fn rate(self) -> i32 {
         match self {
-            HealingLocation::District => 20,
+            HealingLocation::CityCenter => 20,
             HealingLocation::FriendlyTerritory => 15,
             HealingLocation::NeutralTerritory => 10,
             HealingLocation::EnemyTerritory => 5,
@@ -7064,6 +7218,15 @@ pub struct City {
     pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
+    /// The Production each finished district was placed at, at this game's speed.
+    /// Repairing one costs a quarter of it. A district that is not listed, as on a
+    /// live board or in an older save, is repaired at its bare price.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_prices: Vec<(Name, f64)>,
+    /// Pillaged buildings that a nuclear strike hit. It cancels the city's work on
+    /// them, three quarters of the repair included, so they are paid for in full.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub repaid_buildings: BTreeSet<Name>,
     #[serde(default)]
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
@@ -7091,6 +7254,9 @@ pub struct City {
     pub encampment_extra_strikes_used: i32,
     #[serde(default)]
     pub encampment_last_attacked: u32,
+    /// What it fights and builds with while it is a Free City.
+    #[serde(default)]
+    pub rebels: Option<Box<loyalty::rebels::Rebels>>,
     #[serde(default)]
     pub encampment_pillaged: bool,
     /// The City Center itself lies in ruins: it heals nothing, and its
@@ -7138,12 +7304,12 @@ pub struct City {
     /// until the former owner is eliminated or the city is ceded/returned.
     #[serde(default)]
     pub occupied_from: Option<usize>,
-    /// The population- and casus-adjusted grievance incurred when this city
-    /// was occupied. A peace settlement charges the same amount again if the
-    /// current owner keeps it, while returning it clears that first charge.
-    /// Older saves predate the split accounting and safely omit this value.
-    #[serde(default)]
-    pub occupation_grievance: Option<f64>,
+    /// What each civilization was charged against the owner for taking this city, a
+    /// former owner's friends and allies with their own shares. The peace that leaves it
+    /// with the owner charges each the same again, and giving it away in a deal takes
+    /// that off. It goes when the city changes hands any other way.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub occupation_charges: BTreeMap<usize, f64>,
     /// The owner took this city in war and has held it since, treaty or not.
     /// A city won over by Loyalty, traded or freed is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -7579,6 +7745,9 @@ pub struct EmergencyProposal {
     /// does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub called_by: Option<usize>,
+    /// Who had the city before it was occupied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_from: Option<usize>,
 }
 
 /// A passed Emergency. A member's contributions are its score
@@ -7600,7 +7769,8 @@ pub struct Emergency {
     /// The faith a Religious Emergency's Holy City was turned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub religion: Option<String>,
-    /// Turns that city has been off that faith since.
+    /// Turns that city has been off that faith since. In every other kind 1
+    /// once the target has lost the city, if only for a moment.
     #[serde(default, skip_serializing_if = "is_unset_turn")]
     pub turns_held: u32,
 }
@@ -7622,6 +7792,16 @@ pub struct HostCompetition {
     /// from a lead of our own. `None` where nobody else's score is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rival: Option<f64>,
+}
+
+/// A scored competition a live game has finished: the scores at the end, by the
+/// host's player ids, and which of them is ours.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostResult {
+    pub kind: String,
+    pub turn: u32,
+    pub scores: BTreeMap<usize, f64>,
+    pub us: usize,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -7653,9 +7833,6 @@ pub enum CompetitionScoreSource {
     /// The eight `WORLDS_FAIR_SCORE_GPP_*` rows, `ScoreAmount="1"` for every
     /// class: one point per Great Person Point generated, each turn.
     GreatPersonPointsPerTurn,
-    /// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR`, `FromFavor="true"`
-    /// `ScoreAmount="1"`: one point per Diplomatic Favor generated, each turn.
-    DiplomaticFavorPerTurn,
     /// `FromDistrict`: `amount` each turn for every city holding the district.
     DistrictPerTurn { district: &'static str, amount: f64 },
     /// `FromBuilding`: `amount` each turn for every city holding the building.
@@ -7664,7 +7841,7 @@ pub enum CompetitionScoreSource {
     /// `ScoreAmount="1"`, "Having CO2 emissions much lower than the biggest
     /// CO2 polluter"): each turn, one point for every unit of CO2 the member
     /// that emitted the most this turn emitted over this one, so the biggest
-    /// polluter scores nothing.
+    /// polluter scores nothing. The library reads the same (`50c294`).
     ///
     /// The data never says how much lower, so it was read off the live
     /// host's own scores (2026-12-15). In the one live Climate Accords whose
@@ -7681,6 +7858,11 @@ pub enum CompetitionScoreSource {
     /// war lost exactly the shipped 30 (Send Aid) or 200 (Send Military Aid) a
     /// turn, from the turn the war began; see `docs/FIDELITY.md`.
     WarWithTargetPerTurn { cost: f64 },
+    /// `FromBadCO2Footprint`, "Generating CO2 will reduce your score": each turn, `cost`
+    /// for every point of CO2 the member emitted over the average civilization, cut to
+    /// a whole number. The row says -400, and the library takes a thousandth of it
+    /// (`50c450`).
+    Co2AboveTheAverage { cost: f64 },
 }
 
 /// The event that seats a native scored competition.
@@ -7713,10 +7895,6 @@ struct NativeCompetitionSpec {
     lockout: u32,
     minimum_world_era: usize,
     maximum_world_era: Option<usize>,
-    /// A civilization ability the game must contain before this competition
-    /// exists at all — the emergency's
-    /// `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`.
-    required_civilization_ability: Option<&'static str>,
 }
 
 impl NativeCompetitionSpec {
@@ -8202,9 +8380,6 @@ pub struct WarRecord {
     pub participants: Vec<WarParticipation>,
     #[serde(default)]
     pub peace_terms: Vec<WarPeace>,
-    /// What peace gives back for captured cities their captor has not kept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub capture_refunds: Vec<CaptureRefund>,
     pub highlights: Vec<WarHighlight>,
     /// Recent places where this front saw action, oldest first.  The bounded
     /// tail describes the current theater while a war is active and becomes a
@@ -8212,18 +8387,6 @@ pub struct WarRecord {
     #[serde(default)]
     pub theater: Vec<WarTheaterSite>,
 }
-
-/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`: Grievances `former` holds
-/// against `captor` for a city `captor` took and then lost.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
-pub struct CaptureRefund {
-    pub former: usize,
-    pub captor: usize,
-    pub amount: f64,
-}
-
-// `WarRecord` is `Eq`, and a charge is never NaN.
-impl Eq for CaptureRefund {}
 
 /// Metadata shared by every front opened from one declaration.
 struct WarDeclaration {
@@ -8258,7 +8421,6 @@ impl WarRecord {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
-            capture_refunds: Vec::new(),
             highlights: declared_front
                 .then(|| WarHighlight {
                     turn,
@@ -8710,7 +8872,7 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+/// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
 const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
@@ -8758,13 +8920,14 @@ fn rule_hot_bit(key: &str) -> u16 {
                 RULE_HOT_GREAT_WORK
             } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
                 match rest {
-                    b"oil_per_turn" => RULE_HOT_GP_OIL,
+                    b"oil_per_turn" | b"reveals_oil" => RULE_HOT_GP_OIL,
                     b"library_science" => RULE_HOT_GP_LIBRARY,
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold"
+                    | b"city_state_route_faith"
                     | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
                     b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
@@ -9142,15 +9305,22 @@ pub struct Player {
     /// deterministic save/replay diagnostics.
     #[serde(default)]
     pub power_fuel_consumed: CowMap<String, f64>,
-    /// Cumulative CO2 emitted by this civilization's power generation.
+    /// Cumulative CO2 this civilization's fuel gave off, less what it recaptured.
     #[serde(default)]
     pub co2_emissions: f64,
-    /// The CO2 this civilization emitted on its own last turn: strategic
-    /// resource upkeep and power-plant fuel, what `co2_emissions` grew by.
+    /// What `co2_emissions` grew by over the last whole turn of the world, below
+    /// nothing after a recapture (`Game::count_emissions`).
     /// The Climate Accords score a member against the biggest polluter's
     /// (`CompetitionScoreSource::Co2BelowThePolluter`).
     #[serde(default)]
     pub co2_this_turn: f64,
+    /// `co2_emissions` when the world last counted it; none before its first count.
+    #[serde(default)]
+    pub co2_counted: Option<f64>,
+    /// Units of each fuel burnt so far, a unit's at its share: carbon comes in whole
+    /// ones (`Game::give_off_carbon`).
+    #[serde(default)]
+    pub fuel_burnt: BTreeMap<Name, f64>,
     pub explored: crate::explored_set::ExploredSet,
     /// Whether this civilization's own knowledge has ever run the whole way
     /// round the world — see [`Game::update_world_lap`]. Once a people have
@@ -9225,8 +9395,17 @@ pub struct Player {
     /// Congress and mod-defined systems use this for Civ VI's
     /// `ATTACH_MODIFIER_TO_PLAYERTYPE`; the IDs resolve through
     /// `rules.modifiers` and survive save/load.
+    ///
+    /// Interned names, in the order of their text: a name is written and read
+    /// as its text and sorts by it, so a save and the order the bundles are
+    /// summed in are what a set of strings gave. What differs is the lookup.
+    /// Every question about a seat's bundles finds each in `rules.modifiers`,
+    /// and by text that hashed and compared the name each time: with the
+    /// five rivals of a `--rival-mod` field carrying bundles it was a fifth of
+    /// a whole Deity game's processor time (`docs/SIMULATOR_PERFORMANCE.md`,
+    /// 2026-12-26). By interned name it is one read of an array.
     #[serde(default)]
-    pub attached_modifiers: CowSet<String>,
+    pub attached_modifiers: CowSet<Name>,
     #[serde(default)]
     pub influence: f64,
     #[serde(default)]
@@ -9246,6 +9425,10 @@ pub struct Player {
     pub holy_city: Option<u32>,
     #[serde(default)]
     pub religion_beliefs: Vec<Name>,
+    /// Beliefs of other founders' religions that Mvemba a Nzinga has a founder's
+    /// share in (`game/borrowed_beliefs.rs`).
+    #[serde(default)]
+    pub borrowed_beliefs: Vec<Name>,
     /// Optional Secret Societies game-mode membership. The three society
     /// replacement buildings in this ruleset are gated by this choice.
     #[serde(default)]
@@ -9267,8 +9450,8 @@ pub struct Player {
     pub empty_roster_places: Vec<u16>,
     /// The plots of other players' land this player's Builders have improved,
     /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
-    /// Ski Resort there goes to the builder's Capital
-    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
     /// counts is asked of the plot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub improved_abroad: Vec<Pos>,
@@ -9510,6 +9693,8 @@ impl Player {
             power_fuel_consumed: CowMap::new(),
             co2_emissions: 0.0,
             co2_this_turn: 0.0,
+            co2_counted: None,
+            fuel_burnt: BTreeMap::new(),
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
@@ -9541,6 +9726,7 @@ impl Player {
             religion: None,
             holy_city: None,
             religion_beliefs: Vec::new(),
+            borrowed_beliefs: Vec::new(),
             secret_society: None,
             prophet_pending: false,
             underbuilt_districts: None,
@@ -9676,6 +9862,11 @@ pub enum Action {
     PerformConcert {
         unit: u32,
     },
+    /// Use a Great General or a Great Admiral where they stand. See
+    /// `game/great_commanders/field.rs`.
+    RetireGreatPerson {
+        unit: u32,
+    },
     /// Pay Gold to turn an obsolete unit into its successor, keeping its
     /// experience and same-class promotions.
     UpgradeUnit {
@@ -9707,6 +9898,12 @@ pub enum Action {
     },
     /// Spec Ops jump out of a plane over `to`.
     Paradrop {
+        unit: u32,
+        to: Pos,
+    },
+    /// A Giant Death Robot with Enhanced Mobility jumps to `to`, over whatever
+    /// lies between.
+    Jump {
         unit: u32,
         to: Pos,
     },
@@ -10585,7 +10782,7 @@ pub fn seat_civs(
     }
     let stock: Vec<&str> = roster
         .into_iter()
-        .filter(|civ| !taken.contains(*civ))
+        .filter(|civ| known.contains(&Name::new(civ)) && !taken.contains(*civ))
         .collect();
     assert!(
         !stock.is_empty(),
@@ -10726,9 +10923,10 @@ pub enum PlayOnMode {
     UntilNextVictory,
     /// Keep the world live no matter which later victory requirements are met.
     Indefinite,
-    /// Every civilization left plays on until only one remains. Nothing else
-    /// can end the world: every other result is refused and no two
-    /// civilizations can be at peace, so the survivor is the only verdict.
+    /// Every civilization left plays on until one owns every city on the map,
+    /// the city-states' and the Free Cities' among them. Nothing else can end
+    /// the world: every other result is refused and no two civilizations can
+    /// be at peace, so the survivor is the only verdict.
     LastCivStanding,
 }
 
@@ -10767,7 +10965,7 @@ pub struct Decided {
     /// The turn the victory was declared on, not the turn play resumed.
     pub turn: u32,
     /// What ends this continuation: the next distinct result, nothing, or
-    /// the last civilization left standing.
+    /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
 }
@@ -10797,7 +10995,7 @@ pub const DRAW_RESULT: &str = "draw";
 /// checkboxes, so it is not one of [`VictoryConditions::NAMES`]: the flag is
 /// an arena objective, and only a battle set up around one can end this way.
 pub const FLAG_VICTORY: &str = "flag";
-/// The result of a world played on until one civilization was left. It is not
+/// The result of a world played on until one civilization owned every city. It is not
 /// one of [`VictoryConditions::NAMES`] either: no lobby checkbox asks for it,
 /// and only playing on to it can lead here.
 pub const LAST_CIV_VICTORY: &str = "last_civ_standing";
@@ -11060,9 +11258,10 @@ pub struct HostMirror {
     /// the host type separate preserves identity without claiming their rules
     /// have been folded into the modeled civilization.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
-    /// The Great Generals, Great Admirals and Comandante Generals the host
-    /// shows this seat, which help the units beside them. Empty in native
-    /// games, where a Great Person is used the turn it is recruited.
+    /// The Great Generals, Great Admirals and Comandante Generals on the map,
+    /// which help the units beside them. The host shows them to a live board;
+    /// a simulated game keeps the list in step with its units
+    /// (`game/great_commanders/field.rs`).
     pub great_commanders: Arc<Vec<GreatCommander>>,
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
@@ -11183,8 +11382,8 @@ pub struct HostMirror {
     /// host reads their selections off `GetReview`; a native game resolves
     /// the session itself, so the self-play harness names the seats our
     /// strategies play and [`Game::join_the_cast`] does the same move at
-    /// resolution. The control mod calls no Special Session and votes on no
-    /// hostile Emergency, so these seats do neither. Empty everywhere else:
+    /// resolution. As in the control mod, these seats ask only for their
+    /// own disaster aid and vote on no hostile Emergency. Empty everywhere else:
     /// nothing changes. Not carried in a save.
     pub congress_host_joiners: BTreeSet<usize>,
     /// Seats that sign no friendship and no alliance with each other, as the
@@ -11522,10 +11721,6 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
-    /// The host's own seats play RHAI v5, by the mod id the game reported at
-    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
-    /// reconstruction. Not carried in a save: the run's seat event has it.
-    pub rivals_play_rhai_5: bool,
     /// Civ VI pays computer players Prince yields and combat XP even when
     /// the mirrored seat has yet to meet a human. Self-play leaves this off.
     pub(crate) host_prince_bonuses: bool,
@@ -11780,6 +11975,12 @@ pub struct Game {
     /// The view's rival cities carry no buildings. Empty on the committed
     /// board. See `player_view/concert_halls.rs`.
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the city each idle Spy abroad stands in and
+    /// what it may start there. The view's rival cities carry no districts,
+    /// works or technologies, and the game lists its operations to the player
+    /// all the same. Empty on the committed board. See
+    /// [`Game::spy_menus_abroad`].
+    spy_menus: BTreeMap<u32, (u32, Vec<Action>)>,
     /// On a seat's decision view, the seat and the Luxuries it enjoys that
     /// the view's own tiles do not show: its client city-states'. `None` on
     /// the committed board. See `player_view/client_luxuries.rs`.
@@ -11800,6 +12001,10 @@ pub struct Game {
     /// maintenance keeps those branches from copying fog memory and doing
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
+    /// The mirror rebuilds this board and writes seat 0's memory of it when it
+    /// stands. What its cities and units see on their way there is explored and
+    /// counted for the turn, but not remembered.
+    memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
     /// Key into `rules.difficulties`. Prince is the unhandicapped reference.
@@ -11987,11 +12192,15 @@ pub struct Game {
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
-    /// What the ground keeps (`antiquities.rs`): the first event on each plot
-    /// until the sites are laid, and after that what lies at each site.
+    /// What lies at each Antiquity Site and Shipwreck (`antiquities.rs`).
     pub antiquities: CowMap<Pos, Antiquity>,
-    /// Whether the Antiquity Sites and Shipwrecks have been laid.
+    /// The first event on each plot that may leave an Antiquity Site, and with
+    /// `true` the first ship to go down there, until those are laid.
+    pub past_events: CowMap<(Pos, bool), PastEvent>,
+    /// Whether the Antiquity Sites have been laid.
     pub antiquities_laid: bool,
+    /// Whether the Shipwrecks have been laid.
+    pub wrecks_laid: bool,
     pub routes: Vec<TradeRoute>,
     /// The way each route's Trader walks (`trade_routes/range.rs`).
     pub route_ways: Vec<RouteWay>,
@@ -12189,9 +12398,10 @@ enum Fertility {
     Culture,
 }
 
-/// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
+/// The percentage of the map's volcanoes awake at each intensity at which one
+/// goes back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to
+/// Hyperreal.
+const ACTIVE_VOLCANO_PERCENT: [usize; 5] = [45, 60, 70, 80, 95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
@@ -12542,18 +12752,57 @@ impl Game {
             for other in 0..self.players.len() {
                 let there = &self.players[other];
                 if other != pid && there.alive && !there.is_barbarian && !there.is_free_city && !self.has_met(pid, other) {
-                    self.record_contact_in_sight(pid, other);
+                    self.record_contact_in_sight(pid, other, |_| None);
                 }
             }
         }
+        if self.turn <= 60 && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("SCOUTS").is_some() {
+            let eyes: Vec<String> = self.player_unit_ids(pid).iter().map(|u| &self.units[u])
+                .filter(|u| self.rules.units[u.kind].promotion_class == "recon")
+                .map(|u| {
+                    let fresh = self.map.tiles.keys().filter(|p| self.wdist(u.pos, **p) <= 8 && !self.players[pid].explored.contains(*p)).count();
+                    let foes = self.units.values().filter(|v| v.owner != pid && self.wdist(v.pos, u.pos) <= 3 && self.players[v.owner].is_barbarian).count();
+                    format!("{{\"id\":{},\"kind\":\"{}\",\"pos\":[{},{}],\"hp\":{},\"fresh8\":{},\"foes3\":{},\"fort\":{}}}", u.id, u.kind, u.pos.0, u.pos.1, u.hp, fresh, foes, u.fortify_turns)
+                }).collect();
+            eprintln!("SCOUTS {{\"seed\":{},\"turn\":{},\"seen\":{},\"cities\":{},\"eyes\":[{}]}}", self.seed, self.turn, self.players[pid].explored.len(), self.player_city_ids(pid).len(), eyes.join(","));
+        }
+        if [5, 10, 15, 20, 30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive && std::env::var_os("EYES").is_some() {
+            let home = self.player_city_ids(pid).first().map(|c| self.cities[c].pos);
+            let mut land: HashSet<Pos> = HashSet::new();
+            let mut queue: Vec<Pos> = home.into_iter().collect();
+            while let Some(at) = queue.pop() {
+                if land.insert(at) {
+                    for next in self.map.neighbors(at) {
+                        if self.map.get(next).is_some_and(|t| !self.rules.is_water(t) && self.rules.is_passable(t)) && !land.contains(&next) { queue.push(next); }
+                    }
+                }
+            }
+            let charted = self.players[pid].explored.len() as f64 / self.map.tiles.len() as f64;
+            let land_charted = land.iter().filter(|p| self.players[pid].explored.contains(*p)).count() as f64 / land.len().max(1) as f64;
+            let recon: Vec<(String, bool, bool)> = self.player_unit_ids(pid).iter().map(|u| &self.units[u]).filter(|u| self.rules.units[u.kind].promotion_class == "recon").map(|u| (u.kind.to_string(), self.is_embarked(u), land.contains(&u.pos))).collect();
+            let ships = self.player_unit_ids(pid).iter().filter(|u| self.rules.units[self.units[*u].kind].domain.as_deref() == Some("sea")).count();
+            let mut who = [[0u32; 2]; 4];
+            for p in &self.players {
+                if p.id == pid || p.is_barbarian || p.is_free_city || !p.alive { continue; }
+                let Some(seat) = self.player_city_ids(p.id).first().map(|c| self.cities[c].pos) else { continue; };
+                let i = usize::from(p.is_minor) * 2 + usize::from(!land.contains(&seat));
+                who[i][0] += 1; who[i][1] += u32::from(self.has_met(pid, p.id));
+            }
+            eprintln!("EYES {{\"seed\":{},\"turn\":{},\"charted\":{:.3},\"land_charted\":{:.3},\"land\":{},\"recon\":{},\"afloat\":{},\"ships\":{},\"who\":{:?}}}", self.seed, self.turn, charted, land_charted, land.len(), recon.len(), recon.iter().filter(|r| r.1).count(), ships, who);
+        }
         if [30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
             let met = |minor: bool| self.players.iter().filter(|p| p.id != pid && p.alive && p.is_minor == minor && !p.is_barbarian && !p.is_free_city && self.has_met(pid, p.id)).count() as i64;
-            let facts = [("majors", met(false)), ("minors", met(true))];
+            let facts = [("majors", met(false)), ("minors", met(true)), ("tiles", self.players[pid].explored.len() as i64)];
             for (who, count) in facts {
                 self.players[pid].counters.insert(format!("met:{who}:{}", self.turn), count);
             }
         }
-        if FAR_CITY_GIFT.get() != Some(&self.turn)
+        let reserve = RESERVE_CITY.get().is_some_and(|&(turn, cities)| {
+            self.turn >= turn
+                && self.player_city_ids(pid).len() <= cities
+                && !self.players[pid].counters.contains_key("gift:home")
+        });
+        if (FAR_CITY_GIFT.get() != Some(&self.turn) && !reserve)
             || !self.is_handicap_exempt(pid)
             || !self.players[pid].alive
         {
@@ -12598,7 +12847,9 @@ impl Game {
                 ((rival.min(18), -home, i32::from(fresh) * 2 + i32::from(coast)), at, home, rival)
             })
             .filter(|(_, at, home, _)| {
-                if FAR_CITY_NEAR.get().is_some() {
+                if reserve {
+                    *home <= 12 && self.players[pid].explored.contains(at)
+                } else if FAR_CITY_NEAR.get().is_some() {
                     *home <= 10 && self.players[pid].explored.contains(at) && same_land.contains(at)
                 } else {
                     *home <= 25
@@ -12611,12 +12862,13 @@ impl Game {
                 ("gift:rival", i64::from(rival)),
                 ("gift:same-land", i64::from(same_land.contains(&at))),
                 ("gift:charted", i64::from(self.players[pid].explored.contains(&at))),
+                ("gift:turn", i64::from(self.turn)),
             ];
             self.found_city_for(pid, at, None);
             for (key, value) in facts {
                 *self.players[pid].counters.entry(key.into()).or_insert(0) = value;
             }
-        } else {
+        } else if !reserve {
             *self.players[pid].counters.entry("gift:home".into()).or_insert(0) = -1;
         }
     }
@@ -12625,18 +12877,12 @@ impl Game {
         self.handicap_exempt.contains(&pid)
     }
 
-    /// One of the four space projects a Science victory is built from.
+    /// One of the launches a Science victory is built from.
     pub fn is_space_project(project: &str) -> bool {
-        matches!(
-            project,
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-        )
+        crate::rules::space_race::LAUNCHES.contains(&project)
     }
 
-    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Projects.SpaceRace includes the launches and both laser stations.
     /// Train Astronauts uses the same district but has SpaceRace = 0.
     pub(crate) fn is_space_race_project(project: &str) -> bool {
         Self::is_space_project(project)
@@ -13812,13 +14058,15 @@ impl Game {
             .is_some_and(|tile| tile.fallout_until > self.turn)
     }
 
-    /// Stock Gold price of a plot whose ring base is `base` (50 through ring
-    /// two, 75 in ring three). Civ VI uses the farther-advanced research tree,
+    /// Stock Gold price of a plot `ring` tiles from its city: 25 a ring
+    /// (`2e4fec`). Civ VI uses the farther-advanced research tree,
     /// truncates it to a whole percent, applies its 1x-5x progression, scales
     /// for game speed, rounds down to 5 Gold, and only then applies Land
-    /// Surveyors/Expropriation. That order is observable on Marathon, where a
-    /// 20% discount leaves prices divisible by four rather than five.
-    pub fn tile_purchase_cost(&self, pid: usize, base: f64) -> f64 {
+    /// Surveyors/Expropriation, down to a whole number. That order is
+    /// observable on Marathon, where a 20% discount leaves prices divisible by
+    /// four rather than five.
+    pub fn tile_purchase_cost(&self, pid: usize, ring: i32) -> f64 {
+        let base = f64::from(25 * ring);
         let progressed = base * (1.0 + 4.0 * self.game_progress_ratio(pid));
         let speed_scaled = self.game_speed.scale(progressed);
         let rounded = (speed_scaled / 5.0 + 1e-9).floor() * 5.0;
@@ -13826,17 +14074,27 @@ impl Game {
         let treaty = self.congress_side_on("border_control_treaty", pid);
         let discount =
             (discount - treaty.map_or(0.0, |side| side.tile_price_pct)).clamp(0.0, 100.0);
-        rounded * (1.0 - discount / 100.0)
+        (rounded * (1.0 - discount / 100.0) + 1e-9).floor()
     }
 
     /// What the cheapest plot can cost `pid`: none is sold for less. Zero
     /// where a host quotes its own prices.
     pub(crate) fn least_plot_price(&self, pid: usize) -> f64 {
         if self.host_plot_purchases.is_empty() {
-            self.tile_purchase_cost(pid, 50.0)
+            self.tile_purchase_cost(pid, 1)
         } else {
             0.0
         }
+    }
+
+    /// Whether `seat` can see that `pos` is another player's though the city it
+    /// belongs to is not one it knows. Such a tile names no city on the seat's
+    /// board (`player_view`, "Unseen city borders redact `owner_city`"), so a
+    /// rule that reads the city alone takes it for free land. On a board that
+    /// is no seat's observation both lists are empty and every tile has its city.
+    pub(crate) fn is_seen_to_be_anothers(&self, seat: usize, pos: Pos) -> bool {
+        self.observed_by.is_none_or(|observer| observer == seat)
+            && (self.closed_borders.contains(&pos) || self.unseen_major_borders.contains(&pos))
     }
 
     /// The observed native price for annexing `pos` to `cid`, or the ordinary
@@ -13850,6 +14108,7 @@ impl Game {
             // `CanAnnexTilesWithGold` is a full-civilization privilege.
             || !self.annexes_tiles_with_own_yields(pid)
             || tile.owner_city.is_some()
+            || self.is_seen_to_be_anothers(pid, pos)
             || !self.players.get(pid)?.explored.contains(&pos)
         {
             return None;
@@ -13867,15 +14126,13 @@ impl Game {
         {
             return None;
         }
-        let base = match self.wdist(city.pos, pos) {
-            // Ring one is normally granted on foundation. It can become
-            // neutral after a neighboring city is razed, and then uses the
-            // same base price as ring two.
-            1 | 2 => 50.0,
-            3 => 75.0,
-            _ => return None,
-        };
-        let price = self.tile_purchase_cost(pid, base);
+        // Ring one is normally granted on foundation. It can become neutral
+        // after a neighboring city is razed.
+        let ring = self.wdist(city.pos, pos);
+        if !(1..=3).contains(&ring) {
+            return None;
+        }
+        let price = self.tile_purchase_cost(pid, ring);
         Some(if self.has_last_best_west(pid) {
             Self::last_best_west_plot_price(price, tile.terrain)
         } else {
@@ -14116,7 +14373,7 @@ impl Game {
                 }
             }
             self.break_promises_on_conversion(pid, target_owner);
-            self.call_religious_emergency(pid, cid, &religion);
+            self.call_religious_emergency(cid, &religion);
             if self.grants_city_state_unique_bonus(pid, "Fez")
                 && self.players[pid].religion.as_deref() == Some(religion.as_str())
             {
@@ -14148,32 +14405,58 @@ impl Game {
         unit.religion.is_some() && unit.religion == self.players[pid].religion
     }
 
+    /// Whether a soldier of `pid`'s on its tile may condemn `target`: an enemy's
+    /// religious unit, or anybody's of a Religion the World Congress outlawed.
+    pub(in crate::game) fn is_heretic_to(&self, pid: usize, target: &Unit) -> bool {
+        let outlawed =
+            |religion: &str| self.congress_effect_active("world_religion", "B", religion);
+        target.owner != pid
+            && self.rules.units[target.kind].class == "religious"
+            && !self.founded_the_faith_of(pid, target)
+            && (self.is_at_war(pid, target.owner)
+                || target.religion.as_deref().is_some_and(outlawed))
+    }
+
+    /// The order names one heretic, and every other on the tile goes too (`fb8098`).
     fn do_condemn_heretic(&mut self, pid: usize, uid: u32, target_id: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         let target = self
             .units
             .get(&target_id)
-            .cloned()
             .ok_or_else(|| "no such religious unit".to_string())?;
-        let congress_condemnation = target
-            .religion
-            .as_deref()
-            .is_some_and(|religion| self.congress_effect_active("world_religion", "B", religion));
         if self.rules.units[unit.kind].class != "military"
             || self.is_embarked(&unit)
-            || self.rules.units[target.kind].class != "religious"
-            || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
-            || self.founded_the_faith_of(pid, &target)
+            || !self.is_heretic_to(pid, target)
             || unit.pos != target.pos
             || unit.moves_left <= 0.0
         {
             return Err("cannot condemn that unit".into());
         }
-        let religion = target
-            .religion
-            .clone()
-            .ok_or_else(|| "target has no religion".to_string())?;
-        self.remove_unit(target_id);
+        if target.religion.is_none() {
+            return Err("target has no religion".into());
+        }
+        let heretics: Vec<Unit> = self
+            .unit_ids_at(unit.pos)
+            .iter()
+            .map(|other| &self.units[other])
+            .filter(|other| other.religion.is_some() && self.is_heretic_to(pid, other))
+            .cloned()
+            .collect();
+        for heretic in &heretics {
+            self.condemn(pid, heretic);
+        }
+        let unit = self.units.get_mut(&uid).unwrap();
+        unit.moves_left = 0.0;
+        unit.acted = true;
+        self.check_religious_victory();
+        Ok(())
+    }
+
+    fn condemn(&mut self, pid: usize, heretic: &Unit) {
+        let Some(religion) = heretic.religion.as_deref() else {
+            return;
+        };
+        self.remove_unit(heretic.id);
         // The loss side of the raid ledger. A condemned Missionary is removed
         // here rather than through `record_kill` or `resolve_entered_units`,
         // so until 2026-08-24 the barbarians could wipe a whole religious
@@ -14181,29 +14464,24 @@ impl Game {
         // `is_barbarian`; only the true barbarian seat's blows count.
         if self.players[pid].is_barbarian && !self.players[pid].is_free_city {
             bump(
-                &mut self.players[target.owner],
+                &mut self.players[heretic.owner],
                 "religious_lost_to_barbarians",
             );
         }
         bump(
             &mut self.players[pid],
-            &format!("condemned:{}", target.kind),
+            &format!("condemned:{}", heretic.kind),
         );
         self.religious_combat_pressure(
             None,
-            &religion,
-            target.pos,
+            religion,
+            heretic.pos,
             religion::RELIGIOUS_COMBAT_RADIUS,
             self.rules.parameters.religion_spread_unit_capture,
         );
-        if self.congress_effect_active("world_religion", "B", &religion) {
+        if self.congress_effect_active("world_religion", "B", religion) {
             self.players[pid].diplomatic_favor += 25.0;
         }
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = 0.0;
-        unit.acted = true;
-        self.check_religious_victory();
-        Ok(())
     }
 
     fn do_remove_heresy(&mut self, pid: usize, uid: u32) -> Result<(), String> {
@@ -14300,15 +14578,7 @@ impl Game {
         let targets: Vec<u32> = self.player_city_ids(pid);
         // Exodus of the Evangelists pays for the first time each city takes
         // the founder's religion; only `targets` receive pressure below.
-        let before: Vec<(u32, Option<String>)> = targets
-            .iter()
-            .map(|&cid| {
-                (
-                    cid,
-                    self.city_religion(&self.cities[&cid]).map(str::to_string),
-                )
-            })
-            .collect();
+        let before = self.religions_of(&targets);
         let mut route_religions: Vec<(String, f64)> = Vec::new();
         for cid in targets {
             let cpos = self.cities[&cid].pos;
@@ -14391,6 +14661,7 @@ impl Game {
             }
         }
         self.award_conversion_era_score(&before);
+        self.answer_for_turned_holy_cities(&before);
         self.check_religious_victory();
     }
 
@@ -14627,7 +14898,7 @@ impl Game {
     /// What `u` is struck at in any fight if it is embarked.
     fn struck_afloat(&self, u: &Unit) -> Option<f64> {
         self.is_embarked(u)
-            .then(|| effective_strength(self.strength_afloat(u), u.hp))
+            .then(|| strength_in_a_blow(self.strength_afloat(u), u.hp))
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
@@ -14947,7 +15218,8 @@ impl Game {
             "uranium" => ("nuclear_power_plant", "uranium_per_power", 3),
             _ => return None,
         };
-        let effects = &self.rules.buildings[plant].effects;
+        // The rule sets without Power have no plant that burns the fuel.
+        let effects = &self.rules.buildings.get(plant)?.effects;
         let fuel_per_power = effects.get(consumption_key).copied().unwrap_or(0.0);
         let power_per_resource = effects.get("power_generated").copied().unwrap_or(0.0);
         let co2_per_power = effects.get("co2_per_power").copied().unwrap_or(0.0);
@@ -15030,13 +15302,14 @@ impl Game {
         (self.score(pid), self.score_lines(pid))
     }
 
-    /// The stock team score is the sum of every member civilization's score;
+    /// The stock team score is the sum of every living member civilization's score;
     /// the lines are summed as well so the ordinary tiebreak chain remains
     /// deterministic between tied teams.
     pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
         let mut lines = [0_i64; 11];
         let mut score = 0_i64;
-        for member in self.team_members(pid) {
+        let members = self.team_members(pid).into_iter();
+        for member in members.filter(|&member| self.players[member].alive) {
             score += self.score(member);
             for (total, value) in lines.iter_mut().zip(self.score_lines(member)) {
                 *total += value;
@@ -15449,11 +15722,18 @@ impl Game {
         if self.wdist(from, to) != 1 {
             return Err("units are not adjacent".into());
         }
-        if self.units[&uid].linked_to.is_some() || self.units[&other].linked_to.is_some() {
-            // A linked escort moves as one unit with its charge; exchanging
-            // half of a formation is a different question from this one.
-            return Err("a linked unit cannot swap".into());
+        // An escort and its charge go together: the game moves each whole formation
+        // (`UNITOPERATION_SWAP_UNITS`). A charge does not swap by itself.
+        if [uid, other]
+            .iter()
+            .any(|id| self.units[id].linked_to.is_some() && !self.is_linked_leader(*id))
+        {
+            return Err("an escorted unit goes with its escort".into());
         }
+        let parties = [
+            (self.company_of(uid), from, to),
+            (self.company_of(other), to, from),
+        ];
         let (mover_kind, peer_kind) = (self.units[&uid].kind, self.units[&other].kind);
         if !self.shares_stacking_layer(mover_kind, peer_kind) {
             // Nothing to exchange: units on different layers already share a
@@ -15476,19 +15756,44 @@ impl Game {
         if !self.can_move_step(uid, to, false) || !self.can_move_step(other, from, false) {
             return Err("invalid swap".into());
         }
-        let mover_cost = self.unit_step_cost(uid, from, to);
-        let peer_cost = self.unit_step_cost(other, to, from);
-        for id in [uid, other] {
+        // What a charge finds on the other tile has to leave with the other party.
+        let staying = |at: Pos, leaving: &[u32], arriving: &[u32]| {
+            self.unit_ids_at(at).iter().any(|stays| {
+                let kind = self.units[stays].kind;
+                !leaving.contains(stays)
+                    && arriving
+                        .iter()
+                        .any(|id| self.shares_stacking_layer(self.units[id].kind, kind))
+            })
+        };
+        if staying(to, &parties[1].0, &parties[0].0) || staying(from, &parties[0].0, &parties[1].0)
+        {
+            return Err("no room for the whole formation".into());
+        }
+        let mut walks = Vec::with_capacity(4);
+        for (party, start, end) in &parties {
+            let cost = self.unit_step_cost(party[0], *start, *end);
+            let shared = self.unit_shares_escort_movement(&self.units[&party[0]]);
+            for (place, &id) in party.iter().enumerate() {
+                let own = place > 0 && !shared;
+                let cost = if own {
+                    self.unit_step_cost(id, *start, *end)
+                } else {
+                    cost
+                };
+                walks.push((id, cost, *end));
+            }
+        }
+        for &(id, _, arrived) in &walks {
             self.units.update_in_place(&id, |unit| {
                 unit.fortified = false;
                 unit.fortify_turns = 0;
                 unit.acted = true;
                 unit.moved = true;
             });
+            self.relocate(id, arrived);
         }
-        self.relocate(uid, to);
-        self.relocate(other, from);
-        for (id, cost, arrived) in [(uid, mover_cost, to), (other, peer_cost, from)] {
+        for (id, cost, arrived) in walks {
             let cap = self.unit_max_moves_at(id, arrived);
             self.units.update_in_place(&id, |unit| {
                 unit.moves_left = (unit.moves_left - cost).max(0.0).min(cap);
@@ -15507,6 +15812,11 @@ impl Game {
     fn do_move_to(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
         if self.own_unit_ref(pid, uid)?.moves_left <= 0.0 {
             return Err("no moves left".into());
+        }
+        // No route leads into the Bermuda Triangle. A step from beside it does.
+        let closed = self.map.get(to).and_then(|tile| tile.feature);
+        if closed.is_some_and(wonder_visits::closed_to_routes) {
+            return self.do_move(pid, uid, to);
         }
         let path = self
             .path_to(uid, to)
@@ -15583,6 +15893,9 @@ impl Game {
     }
 
     pub fn governor_titles_available(&self, pid: usize) -> usize {
+        if self.rules.governors.is_empty() {
+            return 0;
+        }
         self.governor_titles(pid)
             .saturating_sub(self.players[pid].governor_titles_spent)
     }
@@ -15828,11 +16141,12 @@ impl Game {
         );
         self.players[pid].governor_titles_spent += 1;
         self.sync_governor_cities(pid);
-        // "You have appointed all available Governors."
-        let available = (self.rules.governors.keys())
-            .filter(|&&governor| self.may_have_governor(pid, governor))
-            .count();
-        if self.players[pid].governor_roster.len() == available {
+        // "You have appointed all available Governors." A governor for the courts of others,
+        // Ibrahim, is not asked for (`614124`).
+        let everyone = (self.rules.governors.iter())
+            .filter(|(_, spec)| spec.unique_to.is_none())
+            .all(|(name, _)| (self.players[pid].governor_roster).contains_key(name.as_str()));
+        if everyone {
             self.first_historic_moment(
                 pid,
                 "all_governors_appointed",
@@ -15916,7 +16230,8 @@ impl Game {
                     .keys()
                     .all(|promotion| state.promotions.contains(promotion))
             });
-        if fully_promoted {
+        // Nor does Ibrahim's last promotion pay (`613bcc`).
+        if fully_promoted && self.rules.governors[governor].unique_to.is_none() {
             self.first_historic_moment(
                 pid,
                 "governor_fully_promoted",
@@ -15999,6 +16314,13 @@ impl Game {
                 && self.emergency_still_stands(&proposal);
             if valid {
                 heard.push(proposal);
+            } else {
+                self.lock_out_emergency(
+                    &proposal.kind,
+                    proposal.target,
+                    proposal.requested,
+                    &BTreeSet::new(),
+                );
             }
         }
         self.pending_emergencies = heard;
@@ -16024,67 +16346,37 @@ impl Game {
         });
     }
 
+    /// `EMERGENCY_TRIGGER_TAKE_CITY` and `EMERGENCY_TRIGGER_CAPTURE_CITY_STATE`:
+    /// `target` keeps a city it took from `defeated`. A Military Emergency also
+    /// asks for a target "leading in some victory type", which everybody is:
+    /// one of the types is being the last civilization standing, where the
+    /// game has the same nothing to compare for each.
     fn request_city_capture_emergency(&mut self, target: usize, city: u32, defeated: usize) {
-        if !self.emergencies_are_heard_against(target)
-            || self
-                .pending_emergencies
-                .iter()
-                .any(|proposal| proposal.city == city)
-            || self
-                .active_emergencies
-                .iter()
-                .any(|emergency| emergency.city == city)
-        {
-            return;
-        }
-
         let city_state = self.players[defeated].is_city_state();
-        if !city_state && !self.leads_a_victory(target) {
+        let called = if city_state {
+            self.cities[&city].original_owner == defeated
+        } else {
+            self.players[defeated].is_major() && self.conquest_may_be_answered(target, defeated)
+        };
+        if !called || !self.emergencies_are_heard_against(target) {
             return;
         }
-
-        let eligible: BTreeSet<usize> = self
-            .players
-            .iter()
-            .filter(|player| {
-                player.id != target
-                    && player.alive
-                    && player.is_major()
-                    && !self.are_friends(player.id, target)
-                    && !self.are_allied(player.id, target)
-            })
-            .filter(|player| {
-                if city_state {
-                    player
-                        .envoys
-                        .iter()
-                        .any(|(minor, count)| *minor == defeated && *count > 0)
-                } else {
-                    self.has_a_city_on_the_continent_of(player.id, city)
-                }
-            })
-            .map(|player| player.id)
-            .collect();
-        if eligible.is_empty() {
-            return;
-        }
-
-        let id = self.next_id;
-        self.next_id += 1;
-        self.pending_emergencies.push(EmergencyProposal {
-            id,
-            kind: if city_state { "city_state" } else { "military" }.to_string(),
-            target,
-            city,
-            original_owner: self.cities[&city].original_owner,
-            eligible,
-            requested: self.turn,
-            religion: None,
-            called_by: None,
+        let kind = if city_state { "city_state" } else { "military" };
+        let mut guests = self.emergency_guests(target, kind);
+        guests.retain(|guest| {
+            if city_state {
+                self.players[*guest]
+                    .envoys
+                    .iter()
+                    .any(|(minor, count)| *minor == defeated && *count > 0)
+            } else {
+                self.has_a_city_on_the_continent_of(*guest, city)
+            }
         });
         // A one-round ballot has to start before the first player acts.
         // Earlier players would miss a session opened during this capture, so
         // `process_congress` opens it.
+        self.call_emergency(kind, target, city, None, guests);
     }
 
     fn record_emergency_presence(&mut self, member: usize) {
@@ -16134,7 +16426,12 @@ impl Game {
             return;
         };
         let emergency = self.active_emergencies.remove(index);
-        self.lock_out_emergency(&emergency);
+        self.lock_out_emergency(
+            &emergency.kind,
+            emergency.target,
+            self.turn,
+            &emergency.members,
+        );
         if success {
             for member in emergency.members.iter().filter(|member| {
                 emergency
@@ -16152,6 +16449,9 @@ impl Game {
                     *self.players[*member].counters.entry(key).or_insert(0) += amount;
                 }
                 self.reward_emergency_member(&emergency, *member);
+            }
+            // The Moment is every member's, whatever they did (`612f84`).
+            for member in &emergency.members {
                 self.add_historic_moment(*member, "MOMENT_EMERGENCY_WON_AS_MEMBER");
             }
         } else {
@@ -16190,14 +16490,8 @@ impl Game {
             return;
         }
         self.share_emergency_visibility();
-        let mut settled = self.settle_religious_emergencies();
-        settled.extend(self.active_emergencies.iter().filter_map(|emergency| {
-            (self.turn >= emergency.ends || !self.cities.contains_key(&emergency.city))
-                .then_some((emergency.id, false))
-        }));
-        // One already settled above is gone when its second entry comes up.
-        for (id, success) in settled {
-            self.resolve_emergency(id, success);
+        for (id, members_won) in self.settle_emergencies() {
+            self.resolve_emergency(id, members_won);
         }
     }
 
@@ -16302,44 +16596,50 @@ impl Game {
         self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
     }
 
-    /// `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` (+1) and
-    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST` (+1), each doubled to +2 by their
-    /// `_IN_WORLD` variant: the first node a civilization finishes from each era
-    /// of each tree, once per era per tree.
-    ///
-    /// These two are among the highest-frequency Historic Moments in the
-    /// shipped game — every civilization earns up to eight of each over a full
-    /// game — and CIVVIS awarded neither, which is a large part of why 79% of
-    /// its age transitions were Dark.
+    /// The first technology and the first civic of each era a player learns (`616930`,
+    /// `61107c`): `MOMENT_TECH_RESEARCHED_IN_ERA_FIRST` and
+    /// `MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST`, or `_IN_WORLD` for twice the Era Score while
+    /// nobody else knows one. The era the game starts in pays nothing. The Barbarians know
+    /// Shipbuilding from the start, so with them no Classical technology is a world first.
     fn note_era_first_tree_node(&mut self, pid: usize, technology: bool, node: &str) {
-        // Only a major banks Era Score, and only a major may hold the
-        // first-in-world claim — otherwise a city-state researching ahead
-        // silently downgrades every major's moment from +2 to +1.
         if !self.players[pid].is_major() {
             return;
         }
-        let era = if technology {
-            self.rules.techs.get(node).map(|spec| spec.era)
-        } else {
-            self.rules.civics.get(node).map(|spec| spec.era)
+        let rules = Arc::clone(&self.rules);
+        let era_of = |node: Name| {
+            if technology {
+                rules.techs.get(node).map(|spec| spec.era)
+            } else {
+                rules.civics.get(node).map(|spec| spec.era)
+            }
         };
-        let Some(era) = era else {
+        let Some(era) = era_of(Name::new(node)).filter(|&era| era > self.start_era) else {
             return;
         };
         let tree = if technology { "tech" } else { "civic" };
         let key = format!("era_first:{tree}:{era}");
-        let (ordinary, world_first) = if technology {
-            (
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
-                "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
-            )
-        } else {
-            (
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
-                "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
-            )
+        if (self.players[pid].counters).contains_key(&format!("historic_moment:{key}")) {
+            return;
+        }
+        let known = self.players.iter().any(|player| {
+            let nodes = if technology {
+                &player.techs
+            } else {
+                &player.civics
+            };
+            player.id != pid && nodes.iter().any(|&node| era_of(node) == Some(era))
+        });
+        let barbarians = (self.players.iter())
+            .any(|player| player.is_barbarian && !player.is_free_city)
+            && technology
+            && (rules.techs.values()).any(|spec| spec.barbarian_free && spec.era == era);
+        let moment = match (technology, known || barbarians) {
+            (true, true) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST",
+            (true, false) => "MOMENT_TECH_RESEARCHED_IN_ERA_FIRST_IN_WORLD",
+            (false, true) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST",
+            (false, false) => "MOMENT_CIVIC_CULTURVATED_IN_ERA_FIRST_IN_WORLD",
         };
-        self.first_historic_moment(pid, &key, Some(ordinary), Some(world_first));
+        self.first_historic_moment(pid, &key, Some(moment), None);
     }
 
     /// Which Normal-Age Dedication triggers a finished building pays out.
@@ -16447,6 +16747,9 @@ impl Game {
                 self.grant_random_boosts(pid, era_boosts, true);
                 self.grant_random_boosts(pid, era_boosts, false);
             }
+        }
+        if !self.rules.has_ages() {
+            return;
         }
         let speed = self.game_speed;
         let dark_base = self.rules.parameters.dark_age_score_base_threshold;
@@ -16672,6 +16975,10 @@ impl Game {
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
+        if self.rules.mars_in_parts() {
+            self.stand_on_mars(pid);
+            return;
+        }
         if !self.victory_eligible(pid)
             || !self.players[pid]
                 .science_projects
@@ -16686,6 +16993,15 @@ impl Game {
         self.players[pid].exoplanet_distance =
             (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
+            self.set_winner(pid, "science");
+        }
+    }
+
+    /// Before Gathering Storm the third part of the colony wins.
+    fn stand_on_mars(&mut self, pid: usize) {
+        let launched = &self.players[pid].science_projects;
+        let complete = |launch: &&str| launched.contains(*launch);
+        if self.rules.space_race().iter().all(complete) && self.victory_eligible(pid) {
             self.set_winner(pid, "science");
         }
     }
@@ -16809,6 +17125,7 @@ impl Game {
             }
             self.turn += 1;
             self.follow_live_yields();
+            self.count_emissions();
             self.process_deforestation();
             let phase = self.climate_phase;
             self.process_climate();
@@ -16999,6 +17316,19 @@ impl Game {
         }
         if let Some(kind) = weapon {
             self.tally_kill_with(pid, kind);
+            // `GARDE_GREAT_GENERAL_POINTS` and `HETAIROI_GREAT_GENERAL_POINTS`:
+            // for any kill, Barbarians too, and the same at every game speed.
+            let points = self.rules.units.get(kind).and_then(|spec| {
+                spec.effects
+                    .get_name(crate::name!("kill_general_points"))
+                    .filter(|&points| points > 0.0)
+            });
+            if let Some(points) = points {
+                *self.players[pid]
+                    .gpp
+                    .entry("general".to_string())
+                    .or_insert(0.0) += points;
+            }
         }
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {
@@ -17034,16 +17364,19 @@ impl Game {
                     .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
+                // A Corps' 10 and a unit at sea count here as they do for any
+                // other reward: so paid in all 42 logged kills.
+                // It is cut to a whole number before the game's speed and after.
+                let quarter = (self.strength_a_kill_pays_on(victim) * 0.25).floor();
+                let points = self.one_time_yield(quarter);
                 *self.players[pid]
                     .gpp
                     .entry(point_kind.to_string())
-                    .or_insert(0.0) += self
-                    .game_speed
-                    .scale(self.rules.units[victim.kind].strength * 0.25);
+                    .or_insert(0.0) += points;
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.players[pid].religion.clone() {
+            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities
@@ -17051,6 +17384,7 @@ impl Game {
                     .filter(|city| self.wdist(city.pos, victim.pos) <= 10)
                     .map(|city| city.id)
                     .collect();
+                let before = self.religions_of(&targets);
                 for city_id in targets {
                     if !self.city_ignores_foreign_religion(&self.cities[&city_id], &religion) {
                         *self
@@ -17062,6 +17396,7 @@ impl Game {
                             .or_insert(0.0) += pressure;
                     }
                 }
+                self.answer_for_turned_holy_cities(&before);
                 self.check_religious_victory();
             }
         }
@@ -17105,6 +17440,8 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+#[cfg(test)]
+mod fortify_order_tests;
 
 #[cfg(test)]
 mod combat_row_rules_tests;
@@ -17165,6 +17502,9 @@ mod host_resource_price_tests;
 
 #[cfg(test)]
 mod host_upgrade_resource_tests;
+
+#[cfg(test)]
+mod unit_ability_gifts_tests;
 
 #[cfg(test)]
 mod regional_building_tests;

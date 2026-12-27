@@ -24,6 +24,11 @@
 //! not measured. Each is a named constant so that a measurement can replace it
 //! in one place. Nothing here reads another seat's valuation; what a partner
 //! will take is found by offer and counter-offer, never computed.
+//!
+//! ★ THE WORKSHOP MOD HAS ITS OWN COPY, in Lua
+//! (`tools/civ6_control/rivals/Price.lua`): a CIVVIS rival answers a person's
+//! trade by it. Change both together. One test on each side holds them to the
+//! prices in `data/fixtures/trade_price/cases.jsonl`.
 
 use super::{Deal, Item};
 use crate::ai::VictoryTarget;

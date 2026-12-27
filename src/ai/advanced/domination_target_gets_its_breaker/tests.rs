@@ -4,7 +4,7 @@ use super::*;
 /// queues, the rival's capital unwalled, turn 60, the Domination lane with
 /// the gene `on`.
 fn case(on: bool) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-    let mut g = Game::new_full(2, 40, 26, 79_301, 500, 0, false);
+    let mut g = Game::new_full(2, 40, 26, 79_302, 500, 0, false);
     g.current = 0;
     let settlers: Vec<_> = g
         .units
@@ -90,6 +90,59 @@ fn a_conquest_or_war_target_is_the_target_at_any_turn() {
     plan.strategy = GrandStrategy::Expansion;
     g.at_war.insert((0, 1));
     assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(target));
+}
+
+#[test]
+fn an_alliance_closes_both_routes_until_it_expires() {
+    let (mut g, ai, mut plan, home, target) = case(true);
+    let pact = crate::game::AllianceState {
+        kind: "research".to_string(),
+        points: 0.0,
+        level: 1,
+        ends: g.turn + 15,
+    };
+    g.players[0].alliances.insert(1, pact.clone());
+    g.players[1].alliances.insert(0, pact);
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
+    assert!(ai.claim_domination_breaker(&mut g, 0, &plan).is_none());
+    assert!(g.cities[&home].queue.is_empty());
+
+    plan.strategy = GrandStrategy::Conquest;
+    plan.target_player = Some(1);
+    plan.target_city = Some(target);
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
+    g.turn += 15;
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(target));
+}
+
+#[test]
+fn a_friendly_capital_does_not_hide_the_next_eligible_rival() {
+    let (_, ai, plan, _, _) = case(true);
+    let mut g = Game::new_full(3, 44, 26, 113_150, 650, 0, false);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.turn = 60;
+    g.found_city_for(0, (5, 12), None);
+    let near = g.found_city_for(1, (11, 12), None);
+    let far = g.found_city_for(2, (17, 12), None);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(near));
+    g.players[0].friends_until.insert(1, g.turn + 5);
+    g.players[1].friends_until.insert(0, g.turn + 5);
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(far));
+    std::sync::Arc::make_mut(&mut g.observed_fellow_seats).insert(2);
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), None);
+    // A loaded position with contradictory relationships still needs
+    // support for a war that is actually under way.
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.domination_breach_target(&g, 0, &plan), Some(near));
 }
 
 #[test]
@@ -192,6 +245,10 @@ fn the_held_declaration_buys_the_breaker_once() {
         .unwrap();
     g.units.get_mut(&warrior).unwrap().pos = objective;
     let gold = g.players[0].gold;
+    g.players[0].friends_until.insert(1, g.turn + 1);
+    assert!(!ai.buy_domination_breaker(&mut g, 0, &plan));
+    assert_eq!(g.players[0].gold, gold);
+    g.players[0].friends_until.clear();
     let near = g.wdist(g.cities[&home].pos, objective) <= BREAKER_BUY_REACH;
     assert_eq!(ai.buy_domination_breaker(&mut g, 0, &plan), near);
     if near {
@@ -241,6 +298,10 @@ fn a_ram_walks_to_the_army_before_the_war() {
         .unwrap();
     g.units.get_mut(&warrior).unwrap().pos = ring;
     let before = g.wdist(g.units[&ram].pos, ring);
+    g.players[0].friends_until.insert(1, g.turn + 1);
+    assert_eq!(ai.domination_breaker_step(&mut g, 0, ram, &plan), None);
+    assert_eq!(g.wdist(g.units[&ram].pos, ring), before);
+    g.players[0].friends_until.clear();
     assert_eq!(
         ai.domination_breaker_step(&mut g, 0, ram, &plan),
         Some(true)

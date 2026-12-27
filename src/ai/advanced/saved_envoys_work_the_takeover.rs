@@ -79,7 +79,7 @@ impl AdvancedAi {
         if !self.envoy_building_dividends {
             return 0;
         }
-        let all_lanes = self.victory_planning;
+        let all_lanes = self.plays_planning_rules();
         let active_tier = self.saved_envoys_work_the_takeover || all_lanes;
         if !active_tier || g.at_war_with_a_major(pid) {
             return 0;

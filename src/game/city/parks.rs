@@ -18,6 +18,7 @@ struct ParkNames {
     mountain: Name,
     coast: Name,
     lake: Name,
+    forest: Name,
     jungle: Name,
     marsh: Name,
     floodplains: [Name; 3],
@@ -35,6 +36,7 @@ impl ParkNames {
             mountain: crate::name!("mountain"),
             coast: crate::name!("coast"),
             lake: crate::name!("lake"),
+            forest: crate::name!("forest"),
             jungle: crate::name!("jungle"),
             marsh: crate::name!("marsh"),
             floodplains: [
@@ -281,6 +283,13 @@ impl Game {
         }
         if let Some(city) = owner_city {
             appeal += i32::from(city.keepsakes.appeal);
+            // Old-growth Woods, once their owner knows Conservation.
+            if tile.feature == Some(names.forest)
+                && !tile.second_growth
+                && self.knows_how_to_plant_woods(city.owner)
+            {
+                appeal += 1;
+            }
             if !city.wonders.is_empty() {
                 for wonder in city.wonders.keys() {
                     let effects = &self.rules.wonders[wonder].effects;

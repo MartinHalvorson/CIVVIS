@@ -22,8 +22,8 @@ impl<'a> LockedResources<'a> {
     fn of(game: &Game, pid: usize, table: &'a TerrainFlagsTable) -> Self {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
-        for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked(pid, &tech, &civic) {
+        for &name in &table.gated_resources {
+            if !game.resource_visible_to(pid, name) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }
@@ -330,6 +330,15 @@ impl Game {
                     hidden_unit_at_home = true;
                 }
             }
+        }
+        // A rival's General helps the soldiers `pid` sees only while `pid` sees
+        // him. The host's have no unit here and are what it shows already.
+        let seen = |commander: &GreatCommander| {
+            commander.unit.is_none_or(|unit| shown.contains_key(&unit))
+        };
+        if !view.great_commanders.iter().all(seen) {
+            let kept = view.great_commanders.iter().copied().filter(seen).collect();
+            view.great_commanders = Arc::new(kept);
         }
         view.units = Units::from_shared_map(shown);
         hidden_unit_at_home
@@ -746,10 +755,8 @@ impl Game {
         let mut missed: BTreeMap<Name, f64> = resources.iter().map(|&name| (name, 0.0)).collect();
         let mut unlocked = SmallList::<Name, 16>::new(ViewNames::get().unknown);
         for &resource in resources {
-            if let Some(spec) = self.rules.resources.get_interned(resource) {
-                if self.unlocked(pid, &spec.tech, &spec.civic) {
-                    unlocked.push(resource);
-                }
+            if self.resource_visible_to(pid, resource) {
+                unlocked.push(resource);
             }
         }
         if !unlocked.is_empty() {

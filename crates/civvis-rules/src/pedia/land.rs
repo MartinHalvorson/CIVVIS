@@ -331,8 +331,8 @@ const IMPROVEMENTS: Words = &[
         "+{} Production while Liang governs the city and has Aquaculture",
     ),
     (
-        "liang_total_culture",
-        "{} Culture in all while Liang governs the city and has Parks and Recreation",
+        "liang_culture",
+        "+{} Culture while Liang governs the city and has Parks and Recreation",
     ),
     ("amenity", ""),
     (
@@ -722,6 +722,13 @@ pub(super) fn district_facts(rules: &Rules, id: &str, spec: &DistrictSpec) -> Fa
             "The city can build the space projects that win a Science Victory".to_string(),
         );
     }
+    if id == "lavra" {
+        say(
+            "Effect",
+            "A religious unit of the city's religion defends better on or beside it, by its Faith and that of its buildings"
+                .to_string(),
+        );
+    }
     for line in lines(rules, DISTRICTS, id, &spec.effects) {
         say("Effect", line);
     }
@@ -761,7 +768,10 @@ fn ground(spec: &ImprovementSpec) -> Option<String> {
             &spec
                 .terrain
                 .iter()
-                .map(|name| title(name))
+                .map(|name| match spec.flat_terrain.contains(name) {
+                    true => format!("flat {}", title(name)),
+                    false => title(name),
+                })
                 .collect::<Vec<_>>(),
         ),
     };
@@ -1039,7 +1049,7 @@ pub(super) fn improvement_facts(rules: &Rules, id: &str, spec: &ImprovementSpec)
             if let Some(node) = node_title(rules, node) {
                 say(
                     "Effect",
-                    format!("Tourism equal to any Culture it makes, once you have {node}"),
+                    format!("Tourism equal to the Culture of its tile beyond what the bare land gives, once you have {node}"),
                 );
             }
         }
@@ -1124,6 +1134,7 @@ mod tests {
         // Its specialists are those of the district it replaces.
         assert_eq!(facts("seowon", "Each specialist"), ["+2 Science"]);
         assert_eq!(facts("dam", "How many"), ["One on each river"]);
+        assert!(facts("lavra", "Effect")[0].starts_with("A religious unit"));
         assert_eq!(
             facts("mine", "Helps"),
             ["+1 Production for an Industrial Zone beside 2 Mines"]
@@ -1141,11 +1152,15 @@ mod tests {
             ["on flat Grassland or Plains, or on Floodplains or Volcanic Soil, or on a tile with one of its resources"]
         );
         assert_eq!(
+            facts("outback_station", "Placement"),
+            ["on Desert, flat Grassland or flat Plains"]
+        );
+        assert_eq!(
             facts("pasture", "Effect"),
             [
                 "+1 Food once you have Stirrups, +1 more with Robotics",
                 "+1 Production once you have Replaceable Parts",
-                "Tourism equal to any Culture it makes, once you have Flight",
+                "Tourism equal to the Culture of its tile beyond what the bare land gives, once you have Flight",
             ]
         );
         assert_eq!(

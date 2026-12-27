@@ -320,10 +320,31 @@ impl AdvancedAi {
         let Some((cid, harbor, turns)) = self.statue_harbor_item(g, pid, plan) else {
             return;
         };
+        // Live Game 4 (Utrecht t93-94): `claim_statue_harbor` runs before
+        // `claim_pillaged_repairs`, so claiming a Harbor in a city with a
+        // ready pillaged repair caused 5x `harbor <-> repair` ping-pong across
+        // re-think frames. Leave planning seats to finish the pillaged repair
+        // first; legacy and frozen rivals stay bit-identical.
+        if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            return;
+        }
         let at_major_war = g.at_war_with_a_major(pid);
         let head = g.cities[&cid].queue.first().cloned();
         if let Some(item) = &head {
-            if self.early_settler_floor_holds(g, pid, cid, plan)
+            let near_done_head = self.plays_planning_rules()
+                && self.near_done_work_finishes
+                && plan.strategy != GrandStrategy::Recovery
+                && plan.threatened_city != Some(cid)
+                && !(g.cities[&cid].last_attacked > 0
+                    && g.turn.saturating_sub(g.cities[&cid].last_attacked) <= 4)
+                && g.item_invested_production(cid, item) > 0.0
+                && {
+                    let rem_turns = self.production_build_turns(g, pid, cid, item);
+                    rem_turns.is_finite()
+                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                };
+            if near_done_head
+                || self.early_settler_floor_holds(g, pid, cid, plan)
                 || self.bound_granary_holds(g, pid, cid, plan, item)
                 || self.deterrence_unit_holds(g, pid, item)
                 || self.idle_route_trader_holds(g, pid, cid, plan, item)

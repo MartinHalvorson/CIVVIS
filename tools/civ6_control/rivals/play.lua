@@ -161,6 +161,8 @@ Plot.IsFreshWater, Plot.IsRoutePillaged, Plot.GetRouteType = constant(true), con
 function Plot:GetWorkerCount() return (self.x + self.y) % 3 > 0 and 1 or 0 end
 function Plot:IsRiverCrossingToPlot(to) return (self.index + to.index) % 7 == 0 end
 function Plot:GetMovementCost() return 1 + (self:IsHills() and 1 or 0) + (self.feature and not self.sea and 1 or 0) end
+-- What it takes to enter: a city costs one, whatever it stands on.
+local function entering(plot) return plot.city and 1 or plot:GetMovementCost() end
 function Plot:GetYield(index) return byIndex("Yields", index, "GetYield").YieldType == "YIELD_FOOD" and 2 or (self.index + index) % 3 == 0 and 1 or 0 end
 function Plot:GetAdjacencyYield(_, _, district, yield)
     byIndex("Districts", district, "GetAdjacencyYield")
@@ -173,8 +175,9 @@ function Plot:CanHaveDistrict(index, id)
 end
 
 -- Units. One that is gone stays in its people's list, on no tile, until the turn is over.
-local Unit, serial = {}, 0
+local Unit, serial, occupants = {}, 0, nil
 local function newUnit(id, name, x, y)
+    occupants = nil
     local kind = tables.Units.names[name]
     serial = serial + 1
     return setmetatable({id = serial, owner = id, kind = kind, x = x, y = y, moves = kind.BaseMoves or 2, left = kind.BaseMoves or 2, born = turn, kept = {}}, {__index = Unit})
@@ -218,14 +221,28 @@ function Unit:SetProperty(key, value)
     self.kept[key] = value
 end
 local wild, envoys = {}, {[9] = {}, [10] = {}}
-local function standing(plot)
-    local found = {}
-    for id = 0, 2 do
-        for _, unit in ipairs(players[id] and players[id].units or {}) do
-            if unit.x == plot.x and unit.y == plot.y then found[#found+1] = unit end
+-- Work on nearby tiles asks about hundreds of empty plots between moves.
+-- Build in player and unit order. A move, arrival or departure invalidates it.
+local function indexUnits(group)
+    for _, unit in ipairs(group) do
+        if unit.x >= 0 and unit.x < WIDE and unit.y >= 0 and unit.y < HIGH then
+            local at = WIDE * unit.y + unit.x
+            local list = occupants[at] or {}
+            list[#list+1] = unit
+            occupants[at] = list
         end
     end
-    for _, unit in ipairs(wild) do if unit.x == plot.x and unit.y == plot.y then found[#found+1] = unit end end
+end
+local function standing(plot)
+    if not occupants then
+        occupants = {}
+        for id = 0, 2 do if players[id] then indexUnits(players[id].units) end end
+        indexUnits(wild)
+    end
+    -- The caller can keep or change the returned list.
+    local found = {}
+    local here = occupants[plot.index]
+    if here then for i = 1, #here do found[i] = here[i] end end
     return found
 end
 -- Straight ahead, or not at all: nobody walks over a mountain, a Warrior does not swim and a ship stays at sea.
@@ -238,7 +255,7 @@ local function way(unit, goal)
         x, y = x + right, y + up
         local plot = plotAt(x, y)
         if plot:IsImpassable() or plot.sea ~= (unit.kind.Domain == "DOMAIN_SEA") then return nil end
-        spent = spent + plot:GetMovementCost()
+        spent = spent + entering(plot)
         plots[#plots+1], turns[#turns+1] = plot.index, math.ceil(spent / unit:GetMaxMoves())
     end
     return {plots = plots, turns = turns}
@@ -258,13 +275,15 @@ local function moveUnit(unit, x, y)
     for _, other in ipairs(standing(plot)) do
         if other.owner ~= unit.owner or other.kind.FormationClass == unit.kind.FormationClass then return end
     end
-    unit.x, unit.y, unit.left = x, y, math.max(0, unit.left - plot:GetMovementCost())
+    unit.x, unit.y, unit.left = x, y, math.max(0, unit.left - entering(plot))
+    occupants = nil
     players[unit.owner]:look(unit)
     count("walk", unit.kind.UnitType .. " to " .. plot.index)
 end
 local function kill(unit)
     ownUnit(unit, "kills")
     unit.x, unit.y, unit.moves = -9999, -9999, 0
+    occupants = nil
 end
 local function fits(me, plot, kind)
     if not kind or kind.TraitType and not me.traits[kind.TraitType] or not me.reached(kind) or plot.owner ~= me.id or plot.district or plot.city
@@ -926,6 +945,7 @@ local game = setmetatable({
             assert(plot and #standing(plot) == 0 and not plot:IsImpassable() and far(unit.x, unit.y, x, y) <= unit:GetMaxMoves(), "a place it cannot reach")
             unit.left = unit.left - far(unit.x, unit.y, x, y)
             unit.x, unit.y = x, y
+            occupants = nil
             players[unit.owner]:look(unit)
         end,
         FinishMoves = function(unit) ownUnit(unit, "stops") unit.moves = 0 end,
@@ -1069,15 +1089,26 @@ local function interfaceCity(owner, id)
     if city then return {IsOriginalCapital = constant(city == player.cities[1])} end
 end
 
--- Loading a saved game starts the scripts afresh. Only properties are kept.
+-- Loading a saved game starts the scripts afresh. Only properties are kept. Before
+-- that the interface hears that its game is over, and takes back what it has lent.
+local closing, lent = nil, {}
 local function start(scripts)
+    if closing then
+        closing()
+        for name, mine in pairs(lent) do
+            if shared[name] == mine then problem("the interface left " .. name .. " behind") end
+        end
+        closing, lent = nil, {}
+    end
     for name in pairs(shared) do shared[name] = nil end
     uiEvents.PlayerTurnActivated = event()
     for _, name in ipairs({"CivvisRivalsActive", "CivvisElsewhere", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        local context = setmetatable({}, {__index = game})
+        local context, before = setmetatable({}, {__index = game}), {}
+        for key, value in pairs(shared) do before[key] = value end
         if name == "CivvisReport" then
             context.Events = uiEvents
+            context.ContextPtr = {SetShutdown = function(_, handler) closing = handler end}
             context.CityManager = setmetatable({GetCity = interfaceCity}, {__index = game.CityManager})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
@@ -1095,6 +1126,9 @@ local function start(scripts)
                 end}
         end
         setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
+        for key, value in pairs(name == "CivvisReport" and shared or {}) do
+            if before[key] ~= value then lent[key] = value end
+        end
     end
 end
 local function opening(memory) return tostring(memory):match("^%a+|") end
@@ -1116,6 +1150,7 @@ for current = 1, options.turns do
         change()
         -- A Warrior of the person or of the barbarians beside one of a rival's cities, or nobody.
         players[0].units[1], wild[1] = nil, nil
+        occupants = nil
         local seat = players[chance(2) + 1]
         local city = seat and seat.cities[chance(#seat.cities) + 1]
         if now.near and city then
@@ -1160,6 +1195,7 @@ for current = 1, options.turns do
             if turn == 14 then me.prophet = newUnit(i, "UNIT_GREAT_PROPHET", 15, 20) me.units[#me.units+1] = me.prophet
             else
                 for n = #me.units, 1, -1 do if me.units[n] == me.prophet then table.remove(me.units, n) end end
+                occupants = nil
                 me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index
             end
         end
@@ -1189,7 +1225,7 @@ for current = 1, options.turns do
                 newCity(me)
                 unit.x = -9999
             end
-            if unit.x < 0 then table.remove(me.units, n) end
+            if unit.x < 0 then table.remove(me.units, n) occupants = nil end
         end
         for _, unit in ipairs(me.units) do
             if unit.done and unit.done >= unit:GetBuildCharges() then problem("a Builder without charges that goes on") end
@@ -1200,6 +1236,7 @@ for current = 1, options.turns do
                     local plot = plotAt(unit.x + side[1], unit.y + side[2])
                     if plot and not plot.sea and not plot:IsImpassable() and #standing(plot) == 0 then
                         unit.x, unit.y, unit.moves = plot.x, plot.y, 0
+                        occupants = nil
                         count("astray")
                         break
                     end

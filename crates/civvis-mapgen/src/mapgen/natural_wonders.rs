@@ -146,10 +146,10 @@ pub(super) fn place_natural_wonders(
     wm
 }
 
-/// `Features.MinDistanceNW`, 8 on every Natural Wonder: no hex of one lies
-/// closer than this to a hex of another. (The nearest pair among 472 seen in
-/// live games was 9 apart; the score keeps most of them at ten or more.)
-pub(super) const MIN_WONDER_DISTANCE: i32 = 8;
+/// One more than `Features.MinDistanceNW`, which is 8 on every Natural Wonder
+/// and is asked to be passed: no hex of one lies closer than this to a hex of
+/// another. (In 650 recorded games 15 pairs are 9 apart and none is nearer.)
+pub(super) const MIN_WONDER_DISTANCE: i32 = 9;
 
 fn is_sea(tile: &Tile) -> bool {
     matches!(tile.terrain.as_str(), "coast" | "ocean")
@@ -509,7 +509,9 @@ fn wonder_anchor(
     let (Some(tile), Some(site)) = (wm.tiles.get(&position), survey.get(index)) else {
         return false;
     };
-    if !wonder_ground(placement, tile, mountain_terrain.get(&position)) {
+    if !wonder_ground(placement, tile, mountain_terrain.get(&position))
+        || (placement.no_river && !clear_of_rivers(wm, position))
+    {
         return false;
     }
     if !placement.adjacent_terrain.is_empty() && site.terrains & adjacent_terrain_mask == 0 {

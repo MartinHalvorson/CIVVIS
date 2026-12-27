@@ -893,3 +893,39 @@ fn observed_foreign_spaceports_enable_only_the_observed_spy_target() {
     assert!(seen_again.map.get(location).unwrap().pillaged);
     assert!(!offers(&seen_again), "visibly pillaged");
 }
+
+/// Nobody hears that a civilization they never met has fallen, except in a
+/// world played to its last one: its last civilization has to know that it is.
+#[test]
+fn a_world_played_to_its_last_civ_tells_the_survivor_that_it_is() {
+    let mut game = Game::new_full(3, 30, 20, 11, 250, 2, false);
+    let (rival, state) = (2, 3);
+    assert!(game.players[state].is_city_state());
+    for seat in [0, state] {
+        let settler = game.player_unit_ids(seat)[0];
+        let at = game.units[&settler].pos;
+        game.found_city_for(seat, at, None);
+    }
+    for (first, second) in [(0, 1), (0, state)] {
+        game.players[first].met.insert(second);
+        game.players[second].met.insert(first);
+    }
+    game.players[0].met.remove(&rival);
+    for gone in [1, rival] {
+        game.players[gone].alive = false;
+    }
+    let alive =
+        |game: &Game| [1, rival].map(|seat| game.player_decision_view(0).players[seat].alive);
+    assert_eq!(alive(&game), [false, true]);
+    assert_eq!(alive(&game), [false, true], "from the kept seat too");
+
+    game.winner = Some(0);
+    game.victory_type = Some("score".to_string());
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    assert_eq!(alive(&game), [false, false]);
+    let view = game.player_decision_view(0);
+    assert!(
+        view.fight_to_the_last(0, state),
+        "its city is still to take"
+    );
+}

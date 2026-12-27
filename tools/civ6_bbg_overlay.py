@@ -210,7 +210,9 @@ NOTES = {
         "+15% growth, +10% Production, and +3 Loyalty in cities 8 or more tiles from the Capital.",
     "policies/colonial_taxes":
         "+25% Gold and +10% Production in cities 8 or more tiles from the Capital.",
-    "policies/communications_office": "+2 Loyalty a turn in each city with a Governor.",
+    "policies/communications_office":
+        "In each city with a Governor, +2 Loyalty a turn for each title spent on them: the"
+        " appointment and each promotion.",
     "policies/craftsmen":
         "+50% Industrial Zone adjacency bonuses, and +2 Production in cities with an "
         "Industrial Zone.",

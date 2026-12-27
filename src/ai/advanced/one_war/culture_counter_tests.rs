@@ -53,8 +53,9 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-/// See `culture_counter_due`: with the gene, an urgent culture rival is
-/// declared on without a staged siege once we hold the ratio over it.
+/// See `culture_counter_due`: with the gene (or default victory planning),
+/// an urgent culture rival is declared on without a staged siege once we
+/// hold the ratio over it; legacy without the gene stays off.
 #[test]
 fn an_urgent_culture_rival_is_declared_on_without_a_staged_siege() {
     for gene in [false, true] {
@@ -62,6 +63,8 @@ fn an_urgent_culture_rival_is_declared_on_without_a_staged_siege() {
         assert!(g.military_power(0) >= CULTURE_COUNTER_RATIO * g.military_power(1));
         if gene {
             ai.enable_culture_counter_declares();
+        } else {
+            ai.victory_planning = false;
         }
         ai.advanced_diplomacy(&mut g, 0, &plan);
         assert_eq!(g.is_at_war(0, 1), gene, "gene {gene}");
@@ -91,18 +94,19 @@ fn a_culture_race_behind_another_lane_is_still_countered() {
     let (lane, _) = ai.rival_pressure(&g, 1);
     assert_ne!(lane, GrandStrategy::Culture, "fixture: another lane leads");
     assert_eq!(ai.rival_culture_progress(&g, 1), 77);
+    ai.victory_planning = false;
     assert!(
         !ai.domination_counter_target(&g, 0, 1),
-        "masked without the gene"
+        "masked on legacy without the gene"
     );
     ai.enable_culture_counter_declares();
     assert!(ai.culture_lane_threat(&g, 1));
     assert!(ai.domination_counter_target(&g, 0, 1));
 }
 
-/// See `culture_embargo_target`: with the gene, a culture rival at match
-/// point whose cities we have not found is declared on anyway; without
-/// the gene it is not (Maya, game 64).
+/// See `culture_embargo_target`: with the gene (or default victory planning),
+/// a culture rival at match point whose cities we have not found is declared
+/// on anyway; legacy without the gene does not (Maya, game 64).
 #[test]
 fn an_unlocated_culture_rival_is_declared_on_under_the_gene() {
     for gene in [false, true] {
@@ -113,11 +117,62 @@ fn an_unlocated_culture_rival_is_declared_on_under_the_gene() {
         assert!(g.player_city_ids(1).is_empty() && g.players[1].alive);
         if gene {
             ai.enable_culture_counter_declares();
+        } else {
+            ai.victory_planning = false;
         }
         assert_eq!(ai.culture_embargo_target(&g, 0).is_some(), gene);
         ai.advanced_diplomacy(&mut g, 0, &plan);
         assert_eq!(g.is_at_war(0, 1), gene, "gene {gene}");
     }
+}
+
+/// Default victory-planning seats on non-Domination lanes counter a Culture
+/// threat only at military parity, and a leading Culture seat does not
+/// sabotage its own Open Borders / Trade Route Tourism. `AdvancedAi::legacy()`
+/// stays completely off.
+#[test]
+fn non_domination_victory_planning_counters_culture_threat_at_parity_only() {
+    let (mut g, _, _) = fixture(4);
+    let observed = Arc::make_mut(&mut g.observed_public_empire_stats);
+    observed.entry(1).or_default().foreign_tourists = Some(92);
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(g.military_power(0) >= g.military_power(1));
+    assert!(
+        science.culture_lane_threat(&g, 1),
+        "science seat at military parity counters a Culture threat"
+    );
+    assert!(science.culture_counter_due(&g, 0, 1));
+
+    // Legacy remains completely off.
+    let legacy = AdvancedAi::legacy();
+    assert!(!legacy.culture_lane_threat(&g, 1));
+    assert!(!legacy.culture_counter_due(&g, 0, 1));
+
+    // A Culture seat behind the rival counters it; once ahead in Culture
+    // progress, it does not cancel its own winning Tourism multipliers.
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(
+        culture.culture_lane_threat(&g, 1),
+        "trailing Culture seat counters the Culture leader"
+    );
+    let observed = Arc::make_mut(&mut g.observed_public_empire_stats);
+    observed.entry(1).or_default().domestic_tourists = Some(100);
+    observed.entry(0).or_default().foreign_tourists = Some(95);
+    assert!(
+        !culture.culture_lane_threat(&g, 1),
+        "leading Culture seat keeps its own Tourism multipliers"
+    );
+
+    // Without military parity, a non-Domination seat stays out of a losing war.
+    let (mut weak, _, _) = fixture(0);
+    Arc::make_mut(&mut weak.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .foreign_tourists = Some(92);
+    weak.spawn_test_unit("musketman", 1, (12, 9));
+    assert!(weak.military_power(0) < weak.military_power(1));
+    assert!(!science.culture_lane_threat(&weak, 1));
+    assert!(!science.culture_counter_due(&weak, 0, 1));
 }
 
 /// See `declaration_has_production_parity`: under

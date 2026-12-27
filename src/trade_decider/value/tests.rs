@@ -1,5 +1,7 @@
 use super::*;
 use crate::mirror::{StateCityPower, StateDistrict};
+use crate::trade_decider::answer::margin;
+use crate::trade_decider::board::{BoardItem, Terms};
 use crate::trade_decider::fixtures::{board, CANADA_T32, OTTOMAN_T32};
 
 fn ottoman() -> Position {
@@ -556,4 +558,64 @@ fn every_item_is_priced_on_a_real_board_without_a_nan() {
             }
         }
     }
+}
+
+/// ★ THE WORKSHOP MOD ANSWERS A PERSON'S TRADE BY THIS PRICE, IN LUA
+/// (`tools/civ6_control/rivals/Price.lua`). `workshop_trade_price_test.lua`
+/// wrote the prices of these deals; this file has to give the same. When it
+/// changes, make the same change there and run that test with `--write`.
+#[test]
+fn the_workshop_mod_prices_a_deal_the_same() {
+    let mut deals = 0;
+    let cases = include_str!("../../../data/fixtures/trade_price/cases.jsonl");
+    for (index, line) in cases.lines().enumerate() {
+        let case: serde_json::Value = serde_json::from_str(line).expect("a case");
+        let state: StateSnapshot = serde_json::from_value(case["board"].clone()).expect("a board");
+        let lane = case["lane"]
+            .as_str()
+            .map(|lane| lane.parse::<VictoryTarget>().expect("a victory"));
+        let numbers = |key: &str| -> BTreeMap<String, f64> {
+            serde_json::from_value(case[key].clone()).expect("numbers by name")
+        };
+        let mut position = Position::from_board(&state, lane);
+        position.strategic_cap = case["strategic_cap"].as_f64().expect("a cap");
+        for (object, slots) in numbers("great_work_room") {
+            position.great_work_room.insert(object, slots as i64);
+        }
+        for (fuel, a_turn) in numbers("fuel") {
+            *position.strategic_needs.entry(fuel).or_insert(0.0) += a_turn * f64::from(DEAL_TURNS);
+        }
+        let partner: StateRival =
+            serde_json::from_value(case["partner"].clone()).expect("the other side");
+        let prices = case["prices"].as_array().expect("prices");
+        let list = case["deals"].as_array().expect("deals");
+        assert_eq!(prices.len(), list.len(), "board {}", index + 1);
+        for (number, (deal, price)) in list.iter().zip(prices).enumerate() {
+            let side = |key: &str| -> Vec<BoardItem> {
+                let items = deal[key].as_array().expect("a side");
+                items.iter().filter_map(BoardItem::from_json).collect()
+            };
+            let terms = Terms {
+                give: side("give"),
+                get: side("get"),
+            };
+            let deal = terms
+                .deal(&BTreeMap::new())
+                .expect("only items with a price");
+            let net = position.net(&deal, Some(&partner));
+            let least = margin(&position, &deal, Some(&partner));
+            let close = |ours: f64, theirs: f64| (ours - theirs).abs() < 0.001;
+            assert!(
+                price[0]
+                    .as_f64()
+                    .map_or(net == f64::NEG_INFINITY, |theirs| close(net, theirs))
+                    && price[1].as_f64().is_some_and(|theirs| close(least, theirs)),
+                "board {}, deal {}: {net} and at least {least} here, {price} in Lua",
+                index + 1,
+                number + 1
+            );
+            deals += 1;
+        }
+    }
+    assert!(deals > 150, "{deals} deals");
 }

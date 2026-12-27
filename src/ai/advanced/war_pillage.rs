@@ -89,7 +89,7 @@ impl AdvancedAi {
         claimed: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut reserved = BTreeSet::new();
-        if !self.victory_planning
+        if !self.plays_planning_rules()
             || self.base.minor
             || self.base.barb
             || !g.at_war_with_a_major(pid)
@@ -360,8 +360,7 @@ impl AdvancedAi {
         let origin = unit.pos;
         let hp = unit.hp;
         let max_moves = g.unit_max_moves(uid);
-        let depredation = g.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0;
-        let pillage_cost = (if depredation { 1.0_f64 } else { 3.0_f64 }).min(max_moves);
+        let pillage_cost = g.pillage_price(unit).min(max_moves);
 
         let mut tiles: Vec<Pos> = g
             .reachable(uid)
@@ -506,7 +505,7 @@ impl AdvancedAi {
             && g.pillageable_at(pid, pos)
     }
 
-    /// Price the instant era-scaled plunder and tactical denial of pillaging
+    /// Price the instant plunder and tactical denial of pillaging
     /// `pos` without cloning the board.
     fn score_war_pillage_tile(&self, g: &Game, pid: usize, uid: u32, pos: Pos) -> PillageScore {
         let Some(tile) = g.map.get(pos) else {
@@ -521,8 +520,6 @@ impl AdvancedAi {
                 heal: 0,
             };
         };
-        let era_scale = (g.world_era as f64 + 1.0)
-            * (1.0 + g.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0);
         let faith_weight = match self.active_victory_target(g) {
             Some(VictoryTarget::Religion | VictoryTarget::Culture) => WEIGHT_FAITH_LANE,
             _ => WEIGHT_FAITH,
@@ -543,7 +540,7 @@ impl AdvancedAi {
                 }
                 return;
             }
-            let amount = g.game_speed.scale(base).floor() * era_scale;
+            let amount = g.scaled_pillage_amount(pid, kind, base);
             value += match kind {
                 "science" => amount * WEIGHT_SCIENCE,
                 "culture" => amount * WEIGHT_CULTURE,

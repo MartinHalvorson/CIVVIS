@@ -128,7 +128,17 @@ class SetupPage(unittest.TestCase):
     def test_site_lineup_explains_which_opponents_use_the_app(self):
         card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
         engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        intro = said(PAGE.split('id="bt-setup"', 1)[1].split('id="steam-workshop"', 1)[0])
+        for fact in ("Additional Content → Mods", "version 13 or later", "all eight CIVVIS strategies",
+                     "unit tactics run inside the game", "version 12", "Civ VI moves the units",
+                     "desktop app", "Gathering Storm"):
+            self.assertIn(fact, intro)
+        for status in ("CIVVIS active", "Connected", "CIVVIS app", "CIVVIS stopped"):
+            self.assertIn(status, card)
         self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("In multiplayer", card)
+        self.assertIn("reload the save", engine)
+        self.assertNotIn("A Civ 6 mod cannot start a program", engine)
         self.assertIn("leaves combat to the game", card)
         self.assertIn("version 12 of the mod and the latest app", engine)
         self.assertIn("same planners that play on civvis.ai", engine)
@@ -361,10 +371,9 @@ class SetupPage(unittest.TestCase):
     def test_the_readme_points_here_for_setup(self):
         if untouched(*README_INPUTS):
             raise unittest.SkipTest(README_IS_MAINS)
-        # The next heading can change when the simulator is renamed.
+        # The anchors and setup links are stable. The owner chooses the headings.
         start = README.index('<a id="play-against-civvis-in-your-own-civ-6">')
         title = README.index("\n## ", start) + 1
-        self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
         section = README[start:README.index("\n## ", title)]
         # A link to the page, or to one of its two tabs: the page opens on
         # the system a link names (`#windows`, `#mac`; the script at the
@@ -375,6 +384,12 @@ class SetupPage(unittest.TestCase):
             self.assertIn(named, [os for os, _ in SYSTEMS], "a link names a tab the page has not got")
             self.assertIn(f'data-os="{named}"', PAGE)
         self.assertIn("location.hash.slice(1).toLowerCase()", PAGE)
+        # And it brings that system's steps into view, below the Steam mod as
+        # they are. Until 2026-12-26 the reader was left at the top. The last
+        # thing the script does with the page: what a phone is shown moves it.
+        self.assertIn('id="desktop-app"', PAGE)
+        self.assertIn('if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView();', PAGE)
+        self.assertGreater(PAGE.index("\n    arrive();\n"), PAGE.index("note.hidden = false;"))
         # Platform commands stay on the linked setup page.
         self.assertNotIn("curl -L", section)
         self.assertNotIn("### Mac", section)
@@ -426,6 +441,11 @@ class TheReadmeSectionHoldsWhoeverChangedTheReadme(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.assertEqual(self.outcome(self.GOOD, changed), "passed")
                 self.assertEqual(self.outcome(self.CUT, changed), "failed")
+
+    def test_the_owner_can_retitle_the_section_but_the_setup_link_must_work(self):
+        renamed = self.GOOD.replace("Battle CIVVIS AI in Civ 6", "Play against the AI")
+        self.assertEqual(self.outcome(renamed, None), "passed")
+        self.assertEqual(self.outcome(renamed.replace(URL, URL + "#missing"), None), "failed")
 
     def test_a_pull_request_that_changes_neither_is_not(self):
         for changed in (["src/game.rs"], ["docs/README.md", "beta/battle.html"], []):

@@ -134,6 +134,11 @@ pub struct Tile {
     /// until it changes hands (docs/FIDELITY.md, "Sunk land is still walked").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub still_walked: bool,
+    /// Whether a Builder ever planted Woods here (`Plot:HasFeatureBeenAdded`). What
+    /// grows on such a tile is second growth: clearing it pays nothing, and Conservation
+    /// adds no Appeal to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_growth: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -188,12 +193,22 @@ impl Tile {
     }
 
     /// Whether every field but `pos` is the same. Nearly every pair asked about
-    /// is, so all of them are read before the first branch.
+    /// is, so on a CPU we read all of them before the first branch.
     #[inline]
     pub fn same_contents(&self, other: &Tile) -> bool {
-        let (ours, theirs) = (self.packed(), other.packed());
-        let differing = (ours.iter().zip(&theirs)).fold(0, |all, (a, b)| all | (a ^ b));
-        if differing != 0 {
+        const LUA: bool = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+        self.compare_contents::<LUA>(other)
+    }
+
+    #[inline]
+    fn compare_contents<const LUA: bool>(&self, other: &Tile) -> bool {
+        let matched = if LUA {
+            self.same_unpacked(other)
+        } else {
+            let (ours, theirs) = (self.packed(), other.packed());
+            (ours.iter().zip(&theirs)).fold(0, |all, (a, b)| all | (a ^ b)) == 0
+        };
+        if !matched {
             return false;
         }
         let silt = |tile: &Tile| {
@@ -204,7 +219,63 @@ impl Tile {
             ]
         };
         let (ours, theirs) = (silt(self), silt(other));
-        ours.map(f64::to_bits) == theirs.map(f64::to_bits) || ours == theirs
+        if LUA {
+            // Most boards have no silt. Avoid converting six doubles to bit pairs.
+            ours == theirs || ours.map(f64::to_bits) == theirs.map(f64::to_bits)
+        } else {
+            ours.map(f64::to_bits) == theirs.map(f64::to_bits) || ours == theirs
+        }
+    }
+
+    /// Lua has to assemble every packed word by hand and emulate both the
+    /// XOR and the OR on each half. Compare the same fields in place. The
+    /// foundation cost still compares by its bits, including the sign of zero.
+    fn same_unpacked(&self, other: &Tile) -> bool {
+        let site = |tile: &Tile| {
+            tile.district_foundation
+                .map(|site| (site.district, site.cost.to_bits()))
+        };
+        macro_rules! same {
+            ($($field:ident),+) => {{
+                let Tile {
+                    pos: _, district_foundation: _,
+                    disaster_faith: _, disaster_food: _, disaster_production: _,
+                    $($field,)+
+                } = self;
+                $(*$field == other.$field &&)+ site(self) == site(other)
+            }};
+        }
+        same!(
+            terrain,
+            assumed_traversable,
+            assumed_navigable,
+            feature,
+            hills,
+            resource,
+            improvement,
+            improvement_owner,
+            pillaged,
+            district,
+            wonder,
+            wonder_foundation,
+            owner_city,
+            river_edges,
+            riverside,
+            cliff_edges,
+            road,
+            pillaged_road,
+            continent,
+            disaster_science,
+            disaster_culture,
+            drought,
+            coastal_lowland,
+            flooded,
+            submerged,
+            still_walked,
+            second_growth,
+            fallout_until,
+            storm
+        )
     }
 
     /// Every field but `pos` and the silt, whose zeros have two spellings.
@@ -246,6 +317,7 @@ impl Tile {
             flooded,
             submerged,
             still_walked,
+            second_growth,
             fallout_until,
             storm,
         } = *self;
@@ -293,11 +365,16 @@ impl Tile {
             ]),
             u64::from(u32::from_le_bytes([
                 u8::from(still_walked),
+                u8::from(second_growth),
                 road,
                 pillaged_road,
-                disaster_science,
             ])),
-            u64::from(u16::from_le_bytes([disaster_culture, coastal_lowland])),
+            u64::from(u32::from_le_bytes([
+                disaster_science,
+                disaster_culture,
+                coastal_lowland,
+                0,
+            ])),
         ]
     }
 }
@@ -1058,6 +1135,52 @@ impl TileMemory {
         }
     }
 
+    /// Remember what `read` says of each of `places` and nothing else, all of it
+    /// seen in `turn`. The places are in order, each named once.
+    ///
+    /// A mirrored board is told its whole memory three times while it is built:
+    /// as blank land, with the terrain, and with the borders. The places are
+    /// the same every time, so the tree stays and its values are replaced.
+    pub fn replace_all(
+        &mut self,
+        places: &[Pos],
+        turn: u32,
+        mut read: impl FnMut(Pos) -> RememberedTile,
+    ) {
+        debug_assert!(places.windows(2).all(|pair| pair[0] < pair[1]));
+        let same = self.overrides.is_none()
+            && self.tiles.len() == places.len()
+            && self.tiles.keys().eq(places);
+        match std::sync::Arc::get_mut(&mut self.tiles).filter(|_| same) {
+            Some(tiles) => {
+                for (tile, &pos) in tiles.values_mut().zip(places) {
+                    *tile = read(pos);
+                }
+            }
+            None => {
+                let tiles = places.iter().map(|&pos| (pos, read(pos))).collect();
+                self.tiles = std::sync::Arc::new(tiles);
+            }
+        }
+        // Every remembered place has a stamp and no other place has one, so an
+        // equal count means the same places.
+        let stamps = std::sync::Arc::get_mut(&mut self.stamps);
+        match stamps.filter(|stamps| same && stamps.len() == places.len()) {
+            Some(stamps) => stamps.values_mut().for_each(|stamp| *stamp = turn),
+            None => {
+                let stamps = places.iter().map(|&pos| (pos, turn)).collect();
+                self.stamps = std::sync::Arc::new(stamps);
+            }
+        }
+        self.overrides = None;
+        self.overrides_new_count = 0;
+        self.stamp_overrides = None;
+        let resources = self.tiles.iter();
+        let resources = resources.filter_map(|(&pos, seen)| Some((pos, seen.tile.resource?)));
+        self.resource_positions = std::sync::Arc::new(resources.collect());
+        self.record_content_write(None);
+    }
+
     pub fn forget_all(&mut self) {
         self.overrides = None;
         self.overrides_new_count = 0;
@@ -1190,6 +1313,7 @@ impl Tile {
             flooded: false,
             submerged: false,
             still_walked: false,
+            second_growth: false,
             fallout_until: 0,
             storm: None,
         }
@@ -1210,7 +1334,8 @@ impl Tile {
 /// Tile buffer and per-64-tile chunk version vector co-located behind one
 /// `Arc` so cloning/dropping a [`TileGrid`] performs no extra refcount atomic
 /// and copy-on-write unshares both in a single check.
-#[derive(Clone, Default)]
+#[cfg_attr(not(any(target_arch = "wasm32", test)), derive(Clone))]
+#[derive(Default)]
 struct TileData {
     tiles: Vec<Tile>,
     /// Per-64-tile chunk version stamped with `state_id` whenever any tile in
@@ -1218,6 +1343,97 @@ struct TileData {
     /// Equal nonzero chunk versions across two grids sharing `slot` prove all
     /// 64 tiles in that chunk are identical even after `WRITE_LOG` drains.
     chunk_ver: Vec<u64>,
+}
+
+/// The last tile buffer nobody needed any more, for the next copy.
+///
+/// A look-ahead copies the whole map to change a few tiles, then drops it, and
+/// the next one starts from the same board. The Workshop planner runs this as
+/// Lua, where the copies were a tenth of an early turn. The chunk versions say
+/// which tiles of the old buffer are not the ones to be copied.
+#[cfg(any(target_arch = "wasm32", test))]
+mod spare_tiles {
+    use super::TileData;
+    use std::cell::Cell;
+
+    // Not a `TileData`: dropping one is what fills this.
+    type Buffers = (Vec<super::Tile>, Vec<u64>);
+
+    thread_local! {
+        static SPARE: Cell<Option<Buffers>> = const { Cell::new(None) };
+    }
+
+    impl Clone for TileData {
+        fn clone(&self) -> Self {
+            let spare = SPARE.try_with(Cell::take).ok().flatten();
+            let chunks = self.tiles.len().div_ceil(64);
+            let fits = |(tiles, versions): &Buffers| {
+                tiles.len() == self.tiles.len()
+                    && versions.len() == chunks
+                    && self.chunk_ver.len() == chunks
+            };
+            let Some((mut tiles, mut chunk_ver)) = spare.filter(fits) else {
+                return Self {
+                    tiles: self.tiles.clone(),
+                    chunk_ver: self.chunk_ver.clone(),
+                };
+            };
+            let stale = chunk_ver.iter_mut().zip(&self.chunk_ver);
+            for ((had, wanted), (old, new)) in
+                stale.zip(tiles.chunks_mut(64).zip(self.tiles.chunks(64)))
+            {
+                // Zero is no version: a buffer that was never stamped.
+                if *had != *wanted || *wanted == 0 {
+                    old.copy_from_slice(new);
+                    *had = *wanted;
+                }
+            }
+            Self { tiles, chunk_ver }
+        }
+    }
+
+    impl Drop for TileData {
+        fn drop(&mut self) {
+            if !self.tiles.is_empty() {
+                let buffers = (
+                    std::mem::take(&mut self.tiles),
+                    std::mem::take(&mut self.chunk_ver),
+                );
+                // At the end of a thread the buffer is simply freed.
+                let _ = SPARE.try_with(|spare| spare.set(Some(buffers)));
+            }
+        }
+    }
+}
+
+/// How a [`TileGrid`] mixes one more write into its chain.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+mod write_chain {
+    #[inline]
+    pub(super) fn link(chain: u64, word: u64) -> u64 {
+        (chain ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
+
+    #[inline]
+    pub(super) fn close(chain: u64) -> u64 {
+        chain ^ (chain >> 29)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+mod write_chain {
+    use civvis_foundation::residues::Stamp;
+
+    #[inline]
+    pub(super) fn link(chain: u64, word: u64) -> u64 {
+        Stamp::from(chain).with(word).state()
+    }
+
+    #[inline]
+    pub(super) fn close(chain: u64) -> u64 {
+        chain
+    }
 }
 
 /// A flat tile storage kept sorted by `Pos` for deterministic iteration while
@@ -1607,13 +1823,11 @@ impl TileGrid {
         log: &mut Vec<(u64, u64, Option<Pos>)>,
         at: Option<Pos>,
     ) {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         *epoch += 1;
         let tile = at.map_or(u64::MAX, |(q, r)| {
             (u64::from(q as u32) << 32) | u64::from(r as u32)
         });
-        let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
-        chain = (chain ^ tile).wrapping_mul(SEED);
+        let mut chain = write_chain::link(write_chain::link(*write_chain, *epoch), tile);
         *state_id = next_tile_state_nonce();
         // ★ A WHOLE-MAP WRITE IS A HISTORY OF ITS OWN. The chain names the
         // tiles written, never what was written to them, so two clones of one
@@ -1627,9 +1841,9 @@ impl TileGrid {
         // whole-map write a new history. On its own grid nothing changes: a
         // whole-map write already cannot be told (`writes_since` is `None`).
         if at.is_none() {
-            chain = (chain ^ *state_id).wrapping_mul(SEED);
+            chain = write_chain::link(chain, *state_id);
         }
-        *write_chain = chain ^ (chain >> 29);
+        *write_chain = write_chain::close(chain);
         if log.len() >= WRITE_LOG {
             let drain = WRITE_LOG / 2;
             *base_state_id = log[drain - 1].1;
@@ -1642,6 +1856,17 @@ impl TileGrid {
     /// later to learn what was opened for writing in between.
     #[inline]
     pub fn write_chain(&self) -> u64 {
+        self.write_chain
+    }
+
+    /// [`Self::write_chain`], with the whole log free for the writes to come. A
+    /// reader that holds an older chain is told nothing is known.
+    pub fn start_history(&mut self) -> u64 {
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if let Some(older) = log.len().checked_sub(1).filter(|&older| older > 0) {
+            self.base_state_id = log[older - 1].1;
+            log.drain(..older);
+        }
         self.write_chain
     }
 
@@ -2038,7 +2263,7 @@ impl TileGrid {
 
     pub fn into_values(self) -> std::vec::IntoIter<Tile> {
         match std::sync::Arc::try_unwrap(self.tiles) {
-            Ok(data) => data.tiles.into_iter(),
+            Ok(mut data) => std::mem::take(&mut data.tiles).into_iter(),
             Err(shared) => shared.tiles.as_slice().to_vec().into_iter(),
         }
     }
@@ -2424,6 +2649,9 @@ pub struct WorldMap {
     /// touch still flood apart, so the tiles alone cannot say which is which.
     /// Empty on a board nobody generated: a mirrored game, a posed battle.
     floodplains: std::sync::Arc<Vec<Vec<Pos>>>,
+    /// The tiles to thaw at each climate phase, starting with phase one.
+    /// Permanent ice is absent. Shared by planning copies of this map.
+    pub polar_thaw: std::sync::Arc<Vec<Vec<Pos>>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2437,6 +2665,9 @@ struct WorldMapSer {
     /// Absent in saves written before each river flooded on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     floodplains: Vec<Vec<Pos>>,
+    /// Older saves have no record of the layers. Keep their ice as drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    polar_thaw: Vec<Vec<Pos>>,
 }
 
 fn is_cylinder(topology: &Topology) -> bool {
@@ -2452,6 +2683,7 @@ impl From<WorldMapSer> for WorldMap {
             .map(|(solid, frequency)| crate::sphere::lattice(solid, frequency));
         let mut map = WorldMap::from_parts(tiles, s.topology, globe);
         map.floodplains = std::sync::Arc::new(s.floodplains);
+        map.polar_thaw = std::sync::Arc::new(s.polar_thaw);
         map
     }
 }
@@ -2463,6 +2695,7 @@ impl From<WorldMap> for WorldMapSer {
             height: m.height,
             topology: m.topology,
             floodplains: std::sync::Arc::unwrap_or_clone(m.floodplains),
+            polar_thaw: std::sync::Arc::unwrap_or_clone(m.polar_thaw),
             tiles: m.tiles.into_values().collect(),
         }
     }
@@ -2617,6 +2850,7 @@ impl WorldMap {
             topology,
             globe,
             floodplains: std::sync::Arc::default(),
+            polar_thaw: std::sync::Arc::default(),
         }
     }
 
@@ -3868,6 +4102,70 @@ mod cow_overlay_tests {
     }
 
     #[test]
+    fn a_memory_told_again_is_the_memory_told_anew() {
+        let mut next = 11u64;
+        let mut draw = move |below: usize| {
+            next = next
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (next >> 33) as usize % below
+        };
+        let (mut told, mut anew) = (TileMemory::default(), TileMemory::default());
+        let mut places: Vec<Pos> = Vec::new();
+        let mut views = Vec::new();
+        let mut kept = 0;
+        for turn in 1..=300u32 {
+            // Mostly the same places, sometimes more, and once in a while fewer.
+            if draw(3) == 0 {
+                places.extend((0..draw(30)).map(|_| (draw(20) as i32 - 5, draw(20) as i32)));
+                places.sort_unstable();
+                places.dedup();
+            }
+            if draw(20) == 0 {
+                places.retain(|pos| pos.1 % 4 != 0);
+            }
+            let salt = draw(50) as i32;
+            let read = |pos: Pos| {
+                let kind = (pos.0 * 7 + pos.1 * 3 + salt).rem_euclid(9);
+                let resource = [
+                    Some(crate::name!("iron")),
+                    Some(crate::name!("horses")),
+                    None,
+                ];
+                let resource = resource[kind.min(2) as usize];
+                remembered_at(pos, (kind > 5).then_some(kind as usize), resource, turn)
+            };
+            let (epoch, tree) = (told.content_epoch(), std::sync::Arc::as_ptr(&told.tiles));
+            told.replace_all(&places, turn, read);
+            anew.forget_all();
+            for &pos in &places {
+                anew.remember(pos, read(pos), turn);
+            }
+            kept += usize::from(std::sync::Arc::as_ptr(&told.tiles) == tree);
+            assert!(told == anew, "turn {turn}");
+            assert!(told.keys().eq(&places) && told.len() == places.len());
+            assert_eq!(told.resource_positions, anew.resource_positions);
+            assert!(places.iter().all(|pos| told.seen_turn(pos) == turn));
+            assert!(told.content_epoch() > epoch);
+            assert_eq!(told.writes_since(epoch), None);
+            // What play does in between: looks and small writes, with views
+            // of the memory still held or not.
+            match draw(4) {
+                0 => views.push(told.clone()),
+                1 => views.clear(),
+                2 => {
+                    for memory in [&mut told, &mut anew] {
+                        memory.remember((3, 40), read((3, 40)), turn);
+                        memory.mark_seen_many([(0, 0), (3, 40)].into_iter(), turn + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(kept > 60, "the tree was kept {kept} times");
+    }
+
+    #[test]
     fn tile_grid_weak_tracks_identity_without_pinning_strong_count() {
         let mut grid = TileGrid::new(6, 4);
         let tok = grid.weak_token();
@@ -3912,6 +4210,60 @@ mod cow_overlay_tests {
                 assert!(dst.contains(w * 64 + (w % 64)));
             }
         }
+    }
+
+    #[test]
+    fn a_copy_into_the_last_look_aheads_buffer_is_the_same_map() {
+        let mut next = 7u64;
+        let mut draw = move |below: usize| {
+            next = next
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (next >> 33) as usize % below
+        };
+        let positions: Vec<Pos> = TileGrid::new(37, 23).keys().copied().collect();
+        // Two boards with histories of their own, and a map of another size.
+        let mut boards = [TileGrid::new(37, 23), TileGrid::new(37, 23)];
+        let other = TileGrid::new(20, 11);
+        let mut write = |grid: &mut TileGrid, kept: &mut Vec<Tile>| {
+            let value = draw(5) as u8 + 1;
+            if draw(40) == 0 {
+                for (tile, kept) in grid.values_mut().zip(kept) {
+                    tile.pillaged_road = value;
+                    kept.pillaged_road = value;
+                }
+                return;
+            }
+            for _ in 0..=draw(4) {
+                let at = draw(positions.len());
+                let tile = grid.get_mut(&positions[at]).unwrap();
+                tile.road = value;
+                kept[at].road = value;
+            }
+        };
+        let mut reused = 0;
+        let mut last = std::ptr::null();
+        for round in 0..400 {
+            let board = &mut boards[usize::from(round % 7 == 0)];
+            let mut kept: Vec<Tile> = board.values().copied().collect();
+            if round % 3 == 0 {
+                write(board, &mut kept);
+            }
+            let before = kept.clone();
+            let mut ahead = board.clone();
+            write(&mut ahead, &mut kept);
+            let buffer = ahead.values().as_slice().as_ptr();
+            reused += usize::from(buffer == last);
+            assert!(ahead.values().eq(&kept), "round {round}");
+            assert!(board.values().eq(&before), "round {round}");
+            if round % 11 == 0 {
+                let mut small = other.clone();
+                small.get_mut(&(0, 0)).unwrap().road = 1;
+                assert_eq!(small.values().filter(|tile| tile.road == 1).count(), 1);
+            }
+            last = buffer;
+        }
+        assert!(reused > 200, "{reused} copies reused the last buffer");
     }
 
     #[test]

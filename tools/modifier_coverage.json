@@ -337,7 +337,7 @@
     "ADJUST_UNIT_MAINTENANCE_DISCOUNT": {
       "status": "implemented",
       "verified": true,
-      "note": "Verified: Conscription 1 and Levee en Masse 2 are discounts, and Elite Forces is -1, a surcharge -- CIVVIS carries that one on a separate unit_maintenance_surcharge key of 1, which is the same thing with the sign moved into the name."
+      "note": "Verified: Conscription 1 and Levee en Masse 2 are discounts, and Elite Forces is -2, a surcharge -- CIVVIS carries that one on a separate unit_maintenance_surcharge key of 2, which unit_maintenance_discount takes off the sum."
     },
     "ADJUST_UNIT_MOVEMENT": {
       "status": "implemented",

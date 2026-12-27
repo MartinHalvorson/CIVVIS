@@ -2704,6 +2704,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
+            "const state = { players: [] };\n"
             "const tipEl = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40,\n"
             "  set innerHTML(v) { tipWrites++; } };\n"
             "const cursorEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };\n"
@@ -2891,7 +2892,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # 2. chronicleServer raw-key-first & two-generation rotation
             "let civTextCalls = 0, addedEvents = [];\n"
             "let seenServerEvents = new Set(), seenServerEventsPrev = new Set();\n"
-            "const SERVER_FOUNDING = /^.+ founded .+$/;\n"
+            "const WORLD_ERA = /^.+ entered the (.+ era)$/;\n"
             "const SERVER_EVENT_ICONS = {General:'*', Cities:'C'}, SERVER_EVENT_VALUES = {General:4, Cities:3};\n"
             "const eventViewKey = () => 'spec', eventViewPlayer = () => null;\n"
             "const civilizationEventText = t => { civTextCalls++; return t; };\n"

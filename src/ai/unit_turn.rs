@@ -170,19 +170,6 @@ impl SafeHealingTargets {
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         neutral_tiles.reserve(tiles_slice.len());
         let has_blocked = blocked_bits.is_some();
-        let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
-        let is_friendly = |owner: usize| match friendly_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => owner == pid || g.suzerain_of(owner) == Some(pid),
-        };
-        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
-            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-            None => {
-                owner == pid
-                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
-                        && g.suzerain_of(owner) == Some(pid))
-            }
-        };
         let mut last_cid = u32::MAX;
         let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
@@ -242,19 +229,7 @@ impl SafeHealingTargets {
                         last_owner
                     }
                 };
-                let friendly_owner = claim_owner.is_some_and(is_friendly);
-                let rate = if tile.district.is_some() || city_here.is_some() {
-                    20
-                } else if let Some(owner) = claim_owner {
-                    if is_friendly_healing(owner) {
-                        15
-                    } else {
-                        5
-                    }
-                } else {
-                    10
-                };
-                !friendly_owner && rate == 10
+                claim_owner.is_none()
             } else {
                 BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
                     == Some(HealingPriority::Neutral)
@@ -469,8 +444,8 @@ impl BasicAi {
                     .map(|city| city.owner);
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
                 if !friendly_owner {
-                    // With a city here, healing_location returns District (20 != 10),
-                    // so !friendly_owner always yields None.
+                    // Ground of another's, or of nobody's, is no city of ours,
+                    // whoever holds the city on it.
                     return false;
                 }
                 let _ = is_friendly_healing;
@@ -659,22 +634,9 @@ impl BasicAi {
                             last_owner
                         }
                     };
-                    let friendly_owner = claim_owner.is_some_and(is_friendly);
-                    if !friendly_owner {
-                        continue;
-                    }
-                    let rate = if tile.district.is_some() || city_here.is_some() {
-                        20
-                    } else if let Some(owner) = claim_owner {
-                        if is_friendly_healing(owner) {
-                            15
-                        } else {
-                            5
-                        }
-                    } else {
-                        10
-                    };
-                    if rate < 15 {
+                    if !claim_owner
+                        .is_some_and(|owner| is_friendly(owner) && is_friendly_healing(owner))
+                    {
                         continue;
                     }
                     if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
@@ -2938,6 +2900,12 @@ impl BasicAi {
                 }
             }
         }
+        if g.turn <= 60 && std::env::var_os("SCOUTS").is_some() && g.is_handicap_exempt(pid) && g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
+            let near = g.map.tiles.keys().filter(|p| !g.players[pid].explored.contains(*p) && g.unit_can_traverse(uid, **p) && g.map.get(**p).is_some_and(|t| !g.rules.is_water(t))).map(|p| g.wdist(upos, *p)).min();
+            let road = goal.and_then(|goal| g.route_distance(uid, goal, 0));
+            eprintln!("GOAL {{\"turn\":{},\"id\":{},\"at\":[{},{}],\"goal\":{},\"away\":{},\"road\":{},\"near\":{},\"commit\":{},\"dead\":{},\"charted\":{},\"left\":{},\"hp\":{}}}", g.turn, uid, upos.0, upos.1,
+                goal.map_or("null".into(), |p| format!("[{},{}]", p.0, p.1)), goal.map_or(-1, |p| g.wdist(upos, p)), road.map_or(-1, |r| r as i32), near.unwrap_or(-1), self.explore_commit, self.explore_dead_targets, self.charted_fog_goal, g.units[&uid].moves_left, g.units[&uid].hp);
+        }
         if let Some(target) = goal {
             if self.step_toward(g, pid, uid, target) {
                 return true;
@@ -3059,10 +3027,11 @@ impl BasicAi {
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
-                if let Some(next) = g
-                    .route_step(uid, target, 0)
-                    .filter(|pos| g.can_move(uid, *pos))
-                {
+                let next = g.route_step(uid, target, 0);
+                if next.is_some_and(|next| self.waits_for_tomorrow(g, uid, next)) {
+                    return true;
+                }
+                if let Some(next) = next.filter(|pos| g.can_move(uid, *pos)) {
                     // A dense frontier can offer two adjacent posts, and a
                     // unit that keeps swapping between them is pacing, not
                     // patrolling. `path_move` declines the retread, which
@@ -3100,12 +3069,18 @@ impl BasicAi {
             if target == current || self.retreads_a_loop(uid, target) {
                 continue;
             }
-            let Some(next) = g
-                .route_step_with_unreachable(uid, target, 0, &mut reachable_component)
-                .filter(|pos| g.can_move(uid, *pos))
+            let Some(next) =
+                g.route_step_with_unreachable(uid, target, 0, &mut reachable_component)
             else {
                 continue;
             };
+            if self.waits_for_tomorrow(g, uid, next) {
+                self.patrol_targets.insert(uid, target);
+                return true;
+            }
+            if !g.can_move(uid, next) {
+                continue;
+            }
             if !self.path_move(g, pid, uid, next) {
                 continue;
             }

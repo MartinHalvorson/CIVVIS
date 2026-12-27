@@ -33,7 +33,7 @@ fn camps(game: &Game) -> Vec<Pos> {
 fn the_first_camps_come_with_the_barbarians_first_turn() {
     let mut game = Game::new_full(6, 74, 46, 4_171, 500, 0, true);
     assert!(game.barb_camps.is_empty(), "none at setup");
-    let wanted = game.barbarian_camps_wanted(&game.watched_by_the_majors());
+    let wanted = game.barbarian_camps_wanted(&game.watched_by_civilizations());
     game.turn += 1;
     game.barbarian_phase();
     let share = wanted * 33 / 100;
@@ -89,7 +89,7 @@ fn a_new_camp_takes_the_plot_with_the_best_score() {
         game.seat_barbarian_camp(camp);
     }
     game.remove_barbarian_camp(gone);
-    let watched = game.watched_by_the_majors();
+    let watched = game.watched_by_civilizations();
     let cities: Vec<Pos> = game.cities.values().map(|city| city.pos).collect();
     let score = |game: &Game, at: Pos| {
         let by = |place: &Pos| game.wdist(*place, at);
@@ -115,8 +115,47 @@ fn a_settler_keeps_a_camp_out_of_its_sight_and_no_farther() {
     let settler = game.spawn_unit("settler", 0, start);
     let sight = game.unit_sight(settler);
     game.refresh_all_visibility();
-    let plots = game.barbarian_camp_plots(&game.watched_by_the_majors());
+    let plots = game.barbarian_camp_plots(&game.watched_by_civilizations());
     let nearest = plots.iter().map(|at| game.wdist(*at, start)).min();
+    assert_eq!(nearest, Some(sight + 1));
+}
+
+/// The game counts the land no civilization and no Free City sees, and puts the
+/// camp where nobody does: not a city-state, and not another tribe.
+#[test]
+fn a_camp_keeps_out_of_everyones_sight_and_city_states_do_not_count() {
+    let mut game = plain(&[(12, 12)]);
+    let state = game.players.len();
+    let barbarians = game.barb_pid.expect("a tribe");
+    let far = crate::hex::offset_to_axial(40, 23);
+    for (other, is_minor, is_free_city) in [(state, true, false), (state, false, true)] {
+        let mut game = game.clone();
+        let mut player = game.players[0].clone();
+        player.id = other;
+        player.is_minor = is_minor;
+        player.is_free_city = is_free_city;
+        game.players.push(player);
+        let alone = game.barbarian_camps_wanted(&game.watched_by_civilizations());
+        let dark = |game: &Game| {
+            let watched = game.watched_by_civilizations();
+            let slots = 0..game.map.tiles.len();
+            slots.filter(|slot| !watched.contains(*slot)).count()
+        };
+        let before = dark(&game);
+        let scout = game.spawn_unit("scout", other, far);
+        let sight = game.unit_sight(scout);
+        game.refresh_all_visibility();
+        assert_eq!(dark(&game) < before, is_free_city);
+        assert!(game.barbarian_camps_wanted(&game.watched_by_civilizations()) <= alone);
+        let plots = game.barbarian_camp_plots(&game.watched_by_anyone());
+        let nearest = plots.iter().map(|at| game.wdist(*at, far)).min();
+        assert_eq!(nearest, Some(sight + 1));
+    }
+    let raider = game.spawn_unit("warrior", barbarians, far);
+    let sight = game.unit_sight(raider);
+    game.refresh_all_visibility();
+    let plots = game.barbarian_camp_plots(&game.watched_by_anyone());
+    let nearest = plots.iter().map(|at| game.wdist(*at, far)).min();
     assert_eq!(nearest, Some(sight + 1));
 }
 

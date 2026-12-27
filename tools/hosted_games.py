@@ -57,6 +57,19 @@ except ImportError:  # Windows, where nothing keeps two callers apart
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "games-manual-only.yml"
+#: GitHub's words for a request it refused because the hour's 5,000 are used up.
+#: They belong to the account, and every session on every machine draws on them.
+#: A batch waits hours for its turn and an hour for its games, and one refused
+#: look used to end it: on 2026-12-27 07:22Z four batches of one computer, one
+#: of them already playing, ended within two minutes.
+LIMIT_REACHED = re.compile(r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
+LIMIT_WAIT = 300
+#: Longer than the hour after which GitHub counts from nothing again.
+LIMIT_PATIENCE = 5400
+#: A job of the workflow holds a runner, so there a refusal ends the look.
+IN_THE_WORKFLOW = os.environ.get("GITHUB_ACTIONS") == "true"
+#: Between two looks at a batch, or at the batches before it.
+LOOK_SECONDS = 60
 #: Held from the look for a free place until the batch is there to be counted.
 START_LOCK = Path.home() / ".civvis-hosted-games.lock"
 #: `gene_screen` flags that ask for something other than a batch of games.
@@ -85,13 +98,6 @@ NEEDS = re.compile(r"-needs(\d+)$")
 LONGEST_WAIT = 7200
 #: And this long in the workflow, where the wait holds a runner itself.
 LONGEST_WAIT_THERE = 2400
-#: GitHub's words for a request it turned down because the hour's 5,000 are used
-#: up, which every session signed in to this account draws on. A batch that waits
-#: for its turn or its rows has hours to spend, so it asks again this long after
-#: each refusal, this many times. On a runner it does not: the wait would hold it.
-LIMIT_REACHED = re.compile(r"rate limit (?:already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE)
-LIMIT_PAUSE = 300
-LIMIT_TRIES = 24
 #: How many jobs run at a time for the whole account, and how many of them stay
 #: free for the gate: a pull request with Rust in it asks for about ten at once.
 ALL_RUNNERS = 40
@@ -352,42 +358,23 @@ def joined(parts: Sequence[Path], games: int, name: str, first_seed: int | None 
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
-    """`gh`, asked again when GitHub had a hiccup, and once more every few
-    minutes while the hour's requests are used up.
-
-    That refusal used to end the command: on 2026-12-27 07:22Z it ended four at
-    once, two of them batches that had stood in line for two hours."""
-    hiccups, refusals = [5, 20], 0
+    """`gh`, asked again when GitHub had a hiccup, and until the next hour's
+    requests are there when this hour's are used up."""
+    pauses, waited = [5, 20], 0
     while True:
         done = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, cwd=ROOT)
         if done.returncode == 0:
             return done.stdout
-        if LIMIT_REACHED.search(done.stderr):
-            if on_a_runner() or refusals == LIMIT_TRIES:
-                break
-            if not refusals:
-                say("this hour's requests to GitHub are used up: it asks again every "
-                    f"{LIMIT_PAUSE // 60} minutes")
-            refusals += 1
-            time.sleep(LIMIT_PAUSE)
-        elif hiccups and "HTTP 4" not in done.stderr:
-            time.sleep(hiccups.pop(0))
+        if LIMIT_REACHED.search(done.stderr) and waited < LIMIT_PATIENCE and not IN_THE_WORKFLOW:
+            if not waited:
+                say(f"this hour's requests to GitHub are used up: it asks again every {LIMIT_WAIT // 60} minutes")
+            waited += LIMIT_WAIT
+            time.sleep(LIMIT_WAIT)
+        elif pauses and "HTTP 4" not in done.stderr:
+            time.sleep(pauses.pop(0))
         else:
             break
     raise Refused(f"gh {' '.join(args[:2])}: {done.stderr.strip()[-400:]}")
-
-
-def on_a_runner() -> bool:
-    return os.environ.get("GITHUB_ACTIONS") == "true"
-
-
-def next_look(waited: float) -> float:
-    """How long to leave GitHub alone after `waited` seconds of asking whether
-    the games are done. A look every 20 seconds was 180 of the hour's requests
-    for each batch, and most take one to three hours. The turn before them is
-    asked for every 30 seconds however long it takes: whoever asked less often
-    would lose a free place to those who came later."""
-    return min(90.0, max(20.0, waited / 10))
 
 
 def api(path: str, *args: str, stdin: str | None = None) -> Any:
@@ -477,7 +464,7 @@ def my_turn(least: int) -> None:
             say(f"{len(runs)} batches are playing on at least {needed} runners, and this one needs "
                 f"{least}: it waits for its turn")
             told = True
-        time.sleep(30)
+        time.sleep(LOOK_SECONDS)
 
 
 def wait_behind(run: int, least: int) -> None:
@@ -515,12 +502,12 @@ def start(plan: str, commit: str, runners: int, least: int, program: str) -> int
 
 def finish(state: dict[str, Any]) -> None:
     """Wait for the run and write every file it was asked for."""
-    run, began = state["run"], time.monotonic()
+    run = state["run"]
     while True:
         now = api(f"actions/runs/{run}", "--jq", "{status, conclusion}")
         if now["status"] == "completed":
             break
-        time.sleep(next_look(time.monotonic() - began))
+        time.sleep(LOOK_SECONDS)
     if now["conclusion"] != "success":
         raise Refused(f"run {run} ended in {now['conclusion']}: `gh run view {run} --log-failed` "
                       f"has why; after `gh run rerun {run} --failed`, `fetch` brings its rows")

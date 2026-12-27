@@ -66,9 +66,11 @@ impl<'a> Earned<'a> {
         }
     }
 
-    /// So many hundredths of everything above, once more.
+    /// So many hundredths of everything above, once more. A district is paid
+    /// whole numbers: half of 1 from Vilnius is nothing, and with the 100 of a
+    /// card it is 1.
     fn percent(&mut self, percent: f64) {
-        let bonus = self.total.times(percent / 100.0);
+        let bonus = self.total.times(percent / 100.0).trunc();
         if bonus == Yields::default() {
             return;
         }

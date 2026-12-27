@@ -70,7 +70,6 @@
       return node;
     };
     const count = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
-    const figure = (x) => (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
     const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
       pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
@@ -112,6 +111,13 @@
     const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
     const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
     const rated = (r, key) => ratedIn(state.play, r, key);
+    // After just one game the estimate can mostly reflect the prior. Show
+    // the actual result alongside it instead of suggesting a hard limit.
+    const provisional = (x) => state.play === "firaxis" && x && !x.baseline && x.games === 1;
+    const figure = (x) => provisional(x) ? "≈" + Math.round(x.elo)
+      : (x.bound === "upper" ? "≤" : x.bound === "lower" ? "≥" : "") + Math.round(x.elo);
+    // For a level or mod the ledger counts CIVVIS wins against that AI.
+    const result = (r, x) => (r.kind === "level" || r.kind === "mod" ? !x.wins : x.wins) ? "1 win" : "1 loss";
     // A player in full: its level, its maker, its AI and, for CIVVIS, the
     // version of it the play shown last rated (operator 2026-12-24: "Lv 8
     // (Deity) CIVVIS HolyRoller 20261224").
@@ -153,12 +159,15 @@
       const x = rated(r, key);
       const where = SAYS[key] || key;
       if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
+      if (provisional(x)) return fullName(r) + " · " + where + " · provisional Elo " + Math.round(x.elo) + interval(x)
+        + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + " days"
+        + (x.matchup ? " · " + x.matchup : "");
       if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
         ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
-          ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
+          ? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
         + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
@@ -215,19 +224,20 @@
       if (!gaps.length || !state.fair) return "";
       const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
       const group = state.cheat ? "no-cheat CIVVIS" : "CIVVIS";
-      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the " + group + " strategies, but ");
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " is rated highest of the " + group + " strategies, but ");
       if (!open.length) return first + (clear.length > 2 ? "every other " + group + " strategy" : listOf(clear)) + ".";
-      if (!clear.length) return first + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
-      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      if (!clear.length) return first + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " could each" : listOf(open) + " could") + " be as strong.";
+      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies could each" : listOf(open) + " could") + " be as strong.";
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
+        ["≈", "provisional Elo from one game", shown.some(provisional)],
         ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
-          shown.some((x) => x && x.bound === "lower")],
-        ["≤", "has not won there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
+          shown.some((x) => x && !provisional(x) && x.bound === "lower")],
+        ["≤", "has not won there yet" + LOWER, shown.some((x) => x && !provisional(x) && x.bound === "upper")],
         ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
@@ -251,13 +261,14 @@
       // 2026-12-14: "no medal for dev ranking if dev is first. give gold to
       // the first ai model").
       const isAiModel = (r) => r.kind !== "person" && r.kind !== "centaur";
-      let place = 0, personLeads = null;
+      let place = 0, ranked = 0, previousElo = null, personLeads = null;
       for (const r of listed) {
         const row = make("tr", "is-" + r.kind);
         row.dataset.cheat = String(r.cheat);
         if (r.kind === "mod" && r.id) row.dataset.mod = r.id;
         const rankCell = make("td", "is-n");
-        if (rated(r, state.sort)) {
+        const score = rated(r, state.sort);
+        if (score) {
           if (personLeads === null) personLeads = r.kind === "person";
           if (personLeads && place === 0 && !isAiModel(r)) {
             rankCell.textContent = "–";
@@ -265,15 +276,18 @@
               ? "No medal while first; gold goes to the first AI model"
               : "No medal before the first AI model";
           } else {
-            const n = ++place;
-            const medal = MEDALS[n];
+            // Other columns and names order tied rows but award no advantage.
+            ranked++;
+            if (score.elo !== previousElo) place = ranked;
+            previousElo = score.elo;
+            const medal = MEDALS[place];
             if (medal) {
-              const badge = make("span", "fair-elo-medal is-" + medal[0], String(n));
-              badge.setAttribute("aria-label", n + " (" + medal[1] + ")");
+              const badge = make("span", "fair-elo-medal is-" + medal[0], String(place));
+              badge.setAttribute("aria-label", place + " (" + medal[1] + ")");
               rankCell.title = medal[1];
               rankCell.append(badge);
             } else {
-              rankCell.textContent = String(n);
+              rankCell.textContent = String(place);
             }
           }
         }
@@ -319,8 +333,9 @@
           const x = rated(r, key);
           const cell = make("td", (x ? "is-value" : "is-none") + (x && x.cross && state.play !== "self" ? " is-cross" : "") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
           if (x) cell.append(make("small", !x.baseline && unsure(x) ? "is-unsure" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
+          if (provisional(x)) cell.append(make("span", "fair-elo-result", result(r, x)));
           const gap = behind(r, key);
-          cell.title = said(r, key) + (gap ? "\n" + Math.round(gap.by) + " behind " + gap.first + ": " + (gap.clear ? "over" : "under") + " the " + gap.needs + " that luck could make" : "");
+          cell.title = said(r, key) + (gap ? "\n" + Math.round(gap.by) + " behind " + gap.first + (gap.clear ? ": more than the " + gap.needs + " luck alone can make" : ": too close to call, as luck alone can make " + gap.needs) : "");
           row.append(cell);
         }
         body.append(row);

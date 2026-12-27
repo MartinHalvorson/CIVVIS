@@ -522,3 +522,24 @@ fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
     game.do_end_turn();
     assert_eq!((game.routes.len(), traders(&game)), (1, 0));
 }
+
+/// `TRADE_ROUTE_GOLD_CULTURAL_DOMINANCE`.
+#[test]
+fn a_route_to_a_dominated_civilization_pays_four_more_gold() {
+    let mut game = Game::new_full(2, 44, 24, 86_945, 200, 0, false);
+    let settler = game.player_unit_ids(1)[0];
+    let there = game.found_city_for(1, game.units[&settler].pos, None);
+    let plain = game.trade_route_yields(0, there);
+    for (visitors, more) in [(10, 0.0), (11, 4.0)] {
+        let stats = Arc::make_mut(&mut game.observed_public_empire_stats);
+        for (pid, foreign) in [(0, visitors), (1, 0)] {
+            let seen = stats.entry(pid).or_default();
+            seen.foreign_tourists = Some(foreign);
+            seen.domestic_tourists = Some(10);
+        }
+        let paid = game.trade_route_yields(0, there);
+        assert_eq!(paid.gold, plain.gold + more, "{visitors} visitors");
+        assert_eq!(paid.culture, plain.culture);
+    }
+    assert!(!game.culturally_dominates(1, 0));
+}

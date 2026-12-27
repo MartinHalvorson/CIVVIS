@@ -8,7 +8,7 @@ pub(super) fn two_city_trade_empire() -> Option<(Game, u32)> {
 }
 
 fn trade_empire_with_players(players: usize) -> Option<(Game, u32)> {
-    let mut game = Game::new_full(players, 32, 20, 936_222, 200, 0, false);
+    let mut game = Game::new_full(players, 32, 20, 936_223, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -299,4 +299,77 @@ fn a_paid_first_workshop_keeps_its_queue_without_blocking_other_trade_origins() 
     ai.claim_trader_for_idle_route(&mut g, 0, &plan);
     assert_eq!(g.cities[&capital].queue.first(), Some(&workshop));
     assert_eq!(g.cities[&other].queue.first(), Some(&trader()));
+}
+
+#[test]
+fn idle_route_trader_skips_near_done_head_and_keeps_frozen_parity() {
+    let Some((mut game, capital)) = two_city_trade_empire() else {
+        panic!("fixture: two cities and a trade slot");
+    };
+    let other = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| *cid != capital)
+        .expect("fixture: second city");
+    let warrior = unit("warrior");
+    set_all(&mut game, warrior.clone());
+    let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let capital_base = game.city_yields(capital).production;
+    let other_base = game.city_yields(other).production;
+    {
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        adjustments.insert(
+            capital,
+            crate::rules::Yields {
+                production: target_prod - capital_base,
+                ..Default::default()
+            },
+        );
+        // Keep `other` fast enough to build the Trader within the cap, yet
+        // strictly slower than `capital` so frozen parity picks `capital`.
+        adjustments.insert(
+            other,
+            crate::rules::Yields {
+                production: (target_prod * 0.6).max(8.0) - other_base,
+                ..Default::default()
+            },
+        );
+    }
+    game.board_written();
+    let prod = game.city_yields(capital).production;
+    // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_trader_for_idle_route(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Trader claim"
+    );
+    assert_eq!(
+        live_g.cities[&other].queue.first(),
+        Some(&trader()),
+        "second city receives the idle-route Trader instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_trader_for_idle_route(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&trader()),
+        "frozen rival chair preserves pre-fix selection"
+    );
 }

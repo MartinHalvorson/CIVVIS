@@ -18,6 +18,7 @@ use super::*;
 mod first_meeting;
 pub(super) mod strangers;
 use crate::shared_sort::SharedSort;
+use crate::sphere::trig;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
 
@@ -473,8 +474,6 @@ impl UnitVisionTable {
 
 struct VisibilityNames {
     mountain: Name,
-    forest: Name,
-    jungle: Name,
     encampment: Name,
     sight: Name,
     see_through_woods: Name,
@@ -489,8 +488,6 @@ impl VisibilityNames {
         static NAMES: OnceLock<VisibilityNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
             mountain: crate::name!("mountain"),
-            forest: crate::name!("forest"),
-            jungle: crate::name!("jungle"),
             encampment: crate::name!("encampment"),
             sight: crate::name!("sight"),
             see_through_woods: crate::name!("see_through_woods"),
@@ -653,14 +650,13 @@ impl Game {
             return;
         }
         // Reaching for a seat mutably copies it, so ask before taking.
-        // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
-        // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
         let major = |player: &Player| player.is_major();
         let living_major = |player: &Player| player.alive && player.is_major();
         let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
+        let mut introduced = Vec::new();
         for (observer, subject) in [(first, second), (second, first)] {
             if self.has_met(observer, subject) {
                 continue;
@@ -687,11 +683,7 @@ impl Game {
                         && other.met.contains(&subject)
                 });
                 if first_discovery {
-                    let envoys = &mut self.players[observer].envoys;
-                    match envoys.iter_mut().find(|(minor, _)| *minor == subject) {
-                        Some((_, count)) => *count += 1,
-                        None => envoys.push((subject, 1)),
-                    }
+                    self.envoy_arrives(observer, subject);
                 }
             }
             if between_majors {
@@ -715,30 +707,36 @@ impl Game {
             }
             self.players[observer].met.insert(subject);
             if between_majors {
-                self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
-                self.note_met_all_majors(observer);
+                introduced.push(observer);
             }
         }
+        self.note_meeting_moments(&introduced);
     }
 
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS`, +3, or +5 as
-    /// `MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD`.
-    pub(super) fn note_met_all_majors(&mut self, pid: usize) {
-        if self.players[pid].counters.contains_key("met_all_majors") {
+    /// Two civilizations have met (`60b714`). Each has a Moment for the other, or, once it
+    /// knows every living civilization, the one for that in its place: the first in the world
+    /// unless somebody else already knows them all.
+    fn note_meeting_moments(&mut self, introduced: &[usize]) {
+        if introduced.is_empty() {
             return;
         }
-        let outstanding = self.players.iter().any(|other| {
-            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
-        });
-        if outstanding {
-            return;
+        let majors: Vec<usize> = (self.players.iter())
+            .filter(|player| player.alive && player.is_major())
+            .map(|player| player.id)
+            .collect();
+        let knows_all =
+            |pid: usize| (majors.iter()).all(|&other| other == pid || self.has_met(pid, other));
+        let beaten = (majors.iter()).any(|pid| !introduced.contains(pid) && knows_all(*pid));
+        let moments: Vec<&str> = (introduced.iter())
+            .map(|&pid| match (knows_all(pid), beaten) {
+                (false, _) => "MOMENT_PLAYER_MET_MAJOR",
+                (true, true) => "MOMENT_PLAYER_MET_ALL_MAJORS",
+                (true, false) => "MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD",
+            })
+            .collect();
+        for (&pid, moment) in introduced.iter().zip(moments) {
+            self.add_historic_moment(pid, moment);
         }
-        self.first_historic_moment(
-            pid,
-            "met_all_majors",
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS"),
-            Some("MOMENT_PLAYER_MET_ALL_MAJORS_FIRST_IN_WORLD"),
-        );
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
@@ -808,12 +806,30 @@ impl Game {
             && self.diplomatic_visibility(pid, city.owner) >= level
     }
 
-    /// Whether a resource is revealed to a player by its technology/civic.
+    /// Whether a resource is revealed to a player by its technology/civic, or
+    /// by a Great Person they have used. A city-state also sees what its
+    /// Suzerain does (`GameCore_XP2.dll`, `a0e9d0`), so its Mine on Coal brings
+    /// Coal from the turn the Suzerain has Industrialization.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
-        self.rules
-            .resources
-            .get(res)
-            .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
+        (self.rules.resources.get_key_value(res)).is_some_and(|(name, spec)| {
+            let sees = |pid: usize| {
+                self.unlocked(pid, &spec.tech, &spec.civic)
+                    || self.shown_by_a_great_person(pid, *name)
+            };
+            sees(pid)
+                || (self.players[pid].is_city_state() && self.suzerain_of(pid).is_some_and(sees))
+        })
+    }
+
+    /// James Young shows his owner Oil, whatever they have researched
+    /// (`GREATPERSON_REVEAL_OIL`).
+    #[inline]
+    pub(super) fn shown_by_a_great_person(&self, pid: usize, resource: Name) -> bool {
+        resource == crate::name!("oil")
+            && self.players[pid]
+                .counters
+                .get("great_person:reveals_oil")
+                .is_some_and(|shown| *shown > 0)
     }
 
     /// Borrow a warm thread-local [`HeightField`] keyed on `(vision_geometry_stamp,
@@ -941,11 +957,11 @@ impl Game {
         let tiles = heights.tiles;
         if let Some(cache) = HeightField::table(tiles, &mut heights.sight) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.strike_target_height_at(tile);
-            heights.sight[index] = height as i16;
+            heights.sight[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -980,11 +996,11 @@ impl Game {
         };
         if let Some(cache) = HeightField::table(tiles, slot) {
             if cache[index] != HeightField::UNKNOWN {
-                return cache[index] as i32;
+                return HeightField::height(cache[index]);
             }
             let tile = &self.map.tiles.values().as_slice()[index];
             let height = self.blocker_height_at(tile, see_through_woods);
-            cache[index] = height as i16;
+            cache[index] = HeightField::slot(height);
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
@@ -1055,11 +1071,9 @@ impl Game {
         let Some(feature) = tile.feature else {
             return base;
         };
+        // Whatever grows or stands on it: a Natural Wonder too.
         if see_through_woods {
-            let names = VisibilityNames::get();
-            if feature == names.forest || feature == names.jungle {
-                return base;
-            }
+            return base;
         }
         base + self.feature_sight_through_name(Some(feature))
     }
@@ -1233,8 +1247,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut arc = crate::sphere::ShortSightArc {
             positions: [(0, 0); 4],
             len: 0,
@@ -1246,8 +1260,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [
@@ -1287,8 +1301,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut previous: Option<Pos> = None;
         let mut at = from;
         let mut distinct = 0usize;
@@ -1300,8 +1314,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [
@@ -1718,17 +1732,13 @@ impl Game {
                         return visible;
                     }
                     if heights.tiles == tiles_len && tiles_len > 0 {
-                        if heights.sight.len() < tiles_len {
-                            heights.sight.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(&mut heights.sight, tiles_len);
                         let blocker_vec = if see_through_woods {
                             &mut heights.open
                         } else {
                             &mut heights.wooded
                         };
-                        if blocker_vec.len() < tiles_len {
-                            blocker_vec.resize(tiles_len, HeightField::UNKNOWN);
-                        }
+                        HeightField::grow(blocker_vec, tiles_len);
                         let blocker_slice = &mut blocker_vec[..tiles_len];
                         let sight_slice = &mut heights.sight[..tiles_len];
                         for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
@@ -1738,11 +1748,11 @@ impl Game {
                                 }
                                 let cached = blocker_slice[idx];
                                 ring1_blocker[k] = if cached != HeightField::UNKNOWN {
-                                    i32::from(cached)
+                                    HeightField::height(cached)
                                 } else {
                                     let h =
                                         self.blocker_height_at(&tile_slice[idx], see_through_woods);
-                                    blocker_slice[idx] = h as i16;
+                                    blocker_slice[idx] = HeightField::slot(h);
                                     h
                                 };
                             }
@@ -1757,10 +1767,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -1782,10 +1792,10 @@ impl Game {
                                 } else {
                                     let cached = sight_slice[idx];
                                     let sh = if cached != HeightField::UNKNOWN {
-                                        i32::from(cached)
+                                        HeightField::height(cached)
                                     } else {
                                         let h = self.strike_target_height_at(&tile_slice[idx]);
-                                        sight_slice[idx] = h as i16;
+                                        sight_slice[idx] = HeightField::slot(h);
                                         h
                                     };
                                     b < sh
@@ -3618,6 +3628,17 @@ impl Game {
         ])
     }
 
+    /// The mirror is about to rebuild the board, or has written seat 0's memory of
+    /// it. See `Game::memory_follows`.
+    pub(crate) fn hold_the_memory(&mut self, hold: bool) {
+        self.memory_follows = hold;
+    }
+
+    #[inline]
+    fn memory_follows(&self, pid: usize) -> bool {
+        self.memory_follows && pid == 0
+    }
+
     /// Stop (or resume) maintaining the remembered map of fogged tiles and
     /// cities. Outcomes are unchanged either way; only observations are.
     pub fn set_fog_memory(&mut self, track: bool) {
@@ -4108,7 +4129,10 @@ impl Game {
             return;
         }
         let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
-        if !keeps_memory {
+        if !keeps_memory || self.memory_follows(pid) {
+            if keeps_memory {
+                self.record_turn_visibility(pid, visible, span);
+            }
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
         }
@@ -4122,7 +4146,7 @@ impl Game {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let tile_stamp = self.tile_memory_stamp(pid);
         let cur_chain = self.map.tiles.write_chain();
         let mut same_world_turn = false;
@@ -4732,11 +4756,11 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = self.players[pid].is_major();
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;
-        if self.track_fog_memory && observed_seat {
+        if self.track_fog_memory && observed_seat && !self.memory_follows(pid) {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
@@ -5607,6 +5631,13 @@ impl Game {
         self.remembered_under
             .iter_mut()
             .for_each(Self::forget_last_snapshot);
+    }
+
+    /// The same for `pid`'s alone.
+    pub(super) fn forget_last_snapshot_of(&mut self, pid: usize) {
+        if let Some(slot) = self.remembered_under.get_mut(pid) {
+            Self::forget_last_snapshot(slot);
+        }
     }
 
     fn forget_last_snapshot(slot: &mut Arc<MemoryUnder>) {

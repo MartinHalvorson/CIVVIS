@@ -1429,8 +1429,9 @@ class LikeWithLike(VictoriesRead):
         seen = drawn(said)
         self.assertTrue(seen["shown"])
         on, off = [[round(at[2]) for at in said["sets"][name]] for name in ("on", "off")]
-        self.assertEqual(seen["says"], f"With every victory allowed, yes: from {on[0]}% to {on[-1]}% of Lv 8 Deity games since Nov 2. 94% of its 101 wins there were Diplomatic. "
-                         f"With the Diplomatic victory off, no clear change: {off[-1]}%.")
+        self.assertEqual(seen["says"], f"With every victory allowed, yes: it would win {on[-1]}% of Lv 8 Deity games, up from {on[0]}% in the week of Nov 2. "
+                         "94% of the 101 games it won with every victory allowed, at any level, were Diplomatic victories. "
+                         f"With the Diplomatic victory off, no clear change: it would win {off[-1]}%.")
         first, second = seen["panels"]
         self.assertEqual((first["name"], second["name"]), ("Every victory allowed", "Diplomatic victory off"))
         self.assertEqual((first["key"], first["luck"], second["luck"]), (f"Would win: {on[0]}% \u2192 {on[-1]}%", False, True))
@@ -1452,7 +1453,7 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual((few["shown"], few["says"], few["panels"]), (True, "200 games since November 2, 2026: too few to compare one week with another.", []))
         # Weaker, and with no set that moved up.
         fell = getting_stronger.stronger(week("2026-11-02", 200, 100, "on") + week("2026-11-09", 200, 20, "on"))
-        self.assertRegex(drawn(fell)["says"], r"^With every victory allowed, weaker: from 50% to 10% of Lv 8 Deity games since Nov 2\.$")
+        self.assertRegex(drawn(fell)["says"], r"^With every victory allowed, weaker: it would win 10% of Lv 8 Deity games, down from 50% in the week of Nov 2\.$")
 
     def test_the_leaders_that_win_are_ranked_by_how_often_and_how(self):
         def drawn(beat, width=1280):

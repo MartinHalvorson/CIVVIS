@@ -67,9 +67,53 @@ pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i3
         .unwrap_or(0)
 }
 
+impl Game {
+    /// Give the units on `pos` the fortification of what stands there now. A
+    /// unit that walks onto the tile gets it from [`Game::relocate`].
+    pub(super) fn shelter_units_at(&mut self, pos: Pos) {
+        let turns = tile_fortification(&self.rules, &self.map.tiles[&pos]);
+        if turns == 0 {
+            return;
+        }
+        for uid in self.unit_ids_at(pos).to_vec() {
+            self.units.update_in_place(&uid, |unit| {
+                unit.fortify_turns = unit.fortify_turns.max(turns);
+            });
+        }
+    }
+
+    /// Order Fortify for every soldier of `pid` that ends its turn with
+    /// nothing done, as a player does with a unit it wants to stay. The game
+    /// digs in only a unit that was told to; the controllers were written
+    /// while the simulator did it for an idle one.
+    ///
+    /// It is the last thing before the turn ends: a Fortify takes the unit's
+    /// Movement, so a plan that may still change is left alone, and so is a
+    /// mirrored board, whose orders go to the host.
+    pub(crate) fn fortify_idle_soldiers(&mut self, pid: usize) {
+        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
+            return;
+        }
+        for uid in self.player_unit_ids(pid) {
+            let unit = &self.units[&uid];
+            let idle = !unit.fortified && !unit.acted && unit.moves_left > 0.0;
+            if idle && self.unit_can_fortify(unit) {
+                let _ = self.apply(pid, &Action::Fortify { unit: uid });
+            }
+        }
+    }
+}
+
 impl Player {
-    /// Remember a unit its cities defend and strike with, if it is one.
-    pub(super) fn arm_cities(&mut self, spec: &crate::rules::UnitSpec, formation: f64) {
+    /// Remember a unit its cities defend and strike with, if it is one:
+    /// `strength` for the defence, and its own ranged strength with the
+    /// `formation` bonus for the strike.
+    pub(super) fn arm_cities(
+        &mut self,
+        spec: &crate::rules::UnitSpec,
+        strength: f64,
+        formation: f64,
+    ) {
         if !spec.arms_cities() {
             return;
         }
@@ -77,7 +121,7 @@ impl Player {
             let best = self.counters.entry(counter.to_string()).or_insert(0);
             *best = (*best).max(strength.round() as i64);
         };
-        remember("strongest_unit_built", spec.strength + formation);
+        remember("strongest_unit_built", strength);
         if spec.ranged_strength > 0.0 {
             remember("strongest_ranged_built", spec.ranged_strength + formation);
         }
@@ -115,11 +159,21 @@ impl Game {
         charges
     }
 
+    /// `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability: a Nau, an
+    /// Okihtcitaw, a Hetairoi and a Janissary come with the experience for their
+    /// next promotion, trained or upgraded into.
+    pub(super) fn kind_starts_promoted(&self, kind: &str) -> bool {
+        self.rules.units[kind]
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .is_some_and(|free| free > 0.0)
+    }
+
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
-        self.players[owner].arm_cities(spec, 0.0);
+        self.players[owner].arm_cities(spec, spec.strength, 0.0);
         let mut charges = if kind == "builder" {
             self.builder_charges(owner)
         } else {
@@ -157,13 +211,10 @@ impl Game {
                 .map(|city_id| &self.cities[&city_id])
                 .filter(|city| city.owner == owner)
                 .and_then(|city| self.city_religion(city))
+                .or_else(|| self.religion_or_majority_of(owner))
                 .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
         } else if kind == "warrior_monk" {
-            self.city_at(pos)
-                .and_then(|city_id| self.city_religion(&self.cities[&city_id]))
-                .map(str::to_string)
-                .or_else(|| self.players[owner].religion.clone())
+            self.faith_of_new_monks(owner, pos).map(str::to_string)
         } else {
             None
         };
@@ -202,19 +253,14 @@ impl Game {
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
+            shared_beliefs: Vec::new(),
         };
         if matches!(kind, "apostle" | "rock_band") {
             // Apostles and Rock Bands choose one promotion immediately after
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
-        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
-        if spec
-            .effects
-            .get_name(crate::name!("free_promotion"))
-            .unwrap_or(0.0)
-            > 0.0
-        {
+        if self.kind_starts_promoted(kind) {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
         if spec.class == "military"
@@ -231,6 +277,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.share_beliefs_with_new_unit(id);
         self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
@@ -342,6 +389,9 @@ impl Game {
                 }
             }
             self.occ.remove(&self.map.tiles, u.pos, uid);
+            if !self.great_commanders.is_empty() {
+                self.commander_stands_at(uid, None);
+            }
         }
         for aircraft in carried_aircraft {
             self.remove_unit(aircraft);
@@ -400,15 +450,11 @@ impl Game {
     /// for a Cuirassier was a Cuirassier: same strength, same movement, no
     /// unique. This is the missing half.
     ///
-    /// Civilization VI pushes the loser directly away from its attacker and
-    /// damages it further when it cannot go. "Away" is every neighbour strictly
-    /// farther from the attacker than the defender's own tile, which on a hex
-    /// board is at most three tiles and on a globe is whatever the sphere says.
-    /// The choice is the first legal one in map order — deliberately not a
-    /// random pick, because combat already consumes the RNG and a retreat that
-    /// drew from it would move every later roll in the game.
-    ///
-    /// With a `partner`, the tile has to take the two of them.
+    /// Civilization VI pushes a unit that took more damage than it gave
+    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker, else to
+    /// that tile's neighbour clockwise, else to the other one (`374c4c` in the installed
+    /// library, with its tables at `138e368` and `138e380`), and damages it further when
+    /// it can go to none of them. A unit linked to it has to find room there too.
     fn forced_retreat_tile(
         &self,
         defender: u32,
@@ -417,9 +463,16 @@ impl Game {
     ) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
-        self.wdisk(from, 1)
+        let toward = self.map.direction_to(from, attacker_at)?;
+        let sides = match self.map.sphere() {
+            Some(_) => self.map.neighbors(from).len(),
+            None => 6,
+        };
+        let away = toward + sides / 2;
+        // A heading grows anticlockwise.
+        [away, away + sides - 1, away + 1]
             .into_iter()
-            .filter(|pos| *pos != from)
+            .filter_map(|heading| self.map.step(from, heading))
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
             .find(|pos| {
                 let mut both = std::iter::once(defender).chain(partner);
@@ -427,9 +480,8 @@ impl Game {
             })
     }
 
-    /// Push `defender` off its tile, away from `attacker_at`. The unit linked to
-    /// it goes along, or stays behind without the link where no tile takes both.
-    /// False when the defender has nowhere to go.
+    /// Push `defender` off its tile, away from `attacker_at`, with the unit linked to
+    /// it. False when they have nowhere to go.
     pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
         let Some(unit) = self.units.get(&defender) else {
             return false;
@@ -438,21 +490,12 @@ impl Game {
         let partner = unit
             .linked_to
             .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
-        if partner.is_some() {
-            if let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) {
-                for unit in std::iter::once(defender).chain(partner) {
-                    self.relocate(unit, to);
-                }
-                return true;
-            }
-        }
-        let Some(to) = self.forced_retreat_tile(defender, None, attacker_at) else {
+        let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) else {
             return false;
         };
-        for unit in partner.into_iter().chain([defender]) {
-            self.units.get_mut(&unit).unwrap().linked_to = None;
+        for unit in std::iter::once(defender).chain(partner) {
+            self.relocate(unit, to);
         }
-        self.relocate(defender, to);
         true
     }
 
@@ -481,6 +524,9 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        if !self.great_commanders.is_empty() {
+            self.commander_stands_at(uid, Some(pos));
+        }
         self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);

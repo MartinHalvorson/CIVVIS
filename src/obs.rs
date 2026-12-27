@@ -817,35 +817,42 @@ fn front_json(g: &Game, war: &crate::game::WarRecord, explored: Option<&BTreeSet
 /// The tail of a civilization's event stream. Bounded because an observation
 /// is sent every frame and a long game accumulates thousands.
 ///
-/// The omniscient feed rotates through every seat, so per-item "researched"
-/// and "adopted" entries would multiply by the number of civilizations and
-/// drown the combined chronicle; its science and culture story is told by the
-/// era-first world events instead. A civilization's own perspective keeps its
-/// full personal log.
+/// The omniscient feed is every civilization's news, whoever is to move: a
+/// picture lands at the end of a turn, and the news of that seat alone was
+/// one civilization's log under the whole world's name. Its per-item
+/// "researched" and "completed the civic" entries would drown the rest, so
+/// they are left out. A civilization's own perspective keeps its full log.
 fn recent_events(g: &Game, pid: usize, omniscient: bool) -> Vec<Value> {
     const RECENT: usize = 60;
-    let mut events: Vec<_> = g
-        .chronicle
-        .events
-        .iter()
-        .rev()
-        .filter(|event| {
+    let mut events: Vec<&crate::game::Event> = Vec::with_capacity(RECENT);
+    for event in g.chronicle.events.iter().rev() {
+        let wanted = if omniscient {
+            !matches!(event.category.as_str(), "Science" | "Culture")
+        } else {
             event.player == pid
-                && (!omniscient || !matches!(event.category.as_str(), "Science" | "Culture"))
-        })
-        .take(RECENT)
-        .collect();
+        };
+        // One war or treaty is noted for each side in turn. The world is told once.
+        let repeated = omniscient
+            && events
+                .last()
+                .is_some_and(|last| last.turn == event.turn && last.text == event.text);
+        if wanted && !repeated {
+            events.push(event);
+        }
+        if events.len() == RECENT {
+            break;
+        }
+    }
     events.reverse();
     events
         .into_iter()
         .map(|event| {
             json!({
                 "turn": event.turn,
-                // Whose event this is. The omniscient feed rotates through the
-                // seats, so "the civilization being observed" is a different
-                // answer on the next frame and the browser cannot infer this
-                // from the frame it arrived on — which is what the event log's
-                // civ filter needs, and the text only spells out in prose.
+                // Whose event this is. The omniscient feed holds every seat's,
+                // so the browser cannot infer this from the frame it arrived
+                // on — which is what the event log's civ filter needs, and the
+                // text only spells out in prose.
                 "player": event.player,
                 "category": event.category,
                 "text": event.text,
@@ -1963,7 +1970,17 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("power_supply", power_supply);
     out.put("powered", powered);
     out.put("growth_need", g.growth_cost(city.pop));
+    // What is left to grow on once the Citizens have eaten, below 0 where they
+    // go hungry. The page divided by all the Food the city makes instead.
+    let surplus = g.city_growth_surplus(city.owner, city.id, yields.food, housing, amenity_surplus);
+    out.put("food_surplus", (surplus * 100.0).round() / 100.0);
     out.put("queue_cost", queue_cost);
+    // How many times its Production goes into the build at hand, where a
+    // policy, a wonder or a trait makes it more or less than once.
+    let speed = g.item_prod_mult(city.owner, city.id, city.queue.first());
+    if speed != 1.0 {
+        out.put("queue_speed", (speed * 100.0).round() / 100.0);
+    }
     out.put("loyalty", round1(city.loyalty));
     out.put("loyalty_per_turn", round1(loyalty_per_turn));
     out.put("defense", round1(g.city_strength(city.id)));

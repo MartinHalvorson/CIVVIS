@@ -1414,6 +1414,17 @@ def collapse_terrains(rows) -> tuple[set, bool, bool, bool]:
     return bases, flat_land, hills, mountain
 
 
+def flat_only_terrains(rows) -> set:
+    """The base terrains without a Hills row, where another base has one."""
+    forms: dict[str, set] = {}
+    for game_terrain in rows:
+        base, form = terrain_base(game_terrain)
+        forms.setdefault(base, set()).add(form)
+    if not any("hills" in found for found in forms.values()):
+        return set()
+    return {base for base, found in forms.items() if "hills" not in found}
+
+
 def project_resources(database: Database) -> dict[str, dict]:
     yields = yield_map(database, "Resource_YieldChanges", "ResourceType", "RESOURCE_")
     terrains: dict[str, list] = {}
@@ -1566,6 +1577,8 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "build_on_adjacent_plot": name in built_from_beside,
             "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
+            # Outback Stations take the Hills of a Desert only.
+            "flat_terrain": flat_only_terrains(terrains.get(name, [])),
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
             # Valid resources and features are independent alternative hosts.
@@ -1939,7 +1952,7 @@ ENGINE_PARAMETERS = {
     "TOURISM_TRADE_ROUTE_BONUS": 25,
     "TOURISM_DIFFERENT_RELIGION_REDUCTION": 50,
     "TOURISM_CULTURE_PER_CITIZEN": 100,  # one domestic tourist per 100 Culture
-    "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
+    "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # rules/parameters.rs
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
     "COMBAT_MINIMUM_DAMAGE": 1,
@@ -2603,6 +2616,11 @@ def project_governments(database: Database) -> dict[str, dict]:
         if slot:
             entry = slots.setdefault(slug(row["GovernmentType"], "GOVERNMENT_"), {})
             entry[slot] = entry.get(slot, 0) + number(row.get("NumSlots"))
+    # Before Gathering Storm the game counted each point of this three times.
+    times = next((
+        number(row.get("Value")) for row in database.rows("GlobalParameters")
+        if row["Name"] == "TOURISM_CONFLICTING_GOVERNMENT_MULTIPLIER"
+    ), 1)
     projected = {}
     for row in database.rows("Governments"):
         name = slug(row["GovernmentType"], "GOVERNMENT_")
@@ -2611,7 +2629,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
-            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
+            "tourism_intolerance": -times * number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
@@ -3254,6 +3272,7 @@ def ours_improvements() -> dict[str, dict]:
             "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
             "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
+            "flat_terrain": set(entry.get("flat_terrain", [])),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
             "hills_or_resource_or_feature": entry.get(

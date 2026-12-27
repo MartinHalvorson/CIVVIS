@@ -214,6 +214,8 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
         named = (args.genome == "live" and not args.treatments and args.victory == "civvis"
                  and supports_roster(binary, run_dir, [], named=True))
         config["SoloNamed"] = named
+        if named:
+            config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
             log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
@@ -482,8 +484,18 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
-        dealt = self.openings(seats, event)
         saved = event.get("saved_plans")
+        if (self.named and self.victory == "civvis" and event.get("complete_plans") is True
+                and event.get("lineup") in GOAL_LINEUPS):
+            # This game already dealt every original seat, including an
+            # adaptive Jack when specialties run out. Never shuffle again.
+            # Reject partial, extra or ineligible names before starting a worker.
+            agents = self.site_agents(seats, {**event, "site_agents": saved})
+            if (saved != {str(seat): name for seat, name in agents.items()}
+                    or any(name not in hotseat_options.AGENT_LANES for name in agents.values())):
+                raise ValueError("inconsistent Workshop opponent assignments")
+            return {seat: hotseat_options.AGENT_LANES[name] for seat, name in agents.items()}
+        dealt = self.openings(seats, event)
         if (not isinstance(saved, dict) or self.victory != "civvis"
                 or event.get("lineup") not in GOAL_LINEUPS):
             return dealt
@@ -598,6 +610,11 @@ class Table:
                     db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
                                    [(load_id, seat, AGENT_FOR_GOAL[goal])
                                     for seat, goal in plans.items() if goal in RACES.values()])
+        # Finish selecting and saving the roster before switching workers.
+        # The same goals now take the live lists, including their per-lane rules.
+        if agents and event.get("live_rules") is True:
+            agents = {}
+            self.log(f"CIVVIS experimental tactics by seat {plans}")
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, [] if agents else self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

@@ -217,7 +217,8 @@ fn a_resolution_of_the_last_session_only_ever_sits_second() {
 /// `GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`: the city taken is enough.
 #[test]
 fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
-    for (kind, won) in [("military", true), ("city_state", false)] {
+    // So is a City-State Emergency, whose city no longer has to be freed.
+    for kind in ["military", "city_state"] {
         let mut game = world(3, 5_005);
         for (one, other) in [(0, 1), (0, 2), (1, 2)] {
             game.record_contact(one, other);
@@ -231,7 +232,7 @@ fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
             city,
             original_owner: 2,
             members: BTreeSet::from([0]),
-            contributions: BTreeMap::new(),
+            contributions: BTreeMap::from([(0, 5)]),
             started: game.turn,
             ends: game.turn + 30,
             religion: None,
@@ -242,8 +243,12 @@ fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
             game.players[1].diplomatic_favor,
         );
         game.capture_city(city, 0);
-        assert_eq!(game.active_emergencies.is_empty(), won, "{kind}");
-        assert_eq!(game.players[0].diplomatic_favor > before.0, won, "{kind}");
+        game.do_keep_city(0, city).unwrap();
+        assert_eq!(game.active_emergencies.len(), 1, "{kind}");
+        game.turn += 1;
+        game.process_emergencies();
+        assert!(game.active_emergencies.is_empty(), "{kind}");
+        assert_eq!(game.players[0].diplomatic_favor, before.0 + 100.0, "{kind}");
         assert_eq!(game.players[1].diplomatic_favor, before.1, "{kind}");
     }
 }

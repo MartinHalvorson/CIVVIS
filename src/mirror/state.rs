@@ -337,6 +337,10 @@ pub struct StateWorkedPlot {
 pub struct StateGreatWork {
     #[serde(default, rename = "type")]
     pub kind: String,
+    /// GetGreatWorkInSlot, the value the deal screen uses to identify
+    /// the instance. Old recordings only know the GreatWorks row.
+    #[serde(default)]
+    pub instance: Option<u32>,
     #[serde(default)]
     pub object: String,
     #[serde(default)]
@@ -1001,6 +1005,10 @@ pub struct StateUnit {
     /// question on its own — keep it for fidelity checks and diagnostics.
     #[serde(default = "unknown_strength")]
     pub moves: f64,
+    /// On this board an awake Trader with movement is unready and the host
+    /// denies both starting a route and changing its origin.
+    #[serde(default)]
+    pub trader_held: bool,
     /// Where a multi-turn host path will carry this unit at the start of its
     /// NEXT turn (`UnitManager.GetQueuedDestination`), in offset coordinates.
     /// A unit with one enters the next turn having already spent movement on
@@ -1585,6 +1593,13 @@ pub struct StateRival {
     /// runs in `Game::process_diplomacy`).
     #[serde(default)]
     pub grievance_change_per_turn: Option<f64>,
+    /// Typed alliances the acting seat can propose to this declared friend
+    /// now. No menu on an older export gives no permission.
+    #[serde(default)]
+    pub alliance_offers: Vec<String>,
+    /// Host player IDs from this seat's Joint War picker for this partner.
+    #[serde(default)]
+    pub joint_war_targets: Vec<usize>,
     /// `GetAllianceType` as `GameInfo.Alliances[i].AllianceType`
     /// (`ALLIANCE_MILITARY`, …), absent when the host answers `-1`; the level
     /// and the turns until expiry from the shipped Alliance tab.
@@ -2245,6 +2260,10 @@ pub struct StateSnapshot {
     /// `None` means unavailable rather than an authoritative zero.
     #[serde(default)]
     pub favor: Option<f64>,
+    /// Price of an enabled disaster aid proposal for this seat on its opening
+    /// board. A disaster or an active competition alone gives no such offer.
+    #[serde(default)]
+    pub request_aid_cost: Option<f64>,
     /// 🔴🔴🔴 THE DIPLOMATIC STANDING THE SEAT IS SHOWN AND THE TRACKER NEVER SAW.
     ///
     /// [`StateRival`] is met-gated, so `players[*].dvp` only ever carried the
@@ -2593,6 +2612,10 @@ pub struct StateSnapshot {
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]
     pub great_people_missed: Vec<(crate::Pos, std::collections::BTreeSet<String>)>,
+    /// The scored competitions that are over and leave a lasting prize, from the
+    /// run's state rows. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub competition_results: Vec<crate::game::HostResult>,
     /// The policy cards a preview last showed each host player to hold, under
     /// the government it still has, from the run's `preview` events. Merged in
     /// by [`state_from_events`].

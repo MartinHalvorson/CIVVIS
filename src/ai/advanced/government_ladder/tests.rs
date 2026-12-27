@@ -108,6 +108,7 @@ fn the_research_entry_point_reaches_the_government_that_is_then_adopted() {
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("exploration"));
     g.players[0].civics.insert(crate::name!("exploration"));
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Science);
     assert_eq!(
         g.players[0].government.as_deref(),

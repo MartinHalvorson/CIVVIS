@@ -10,7 +10,7 @@ use super::{Game, Pos, Rules};
 use crate::world::{Tile, Topology, WorldMap};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 #[cfg(test)]
 mod tests;
@@ -68,7 +68,9 @@ impl Shores {
 /// own, so the last few are kept: a view mostly shows the same land as before,
 /// or the same land with more of it revealed.
 pub(in crate::game) struct LandAreas {
-    rules: Arc<Rules>,
+    /// Not held: areas outlive the board they were drawn for, and its rules
+    /// need not. A `Weak` still keeps the address from being used again.
+    rules: Weak<Rules>,
     layout: Arc<Vec<u32>>,
     topology: Topology,
     land: Shores,
@@ -82,7 +84,7 @@ pub(in crate::game) struct LandAreas {
 }
 
 /// Room for every major's view and the board itself, on each thread.
-const AREAS_KEPT: usize = 16;
+const AREAS_KEPT: usize = crate::game::vision_memo::BOARDS_KEPT;
 
 thread_local! {
     /// Each with the state of the tiles it was last asked for. The most
@@ -117,7 +119,7 @@ impl LandAreas {
             }
         }
         Self {
-            rules: Arc::clone(&g.rules),
+            rules: Arc::downgrade(&g.rules),
             layout: Arc::clone(g.map.tiles.slot_arc()),
             topology: g.map.topology,
             land,
@@ -187,7 +189,7 @@ impl LandAreas {
     fn lies_on(&self, g: &Game) -> bool {
         self.topology == g.map.topology
             && Arc::ptr_eq(&self.layout, g.map.tiles.slot_arc())
-            && Arc::ptr_eq(&self.rules, &g.rules)
+            && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(&g.rules))
     }
 
     /// The land of `g`, whose tiles were this land in the state `since`: only

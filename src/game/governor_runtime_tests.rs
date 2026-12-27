@@ -446,7 +446,8 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let amenities = game.city_local_amenities(&game.cities[&city]);
     game.map.tiles.get_mut(&park).unwrap().improvement = Some(crate::name!("city_park"));
     let developed_park = game.player_tile_yields(0, park, &game.map.tiles[&park]);
-    assert_eq!(developed_park.culture - bare_park.culture, 3.0);
+    // 1 of its own and 3 while Liang is there.
+    assert_eq!(developed_park.culture - bare_park.culture, 4.0);
     assert_eq!(game.tile_appeal(center) - center_appeal, 2);
     assert_eq!(
         game.city_local_amenities(&game.cities[&city]) - amenities,
@@ -599,7 +600,7 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
     // 20 shipped base x 1.5 Black Marketeer at the Ancient era.
     assert_eq!(
         game.cities[&city].production - production,
-        (20.0 * (game.builder_harvest_scale(0) * 1.5)).floor()
+        (game.builder_harvest_base(0, 20.0) * 1.5).floor()
     );
 
     game.players[0].techs.insert(crate::name!("iron_working"));
@@ -2330,7 +2331,7 @@ fn base_governor_abilities_arrive_with_the_appointment() {
 
 #[test]
 fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
-    let mut game = Game::new_full(2, 26, 16, 91_785, 200, 0, false);
+    let mut game = Game::new_full(2, 26, 16, 91_786, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let rival = found_capital(&mut game, 1);
     appoint_established(

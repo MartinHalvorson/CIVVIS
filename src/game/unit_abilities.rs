@@ -98,6 +98,11 @@ impl Game {
         UnitPowerTable::get(&self.rules).ability_of(u.kind)
     }
 
+    /// Whether a city that falls beside `u` takes its new owner's religion.
+    pub(super) fn converts_a_fallen_city(&self, u: &Unit) -> bool {
+        self.ability_of(u) == Some(UnitAbility::Conquistador)
+    }
+
     /// What `u` has whatever it fights, and wherever. It joins its own strength,
     /// melee and ranged, so an embarked unit defends without it, as it does
     /// without Oligarchy's.
@@ -114,7 +119,7 @@ impl Game {
     fn ability_own_strength(&self, ability: UnitAbility, u: &Unit) -> f64 {
         match ability {
             // `CAROLEAN_UNUSED_MOVEMENT_COMBAT`.
-            UnitAbility::Carolean => 3.0 * self.unused_movement(u).floor(),
+            UnitAbility::Carolean => 3.0 * self.unused_movement(u),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
             UnitAbility::Conquistador
                 if self.beside(u, true, |other| {
@@ -163,7 +168,7 @@ impl Game {
         }
     }
 
-    /// Whole points of Movement a unit has not used. Fortifying here takes what
+    /// The Movement a unit has not used, parts of a point too. Fortifying here takes what
     /// is left, where the host leaves it, so a unit that only dug in has it all.
     fn unused_movement(&self, u: &Unit) -> f64 {
         if u.fortified && !u.moved && !u.acted {
@@ -174,7 +179,7 @@ impl Game {
     }
 
     /// How many other units stand beside `u`, or on its tile with `center`.
-    fn beside(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
+    pub(super) fn beside(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
         self.nbrs(u.pos)
             .into_iter()
             .chain(center.then_some(u.pos))
@@ -279,7 +284,7 @@ impl Game {
             }
             // `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`: a friendly
             // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
-            // under attack or beside it. Only a live board has any standing.
+            // under attack or beside it.
             UnitAbility::Hetairoi
                 if self.great_commanders.iter().any(|commander| {
                     matches!(commander.leads, Leads::Land(_))
@@ -366,21 +371,30 @@ impl Game {
     /// strike is priced without them.
     #[inline]
     pub(super) fn ability_against_district(&self, u: &Unit) -> f64 {
+        // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
+        let berserker = match self.ability_of(u) {
+            Some(UnitAbility::Berserker) => 10.0,
+            _ => 0.0,
+        };
+        berserker
+            + self.ability_facing_district(u)
+            + self.attack_card_strength(u)
+            + self.cyrus_attack_strength(u.owner)
+            + self.serasker_strength(u)
+    }
+
+    /// The part of it whose rows ask for `OPPONENT_IS_DISTRICT` and for no side,
+    /// so that a unit has it under a district's fire too.
+    pub(super) fn ability_facing_district(&self, u: &Unit) -> f64 {
         let ability = match self.ability_of(u) {
             // `GAESATAE_STRONG_AGAINST_DISTRICTS`.
             Some(UnitAbility::Gaesatae) => 5.0,
             Some(UnitAbility::Hypaspist) => self.rules.abilities.hypaspist_siege_bonus,
             // `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS`.
             Some(UnitAbility::DeZevenProvincien) => 7.0,
-            // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
-            Some(UnitAbility::Berserker) => 10.0,
             _ => 0.0,
         };
-        ability
-            + self.attack_card_strength(u)
-            + self.cyrus_attack_strength(u.owner)
-            + self.serasker_strength(u)
-            + Self::montilla_strength(u)
+        ability + Self::montilla_strength(u)
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.

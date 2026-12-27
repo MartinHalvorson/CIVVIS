@@ -1,7 +1,7 @@
 """Build the CIVVIS AI fix item. Only Civ VI data and scripts ship.
 
-It needs no app. With the CIVVIS app running beside a Single Player game, the engine-seat
-scripts it also carries (`civ6_control/solo.py`) let the full engine play the same seats."""
+The Steam build includes the verified decision planner. The benchmark and
+fallback scripts can also be assembled without compiling that planner."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ For Hot Seat, leave at least one Computer slot. In a network game, the host must
 
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
-The default lineup draws from the site’s ranked strategies and saves the draw. The standalone mod adapts them for Civ VI. In Gathering Storm Single Player, open the current CIVVIS app to run the full planners. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
+The default lineup draws from the site’s ranked strategies and saves the draw. In Single Player the mod plans cities, unit tactics and deals directly in Civ VI. No companion app is required. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
@@ -92,7 +92,7 @@ def site_ranks() -> list[str]:
     return sorted(keys, key=lambda key: -ratings[key]["elo"])
 
 
-def own_ai() -> dict[str, str]:
+def own_ai(version: str = "") -> dict[str, str]:
     """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
@@ -114,9 +114,11 @@ def own_ai() -> dict[str, str]:
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
-            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
+            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn",
+            "Price", "Deals", "CivvisReport")),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
+    payload["CivvisReport.lua"] += f'\nlocal strategyVersion = "{version}"\n' + source("StrategyNames.lua")
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
@@ -174,29 +176,67 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
 """
 
 
-def files() -> dict[str, str]:
-    """The exact portable payload: the item's own AI, the bonuses a player can add, and the
-    full engine's half (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the
-    game. Then the item's own AI leaves the engine's seats alone."""
-    extra = bonuses()
-    payload = {**own_ai(), **extra, **solo.payload()}
-    listed = "".join(f"    <File>{name}</File>\n" for name in extra) + solo.listed()
+#: Civ VI's trade screen loads every script whose name begins with its own. This one asks a CIVVIS rival (Deals.lua).
+DEAL_SCREEN = "DiplomacyDealView_CivvisRivals.lua"
+DEAL_ACTIONS = f"""    <ImportFiles id="CivvisRivalsDeals">
+      <File>{DEAL_SCREEN}</File>
+    </ImportFiles>
+"""
+
+
+def release() -> dict[str, str]:
+    """Only this assembly goes to subscribers. No stale or missing planner fallback at build time."""
+    from workshop_planner import certified
+    pages, _ = certified()
+    return files(pages)
+
+
+def version_date() -> str:
+    """Use the build commit's day, as in strategies::civvis_name. Archives can lack Git."""
+    from _common import git
+    try:
+        day = git("show", "-s", "--format=%cs", "HEAD", cwd=SOURCE).strip().replace("-", "")
+    except OSError:
+        return ""
+    return day if re.fullmatch("[0-9]{8}", day) else ""
+
+
+def files(pages: dict[str, str] | None = None) -> dict[str, str]:
+    """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
+    extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8")}
+    seats = solo.payload(embedded=pages is not None)
+    # Only stamp the subscriber build. Benchmark identities depend on content alone.
+    payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
+    listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
+    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions()
+    if pages is not None:
+        if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
+            raise ValueError("missing or conflicting Workshop planner")
+        payload.update(pages)
+        scripts = "".join(f"      <File>{name}</File>\n" for name in sorted(pages))
+        actions += f'    <ImportFiles id="CivvisPlanner">\n{scripts}    </ImportFiles>\n'
+        listed += scripts
     payload[MANIFEST] = payload[MANIFEST].replace(
         "  </ActionCriteria>\n", bonus_criteria() + "  </ActionCriteria>\n").replace(
-        "  </InGameActions>\n", BONUS_ACTIONS + solo.actions() + "  </InGameActions>\n").replace(
+        "  </InGameActions>\n", actions + "  </InGameActions>\n").replace(
         "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
+    if pages is not None:
+        stamp = build_id(payload)
+        body = payload["CivvisRivals.lua"].split("\n", 1)[1]
+        payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + body
     return payload
 
 
 #: Every name the item puts where another mod could see it: database rows,
-#: game events, saved properties, `ExposedMembers` keys and file names. The two
+#: game events, saved properties, `ExposedMembers` keys and file names. The
 #: setup values stay shared, so one lineup setting reaches both builds.
-_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b)"), "CIVTRY_"),
                 # A trial has no engine seats. Keep the app's seat data private.
                 (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
+                (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
@@ -232,10 +272,10 @@ def trial_files() -> dict[str, str]:
     return payload
 
 
-def build(target: Path) -> Path:
+def build(target: Path, *, subscriber: bool = False) -> Path:
     """Refresh just our files. Never empty an arbitrary folder or upload its contents."""
     target = Path(target)
-    payload = files()
+    payload = release() if subscriber else files()
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink() or (target.exists() and (
             not target.is_dir() or any(p.name not in payload or not p.is_file() or p.is_symlink()

@@ -113,7 +113,7 @@ impl AdvancedAi {
 
     /// See the module. Exact no-op on the legacy controller with the gene off.
     pub(super) fn culture_faith_patronizes_the_creators(&self, g: &mut Game, pid: usize) {
-        let ext = self.victory_planning;
+        let ext = self.plays_planning_rules();
         let culture_active = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             || (ext
                 && g.victory_conditions.culture

@@ -82,11 +82,8 @@ impl Game {
         if !self.led_by_the_raven_king(pid) {
             return;
         }
-        let brought = self.rules.abilities.levy_military_two_free_envoys as i64;
-        let envoys = &mut self.players[pid].envoys;
-        match envoys.iter_mut().find(|(at, _)| *at == minor) {
-            Some((_, sent)) => *sent += brought,
-            None => envoys.push((minor, brought)),
+        for _ in 0..self.rules.abilities.levy_military_two_free_envoys as usize {
+            self.envoy_arrives(pid, minor);
         }
     }
 
@@ -163,7 +160,7 @@ impl Game {
 
     /// The site of the Wonder `cid` is building now, if a Builder of `pid` can
     /// spend a charge on it.
-    pub(crate) fn first_emperor_site(&self, pid: usize, cid: u32) -> Option<Pos> {
+    pub fn first_emperor_site(&self, pid: usize, cid: u32) -> Option<Pos> {
         if !self.led_by_the_first_emperor(pid) {
             return None;
         }
@@ -171,6 +168,17 @@ impl Game {
         let Some(Item::Wonder { wonder, pos }) = city.queue.first() else {
             return None;
         };
+        // A mirror can know the queue without knowing the foundation. Its
+        // City Center placeholder cannot take a charge. Also require the
+        // observed Qin persona before directing a live Builder to the site.
+        if pid == crate::game::MIRRORED_SEAT
+            && !self.host_observed.is_empty()
+            && (self.observed_leader_types.get(&pid).map(String::as_str) != Some("LEADER_QIN")
+                || *pos == city.pos
+                || !self.host_observed.contains(pos))
+        {
+            return None;
+        }
         (self.map.get(*pos)?.owner_city == Some(cid)
             && self.wonder_era(wonder) <= FIRST_EMPEROR_LAST_ERA)
             .then_some(*pos)

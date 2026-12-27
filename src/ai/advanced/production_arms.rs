@@ -447,7 +447,7 @@ impl AdvancedAi {
         // won a queue outside a crisis: no Entertainment Complex at all
         // in four of the last five live runs, 57–83% of city-turns
         // Displeased. See `amenity_district_path`.
-        let amenity_gain = g.district_amenity(district, *pos)
+        let amenity_gain = g.district_amenity(*district, *pos)
             + if self.amenity_district_path {
                 Self::hosted_amenity_path(g, pid, &family)
             } else {
@@ -1116,15 +1116,7 @@ impl AdvancedAi {
             ..
         } = *frame;
         let spec = &g.rules.projects[project];
-        let space_race = matches!(
-            project.as_str(),
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-                | "lagrange_laser_station"
-                | "terrestrial_laser_station"
-        );
+        let space_race = Game::is_space_race_project(project.as_str());
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)

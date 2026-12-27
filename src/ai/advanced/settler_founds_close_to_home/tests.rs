@@ -5,7 +5,7 @@ use super::*;
 /// Settler of ours three tiles from home, away from the rival. Returns the
 /// board, our capital and the Settler.
 fn board() -> (Game, Pos, u32) {
-    let mut game = Game::new_full(2, 30, 20, 8_133, 120, 0, false);
+    let mut game = Game::new_full(2, 30, 20, 8_145, 120, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -183,6 +183,160 @@ fn a_held_site_follows_its_settler_to_a_new_number() {
     ai.remap_unit_memory(&std::collections::BTreeMap::from([(settler, 9_001)]));
     assert_eq!(ai.settler_home_sites.get(&9_001), Some(&site));
     assert_eq!(ai.settler_home_sites.len(), 1);
+}
+
+/// Makes the rival seat the barbarians, as the boards of `civilian_safety`
+/// do: the reach a simulated seat reads counts barbarian soldiers.
+fn the_rival_seat_is_the_barbarians(game: &mut Game) {
+    game.players[1].is_barbarian = true;
+    game.barb_pid = Some(1);
+    game.at_war.insert((1, 0));
+}
+
+fn in_reach(ai: &AdvancedAi, game: &Game, pos: Pos) -> bool {
+    ai.barbarian_reach(game, 0, pos, REACH_SCAN_RADIUS)
+        .covers(game, pos)
+}
+
+/// Stands a barbarian Warrior two tiles from `target` and two from `seen_from`
+/// (a unit of ours sees two tiles), on the first such tile where `holds`. It
+/// stands beside neither, and not beside `clear`.
+fn raider_two_tiles_from(
+    game: &mut Game,
+    (target, seen_from, clear): (Pos, Pos, Pos),
+    holds: impl Fn(&Game) -> bool,
+) {
+    let tiles: Vec<Pos> = game
+        .wring(target, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, seen_from) == 2 && game.wdist(*pos, clear) > 1)
+        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
+        .collect();
+    for tile in tiles {
+        let raider = game.spawn_test_unit("warrior", 1, tile);
+        if holds(game) {
+            return;
+        }
+        game.remove_unit(raider);
+    }
+    panic!("no tile from which a seen raider reaches {target:?}");
+}
+
+/// A Settler with the movement for one step, the tile its walk takes next,
+/// and a barbarian Warrior in sight two tiles from that tile: not beside it,
+/// and able to walk onto it. Returns the board, the rule's agent, the Settler
+/// and that tile.
+fn raider_two_tiles_from_the_next_step() -> (Game, AdvancedAi, u32, Pos) {
+    let (mut game, _, settler) = board();
+    the_rival_seat_is_the_barbarians(&mut game);
+    let mut ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).expect("open ground near home");
+    ai.settler_home_sites.insert(settler, site);
+    let start = game.units[&settler].pos;
+    assert!(game.wdist(start, site) >= 2, "a walk of two tiles or more");
+    let step = game.route_step(settler, site, 0).expect("a first step");
+    raider_two_tiles_from(&mut game, (step, start, site), |game| {
+        in_reach(&ai, game, step) && game.route_step(settler, site, 0) == Some(step)
+    });
+    // The movement for that step and no more, whatever the ground charges.
+    let cost = game.step_cost_for(settler, start, step);
+    game.units.get_mut(&settler).unwrap().moves_left = cost;
+    (game, ai, settler, step)
+}
+
+/// The rule as it merged: a raider two tiles off the next tile does not
+/// stop the step, and the Settler ends its turn where the raider can take it.
+#[test]
+fn the_walk_as_merged_ends_its_turn_in_a_raiders_reach() {
+    let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    assert_eq!(game.units[&settler].pos, step);
+    assert!(in_reach(&ai, &game, step));
+}
+
+#[test]
+fn the_walk_keeps_out_of_a_raiders_reach() {
+    let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
+    ai.enable_near_home_walk_keeps_out_of_reach();
+    let start = game.units[&settler].pos;
+    let acted = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    // A Settler that is gone has founded its city.
+    let end = game.units.get(&settler).map(|unit| unit.pos);
+    assert_ne!(end, Some(step), "the tile the raider can take");
+    assert!(
+        end.is_none_or(|end| end == start || !in_reach(&ai, &game, end)),
+        "it holds or sidesteps to open ground, and ended at {end:?}"
+    );
+    assert_eq!(
+        acted.is_none(),
+        end == Some(start),
+        "a held turn is the routine's"
+    );
+}
+
+/// A Settler that arrives with movement left founds before the raider moves.
+#[test]
+fn the_walk_still_founds_inside_a_raiders_reach() {
+    let (mut game, home, first) = board();
+    the_rival_seat_is_the_barbarians(&mut game);
+    let site = site_of(&waiting(&game, first, patience(&game)), &game, first)
+        .expect("open ground near home");
+    game.remove_unit(first);
+    let beside = tile_near(&game, site, 1, home);
+    let settler = game.spawn_test_unit("settler", 0, beside);
+    assert!(game.step_cost_for(settler, beside, site) <= 1.0);
+    let mut ai = waiting(&game, settler, patience(&game));
+    ai.enable_near_home_walk_keeps_out_of_reach();
+    ai.settler_home_sites.insert(settler, site);
+    raider_two_tiles_from(&mut game, (site, beside, beside), |game| {
+        in_reach(&ai, game, site)
+    });
+    assert_eq!(
+        ai.settler_founds_close_to_home_step(&mut game, 0, settler),
+        Some(true)
+    );
+    let founded = game.city_at(site).expect("the city stands on its site");
+    assert_eq!(game.cities[&founded].owner, 0);
+}
+
+#[test]
+fn the_reach_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("near-home-walk-keeps-out-of-reach", |ai| {
+        ai.near_home_walk_keeps_out_of_reach
+    });
+}
+
+/// A new Settler waits three Online turns, and none under the gene, unless it
+/// plays by the rules of a live board.
+#[test]
+fn a_new_settler_turns_home_at_once() {
+    for (at_once, live, walks) in [
+        (false, false, false),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let (mut game, _, settler) = board();
+        let start = game.units[&settler].pos;
+        let mut ai = waiting(&game, settler, 0);
+        ai.keeps_its_assignment = live;
+        if at_once {
+            ai.enable_settler_turns_home_at_once();
+        }
+        let acted = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(acted.is_some(), walks, "at once {at_once}, live {live}");
+        let stays = game.units.get(&settler).map(|unit| unit.pos) == Some(start);
+        assert_eq!(stays, !walks, "at once {at_once}, live {live}");
+    }
+}
+
+#[test]
+fn the_wait_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("settler-turns-home-at-once", |ai| {
+        ai.settler_turns_home_at_once
+    });
 }
 
 #[test]

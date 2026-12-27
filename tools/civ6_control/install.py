@@ -107,23 +107,64 @@ def lua_value(value) -> str:
 # anything above the largest size known to load, and the installed copy
 # drops blank lines, comment-only lines and indentation. In December the
 # agent had only 390 bytes left before the test limit. Indentation alone
-# took up about 70 KiB.
+# took up about 70 KiB. On 2026-12-27 it had 150 bytes left again, so the
+# agent also loses trailing comments, the spaces around operators and most
+# of its line ends (`agent_body`): 42 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
+# Consume complete short strings, then trailing comments, before considering
+# spaces around operators. Keep '..', '-' and '[' out of this pass so it
+# cannot join numerals, turn subtraction into a comment or open a long string.
+_LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|[ \t]*--[^\r\n]*'''
+                          r'''|[ \t]*([=~<>]=|[=,;<>{}()+*/])[ \t]*''')
+_LUA_TIGHT = frozenset("=,;<>{}()+*/")
+# A line end costs two bytes on Windows. Short lines share one up to this
+# length, so a line in an error message still names a place.
+_LUA_LINE = 120
 
 
-def installed_lua(source: str) -> str:
+def _join_lua_lines(code: str) -> str:
+    """Put short lines of comment-free Lua on one line.
+
+    To Lua a line end is a space, with one exception: a call's '(' may not start
+    a line. Lua refuses such a script, and so does the test that compiles the
+    agent with its lines kept and joined.
+    """
+    lines, end = [], "\n" if code.endswith("\n") else ""
+    for line in filter(None, (part.rstrip(" \t") for part in code.split("\n"))):
+        if lines:
+            gap = "" if lines[-1][-1] in _LUA_TIGHT or line[0] in _LUA_TIGHT else " "
+            if len(lines[-1]) + len(gap) + len(line) <= _LUA_LINE:
+                lines[-1] += gap + line
+                continue
+        lines.append(line)
+    return "\n".join(lines) + end
+
+
+def installed_lua(source: str, *, compact: bool = False) -> str:
     """Omit blank lines, full-line comments and indentation from the installed copy.
 
     A long bracket, an escaped newline or a whitespace escape can put the
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
-    ordinary text inside Lua strings. Keep all bytes after the indentation.
+    ordinary text inside Lua strings. Only the shared agent body asks for
+    `compact`: no trailing comments, no spaces around operators, short lines
+    joined. Lua compiles the same instructions from it.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
-    return "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
+    code = "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
+    if not compact:
+        return code
+    code = _LUA_SPACING.sub(lambda m: m[1] or m[2] or "", code)
+    return code if "\r" in code else _join_lua_lines(code)
+
+
+def agent_body() -> str:
+    """Use the same rendered controller for the app, live seats and Workshop."""
+    source = (MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+    return installed_lua(source, compact=True)
 
 
 def prelude(config: dict) -> str:
@@ -353,13 +394,16 @@ def check_syntax(path: Path) -> str | None:
 
 def _write_script(written: Path, script: str) -> None:
     """Write one configured script, refusing a size or syntax Civ VI would drop."""
-    size = len(script.encode("utf-8"))
+    # Write exactly the bytes we checked. Windows text mode can add a CR
+    # per line, enough to push a large seat past the game's limit.
+    data = script.encode("utf-8")
+    size = len(data)
     if size > LUA_SIZE_KNOWN_GOOD:
         raise SystemExit(
             f"{written.name} would install at {size} bytes, above the "
             f"{LUA_SIZE_KNOWN_GOOD} known to load; Civ VI drops a "
             f"larger script without a word (pin 2ddcd5889, G86)")
-    written.write_text(script)
+    written.write_bytes(data)
     error = check_syntax(written)
     if error:
         raise SystemExit(f"{written.name} does not parse: {error}")
@@ -1304,7 +1348,7 @@ def _write_mod(target: Path, config: dict) -> None:
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
     # This identifies only the controller, not the other mod scripts or DLLs.
     agent_path = MOD_SOURCE / "CivvisControlAgent.lua"
-    agent = installed_lua(agent_path.read_text(encoding="utf-8"))
+    agent = agent_body()
     agent_config = dict(config, AgentBodySha256=hashlib.sha256(agent.encode("utf-8")).hexdigest())
     cover = hotseat_cover_wanted(config)
     see_through = hotseat_see_through_wanted(config)

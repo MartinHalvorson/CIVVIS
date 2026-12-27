@@ -427,9 +427,8 @@ fn only_what_a_war_does_is_shared_with_allies() {
     );
 
     start.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
-    let [victim, ally] = against_the_offender(&start);
-    assert!(victim > 0.0);
-    assert_eq!(ally, victim / 2.0);
+    // Half of a quarter: the victim's own 150 is booked before the ally is asked.
+    assert_eq!(against_the_offender(&start), [150.0, 18.0]);
 }
 
 #[test]
@@ -490,9 +489,7 @@ fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
     let declaration = game.players[1].grievances[&0];
     game.capture_city(target, 0);
     game.do_keep_city(0, target).unwrap();
-    let capture = game.cities[&target]
-        .occupation_grievance
-        .expect("a kept city remembers its exact occupation charge");
+    let capture = game.cities[&target].occupation_charges[&1];
     assert!(
         capture > 0.0 && capture < CITY_CAPTURE_GRIEVANCES * 1.5,
         "a below-average city stays below the Surprise-War capture cap"
@@ -507,13 +504,13 @@ fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
         "peace recognition repeats the city capture grievance"
     );
     assert_eq!(game.cities[&target].occupied_from, None);
-    assert_eq!(game.cities[&target].occupation_grievance, None);
 }
 
-/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "refunded or doubled at the
-/// end of the war depending on whether or not you keep the city".
+/// A captured city taken back in the same war: its holder pays nothing for it, does not
+/// occupy it, and the peace gives nothing back. In the logs 56 of 56 such cities left the
+/// balance where it was, and so did 7 of 7 peaces after one.
 #[test]
-fn a_captured_city_lost_again_is_refunded_at_the_peace() {
+fn taking_ones_own_city_back_costs_nothing_and_refunds_nothing() {
     let mut game = game_with_contacts(2, 911_023);
     let site = game
         .map
@@ -527,20 +524,222 @@ fn a_captured_city_lost_again_is_refunded_at_the_peace() {
     let declaration = game.players[1].grievances[&0];
     game.capture_city(target, 0);
     game.do_keep_city(0, target).unwrap();
-    let charge = game.cities[&target].occupation_grievance.unwrap();
+    let charge = game.cities[&target].occupation_charges[&1];
     assert!(charge > 0.0);
     assert!(game.cities[&target].won_in_war);
+    assert_eq!(game.cities[&target].occupied_from, Some(1));
 
     game.capture_city(target, 1);
     game.do_keep_city(1, target).unwrap();
-    assert!(
-        (game.players[1].grievances[&0] - declaration - charge).abs() < 1e-9,
-        "nothing comes back while the war lasts"
-    );
+    assert_eq!(game.players[1].grievances[&0], declaration + charge);
+    assert_eq!(game.cities[&target].occupied_from, None);
+    assert!(game.cities[&target].occupation_charges.is_empty());
     game.turn += game.standard_duration(WAR_MIN_TURNS);
     game.do_make_peace(0, 1).unwrap();
-    assert!((game.players[1].grievances[&0] - declaration).abs() < 1e-9);
+    assert_eq!(game.players[1].grievances[&0], declaration + charge);
     assert!(!game.wars.contains_key(&pair(0, 1)));
+}
+
+/// Each civilization is charged its own amount again for a ceded city, and loses it when the
+/// city is handed over in a deal. In 23T082112Z (turn 174) the owner of four ceded cities
+/// went up by 350, the 100, 100, 50 and 100 it had been charged, and its ally by 84, its own
+/// 24, 24, 12 and 24. A civilization's fall cedes what is still occupied from it.
+#[test]
+fn everybody_charged_for_a_city_is_charged_again_when_it_is_ceded() {
+    let mut game = game_with_contacts(4, 911_023);
+    let mut sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    sites.sort_unstable();
+    let site = sites.into_iter().find(|site| game.city_at(*site).is_none());
+    let target = game.found_city_for(1, site.unwrap(), Some("Border Town".to_string()));
+    let held = |game: &Game, by: usize| {
+        let held = game.players[by].grievances.get(&0);
+        held.copied().unwrap_or(0.0)
+    };
+    let befriend = |game: &mut Game, one: usize, other: usize, until: u32| {
+        game.players[one].friends_until.insert(other, until);
+        game.players[other].friends_until.insert(one, until);
+    };
+    let (over, until) = (game.turn, game.turn + 30);
+    befriend(&mut game, 1, 2, until);
+    game.capture_city(target, 0);
+    game.do_keep_city(0, target).unwrap();
+    let charges = game.cities[&target].occupation_charges.clone();
+    assert_eq!(charges.keys().copied().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!((held(&game, 1), held(&game, 2)), (charges[&1], charges[&2]));
+
+    // The friendship is over by then, and seat 3 has become a friend instead.
+    befriend(&mut game, 1, 2, over);
+    befriend(&mut game, 1, 3, until);
+    assert!(!game.are_friends(1, 2) && game.are_friends(1, 3));
+    let mut returned = game.clone();
+    let mut at_peace = game.clone();
+    at_peace.at_war.insert(pair(0, 1));
+    at_peace.conclude_peace(0, 1, Vec::new());
+    assert_eq!(at_peace.cities[&target].occupied_from, None);
+    assert_eq!(held(&at_peace, 1), 2.0 * charges[&1]);
+    assert_eq!(held(&at_peace, 2), 2.0 * charges[&2]);
+    assert_eq!(held(&at_peace, 3), 0.0);
+
+    let last = game.player_city_ids(1)[0];
+    assert_eq!(game.cities[&target].occupied_from, Some(1));
+    game.capture_city(last, 3);
+    game.do_keep_city(3, last).unwrap();
+    assert!(!game.players[1].alive);
+    assert_eq!(game.cities[&target].occupied_from, None);
+    assert_eq!(held(&game, 2), 2.0 * charges[&2]);
+    assert_eq!(held(&game, 3), 0.0);
+
+    let items = DealItems {
+        cities: vec![target],
+        ..DealItems::default()
+    };
+    returned.transfer_city_items(0, 1, &items);
+    assert_eq!((held(&returned, 1), held(&returned, 2)), (0.0, 0.0));
+}
+
+/// The charge asks who held the city before the occupation (`9190b0`), so a city taken
+/// from its occupier angers that one and not the occupier. It is occupied only where the
+/// two are at war (`2c27e4`).
+#[test]
+fn a_city_taken_from_its_occupier_is_charged_with_its_holder() {
+    let mut game = game_with_contacts(3, 911_023);
+    let mut sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    sites.sort_unstable();
+    let site = sites.into_iter().find(|site| game.city_at(*site).is_none());
+    let target = game.found_city_for(1, site.unwrap(), Some("Border Town".to_string()));
+    game.capture_city(target, 2);
+    game.do_keep_city(2, target).unwrap();
+    let mut at_war = game.clone();
+    at_war.at_war.insert(pair(0, 1));
+    for (game, occupied) in [(&mut game, None), (&mut at_war, Some(1))] {
+        game.capture_city(target, 0);
+        game.do_keep_city(0, target).unwrap();
+        assert!(game.players[1].grievances[&0] > 0.0);
+        assert_eq!(game.players[2].grievances.get(&0), None);
+        assert_eq!(game.cities[&target].occupied_from, occupied);
+    }
+}
+
+/// `927c00` in the shipped library: the war's own row for a city, whoever founded it.
+/// Only a Reconquest War, and a war somebody was brought into, give back a city its
+/// founder takes for nothing.
+#[test]
+fn a_retaken_city_is_free_in_the_wars_that_say_so() {
+    let world = |casus: &str| {
+        let mut game = game_with_contacts(3, 911_023);
+        let site = game
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| game.city_at(*position).is_none())
+            .expect("the compact test map has room for one more city");
+        let target = game.found_city_for(1, site, Some("Border Town".to_string()));
+        for city in game.cities.values_mut() {
+            city.pop = 4;
+        }
+        game.start_war(0, 1, casus_belli_profile(casus).unwrap(), None)
+            .unwrap();
+        (game, target)
+    };
+    for (casus, founded, kept, razed) in [
+        ("surprise_war", true, 75.0, 225.0),
+        ("surprise_war", false, 75.0, 225.0),
+        ("golden_age_war", true, 12.0, 150.0),
+        ("reconquest_war", true, 0.0, 0.0),
+        ("reconquest_war", false, 50.0, 150.0),
+        ("liberation_war", false, 50.0, 150.0),
+        ("protectorate_war", true, 50.0, 150.0),
+    ] {
+        let (mut game, target) = world(casus);
+        if founded {
+            game.cities.get_mut(&target).unwrap().original_owner = 0;
+        }
+        assert_eq!(
+            game.city_fate_grievances(0, 1, target, false),
+            kept,
+            "{casus}, founded {founded}"
+        );
+        assert_eq!(
+            game.city_fate_grievances(0, 1, target, true),
+            razed,
+            "{casus}, founded {founded}, razed"
+        );
+    }
+
+    // An ally that answers for the one attacked fights a Defensive Pact.
+    let mut game = game_with_contacts(3, 911_023);
+    install_alliance(&mut game, 1, 2);
+    let held = game.player_city_ids(0)[0];
+    game.do_declare_war(0, 1).unwrap();
+    assert!(game.is_at_war(0, 2));
+    for city in game.cities.values_mut() {
+        city.pop = 4;
+    }
+    assert_eq!(game.city_fate_grievances(2, 0, held, false), 50.0);
+    game.cities.get_mut(&held).unwrap().original_owner = 2;
+    assert_eq!(game.city_fate_grievances(2, 0, held, false), 0.0);
+    assert_eq!(game.city_fate_grievances(2, 0, held, true), 150.0);
+}
+
+/// The average runs over the cities of the civilizations, in whole numbers.
+#[test]
+fn a_small_city_costs_its_share_of_the_average_city() {
+    let mut game = game_with_contacts(2, 911_023);
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Geneva", true));
+    let mut sites = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|position| game.city_at(*position).is_none())
+        .collect::<Vec<_>>()
+        .into_iter();
+    let foreign = game.found_city_for(minor, sites.next().unwrap(), None);
+    let target = game.found_city_for(1, sites.next_back().unwrap(), None);
+    for city in game.cities.values_mut() {
+        city.pop = 10;
+    }
+    game.cities.get_mut(&foreign).unwrap().pop = 40;
+    game.cities.get_mut(&target).unwrap().pop = 3;
+    // 23 Citizens in three cities: 7 on average, and 4 of 7 of the 50 are taken off.
+    assert_eq!(
+        game.city_taking_grievances(target, CITY_CAPTURE_GRIEVANCES),
+        50.0 - 28.0
+    );
+}
+
+/// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25, asked of one player after the other: a
+/// friend who comes after the victim finds its charge booked already.
+#[test]
+fn friends_feel_a_quarter_where_there_are_grievances_already() {
+    let felt = |victim: usize, friend: usize, held: f64| {
+        let mut game = game_with_contacts(3, 911_023);
+        game.players[victim].friends_until.insert(friend, 500);
+        game.players[friend].friends_until.insert(victim, 500);
+        if held > 0.0 {
+            game.players[victim].grievances.insert(0, held);
+        }
+        game.do_declare_war(0, victim).unwrap();
+        assert_eq!(game.players[victim].grievances[&0], 150.0 + held);
+        game.players[friend].grievances[&0]
+    };
+    // A quarter of 150 for a friend, and a quarter of that.
+    assert_eq!(felt(2, 1, 0.0), 37.0);
+    assert_eq!(felt(2, 1, 20.0), 9.0);
+    assert_eq!(felt(1, 2, 0.0), 9.0);
+
+    // A city is felt less when its captor holds Grievances against the loser.
+    let taken = |held: f64| {
+        let mut game = game_with_contacts(3, 911_023);
+        install_alliance(&mut game, 1, 2);
+        game.players[0].grievances.insert(2, held);
+        game.add_war_grievances(2, 0, 50.0, |balance| balance <= -1.0);
+        game.players[1].grievances.get(&0).copied()
+    };
+    assert_eq!(taken(0.0), Some(25.0));
+    assert_eq!(taken(80.0), Some(6.0));
 }
 
 /// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.
@@ -572,9 +771,7 @@ fn returning_an_occupied_city_relieves_its_former_owner_only() {
 
     game.capture_city(target, 0);
     game.do_keep_city(0, target).unwrap();
-    let charge = game.cities[&target]
-        .occupation_grievance
-        .expect("a kept city remembers its capture grievance");
+    let charge = game.cities[&target].occupation_charges[&1];
     game.players[2].grievances.insert(0, charge + 30.0);
 
     game.transfer_city_items(
@@ -592,7 +789,8 @@ fn returning_an_occupied_city_relieves_its_former_owner_only() {
         (game.players[2].grievances[&0] - charge - 30.0).abs() < 1e-9,
         "return is bilateral; global goodwill belongs to liberation"
     );
-    assert_eq!(game.cities[&target].occupation_grievance, None);
+    // The charges stay with the city, for another deal (`41e7f4`).
+    assert_eq!(game.cities[&target].occupation_charges[&1], charge);
 }
 
 #[test]

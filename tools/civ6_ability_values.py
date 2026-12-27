@@ -440,10 +440,8 @@ BELIEFS: dict[str, Ability] = {
             f"RELIGIOUS_COMMUNITY_{building}_TRADING_MODIFIER"
             for building in ("HOLY_SITE", "SHRINE", "TEMPLE", "TIER3")
         )),
-    "beliefs/follower/warrior_monks/effects/warrior_monk_purchase":
-        by("ALLOW_WARRIOR_MONKS", argument=THERE, unasked=True),
     "beliefs/follower/warrior_monks/effects/warrior_monks_in_city":
-        by("BBG_PLAYER_ALLOW_MONKS_IN_CITY", argument=THERE),
+        by("ALLOW_WARRIOR_MONKS", "BBG_PLAYER_ALLOW_MONKS_IN_CITY", argument=THERE),
     "beliefs/follower/work_ethic/effects/holy_site_production_from_adjacency":
         by("WORK_ETHIC_ADJACENCY_PRODUCTION_2", argument=THERE),
     "beliefs/follower/work_ethic/effects/shrine_production":
@@ -477,7 +475,7 @@ KEYED: dict[str, Ability] = {
     # Policy cards and governments.
     "policies/bastions/effects/city_defense": by("BASTIONS_OUTERDEFENSE"),
     "policies/bastions/effects/city_ranged": by("BASTIONS_RANGEDSTRIKE"),
-    "policies/communications_office/effects/governor_loyalty":
+    "policies/communications_office/effects/governor_loyalty_per_title":
         by("COMMUNICATIONS_OFFICE_GOVERNOR_IDENTITY_PER_TITLE"),
     "policies/defense_of_motherland/effects/home_war_weariness_reduction_pct":
         by("DEFENSEOFMOTHERLAND_DOMESTICWARWEARINESS", scale=-1),

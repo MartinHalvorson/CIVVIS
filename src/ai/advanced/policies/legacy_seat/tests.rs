@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 /// A Monarchy one Amenity short in its one city, a Campus in it, and both wildcard seats
 /// taken: one by Natural Philosophy, which pays, one by `idle`, which does not.
 fn one_amenity_short(idle: &str) -> Game {
-    let mut g = Game::new(2, 24, 16, 132_009, 200, 0);
+    let mut g = Game::new(2, 24, 16, 132_010, 200, 0);
     let cid = g.found_city_for(0, (6, 8), None);
     crate::game::install_test_district(&mut g, cid, "campus");
     let player = &mut g.players[0];

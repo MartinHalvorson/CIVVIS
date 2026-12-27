@@ -43,7 +43,7 @@ pub(super) fn generate(
     let kept = open_the_gates(&mut home, &zone);
     water_the_capital(&mut home, center, &kept, rng);
     let rows = Rows::of(None);
-    resources::place_resources(&mut home, rules, script, rows, rng);
+    resources::place_resources(&mut home, rules, script, StartPosition::Standard, rows, rng);
 
     // Deal city states in rounds. A partial round adds at most one extra
     // neighbor, with the same site free on the other boards.

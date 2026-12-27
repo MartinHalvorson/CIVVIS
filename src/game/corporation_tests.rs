@@ -448,3 +448,23 @@ fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     assert!(!game.players[1].counters.contains_key(first));
     assert!(!game.players[2].counters.contains_key(first));
 }
+
+#[test]
+fn an_industry_on_cocoa_houses_people_and_a_corporation_houses_twice_as_many() {
+    let (mut game, city, positions) = industry_game();
+    let cocoa = crate::name!("cocoa");
+    let housed = game.rules.resources[&cocoa].industry_effects.housing;
+    assert!(housed > 0.0);
+    let mut housing = |improvement| {
+        let tile = game.map.tiles.get_mut(&positions[0]).unwrap();
+        tile.resource = Some(cocoa);
+        tile.improvement = Some(improvement);
+        game.city_housing_sources(&game.cities[&city]).other
+    };
+    let plantation = housing(crate::name!("plantation"));
+    assert_eq!(housing(crate::name!("industry")) - plantation, housed);
+    assert_eq!(
+        housing(crate::name!("corporation")) - plantation,
+        2.0 * housed
+    );
+}

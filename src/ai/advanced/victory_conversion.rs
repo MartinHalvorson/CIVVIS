@@ -699,9 +699,16 @@ impl AdvancedAi {
         force: &[u32],
     ) -> bool {
         !self.siege_positive_damage_budget
-            || self
-                .conversion_siege_budget_within(g, pid, cid, force, 5)
-                .is_some_and(|(turns, endurance)| turns <= endurance * 0.8)
+            || self.conversion_siege_budget_is_ready(
+                self.conversion_siege_budget_within(g, pid, cid, force, 5),
+            )
+    }
+
+    /// [`Self::conversion_siege_ready`] for a budget already read, over the
+    /// members within five tiles.
+    pub(super) fn conversion_siege_budget_is_ready(&self, budget: Option<(f64, f64)>) -> bool {
+        !self.siege_positive_damage_budget
+            || budget.is_some_and(|(turns, endurance)| turns <= endurance * 0.8)
     }
 
     fn conversion_reinforcement_bonus(

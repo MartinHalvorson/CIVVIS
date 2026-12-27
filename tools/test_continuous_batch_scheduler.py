@@ -2420,6 +2420,35 @@ class PrebuiltSource(unittest.TestCase):
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
 
+    def test_a_prebuild_that_left_nothing_ready_is_tried_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clock = {"now": 100.0}
+            held = {"lock": False}
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None, spawn=mock.Mock())
+            near = self.playing(800, 1_000, 60)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: held["lock"]), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: clock["now"]), \
+                    mock.patch("builtins.print"):
+                self.assertNotIn("again", builder.poll(root, near))
+                # Not at once: it may still be on its way to the lock.
+                clock["now"] += scheduler.PREBUILD_RETRY_SECONDS - 1
+                self.assertIsNone(builder.poll(root, near))
+                # Not while it runs, either.
+                clock["now"] += 1
+                held["lock"] = True
+                self.assertIsNone(builder.poll(root, near))
+                held["lock"] = False
+                self.assertIn("prebuild_started again", builder.poll(root, near))
+                self.assertEqual(builder.spawn.call_count, 2)
+                # A source that stands ready is the end of it.
+                scheduler.atomic_json(root / scheduler.PREBUILT_SOURCE_NAME,
+                                      {"prepared_at": scheduler.utc_now()})
+                clock["now"] += scheduler.PREBUILD_RETRY_SECONDS
+                self.assertIsNone(builder.poll(root, near))
+                self.assertEqual(builder.spawn.call_count, 2)
+
     def test_a_prebuild_still_running_near_its_boundary_is_lifted_while_the_games_play(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2445,7 +2474,8 @@ class PrebuiltSource(unittest.TestCase):
                 self.assertEqual(lift.call_count, 2)
                 # Finished: there is nothing left to lift.
                 held["lock"] = False
-                builder.started_for = near["current"]["id"]
+                scheduler.atomic_json(root / scheduler.PREBUILT_SOURCE_NAME,
+                                      {"prepared_at": scheduler.utc_now()})
                 clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
                 builder.poll(root, near)
                 self.assertEqual(lift.call_count, 2)
@@ -3135,6 +3165,59 @@ class PublicationCollisions(unittest.TestCase):
             self.assertEqual(did, [["gh", "pr", "edit", "123", "--body", "#7426, #8346"],
                                    scheduler.publication_ship_command()])
 
+    def ship_refused_once(self, refusal: str, opened: list) -> tuple[list, dict]:
+        """A publication whose first ship ends in `refusal`, with `opened`
+        listed from then on. Returns the commands it ran and its batch."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"].update(computer="c", coordinated="#7426")
+            did = []
+            ship = scheduler.publication_ship_command()
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout=json.dumps(opened if ship in did else []))
+                did.append(command)
+                if command == ship and did.count(ship) == 1:
+                    raise scheduler.SchedulerError(refusal)
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "regenerate_on_main", return_value=False), \
+                    mock.patch.object(scheduler, "publication_body",
+                                      side_effect=lambda *_a, **k: k["coordinated"]), \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                try:
+                    scheduler.publish_batch(
+                        root, root / "scheduler-state.json", state, repo=root,
+                        machine="test-machine", agent="continuous-batch")
+                except scheduler.SchedulerError as error:
+                    did.append(str(error))
+            return did, batch
+
+    def test_pull_requests_opened_during_the_gate_run_are_named_at_once(self):
+        ship = scheduler.publication_ship_command()
+        policy = "stderr:\nERROR: required checks failed: collaboration-policy\n"
+        did, batch = self.ship_refused_once(policy, self.OPEN[:1])
+        self.assertEqual(
+            did, [ship, ["gh", "pr", "edit", "123", "--body", "#7426, #8346"], ship])
+        self.assertEqual(batch["phase"], "published")
+
+    def test_a_refusal_no_new_name_answers_waits_for_the_next_attempt(self):
+        ship = scheduler.publication_ship_command()
+        policy = "ERROR: required checks failed: collaboration-policy"
+        both = "ERROR: required checks failed: cargo-test, collaboration-policy"
+        for refusal, opened in ((policy, []), (both, self.OPEN[:1])):
+            did, batch = self.ship_refused_once(refusal, opened)
+            self.assertEqual(did, [ship, refusal])
+            self.assertNotEqual(batch["phase"], "published")
+
 
 class PublicationOvertaken(unittest.TestCase):
     """Two machines publish into the same generated files."""
@@ -3301,7 +3384,8 @@ class PublicationOvertaken(unittest.TestCase):
                     mock.patch.object(scheduler, "run_checked"), \
                     mock.patch.object(scheduler, "run_rust_tests", side_effect=broken):
                 with self.assertRaisesRegex(scheduler.SchedulerError, "a test failed"):
-                    scheduler.validate_publication(root, path, state, worktree, "r.json")
+                    scheduler.validate_publication(root, path, state, worktree, "r.json",
+                                                   games_stopped=True)
             saved = json.loads(path.read_text(encoding="utf-8"))["current"]["publication"]
             self.assertTrue(saved["rust_tests_failed"])
             self.assertNotIn("rust-tests", saved["validation"])
@@ -4093,7 +4177,7 @@ class AutomationRecovery(unittest.TestCase):
             alone = subprocess.CompletedProcess([], 0, "test result: ok. 1 passed; 0 failed\n", "")
             with mock.patch.object(scheduler.subprocess, "run", side_effect=[full, alone]) as run:
                 retried = scheduler.run_rust_tests(root, description="tests",
-                                                   env={"RUST_TEST_THREADS": "1"}, log_path=log)
+                                                   log_path=log)
             self.assertEqual(retried, ["server::tests::slow_page"])
             first, second = (call.args[0] for call in run.call_args_list)
             self.assertIn("--no-fail-fast", first)
@@ -4110,7 +4194,7 @@ class AutomationRecovery(unittest.TestCase):
             for retry in (alone, filtered_out):
                 with mock.patch.object(scheduler.subprocess, "run", side_effect=[full, retry]):
                     with self.assertRaisesRegex(scheduler.SchedulerError, "again on its own"):
-                        scheduler.run_rust_tests(root, description="tests", env={},
+                        scheduler.run_rust_tests(root, description="tests",
                                                  log_path=root / "rust.log")
 
     def test_a_broken_build_or_many_failures_is_never_retried(self):
@@ -4123,7 +4207,7 @@ class AutomationRecovery(unittest.TestCase):
             for result in (compile_error, many):
                 with mock.patch.object(scheduler.subprocess, "run", return_value=result) as run:
                     with self.assertRaisesRegex(scheduler.SchedulerError, "full log"):
-                        scheduler.run_rust_tests(root, description="tests", env={},
+                        scheduler.run_rust_tests(root, description="tests",
                                                  log_path=root / "rust.log")
                 self.assertEqual(run.call_count, 1)
 
@@ -4157,6 +4241,10 @@ class AutomationRecovery(unittest.TestCase):
         body = scheduler.publication_body(batch, "r.json", machine="m", agent="a",
                                           coordinated="none", computer="MacBook Pro")
         self.assertIn("- [x] `cargo test --profile ci --locked`\n", body)
+        batch["publication"] = {"rust_tests_at_the_gate": True}
+        body = scheduler.publication_body(batch, "r.json", machine="m", agent="a",
+                                          coordinated="none", computer="MacBook Pro")
+        self.assertIn("- [x] `cargo test --profile ci --locked` — left to the gate", body)
 
     def test_failure_keeps_assertion_stdout_and_stderr_and_full_log(self):
         import subprocess
@@ -4189,21 +4277,24 @@ class AutomationRecovery(unittest.TestCase):
                     mock.patch.object(scheduler, "run_rust_tests",
                                       side_effect=scheduler.SchedulerError("test failure")):
                 with self.assertRaises(scheduler.SchedulerError):
-                    scheduler.validate_publication(root, path, state, root, "report.json")
+                    scheduler.validate_publication(root, path, state, root, "report.json",
+                                                   games_stopped=True)
             persisted = json.loads(path.read_text())
             self.assertEqual(set(persisted["current"]["publication"]["validation"]),
                              {"ranking", "ranking-tests"})
             with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="first"), \
                     mock.patch.object(scheduler, "run_checked") as run, \
                     mock.patch.object(scheduler, "run_rust_tests", return_value=[]) as rust:
-                scheduler.validate_publication(root, path, persisted, root, "report.json")
+                scheduler.validate_publication(root, path, persisted, root, "report.json",
+                                               games_stopped=True)
                 self.assertEqual([call.kwargs["description"] for call in run.call_args_list],
                                  ["check publication diff"])
                 self.assertEqual(rust.call_count, 1)
             with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="changed"), \
                     mock.patch.object(scheduler, "run_checked") as run, \
                     mock.patch.object(scheduler, "run_rust_tests", return_value=[]) as rust:
-                scheduler.validate_publication(root, path, persisted, root, "report.json")
+                scheduler.validate_publication(root, path, persisted, root, "report.json",
+                                               games_stopped=True)
                 self.assertEqual(run.call_count + rust.call_count, 4)
 
     def test_mutation_during_validation_cannot_be_reused(self):
@@ -4581,10 +4672,10 @@ class SerialSpeculativeBuild(unittest.TestCase):
 
 
 
-class SerialPublicationTestThreads(unittest.TestCase):
-    """A serial daemon's publication tests on every core; one beside games, on one."""
+class SerialPublicationTests(unittest.TestCase):
+    """A serial daemon's publication runs the Rust suite; one beside games does not."""
 
-    def validate(self, **kwargs) -> dict:
+    def validate(self, **kwargs) -> tuple[int, dict]:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             state = scheduler.new_state(1000, 1)
@@ -4593,21 +4684,24 @@ class SerialPublicationTestThreads(unittest.TestCase):
                     mock.patch.object(scheduler, "run_rust_tests", return_value=[]) as rust:
                 scheduler.validate_publication(root, root / "state.json", state, root,
                                                "report.json", **kwargs)
-            return rust.call_args.kwargs["env"]
+            return rust.call_count, state["current"]["publication"]
 
-    def test_the_rust_tests_use_every_core_only_when_the_games_are_stopped(self):
-        shared = {"RUST_TEST_THREADS": "1", "CARGO_BUILD_JOBS": "3",
-                  "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_CI_LTO": "off"}
-        self.assertEqual(self.validate(), shared)
-        self.assertEqual(self.validate(games_stopped=False), shared)
-        self.assertEqual(self.validate(games_stopped=True), {})
-        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, shared)
+    def test_the_gate_alone_runs_the_rust_suite_beside_running_games(self):
+        for kwargs in ({}, {"games_stopped": False}):
+            ran, publication = self.validate(**kwargs)
+            self.assertEqual(ran, 0)
+            self.assertTrue(publication["rust_tests_at_the_gate"])
+            self.assertEqual(set(publication["validation"]), {"ranking", "ranking-tests", "diff"})
+        ran, publication = self.validate(games_stopped=True)
+        self.assertEqual(ran, 1)
+        self.assertFalse(publication["rust_tests_at_the_gate"])
+        self.assertIn("rust-tests", publication["validation"])
 
-    def test_the_compile_beside_games_uses_the_setting_ci_builds_with(self):
+    def test_the_gate_runs_the_whole_rust_suite(self):
         workflow = (Path(scheduler.__file__).resolve().parents[1]
                     / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        lto = scheduler.SHARED_HOST_RUST_TEST_ENV["CARGO_PROFILE_CI_LTO"]
-        self.assertIn(f'CARGO_PROFILE_CI_LTO: "{lto}"', workflow)
+        for share in ("1/2", "2/2"):
+            self.assertIn(f"tools/harness_share.py {share} -- cargo test --profile ci --locked --lib", workflow)
 
     def test_a_publication_passes_on_whether_its_games_are_stopped(self):
         for kwargs, expected in (({}, False), ({"games_stopped": False}, False),

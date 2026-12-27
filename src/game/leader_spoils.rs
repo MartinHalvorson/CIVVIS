@@ -99,14 +99,30 @@ impl Game {
     }
 
     /// Gold off each unit's upkeep, from the policy cards in play and the
-    /// leader. The host reports the sum as `unit_maintenance_discount`.
+    /// leader. The host reports the sum as `unit_maintenance_discount`. Elite
+    /// Forces is a discount of -2 (`ELITEFORCES_EXTRA_MAINTENANCE`), so the sum
+    /// can be below zero. [`Self::upkeep_after`] applies it.
     pub(crate) fn unit_maintenance_discount(&self, pid: usize) -> f64 {
         let leader = if self.led_by_the_varangian(pid) {
             VARANGIAN_UPKEEP_DISCOUNT
         } else {
             0.0
         };
-        self.policy_effect(pid, crate::name!("unit_maintenance_discount")) + leader
+        self.policy_effect(pid, crate::name!("unit_maintenance_discount"))
+            - self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
+            + leader
+    }
+
+    /// What a unit with a `bill` of its own costs a turn. The host passes over a
+    /// type that costs less than 1 Gold (`a5504c`), so a free unit stays free
+    /// under a card that adds to upkeep. Every other type pays, a Spy and a
+    /// support unit too.
+    pub(crate) fn upkeep_after(bill: f64, discount: f64) -> f64 {
+        if bill > 0.0 {
+            (bill - discount).max(0.0)
+        } else {
+            0.0
+        }
     }
 
     pub(super) fn leader_levy_discount_pct(&self, pid: usize) -> f64 {

@@ -211,7 +211,7 @@ impl AdvancedAi {
     /// peacetime+wartime watch when explicitly enabled, wartime-only watch by
     /// default on victory-planning seats, and off on `AdvancedAi::legacy()`.
     pub(super) fn shooters_man_the_capital_active(&self) -> bool {
-        self.shooters_man_the_capital || self.victory_planning
+        self.shooters_man_the_capital || self.plays_planning_rules()
     }
 
     /// The watch: see the module. `None` with the gene off, without the

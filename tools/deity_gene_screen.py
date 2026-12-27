@@ -251,10 +251,12 @@ RHAI_LIVE_ARGS = (
 
 
 #: Whole games: the same calibrated RHAI chairs, plus space projects dear enough
-#: that their launch comes when a live one does.
+#: that their launch comes when a live one does. 480 until 2026-12-26: the chairs
+#: then grew to the live city and wonder counts and launched at turn 167. Of the
+#: two prices measured that day, 620 and 700, 700 is nearer the live turn.
 RHAI_WHOLE_GAME_ARGS = (
     *RHAI_LIVE_ARGS,
-    "--rival-victory-pace", "480",
+    "--rival-victory-pace", "700",
     "--turns", "250",
     "--trace",
 )
@@ -305,6 +307,11 @@ PROFILES: dict[str, Profile] = {
             *RHAI_WHOLE_GAME_ARGS,
             # With every victory on, a live rival finished the Statue in all ten Deity games.
             "--rival-statue", "100:89-116",
+            # The measured seat plays the rules a live seat plays. A bench seat also goes to war
+            # with a rival that runs away with the Culture race: once the rivals drew the visitors
+            # live ones do (2026-12-26) that war cost it 24 of 200 games, and a live seat never
+            # declares it.
+            "--assigned-lanes-stay",
         ),
         primary_metrics=(
             "win_pp",
@@ -314,7 +321,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=250,
         reference_note=(
-            "The rivals' finish fitted 2026-12-25 to 29 live Science wins of RHAI v5.222 "
+            "The rivals' finish fitted 2026-12-25 and again 2026-12-26 to 29 live Science wins of RHAI v5.222 "
             "(docs/DEITY_GENE_SCREEN.md)."
         ),
         live_reference=RHAI_WHOLE_GAME_MARKS,
@@ -1336,6 +1343,34 @@ def evaluate_paired_arm(
     }
 
 
+def block_confirmation_status(
+    zero_blocks: int,
+    num_blocks: int,
+    sign_flip: bool,
+    sign_consistent: bool,
+    pooled_signal: str,
+) -> str:
+    """What the blocks of one arm say together.
+
+    "Confirmed" is for a pooled signal that clears `helps` or `hurts` with
+    every block of that sign. A pooled lean with every block of one sign is
+    what a rule that does nothing shows 13% of the time
+    (docs/DEITY_GENE_SCREEN.md, "What the labels are worth"), so it stays
+    `consistent-weak`.
+    """
+    if zero_blocks == num_blocks:
+        return "inert"
+    if sign_flip:
+        return "sign-flip"
+    if sign_consistent:
+        if pooled_signal == "helps":
+            return "confirmed-helps"
+        if pooled_signal == "hurts":
+            return "confirmed-hurts"
+        return "consistent-weak"
+    return "partial-inert"
+
+
 def evaluate_multi_block_arm(
     profile: Profile,
     tag: str,
@@ -1455,20 +1490,13 @@ def evaluate_multi_block_arm(
         sign_flip and max_abs_comp >= BUTTERFLY_STRONG_FLIP_COMP_Z
     ) or bool(primary_metric_flips)
 
-    if zero_blocks == num_blocks:
-        status = "inert"
-    elif sign_flip:
-        status = "sign-flip"
-    elif sign_consistent:
-        sig = pooled["verdict"]["deity_signal"]
-        if sig in ("helps", "leans-helps"):
-            status = "confirmed-helps"
-        elif sig in ("hurts", "leans-hurts"):
-            status = "confirmed-hurts"
-        else:
-            status = "consistent-weak"
-    else:
-        status = "partial-inert"
+    status = block_confirmation_status(
+        zero_blocks=zero_blocks,
+        num_blocks=num_blocks,
+        sign_flip=sign_flip,
+        sign_consistent=sign_consistent,
+        pooled_signal=pooled["verdict"]["deity_signal"],
+    )
 
     pooled["block_confirmation"] = {
         "num_blocks": num_blocks,
@@ -1962,7 +1990,7 @@ def _replace_or_append_flag(args: list[str], flag: str, value: str) -> list[str]
 
 
 def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
-    """Locate a built `gene_screen` binary, preferring the newest release build."""
+    """Locate a built `gene_screen` binary, preferring the newest build."""
     if explicit is not None:
         if not explicit.is_file():
             raise FileNotFoundError(f"gene_screen binary not found: {explicit}")
@@ -1973,7 +2001,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
         if candidate.is_file():
             return candidate
     candidates: list[Path] = []
-    for rel in ("target/release/gene_screen", "target/ci/gene_screen"):
+    for rel in ("target/release/gene_screen", "target/games/gene_screen", "target/ci/gene_screen"):
         path = ROOT / rel
         if path.is_file() and os.access(path, os.X_OK):
             candidates.append(path)
@@ -1985,7 +2013,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
     if not candidates:
         raise FileNotFoundError(
             "no built `gene_screen` binary found; build with "
-            "`nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4` "
+            "`nice -n 10 cargo build --profile games --features developer-tools --bin gene_screen --jobs 4` "
             "or pass --binary PATH"
         )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)

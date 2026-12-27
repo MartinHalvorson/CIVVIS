@@ -216,6 +216,8 @@ fn source_guard_can_restore_the_sole_converted_source_and_assigns_only_one_defen
 fn source_guard_covers_an_apostle_one_move_from_spread_range() {
     let (mut g, ai, inquisitor, source, old_invader) = source_guard_fixture();
     g.remove_unit(old_invader);
+    // Spot the approaching Apostle cleanly with a friendly scout so it is visible.
+    g.spawn_test_unit("scout", 0, (14, 10));
     let invader = g.spawn_test_unit("apostle", 1, (15, 10));
     let unit = g.units.get_mut(&invader).unwrap();
     unit.religion = Some("Foreign Faith".into());
@@ -236,6 +238,8 @@ fn source_guard_covers_an_apostle_one_move_from_spread_range() {
 fn source_guard_uses_the_spreaders_full_movement_bonus() {
     let (mut g, ai, inquisitor, source, old_invader) = source_guard_fixture();
     g.remove_unit(old_invader);
+    // Spot the fast Apostle with a friendly scout so it is visible.
+    g.spawn_test_unit("scout", 0, (16, 10));
     let invader = g.spawn_test_unit("apostle", 1, (17, 10));
     let unit = g.units.get_mut(&invader).unwrap();
     unit.religion = Some("Foreign Faith".into());
@@ -245,6 +249,24 @@ fn source_guard_uses_the_spreaders_full_movement_bonus() {
     assert_eq!(
         ai.inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith"),
         Some(g.cities[&source].pos)
+    );
+}
+
+#[test]
+fn source_guard_ignores_unseen_spreader_in_fog() {
+    let (mut g, ai, inquisitor, _, old_invader) = source_guard_fixture();
+    g.remove_unit(old_invader);
+    // Enemy Apostle 5 tiles out with no scout spotting it is in fog of war.
+    let invader = g.spawn_test_unit("apostle", 1, (15, 10));
+    let unit = g.units.get_mut(&invader).unwrap();
+    unit.religion = Some("Foreign Faith".into());
+    unit.charges = 3;
+    let visible = g.player_vision_frame(0);
+    assert!(!g.sees(&visible, (15, 10)));
+    assert!(
+        ai.inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+            .is_none(),
+        "unseen rival spreader in fog must not lock the source guard"
     );
 }
 

@@ -91,9 +91,10 @@ impl Game {
     /// ignores religious pressure from Religions not founded by the Governor's
     /// player". A player that founded none is not kept from any.
     ///
-    /// Only the pressure of cities and Trade Routes and what a theological kill
-    /// adds ask this. A Missionary's spread, a Great Person's burst and an
-    /// Emergency's do not.
+    /// The pressure of cities and Trade Routes asks this, and what a
+    /// theological kill or a Great Person under Vatican City adds, which goes
+    /// through one function (`0x9fc9c0`). A Missionary's spread and an
+    /// Emergency's burst do not.
     pub(super) fn city_ignores_foreign_religion(&self, city: &City, religion: &str) -> bool {
         self.players[city.owner]
             .religion

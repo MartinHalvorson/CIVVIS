@@ -78,7 +78,7 @@ impl AdvancedAi {
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
                     && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
-                    && !Self::early_settler_raider_near(g, city.pos)
+                    && !Self::early_settler_raider_near(g, pid, city.pos)
             })
             && !g.at_war_with_a_major(pid)
     }

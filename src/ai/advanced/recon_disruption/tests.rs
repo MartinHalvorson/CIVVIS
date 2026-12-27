@@ -216,7 +216,7 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
 #[test]
 fn the_picket_draws_orders_in_a_real_game() {
     use crate::ai::Ai;
-    let mut game = Game::new_full(4, 44, 28, 26_082_413, 140, 2, true);
+    let mut game = Game::new_full(4, 44, 28, 26_082_414, 140, 2, true);
     // This pins the recon gene on the board it was written against; the
     // barbarian seat's rung moved to Emperor by default on 2026-09-11
     // and is not what is under test here.
@@ -324,7 +324,7 @@ fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
 
 #[test]
 fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
-    let (mut game, field) = peace_field(39);
+    let (mut game, field) = peace_field(40);
     let site = field;
     let settler_pos = game
         .wring(site, 2)

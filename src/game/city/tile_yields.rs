@@ -203,9 +203,7 @@ impl PantheonTileYields {
         } else if improvement == names.plantation {
             yields.culture += self.plantation_culture;
         }
-        let class = resource
-            .and_then(|resource| tables.resource_class.get(resource.id() as usize).copied())
-            .unwrap_or(0);
+        let class = tables.class_of(resource);
         // Religious Idols: a Mine over a bonus or luxury resource.
         if improvement == names.mine && (class == 1 || class == 2) {
             yields.faith += self.resource_mine_faith;
@@ -237,6 +235,8 @@ fn read_row<T: Default>(
 
 /// What the Governors established in a city add to its tiles.
 struct GovernorTileYields {
+    /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
+    strategic_resource_production: f64,
     unimproved_feature_gold: f64,
     renewable_gold: f64,
     /// Liang's, for the Fishery and the City Park.
@@ -657,6 +657,12 @@ impl Game {
         if is_coast_or_lake {
             yields.production += bonuses.auckland_production;
         }
+        if let Some(governor) = &bonuses.governor {
+            if governor.strategic_resource_production != 0.0 && tables.class_of(tile.resource) == 3
+            {
+                yields.production += governor.strategic_resource_production;
+            }
+        }
         if let Some(governor) = bonuses.governor.as_ref().filter(|_| !tile.pillaged) {
             if parks::is_unimproved(tile) && tile.feature.is_some() {
                 yields.gold += governor.unimproved_feature_gold;
@@ -748,8 +754,8 @@ impl Game {
                 yields.production += effect("liang_production").unwrap_or(0.0);
             }
         } else if governor.is_some_and(|governor| governor.city_park) {
-            let total = effect("liang_total_culture").unwrap_or(spec.yields.culture);
-            yields.culture += (total - spec.yields.culture).max(0.0);
+            // `CITY_PARK_GOVERNOR_CULTURE`, on top of the Park's own.
+            yields.culture += effect("liang_culture").unwrap_or(0.0);
         }
     }
 
@@ -814,6 +820,7 @@ impl Game {
         let governor = self.city_has_established_governor(pid, city.id).then(|| {
             let effect = |effect: Name| self.governor_effect(pid, city.id, effect);
             GovernorTileYields {
+                strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,
@@ -947,7 +954,8 @@ impl Game {
         )
     }
 
-    pub(super) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+    /// [`Game::modeled_tile_yields`] of `tile`, for a caller that asks once.
+    pub(crate) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
         let pos = tile.pos;
         let tile = without_pillaged_improvement(tile);
         let city = tile.owner_city.and_then(|city| self.cities.get(&city));

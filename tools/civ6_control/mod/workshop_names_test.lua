@@ -27,10 +27,12 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
     string table tonumber tostring type unpack xpcall include]])
 -- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
-    ContextPtr Controls DB DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+    ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
+-- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
+local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqualizeWorkingDeal SetLeaderDialog ms_bIsDemand")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -72,9 +74,9 @@ local function names(source, label)
 end
 local function unknown(source, label)
     local reads, writes = names(source, label)
-    local found = {}
+    local found, screen = {}, label:match("^DiplomacyDealView_") and tradeScreen or {}
     for name, line in pairs(reads) do
-        if not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
+        if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
     end
     table.sort(found)
     return table.concat(found, ", ")
@@ -98,6 +100,29 @@ for name, text in pairs(scripts) do
 end
 table.sort(wrong)
 assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
+
+-- The offline whole-game check (rivals/play.lua, `workshop.py verify --play`) needs Civ VI's own files, so GitHub cannot run
+-- it. On 2026-12-26 the interface script began to ask for ContextPtr, which that check did not have. It stopped every game
+-- on the first line, and nobody saw it. So each name the two scripts read is one play.lua has, or stands here: the scripts
+-- ask whether it is there first, or read it in a trade with a person, which that check never holds.
+local absent = set("CityProductionDirectives DealAgreementTypes LuaEvents PlayerOperations UI")
+if not built then
+    local file = assert(io.open("tools/civ6_control/rivals/play.lua"))
+    local offline = "\n" .. file:read("*a")
+    file:close()
+    local gone = {}
+    for _, name in ipairs({"CivvisRivals.lua", "CivvisReport.lua"}) do
+        -- It plays without the report's own page (rivals/play.py).
+        local reads, writes = names((scripts[name]:gsub("\nlocal books = {.*", "")), name)
+        for word, line in pairs(reads) do
+            if not writes[word] and not lua[word] and not absent[word] and not offline:find("%f[%w]" .. word .. "%s*=[^=]") then
+                gone[#gone+1] = word .. " (" .. name .. ":" .. line .. ")"
+            end
+        end
+    end
+    table.sort(gone)
+    assert(#gone == 0, "the offline whole-game check has no " .. table.concat(gone, ", "))
+end
 
 -- Civ VI drops a script without a word when its main function holds too many local variables: with 194 one ran, with 196 it
 -- did not (2026-12-25), though Lua 5.1 takes 200. Every script keeps room for ten more.

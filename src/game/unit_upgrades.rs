@@ -12,6 +12,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 
 impl Game {
@@ -122,9 +123,11 @@ impl Game {
     /// GOLD_EQUIVALENT_OTHER_YIELDS          2
     /// PURCHASE_DIVISOR                      5
     /// ```
+    ///
+    /// The third is not the same in every rule set, so it stands in
+    /// [`crate::rules::Parameters`].
     pub(super) const UPGRADE_BASE_COST: f64 = 10.0;
     pub(super) const UPGRADE_MINIMUM_COST: f64 = 15.0;
-    pub(super) const UPGRADE_NET_PRODUCTION_PERCENT_COST: f64 = 100.0;
     pub(super) const GOLD_EQUIVALENT_OTHER_YIELDS: f64 = 2.0;
     pub(super) const PURCHASE_DIVISOR: f64 = 5.0;
 
@@ -202,23 +205,30 @@ impl Game {
         let from = source.cost;
         let spec = self.rules.units.get_interned(target)?;
         // BASE + NET_PRODUCTION_PERCENT / 100 * GOLD_EQUIVALENT * max(0, dProd).
-        // The host differences two already speed-scaled Production costs and
-        // speed-scales its base separately; scaling the sum is the same linear
-        // map, and `units.json` holds the Standard-speed costs.
-        let net = (spec.cost - from).max(0.0)
-            * (Self::UPGRADE_NET_PRODUCTION_PERCENT_COST / 100.0)
+        // The host takes one unit's Production cost at the game's speed from the
+        // other's, each cut to a whole number (`GameCore_XP2.dll` 0xaf3e14), and
+        // scales its base by itself: a Black Army is 102 on Online, not 102.5,
+        // and costs a Horseman 125 Gold, not 130.
+        let whole = |cost: f64| self.game_speed.scale(cost).floor();
+        let percent = self.rules.parameters.upgrade_net_production_percent_cost;
+        let net = (whole(spec.cost) - whole(from)).max(0.0)
+            * (percent / 100.0)
             * Self::GOLD_EQUIVALENT_OTHER_YIELDS;
         let bodies = match formation {
             0 => 1.0,
             1 => 2.0,
             _ => 3.0,
         };
-        let gold = self.game_speed.scale(Self::UPGRADE_BASE_COST + net) * bodies;
+        let gold = (self.game_speed.scale(Self::UPGRADE_BASE_COST) + net) * bodies;
         // UnitPanel_Expansion2.lua reads GetUpgradeResourceCost. The
         // material already supplied carries through a same-resource
         // upgrade, even when the new type costs more to build from scratch
         // (civvis-t11-20261211T050021Z, turn 132, Tagma to Cuirassier).
-        let material = if source.requires_resource == spec.requires_resource {
+        // Before Gathering Storm every upgrade asked for a source
+        // (`STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_UPGRADING`).
+        let material = if self.rules.parameters.strategic_resources_are_sources {
+            self.unit_resource_base_cost(spec)
+        } else if source.requires_resource == spec.requires_resource {
             0.0
         } else {
             self.unit_resource_base_cost(spec) * bodies
@@ -351,9 +361,8 @@ impl Game {
                 return Ok((target, gold, resources));
             }
         }
-        if self.is_embarked(unit) {
-            return Err("embarked");
-        }
+        // Land units upgrade at sea too: 268 of the 2,903 upgrades in 110 logged
+        // games were of embarked units.
         if self.noncombat_action_blocked_by_zoc(uid) {
             return Err("zone of control");
         }
@@ -415,6 +424,18 @@ impl Game {
         }
     }
 
+    /// The Combat Strength that upgrading `unit` into `target` lends its
+    /// owner's cities: the new unit's own with a Corps' or Army's bonus, or, for
+    /// a land unit upgraded at sea, its era's embarked strength with that bonus.
+    pub fn strength_an_upgrade_lends(&self, unit: &Unit, target: Name) -> f64 {
+        let own = if self.is_embarked(unit) {
+            self.embarked_strength_of(unit.owner)
+        } else {
+            self.rules.units[target].strength
+        };
+        own + self.unit_formation_bonus(unit)
+    }
+
     pub(super) fn do_upgrade_unit(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         if unit.acted || unit.moves_left <= 0.0 {
@@ -426,13 +447,13 @@ impl Game {
         let class = self.rules.units[&target].promotion_class.clone();
         let charges = self.rules.units[&target].charges;
         let resource = self.rules.units[&target].requires_resource;
+        let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
             if resources > 0.0 {
                 let held = self.strategic_stockpile(pid, resource);
-                self.players[pid]
-                    .strategic_resources
-                    .insert(Name::new(&resource), (held - resources).max(0.0));
+                self.spend_strategic_resource(pid, resource, held.min(resources));
+                self.give_off_carbon(pid, resource, resources, Burner::Unit);
             }
         }
         let keep: Vec<Name> = unit
@@ -454,6 +475,9 @@ impl Game {
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();
+        if promoted {
+            unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
+        }
         if charges > 0 {
             unit.charges = charges;
         }
@@ -463,12 +487,15 @@ impl Game {
         unit.attacks_left = 0;
         unit.fortified = false;
         unit.fortify_turns = 0;
+        self.share_beliefs_with_new_unit(uid);
+        self.shelter_units_at(pos);
         // A Corps or Army that upgrades counts with its bonus: 10 or 17 more on
         // every city's Strength. Joining units, or training a Fleet, does not
         // (14 logged games, 2026-12-24).
         let formation = self.unit_formation_bonus(&self.units[&uid]);
+        let strength = self.strength_an_upgrade_lends(&self.units[&uid], target);
         let target_spec = &self.rules.units[&target];
-        self.players[pid].arm_cities(target_spec, formation);
+        self.players[pid].arm_cities(target_spec, strength, formation);
         self.note(
             pid,
             "War",

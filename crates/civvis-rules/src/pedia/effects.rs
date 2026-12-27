@@ -196,7 +196,7 @@ const WORDS: &[(&str, &str)] = &[
      "Your Relics and Holy Cities keep their full Tourism against players with The Enlightenment"),
     ("seaside_resort_tourism_pct", "+{}% Tourism from your Seaside Resorts"),
     ("city_improvement_park_tourism_pct", "+{}% Tourism from this city's improvements and National Parks"),
-    ("rock_concert_tourism", "A Rock Band's concert here starts at {} Tourism"),
+    ("rock_concert_tourism", "A Rock Band's concert here is worth {} Tourism more"),
 ];
 
 /// The effects that say who can build it rather than what it does.

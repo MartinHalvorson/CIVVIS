@@ -124,7 +124,7 @@ const CONGRESS_WORDS: [(&str, &str, &str); 19] = [
     (
         "global_energy_treaty",
         "Nobody may build a {}.",
-        "A {} costs half the Production.",
+        "+100% Production toward a {}.",
     ),
     (
         "heritage_organization",
@@ -168,7 +168,7 @@ const CONGRESS_WORDS: [(&str, &str, &str); 19] = [
     ),
     (
         "sovereignty",
-        "Trade Routes to {} city-states pay double. The simulator does not apply this yet.",
+        "Each Trade Route to {} city-states earns +2 of the yield they give, or +4 if it is Gold.",
         "{} city-states give their Suzerain no special bonus.",
     ),
     (

@@ -166,7 +166,8 @@ impl Game {
                     .techs
                     .contains(&crate::name!("electricity"))
             {
-                yields.culture += row.electricity_culture;
+                let paid = 1 + city.keepsakes.electronics_left;
+                yields.culture += row.electricity_culture * f64::from(paid);
             }
             if attached || row.modified {
                 yields.add(self.building_modifier_yields(city, building));

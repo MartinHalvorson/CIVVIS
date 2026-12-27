@@ -66,7 +66,6 @@ pub(super) struct BuildingAmenities {
     pub(super) stadium: bool,
     pub(super) governor: f64,
     pub(super) geothermal: f64,
-    pub(super) per_luxury: f64,
 }
 
 /// What a building houses, and what else a city's Housing asks about it.
@@ -100,14 +99,6 @@ pub(super) struct RegionalBuilding {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::game) struct DistrictEntry {
-    pub(in crate::game) family: Name,
-    pub(in crate::game) specialty: bool,
-    pub(in crate::game) has_appeal_housing: bool,
-    pub(in crate::game) base_housing: f64,
-}
-
-#[derive(Clone, Copy)]
 pub(in crate::game) struct WonderEntry {
     /// To its own city.
     pub(super) local_amenity: f64,
@@ -134,9 +125,12 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(super) improvements: SpecMap<ImprovementAmenities>,
     pub(in crate::game) improvement_housing: SpecMap<ImprovementHousing>,
     pub(super) buildings: SpecMap<BuildingAmenities>,
+    /// The Grand Bazaar, and what it pays for each kind of luxury improved.
+    pub(super) paid_by_luxury: Vec<(Name, f64)>,
     pub(in crate::game) building_housing: SpecMap<BuildingHousing>,
+    /// What brings each of [`LATER_HOUSING`], and whether it is a technology.
+    pub(in crate::game) later_housing_by: [(Name, bool); LATER_HOUSING.len()],
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
-    pub(in crate::game) districts: SpecMap<DistrictEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
     pub(super) card_amenities: EffectRows<8>,
     pub(in crate::game) card_housing: EffectRows<6>,
@@ -208,9 +202,10 @@ impl AmenityRuleTables {
             improvements: improvements(rules, artemis_range > 0),
             improvement_housing: improvement_housing(rules),
             buildings: buildings(rules),
+            paid_by_luxury: paid_by_luxury(rules),
             building_housing: building_housing(rules),
+            later_housing_by: LATER_HOUSING.map(|(_, by, is_tech)| (Name::new(by), is_tech)),
             regional_buildings: regional_buildings(rules),
-            districts: districts(rules),
             wonders: wonders(rules),
             card_amenities: EffectRows::of(card_amenities, cards()),
             card_housing: EffectRows::of(card_housing, cards()),
@@ -301,18 +296,19 @@ fn buildings(rules: &Rules) -> SpecMap<BuildingAmenities> {
             stadium: local && building == names.stadium,
             governor: worth(&spec.effects, names.governor_city_amenity),
             geothermal: worth(&spec.effects, names.geothermal_fissure_amenity),
-            per_luxury: worth(&spec.effects, names.city_luxury_amenity),
         };
-        let paid = [
-            row.own,
-            row.powered,
-            row.governor,
-            row.geothermal,
-            row.per_luxury,
-        ];
+        let paid = [row.own, row.powered, row.governor, row.geothermal];
         (row.stadium || paid.iter().any(|&paid| paid != 0.0)).then_some((building, row))
     });
     rows.collect()
+}
+
+fn paid_by_luxury(rules: &Rules) -> Vec<(Name, f64)> {
+    let effect = AmenityNames::get().city_luxury_amenity;
+    let rows = rules.buildings.iter();
+    rows.map(|(&building, spec)| (building, worth(&spec.effects, effect)))
+        .filter(|(_, each)| *each != 0.0)
+        .collect()
 }
 
 fn building_housing(rules: &Rules) -> SpecMap<BuildingHousing> {
@@ -366,19 +362,6 @@ fn regional_buildings(rules: &Rules) -> SpecMap<RegionalBuilding> {
             uses_power: powered_yields != spec.yields || powered_amenity != spec.amenity,
         };
         (building, row)
-    });
-    rows.collect()
-}
-
-fn districts(rules: &Rules) -> SpecMap<DistrictEntry> {
-    let rows = rules.districts.iter().map(|(&district, spec)| {
-        let row = DistrictEntry {
-            family: rules.district_family_of(district),
-            specialty: spec.specialty,
-            has_appeal_housing: spec.effects.contains_key("appeal_housing_max"),
-            base_housing: spec.housing,
-        };
-        (district, row)
     });
     rows.collect()
 }

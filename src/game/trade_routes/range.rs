@@ -94,7 +94,7 @@ type Trips = BTreeMap<usize, Vec<usize>>;
 /// The cities each origin reaches and the ways there, kept until the ground a
 /// route crosses is another. Tiles are written on nearly every order, and
 /// hardly ever so.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
     state: u64,
@@ -222,6 +222,31 @@ impl Game {
             .find(|way| (way.origin, way.dest) == (origin, dest))
     }
 
+    /// The same while its Trader walks it.
+    pub(super) fn way_on_the_road(&self, origin: u32, dest: u32) -> Option<&RouteWay> {
+        self.kept_way(origin, dest).filter(|_| {
+            self.routes
+                .iter()
+                .any(|route| (route.origin, route.dest) == (origin, dest))
+        })
+    }
+
+    /// The tiles of a route's way, the city it leaves among them: of the way
+    /// it walks, or of the one it would take now. Where neither is known, of
+    /// the line between the two, and no way is shorter.
+    pub(in crate::game) fn route_length(&self, owner: usize, origin: &City, dest: &City) -> usize {
+        let steps = match self.way_on_the_road(origin.id, dest.id) {
+            Some(way) => way.tiles.len(),
+            None => self
+                .trade_route_way(owner, origin.pos, dest.pos)
+                .map_or(0, |way| way.tiles.len()),
+        };
+        1 + match steps {
+            0 => self.wdist(origin.pos, dest.pos) as usize,
+            _ => steps,
+        }
+    }
+
     /// Foreign routes that cross the City Center of `city` and go on. As one
     /// starts, the host adds it to `m_iNumForeignRoutesPassingThrough` of each
     /// foreign City Center on its way (`b59834`), the one it ends in too.
@@ -298,7 +323,7 @@ impl Game {
             .filter(|(_, way)| abroad(way))
             .map(|(index, way)| {
                 let mut stood = self.cities[&way.origin].pos;
-                let mut score = worth(stood);
+                let mut score = 0;
                 for &pos in &way.tiles {
                     // Only a trip through the mountains goes further than a tile.
                     if self.wdist_capped(stood, pos, 1) != 1 {
@@ -665,7 +690,7 @@ struct Trader {
     at: u32,
     /// The last tile it stood on, in the search's trail.
     from: u32,
-    /// What its tiles are worth, the first and the last included.
+    /// What its tiles are worth, all but the one it left from.
     score: u32,
     /// The tiles it walked.
     steps: u16,
@@ -691,8 +716,10 @@ impl Trader {
             by: 0,
             left: 0,
         };
+        // The game scores a way from its second tile on, and divides by them all.
         Trader {
             steps: 0,
+            score: 0,
             ..nowhere.steps_onto(at, ground, 0, NOWHERE, by, left)
         }
     }
@@ -727,6 +754,8 @@ impl Trader {
         u64::from(self.bare) << 32 | u64::from(!self.cities) << 16 | u64::from(self.steps)
     }
 }
+
+mod live_frames;
 
 #[cfg(test)]
 mod search_tests;

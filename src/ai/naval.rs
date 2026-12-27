@@ -274,6 +274,7 @@ impl BasicAi {
             } else {
                 1
             };
+        let recon_arm_target = recon_arm_target.max(Self::first_eyes_wanted(g, pid));
         if owned_recon + queued_recon >= recon_arm_target {
             return false;
         }

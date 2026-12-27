@@ -29,6 +29,8 @@ pub(super) struct Readback<'a> {
 pub(super) struct Later<'a> {
     pub states: &'a [StateSnapshot],
     pub same_turn_orders: &'a [IssuedOrder],
+    /// Which frame sent each order when one target was attacked twice.
+    pub frames: &'a [PendingOrders],
     /// The person recruited stood on one of those boards.
     pub great_person: bool,
     /// The unit was fortified on one of them.
@@ -104,11 +106,7 @@ impl<'a> Readback<'a> {
             }
 
             "envoy" => self.envoy(),
-            "sell" | "buy" => {
-                let answered =
-                    deal_answered(self.evidence, order.subject) || trade_counter::answered(self);
-                Verdict::of(answered, "no_deal_response")
-            }
+            "sell" | "buy" => trade_reply(self),
             // The next turn's `deals` board says whether it landed.
             "deal" => hotseat_deals::verify(order, self.turn, after, self.evidence),
             "peace" => verify_peace(order.subject, self.turn, before, after, self.evidence),
@@ -488,6 +486,14 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     // The frame exports no diplomatic-mission table (delegations, embassies),
     // and the 25-gold fee is indistinguishable from ordinary spending.
     ("delegation", "no mission table in the frame"),
+    (
+        "joint_war",
+        "the next board cannot attribute a war to this invitation or distinguish refusal from a pending offer",
+    ),
+    (
+        "request_aid",
+        "an offer can disappear on lockout or expiry and the next board does not identify who called a session",
+    ),
     // Aid is a contribution to an emergency score the host reveals late and
     // rounds; the frame has no per-turn contribution field to compare.
     ("aid_gift", "no contribution field in the frame"),
@@ -533,12 +539,24 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
 /// carries no mission state.
 pub(super) const UNVERIFIABLE_UNIT_VERBS: &[(&str, &str)] = &[
     (
+        "PLUNDER_TRADE_ROUTE",
+        "a Trader can leave the tile naturally and the board does not attribute a lost route to this unit",
+    ),
+    (
         "CONTRIBUTE_PROJECT",
         "no per-command project-production attribution; builder disappearance alone is not proof of contribution",
     ),
     (
         "CONTRIBUTE_DISTRICT",
-        "no per-command district-production attribution; interleaved builds can also change the available Builder charges",
+        "no per-command district-production attribution; interleaved builds can also change the available charges",
+    ),
+    (
+        "CONTRIBUTE_BUILDING",
+        "no per-command building-production attribution; losing an Engineer charge alone does not prove a barrier contribution",
+    ),
+    (
+        "CONTRIBUTE_WONDER",
+        "no per-command Wonder-production attribution; a Builder charge can also be spent on improvements",
     ),
     (
         "SKIP_TURN",

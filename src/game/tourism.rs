@@ -658,18 +658,6 @@ impl CityTourism {
     }
 }
 
-/// Shipped per-work Tourism: writings 2, works of art 2, artifacts 3, music 4,
-/// relics 8.
-pub(super) fn printed_work_tourism(kind: &str) -> f64 {
-    match kind {
-        "writing" | "art" | "religious_art" => 2.0,
-        "artifact" => 3.0,
-        "music" | "any" => 4.0,
-        "relic" => 8.0,
-        _ => 0.0,
-    }
-}
-
 /// The name the Heritage Organization has for a kind of Great Work.
 fn law_target(kind: &str) -> &str {
     if kind == "religious_art" {
@@ -702,13 +690,14 @@ impl Game {
 
     /// Tourism that makes one visitor. Counts the seats, so a caller walking
     /// every pair reads it once rather than once per pair.
-    fn tourism_per_visitor(&self) -> f64 {
-        self.starting_major_count() as f64 * TOURISM_PER_VISITOR
+    pub(crate) fn tourism_per_visitor(&self) -> f64 {
+        self.starting_major_count() as f64 * self.rules.parameters.tourism_tourism_to_move_citizen
     }
 
+    /// A teammate's tourists count like anybody's: only whom a side has to beat
+    /// leaves its own members out (`COLLECTION_MAJOR_OPPOSING_PLAYERS`).
     fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
         if source == target
-            || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
             || !self.players[source].is_major()
@@ -739,9 +728,7 @@ impl Game {
         let all = self
             .players
             .iter()
-            .filter(|by| {
-                by.id != target && by.alive && by.is_major() && !self.same_team(by.id, target)
-            })
+            .filter(|by| by.id != target && by.alive && by.is_major())
             .map(|by| drawn(by.id).max(0))
             .sum::<i64>();
         if all <= made {
@@ -2052,30 +2039,32 @@ impl Game {
 
     /// Kenzo Tange, `EFFECT_ADJUST_DISTRICT_TOURISM_ADJACENCY_YIELD_MODIFIER`:
     /// Tourism equal to the Science, Culture and Production a district has
-    /// from what it stands beside, and to half the Gold and Faith.
-    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos) -> f64 {
+    /// from what it stands beside, and to half the Gold and Faith. With the
+    /// Mausoleum at Halicarnassus he has two charges, and in a city that got
+    /// both the percentages add up: twice the first, and the whole of the others.
+    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos, uses: i16) -> f64 {
         if !self.district_is_active(city, district, pos) {
             return 0.0;
         }
-        // The cards that double an adjacency double this as well, and each
-        // yield pays in whole numbers (0x4e50cc).
+        // The cards that double an adjacency double this as well. Each yield is
+        // a whole number before the percentage and after it (0x4e50cc).
         let beside = self.district_yields_for_city(city, district, pos, None);
         [
-            beside.science,
-            beside.culture,
-            beside.production,
-            beside.gold / 2.0,
-            beside.faith / 2.0,
+            (beside.science, 1.0),
+            (beside.culture, 1.0),
+            (beside.production, 1.0),
+            (beside.gold, 0.5),
+            (beside.faith, 0.5),
         ]
         .into_iter()
-        .map(f64::trunc)
+        .map(|(amount, share)| (amount.trunc() * share * f64::from(uses)).trunc())
         .sum()
     }
 
     pub(super) fn city_adjacency_tourism(&self, city: &City) -> f64 {
         city.districts
             .iter()
-            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos))
+            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos, 1))
             .sum()
     }
 
@@ -2143,6 +2132,19 @@ impl Game {
         self.city_tourism(pid).iter().map(CityTourism::total).sum()
     }
 
+    /// Shipped per-work Tourism: writings 2 (4 before Gathering Storm), works of
+    /// art 2, artifacts 3, music 4, relics 8.
+    pub(super) fn printed_work_tourism(&self, kind: &str) -> f64 {
+        match kind {
+            "writing" => self.rules.parameters.great_work_of_writing,
+            "art" | "religious_art" => 2.0,
+            "artifact" => 3.0,
+            "music" | "any" => 4.0,
+            "relic" => 8.0,
+            _ => 0.0,
+        }
+    }
+
     pub(super) fn great_work_tourism(&self, pid: usize, kind: &str) -> f64 {
         self.great_work_tourism_with(pid, kind, 0.0)
     }
@@ -2174,7 +2176,7 @@ impl Game {
             return 0.0;
         }
         let pct = 100.0 + self.great_work_tourism_pct(pid, kind) + local_pct;
-        (printed_work_tourism(kind) * pct / 100.0).trunc()
+        (self.printed_work_tourism(kind) * pct / 100.0).trunc()
     }
 
     /// Culture victory: visiting tourists must exceed the largest rival
@@ -2213,14 +2215,18 @@ impl Game {
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
         let made = self.turn;
+        let writing = self.rules.parameters.great_work_of_writing;
         let pieces = &mut self.players[pid].great_work_pieces;
         let earlier = pieces
             .iter()
             .filter(|piece| piece.kind == kind && piece.creator == creator)
             .count();
+        let piece = GreatWorkPiece::new(kind, era, creator, earlier);
         pieces.push(GreatWorkPiece {
             made,
-            ..GreatWorkPiece::new(kind, era, creator, earlier)
+            // Before Gathering Storm every writing pays what its best ones do.
+            doubles_tourism: piece.doubles_tourism && (kind != "writing" || writing < 4.0),
+            ..piece
         });
     }
 

@@ -8,12 +8,13 @@
 
 use super::super::*;
 
-/// What a plundered route pays at Standard speed for each point of its Gold and
-/// of its other yields, and the least it pays. Online, where they were read, it
-/// is half: 5, 10 and 50.
-const FOR_GOLD: f64 = 10.0;
-const FOR_OTHER_YIELDS: f64 = 20.0;
-const AT_LEAST: f64 = 100.0;
+/// `TRADE_ROUTE_TURN_DURATION_BASE`. Half of it, at the game's speed, is what a
+/// plundered route pays for each point of its Gold: 10 on Standard and 5 Online.
+const DURATION_BASE: u32 = 20;
+/// `GOLD_EQUIVALENT_OTHER_YIELDS`: what a point of another yield counts for.
+const GOLD_FOR_ANOTHER_YIELD: f64 = 2.0;
+/// The least a plundered route pays before the raider's bonuses, at every speed.
+const AT_LEAST: f64 = 50.0;
 
 /// `ELIZABETH_PLUNDER_BONUS`, for her naval units.
 const ELIZABETH_PCT: f64 = 100.0;
@@ -118,7 +119,9 @@ impl Game {
         let yields = self.whole_route_yields(route);
         let others =
             yields.food + yields.production + yields.science + yields.culture + yields.faith;
-        let worth = (FOR_GOLD * yields.gold + FOR_OTHER_YIELDS * others).max(AT_LEAST);
+        let each = f64::from(self.game_speed.scale_whole(DURATION_BASE) / 2);
+        let points = yields.gold + GOLD_FOR_ANOTHER_YIELD * others;
+        let worth = (each * points + 1e-9).floor().max(AT_LEAST);
         let mut pct = self.policy_effect(pid, crate::name!("trade_plunder_pct"));
         if self.rules.units[raider.kind].domain.as_deref() == Some("sea") {
             pct += self.great_person_bonus(pid, "great_person:naval_trade_plunder_pct");
@@ -126,7 +129,7 @@ impl Game {
                 pct += ELIZABETH_PCT;
             }
         }
-        self.game_speed.scale(worth) * (1.0 + pct / 100.0)
+        (worth * (1.0 + pct / 100.0) + 1e-9).floor()
     }
 
     pub(in crate::game) fn do_plunder_trade_route(

@@ -122,7 +122,7 @@ local function match(line, tiles, units)
     end
     local player = {GetID = constant(1), GetTeam = constant(1), IsBarbarian = constant(false),
         GetCities = constant({Members = function() return ipairs({{}}) end}),
-        GetDiplomacy = constant({IsAtWarWith = function(_, id) return id == 2 end}),
+        GetDiplomacy = constant({IsAtWarWith = function(_, id) return id == 2 end, CanDeclareWarOn = function(_, id) return id == 3 end}),
         GetTechs = constant({HasTech = function(_, index) return not (h.lacks and info.Technologies[index].TechnologyType == h.lacks) end,
             HasBoostBeenTriggered = function() return h.triggered == true end, GetResearchCost = constant(h.dear or 100),
             GetScienceYield = function() return h.science or 0 end}),
@@ -134,20 +134,23 @@ local function match(line, tiles, units)
     local interface = setmetatable({GetUnits = function() return {Members = own(seen)} end}, {__index = player})
     function player:GetUnits() return {Members = own(), FindID = function(_, id) return assert(h.units[id]) end} end
     local function at(x) local list = {} for _, unit in pairs(h.units) do if unit.x == x then list[#list+1] = unit end end return list end
-    -- A road helps between two tiles that have one, a river costs two moves more without a bridge.
+    -- A road helps between two tiles that have one, a river costs two moves more without a bridge. A city costs one on any ground,
+    -- and no river counts at a city.
     local function price(x, step)
         local from, to = h.plots[x], h.plots[x + step]
         local one, two = info.Routes[from:GetRouteType()], info.Routes[to:GetRouteType()]
         local road = one and two and not from:IsRoutePillaged() and not to:IsRoutePillaged()
-        local cost = road and math.min(to.cost, math.max(one.MovementCost, two.MovementCost)) or to.cost
-        return cost + (from:IsRiverCrossingToPlot(to) and not (road and one.SupportsBridges and two.SupportsBridges) and 2 or 0)
+        local cost = (to:IsCity() or h.light) and 1 or to.cost
+        if road then cost = math.min(cost, math.max(one.MovementCost, two.MovementCost)) end
+        local river = from:IsRiverCrossingToPlot(to) and not from:IsCity() and not to:IsCity()
+        return cost + (river and not (road and one.SupportsBridges and two.SupportsBridges) and 2 or 0)
     end
     local env = setmetatable({GameInfo = info, ExposedMembers = {},
-        Players = {[1] = interface, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false)}, [63] = {IsBarbarian = constant(true)}},
-        eligible = function() return h.eligible end, Game = {GetCurrentGameTurn = function() return h.turn end},
+        Players = {[1] = interface, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false), IsMajor = constant(true), IsHuman = constant(true)}, [63] = {IsBarbarian = constant(true), IsMajor = constant(false)}},
+        eligible = function() return h.eligible end, civvisSeat = constant(false), Game = {GetCurrentGameTurn = function() return h.turn end},
         GameConfiguration = {GetStartTurn = constant(1), GetGameSpeedType = constant("ONLINE")},
         PlayersVisibility = {[1] = {IsVisible = function(_, x) return not h.plots[x].more.hidden end, IsUnitVisible = constant(true)}},
-        GlobalParameters = {MOVEMENT_RIVER_COST = 2},
+        GlobalParameters = {MOVEMENT_RIVER_COST = 2, CITY_MOVEMENT_COST = 1},
         MapLayers = {ANY = -1}, Units = {GetUnitsInPlotLayerID = function(x, _, layer) assert(layer == -1) return at(x) end,
             GetUnitsInPlot = function(plot) return at(plot:GetX()) end},
         UnitOperationTypes = {PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "kind", BUILD_IMPROVEMENT = "improve"},
@@ -192,7 +195,7 @@ local function match(line, tiles, units)
             end,
             PlaceUnit = function(unit, x, y)
                 assert(y == 0 and #at(x) == 0, "two units on one tile")
-                unit.x = x
+                if not h.nailed then unit.x = x end
             end,
             FinishMoves = function(unit) unit.moves = 0 end,
             -- One that is gone stays in the lists until the end of the turn, on no tile.
@@ -296,6 +299,30 @@ assert(h.units[1].x == 2 and h.units[1].moves == 0, "the river takes more than i
 assert(h:go().units[1].x == 3 and h.units[1].moves == 0 and h:go().units[1].x == 4)
 h = match("dddddP", {[2] = {owner = -1}}, {{x = 1, moves = 4}, {x = 3, moves = 0}}):go()
 assert(h.units[1].x == 5 and h.units[2].x == 3, "past the other one")
+-- So is a city on a hill in a bend of a river with one of our people in it: no more than a move in and a move out. In a game with
+-- a person the script reckoned four, so a Builder stood before its capital for thirteen turns.
+local bend = {[4] = {district = true, city = true, river = true}, [5] = {river = true}}
+h = match("dddHdP", bend, {{x = 3}, {x = 4, moves = 0}}):go()
+assert(h.units[1].x == 5 and h.units[1].moves == 0, "in and out")
+assert(match("ddddHdP", {[5] = bend[4], [6] = bend[5]}, {{x = 3}}):go().units[1].x == 5, "a tile and the city in a turn")
+-- Should the game keep it there all the same, it looks for work on another side as long as the other one is in the way.
+h = match("PdddddhdP", {[7] = bend[4], [8] = bend[5]}, {{x = 6}, {x = 7, moves = 0}})
+h.nailed = true
+assert(h:go().units[1].x == 6 and h:go().units[1].x == 4, "away from there")
+h = match("PdddddhdP", {[7] = bend[4], [8] = bend[5]}, {{x = 6}, {x = 7, moves = 0}})
+h.nailed = true
+h:go()
+h.units[2].x = -9999
+assert(h:go().units[1].x == 8, "through the city once it is empty")
+-- One that did move was not held up: where it went before is no matter.
+h = match("PdddddP", nil, {{x = 4}, {x = 7, moves = 0}}):go()
+assert(h.units[1].x == 2, "by the third tile")
+h.plots[1].improvement, h.units[2].x = FARM, 3
+assert(h:go().units[1].x == 4, "and back past the other one")
+-- How far it gets is the game's word. Some people cross hills like open ground, and then our own sum is too high.
+h = match("dhhhdP", nil, {{x = 1, moves = 4}, {x = 2, moves = 0}, {x = 3, moves = 0}, {x = 4, moves = 0}})
+h.light = true
+assert(h:go().units[1].x == 5 and h.units[1].moves == 0, "past three")
 -- Never past somebody else's.
 h = match("dddddP", nil, {{x = 1, moves = 4}, {x = 3, owner = 3}}):go()
 assert(h.units[1].x == 2)
@@ -329,7 +356,7 @@ for what, case in pairs({
 }) do assert(match(unpack(case)):go(3).units[1].x == 1, what) end
 -- Where it stopped beside an enemy the turn before it goes on: the interface tells of that too late.
 assert(match("ddP", nil, {{x = 1, held = true}}):go(3).units[1].x == 3, "nothing holds it any more")
-assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go().units[1].x == 3, "a neutral soldier")
+assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go().units[1].x == 3, "a person's soldier in peace")
 assert(match("dddPd", {[5] = {hidden = true}}, {{x = 1}, {x = 5, owner = 2, soldier = true}}):go().units[1].x == 3, "nor does it know of one it cannot see")
 assert(match("ddP", {[2] = {owner = -1}}, {{x = 1}}):go().units[1].x == 3, "nobody's land")
 -- Danger is an enemy within two tiles of where it would stand at the end of the turn, unless a fit soldier of ours stands there.

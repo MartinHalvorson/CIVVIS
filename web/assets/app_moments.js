@@ -144,7 +144,9 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "Cities", place: true},
   {kicker: "City founded", test: /^(.+) founded (.+)$/, sound: "city",
    name: match => match[2], category: "Cities", place: true},
-  {kicker: "City captured", test: /^(.+) (?:captured|took over) (.+) from (.+)$/, sound: "war",
+  {kicker: "City captured", test: /^(.+) (?:captured|took over) (?:the city-state )?(.+?)(?: from .+)?$/, sound: "war",
+   name: match => match[2], category: "War", place: true, big: true},
+  {kicker: "City lost", test: /^(.+) lost (.+) to the Free Cities$/, sound: "war",
    name: match => match[2], category: "War", place: true, big: true},
   {kicker: "Great person", test: /^(.+) recruited (.+)$/, sound: "person",
    name: match => match[2], category: "People", place: true},
@@ -153,6 +155,31 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+// What a technology or civic unlocks for the civilization on screen. As in
+// Civilization VI, another people's unique units and buildings are not among
+// it, nor is anything our own unique ones take the place of.
+function treeUnlocks(spec) {
+  const civ = state?.players?.[state.player ?? state.view_player]?.civ;
+  const tables = ["units", "buildings", "districts", "improvements"];
+  const rule = entry => RULES[`${entry.kind}s`]?.[entry.id];
+  const replaced = new Set(!civ ? [] : tables.flatMap(table => Object.values(RULES[table] || {}))
+    .filter(row => row.unique_to === civ && row.replaces).map(row => row.replaces));
+  return (spec?.unlocks || []).filter(entry =>
+    !civ || !rule(entry) || (rule(entry).unique_to ? rule(entry).unique_to === civ : !replaced.has(entry.id)));
+}
+// Who or what stands on a tile an order is aimed at. A row and a column of the
+// map tell a player nothing.
+function targetWords(pos) {
+  const at = thing => thing.pos[0] === pos[0] && thing.pos[1] === pos[1];
+  const city = (state.cities || []).find(at), unit = city ? null : (state.units || []).find(u => at(u) && u.owner !== 0);
+  if (city) return city.name;
+  const tile = unit ? null : TMAP.get(key(pos));
+  return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
+    : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
+}
+// The turns a technology or civic takes from here, with its Eureka or
+// Inspiration and any earlier work on it already paid.
+const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
 let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
   if (momentUnlocksRules !== RULES) {
@@ -167,7 +194,7 @@ function momentUnlocks(table, name) {
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());
-  const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
+  const list = treeUnlocks(spec).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
 function momentFrom(event) {
@@ -227,8 +254,8 @@ function boostMoments() {
   if (!before) return [];
   return [...held].filter(id => !before.has(id)).map(id => {
     const [kind, name] = id.split(":");
-    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!",
-      sound: kind === "tech" ? "research" : "civic", big: false, name, pos: null,
+    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!", pos: null,
+      sound: kind === "tech" ? "research" : "civic", big: false, name: studyName(`${kind}s`, name),
       note: kind === "tech" ? "A head start on this research" : "A head start on this civic"};
   });
 }
@@ -244,7 +271,7 @@ function showNextMoment() {
   card.type = "button";
   card.className = `moment${moment.big ? " moment-big" : ""}`;
   card.innerHTML = `<span class="moment-kicker">${escapeAttr(moment.kicker)}</span>` +
-    `<b class="moment-name">${escapeAttr(titleCase(moment.name))}</b>` +
+    `<b class="moment-name">${escapeAttr(moment.name)}</b>` +
     (moment.note ? `<span class="moment-note">${escapeAttr(moment.note)}</span>` : "");
   const leave = () => {
     if (!card.isConnected) return;
@@ -835,4 +862,208 @@ function pediaFind(query) {
     if (rank < bestRank) { best = entry; bestRank = rank; }
   }
   return {named, mentioned, best};
+}
+
+// ------------------------------------------------ why an order came to nothing
+// The page sends only orders the engine will take, so one it cannot follow was
+// dropped without a word: a press on a mountain, on the sea before Shipbuilding,
+// with no Movement left. It is answered where the press was. A reason is named
+// only where this page can read it; the last line is for the rest.
+function sayAtPress(words) {
+  if (words && mapPressAt) showMapHint(mapPressAt[0], mapPressAt[1], words);
+}
+// Whoever holds a tile against this player: a unit on it, or the city there.
+function rivalOn(tile) {
+  const at = key(tile.pos), other = one => one.owner !== state.player && key(one.pos) === at;
+  const city = state.cities.find(other), held = city || state.units.find(other);
+  if (!held) return null;
+  const player = state.players[held.owner] || {};
+  return {civ: player.civ || "another player", city: !!city, hostile: !!(player.at_war_with_me || player.is_barbarian)};
+}
+function cannotStrikeWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, rival = rivalOn(tile);
+  if (!rival) return "Nothing to attack there";
+  if (!rival.hostile) return `You are not at war with ${rival.civ}`;
+  if (!(spec.strength > 0 || spec.ranged_strength > 0 || spec.religious_strength > 0)) return "This unit cannot attack";
+  const reach = Math.max(1, spec.range || 0);
+  return whexDist(unit.pos, tile.pos) <= reach ? "It cannot attack that from here"
+    : `It must be ${reach > 1 ? `within ${reach} tiles of` : "beside"} its target to attack`;
+}
+// The player whose land is closed to this unit, or null.
+function closedTo(unit, tile) {
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return host && host.open_borders_to_me === false && !host.at_war_with_me && !host.is_barbarian &&
+    unit.type !== "trader" && RULES?.units?.[unit.type]?.class !== "religious" ? host : null;
+}
+// The technology this unit still needs for that water, or "": what the rules say opens it.
+function waterNeeds(unit, tile) {
+  const sails = RULES?.units?.[unit.type]?.domain === "sea";
+  const opens = tile.terrain === "ocean" ? "ocean_navigation" : !isWater(tile) || sails ? ""
+    : unit.type === "builder" || unit.type === "trader" ? `${unit.type}_embark` : "land_unit_embark";
+  const techs = Object.keys(RULES?.techs || {}).filter(tech => opens && RULES.techs[tech].effects?.[opens]);
+  return techs.some(tech => state.me?.techs?.includes(tech)) ? "" : techs[0] || "";
+}
+// Whether this unit can stand on that kind of tile at all, for Explore to aim at.
+function canGoOn(unit, tile) {
+  const ship = RULES?.units?.[unit.type]?.domain === "sea";
+  return !tileImpassable(tile) && !(ship && !isWater(tile)) && !waterNeeds(unit, tile) &&
+    !closedTo(unit, tile) && !rivalOn(tile)?.city;
+}
+function cannotGoWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, water = isWater(tile), at = key(tile.pos);
+  if (tile.unknown) return "You have not explored that tile yet";
+  if (spec.domain === "air") return "Aircraft change base with Rebase";
+  if (tileImpassable(tile)) {
+    const feature = (ruleSpec("features", tile.feature) || {}).impassable;
+    return `This tile is impassable (${titleCase(feature ? tile.feature : tile.terrain)})`;
+  }
+  const rival = rivalOn(tile);
+  if (rival) return rival.hostile ? cannotStrikeWords(unit, tile)
+    : rival.city ? "Units cannot enter another player's city in peace" : `${civPossessive(rival.civ)} unit is there`;
+  const host = closedTo(unit, tile), tech = waterNeeds(unit, tile);
+  if (host) return `${civPossessive(host.civ)} borders are closed to you`;
+  if (spec.domain === "sea" && !water && !tile.district && !tile.wonder) return "Ships cannot go on land";
+  if (tech) return `You need ${titleCase(tech)} to cross ${tile.terrain === "ocean" ? "Ocean" : "water"}`;
+  if (state.units.some(other => other.id !== unit.id && key(other.pos) === at)) return "Another of your units is there";
+  return "There is no way there for this unit";
+}
+// What an order does, for its button's hover: a player new to the game knows
+// "Condemn Heretic" or "Priority target" by nothing but the name.
+const ORDER_TIPS = {
+  found_city: "Start a new city on this tile. The Settler is used up",
+  pillage: "Wreck what stands on this tile and take loot. It gives nothing until it is repaired",
+  repair_improvement: "Mend what was pillaged here, so that it pays again. Uses no charge",
+  clear_contamination: "Clean the nuclear fallout off this tile. Uses 1 charge",
+  coastal_raid: "Wreck what stands on that tile from the sea and take loot",
+  air_rebase: "Fly to another base. Ends this unit's turn",
+  air_strike: "Attack that tile from the air. Fighters and anti-air guns near it can hit back",
+  air_pillage: "Wreck what stands on that tile from the air. It brings no loot",
+  priority_target: "Strike the support unit there, and not the unit that guards it",
+  air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
+  swap: "The two units change places",
+  build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
+  contribute_district: "Puts 20% of its cost into what is being built here, or 15% into a wonder. Uses 1 charge",
+  contribute_project: "Puts Production into the project this city runs. Uses up the Builder, and counts each charge it has left",
+  disband_unit: "Removes this unit for good. You get nothing for it",
+  combine_units: "The two become one stronger unit",
+  upgrade_unit: "Becomes the newer unit and keeps its promotions",
+  upgrade: "Becomes the newer unit and keeps its promotions",
+  spread: "Preach here, so that more of this city follows your religion. Uses 1 charge",
+  theological_attack: "Fight that unit with words. The loser's religion fades in the cities around, and the winner's grows",
+  condemn_heretic: "Destroys that religious unit",
+  heal_religious: "Heals 40 health of each of your religious units here and beside it. Uses 1 charge",
+  remove_heresy: "Drives most of the other religions out of this city. Uses 1 charge",
+  launch_inquisition: "Lets you buy Inquisitors, who drive other religions out of your cities. Usually uses up the Apostle",
+  convert_barbarians: "The Barbarian units beside it join you. Uses 1 charge",
+  perform_concert: "Play here for a burst of Tourism. The band may break up afterwards",
+};
+// A Builder's job: what it pays at once, what the tile and the city gain, and the charge it takes.
+function jobTip(action, u) {
+  const spec = RULES.improvements[action.improvement] || {}, tile = TMAP.get(key(action.pos || u.pos)) || {};
+  const sums = yields => Object.entries(yields || {}).filter(([, n]) => Math.abs(n) >= .05)
+    .map(([kind, n]) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n * 10) / 10)} ${titleCase(kind)}`).join(", ");
+  const once = sums(action.once), gain = sums(action.gain), resource = RULES.resources[tile.resource] || {};
+  const left = u.charges === 1 ? `the ${titleCase(u.type)}'s last charge` : `1 of ${u.charges} charges`;
+  return [once && `At once: ${once}`, gain && `Each turn a Citizen works this tile: ${gain}`,
+    spec.housing && `The city: +${spec.housing} Housing`,
+    ["luxury", "strategic"].includes(resource.class) && (spec.resources || []).includes(tile.resource) && `You get its ${titleCase(tile.resource)}`,
+    `Uses ${left}`].filter(Boolean).join(". ");
+}
+function orderTip(action, u) {
+  if (action.gain) return escapeAttr(jobTip(action, u));
+  if (action.type === "evangelize_belief") {
+    const belief = Object.values(RULES.beliefs).map(kind => kind[action.belief]).find(Boolean) || {};
+    return escapeAttr(`Adds this belief to your religion: ${belief.note || titleCase(action.belief)}. Uses up the Apostle`);
+  }
+  return escapeAttr(ORDER_TIPS[action.type] || "");
+}
+// Why the Settler on this tile has no Found city button. "" where it has one.
+function noCityHereWords(unit) {
+  const tile = unit.type === "settler" && TMAP.get(key(unit.pos));
+  if (!tile || state.legal_actions.some(action => action.type === "found_city" && action.unit === unit.id)) return "";
+  const far = city => settleDistance(city.pos, unit.pos);
+  const near = state.cities.filter(city => far(city) < 4).sort((first, second) => far(first) - far(second))[0];
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return "No city can be founded here: " + (isWater(tile) ? "a city needs land."
+    : near ? `${near.name} is too close. Two cities need 3 tiles between them.`
+    : host ? `this is ${civPossessive(host.civ)} land.`
+    : !(unit.moves_left > 0) ? "no Movement left this turn."
+    : tile.feature === "oasis" || /^burn/.test(tile.feature) || (ruleSpec("features", tile.feature) || {}).natural_wonder
+      ? `not on ${titleCase(tile.feature)}.`
+    : "another city is too close, one you have not seen. Two cities need 3 tiles between them.");
+}
+
+// What the engine says of an order it refused, as a sentence. Those a player can
+// meet that speak of the engine's own affairs get words of their own.
+const REFUSALS = {
+  "unreachable": "This unit cannot get there this turn",
+  "invalid move": "This unit cannot go there",
+  "no moves left": "No Movement left this turn",
+  "unit has no movement left": "No Movement left this turn",
+  "not enough movement to attack": "Not enough Movement left to attack",
+  "stopped by zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "non-combat unit cannot act after entering zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "cannot afford": "You cannot pay for that",
+  "deal can no longer be fulfilled": "One side no longer has what the deal promises",
+  "invalid trade terms": "One side does not have what the deal promises",
+  "both civilizations must benefit from the trade": "They gain too little from that deal to accept it",
+  "trade outside league team terms": "Teams may not trade that",
+  "cannot produce that": "This city cannot make that now",
+  "tech unavailable": "You cannot research that yet",
+  "civic unavailable": "You cannot work on that civic yet",
+};
+function refusalWords(error) {
+  const said = REFUSALS[error] || String(error);
+  return said.replace(/^./, first => first.toUpperCase()).replace(/[^.!?]$/, "$&.");
+}
+
+// What a Corps or an Army adds to each strength of its unit, the Zulu 5 more on
+// land (`Game::unit_formation_bonus`), and what it costs to keep
+// (`Game::formation_upkeep`).
+function formationStrength(unit, formation, owner = 0) {
+  if (!formation) return 0;
+  const civ = ((RULES && RULES.civs) || {})[((state && state.players[owner]) || {}).civ] || {};
+  const land = !["sea", "air"].includes(((RULES && RULES.units[unit]) || {}).domain);
+  return (formation >= 2 ? 17 : 10) + (land && Number((civ.effects || {}).formation_combat_strength) || 0);
+}
+function formationUpkeep(gold, formation) {
+  return formation >= 2 ? gold * 2 : formation ? Math.ceil(gold * 1.5) : gold;
+}
+
+// Where a Spy can go, under the name of whoever has the cities: yours first, then
+// each civilization, then the city-states. In one list of sixty names nothing
+// said whose a city was.
+function spyPosts(assign) {
+  const groups = new Map();
+  for (const action of assign) {
+    const city = state.cities.find(each => each.id === action.city) || {};
+    const owner = state.players[city.owner] || {};
+    const [rank, whose] = city.owner === 0 ? [0, "one of your cities"]
+      : owner.is_free_city ? [3, "a Free City"] : owner.is_minor ? [2, "a city-state"] : [1, owner.civ ? `a city of ${owner.civ}` : "another city"];
+    if (!groups.has(whose)) groups.set(whose, {rank, posts: []});
+    groups.get(whose).posts.push([city.name || `city ${action.city}`, action]);
+  }
+  return [...groups].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]))
+    .flatMap(([whose, {posts}]) => [`<div class="empire-act-head">Post to ${escapeAttr(whose)}:</div>`,
+      ...posts.sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, action]) => empireAct(action, escapeAttr(name), "", `Post this Spy to ${name}`))]);
+}
+
+// "Mapuche and 2 city-states": the city-states stand further down the screen.
+function enemiesInWords(enemies) {
+  const minor = enemies.filter(player => player.is_minor);
+  const said = enemies.filter(player => !player.is_minor).map(player => player.civ);
+  if (minor.length) said.push(minor.length === 1 ? minor[0].civ : `${minor.length} city-states`);
+  return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0];
+}
+
+// A leader's tag on the ribbon: the two letters of `fdMonogram`, or as many as
+// it takes to tell them from the others here. Korea and the Kongo were both "KO".
+function ribbonTag(civ, civs) {
+  const others = civs.filter(name => name !== civ);
+  if (others.every(name => fdMonogram(name) !== fdMonogram(civ))) return fdMonogram(civ);
+  const cut = (name, letters) => name.replace(/\s+/g, "").slice(0, letters).toUpperCase();
+  let letters = 3;
+  while (letters < 6 && others.some(name => cut(name, letters) === cut(civ, letters))) letters++;
+  return cut(civ, letters);
 }

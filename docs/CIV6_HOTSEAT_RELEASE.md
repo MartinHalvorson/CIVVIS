@@ -1215,6 +1215,15 @@ decider and all.
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.
   A `draft` is visible to the owner only until its Publish button is pressed.
+  Each platform runs its unpacked worker on the recorded opening and midgame
+  for every Workshop strategy. Its frozen app must also write the same settings
+  and ordered commands as that worker on the self-check board. Before a draft
+  or publication, the job compares those results with the worker certified
+  against the browser, WebAssembly and Lua, then checks the ZIPs again against
+  the approved checksums. These recordings cover specific decisions only.
+  Windows ARM64 may be omitted until a download exists. If it already exists
+  on the release, retry a failed ARM64 build before replacing any archives.
+
 ### Operator release checklist (external prerequisites)
 
 Everything verifiable without signing secrets or a Windows Civilization VI PC

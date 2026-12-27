@@ -199,7 +199,7 @@ class WhatEachJobReads(unittest.TestCase):
 
     def test_the_qualification_fetches_what_a_lane_reads_and_one_commit_of_a_source_it_lacks(self):
         qualify = job("wasm-qualify.yml", "wasm-qualify")
-        self.assertEqual(checkouts(qualify), [{"ref": "${{ github.event.pull_request.head.sha || github.ref }}"}])
+        self.assertEqual(checkouts(qualify), [{"ref": "${{ github.event.pull_request.head.sha || github.sha }}"}])
         self.assertNotIn("fetch-depth", qualify)
         checkout = qualify.index("- uses: actions/checkout@v4\n")
         fetch = qualify.index("        run: bash .github/scripts/publish-fetch.sh\n")
@@ -282,6 +282,32 @@ class ACheckoutWithoutTheFiles(unittest.TestCase):
     @classmethod
     def has(cls, clone: str, blob: str) -> bool:
         return cls.git("cat-file", "-e", blob, at=cls.clones[clone], lazy=False, check=False).returncode == 0
+
+    def test_qualification_rejects_a_moved_checkout_but_allows_a_historical_engine(self):
+        qualify = job("wasm-qualify.yml", "wasm-qualify")
+        step = qualify.split("      - name: Resolve the requested source\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        output = self.scratch / "qualified"
+
+        def resolve(event, queued, source=""):
+            output.write_text("")
+            env = dict(self.env, GITHUB_EVENT_NAME=event, GITHUB_SHA=queued,
+                       GITHUB_OUTPUT=str(output), QUAL_SOURCE_REF=source)
+            return subprocess.run(["bash", "-c", script], env=env, cwd=self.clones["full"],
+                                  text=True, capture_output=True, timeout=PATIENCE)
+
+        moved = resolve("workflow_dispatch", self.first)
+        self.assertNotEqual(moved.returncode, 0)
+        self.assertIn("publisher checkout differs", moved.stdout)
+        self.assertEqual(output.read_text(), "")
+        for source in ("", self.first):
+            result = resolve("workflow_dispatch", self.front, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.read_text().strip(), f"sha={source or self.front}")
+        # A PR's event SHA is its merge commit. The checkout is the PR head.
+        result = resolve("pull_request", self.first, self.first)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_text().strip(), f"sha={self.front}")
 
     def test_every_branch_tag_and_commit_is_there_and_the_logs_are_not(self):
         everything = self.git("rev-list", "--all", "--count", at=self.clones["full"])

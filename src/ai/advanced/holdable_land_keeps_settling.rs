@@ -616,7 +616,7 @@ impl AdvancedAi {
             } else if match wide {
                 // `no-city-limit`: a garrisoned city trains through raiders.
                 Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
-                None => Self::early_settler_raider_near(g, city.pos),
+                None => Self::early_settler_raider_near(g, pid, city.pos),
             } {
                 Some("a raider in its ring")
             } else if (outwaited.is_none()

@@ -1,0 +1,35 @@
+-- The game's own trade screen takes this file in at its end: DiplomacyDealView.lua loads every file whose name begins like
+-- this one's. A CIVVIS rival then answers a person's deal at its own price (Deals.lua). The rest of the screen, and the deals
+-- with everybody else, stay as they are.
+local shipped, inspect, equalize = OnDiplomacyIncomingDeal, ProposeWorkingDeal, RequestEqualizeWorkingDeal
+if shipped and inspect and equalize and SetLeaderDialog and ExposedMembers and Events.DiplomacyIncomingDeal then
+    local press, presses = nil, 0
+    -- The person has changed the deal, and the screen asks whether the rival takes it.
+    function ProposeWorkingDeal(...)
+        press = nil
+        return inspect(...)
+    end
+    -- The person asks what it would take.
+    function RequestEqualizeWorkingDeal(...)
+        presses = presses + 1
+        press = presses
+        return equalize(...)
+    end
+    function OnDiplomacyIncomingDeal(from, to, action)
+        local ask, words = ExposedMembers.CivvisRivalsDeal, nil
+        if ask and not ms_bIsDemand then
+            local ok, answer, text = pcall(ask, from, to, action, press)
+            if not ok then
+                print("CIVVIS AI fix could not weigh a deal", from, tostring(answer))
+            elseif answer == false then
+                return
+            elseif answer then
+                action, words = answer, text
+            end
+        end
+        shipped(from, to, action)
+        if words then SetLeaderDialog(words, "") end
+    end
+    Events.DiplomacyIncomingDeal.Remove(shipped)
+    Events.DiplomacyIncomingDeal.Add(OnDiplomacyIncomingDeal)
+end

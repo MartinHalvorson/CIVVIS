@@ -307,12 +307,13 @@ impl Game {
         // running samples on its own.
         let tables = amenity_rule_tables(&self.rules);
         let names = AmenityNames::get();
-        let mut mexico_city_regional_range: Option<bool> = None;
+        // Even a Palace makes the building list nonempty. Look up both
+        // empire bonuses only when the first active regional building pays.
+        let mut bonuses = None;
         // A city with its own Factory takes the better of that one, with
         // Watt's 2, and the best other in reach, without them. Khmer's
         // cities in civvis-20261223T060358Z were paid 6 with no Power of
         // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
-        let watt = self.great_person_bonus(pid, "great_person:factory_production");
         let mut slots = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -320,8 +321,6 @@ impl Game {
                 if source.buildings.is_empty() {
                     continue;
                 }
-                let mexico = *mexico_city_regional_range
-                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
                 let has_pillaged = !source.pillaged_buildings.is_empty();
                 let keepsakes = &source.keepsakes;
                 let any_kept = !keepsakes.is_empty();
@@ -334,6 +333,12 @@ impl Game {
                     {
                         continue;
                     }
+                    let (mexico, watt) = *bonuses.get_or_insert_with(|| {
+                        (
+                            self.grants_city_state_unique_bonus(pid, "Mexico City"),
+                            self.great_person_bonus(pid, "great_person:factory_production"),
+                        )
+                    });
                     let mut range = regional.range;
                     if mexico {
                         range += regional.mexico_city_range;
@@ -786,6 +791,32 @@ impl Game {
         of_class.count()
     }
 
+    /// What `city`'s Grand Bazaar pays for the kinds of luxury it has improved.
+    /// The game adds this to the city's share once the luxuries are dealt, so it
+    /// makes the city no less needy: 187 of 190 logged boards of the Ottomans.
+    pub(crate) fn amenities_of_a_bazaar(&self, city: &City) -> i64 {
+        let paid_by_luxury = &amenity_rule_tables(&self.rules).paid_by_luxury;
+        let works = |building: &Name| {
+            city.buildings.contains(building)
+                && !city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, *building)
+        };
+        let working = paid_by_luxury
+            .iter()
+            .filter(|(building, _)| works(building));
+        let each: f64 = working.map(|(_, each)| each).sum();
+        if each == 0.0 {
+            return 0;
+        }
+        (each * self.kinds_improved_in(city, "luxury") as f64).round() as i64
+    }
+
+    /// How needy `city`, which supplies itself with `local`, is when the
+    /// luxuries are dealt.
+    fn surplus_before_luxuries(&self, city: &City, local: i64) -> i64 {
+        local - self.amenities_of_a_bazaar(city) - Self::city_amenities_required(city)
+    }
+
     /// Each distinct luxury gives +1 Amenity to the four cities that need it
     /// most. Gifts for the Tlatoani raises that reach to six for the Aztecs.
     /// Allocating luxuries is an empire-wide decision, but every caller wants
@@ -855,7 +886,7 @@ impl Game {
         self.keep_local_amenities_batch(pid, &locals);
         // The queue starts in the order of the empire's own list of cities.
         let surpluses = locals.iter().zip(&cities).map(|(&(cid, local), city)| {
-            let surplus = local - Self::city_amenities_required(city);
+            let surplus = self.surplus_before_luxuries(city, local);
             (city.roster_place, (cid, surplus))
         });
         let mut queue: Vec<_> = surpluses.collect();
@@ -883,7 +914,10 @@ impl Game {
                 .copied()
                 .unwrap_or(0)
         };
-        self.city_local_amenities(city) + self.city_luxury_amenities(city) + adj
+        // Dealing luxuries to the neediest cities already counts their
+        // local supply together. Let this city's lookup use that count.
+        let shared = self.city_luxury_amenities(city);
+        self.city_local_amenities(city) + shared + adj
     }
 
     pub fn city_amenity_surplus(&self, city: &City) -> i64 {
@@ -999,7 +1033,7 @@ impl Game {
         };
         let supply = palace
             + leader_amenities
-            + self.regional_amenity_at(site, &self.regional_slots(pid))
+            + empire.regional_amenities_at(site)
             + natural_wonder.map_or(0.0, |it| self.natural_wonder_amenities(site, it))
             + empire.to_a_new_city(site, garrisoned);
         let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);
@@ -1023,7 +1057,7 @@ impl Game {
                 let locals = self.local_amenities_of(pid, &cities);
                 let surpluses = locals.iter().zip(&cities);
                 let mut queue: Vec<_> = surpluses
-                    .map(|(&(cid, local), city)| (cid, local - Self::city_amenities_required(city)))
+                    .map(|(&(cid, local), city)| (cid, self.surplus_before_luxuries(city, local)))
                     .collect();
                 // It takes the place left empty last, or the next one.
                 let place = self.players[pid].empty_roster_places.last().copied();

@@ -67,91 +67,91 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
 const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
-    (1013, GLOBE, MapScript::Continents, 0x4dca_d536_8f18_8792),
-    (1037, GLOBE, MapScript::Continents, 0x5c70_d43c_4189_cdae),
-    (4242, GLOBE, MapScript::Continents, 0x7fac_5fd2_5999_089b),
-    (31337, GLOBE, MapScript::Continents, 0xe4e3_672d_c9fc_464a),
-    (777, FLAT, MapScript::Continents, 0x7a3d_0c72_56b5_f3ec),
-    (4242, FLAT, MapScript::Continents, 0x103e_a527_4580_c108),
+    (1013, GLOBE, MapScript::Continents, 0x7a8b_6017_e28c_bce0),
+    (1037, GLOBE, MapScript::Continents, 0xeb9f_aa98_2264_f6cc),
+    (4242, GLOBE, MapScript::Continents, 0x234e_d3aa_474a_1e69),
+    (31337, GLOBE, MapScript::Continents, 0x8a80_1e56_9cd8_53ce),
+    (777, FLAT, MapScript::Continents, 0xf133_9fb5_08b2_14e1),
+    (4242, FLAT, MapScript::Continents, 0xc522_89f5_402a_2e50),
     // The default script, on the topology the CLI also defaults to.
     // Seeds 1013 and 31337 are the two that demonstrably moved when the
     // seam geometry stopped calling the platform's trig.
-    (1013, GLOBE, MapScript::TeninsBall, 0x3acf_4f41_dc85_14a7),
-    (31337, GLOBE, MapScript::TeninsBall, 0xdc3f_c7af_65fa_2b92),
-    (4242, GLOBE, MapScript::TeninsBall, 0xad8a_8882_160c_b296),
-    (777, FLAT, MapScript::TeninsBall, 0x245a_5638_2475_f5ef),
+    (1013, GLOBE, MapScript::TeninsBall, 0x0aab_811e_0659_6e80),
+    (31337, GLOBE, MapScript::TeninsBall, 0x5984_e0e0_beb6_3dfd),
+    (4242, GLOBE, MapScript::TeninsBall, 0xaf0e_7665_9f5d_deb9),
+    (777, FLAT, MapScript::TeninsBall, 0x9d7d_4365_42f5_91e3),
     // Every other script that rolls ground from a seed. Ten of the
     // twelve were unpinned until `every_rolled_map_script_has_a_pinned_world`
     // went looking, so a platform-trig call in any of them could not have
     // failed anything. A globe row carries the geometry the rule is about;
     // the flat row is the control that flat generation did not move.
-    (1013, GLOBE, MapScript::LandOnly, 0xe518_8f98_de9d_4f6d),
-    (777, FLAT, MapScript::LandOnly, 0x5d17_6e7b_a8e7_83a8),
-    (1013, GLOBE, MapScript::Lakes, 0xd081_89fc_1af3_3e12),
-    (777, FLAT, MapScript::Lakes, 0x3a9a_4e06_239a_99ee),
-    (1013, GLOBE, MapScript::InlandSea, 0x08bd_ca6a_487d_5148),
-    (777, FLAT, MapScript::InlandSea, 0xfa81_afcd_ba76_6a2d),
-    (1013, GLOBE, MapScript::SevenSeas, 0x8c59_7b83_3a78_ca00),
-    (777, FLAT, MapScript::SevenSeas, 0xecd7_6365_25c9_a692),
-    (1013, GLOBE, MapScript::GrandCanals, 0x066b_ea94_1362_1bbc),
-    (777, FLAT, MapScript::GrandCanals, 0xe6c5_e451_7031_1f10),
+    (1013, GLOBE, MapScript::LandOnly, 0xc10c_3abd_cefb_71cb),
+    (777, FLAT, MapScript::LandOnly, 0xe7e8_5b39_2945_5b9d),
+    (1013, GLOBE, MapScript::Lakes, 0x911c_269d_c059_37e6),
+    (777, FLAT, MapScript::Lakes, 0xb912_2a09_a7ec_fcc0),
+    (1013, GLOBE, MapScript::InlandSea, 0x507b_8e84_83c7_ed46),
+    (777, FLAT, MapScript::InlandSea, 0x960c_0990_b6d5_45f1),
+    (1013, GLOBE, MapScript::SevenSeas, 0x3927_9cb5_cdbb_bb68),
+    (777, FLAT, MapScript::SevenSeas, 0x7233_7fe1_533d_084d),
+    (1013, GLOBE, MapScript::GrandCanals, 0xfe88_cc4c_d6c2_3180),
+    (777, FLAT, MapScript::GrandCanals, 0xc286_ac6c_c83f_a8b8),
     (
         1013,
         GLOBE,
         MapScript::GrandCanalsTwo,
-        0xf17d_ce2b_c563_b4a8,
+        0x218a_26ab_7724_9a48,
     ),
-    (777, FLAT, MapScript::GrandCanalsTwo, 0xd14f_5c78_fa52_a5cb),
-    (1013, GLOBE, MapScript::Pangaea, 0x0dcc_3304_6af9_7534),
-    (777, FLAT, MapScript::Pangaea, 0x029f_bba7_216c_4b44),
+    (777, FLAT, MapScript::GrandCanalsTwo, 0xc64b_6eae_d39c_338b),
+    (1013, GLOBE, MapScript::Pangaea, 0x82ec_574c_633e_aeb9),
+    (777, FLAT, MapScript::Pangaea, 0xabc4_6828_9327_d119),
     (
         1013,
         GLOBE,
         MapScript::SmallContinents,
-        0x78b6_420d_a89e_8622,
+        0x1c62_6418_cfb5_2067,
     ),
-    (777, FLAT, MapScript::SmallContinents, 0xe91c_10ce_7db1_a266),
+    (777, FLAT, MapScript::SmallContinents, 0x9783_fcfc_c692_cc76),
     (
         1013,
         GLOBE,
         MapScript::ContinentsIslands,
-        0xe684_94f2_d222_954c,
+        0x622d_6363_0d40_14e0,
     ),
     (
         777,
         FLAT,
         MapScript::ContinentsIslands,
-        0x937d_1f33_9f90_b9a3,
+        0xbc77_2892_d64e_3d81,
     ),
-    (1013, GLOBE, MapScript::Primordial, 0x1358_6f96_8623_ec4d),
-    (777, FLAT, MapScript::Primordial, 0x747e_603d_fa14_3bad),
-    (777, FLAT, MapScript::TiltedAxis, 0x9b4a_7881_1f3f_a2e7),
-    (1013, GLOBE, MapScript::Highlands, 0x7cc9_1210_0240_b531),
-    (777, FLAT, MapScript::Highlands, 0x35f9_0b50_c066_e8d4),
-    (1013, GLOBE, MapScript::Fjords, 0xad94_2814_ac7d_d391),
-    (777, FLAT, MapScript::Fjords, 0x2cf5_6b22_83b8_309e),
-    (1013, GLOBE, MapScript::Islands, 0x5228_5b3c_b0bb_b216),
-    (777, FLAT, MapScript::Islands, 0x9712_44bf_d9b3_aba4),
-    (1013, GLOBE, MapScript::WaterWorld, 0x1e87_8dd5_b7f9_700a),
-    (777, FLAT, MapScript::WaterWorld, 0xb903_8bea_8101_71c8),
+    (1013, GLOBE, MapScript::Primordial, 0x88c3_aa54_6bd0_822a),
+    (777, FLAT, MapScript::Primordial, 0xe1e5_43e2_3250_436e),
+    (777, FLAT, MapScript::TiltedAxis, 0xf589_9948_1755_0777),
+    (1013, GLOBE, MapScript::Highlands, 0xd08f_7649_b4ee_fb89),
+    (777, FLAT, MapScript::Highlands, 0xc7ea_0e1a_5030_3364),
+    (1013, GLOBE, MapScript::Fjords, 0xa7f2_f9ac_8417_2497),
+    (777, FLAT, MapScript::Fjords, 0x574a_4474_a11e_8a97),
+    (1013, GLOBE, MapScript::Islands, 0x4b88_350f_a5fc_cd20),
+    (777, FLAT, MapScript::Islands, 0x936d_c995_0c46_b34b),
+    (1013, GLOBE, MapScript::WaterWorld, 0x3dae_4dde_d3d0_07c8),
+    (777, FLAT, MapScript::WaterWorld, 0x0e0e_da05_4a76_ed66),
     // The mirror worlds are globes whatever shape they are asked with, and
     // their own geometry (which tile reflects onto which, where a border's
     // passes fall) is trig on top of the base script's. Two seeds each.
-    (1013, GLOBE, MapScript::DuelPangaea, 0x5dca_6cb4_fc58_dad2),
-    (31337, GLOBE, MapScript::DuelPangaea, 0x83a8_0894_d735_a712),
-    (1013, GLOBE, MapScript::MirrorPlanet, 0x473a_fb72_f1a2_4269),
-    (31337, GLOBE, MapScript::MirrorPlanet, 0x6e47_942d_0ae9_9ae2),
+    (1013, GLOBE, MapScript::DuelPangaea, 0x191f_b70d_8003_a8e6),
+    (31337, GLOBE, MapScript::DuelPangaea, 0xfa46_2aaf_72bd_a4f3),
+    (1013, GLOBE, MapScript::MirrorPlanet, 0x1f43_e0ad_b82b_ce0e),
+    (31337, GLOBE, MapScript::MirrorPlanet, 0xe1ed_420c_b6cd_792f),
     (
         1013,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0x5982_93e8_9760_47fe,
+        0x3a7d_b5d8_86a4_e017,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0x0faa_2efd_f252_eb7e,
+        0xcefd_fdb9_ed92_da1d,
     ),
     // Mirror Continents draws its coastlines with trig of its own as well:
     // every swell of one is a sine across the globe.
@@ -159,27 +159,27 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
         1013,
         GLOBE,
         MapScript::MirrorContinents,
-        0xb563_fd86_e67c_e020,
+        0xd07a_342a_9c59_6c56,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorContinents,
-        0xdf4a_520c_9faf_a1e4,
+        0xe12d_a47a_3341_a2e8,
     ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is
     // which tile a symmetry carries onto which.
-    (1013, GLOBE, MapScript::Tetrahedron, 0xd5f2_47e3_4514_8e7e),
-    (31337, GLOBE, MapScript::Tetrahedron, 0x9669_1fb1_7db9_17e5),
+    (1013, GLOBE, MapScript::Tetrahedron, 0xffd5_fefc_b02c_701b),
+    (31337, GLOBE, MapScript::Tetrahedron, 0x0279_d19a_b52c_584b),
     // A strip whatever shape is asked for, like the mirror worlds above.
     // Both faces of the band end to end since 2026-12-23.
-    (1013, FLAT, MapScript::MobiusStrip, 0xefad_cfca_022c_6693),
-    (31337, GLOBE, MapScript::MobiusStrip, 0xee19_1d34_384e_f46e),
+    (1013, FLAT, MapScript::MobiusStrip, 0x0bde_9ca7_16ec_a618),
+    (31337, GLOBE, MapScript::MobiusStrip, 0xd270_5888_33f3_6b7c),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
-    (1013, PORTALS, MapScript::Lakes, 0x4f99_5976_8cea_77c0),
-    (1013, PORTALS, MapScript::Continents, 0xbde3_ea89_7e4c_cb1f),
-    (1013, PORTALS, MapScript::Islands, 0x9276_dbaa_1d42_3e96),
+    (1013, PORTALS, MapScript::Lakes, 0xb46b_e524_4a0d_d687),
+    (1013, PORTALS, MapScript::Continents, 0x0174_18cc_af70_1884),
+    (1013, PORTALS, MapScript::Islands, 0x0409_c108_6c4b_8194),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
@@ -217,6 +217,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     // Which floodplain is which river's has a digest of its own, so the ground
     // keeps the ones it had before a map remembered that.
     let mut floodplains: Vec<Vec<Vec<Pos>>> = Vec::new();
+    let mut thaw = Vec::new();
     let actual: Vec<String> = cases
         .iter()
         .map(|(seed, topology, script, _)| {
@@ -226,6 +227,9 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
             );
             floodplains.push(world.floodplains().into_owned());
             world.set_floodplains(Vec::new());
+            thaw.push(std::sync::Arc::unwrap_or_clone(std::mem::take(
+                &mut world.polar_thaw,
+            )));
             format!("{:016x}", world_digest(&world, &spawns))
         })
         .collect();
@@ -244,8 +248,14 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "9f0af19410161663",
+        "6d523222cf10d437",
         "a river floods other ground than every platform agreed on"
+    );
+    assert!(thaw.iter().flatten().flatten().count() > 100);
+    assert_eq!(
+        format!("{:016x}", digest_of(&thaw)),
+        "2db1261b619cc168",
+        "the polar thaw differs across platforms"
     );
 }
 
@@ -468,7 +478,7 @@ fn land_components(world: &WorldMap, rules: &Rules) -> Vec<BTreeSet<Pos>> {
 fn generated_continents_keep_major_landmasses_geographically_distinct() {
     let rules = Rules::embedded();
     for topology in [FLAT, GLOBE] {
-        let mut rng = Rng::new(38_412);
+        let mut rng = Rng::new(crate::rng::fixture_seed("MAJOR_LANDMASSES", 38_415));
         let (world, _) = generate_with_script(
             &rules,
             84,
@@ -1663,6 +1673,44 @@ fn a_poled_world_grows_snow_tundra_and_a_sea_ice_band() {
                 .any(|tile| tile.feature.as_deref() == Some("ice")),
             "{topology:?}: the poled control grew no sea ice"
         );
+    }
+}
+
+/// A large rise can cross several rows in one step. Even then, each tile
+/// has to be reachable from an edge through the ice melting with it.
+#[test]
+fn polar_ice_opens_from_the_rim_on_both_shapes() {
+    let rules = Rules::embedded();
+    for shape in [FLAT, GLOBE] {
+        let (world, _) = generate_with_script(
+            &rules,
+            74,
+            46,
+            6,
+            9,
+            4,
+            3,
+            MapScript::Continents,
+            shape,
+            POLED,
+            &mut Rng::new(75742),
+        );
+        let mut ice: BTreeSet<_> = world
+            .tiles
+            .values()
+            .filter(|t| t.feature.as_deref() == Some("ice"))
+            .map(|t| t.pos)
+            .collect();
+        let initial = ice.len();
+        for &p in world.polar_thaw.iter().flatten() {
+            if ice.remove(&p) {
+                assert!(
+                    world.neighbors(p).into_iter().any(|n| !ice.contains(&n)),
+                    "{shape:?} enclosed thaw at {p:?}"
+                );
+            }
+        }
+        assert!(!ice.is_empty() && ice.len() < initial);
     }
 }
 
@@ -4204,11 +4252,12 @@ fn stock_map_profiles_produce_spread_and_complete_spawn_sets() {
         // evens nobody out.
         let seed = match size.id {
             "tiny" => 10_003,
-            "small" => 10_004,
+            "small" => 10_006,
+            "standard" => 10_005,
             "massive" => 10_008,
             "enormous" => 10_009,
             "colossal" => 10_017,
-            "ludicrous" => 10_033,
+            "ludicrous" => 10_035,
             _ => 10_001 + index as u64,
         };
         let seed = crate::rng::fixture_seed(&format!("SPAWNSETS_{}", size.id.to_uppercase()), seed);

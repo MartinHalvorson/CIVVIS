@@ -934,18 +934,10 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     g.players[0].civ = "Kongo".into();
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
 
-    // RHAI v5 on the other seats: the order from before, Diplomacy or Science.
+    // With Religion and Diplomacy both closed on a 6P live board above Prince,
+    // open on Culture regardless of rival AI mod.
     let mut g = table(true);
-    g.rivals_play_rhai_5 = true;
-    assert_eq!(choice(&g), Some(VictoryTarget::Science));
-    lobby(
-        &mut g,
-        "science,culture,religious,diplomatic,domination,score",
-    );
-    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
     lobby(&mut g, "science,culture,domination,score");
-    assert_eq!(choice(&g), Some(VictoryTarget::Science));
-    g.rivals_play_rhai_5 = false;
     assert_eq!(choice(&g), Some(VictoryTarget::Culture));
 
     // A table of three with both closed opens on nothing, as before.

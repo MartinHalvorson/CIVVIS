@@ -67,10 +67,11 @@ impl Game {
         &mut self,
         pid: usize,
         cid: u32,
-        _wonder: &str,
+        wonder: &str,
         position: Pos,
         spec: &crate::rules::WonderSpec,
     ) {
+        self.note_wonder_slots(pid, Name::new(wonder));
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;
@@ -105,10 +106,7 @@ impl Game {
         }
         if effect("free_great_prophet") > 0.0 {
             if self.great_person_class_earnable(pid, "prophet") {
-                self.receive_great_prophet(pid);
-                self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-                self.dedication_trigger(pid, "great_person", 1);
-                bump(&mut self.players[pid], "great_people");
+                self.grant_great_prophet(pid);
             }
             // `STONEHENGE_ALTERNATE_GRANT_APOSTLE`, for whoever can earn no
             // Prophet any more, the one just received included.
@@ -166,6 +164,11 @@ impl Game {
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
         ] {
+            // "Warrior Monks can only be received if player has founded a religion
+            // or if there is a majority religion for this player or city."
+            if unit == "warrior_monk" && self.faith_of_new_monks(pid, city_pos).is_none() {
+                continue;
+            }
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);
             }
@@ -328,9 +331,10 @@ impl Game {
         (true, changed)
     }
 
-    /// People of the Steppe grants one extra trained light cavalry or Saka.
-    /// The Saka uses the ranged class. Call only for ordinary training, not
-    /// for purchases, upgrades or a single unit already in the field.
+    /// People of the Steppe grants one extra trained light cavalry or Saka, a
+    /// Corps or an Army of them too. The Saka uses the ranged class. Call only
+    /// for ordinary training, not for purchases, upgrades or a unit already in
+    /// the field.
     pub(crate) fn has_scythian_training_copy(&self, pid: usize, unit: Name) -> bool {
         self.owns_civ_unique(pid, "Scythia")
             && (unit == "saka_horse_archer"
@@ -380,20 +384,20 @@ impl Game {
         );
     }
 
-    /// The Venetian Arsenal's second ship: `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
-    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER`, and no row for raiders.
+    /// The Venetian Arsenal's second ship. `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
+    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER` name class tags, and a raider
+    /// carries `CLASS_NAVAL_RANGED` with its own: that is every ship.
     fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
-        let spec = &self.rules.units[unit];
-        spec.domain.as_deref() == Some("sea")
-            && spec.promotion_class != "naval_raider"
+        self.rules.units[unit].domain.as_deref() == Some("sea")
             && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
     }
 
     /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
     /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
     /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
-    /// his, in the league with Bronze Working. The cost is this game speed's, which is what the city paid.
-    fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
+    /// his, in the league with Bronze Working. The cost is a single unit's at this game
+    /// speed, for a Corps or an Army as well.
+    fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, unit: Name) {
         let science_pct = self.city_building_effect(
             &self.cities[&cid],
             crate::name!("science_per_unit_cost_pct"),
@@ -414,7 +418,7 @@ impl Game {
         // `BBG_INITIATION_RITES_FAITH_YIELD_MODIFIER`, a pantheon of the league's.
         let faith_pct = self.pantheon_effect(pid, crate::name!("unit_production_faith_pct"));
         if science_pct > 0.0 || culture_pct > 0.0 || faith_pct > 0.0 {
-            let cost = self.item_cost(item);
+            let cost = self.item_cost(&Item::Unit { unit });
             let player = &mut self.players[pid];
             player.faith += cost * faith_pct / 100.0;
             player.research_overflow += cost * science_pct / 100.0;

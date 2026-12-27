@@ -151,24 +151,18 @@ impl Game {
         tier == 0 || self.highest_government_tier(pid) >= tier
     }
 
+    /// Whether two of `pid`'s cities have a city of `other`'s within ten tiles, the same
+    /// one if need be (`DIPLOMACY_ADJACENT_EMPIRE_CITIES_REQUIRED` and `_RANGE`; `920ecc`
+    /// in the installed library).
     pub(in crate::game) fn territorial_war_available(&self, pid: usize, other: usize) -> bool {
-        let mine = self.player_city_ids(pid);
         let theirs = self.player_city_ids(other);
-        theirs.iter().any(|first_theirs| {
-            mine.iter().any(|first_mine| {
-                self.wdist(self.cities[first_theirs].pos, self.cities[first_mine].pos) <= 10
-                    && theirs.iter().any(|second_theirs| {
-                        second_theirs != first_theirs
-                            && mine.iter().any(|second_mine| {
-                                second_mine != first_mine
-                                    && self.wdist(
-                                        self.cities[second_theirs].pos,
-                                        self.cities[second_mine].pos,
-                                    ) <= 10
-                            })
-                    })
-            })
-        })
+        let at = |cid: &u32| self.cities[cid].pos;
+        let near = |mine: &&u32| {
+            theirs
+                .iter()
+                .any(|city| self.wdist(at(mine), at(city)) <= 10)
+        };
+        self.player_city_ids(pid).iter().filter(near).count() >= 2
     }
 
     /// May `pid` declare a Formal War on `other` now?
@@ -493,7 +487,10 @@ impl Game {
             .collect();
         for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
-            self.add_grievances(other, *declarer, charged.declaration_grievances());
+            // `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`, for a victim that holds
+            // Grievances against the declarer.
+            let amount = charged.declaration_grievances();
+            self.add_war_grievances(other, *declarer, amount, |balance| balance >= 1.0);
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &answerable);
@@ -541,9 +538,7 @@ impl Game {
                 let opened = self.at_war.insert(front);
                 self.end_bilateral_relations_for_war(attacker, defender);
                 if self.players[defender].is_minor {
-                    self.players[attacker]
-                        .envoys
-                        .retain(|(minor, _)| *minor != defender);
+                    self.set_envoys(attacker, defender, 0);
                 }
                 if opened {
                     received.insert(if initial_defenders.contains(&defender) {
@@ -578,7 +573,9 @@ impl Game {
         if !self.players[other].is_minor {
             for declarer in &declared_principals {
                 self.leader_declared_war(*declarer, profile.id);
-                self.call_betrayal_emergency(*declarer, other);
+                if profile.id != "protectorate_war" {
+                    self.call_betrayal_emergency(*declarer, other);
+                }
             }
         }
         for player in received {
@@ -603,9 +600,6 @@ impl Game {
             };
         let profile = casus_belli_profile("joint_war").unwrap();
         self.start_war(declarer, target, profile, partner)?;
-        for signatory in [Some(declarer), partner].into_iter().flatten() {
-            self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
-        }
         if let Some(fighting) = fighting {
             let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
             if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
@@ -686,7 +680,10 @@ impl Game {
             return Err("casus belli requirements are not met".into());
         }
         self.start_war(pid, other, profile, None)?;
-        self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        // A Formal War, a Surprise War and a Joint War have no cause to be told (`60c1c4`).
+        if !matches!(profile.id, "formal_war" | "surprise_war" | "joint_war") {
+            self.add_historic_moment(pid, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        }
         Ok(())
     }
 
@@ -783,6 +780,11 @@ impl Game {
         peace: bool,
         alliance: Option<&str>,
     ) -> Result<(), String> {
+        // The host sends a typed Alliance alone (DiplomacyActionView_Expansion1.lua:
+        // 140-217). Remove the model's bundled passage request on that path.
+        // A separate Open Borders proposal still needs its own permission.
+        let open_borders =
+            open_borders && !(alliance.is_some() && self.host_alliances(pid, other).is_some());
         if other == pid
             || other >= self.players.len()
             || !self.players[other].alive
@@ -873,20 +875,9 @@ impl Game {
         })
     }
 
-    pub(in crate::game) fn do_accept_deal(
-        &mut self,
-        pid: usize,
-        deal_id: u32,
-    ) -> Result<(), String> {
-        let index = self
-            .pending_deals
-            .iter()
-            .position(|deal| deal.id == deal_id && deal.to == pid)
-            .ok_or_else(|| "no such incoming deal".to_string())?;
-        // Clone first and validate the live state before removing an offer.
-        // An expired or stale agreement remains rejectable; accepting it must
-        // not make it vanish simply because a precondition changed.
-        let deal = self.pending_deals[index].clone();
+    /// Why `deal` cannot be accepted as things stand, if it cannot. The menu asks
+    /// this too, so that an offer whose terms have died is not still on it.
+    pub(in crate::game) fn deal_still_stands(&self, deal: &DiplomaticDeal) -> Result<(), String> {
         if deal.expires < self.turn
             || !deal.give_gold.is_finite()
             || !deal.give_gpt.is_finite()
@@ -948,9 +939,27 @@ impl Game {
         // Two offers of one kind can be waiting at once. The first one signed
         // closes the other: "You already have an Alliance of this type with
         // another civilization."
-        if !self.alliance_still_open(&deal) {
+        if !self.alliance_still_open(deal) {
             return Err("an alliance already in force leaves no room for this one".into());
         }
+        Ok(())
+    }
+
+    pub(in crate::game) fn do_accept_deal(
+        &mut self,
+        pid: usize,
+        deal_id: u32,
+    ) -> Result<(), String> {
+        let index = self
+            .pending_deals
+            .iter()
+            .position(|deal| deal.id == deal_id && deal.to == pid)
+            .ok_or_else(|| "no such incoming deal".to_string())?;
+        // Clone first and validate the live state before removing an offer.
+        // An expired or stale agreement remains rejectable; accepting it must
+        // not make it vanish simply because a precondition changed.
+        let deal = self.pending_deals[index].clone();
+        self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
         if deal.give_gold > 0.0 {
@@ -1183,43 +1192,6 @@ impl Game {
             && !deal.demand
     }
 
-    /// Favor a turn `pid`'s emissions cost: 1 for each 3 points it emitted on
-    /// its last turn above the average civilization, at most 20
-    /// (`FAVOR_CO2_DIVISOR`, `FAVOR_CO2_MINIMUM`). Last turn's and not the
-    /// lifetime total, and the average counts the civilizations that have
-    /// fallen as emitting nothing. Of 69 logged turns where ours were the
-    /// world's only emissions the live host charged exactly this on 54, and 1
-    /// more on 15 where the log rounds what we emitted.
-    ///
-    /// A mirrored rival burns nothing on our board, so there the rivals' share
-    /// is what the host's world total grew by without us.
-    pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let majors = self.players.iter().filter(|player| player.is_major());
-        let (mut civilizations, mut emitted) = (0, 0.0);
-        for player in majors {
-            civilizations += 1;
-            if player.alive {
-                emitted += player.co2_this_turn;
-            }
-        }
-        if civilizations == 0 {
-            return 0.0;
-        }
-        if let Some(rivals) = self
-            .observed_climate
-            .as_ref()
-            .and_then(|climate| climate.co2_rivals_per_turn)
-        {
-            emitted = self.players[0].co2_this_turn + rivals;
-        }
-        let average = emitted / civilizations as f64;
-        let pollution_points_above_average =
-            (self.players[pid].co2_this_turn - average) / Self::CO2_PER_POINT;
-        (pollution_points_above_average / 3.0)
-            .floor()
-            .clamp(0.0, 20.0)
-    }
-
     /// Favor a turn the grievances held against `pid` cost, less those `pid`
     /// holds against other civilizations: nothing up to 200, then 1 for each 50
     /// more, at most 10 (`FAVOR_GRIEVANCES_START`, `_DIVISOR` and `_MINIMUM` of
@@ -1438,6 +1410,26 @@ impl Game {
         if !self.players[pid].is_major() {
             return;
         }
+        if !self.rules.congress_meets() {
+            // Nothing spends Favor there, so what a deed brought is no Favor.
+            self.players[pid].diplomatic_favor = 0.0;
+            return;
+        }
+        let favor = self.favor_per_turn(pid);
+        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
+        *self.players[pid]
+            .counters
+            .entry("diplomatic_favor".to_string())
+            .or_insert(0) += favor.max(0.0).floor() as i64;
+    }
+
+    /// The Diplomatic Favor a civilization makes a turn, below 0 where
+    /// Grievances, capitals it holds and Carbon cost more than it earns. None
+    /// where no World Congress meets.
+    pub(crate) fn favor_per_turn(&self, pid: usize) -> f64 {
+        if !self.rules.congress_meets() {
+            return 0.0;
+        }
         let government_favor = self.players[pid]
             .government
             .as_deref()
@@ -1461,7 +1453,7 @@ impl Game {
         let alliance_favor = self.players[pid]
             .alliances
             .values()
-            .filter(|alliance| alliance.ends > turn)
+            .filter(|alliance| alliance.ends > self.turn)
             .map(|alliance| alliance.level as f64)
             .sum::<f64>();
         let suzerain_multiplier = self.suzerain_diplomatic_favor_per_turn(pid);
@@ -1499,7 +1491,7 @@ impl Game {
                 })
                 .count() as f64
         };
-        let favor = government_favor
+        government_favor
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier
@@ -1517,13 +1509,7 @@ impl Game {
                         self.city_has_active_building_family(city, crate::name!("broadcast_center"))
                     })
                     .count() as f64
-            - diplomatic_penalty;
-        self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
-        *self.players[pid]
-            .counters
-            .entry("diplomatic_favor".to_string())
-            .or_insert(0) += favor.max(0.0).floor() as i64;
-        self.score_favor_competition(pid, favor.max(0.0));
+            - diplomatic_penalty
     }
 
     pub(in crate::game) fn cancel_trade_deals_with(&mut self, first: usize, second: usize) {
@@ -1597,9 +1583,9 @@ impl Game {
 
     /// A peace agreement in this compact diplomacy model accepts the current
     /// borders: cities held by either signatory are ceded, ending Occupation's
-    /// ungarrisoned -5 Loyalty pressure. Civ VI charges the population- and
-    /// casus-adjusted capture value once when the city falls and once again
-    /// when a peace treaty recognizes that possession.
+    /// ungarrisoned -5 Loyalty pressure. The game's own peace item puts every city
+    /// occupied between the two into the deal as ceded (`41d0dc`), and taking that out puts
+    /// it in as returned (`41faec`): there is no third way. Ceding one charges for it again.
     pub(in crate::game) fn conclude_peace(
         &mut self,
         first: usize,
@@ -1630,13 +1616,11 @@ impl Game {
             second,
             terms,
         };
-        let mut refunds: Vec<CaptureRefund> = Vec::new();
         for war in self.wars.values_mut().filter(|war| {
             (first_side.contains(&war.aggressor) && second_side.contains(&war.defender))
                 || (second_side.contains(&war.aggressor) && first_side.contains(&war.defender))
         }) {
             war.peace_terms.push(settlement.clone());
-            refunds.append(&mut war.capture_refunds);
         }
         for first_member in &first_side {
             for second_member in &second_side {
@@ -1654,56 +1638,17 @@ impl Game {
         {
             self.note(participant, "Diplomacy", message.clone(), None);
         }
-        let cessions: Vec<(usize, usize, f64)> = self
-            .cities
-            .values()
-            .filter_map(|city| {
-                let cross_team_occupation = (first_side.contains(&city.owner)
-                    && city
-                        .occupied_from
-                        .is_some_and(|former| second_side.contains(&former)))
-                    || (second_side.contains(&city.owner)
-                        && city
-                            .occupied_from
-                            .is_some_and(|former| first_side.contains(&former)));
-                if !cross_team_occupation {
-                    return None;
-                }
-                let former = city.occupied_from?;
-                let grievance = city
-                    .occupation_grievance
-                    // Saves made before split capture/cession accounting can
-                    // still settle cleanly. Newer saves retain the exact
-                    // casus-adjusted amount recorded at capture time.
-                    .unwrap_or_else(|| self.city_capture_base_grievances(city.id));
-                Some((former, city.owner, grievance))
+        let ceded: Vec<u32> = (self.cities.values())
+            .filter(|city| {
+                city.occupied_from.is_some_and(|former| {
+                    (first_side.contains(&city.owner) && second_side.contains(&former))
+                        || (second_side.contains(&city.owner) && first_side.contains(&former))
+                })
             })
+            .map(|city| city.id)
             .collect();
-        for (former, holder, grievance) in cessions {
-            if self
-                .players
-                .get(former)
-                .is_some_and(|player| player.alive && player.is_major())
-            {
-                self.add_grievances(former, holder, grievance);
-            }
-        }
-        for refund in refunds {
-            self.relieve_direct_grievances(refund.former, refund.captor, refund.amount);
-        }
-        for city in self.cities.values_mut() {
-            let cross_team_occupation = (first_side.contains(&city.owner)
-                && city
-                    .occupied_from
-                    .is_some_and(|former| second_side.contains(&former)))
-                || (second_side.contains(&city.owner)
-                    && city
-                        .occupied_from
-                        .is_some_and(|former| first_side.contains(&former)));
-            if cross_team_occupation {
-                city.occupied_from = None;
-                city.occupation_grievance = None;
-            }
+        for cid in ceded {
+            self.cede_occupied_city(cid);
         }
         self.sync_war_log();
     }

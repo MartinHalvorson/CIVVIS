@@ -1330,6 +1330,7 @@ class TheSnapshots(unittest.TestCase):
 
     def test_a_card_and_a_tech_are_named_as_the_game_names_them(self):
         self.assertEqual(civs_page.type_name("POLICY_GOD_KING"), "God King")
+        self.assertEqual(civs_page.type_name("POLICY_GOV_CLASSICAL_REPUBLIC"), "Republican Legacy")
         self.assertEqual(civs_page.type_name("POLICY_FIVE_YEAR_PLAN"), "Five-Year Plan")
         self.assertEqual(civs_page.type_name("POLICY_FEED_THE_TROOPS"), "Hard Tack")
         self.assertEqual(civs_page.type_name("POLICY_LEVEE_EN_MASSE"), "Lev\u00e9e en Masse")

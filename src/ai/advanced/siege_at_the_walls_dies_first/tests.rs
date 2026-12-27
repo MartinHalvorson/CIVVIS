@@ -116,7 +116,7 @@ fn price_the_next_melee_blow_before_the_city_is_at_half_health() {
         ai.wall_threat_premium(&game, 0, tank, 20.0, false)
             > ai.wall_threat_premium(&game, 0, warrior, 20.0, false)
     );
-    let mut old = AdvancedAi::new();
+    let mut old = AdvancedAi::legacy();
     old.enable_siege_at_the_walls_dies_first();
     assert!(!old.wall_threat(&game, 0, tank));
     game.cities.get_mut(&cid).unwrap().hp = OPEN_CITY_HP;
@@ -151,16 +151,31 @@ fn the_gene_ships_off_and_gates_every_premium() {
     assert!(!off.siege_at_the_walls_dies_first, "an opt-in ships off");
     assert!(!off.wall_threat(&game, 0, gun));
     assert_eq!(off.wall_threat_premium(&game, 0, gun, 30.0, false), 0.0);
-    let mut on = AdvancedAi::new();
-    on.enable_siege_at_the_walls_dies_first();
-    assert!(on.wall_threat(&game, 0, gun));
+    let mut on_legacy = AdvancedAi::legacy();
+    on_legacy.enable_siege_at_the_walls_dies_first();
+    assert!(on_legacy.wall_threat(&game, 0, gun));
     assert_eq!(
-        on.wall_threat_premium(&game, 0, gun, 30.0, false),
+        on_legacy.wall_threat_premium(&game, 0, gun, 30.0, false),
         30.0 * WALL_THREAT_DAMAGE_PREMIUM
     );
     assert_eq!(
-        on.wall_threat_premium(&game, 0, gun, 0.0, true),
+        on_legacy.wall_threat_premium(&game, 0, gun, 0.0, true),
         WALL_THREAT_KILL_PREMIUM
+    );
+    let mut on = AdvancedAi::new();
+    on.enable_siege_at_the_walls_dies_first();
+    assert!(on.wall_threat(&game, 0, gun));
+    let scale = on.wall_threat_scale(&game, 0, gun);
+    assert!(scale > 0.0);
+    assert!(
+        (on.wall_threat_premium(&game, 0, gun, 30.0, false)
+            - 30.0 * WALL_THREAT_DAMAGE_PREMIUM * scale)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (on.wall_threat_premium(&game, 0, gun, 0.0, true) - WALL_THREAT_KILL_PREMIUM * scale).abs()
+            < 1e-9
     );
     assert!(super::super::GENES
         .iter()
@@ -209,16 +224,28 @@ fn the_city_strike_gene_ships_off_and_prices_the_gun_alone() {
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));
     let off = AdvancedAi::new();
     assert!(!off.city_strike_takes_the_gun, "an opt-in ships off");
+    let mut on_legacy = AdvancedAi::legacy();
+    on_legacy.enable_city_strike_takes_the_gun();
+    assert!(
+        !on_legacy.wall_threat(&game, 0, gun),
+        "the kill plan's reading stays off"
+    );
+    assert_eq!(
+        on_legacy.wall_threat_premium(&game, 0, gun, 0.0, true),
+        WALL_THREAT_KILL_PREMIUM,
+        "the strike's premium reads either gene"
+    );
     let mut on = AdvancedAi::new();
     on.enable_city_strike_takes_the_gun();
     assert!(
         !on.wall_threat(&game, 0, gun),
         "the kill plan's reading stays off"
     );
-    assert_eq!(
-        on.wall_threat_premium(&game, 0, gun, 0.0, true),
-        WALL_THREAT_KILL_PREMIUM,
-        "the strike's premium reads either gene"
+    let scale = on.wall_threat_scale(&game, 0, gun);
+    assert!(
+        (on.wall_threat_premium(&game, 0, gun, 0.0, true) - WALL_THREAT_KILL_PREMIUM * scale).abs()
+            < 1e-9,
+        "victory planning scales the city strike premium by wall damage"
     );
     assert!(super::super::GENES
         .iter()
@@ -266,16 +293,30 @@ fn every_shooter_is_priced_by_its_city_damage() {
     let cannon = game.spawn_test_unit("field_cannon", 1, free_at(&game, capital, 2));
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));
     let far = game.spawn_test_unit("field_cannon", 1, free_at(&game, capital, 4));
-    let off = AdvancedAi::new();
-    assert_eq!(off.wall_threat_scale(&game, 0, cannon), 0.0, "off: no gun");
-    assert_eq!(off.wall_threat_scale(&game, 0, gun), 1.0);
-    let mut on = AdvancedAi::new();
+    let legacy = AdvancedAi::legacy();
+    assert_eq!(
+        legacy.wall_threat_scale(&game, 0, cannon),
+        0.0,
+        "legacy: no gun"
+    );
+    assert_eq!(legacy.wall_threat_scale(&game, 0, gun), 1.0);
+    let vp = AdvancedAi::new();
+    assert!(
+        vp.wall_threat_scale(&game, 0, cannon) > 0.0,
+        "victory planning prices every shooter by its wall damage"
+    );
+    let mut on = AdvancedAi::legacy();
     on.enable_every_shooter_at_the_walls();
     let walled = shooter_wall_damage(&game, 0, cannon);
     assert!(walled >= MIN_WALL_DAMAGE, "{walled}");
     assert!(on.wall_threat_scale(&game, 0, cannon) > 0.0);
     assert!(on.wall_threat_scale(&game, 0, gun) > 0.0);
     assert_eq!(on.wall_threat_scale(&game, 0, far), 0.0, "beyond a move");
+    assert_eq!(
+        vp.wall_threat_scale(&game, 0, cannon),
+        on.wall_threat_scale(&game, 0, cannon),
+        "victory planning matches explicit gene activation"
+    );
     let cid = game.player_city_ids(0)[0];
     game.cities.get_mut(&cid).unwrap().wall_hp = 0;
     assert!(

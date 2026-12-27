@@ -268,6 +268,53 @@ fn flight_draws_visitors_to_a_pasture_that_has_culture() {
     assert_eq!(game.tourism_per_turn(0), 0.0);
 }
 
+/// `civvis-t12-20261215T174136Z`: 75 to 77 with Flight, for one Plantation on
+/// Rainforest in the city with Chichen Itza. `civvis-t11-20261215T172910Z`: 47 to
+/// 53, for three. What the land has by itself draws nobody.
+#[test]
+fn an_improvement_draws_by_all_that_its_tile_has_beyond_the_bare_land() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.feature = Some(crate::name!("jungle"));
+    tile.resource = Some(crate::name!("coffee"));
+    tile.improvement = Some(crate::name!("plantation"));
+    game.players[0].techs.insert(crate::name!("flight"));
+    let mut game = game.clone();
+    assert_eq!(game.tourism_per_turn(0), 0.0, "Coffee's own Culture");
+    let ring = game.nbrs(game.cities[&city].pos);
+    let chichen_itza = crate::name!("chichen_itza");
+    let before = game.city_yields(city).culture;
+    let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+    wonders.insert(chichen_itza, ring[0]);
+    let mut game = game.clone();
+    assert!(game.city_yields(city).culture >= before);
+    let by_tile = game.tourism_by_tile(0);
+    assert_eq!(by_tile[&site], 2.0);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    let game = game.clone();
+    assert!(!game.tourism_by_tile(0).contains_key(&site));
+}
+
+/// A Kampung draws by its Food, and a Lighthouse's is on its tile too.
+#[test]
+fn a_kampung_draws_by_a_lighthouses_food_as_well() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.improvement = Some(crate::name!("kampung"));
+    game.players[0].techs.insert(crate::name!("flight"));
+    let mut game = game.clone();
+    let alone = game.tourism_per_turn(0);
+    crate::game::install_test_district(&mut game, city, "harbor");
+    let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+    buildings.push(crate::name!("lighthouse"));
+    let game = game.clone();
+    assert_eq!(game.tourism_per_turn(0), alone + 1.0);
+}
+
 #[test]
 fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
     let rules = crate::rules::Rules::shared();

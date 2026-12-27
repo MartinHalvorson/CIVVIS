@@ -21,7 +21,7 @@ impl Game {
         };
         let district = family
             .and_then(|family| self.city_active_district_family_position(city, family))
-            .filter(|pos| !self.fallout_at(*pos));
+            .filter(|pos| !self.fallout_at(*pos) && !self.enemy_holds(city.owner, *pos));
         let center = if self.fallout_at(city.pos) {
             kind == crate::name!("builder")
         } else {
@@ -59,7 +59,7 @@ impl Game {
 
     /// Whether a new `kind` of `owner`'s may first stand on `pos`: ground it can stand on, or
     /// for a ship one of its own City Centers on the water, with nobody in its way.
-    fn may_start_at(&self, kind: Name, owner: usize, pos: Pos) -> bool {
+    pub(in crate::game) fn may_start_at(&self, kind: Name, owner: usize, pos: Pos) -> bool {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
@@ -99,7 +99,12 @@ impl Game {
     }
 
     /// Put a new `kind` in the first of `places` that has room, or else beside them.
-    pub(super) fn start_near(&mut self, kind: Name, owner: usize, places: &[Pos]) -> Option<u32> {
+    pub(in crate::game) fn start_near(
+        &mut self,
+        kind: Name,
+        owner: usize,
+        places: &[Pos],
+    ) -> Option<u32> {
         let start = self.open_place_near(kind, owner, places)?;
         Some(self.spawn_unit(kind.as_str(), owner, start))
     }
