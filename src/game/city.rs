@@ -3292,6 +3292,33 @@ impl Game {
         gain
     }
 
+    /// What a job a Builder is offered does: the change in what the tile pays a
+    /// turn, and what a clearing or a harvest pays once.
+    pub(crate) fn builder_job_change(
+        &self,
+        pid: usize,
+        pos: Pos,
+        job: Name,
+    ) -> (Yields, BTreeMap<String, f64>) {
+        let tile = &self.map.tiles[&pos];
+        let mut after = *tile;
+        match job.as_str() {
+            "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
+            "harvest_resource" => after.resource = None,
+            "plant_woods" => after.feature = Some(crate::name!("forest")),
+            _ => {
+                return (
+                    self.improvement_yield_change(pid, pos, job),
+                    BTreeMap::new(),
+                )
+            }
+        }
+        let once = self.builder_operation_payout(pid, pos, &job);
+        let mut gain = self.player_tile_yields(pid, pos, &after);
+        gain.add_scaled(self.player_tile_yields(pid, pos, tile), -1.0);
+        (gain, once.into_iter().collect())
+    }
+
     /// CIVVIS's own tile model, before any host correction: what
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
@@ -6861,6 +6888,25 @@ impl Game {
         cost > 0.0
             && Self::with_item_progress_key(item, |key| commitments.get(key).copied())
                 .is_some_and(|amount| amount >= cost)
+    }
+
+    /// The strategic resource an offered order would still take: none where a
+    /// paused build of it has paid already. A purchase pays every time.
+    pub(crate) fn resource_still_to_pay(&self, action: &Action) -> f64 {
+        match action {
+            Action::Produce { city, item } if !self.unit_resource_is_committed(*city, item) => {
+                self.unit_resource_cost(*city, item)
+            }
+            Action::Buy {
+                city,
+                unit,
+                formation,
+                ..
+            } => self
+                .purchase_resource(*city, *unit, *formation)
+                .map_or(0.0, |(_, amount)| amount),
+            _ => 0.0,
+        }
     }
 
     /// Commit a unit's or a project's one-time strategic material at

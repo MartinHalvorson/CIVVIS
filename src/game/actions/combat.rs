@@ -912,6 +912,20 @@ impl Game {
         Ok(())
     }
 
+    /// Write what a blow left of `struck` into the picture its attacker's seat
+    /// has of this turn, before the attacker, which fell, takes its sight along.
+    /// With nobody else to see it the picture kept the health of before the
+    /// blow: a Warrior at 49 was drawn at 71. Only what a seat is shown reads it.
+    fn picture_the_struck(&mut self, pid: usize, struck: u32) {
+        if !self.players[pid].turn_units.contains_key(&struck) {
+            return;
+        }
+        if let Some(unit) = self.units.get(&struck).cloned() {
+            let memory = self.players.sight_mut(pid).memory();
+            memory.turn_units.insert(struck, unit);
+        }
+    }
+
     pub(in crate::game) fn do_attack(
         &mut self,
         pid: usize,
@@ -1085,6 +1099,7 @@ impl Game {
                 if self.units.contains_key(&uid) {
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
+                    self.picture_the_struck(pid, did);
                     self.remove_unit(uid);
                     self.on_unit_lost(pid);
                 }
