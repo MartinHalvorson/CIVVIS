@@ -17,7 +17,8 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<Name> {
         let _memo = g.query_memo();
-        let available = g.available_civics(pid);
+        let mut available = g.available_civics(pid);
+        available.retain(|civic| Self::host_offers_civic(g, pid, *civic));
         let goal = self.forced_civic(g, pid, plan, &available);
         let step = goal.and_then(|goal| {
             let steps = available

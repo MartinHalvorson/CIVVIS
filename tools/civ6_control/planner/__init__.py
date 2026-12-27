@@ -132,7 +132,8 @@ end
         yield "M.packed{" + ",".join(batch) + "}\n"
 
 
-# Functions with a hand-written form in Natives.lua, by the end of the symbol
+# Functions with a hand-written form in Natives.lua, or in Tape.lua for the
+# long one that most modules have no use for, by the end of the symbol
 # in the module's name section and their signature. A build without names, or a
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
@@ -146,6 +147,7 @@ NATIVE = {
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
 WRAPPED = {"ignore_value"}
@@ -316,6 +318,7 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
+{(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
 CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
 function CivvisPlannerImage.link(slot,entries)
     for k=1,#entries,2 do

@@ -404,6 +404,9 @@ pub fn map_search_buildings(session: &Session) -> Value {
 /// `GET /save` — the in-memory game save envelope, written as text at the end
 /// of `out`. False if the game could not be written.
 pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
+    if let Some(standings) = session.mirror_standings() {
+        return crate::protocol::write_mirror_save(&session.game, standings, out).is_ok();
+    }
     crate::protocol::write_save(&session.game, session.rival_strategy_name(), out).is_ok()
 }
 
@@ -672,6 +675,8 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
             seat,
             lane,
             rivals_mod,
+            standings: serde_json::from_value(parsed["game"]["mirror_standings"].clone())
+                .unwrap_or_default(),
         };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;

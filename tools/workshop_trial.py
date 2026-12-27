@@ -277,8 +277,8 @@ class Trial(lab.Game):
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup, **dict.fromkeys(self.modes, True)},
                       DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
-        if self.live_rules:
-            config["GameValues"]["CIVVIS_LIVE_RULES"] = True
+        # Exercise both profiles explicitly, even if the menu default changes.
+        config["GameValues"]["CIVVIS_LIVE_RULES"] = self.live_rules
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
                  if config.get(k) is not None}
@@ -499,7 +499,7 @@ def main() -> None:
     p.add_argument("--start-era", choices=START_ERAS, default=DEFAULT_ERA,
                    help="e.g. ERA_INFORMATION. Count --turns from the start of that era")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
-    p.add_argument("--live-rules", action="store_true", help="use the experimental tactics option in Single Player")
+    p.add_argument("--live-rules", action="store_true", help="use competition tactics instead of the site settings")
     p.add_argument("--game-mode", action="append", default=[], choices=MODES,
                    help="play with this optional game mode (repeat it for several)")
     args = p.parse_args()

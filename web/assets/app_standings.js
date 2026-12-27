@@ -444,7 +444,7 @@ function lostItsCapital({founded, seat}, id) {
 function finalStandingsMarkup(st, winnerIds) {
   if (!worldStandingsInPlay()) return "";
   const majors = st.players
-    .filter(player => !player.is_minor && !player.is_barbarian && metPlayer(player))
+    .filter(player => !player.is_minor && !player.is_barbarian && (metPlayer(player) || player.mirror_standing))
     .sort((a, b) => b.score - a.score || a.id - b.id);
   if (!majors.length) return "";
   const stats = new Map(majors.map((player, index) => [player.id, playerHudStats(player, index + 1)]));
@@ -606,7 +606,7 @@ function settlePhoneStage() {
 // them, and by score in a world that gives no odds.
 function phoneLeader() {
   const majors = state.players.filter(p =>
-    !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p));
+    !p.is_minor && !p.is_barbarian && p.alive && (metPlayer(p) || p.mirror_standing));
   const rated = majors.filter(p => oddsValue(p.odds_now) !== null);
   if (rated.length) return rated.reduce((best, p) => +p.odds_now > +best.odds_now ? p : best);
   return majors.length ? majors.reduce((best, p) => p.score > best.score ? p : best) : null;

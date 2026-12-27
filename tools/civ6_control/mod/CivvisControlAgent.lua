@@ -2823,6 +2823,126 @@ CivvisMajorProduction = function()
 	return out;
 end;
 
+-- BEGIN mirror totals
+function CivvisK.unitTotals(subject)
+	local tally = { unit_count = 0, military_unit_count = 0 };
+	for _, unit in subject:GetUnits():Members() do
+		tally.unit_count = tally.unit_count + 1;
+		local formation = try(function()
+			local row = GameInfo.Units[unit:GetUnitType()];
+			return row ~= nil and row.FormationClass or nil;
+		end, nil);
+		if formation == "FORMATION_CLASS_LAND_COMBAT"
+				or formation == "FORMATION_CLASS_NAVAL"
+				or formation == "FORMATION_CLASS_AIR" then
+			tally.military_unit_count = tally.military_unit_count + 1;
+		end
+	end
+	return tally;
+end
+
+-- The playtest window gets a separate record immediately before each board.
+-- Neither the seat's state nor its public_stats can carry these figures. In
+-- particular, even an unmet major has a row here, with no locations or IDs of
+-- individual cities or units. Use the Report Screen yield, not the build
+-- queue's integer Production used by the harness's restart rule.
+function CivvisK.mirrorCities(subject, row)
+	local cities = subject:GetCities();
+	local count, population, production, food = 0, 0, 0, 0;
+	local surplus, housing, loyalty, amenities, happiness = 0, 0, 0, 0, {};
+	-- A refused read invalidates that column alone, never a partial sum.
+	local function add(sum, value)
+		if sum and type(value) == "number" and math.abs(value) < math.huge then return sum + value; end
+		return nil;
+	end
+	local function yieldOf(city, index)
+		local value = try(function() return city:GetYield(index); end, nil);
+		if type(value) == "number" and value >= 0 then return value; end
+	end
+	for _, city in cities:Members() do
+		count = count + 1;
+		population = add(population, try(function() return city:GetPopulation(); end, nil));
+		production = add(production, yieldOf(city, YieldTypes.PRODUCTION));
+		food = add(food, yieldOf(city, YieldTypes.FOOD));
+		local growth = try(function() return city:GetGrowth(); end, nil);
+		surplus = add(surplus, try(function() return growth:GetFoodSurplus(); end, nil));
+		housing = add(housing, try(function() return growth:GetHousing(); end, nil));
+		loyalty = add(loyalty, try(function()
+			local identity = city.GetCulturalIdentity and city:GetCulturalIdentity();
+			return identity and identity:GetLoyaltyPerTurn();
+		end, nil));
+		local happy = try(function() return growth:GetAmenities() - growth:GetAmenitiesNeeded(); end, nil);
+		amenities = add(amenities, happy);
+		if amenities then happiness[count] = happy; end
+	end
+	local expected = try(function() return cities:GetCount(); end, nil);
+	if expected and expected ~= count then return; end
+	row.cities, row.population = count, population;
+	row.production, row.food = production, food;
+	if count == 0 then return; end
+	row.avg_food_surplus = surplus and surplus / count;
+	row.avg_housing_surplus = housing and population and (housing - population) / count;
+	row.avg_loyalty_per_turn = loyalty and loyalty / count;
+	if amenities then
+		row.avg_amenity_surplus = amenities / count;
+		-- Same inclusive interpolation as obs::tenth_percentile.
+		table.sort(happiness);
+		local at = (count - 1) / 10;
+		local low = math.floor(at) + 1;
+		row.p10_amenity_surplus = happiness[low] + (at % 1) * ((happiness[low + 1] or happiness[low]) - happiness[low]);
+	end
+end
+
+function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, suzerains)
+	local public = { [pid] = stats };
+	for _, rival in ipairs(rivals) do public[rival.player] = rival.public_stats; end
+	local rows, living = {}, {};
+	for _, id in ipairs(alive) do living[id] = true; end
+	local function record(id, player)
+		local totals = public[id] or publicEmpireStats(player, suzerains);
+		local treasury = try(function() return player:GetTreasury(); end, nil);
+		local gross = try(function() return treasury:GetGoldYield(); end, nil);
+		local row = {
+			player = id, alive = living[id] == true,
+			civ = try(function() return PlayerConfigurations[id]:GetCivilizationTypeName(); end, nil),
+			age = CivvisK.readEra(function()
+				local eras = Game.GetEras();
+				if eras:HasHeroicGoldenAge(id) then return "heroic"; end
+				if eras:HasGoldenAge(id) then return "golden"; end
+				if eras:HasDarkAge(id) then return "dark"; end
+				return "normal";
+			end, nil),
+			founded_religion_exists = try(function() return player:GetReligion():GetReligionTypeCreated() >= 0; end, nil),
+			cities = totals.city_count, population = totals.population,
+			wonder_count = totals.wonder_count, suzerain_count = totals.suzerain_count,
+			nuclear_devices = totals.nuclear_devices, thermonuclear_devices = totals.thermonuclear_devices,
+			score = try(function() return player:GetScore(); end, nil),
+			military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil),
+			science = try(function() return player:GetTechs():GetScienceYield(); end, nil),
+			culture = try(function() return player:GetCulture():GetCultureYield(); end, nil),
+			tourism_per_turn = try(function() return player:GetStats():GetTourism(); end, nil),
+			foreign_tourists = try(function() return player:GetCulture():GetTouristsTo(); end, nil),
+			domestic_tourists = try(function() return player:GetCulture():GetStaycationers(); end, nil),
+			gold = try(function() return treasury:GetGoldBalance(); end, nil),
+			gold_yield = gross,
+			gold_per_turn = try(function() return gross - treasury:GetTotalMaintenance(); end, nil),
+			faith = try(function() return player:GetReligion():GetFaithBalance(); end, nil),
+			faith_per_turn = try(function() return player:GetReligion():GetFaithYield(); end, nil),
+		};
+		local roster = id == pid and totals or try(function() return CivvisK.unitTotals(player); end, nil);
+		if roster then row.unit_count, row.military_unit_count = roster.unit_count, roster.military_unit_count; end
+		pcall(CivvisK.mirrorCities, player, row);
+		rows[#rows + 1] = row;
+	end
+	for _, id in ipairs(alive) do pcall(record, id, Players[id]); end
+	for _, player in ipairs(try(function() return PlayerManager.GetWasEverAliveMajors(); end, {}) or {}) do
+		local id = try(function() return player:GetID(); end, nil);
+		if id and not living[id] then pcall(record, id, player); end
+	end
+	return rows;
+end
+-- END mirror totals
+
 -- What a rival AI mod is thinking, read every 5th turn for the `turn` record
 -- (operator 2026-12-06: "please get real strategy working correctly so we can
 -- playtest this"). The seat's `rival_mods` says only that the game LOADED a
@@ -9033,6 +9153,42 @@ CivvisMenus.research_tree = function(techs)
 	end);
 end
 
+-- CivilopediaPage_Civic.lua:15/45 reads the live civic graph, whose future-era
+-- or Tech & Civic Shuffle prerequisites can differ from the database. Observe
+-- only revealed nodes and revealed prerequisites without leaking hidden civics.
+CivvisMenus.civic_tree = function(culture)
+	if culture == nil then return nil; end
+	return try(function()
+		local nodes = Game.GetCulture():GetActiveCivicNodes();
+		if type(nodes) ~= "table" then return nil; end
+		local out = {};
+		for _, node in ipairs(nodes) do
+			local row = GameInfo.Civics[node.CivicType];
+			if row ~= nil and culture:IsCivicRevealed(row.Index) == true
+				and type(node.PrereqCivicTypes) == "table" then
+				local prereqs, complete = {}, true;
+				for _, index in ipairs(node.PrereqCivicTypes) do
+					local prereq = GameInfo.Civics[index];
+					if prereq == nil or culture:IsCivicRevealed(prereq.Index) ~= true then
+						complete = false;
+						break;
+					end
+					prereqs[#prereqs + 1] = prereq.CivicType;
+				end
+				if complete then
+					table.sort(prereqs);
+					local can = try(function() return culture:CanProgress(row.Index); end);
+					local record = { t = row.CivicType, requires = prereqs };
+					if type(can) == "boolean" then record.can_progress = can; end
+					out[#out + 1] = record;
+				end
+			end
+		end
+		table.sort(out, function(a, b) return a.t < b.t; end);
+		return out;
+	end);
+end
+
 -- `AdjacencyBonusSupport.lua:280`: the engine's own placement offer for a
 -- district. Returns the count and up to sixteen of the plots.
 CivvisMenus.plots = function(city, param, hash)
@@ -10654,6 +10810,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- compare without learning where the underlying cities, Wonders or weapons
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
+	-- BEGIN public totals
 	local wonderBuildingIndices = {};
 	for building in GameInfo.Buildings() do
 		if building.IsWonder then
@@ -10753,20 +10910,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- hidden unit counts through fog; rival combat strength already crosses
 		-- via the public Diplomacy Ribbon `GetMilitaryStrength()`.
 		local roster = isOwn and try(function()
-			local tally = { unit_count = 0, military_unit_count = 0 };
-			for _, unit in subject:GetUnits():Members() do
-				tally.unit_count = tally.unit_count + 1;
-				local formation = try(function()
-					local row = GameInfo.Units[unit:GetUnitType()];
-					return row ~= nil and row.FormationClass or nil;
-				end, nil);
-				if formation == "FORMATION_CLASS_LAND_COMBAT"
-						or formation == "FORMATION_CLASS_NAVAL"
-						or formation == "FORMATION_CLASS_AIR" then
-					tally.military_unit_count = tally.military_unit_count + 1;
-				end
-			end
-			return tally;
+			return CivvisK.unitTotals(subject);
 		end, nil) or nil;
 		if roster ~= nil then
 			stats.unit_count = roster.unit_count;
@@ -10774,6 +10918,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end
 		return stats;
 	end
+	-- END public totals
 
 	local cities = {};
 	-- Firaxis leaves a Trader unit on the map while it travels, so its position
@@ -13299,6 +13444,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- All three Great People fields describe this one board. Discard the
 	-- timeline with the export, including on a mid-turn combat replan.
 	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
+	if eventKind == nil and cfg.SoloEmbedded ~= true then
+		CivvisK.guard(function()
+			local rows = CivvisK.mirrorStandings(pid, aliveMajors, publicStats, rivals, publicEmpireStats, suzerainCounts);
+			emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows });
+		end);
+	end
 	emit(eventKind or "state", {
 		turn = turn,
 		-- The final scoreboard still belongs in the spectator journal, but
@@ -13340,6 +13491,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research_tree = CivvisMenus.research_tree(ptechs),
 		civic = civic,
 		civic_progress = civic_progress,
+		civic_tree = CivvisMenus.civic_tree(pculture),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,

@@ -3634,9 +3634,11 @@ fn met_gated_rivals_keep_their_host_seats_when_another_player_is_missing() {
 /// holding 22. `urgent_victory_threat` never fired once in 222 turns.
 #[test]
 fn congress_standing_seats_the_majors_this_seat_never_met() {
+    // Give the seat its recorded lead, measuring scores from zero. At
+    // turn 221 of 250 a tie for first place trips the score alarm alone.
     let raw = r#"{
             "kind":"state", "ctx":"Gameplay", "run":"contract", "turn":221,
-            "dvp":2, "favor":847.0,
+            "dvp":2, "favor":847.0, "score":213,
             "congress_dvp":{"turn":221, "points":[
                 {"player":0, "points":2}, {"player":1, "points":10},
                 {"player":3, "points":14}, {"player":4, "points":22},
@@ -3707,6 +3709,8 @@ fn congress_standing_seats_the_majors_this_seat_never_met() {
         250,
         0,
     );
+    assert_eq!(blind.game.score(0) - blind.game.score(4), 213);
+    assert_eq!(blind.game.players[4].dvp, 0);
     assert!(
         !planner.denial_is_urgent(&blind.game, 4),
         "and without the congress table it is exactly the silence that lost the game"
