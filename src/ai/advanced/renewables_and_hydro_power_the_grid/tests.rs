@@ -26,7 +26,8 @@ fn power_board(seed: u64) -> (Game, u32, Pos) {
         tile.improvement = None;
         tile.resource = None;
     }
-    // Place an unpowered Research Lab (3 Power demand, +5 powered Science).
+    // Place a Campus + unpowered Research Lab (3 Power demand, +5 powered Science).
+    crate::game::install_test_district(&mut g, cid, "campus");
     g.cities
         .get_mut(&cid)
         .unwrap()
