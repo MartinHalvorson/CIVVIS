@@ -88,8 +88,13 @@ makes of each mode:
   and Civ VI's own route leads there.
 * **Monopolies and Corporations.** It builds Industries. It founds no
   Corporation and makes no Products.
-* **Heroes & Legends** and **Secret Societies.** It recruits no Hero and joins
-  no Society. Another player's Hero or Vampire counts as an ordinary soldier.
+* **Secret Societies.** It joins one with its first free Governor Title and pays
+  for the later phases that work by themselves (`CivvisK.leadSociety` in the
+  agent): the Voidsingers with a cultural or religious plan, the Owls of Minerva
+  with every other, the Hermetic Order if it has met neither. It never joins the
+  Sanguine Pact. Another player's Vampire counts as an ordinary soldier.
+* **Heroes & Legends.** It recruits no Hero. Another player's Hero counts as an
+  ordinary soldier.
 * **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
   cards alone.
 

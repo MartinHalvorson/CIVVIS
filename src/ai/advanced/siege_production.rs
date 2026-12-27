@@ -394,6 +394,102 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether an unthreatened city's queued land siege weapon must be held
+    /// against `advanced_production` during an active walled Domination
+    /// assault.
+    ///
+    /// Live Series 3 Game 4 `p3` Chengdu (t153, t156, t158, t159):
+    /// `reserve_delegated_domination_siege` queued a Catapult/Trebuchet,
+    /// `advanced_production` (running under `governor_in_recovery`) immediately
+    /// overwrote it with `crouching_tiger` or `commercial_hub_investment`
+    /// (both on score margin at 0 banked and under the `-2000` non-siege
+    /// ranged/army-cap veto once Field Cannon/Crouching Tiger out-strengthed
+    /// siege), `restore_wall_breaker_queues` flipped it back on Frame 1, and
+    /// on replan Frame 2 (still 0 banked) `wall_breaker_claims` was empty so
+    /// the wall breaker was lost permanently.
+    ///
+    /// Gated on `self.plays_planning_rules()` for bit-identical frozen/legacy
+    /// rival parity, and releases immediately on peace, wall fall, city
+    /// threat/attack, treasury recovery, excess siege count, or when a
+    /// strictly stronger land siege weapon is buildable in this city.
+    pub(super) fn active_domination_wall_breaker_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        current: &Item,
+        incoming: &Item,
+        plan: &StrategicPlan,
+    ) -> bool {
+        if !self.plays_planning_rules()
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            return false;
+        }
+        if matches!(incoming, Item::Building { building } if g.rules.is_wall(*building)) {
+            return false;
+        }
+        let Item::Unit { unit } = current else {
+            return false;
+        };
+        let Some(spec) = g.rules.units.get(unit) else {
+            return false;
+        };
+        if !spec.siege
+            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            || !g.can_produce(pid, cid, current)
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            return false;
+        }
+        let Some(target) = plan
+            .target_city
+            .and_then(|id| g.cities.get(&id))
+            .filter(|c| {
+                c.owner != pid
+                    && !g.players[c.owner].is_minor
+                    && self.breaker_war_with(g, pid, c.owner, plan)
+                    && (c.wall_hp > 0
+                        || (c.hp >= 160
+                            && g.players[c.owner].techs.contains(&crate::name!("masonry"))))
+            })
+        else {
+            return false;
+        };
+        let recovery_due = g.players[pid].gold_per_turn < -0.5
+            && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
+        let counts = self.counts(g, pid);
+        if recovery_due || self.live_war_economy_requires_recovery(g, pid, &counts) {
+            return false;
+        }
+        let matched = self.breakers_matched_guns(g, pid, target.id);
+        let siege_cap = SHORTFALL_SIEGE_CAP.max(matched.unwrap_or(0));
+        if counts.siege > siege_cap {
+            return false;
+        }
+        let best_land_siege_power = g
+            .rules
+            .units
+            .iter()
+            .filter(|(name, candidate)| {
+                candidate.siege
+                    && !matches!(candidate.domain.as_deref(), Some("sea" | "air"))
+                    && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+            })
+            .map(|(_, candidate)| candidate.strength.max(candidate.ranged_attack_strength()))
+            .fold(0.0_f64, f64::max);
+        let power = spec.strength.max(spec.ranged_attack_strength());
+        power + 5.0 >= best_land_siege_power
+    }
+
     /// The delegated reservation is for a gun arriving at the enemy city,
     /// not for local defense. In a native duel, a losing home war cannot
     /// wait for a gun that would take longer to arrive than the existing
