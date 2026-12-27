@@ -11,7 +11,7 @@ fn occupied() -> (Game, u32) {
     };
     let site = game.map.tiles.keys().copied().find(far).unwrap();
     let city = game.found_city_for(1, site, Some("Given Back".to_string()));
-    for player in &mut game.players {
+    for player in game.players.iter_mut() {
         player.gold = 500.0;
         player.gold_per_turn = 10.0;
         player.diplomatic_favor = 100.0;
