@@ -104,7 +104,9 @@ impl AdvancedAi {
     /// when the head is already a repair (a ruined City Center's goes before
     /// another).
     pub(super) fn pillaged_repair_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if !self.pillaged_districts_repair_first && !self.plays_planning_rules() {
+        if !self.pillaged_districts_repair_first
+            && !(self.plays_planning_rules() && g.at_war_with_a_major(pid))
+        {
             return None;
         }
         let ruin = |item: &Item| Self::repairs_the_city_center(g, cid, item);
@@ -188,12 +190,12 @@ impl AdvancedAi {
         }
     }
 
-    /// See the module. Exact no-op with the gene off (except planning seats).
+    /// See the module. Exact no-op with the gene off (except planning seats at major war).
     pub(super) fn claim_pillaged_repairs(&self, g: &mut Game, pid: usize) {
-        if !self.pillaged_districts_repair_first && !self.plays_planning_rules() {
+        let at_major_war = g.at_war_with_a_major(pid);
+        if !self.pillaged_districts_repair_first && !(self.plays_planning_rules() && at_major_war) {
             return;
         }
-        let at_major_war = g.at_war_with_a_major(pid);
         for cid in g.player_city_ids(pid) {
             let Some(repair) = self.pillaged_repair_item(g, pid, cid) else {
                 continue;

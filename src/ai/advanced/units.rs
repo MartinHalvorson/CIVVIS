@@ -1480,15 +1480,19 @@ impl AdvancedAi {
         // Hide our reserved interceptors and the fixed garrison from early
         // assignments. Restore their real readiness afterwards: holding is
         // no action, not an engine operation or a permanent readiness change.
-        let mut held_readiness: Vec<_> = held_aircraft
-            .iter()
-            .chain(battery_garrison.iter())
-            .chain(ground_air_cover.iter())
-            .chain(anti_air_posts.iter())
-            .chain(planning_aa_posts.iter())
+        // Deduplicate across overlapping air-cover sets so a unit's saved
+        // readiness is never overwritten with zero.
+        let mut reserved_posts: BTreeSet<u32> = BTreeSet::new();
+        reserved_posts.extend(held_aircraft.iter().copied());
+        reserved_posts.extend(battery_garrison.iter().copied());
+        reserved_posts.extend(ground_air_cover.iter().copied());
+        reserved_posts.extend(anti_air_posts.iter().copied());
+        reserved_posts.extend(planning_aa_posts.iter().copied());
+        let mut held_readiness: Vec<_> = reserved_posts
+            .into_iter()
             .filter_map(|uid| {
-                let unit = g.units.get_mut(uid)?;
-                let saved = (*uid, unit.moves_left, unit.attacks_left);
+                let unit = g.units.get_mut(&uid)?;
+                let saved = (uid, unit.moves_left, unit.attacks_left);
                 unit.moves_left = 0.0;
                 unit.attacks_left = 0;
                 Some(saved)

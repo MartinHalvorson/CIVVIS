@@ -19,14 +19,26 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
         tile.hills = false;
         tile.feature = None;
         tile.resource = None;
+        tile.improvement = None;
     }
     g.current = 0;
     g.turn = 160;
-    g.found_city_for(0, (4, 8), None);
-    g.found_city_for(1, (26, 8), None);
-    let cap = g.player_city_ids(0)[0];
+    let home = crate::hex::offset_to_axial(5, 8);
+    let cap = g.found_city_for(0, home, None);
+    g.found_city_for(1, crate::hex::offset_to_axial(25, 8), None);
 
-    let hub_pos = (5, 8);
+    // Give the safe rear capital strong real Production (~25+/turn) so
+    // repairing a pillaged Commercial Hub takes <= 3 turns natively while an
+    // AT Crew takes ~15+ turns.
+    g.cities.get_mut(&cap).unwrap().pop = 6;
+    let ring1: Vec<Pos> = g.nbrs(home);
+    let hub_pos = ring1[0];
+    for &pos in ring1.iter().skip(1) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.hills = true;
+            tile.improvement = Some(crate::name!("mine"));
+        }
+    }
     g.cities
         .get_mut(&cap)
         .unwrap()
@@ -34,33 +46,25 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
         .insert(crate::name!("commercial_hub"), hub_pos);
     g.map.tiles.get_mut(&hub_pos).unwrap().district = Some(crate::name!("commercial_hub"));
     g.map.tiles.get_mut(&hub_pos).unwrap().pillaged = true;
-    g.cities.get_mut(&cap).unwrap().production = 50.0;
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0].techs.insert(crate::name!("industrialization"));
     g.players[0].techs.insert(crate::name!("combined_arms"));
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
 
-    // Queue a long military build (0% invested) in a completely safe, undamaged rear city.
     let slow_unit = Item::Unit {
         unit: crate::name!("at_crew"),
     };
-    let repair_item = Item::Repair {
-        repair: crate::name!("district"),
-        pos: hub_pos,
-    };
-    std::sync::Arc::make_mut(&mut g.host_buildable)
-        .entry(cap)
-        .or_default()
-        .insert(
-            Game::production_block_key(&repair_item),
-            crate::game::HostMenuEntry {
-                cost: Some(50.0),
-                turns: Some(2.0),
-            },
-        );
+    g.cities.get_mut(&cap).unwrap().production = 0.0;
     g.cities.get_mut(&cap).unwrap().queue = vec![slow_unit.clone()];
     g.board_written();
+    assert!(
+        g.city_yields(cap).production >= 15.0,
+        "fixture: rear capital must have strong production, got {}",
+        g.city_yields(cap).production
+    );
 
     let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.claim_pillaged_repairs(&mut g, 0);
