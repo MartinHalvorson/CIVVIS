@@ -60,7 +60,7 @@ impl AdvancedAi {
             let missing = spec
                 .requires
                 .iter()
-                .filter(|req| !player.techs.contains(req))
+                .filter(|req| !player.techs.contains(*req))
                 .count();
             return missing <= 1;
         }
@@ -71,7 +71,7 @@ impl AdvancedAi {
             let missing = spec
                 .requires
                 .iter()
-                .filter(|req| !player.civics.contains(req))
+                .filter(|req| !player.civics.contains(*req))
                 .count();
             return missing <= 1;
         }
