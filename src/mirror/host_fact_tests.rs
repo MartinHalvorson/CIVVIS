@@ -2849,3 +2849,94 @@ fn explicit_native_spaceport_parent_prevents_a_duplicate_spy_post() {
     let (g, _, _, posts) = decide(&snap);
     assert!(g.observed_foreign_spaceport_parents.is_empty() && posts.is_empty());
 }
+
+/// A civilization from another mod has no rules here. Its seat must not be handed
+/// another one's: the menus of such a seat never offer a Legion or a Bath.
+#[test]
+fn a_civilization_from_another_mod_plays_as_nobody_else() {
+    let board = |own: &str, rival: &str| {
+        let state = StateSnapshot {
+            turn: 20,
+            seat: Seat {
+                civ: own.into(),
+                ..Seat::default()
+            },
+            rivals: vec![StateRival {
+                player: 3,
+                civ: rival.into(),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let plots = (0..12)
+            .flat_map(|y| (0..12).map(move |x| host_grass(x, y)))
+            .collect();
+        let snap = Snapshot::from_chunks(&[TilesChunk {
+            turn: 20,
+            width: 12,
+            height: 12,
+            chunk: 1,
+            plots,
+        }]);
+        rebuild_from_state(&snap, &state, 4, 1, 500, 0)
+    };
+    let rome = board("CIVILIZATION_ROME", "CIVILIZATION_EGYPT").game;
+    let ours = board("CIVILIZATION_FOO", "CIVILIZATION_BAR");
+    let g = &ours.game;
+    assert!(rome.uses_civ6_content(0));
+    assert_eq!(g.players[0].civ, "CIVILIZATION_FOO");
+    assert!(!g.uses_civ6_content(0));
+    let rival = (1..g.players.len()).find(|&seat| g.players[seat].civ == "CIVILIZATION_BAR");
+    assert!(!g.uses_civ6_content(rival.expect("the rival keeps its own name")));
+    for name in ["CIVILIZATION_FOO", "CIVILIZATION_BAR"] {
+        assert!(ours.unmapped.iter().any(|gap| gap == name), "{name}");
+    }
+}
+
+/// The agent hands the planner a seat's own units, districts and buildings by the name
+/// of what they replace, but for those the rules know (`CivvisK.FIRAXIS_KINDS`). A name
+/// missing there costs a civilization of the game its own kinds; one too many leaves a
+/// kind nobody can build.
+#[test]
+fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
+    let agent = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tools/civ6_control/mod/CivvisControlAgent.lua"
+    );
+    let agent = std::fs::read_to_string(agent).unwrap();
+    let list = agent.split("CivvisK.FIRAXIS_KINDS = [[").nth(1).unwrap();
+    let list = list.split("]]").next().unwrap();
+    let rules = crate::rules::Rules::embedded();
+    let mut found = BTreeSet::new();
+    for host in list.split_whitespace() {
+        let replaces = if host.starts_with("UNIT_") {
+            resolved_civvis_unit_name(&rules, host)
+                .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))
+        } else if host.starts_with("DISTRICT_") {
+            civvis_node_name(&rules.districts, host, "DISTRICT_")
+                .and_then(|name| Some((rules.districts.get(name.as_str())?.replaces?, name)))
+        } else {
+            civvis_node_name(&rules.buildings, host, "BUILDING_")
+                .and_then(|name| Some((rules.buildings.get(name.as_str())?.replaces?, name)))
+        };
+        let (_, name) = replaces.unwrap_or_else(|| panic!("{host} is no unique of the rules"));
+        assert!(found.insert(name), "{host} twice");
+    }
+    let units = rules
+        .units
+        .iter()
+        .filter(|(_, unit)| unit.replaces.is_some());
+    let districts = rules.districts.iter().filter(|(_, d)| d.replaces.is_some());
+    // The buildings of the Secret Societies replace others too, for no civilization.
+    let buildings = rules
+        .buildings
+        .iter()
+        .filter(|(_, b)| b.replaces.is_some() && b.unique_to.is_some());
+    let modeled: BTreeSet<String> = units
+        .map(|(name, _)| name.to_string())
+        .chain(districts.map(|(name, _)| name.to_string()))
+        .chain(buildings.map(|(name, _)| name.to_string()))
+        .collect();
+    let missing: Vec<_> = modeled.difference(&found).collect();
+    assert!(missing.is_empty(), "missing in the agent: {missing:?}");
+}
