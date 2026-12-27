@@ -559,6 +559,10 @@ impl AdvancedAi {
         /// available Governor promotions by live board payoffs; see
         /// `advanced/governor_promotions_read_board_payoffs.rs`.
         governor_promotions_read_board_payoffs => enable_governor_promotions_read_board_payoffs, disable_governor_promotions_read_board_payoffs;
+        /// Opt-in gene `gold-buys-missing-luxuries-and-wonders`: admit border
+        /// BuyPlot for unowned Luxuries and Natural Wonders without the +200g
+        /// surplus delay; see `advanced/gold_buys_missing_luxuries_and_wonders.rs`.
+        gold_buys_missing_luxuries_and_wonders => enable_gold_buys_missing_luxuries_and_wonders, disable_gold_buys_missing_luxuries_and_wonders;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;

@@ -4431,6 +4431,11 @@ pub const GENES: &[Gene] = &[
     // OR-prerequisite Tier-2/3 keystones and adding Ottoman Ibrahim. Opt-in;
     // see `advanced/governor_promotions_read_board_payoffs.rs`.
     Gene { tag: "governor-promotions-read-board-payoffs", field: "governor_promotions_read_board_payoffs", kind: Kind::OptIn, enable: AdvancedAi::enable_governor_promotions_read_board_payoffs, disable: AdvancedAi::disable_governor_promotions_read_board_payoffs },
+    // `gold-buys-missing-luxuries-and-wonders`: admit BuyPlot for brand-new
+    // unowned Luxury resources (+4 Amenities) and Natural Wonders at
+    // bank >= reserve + cost instead of waiting behind the +200g surplus buffer.
+    // Opt-in; see `advanced/gold_buys_missing_luxuries_and_wonders.rs`.
+    Gene { tag: "gold-buys-missing-luxuries-and-wonders", field: "gold_buys_missing_luxuries_and_wonders", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_missing_luxuries_and_wonders, disable: AdvancedAi::disable_gold_buys_missing_luxuries_and_wonders },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

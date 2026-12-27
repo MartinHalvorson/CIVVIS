@@ -68,6 +68,10 @@ mod frame_steps_past_a_refusal;
 /// `governor-promotions-read-board-payoffs`: see
 /// `advanced/governor_promotions_read_board_payoffs.rs`.
 mod governor_promotions_read_board_payoffs;
+||||||| be79171ada
+/// `gold-buys-missing-luxuries-and-wonders`: see
+/// `advanced/gold_buys_missing_luxuries_and_wonders.rs`.
+mod gold_buys_missing_luxuries_and_wonders;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -6584,6 +6588,11 @@ pub struct AdvancedAi {
     /// promotions from live city and empire board payoffs. See
     /// `advanced/governor_promotions_read_board_payoffs.rs`. Off by default.
     governor_promotions_read_board_payoffs: bool,
+||||||| be79171ada
+    /// `gold-buys-missing-luxuries-and-wonders`: admit BuyPlot for unowned
+    /// Luxury resources and Natural Wonders without the +200g extra buffer.
+    /// See `advanced/gold_buys_missing_luxuries_and_wonders.rs`. Off by default.
+    gold_buys_missing_luxuries_and_wonders: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -11879,6 +11888,8 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             governor_promotions_read_board_payoffs: false,
+||||||| be79171ada
+            gold_buys_missing_luxuries_and_wonders: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
@@ -16156,6 +16167,16 @@ impl AdvancedAi {
                             ));
                             continue;
                         }
+                    }
+                    if let Some(score) = self.missing_luxury_or_wonder_plot_score(
+                        g,
+                        pid,
+                        plan.strategy,
+                        &action,
+                        reserve,
+                    ) {
+                        candidates.push((score, std::cmp::Reverse(format!("{action:?}")), action));
+                        continue;
                     }
                     if bank + f64::EPSILON < reserve + 200.0 + cost {
                         continue;
