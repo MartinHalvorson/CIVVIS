@@ -236,22 +236,15 @@ impl AdvancedAi {
             if head.as_ref() == Some(&monument) {
                 continue;
             }
-            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
                 continue;
             }
             if let Some(item) = &head {
                 let near_done_head = self.plays_planning_rules()
-                    && self.near_done_work_finishes
-                    && plan.strategy != GrandStrategy::Recovery
-                    && plan.threatened_city != Some(cid)
-                    && !(g.cities[&cid].last_attacked > 0
-                        && g.turn.saturating_sub(g.cities[&cid].last_attacked) <= 4)
-                    && g.item_invested_production(cid, item) > 0.0
-                    && {
-                        let rem_turns = self.production_build_turns(g, pid, cid, item);
-                        rem_turns.is_finite()
-                            && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
-                    };
+                    && self.near_done_head_holds(g, pid, cid, plan, item);
                 if near_done_head
                     || self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
@@ -260,6 +253,11 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                    || (self.plays_planning_rules()
+                        && (self.producer_zone_claim_holds(g, pid, cid, plan, item)
+                            || self.factory_claim_holds(g, pid, cid, plan, item)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                            || self.science_road_build_holds(g, pid, cid, plan, item)))
                     // `science-seat-monuments` / `adaptive-and-diplomat-monuments`:
                     // science and the Science lane's trade district keep their queue.
                     || (science_like
