@@ -91,8 +91,15 @@ fn a_whole_building_pays_in_a_pillaged_district() {
     };
     let bare = science(&mut game);
     game.cities.get_mut(&city).unwrap().buildings.push(library);
-    assert!(science(&mut game) - bare >= 2.0);
+    let paid = science(&mut game) - bare;
+    assert!(paid > 2.0 - 1e-9, "{paid} over {bare}");
+    let scientists = |game: &Game| {
+        let points = game.great_person_points_per_turn(0);
+        points.get("scientist").copied().unwrap_or(0.0)
+    };
+    assert_eq!(scientists(&game), 1.0, "the Library's and not the Campus's");
     game.pillage_buildings(city, [library]);
+    assert_eq!(scientists(&game), 0.0);
     assert!((science(&mut game) - bare).abs() < 1e-9);
 }
 

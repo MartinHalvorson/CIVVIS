@@ -779,6 +779,7 @@ fn pillaged_district_disables_its_building_yields_points_and_route_capacity() {
     active.process_great_people(0);
     assert_eq!(active.players[0].gpp.get("scientist"), Some(&2.0));
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+    game.pillage_buildings(city, [crate::name!("library")]);
     let inactive_yields = game.city_yields(city);
     game.process_great_people(0);
     assert_eq!(game.players[0].gpp.get("scientist"), None);

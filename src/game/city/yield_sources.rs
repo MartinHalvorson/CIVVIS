@@ -53,8 +53,7 @@ impl Game {
         }) && self.building_policy_halves(city, campus) > 0
     }
 
-    /// What `city`'s buildings pay it. One that is pillaged pays nothing, nor
-    /// does one whose district is.
+    /// What `city`'s buildings pay it. One that is pillaged pays nothing.
     pub(super) fn add_building_yields(&self, city: &City, ys: &mut Yields) {
         if city.buildings.is_empty() {
             return;
@@ -76,7 +75,7 @@ impl Game {
                 continue;
             }
             let row = &tables.buildings[building];
-            if !districts.seat_works(row.seat) {
+            if !districts.has(row.seat) {
                 continue;
             }
             let district = districts.first(row.seat);
