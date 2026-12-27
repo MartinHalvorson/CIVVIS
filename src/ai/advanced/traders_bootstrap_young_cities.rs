@@ -43,11 +43,11 @@ use super::{AdvancedAi, GrandStrategy};
 use crate::game::Game;
 use crate::rules::Yields;
 
-const YOUNG_CITY_MAX_POP_ROUTE: u32 = 5;
-const YOUNG_CITY_MAX_POP_TRANSFER: u32 = 4;
+const YOUNG_CITY_MAX_POP_ROUTE: i32 = 5;
+const YOUNG_CITY_MAX_POP_TRANSFER: i32 = 4;
 const YOUNG_CITY_MAX_PROD_ROUTE: f64 = 12.0;
 const YOUNG_CITY_MAX_PROD_TRANSFER: f64 = 10.0;
-const MATURE_CITY_MIN_POP: u32 = 6;
+const MATURE_CITY_MIN_POP: i32 = 6;
 const MATURE_CITY_MIN_PROD: f64 = 12.0;
 const YOUNG_CITY_MAX_OUTGOING_ROUTES: usize = 1;
 const YOUNG_CITY_BOOTSTRAP_CAP: f64 = 32.0;
@@ -66,7 +66,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        max_pop: u32,
+        max_pop: i32,
         max_prod: f64,
     ) -> bool {
         let Some(city) = g.cities.get(&cid) else {
