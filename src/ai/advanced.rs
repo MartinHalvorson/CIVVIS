@@ -6818,6 +6818,8 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// Opt-in gene `liquidity-buys-builders-and-production-buildings`: Deploy surplus peacetime Gold strictly above the working treasury reserve into backlog Builders or instant compounding production/trade buildings. See `advanced/liquidity_buys_builders_and_production_buildings.rs`.
+    liquidity_buys_builders_and_production_buildings: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11100,6 +11102,7 @@ mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
 mod housing_claims_sewers_and_neighborhoods;
+mod liquidity_buys_builders_and_production_buildings;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -11877,6 +11880,7 @@ impl AdvancedAi {
             housing_claims_sewers_and_neighborhoods: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            liquidity_buys_builders_and_production_buildings: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -16100,6 +16104,8 @@ impl AdvancedAi {
         // no-op while the version is off.
         let bought_a_first_asset =
             self.treasury_at_work_2 && self.young_empire_purchase(g, pid, reserve);
+        let bought_liquidity_boost =
+            self.liquidity_buys_builders_and_production_buildings(g, pid, plan, reserve);
         let purchase_limit = city_count.clamp(1, 4);
         let unit_purchase_limit = if g.players[pid].gold > reserve + 1_000.0 {
             2
@@ -16110,6 +16116,7 @@ impl AdvancedAi {
         let mut purchased = bought_out_an_outpost
             || bought_chokepoint_pass
             || bought_a_first_asset
+            || bought_liquidity_boost
             || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {

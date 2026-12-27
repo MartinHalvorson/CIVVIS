@@ -598,6 +598,8 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `liquidity-buys-builders-and-production-buildings`: Deploy surplus peacetime Gold strictly above the working treasury reserve into backlog Builders or instant compounding production/trade buildings. See `advanced/liquidity_buys_builders_and_production_buildings.rs`.
+        liquidity_buys_builders_and_production_buildings => enable_liquidity_buys_builders_and_production_buildings, disable_liquidity_buys_builders_and_production_buildings;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
