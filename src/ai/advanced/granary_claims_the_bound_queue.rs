@@ -258,6 +258,10 @@ impl AdvancedAi {
                         // `monument-first`: so does the Monument the city
                         // opened on.
                         || self.opening_monument_holds(g, pid, cid, plan, item)
+                        // `science-road-builds-its-eurekas`: keep a short
+                        // Science-road Eureka build instead of displacing it on
+                        // the next frame.
+                        || self.science_road_build_holds(g, pid, cid, plan, item)
                         // `backlog-builder-takes-the-queue`: so does the
                         // Builder this Granary has just waited for.
                         || (self.backlog_builder_holds(g, pid, cid, plan, item)
