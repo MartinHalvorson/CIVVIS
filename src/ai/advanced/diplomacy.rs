@@ -1473,6 +1473,18 @@ impl AdvancedAi {
                     }
                     _ => 0.0,
                 };
+                let base = self
+                    .congress_sovereignty_espionage_migration_score(
+                        g,
+                        pid,
+                        &resolution.id,
+                        outcome,
+                        target,
+                        target_player,
+                        strategy,
+                        counter_target,
+                    )
+                    .unwrap_or(base);
                 base + observed(choice) * 35.0
             };
             score(left)

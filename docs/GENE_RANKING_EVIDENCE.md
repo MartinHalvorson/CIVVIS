@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `congress-prices-sovereignty-espionage-and-migration` | off (unmeasured) | Opt-in gene `congress-prices-sovereignty-espionage-and-migration`; see `advanced/congress_prices_sovereignty_espionage_and_migration.rs`. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `research-parks-at-boost-line` | off (unmeasured) | Opt-in gene `research-parks-at-boost-line`: park an in-progress Technology or Civic at its boost line when its boost is visibly imminent; see `advanced/research_parks_at_boost_line.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |

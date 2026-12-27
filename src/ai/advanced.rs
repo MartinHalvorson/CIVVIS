@@ -52,6 +52,9 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
+/// `congress-prices-sovereignty-espionage-and-migration`: see
+/// `advanced/congress_prices_sovereignty_espionage_and_migration.rs`.
+mod congress_prices_sovereignty_espionage_and_migration;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -4825,6 +4828,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `congress-prices-sovereignty-espionage-and-migration`: price
+    /// `sovereignty` and `espionage_pact` and fix `migration_treaty` growth
+    /// voting for loyal non-Expansion seats. See
+    /// `advanced/congress_prices_sovereignty_espionage_and_migration.rs`. Off
+    /// by default.
+    congress_prices_sovereignty_espionage_and_migration: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11828,6 +11837,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            congress_prices_sovereignty_espionage_and_migration: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

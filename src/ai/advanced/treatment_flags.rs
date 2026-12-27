@@ -206,6 +206,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `congress-prices-sovereignty-espionage-and-migration`;
+        /// see `advanced/congress_prices_sovereignty_espionage_and_migration.rs`.
+        congress_prices_sovereignty_espionage_and_migration => enable_congress_prices_sovereignty_espionage_and_migration, disable_congress_prices_sovereignty_espionage_and_migration;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
