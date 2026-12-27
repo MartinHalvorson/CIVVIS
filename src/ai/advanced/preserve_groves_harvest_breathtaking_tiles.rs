@@ -138,7 +138,11 @@ impl AdvancedAi {
                 ("sanctuary", SANCTUARY_MAX_TURNS),
             ] {
                 let target = Name::new(bname);
-                if g.city_has_building_family(city, target) {
+                if city
+                    .buildings
+                    .iter()
+                    .any(|b| g.building_is_family(*b, target))
+                {
                     continue;
                 }
                 let item = Item::Building { building: target };
