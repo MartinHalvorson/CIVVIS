@@ -4199,6 +4199,12 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // `districts-price-regional-reach-and-synergy`: prices 6-tile Industrial
+    // Zone and Entertainment Complex reach, 9-tile Water Park reach, future
+    // Aqueduct/Dam/Hansa/Hill/Quarry IZ pockets, and Commercial Hub + Harbor +
+    // River adjacency triangles during district site scoring. Opt-in; see
+    // `advanced/districts_price_regional_reach_and_synergy.rs`.
+    Gene { tag: "districts-price-regional-reach-and-synergy", field: "districts_price_regional_reach_and_synergy", kind: Kind::OptIn, enable: AdvancedAi::enable_districts_price_regional_reach_and_synergy, disable: AdvancedAi::disable_districts_price_regional_reach_and_synergy },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to

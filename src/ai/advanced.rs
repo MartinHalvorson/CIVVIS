@@ -5868,6 +5868,12 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `districts-price-regional-reach-and-synergy`: price 6/9-tile regional
+    /// Factory/Power/Entertainment/Water Park reach and future Aqueduct/Dam/
+    /// Hansa/Commercial-Harbor-River district-cluster synergies during district
+    /// site scoring. See `advanced/districts_price_regional_reach_and_synergy.rs`.
+    /// Opt-in.
+    districts_price_regional_reach_and_synergy: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -10150,6 +10156,9 @@ mod site_lookahead;
 /// plots, and the tile a very valuable site needs bought. Opt-in gene
 /// `district-planning`. See `advanced/district_planning.rs`.
 mod district_planning;
+/// `districts-price-regional-reach-and-synergy`: see
+/// `advanced/districts_price_regional_reach_and_synergy.rs`.
+mod districts_price_regional_reach_and_synergy;
 /// `science-heads-keep-their-queue`: see `advanced/science_heads_keep_their_queue.rs`.
 mod science_heads_keep_their_queue;
 /// `seen-pad-starts-the-denial`: see `advanced/seen_pad_starts_the_denial.rs`.
@@ -11846,6 +11855,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            districts_price_regional_reach_and_synergy: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),

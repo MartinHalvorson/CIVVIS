@@ -458,6 +458,9 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `districts-price-regional-reach-and-synergy`; see
+        /// `advanced/districts_price_regional_reach_and_synergy.rs`.
+        districts_price_regional_reach_and_synergy => enable_districts_price_regional_reach_and_synergy, disable_districts_price_regional_reach_and_synergy;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
