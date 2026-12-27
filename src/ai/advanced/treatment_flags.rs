@@ -205,6 +205,12 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `beliefs-price-holy-sites-and-buildings`: prices
+        /// Follower (Work Ethic, Feed the World, Choral Music) and Founder
+        /// (Stewardship, Lay Ministry) belief yields and Housing on districts
+        /// and Holy Site buildings; see
+        /// `advanced/beliefs_price_holy_sites_and_buildings.rs`.
+        beliefs_price_holy_sites_and_buildings => enable_beliefs_price_holy_sites_and_buildings, disable_beliefs_price_holy_sites_and_buildings;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

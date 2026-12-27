@@ -36,6 +36,9 @@ mod assessment;
 mod attack_goes_once_a_turn;
 /// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+/// `beliefs-price-holy-sites-and-buildings`: see
+/// `advanced/beliefs_price_holy_sites_and_buildings.rs`.
+mod beliefs_price_holy_sites_and_buildings;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
@@ -4824,6 +4827,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `beliefs-price-holy-sites-and-buildings`: prices Follower (Work Ethic,
+    /// Feed the World, Choral Music) and Founder (Stewardship, Lay Ministry)
+    /// religious belief yields and Housing on districts and Holy Site
+    /// buildings. See `advanced/beliefs_price_holy_sites_and_buildings.rs`.
+    /// Off by default.
+    beliefs_price_holy_sites_and_buildings: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11829,6 +11838,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            beliefs_price_holy_sites_and_buildings: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
@@ -21692,6 +21702,7 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.belief_holy_building_bonus(g, pid, city, *building, plan.strategy)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)

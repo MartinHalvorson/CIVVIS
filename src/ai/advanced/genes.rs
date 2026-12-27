@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Follower beliefs (Work Ethic +Production = Holy Site adjacency, Feed the
+    // World +3 Food/+2 Housing per Shrine & Temple, Choral Music +Culture =
+    // Faith) and Founder district beliefs (Stewardship, Lay Ministry) went
+    // unpriced in stock production scoring across all lanes. Opt-in; see
+    // `advanced/beliefs_price_holy_sites_and_buildings.rs`.
+    Gene { tag: "beliefs-price-holy-sites-and-buildings", field: "beliefs_price_holy_sites_and_buildings", kind: Kind::OptIn, enable: AdvancedAi::enable_beliefs_price_holy_sites_and_buildings, disable: AdvancedAi::disable_beliefs_price_holy_sites_and_buildings },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
