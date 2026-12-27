@@ -329,6 +329,7 @@ impl AdvancedAi {
             // technology's Eureka counts. Zero with the gene off. See
             // `advanced/science_road_builds.rs`.
             + self.science_road_builder_premium(g, pos, improvement)
+            + self.all_lanes_production_eureka_builder_premium(g, pos, improvement)
     }
 
     /// How far this own city remains from the output that lets it construct

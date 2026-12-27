@@ -4412,6 +4412,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `all-lanes-earn-production-eurekas`: Extend universal production/economy Eureka builder premiums and 1-short peacetime Workshop/Water Mill claims to all lanes. See `advanced/all_lanes_earn_production_eurekas.rs`.
+    all_lanes_earn_production_eurekas: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9685,6 +9687,7 @@ mod surge_arm_yields_to_the_capture;
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
 
+mod all_lanes_earn_production_eurekas;
 /// `alliance-remembers-the-refusal`: see
 /// `advanced/alliance_remembers_the_refusal.rs`.
 mod alliance_remembers_the_refusal;
@@ -11844,6 +11847,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            all_lanes_earn_production_eurekas: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
