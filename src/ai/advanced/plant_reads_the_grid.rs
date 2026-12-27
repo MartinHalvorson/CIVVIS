@@ -179,7 +179,8 @@ impl AdvancedAi {
                     _ => return None,
                 };
                 let (yields, reach) = self.plant_grid_reach(g, city, spec);
-                (reach > 0).then_some((item, reach, yields.total()))
+                let rank = yields.total() + self.grid_plant_fuel_claim_bonus(g, pid, city, spec);
+                (reach > 0).then_some((item, reach, rank))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(item, reach, _)| (item, reach))

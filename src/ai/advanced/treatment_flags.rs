@@ -945,6 +945,10 @@ impl AdvancedAi {
         /// in core cities approaching Pop 10/13/15; see
         /// `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`.
         pop_fifteen_housing_lifts_the_multipliers => enable_pop_fifteen_housing_lifts_the_multipliers, disable_pop_fifteen_housing_lifts_the_multipliers;
+        /// Opt-in gene `power-plants-preserve-war-oil`: preserve war Oil and
+        /// high-adjacency Coal Industrial Zones when building or converting
+        /// power plants; see `advanced/power_plants_preserve_war_oil.rs`.
+        power_plants_preserve_war_oil => enable_power_plants_preserve_war_oil, disable_power_plants_preserve_war_oil;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

@@ -1190,6 +1190,13 @@ impl AdvancedAi {
                         -10_000.0
                     } else {
                         Self::stock_power_plant_value(g, pid, target)
+                            + self.power_plant_fuel_project_adjustment(
+                                g,
+                                pid,
+                                city,
+                                target,
+                                plan.strategy,
+                            )
                     }
                 }
                 "carbon_recapture" => {

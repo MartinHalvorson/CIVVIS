@@ -8114,6 +8114,10 @@ pub struct AdvancedAi {
     /// approaching Pop 10/13/15. See
     /// `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`. Off by default.
     pop_fifteen_housing_lifts_the_multipliers: bool,
+    /// `power-plants-preserve-war-oil`: preserve war Oil and high-adjacency Coal
+    /// Industrial Zones when selecting or converting power plants. See
+    /// `advanced/power_plants_preserve_war_oil.rs`. Off by default.
+    power_plants_preserve_war_oil: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10853,6 +10857,8 @@ mod plaza_serves_the_scientist_2;
 mod plaza_waits_for_the_backlog_builder;
 /// `pop-fifteen-housing-lifts-the-multipliers`: see the module.
 mod pop_fifteen_housing_lifts_the_multipliers;
+/// `power-plants-preserve-war-oil`: see the module.
+mod power_plants_preserve_war_oil;
 /// `praetorium-holds-until-loyal`: see the module.
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
@@ -11881,6 +11887,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             pop_fifteen_housing_lifts_the_multipliers: false,
+            power_plants_preserve_war_oil: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21712,6 +21719,12 @@ impl AdvancedAi {
                         *building,
                         plan.strategy,
                         threatened,
+                    + self.power_plant_fuel_building_adjustment(
+                        g,
+                        pid,
+                        city,
+                        *building,
+                        plan.strategy,
                     )
             }
             Item::District { district, pos } => {

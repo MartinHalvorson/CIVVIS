@@ -5066,6 +5066,10 @@ pub const GENES: &[Gene] = &[
     // against Pop 15 (+50% Rationalism/Grand Opera/Free Market/Simultaneous).
     // Opt-in; see `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`.
     Gene { tag: "pop-fifteen-housing-lifts-the-multipliers", field: "pop_fifteen_housing_lifts_the_multipliers", kind: Kind::OptIn, enable: AdvancedAi::enable_pop_fifteen_housing_lifts_the_multipliers, disable: AdvancedAi::disable_pop_fifteen_housing_lifts_the_multipliers },
+    // Stock `stock_power_plant_value` prefers Oil over Coal and ignores both
+    // Coal Power Plant's IZ adjacency Production and military Oil scarcity.
+    // Opt-in; see `advanced/power_plants_preserve_war_oil.rs`.
+    Gene { tag: "power-plants-preserve-war-oil", field: "power_plants_preserve_war_oil", kind: Kind::OptIn, enable: AdvancedAi::enable_power_plants_preserve_war_oil, disable: AdvancedAi::disable_power_plants_preserve_war_oil },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
