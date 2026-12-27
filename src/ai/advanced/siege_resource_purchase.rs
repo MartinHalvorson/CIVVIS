@@ -185,7 +185,7 @@ impl AdvancedAi {
                     && after.wdist(u.pos, pos) <= builder_reach
                     && after
                         .route_distance(u.id, pos, 0)
-                        .is_some_and(|steps| steps <= builder_reach)
+                        .is_some_and(|steps| steps <= builder_reach as usize)
                     && self.settlement_tile_risk(&after, pid, Some(u.id), pos, &visible)
                         < super::SETTLER_STEP_RISK_LIMIT
             });
