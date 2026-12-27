@@ -51,17 +51,24 @@ const LEAST_DISTANCE: i32 = 8;
 const LONGEST_SEARCH: u32 = 45;
 
 impl AdvancedAi {
+    /// Where the rivals are: their charted cities, and the borders of cities we have not seen,
+    /// which stand two tiles behind them or so.
+    fn far_refuge_rivals(g: &Game, pid: usize) -> Vec<(Pos, i32)> {
+        let cities = g.cities.values().filter(|city| {
+            city.owner != pid
+                && !g.players[city.owner].is_minor
+                && g.players[pid].explored.contains(&city.pos)
+        });
+        let borders = g.unseen_major_borders.iter().map(|at| (*at, 2));
+        cities.map(|city| (city.pos, 0)).chain(borders).collect()
+    }
+
+    fn far_refuge_from_rivals(g: &Game, rivals: &[(Pos, i32)], at: Pos) -> i32 {
+        rivals.iter().map(|(city, behind)| g.wdist(*city, at) + behind).min().unwrap_or(99)
+    }
+
     pub(super) fn far_refuge_rival_distance(g: &Game, pid: usize, at: Pos) -> i32 {
-        g.cities
-            .values()
-            .filter(|city| {
-                city.owner != pid
-                    && !g.players[city.owner].is_minor
-                    && g.players[pid].explored.contains(&city.pos)
-            })
-            .map(|city| g.wdist(city.pos, at))
-            .min()
-            .unwrap_or(99)
+        Self::far_refuge_from_rivals(g, &Self::far_refuge_rivals(g, pid), at)
     }
 
     /// The numbers of the rule while it wants a refuge: `None` once one stands.
@@ -155,6 +162,7 @@ impl AdvancedAi {
         let floor = if late { 5 } else { LEAST_DISTANCE.max(best + LEAST_GAIN) };
         let from_home = if late { numbers[4].min(7) } else { numbers[4] };
         let routes: BTreeMap<Pos, usize> = Self::far_refuge_routes(g, pid, origin);
+        let rivals = Self::far_refuge_rivals(g, pid);
         let mut sites: Vec<(f64, usize, Pos)> = routes
             .into_iter()
             .filter(|(_, route)| *route as i32 <= numbers[2])
@@ -178,7 +186,7 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                let away = Self::far_refuge_rival_distance(g, pid, site);
+                let away = Self::far_refuge_from_rivals(g, &rivals, site);
                 if away < floor || Self::far_refuge_home_distance(g, pid, site) < from_home {
                     return None;
                 }
@@ -229,62 +237,6 @@ impl AdvancedAi {
         let turn = forecast.city_loyalty_per_turn(&forecast.cities[&city]);
         let stands = f64::from(CONGRESS.saturating_sub(g.turn + route as u32 / 3));
         turn >= 0.0 || -turn * stands < 90.0
-    }
-
-    /// Experiment only: what stands between this Settler and the free far ground of the real map.
-    fn far_refuge_census(&self, g: &Game, pid: usize, uid: u32, origin: Pos) {
-        let Some((numbers, best)) = self.far_refuge_wanted(g, pid) else { return };
-        let floor = LEAST_DISTANCE.max(best + LEAST_GAIN);
-        let routes = Self::far_refuge_routes(g, pid, origin);
-        let majors: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner != pid && !g.players[city.owner].is_minor)
-            .map(|city| city.pos)
-            .collect();
-        let mut count: BTreeMap<&str, u32> = BTreeMap::new();
-        let mut nearest: BTreeMap<&str, (i32, Pos)> = BTreeMap::new();
-        let mut loyalty: Vec<String> = Vec::new();
-        for (&at, tile) in g.map.tiles.iter() {
-            let rival = majors.iter().map(|city| g.wdist(*city, at)).min().unwrap_or(99);
-            if tile.owner_city.is_some()
-                || !g.terrain_allows_founding(tile)
-                || g.within_city_range(at)
-                || Self::far_refuge_home_distance(g, pid, at) < numbers[4]
-                || rival < LEAST_DISTANCE
-            {
-                continue;
-            }
-            let why = if !g.players[pid].explored.contains(&at) {
-                "fog"
-            } else if !routes.contains_key(&at) {
-                "no-road"
-            } else if routes[&at] as i32 > numbers[2] {
-                "long-road"
-            } else if self.settler_capture_scars.contains_key(&at) {
-                "scar"
-            } else if self.settler_threat_deferrals.contains_key(&at) {
-                "deferred"
-            } else if self.settler_site_is_dead(uid, at) {
-                "dead"
-            } else if Self::far_refuge_rival_distance(g, pid, at) < floor {
-                "floor"
-            } else {
-                if loyalty.len() < 6 {
-                    let mut forecast = g.speculative_clone();
-                    let city = forecast.found_city_for(pid, at, None);
-                    let turn = forecast.city_loyalty_per_turn(&forecast.cities[&city]);
-                    loyalty.push(format!("{at:?} rival {rival} {turn:+.1}"));
-                }
-                "site"
-            };
-            *count.entry(why).or_insert(0) += 1;
-            let away = g.wdist(origin, at);
-            if nearest.get(why).is_none_or(|(least, _)| away < *least) {
-                nearest.insert(why, (away, at));
-            }
-        }
-        note!("REFUGE census {} turn {} unit {uid} at {origin:?} floor {floor} ground {count:?} nearest {nearest:?} loyalty {loyalty:?}", g.players[pid].civ, g.turn);
     }
 
     fn far_refuge_settler_in_hand(g: &Game, pid: usize) -> bool {
@@ -443,13 +395,14 @@ impl AdvancedAi {
                 }
             }
         }
+        let rivals = Self::far_refuge_rivals(g, pid);
         let (mut foreign, mut hints) = (BTreeSet::new(), BTreeSet::new());
         for (&at, tile) in g.map.tiles.iter() {
             if !seen.contains(&at) || tile.owner_city.is_some() {
                 continue;
             }
             if dry(at) {
-                if !home.contains(&at) && g.rules.is_passable(tile) && Self::far_refuge_rival_distance(g, pid, at) >= LEAST_DISTANCE {
+                if !home.contains(&at) && g.rules.is_passable(tile) && Self::far_refuge_from_rivals(g, &rivals, at) >= LEAST_DISTANCE {
                     foreign.insert(at);
                 }
             } else if tile.terrain == "coast"
@@ -476,12 +429,13 @@ impl AdvancedAi {
             }
         }
         let (foreign, hints) = Self::far_refuge_signs(g, pid);
+        let rivals = Self::far_refuge_rivals(g, pid);
         let mut best: Option<(f64, usize, Pos)> = None;
         for (at, route) in routes {
             if at == origin || route > 40 || !edge(at) || g.city_at(at).is_some() {
                 continue;
             }
-            let away = Self::far_refuge_rival_distance(g, pid, at).min(18);
+            let away = Self::far_refuge_from_rivals(g, &rivals, at).min(18);
             let fog = g.map.disk(at, 3).iter().filter(|next| !explored.contains(next)).count();
             let land = g.map.disk(at, 3).iter().filter(|next| foreign.contains(next)).count().min(6);
             let near = g.map.disk(at, 3).iter().filter(|next| hints.contains(next)).count().min(4);
@@ -523,9 +477,6 @@ impl AdvancedAi {
             return None;
         }
         let from = g.units[&uid].pos;
-        if notes() && (g.turn - since) % 5 == 0 {
-            self.far_refuge_census(g, pid, uid, from);
-        }
         let (route, at) = self.far_refuge_lookout(g, pid, from, lookout)?;
         if lookout != Some(at) {
             note!("REFUGE search {} turn {} unit {uid} since {since} route {route} rival {} charted {}", g.players[pid].civ, g.turn, Self::far_refuge_rival_distance(g, pid, at), g.players[pid].explored.len());

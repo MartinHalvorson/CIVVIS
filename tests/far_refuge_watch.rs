@@ -9,11 +9,11 @@ const GAMES: &str =
     --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 \
     --rival-live-yields --rival-peace-rate 65 --rival-victory-pace 700 --turns 152 --trace \
     --rival-statue 100:89-116 --deployment-genome --target-mix diplomatic --assigned-lanes-stay \
-    --games 20 --start-seed 1226300000 --far-refuge 45,12,45,7,11 --jobs 2 --quiet";
+    --games 24 --start-seed 1226300000 --far-refuge 45,12,45,7,11 --jobs 4 --quiet";
 
 #[test]
 fn far_refuge_settlers_are_watched() {
-    let arms = [("raider2", "2"), ("raider0", "0.5")];
+    let arms = [("rule", "2")];
     let playing: Vec<_> = arms
         .iter()
         .map(|(arm, more)| {
