@@ -261,25 +261,40 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped)
+local function pace(fps, perTick, scale, capped, warm, report)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
     assert(h.scheduler.start({1}))
     local draw = 1 / fps
-    for i=1,4 do h.frame(draw*scale) end
+    for i=1,4 do h.frame(scale/(warm or fps)) end
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
+    local previous, carried, quiet = draw, 0, 0
+    if report=="fine" then h.delay = perTick*scale end
     for index, work in ipairs({93993, 160026, 82175}) do
         local frame = index-1
         h.response, h.work = "118\t"..frame.."\t0\n", work
         agent.send("state", {turn=118,frame=frame})
         repeat
             local before = h.ticks or 0
-            h.frame(dt*scale)
+            local shown = dt
+            if report=="late" then
+                shown, previous = previous, dt
+            elseif report=="uneven" then
+                -- The same two draws, reported as a long and a short frame.
+                if carried==0 then
+                    carried=math.min(0.029, dt*0.66)
+                    shown=dt-carried
+                else
+                    shown, carried=dt+carried, 0
+                end
+            end
+            h.frame(shown*scale)
             assert(h.live(), "slow rendering starved the planner at "..fps.." Hz")
             local ticks = h.ticks-before
             assert(ticks <= 1536)
+            if ticks==0 then quiet=quiet+1 end
             local spent = ticks*perTick
             longest = math.max(longest,spent)
             dt = capped and math.max(draw,spent) or draw+spent
@@ -289,7 +304,7 @@ local function pace(fps, perTick, scale, capped)
         total = total+work
         assert(h.ticks == total and #h.inputs == index)
     end
-    return elapsed,longest
+    return elapsed,longest,quiet
 end
 for _, scale in ipairs({1,3}) do
     local elapsed, slice = pace(30,0.00004,scale,false)
@@ -300,6 +315,20 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 30 and slice < 0.072)
     elapsed, slice = pace(15,0.00008,scale,false)
     assert(elapsed < 110 and slice < 0.043)
+end
+
+-- The camera was drawing at 60 Hz before the seat opened. A change
+-- during a decision must not spend the two-minute limit on tiny batches.
+for _, scale in ipairs({1,3}) do
+    local elapsed, slice, quiet = pace(24,0.00006,scale,false,60)
+    assert(elapsed < 65 and slice < 0.04 and quiet==5)
+    elapsed, slice, quiet = pace(12,0.00008,scale,false,60,"late")
+    assert(elapsed < 110 and slice < 0.05 and quiet==5)
+    elapsed, slice, quiet = pace(30,0.00004,scale,false,60,"uneven")
+    assert(elapsed < 45 and slice < 0.04 and quiet==5)
+    -- A clock that advances inside each callback needs no quiet frames.
+    elapsed, slice, quiet = pace(24,0.00008,scale,false,60,"fine")
+    assert(elapsed < 80 and slice < 0.025 and quiet==0)
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.

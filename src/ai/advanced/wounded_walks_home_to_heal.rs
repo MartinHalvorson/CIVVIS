@@ -114,6 +114,135 @@ impl AdvancedAi {
             walk_turns,
         })
     }
+
+    /// Prevent wounded embarked land units and non-explorer combat ships from
+    /// freezing forever on zero-heal neutral/hostile water
+    /// (`plays_planning_rules`). When every safe tile in 1-turn reach heals 0,
+    /// step toward the nearest reachable friendly water (for ships) or own city
+    /// / explored passable shore (for embarked land units) that actually heals.
+    pub(super) fn wounded_leaves_zero_heal_water(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        safe: &[(i32, i32, Pos)],
+    ) -> Option<HomeHeal> {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        let spec = &g.rules.units[unit.kind];
+        if spec.domain.as_deref() == Some("air") {
+            return None;
+        }
+        let on_water = g.map.get(unit.pos).is_some_and(|t| g.rules.is_water(t));
+        if !on_water {
+            return None;
+        }
+        let deficit = RETURN_HP - unit.hp;
+        if deficit <= 0 {
+            return None;
+        }
+        let here_rate = -safe.first()?.0;
+        if here_rate > 0 {
+            return None;
+        }
+        let sea = spec.domain.as_deref() == Some("sea");
+        let moves = g.unit_max_moves(uid).max(1.0);
+        let mut best: Option<(i32, i32, Pos, i32, i32)> = None;
+        let mut consider = |dest: Pos| {
+            let rate = g.unit_heal_rate_at(uid, dest);
+            if rate <= 0 {
+                return;
+            }
+            let dist = g.wdist(unit.pos, dest);
+            let walk_turns = (f64::from(dist) / moves).ceil() as i32;
+            let cost = walk_turns + turns_to_heal(deficit, rate);
+            let better = best.is_none_or(|(old_cost, old_dist, old_dest, _, _)| {
+                (cost, dist, dest) < (old_cost, old_dist, old_dest)
+            });
+            if better {
+                best = Some((cost, dist, dest, rate, walk_turns));
+            }
+        };
+
+        if sea {
+            for city in g.cities.values().filter(|c| c.owner == pid) {
+                for &pos in &city.owned_tiles {
+                    if g.map
+                        .get(pos)
+                        .is_some_and(|t| g.rules.is_water(t) && g.rules.is_passable(t))
+                    {
+                        consider(pos);
+                    }
+                }
+            }
+        } else {
+            for city in g.cities.values().filter(|c| c.owner == pid) {
+                consider(city.pos);
+            }
+            for pos in g.wdisk(unit.pos, 10) {
+                if !g.players[pid].explored.contains(&pos) {
+                    continue;
+                }
+                let Some(tile) = g.map.get(pos) else {
+                    continue;
+                };
+                if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
+                    continue;
+                }
+                if g.unit_ids_at(pos)
+                    .iter()
+                    .any(|other| g.units.get(other).is_some_and(|u| u.owner != pid))
+                {
+                    continue;
+                }
+                consider(pos);
+            }
+        }
+
+        let (_, now, dest, home_rate, walk_turns) = best?;
+        let stand = safe
+            .iter()
+            .filter(|&&(_, _, tile)| {
+                g.wdist(tile, dest) < now
+                    && g.map
+                        .get(tile)
+                        .is_some_and(|t| g.rules.is_passable(t) && (!sea || g.rules.is_water(t)))
+            })
+            .min_by_key(|&&(neg_rate, dist, tile)| (g.wdist(tile, dest), neg_rate, dist, tile))
+            .map(|&(_, _, tile)| tile)?;
+        Some(HomeHeal {
+            stand,
+            city: dest,
+            here_rate,
+            home_rate,
+            walk_turns,
+        })
+    }
+
+    /// Fallback for a wounded embarked recon unit stranded mid-ocean with no
+    /// explored healing land in reach: sail on instead of fortifying forever at
+    /// 0 healing per turn.
+    pub(super) fn wounded_embarked_recon_sails_on(
+        &self,
+        g: &Game,
+        uid: u32,
+        safe: &[(i32, i32, Pos)],
+    ) -> bool {
+        if !self.plays_planning_rules() || self.base.minor || self.base.barb {
+            return false;
+        }
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let spec = &g.rules.units[unit.kind];
+        spec.domain.as_deref() != Some("sea")
+            && spec.domain.as_deref() != Some("air")
+            && spec.promotion_class == "recon"
+            && g.map.get(unit.pos).is_some_and(|t| g.rules.is_water(t))
+            && safe.first().is_some_and(|&(neg_rate, _, _)| -neg_rate <= 0)
+    }
 }
 
 #[cfg(test)]

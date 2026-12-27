@@ -71,6 +71,32 @@ reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
+## Optional game modes
+
+The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
+optional modes switched on is played by the same planner, and this is what it
+makes of each mode:
+
+* **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
+  the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
+  rival never raids, hires, bribes, ransoms or incites a clan.
+* **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). It builds no
+  traps or barricades and starts no project to control zombies.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
+  technology the game has revealed. A civic is chosen from the ordinary tree,
+  and Civ VI's own route leads there.
+* **Monopolies and Corporations.** It builds Industries. It founds no
+  Corporation and makes no Products.
+* **Heroes & Legends** and **Secret Societies.** It recruits no Hero and joins
+  no Society. Another player's Hero or Vampire counts as an ordinary soldier.
+* **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
+  cards alone.
+
+This was read from the game's files and is tested on small models of its rules.
+A game with each mode inside Civ VI is still to be played
+([how to](#isolated-game-check-on-macos)).
+
 ## Building a release
 
 Use a pinned checkout with Python, Node.js, Cargo, the Rust
@@ -262,6 +288,8 @@ aggregate results leave the scratch profiles.
 
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
+`--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
+mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
