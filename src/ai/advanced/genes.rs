@@ -4200,6 +4200,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `fleet-threat-triggers-defense-tech`: include visible hostile warships
+    // in wartime home-reach & defense-lifeline threat checks (previously
+    // filtered out `Some("sea")`, leaving coastal cities blind to Ironclads
+    // and Frigates) plus a peacetime Industrial `Ballistics`/`Steel`
+    // deterrent when facing a >= 1.35x military-power non-allied major.
+    // Opt-in; see `advanced/fleet_threat_triggers_defense_tech.rs`.
+    Gene { tag: "fleet-threat-triggers-defense-tech", field: "fleet_threat_triggers_defense_tech", kind: Kind::OptIn, enable: AdvancedAi::enable_fleet_threat_triggers_defense_tech, disable: AdvancedAi::disable_fleet_threat_triggers_defense_tech },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.
