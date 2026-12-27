@@ -41,14 +41,18 @@ fn encircling_cliques_share_theater_strength_and_advance_instead_of_holding() {
         .buildings
         .push(crate::name!("walls"));
     g.spawn_test_unit("knight", 1, target_pos);
-    g.spawn_test_unit("knight", 1, (target_pos.0 + 1, target_pos.1));
     g.spawn_test_unit("knight", 1, (target_pos.0 - 1, target_pos.1));
+    g.spawn_test_unit("knight", 1, (target_pos.0, target_pos.1 - 1));
+    // Civilian spotter reveals the enemy city and garrison (sight=2) without
+    // joining any military force group or contributing combat strength.
+    g.spawn_test_unit("builder", 0, (target_pos.0, target_pos.1 - 2));
 
     let west_a = g.spawn_test_unit("knight", 0, (12, 10));
     let west_b = g.spawn_test_unit("knight", 0, (12, 9));
     let east_a = g.spawn_test_unit("knight", 0, (20, 10));
     let east_b = g.spawn_test_unit("knight", 0, (20, 11));
     assert!(g.wdist((12, 10), (20, 10)) > 6);
+    assert!(g.sees(&g.player_vision_frame(0), target_pos));
 
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
