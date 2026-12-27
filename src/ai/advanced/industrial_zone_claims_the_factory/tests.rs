@@ -548,14 +548,20 @@ fn power_grid_claims_all_fuels_and_high_iz_covers_non_science_oil_and_spaceport_
     let (mut sp_game, sp_ranked) = industrial_empire(94_110);
     let covered = sp_ranked[0];
     let neighbor = sp_ranked[1];
-    let pos0 = sp_game.cities[&covered].pos;
-    sp_game.cities.get_mut(&neighbor).unwrap().pos = (pos0.0 + 3, pos0.1);
-    sp_game
-        .cities
-        .get_mut(&neighbor)
-        .unwrap()
-        .buildings
-        .push(crate::name!("factory"));
+    // Give every city except `covered` a Factory and place `covered` within
+    // regional range of `neighbor`'s Industrial Zone so `factory_new_reach == 0`.
+    let neighbor_origin = industry_origin(&sp_game, &sp_game.cities[&neighbor]);
+    for &cid in &sp_ranked {
+        if cid != covered {
+            sp_game
+                .cities
+                .get_mut(&cid)
+                .unwrap()
+                .buildings
+                .push(crate::name!("factory"));
+        }
+    }
+    sp_game.cities.get_mut(&covered).unwrap().pos = neighbor_origin;
     sp_game.players[0].techs.insert(crate::name!("rocketry"));
     install_test_district(&mut sp_game, covered, "spaceport");
     assert_eq!(
