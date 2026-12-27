@@ -2881,7 +2881,10 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         self.assertIn("params[UnitOperationTypes.PARAM_X] = x;", block)
         self.assertIn("params[UnitOperationTypes.PARAM_Y] = y;", block)
         self.assertIn("refuseWarStarter", block)
-        self.assertIn("canOperate(unit, hash, params)", block)
+        self.assertIn("if not operate(unit, hash, params) then return false", block)
+        operate = source.split("local function operate(unit, hash, params)", 1)[1].split("\nend\n", 1)[0]
+        self.assertLess(operate.index("if not canOperate(unit, hash, params) then return false"),
+                        operate.index("UnitManager.RequestOperation(unit, hash, params)"))
 
     def test_a_carrier_launch_names_the_weapon_and_the_war_it_would_start(self) -> None:
         """`Base/Assets/UI/WorldInput.lua:2143` and `:2162-2168`."""

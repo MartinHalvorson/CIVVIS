@@ -4959,8 +4959,15 @@ fn serve_opening_at_pace(
     initially_paused: bool,
     pace_ms: u64,
 ) {
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .unwrap_or_else(|e| panic!("cannot bind port {port}: {e}"));
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|error| {
+        let said = http::no_port(port, &error);
+        // A test's thread fails alone; a program says it and ends.
+        if cfg!(test) {
+            panic!("{said}");
+        }
+        eprintln!("{said}");
+        std::process::exit(1)
+    });
     let actual = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{actual}/");
     let mut session = match opening {

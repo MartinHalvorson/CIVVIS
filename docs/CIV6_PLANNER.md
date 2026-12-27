@@ -67,6 +67,28 @@ Keep the report outside the mod. The separate
 [Workshop staging and release procedure](CIV6_WORKSHOP.md#building-and-checking-the-item)
 uses the same gate for `vdf`. The build itself never uploads anything.
 
+### Reusing the pages tested with the site
+
+On a manual `wasm-qualify` run on `main`, leave **Engine source** blank and
+select **Keep the tested Workshop Lua**. A successful run keeps the generated
+pages and reports for three days. In a checkout of that run's exact commit,
+with GitHub CLI signed in to the trusted repository, replace the `--refresh`
+command above with
+
+```sh
+python3 tools/workshop_planner.py --from-run "$RUN_ID" > /tmp/CivvisPlannerReport.json
+```
+
+Use the numeric Actions run ID. This checks the revision, source fingerprint,
+recorded decisions, site comparison and page hashes before replacing the
+local cache. A missing or mismatched artifact stops the command and leaves
+the old cache alone. Stop packaging if it fails. Use the local build above
+when a fresh compilation is intended. The two compilers may produce different
+page hashes even from identical sources. Both paths still require the build,
+verification and live site check before a Steam upload.
+
+### What the build checks
+
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
 2. Run every plan on every `live_mirror*events.jsonl` recording in
