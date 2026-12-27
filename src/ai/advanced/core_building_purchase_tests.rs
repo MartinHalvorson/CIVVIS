@@ -153,6 +153,7 @@ fn major_war_and_recovery_keep_gold_for_military_upgrades() {
 #[test]
 fn outgunned_by_unfriendly_major_raises_deterrence_gold_floor() {
     let (mut g, cap, plan) = economy_board();
+    g.players[0].gold = 600.0;
     crate::game::install_test_district(&mut g, cap, "campus");
     let planning = AdvancedAi::targeting(VictoryTarget::Science);
     let calm_floor = planning.planning_core_building_gold_floor(&g, 0, &plan);
@@ -160,9 +161,16 @@ fn outgunned_by_unfriendly_major_raises_deterrence_gold_floor() {
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     let rival_pos = g.cities[&g.player_city_ids(1)[0]].pos;
-    g.spawn_unit("knight", 1, rival_pos);
-    g.spawn_unit("knight", 1, rival_pos);
+    for dx in 0..4 {
+        g.spawn_unit("knight", 1, (rival_pos.0 + dx, rival_pos.1));
+    }
     g.board_written();
+    assert!(
+        g.military_power(1) >= 1.35 * g.military_power(0).max(1.0),
+        "fixture: rival power ({}) should outgun player 0 ({})",
+        g.military_power(1),
+        g.military_power(0)
+    );
     let deterrence_floor = planning.planning_core_building_gold_floor(&g, 0, &plan);
     assert!(
         deterrence_floor >= calm_floor + g.game_speed.scale(300.0) - 1e-6,
