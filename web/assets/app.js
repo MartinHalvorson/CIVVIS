@@ -29915,6 +29915,25 @@ function empireCities() {
     empireGrid(cards, "You have founded no cities yet."));
 }
 
+// An empty slot leads to the cards that fit it, or says there is none. The hand is below
+// the slots, on a phone a screen further down. A wildcard slot takes any card.
+const POLICY_KINDS = ["military", "economic", "diplomatic", "wildcard"];
+const fitsPolicySlot = (id, kind) => kind === "wildcard" || policySlotOf(id) === kind;
+function emptySlotCard(kind, ready, hand) {
+  const fits = ready.filter(id => fitsPolicySlot(id, kind)).length;
+  return empireCard({
+    title: "Empty", kind: `${kind} slot`, cls: `empty empire-slot-${kind}`,
+    note: fits ? "" : hand.some(id => fitsPolicySlot(id, kind)) ? "No card can be changed right now."
+      : "No card you have unlocked fits here.",
+    actions: fits ? [`<button onclick="showCardsFor('${kind}')">${fits} card${fits === 1 ? " fits" : "s fit"} ↓</button>`] : [],
+  });
+}
+function showCardsFor(kind) {
+  const card = document.querySelector("#empire-body .in-hand" + (kind === "wildcard" ? "" : `.empire-slot-${kind}`));
+  if (!card) return;
+  card.scrollIntoView({block: "start"});
+  card.querySelector("button").focus({preventScroll: true});
+}
 function empireGovernment() {
   const me = state.me;
   const anarchy = me.anarchy_turns || 0;
@@ -29946,7 +29965,7 @@ function empireGovernment() {
   // first; whatever is left over lands in the wildcards, which take anything.
   const slots = me.policy_slots || {};
   const frames = [];
-  for (const kind of ["military", "economic", "diplomatic", "wildcard"])
+  for (const kind of POLICY_KINDS)
     for (let i = 0; i < (slots[kind] || 0); i++) frames.push({kind, policy: null});
   const held = [...(me.policies || [])];
   for (const frame of frames) {
@@ -29968,11 +29987,12 @@ function empireGovernment() {
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
+  const hand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id));
+  // The cards of one kind stand together, in the order of the slots.
+  const ready = legalFor("slot_policy").sort((a, b) =>
+    POLICY_KINDS.indexOf(policySlotOf(a.policy)) - POLICY_KINDS.indexOf(policySlotOf(b.policy)));
   const frameCards = frames.map(frame => {
-    if (!frame.policy) return empireCard({
-      title: "Empty", kind: `${frame.kind} slot`, cls: `empty empire-slot-${frame.kind}`,
-      note: "Slot a card below.",
-    });
+    if (!frame.policy) return emptySlotCard(frame.kind, ready.map(a => a.policy), hand);
     const spec = policySpec(frame.policy);
     const drop = unslot.get(frame.policy);
     const worth = ledger ? policyWorthHtml(worthOf.get(frame.policy)) : "";
@@ -29986,11 +30006,11 @@ function empireGovernment() {
     });
   });
 
-  const slottable = legalFor("slot_policy").map(a => {
+  const slottable = ready.map(a => {
     const spec = policySpec(a.policy);
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
-      cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
+      cls: `in-hand empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
       actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
@@ -29999,7 +30019,7 @@ function empireGovernment() {
   const known = new Set(me.civics || []);
   const others = Object.entries(RULES.governments || {})
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
-  const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
+  const inHand = hand.length;
   return empireGroup("Government", current, empireGrid(govs, over ||
       (others ? me.government_change_cost > 0
         ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
@@ -30868,6 +30888,7 @@ function cancelSitePick() {
 function chooseSite(pos) {
   const action = sitePick.sites.get(key(pos));
   if (!action) return;
+  if (sitePick.citizens && action.swap) { swapCityTile(sitePick.cityId, action.swap); return; }
   if (sitePick.citizens) { toggleCitizenLock(sitePick.cityId, pos); return; }
   if (sitePick.queue) {
     // Chosen for the queue: the order keeps its tile and waits its turn, and
@@ -30934,6 +30955,10 @@ function beginCitizenPick(cityId, said) {
     sites.set(key(slot.pos), {pos: slot.pos, specialist: slot.family, slots: slot.slots,
       held: slot.placed, seated: seatedIn(slot.family)});
   }
+  // A tile another city of the player's would hand over.
+  const swaps = state.legal_actions.filter(action =>
+    action.type === "swap_tile" && action.city === cityId);
+  for (const swap of swaps) sites.set(key(swap.pos), {pos: swap.pos, swap});
   const placed = new Set((city.citizens.locked || []).map(key));
   sitePick = {cityId, citizens: true, lens: sitePick ? sitePick.lens : mapLens, sites,
     worked: new Set(city.citizens.worked_tiles.map(key)), placed};
@@ -30944,12 +30969,17 @@ function beginCitizenPick(cityId, said) {
     (inDistricts ? `, ${inDistricts} in districts` : "") +
     (placed.size ? `, ${placed.size} placed by hand (ringed)` : "") +
     ` · press a tile to place a citizen there or release one` +
-    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "");
+    ((city.citizens.specialist_slots || []).length ? `, a district to seat a specialist` : "") +
+    (swaps.length ? `, a tile marked ⇄ to take it from your other city` : "");
   document.getElementById("site-pick").hidden = false;
   document.body.classList.add("site-picking");
   if (arriving) centerOn(city.pos);
   modeline(); draw(); drawUbar();
   return true;
+}
+// Civilization VI's Swap Tile: this city takes a tile from another of the player's.
+function swapCityTile(cityId, swap) {
+  send(swap).then(() => { if (sitePick && sitePick.citizens) beginCitizenPick(cityId); });
 }
 async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) return;
   const city = state.cities.find(candidate => candidate.id === cityId);
@@ -30974,6 +31004,17 @@ async function toggleCitizenLock(cityId, pos) { if (window.civvisSeatHandsOff) r
 function markCitizenPick(site, x, y, size) {
   if (!sitePick.citizens) return;
   const slot = sitePick.sites.get(site);
+  if (slot && slot.swap) {
+    cx.save();
+    cx.beginPath(); cx.arc(x, y, size * .5, 0, Math.PI * 2);
+    cx.fillStyle = "#0b0f0ecc"; cx.fill();
+    cx.fillStyle = "#9fd0ff";
+    cx.font = `800 ${size * .8}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.fillText("⇄", x, y + size * .04);
+    cx.restore();
+    return;
+  }
   if (slot && slot.specialist) {
     // A district reads as seated of slots, ringed while any are held by hand.
     cx.save();
@@ -31782,8 +31823,10 @@ function drawUbar() {
   }
   const u = sel;
   const linked = u.linked_to !== null && u.linked_to !== undefined;
-  const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
-  const escortName = escortPeer ? titleCase(escortPeer.type) : null;
+  // A leader's link names the first of those it leads, and theirs name the leader.
+  const escortPeers = linked ? state.units.filter(candidate => candidate.id !== u.id &&
+    [candidate.id, candidate.linked_to].includes(u.linked_to) || candidate.linked_to === u.id) : [];
+  const escortName = escortPeers.map(peer => titleCase(peer.type)).join(" and ") || null;
   const noCity = noCityHereWords(u);
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
@@ -31829,6 +31872,14 @@ function drawUbar() {
     }
     if (a.type === "build_railroad")
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+    if (a.type === "build_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build road</button>`;
+    if (a.type === "pillage_road")
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage road</button>`;
+    if (a.type === "repair_road")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair road</button>`;
+    if (a.type === "remove_improvement")
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Remove improvement</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;

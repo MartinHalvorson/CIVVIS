@@ -703,8 +703,8 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || self.players[other].is_barbarian
-            || self.players[pid].is_barbarian
+            || !self.players[other].is_major()
+            || !self.players[pid].is_major()
             || self.is_at_war(pid, other)
             || self.are_friends(pid, other)
             || self.alliance_with(pid, other).is_some()

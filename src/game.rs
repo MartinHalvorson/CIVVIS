@@ -600,6 +600,8 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Formations of three and four units. See `game/formations.rs`.
+mod formations;
 /// Whose land, and whose tile, a combat row asks about. See
 /// `game/friendly_ground.rs`.
 mod friendly_ground;
@@ -795,6 +797,8 @@ mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
+/// One city hands a tile to another of the same empire. See `game/tile_swap.rs`.
+mod tile_swap;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
@@ -945,6 +949,9 @@ mod governor_runtime_tests;
 
 #[cfg(test)]
 mod action_family_tests;
+
+#[cfg(test)]
+mod any_order_tests;
 
 #[cfg(test)]
 mod arena_only_the_fighting_tests;
@@ -2537,6 +2544,9 @@ impl KeptThreatReach {
         let Some(mover) = g.units.get_shared(&uid) else {
             return false;
         };
+        if g.further_passengers(mover).next().is_some() {
+            return false;
+        }
         let peer = mover.linked_to.and_then(|peer| g.units.get_shared(&peer));
         let movers_hold = match (self.movers.as_slice(), peer) {
             ([kept], None) => same(kept, mover),
@@ -3957,6 +3967,8 @@ enum MovesCap {
     Peer(u32),
     /// The slower of the unit's own and the linked peer's.
     Min(u32),
+    /// The slowest of a formation of three or four.
+    Slowest,
 }
 
 /// The terms of [`Game::formation_enters_enemy_zoc`] which name the formation
@@ -10035,6 +10047,12 @@ pub enum Action {
         #[serde(default)]
         cost: f64,
     },
+    /// `CITYCOMMAND_SWAP_TILE_OWNER`: `city` takes a tile from another city of the same
+    /// empire, for nothing.
+    SwapTile {
+        city: u32,
+        pos: Pos,
+    },
     Research {
         tech: Name,
     },
@@ -10298,6 +10316,23 @@ pub enum Action {
     BuildRailroad {
         unit: u32,
     },
+    /// A Military Engineer spends a build charge on the best road there is for its
+    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    BuildRoad {
+        unit: u32,
+    },
+    /// A soldier wrecks the road under it, for the Movement of any pillage and no loot.
+    PillageRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge mends the pillaged road under it and keeps the charge.
+    RepairRoad {
+        unit: u32,
+    },
+    /// Whatever has a build charge clears the improvement under it and keeps the charge.
+    RemoveImprovement {
+        unit: u32,
+    },
     EncampmentStrike {
         city: u32,
         target: Pos,
@@ -10367,6 +10402,7 @@ impl Action {
                 | Action::Trade { .. }
                 | Action::CongressVote { .. }
                 | Action::CallSpecialSession { .. }
+                | Action::SwapTile { .. }
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
@@ -10948,7 +10984,8 @@ impl ActionFamilies {
     /// `Produce`, `Buy`, `BuyBuilding`, `BuyDistrict` and `BuyPlot` in each city.
     pub const PURCHASES: ActionFamilies = ActionFamilies(4);
     /// Governments, policies, governors, religion, great people, envoys,
-    /// trade routes and WMD strikes — the major-only management block.
+    /// tiles swapped between cities, trade routes and WMD strikes — the
+    /// major-only management block.
     pub const EMPIRE: ActionFamilies = ActionFamilies(8);
     /// Incoming deals, quick offers to make, dedications and congress ballots.
     /// Valuing offers is the single most expensive block of the enumeration.
@@ -15658,8 +15695,7 @@ impl Game {
                 for member in self.company_of(uid) {
                     self.relocate(member, anchor);
                 }
-                let peer = self.units[&uid].linked_to;
-                for walker in std::iter::once(uid).chain(peer) {
+                for walker in self.formation_of(uid) {
                     self.units.update_in_place(&walker, |unit| {
                         // It spent this turn's movement on the attempt either way,
                         // and a walk that reaches here has already paid for the

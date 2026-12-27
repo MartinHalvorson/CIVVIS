@@ -9146,8 +9146,8 @@ pub fn rebuild_from_state(
     }
 
     // Firaxis exposes formation membership as a count rather than a partner id. Its
-    // stacking rules make the partner unambiguous for the two-member formations
-    // CIVVIS creates: both members are on the same plot and report count > 1. Carry
+    // stacking rules make the partners unambiguous: all members are on the same plot
+    // and report count > 1. Carry
     // that observed state into the fresh mirror so the agent moves the escort next
     // turn instead of issuing LinkUnits forever.
     let uid_of_host = unit_ids
@@ -9164,7 +9164,7 @@ pub fn rebuild_from_state(
         if game.units[&first_uid].linked_to.is_some() {
             continue;
         }
-        let partner = state.units[index + 1..].iter().find_map(|second| {
+        let partners = state.units[index + 1..].iter().filter_map(|second| {
             if second.formation_count <= 1 || (second.x, second.y) != (first.x, first.y) {
                 return None;
             }
@@ -9174,10 +9174,11 @@ pub fn rebuild_from_state(
                 .is_none()
                 .then_some(second_uid)
         });
-        if let Some(second_uid) = partner {
-            game.units.get_mut(&first_uid).unwrap().linked_to = Some(second_uid);
-            game.units.get_mut(&second_uid).unwrap().linked_to = Some(first_uid);
-        }
+        let others = first.formation_count as usize - 1;
+        let party: Vec<u32> = std::iter::once(first_uid)
+            .chain(partners.take(others))
+            .collect();
+        game.bind_formation(&party);
     }
 
     // `state.rivals` is met-gated, so use each rival's original Firaxis id to

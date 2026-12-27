@@ -37,6 +37,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::BuyBuilding { .. } => "buy_building",
         Action::BuyDistrict { .. } => "buy_district",
         Action::BuyPlot { .. } => "buy_plot",
+        Action::SwapTile { .. } => "swap_tile",
         Action::Research { .. } => "research",
         Action::Civic { .. } => "civic",
         Action::DeclareWar { .. } => "declare_war",
@@ -108,5 +109,9 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::PriorityTarget { .. } => "priority_target",
         Action::Upgrade { .. } => "upgrade",
         Action::BuildRailroad { .. } => "build_railroad",
+        Action::BuildRoad { .. } => "build_road",
+        Action::PillageRoad { .. } => "pillage_road",
+        Action::RepairRoad { .. } => "repair_road",
+        Action::RemoveImprovement { .. } => "remove_improvement",
     }
 }

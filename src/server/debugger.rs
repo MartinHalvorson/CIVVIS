@@ -151,6 +151,7 @@ impl Layer {
             | Action::BuyBuilding { .. }
             | Action::BuyDistrict { .. }
             | Action::BuyPlot { .. }
+            | Action::SwapTile { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
             | Action::LiberateCity { .. }

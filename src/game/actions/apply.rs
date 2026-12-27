@@ -53,6 +53,10 @@ impl Action {
                 | Action::TradeRoute { .. }
                 | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
+                | Action::BuildRoad { .. }
+                | Action::PillageRoad { .. }
+                | Action::RepairRoad { .. }
+                | Action::RemoveImprovement { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
                 | Action::CondemnHeretic { .. }
@@ -193,6 +197,11 @@ impl Game {
             | Action::Pillage { unit }
             | Action::RepairImprovement { unit }
             | Action::ClearContamination { unit }
+            | Action::BuildRailroad { unit }
+            | Action::BuildRoad { unit }
+            | Action::PillageRoad { unit }
+            | Action::RepairRoad { unit }
+            | Action::RemoveImprovement { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
             | Action::Paradrop { unit, .. }
@@ -353,6 +362,7 @@ impl Game {
                 currency,
             } => self.do_buy_district(pid, *city, district, *pos, currency),
             Action::BuyPlot { city, pos, .. } => self.do_buy_plot(pid, *city, *pos),
+            Action::SwapTile { city, pos } => self.do_swap_tile(pid, *city, *pos),
             Action::Research { tech } => self.do_research(pid, tech),
             Action::Civic { civic } => self.do_civic(pid, civic),
             Action::DeclareWar { player } => self.do_declare_war(pid, *player),
@@ -483,6 +493,10 @@ impl Game {
             Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
+            Action::BuildRoad { unit } => self.do_build_road(pid, *unit),
+            Action::PillageRoad { unit } => self.do_pillage_road(pid, *unit),
+            Action::RepairRoad { unit } => self.do_repair_road(pid, *unit),
+            Action::RemoveImprovement { unit } => self.do_remove_improvement(pid, *unit),
             Action::EncampmentStrike { city, target } => {
                 self.do_encampment_strike(pid, *city, *target)
             }

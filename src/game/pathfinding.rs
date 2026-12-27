@@ -4451,6 +4451,10 @@ impl Game {
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
+        // Kept for one unit or a pair.
+        if self.further_passengers(mover).next().is_some() {
+            return None;
+        }
         let peer = mover
             .linked_to
             .and_then(|peer| self.units.get_shared(&peer));
