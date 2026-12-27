@@ -39,6 +39,10 @@ pub(in crate::ai::advanced) struct Job {
 /// citizen who works the tile, or would move to it once it is laid, and what
 /// a resource it opens brings the empire.
 pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
+    jobs_with_synergy(g, pid, false)
+}
+
+fn jobs_with_synergy(g: &Game, pid: usize, synergize: bool) -> Vec<Job> {
     let _memo = g.query_memo();
     let price = |yields| returns::worth(yields, returns::LEARNING);
     let cities = g.player_city_ids(pid);
@@ -91,6 +95,20 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                     _ => 0.0,
                 }
             };
+            if synergize && tile.pillaged {
+                if let Some(imp) = tile.improvement {
+                    let base = price(g.improvement_yield_change(pid, *pos, imp)).max(1.5);
+                    let housing = 0.5 * g.rules.improvements[&imp].housing;
+                    let gain = (base + housing + opens(imp))
+                        * super::super::production_first_crews_repair_and_synergize::REPAIR_CHARGE_PRIORITY;
+                    found.push(Job {
+                        at: *pos,
+                        lay: imp,
+                        gain,
+                    });
+                    continue;
+                }
+            }
             let job = g
                 .valid_builder_improvements(pid, *pos)
                 .into_iter()
@@ -106,10 +124,17 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                         .min(adds)
                     };
                     let housing = 0.5 * g.rules.improvements[&lay].housing;
+                    let synergy = if synergize {
+                        super::super::production_first_crews_repair_and_synergize::crew_synergy_bonus(
+                            g, pid, city, *pos, lay,
+                        )
+                    } else {
+                        0.0
+                    };
                     Job {
                         at: *pos,
                         lay,
-                        gain: collected + housing + opens(lay),
+                        gain: collected + housing + opens(lay) + synergy,
                     }
                 })
                 .max_by(|a, b| a.gain.total_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
@@ -220,9 +245,11 @@ impl AdvancedAi {
     /// them asks every city where its citizens stand, and a Builder's step
     /// does not change the answer.
     pub(super) fn production_first_job(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
+        let synergize =
+            self.production_first_crews_repair_and_synergize && self.plays_planning_rules();
         let listed = match self.production_first_jobs.take() {
             Some((turn, listed)) if turn == g.turn => listed,
-            _ => jobs(g, pid),
+            _ => jobs_with_synergy(g, pid, synergize),
         };
         let job = self.production_first_pick(g, pid, uid, &listed);
         self.production_first_jobs = Some((g.turn, listed));
@@ -329,14 +356,19 @@ impl AdvancedAi {
         }
         self.builder_targets.remove(&uid);
         self.production_first_jobs = None;
-        g.apply(
-            pid,
-            &Action::Improve {
+        let repair_pillaged = self.production_first_crews_repair_and_synergize
+            && self.plays_planning_rules()
+            && g.map
+                .get(job.at)
+                .is_some_and(|t| t.improvement.is_some() && t.pillaged);
+        let action = if repair_pillaged {
+            Action::RepairImprovement { unit: uid }
+        } else {
+            Action::Improve {
                 unit: uid,
                 improvement: job.lay,
-            },
-        )
-        .is_ok()
-        .then_some(true)
+            }
+        };
+        g.apply(pid, &action).is_ok().then_some(true)
     }
 }
