@@ -1549,6 +1549,10 @@ impl AdvancedAi {
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
+        // `city-directives-focus-bottleneck-builds`: focus Production on
+        // bottleneck queues and Housing-capped cities after queues settle.
+        // Exact no-op with the gene off.
+        self.focus_bottleneck_city_directives(g, pid);
         if g.winner.is_none() && g.current == pid {
             g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);

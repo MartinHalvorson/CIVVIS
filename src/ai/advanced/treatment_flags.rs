@@ -458,6 +458,11 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `city-directives-focus-bottleneck-builds`: focus
+        /// citizen directives on Production for Spaceports, Space Projects,
+        /// Wonders, wartime Walls, under-fire cities, and Housing-capped
+        /// cities; see `advanced/city_directives_focus_bottleneck_builds.rs`.
+        city_directives_focus_bottleneck_builds => enable_city_directives_focus_bottleneck_builds, disable_city_directives_focus_bottleneck_builds;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see

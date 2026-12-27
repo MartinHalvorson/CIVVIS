@@ -73,6 +73,9 @@ mod purchases_and_founds_go_once_a_turn;
 
 /// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
 mod city_centre;
+/// `city-directives-focus-bottleneck-builds`: see
+/// `advanced/city_directives_focus_bottleneck_builds.rs`.
+mod city_directives_focus_bottleneck_builds;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -5868,6 +5871,11 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `city-directives-focus-bottleneck-builds`: focus citizen directives on
+    /// Production for Spaceports, Space Projects, Wonders, wartime Walls,
+    /// under-fire cities, and Housing-capped cities. See
+    /// `advanced/city_directives_focus_bottleneck_builds.rs`. Off by default.
+    city_directives_focus_bottleneck_builds: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -11858,6 +11866,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            city_directives_focus_bottleneck_builds: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
