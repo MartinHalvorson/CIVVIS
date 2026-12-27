@@ -439,13 +439,17 @@ mod tests {
         );
 
         // Once `synthetic_technocracy` is owned and `exodus_imperative` is open,
-        // pick it for `future_victory_science`.
+        // route along its (potentially shuffled Future-era) prerequisite path.
         g.players[0]
             .civics
             .insert(crate::name!("synthetic_technocracy"));
-        assert_eq!(
-            ai.civic_to_adopt(&g, 0, &plan),
-            Some(crate::name!("exodus_imperative"))
+        assert_eq!(ai.science_lane_civic_goal(&g, 0), Some("exodus_imperative"));
+        let next = ai
+            .civic_to_adopt(&g, 0, &plan)
+            .expect("should pick a step toward exodus_imperative");
+        assert!(
+            ai.civic_leads_to(&g, &next, "exodus_imperative"),
+            "expected step leading to exodus_imperative, got {next}"
         );
     }
 
