@@ -2111,6 +2111,9 @@ type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
 /// restarts it answers exactly as it always did.
 #[derive(Default)]
 struct SettlementAtlas {
+    /// Only the private controller forecasting a live queue after EndTurn.
+    /// Ordinary clones start with the default, including this flag.
+    production_preview: bool,
     turn: Option<u32>,
     map_epoch: u64,
     /// Changes each time the atlas accepts a new view. A scan borrowing
@@ -2159,7 +2162,7 @@ impl SettlementAtlas {
 
 /// The cities a settlement value can read, as `(id, position, owner)` in id
 /// order: every city but a rival's on ground `pid` has not explored. Only a
-/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// fog-honest seat keeps an atlas (in a turn or a queue preview), and
 /// its values read no other (`settlement_reads_city`), so a rival city coming
 /// into view restarts the values around it as a new city would.
 fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
@@ -19705,6 +19708,15 @@ impl AdvancedAi {
         self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
+    fn clone_for_production_preview(&self) -> Self {
+        let mut preview = self.clone();
+        // EndTurn has cleared the frame. Rank settlement sites in batches
+        // on this private board just as during the turn, without restoring
+        // any combat observations. The frozen seat reads different cities.
+        preview.settlement_atlas.get_mut().production_preview = self.battlefront_observation;
+        preview
+    }
+
     fn preview_production_on_seat(
         &self,
         g: &Game,
@@ -19715,7 +19727,7 @@ impl AdvancedAi {
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
-        let mut preview = self.clone();
+        let mut preview = self.clone_for_production_preview();
         let mut board = if after_end_turn {
             let mut board = g.clone_for_live_orders();
             board.current = pid;
