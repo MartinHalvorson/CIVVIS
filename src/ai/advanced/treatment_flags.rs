@@ -597,6 +597,9 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `liberation-prices-favor-suzerainty-and-grievances`: price Action::LiberateCity across all lanes by Diplomatic Favor, instant Suzerainty, Grievance relief, and doomed-loyalty escapes.
+        /// See `advanced/liberation_prices_favor_suzerainty_and_grievances.rs`.
+        liberation_prices_favor_suzerainty_and_grievances => enable_liberation_prices_favor_suzerainty_and_grievances, disable_liberation_prices_favor_suzerainty_and_grievances;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
