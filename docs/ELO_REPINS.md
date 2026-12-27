@@ -4133,3 +4133,16 @@ corrected engine measures **16,896 decisions /
 `0x52e3_7f0d_52d4_e0a2`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v158 (2026-12-26) — Spies, raids, growth and an empty treasury follow the shipped library
+
+A Spy's level counts in full in its missions, a raid pays by the raider's own technologies
+or civics, a city grows after its build, a project that can run once runs in one city at a
+time, and an empty treasury costs one unit a turn and not the dearest. A visitor listed them
+(#10766). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **16,896 decisions / `0x52e3_7f0d_52d4_e0a2`**. The
+corrected engine measures **16,753 decisions /
+`0x76e7_4a12_e748_9a70`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.

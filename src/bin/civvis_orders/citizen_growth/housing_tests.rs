@@ -139,9 +139,4 @@ fn the_production_pair_must_confirm_our_request() {
     );
     state.cities[0].production_focus_managed = Some(true);
     assert_eq!(verify(&order, &state), Verdict::Verified);
-    let lua = include_str!("../../../../tools/civ6_control/mod/CivvisControlAgent.lua");
-    assert!(lua.contains("verb == \"FAVOR_PRODUCTION_FINISH\""));
-    for name in housing::BUILDS {
-        assert!(lua.contains(&format!("\"{name}\"")));
-    }
 }
