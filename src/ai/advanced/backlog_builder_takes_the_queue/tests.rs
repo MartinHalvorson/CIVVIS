@@ -828,9 +828,10 @@ fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity()
 #[test]
 fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
-    let monument = building("monument");
-    game.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
-    let cost = game.item_cost_for_city(0, capital, &monument);
+    let warrior = unit("warrior");
+    assert!(game.can_produce(0, capital, &warrior));
+    game.cities.get_mut(&capital).unwrap().queue = vec![warrior.clone()];
+    let cost = game.item_cost_for_city(0, capital, &warrior);
     let target_prod = (cost / 2.5).max(12.0);
     let base_prod = game.city_yields(capital).production;
     std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
@@ -850,16 +851,16 @@ fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
     ai.enable_near_done_work_finishes();
     let plan = ai.assess(&game, 0);
     assert!(
-        ai.near_done_head_holds(&game, 0, capital, &plan, &monument),
-        "fixture: capital's near-done Monument is held by near-done-work-finishes"
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
     );
 
     let mut live_g = game.clone();
     ai.claim_backlog_builder(&mut live_g, 0, &plan);
     assert_eq!(
         live_g.cities[&capital].queue.first(),
-        Some(&monument),
-        "capital keeps its near-done Monument instead of wasting the 1/turn Builder claim"
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Builder claim"
     );
     assert_eq!(
         live_g.cities[&second].queue.first(),
