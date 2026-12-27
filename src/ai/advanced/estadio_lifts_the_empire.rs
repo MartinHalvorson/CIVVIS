@@ -173,7 +173,6 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     fn estadio_fixture() -> (Game, u32) {
         let mut g = Game::new_with(crate::game::GameOptions::new(2, 36, 24, 203_001, 250, 0));
