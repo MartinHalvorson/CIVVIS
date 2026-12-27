@@ -1,7 +1,7 @@
--- mirror::json_tape::lay(text, bytes, tape, words): the tokens of a JSON
--- object as words, by the rules written there. The string library finds a
--- whole name or number in one call, where the compiled form looks at every
--- byte. Zero for a text that is no such object, or does not fit.
+-- mirror::json_tape::lay(text, bytes, tape, words, names, bytes): the tokens
+-- of a JSON object as words, by the rules written there. The string library
+-- finds a whole name or number in one call, where the compiled form looks at
+-- every byte. Zero for a text that is no such object, or does not fit.
 do
     local byte, char, find, sub = string.byte, string.char, string.find, string.sub
     local atoms = {["true"]=24,["false"]=16,["null"]=8}
@@ -53,12 +53,16 @@ do
         _, more = find(s,"^[eE][%+%-]?%d+",e+1)
         return more or e
     end
-    function X.json_tape(m,a,n,tape,room)
+    function X.json_tape(m,a,n,tape,room,names,size)
         local s = text(m,a,n)
         local first = tape/4
         local top, o = first+room, first+1
-        -- The number of each key, and where each was found first.
-        local ids, from, length, count = {}, {}, {}, 0
+        -- The number of each name, and where the new ones were found first.
+        local ids, known, from, length, count = {}, 0, {}, {}, 0
+        for name in string.gmatch(size>0 and text(m,names,size) or "",'([^"]*)"') do
+            ids[name] = known
+            known = known+1
+        end
         -- Where each bracket was put down, and whether it opened an object.
         local open, object, depth, inside = {}, {}, 0, false
         local p = find(s,"[^ \t\r\n]")
@@ -82,7 +86,7 @@ do
                 end
                 local id = ids[key]
                 if not id then
-                    id = count
+                    id = known+count
                     count = count+1
                     ids[key], from[count], length[count] = id, p, #key
                 end

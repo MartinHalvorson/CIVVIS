@@ -36,9 +36,11 @@ class NoTape(Exception):
     """The text is none of the objects a tape takes."""
 
 
-def tape(text: bytes) -> list[int]:
-    """The words of `text` by a plain reading of the rules, or none."""
-    keys: dict[bytes, tuple[int, int]] = {}
+def tape(text: bytes, known: list[str] = []) -> list[int]:
+    """The words of `text` by a plain reading of the rules, or none, where the
+    `known` names have their numbers from earlier rows."""
+    names = [name.encode() for name in known]
+    new: list[int] = []
     words = [0]
 
     def must(match: re.Match[bytes] | None) -> re.Match[bytes]:
@@ -51,8 +53,11 @@ def tape(text: bytes) -> list[int]:
 
     def key(at: int) -> int:
         found = must(PLAIN.match(text, at))
-        keys.setdefault(found[0][1:-1], (at + 1, len(found[0]) - 2))
-        words.append(list(keys).index(found[0][1:-1]) * 8 + 4)
+        name = found[0][1:-1]
+        if name not in names:
+            names.append(name)
+            new.extend((at + 1, len(name)))
+        words.append(names.index(name) * 8 + 4)
         return behind_blanks(must(re.compile(rb":").match(text, behind_blanks(found.end()))).end())
 
     def bracket(at: int, depth: int) -> int:
@@ -110,15 +115,14 @@ def tape(text: bytes) -> list[int]:
             return []
     except NoTape:
         return []
-    words[0] = len(keys)
-    for place in keys.values():
-        words.extend(place)
-    return words
+    words[0] = len(new) // 2
+    return words + new
 
 
-def examples() -> list[str]:
+def examples() -> list[tuple[str, list[str]]]:
+    """Texts, each with the names known before it."""
     deep = "[" * (DEPTH - 1) + "]" * (DEPTH - 1)
-    return [
+    first = [
         '{}', ' {\t}\r\n', '{"a":{}}', '{"a":[]}', '{"a" : [ ] , "b":{ } }', '{"a":[[],[{}],{"a":[]}]}',
         '{"turn":80,"kind":"state","gold":-12,"none":0}', '{"a":99999999,"b":100000000,"c":-99999999,"d":-100000000}',
         '{"a":536870912,"b":4294967296,"c":-1743686858,"d":18446744073709551615,"e":18446744073709551616}',
@@ -136,10 +140,16 @@ def examples() -> list[str]:
         '{"a":"x', '{"a":"x\\"}', '{"a":"\\x"}', '{"a":"\\u12g4"}', '{"a":"\\u12"}', '{"a":"line\nbreak"}', '{"a":"\x01"}', '{"a\x1f":1}',
         '{"a":1}\x00', '{"a":\x001}', '{"a":\x0b1}', '\ufeff{"a":1}', '{"a":[' + deep + ']}', '{"a" "b"}', '{"a"::1}', '{1:2}', '{"a":1;"b":2}',
     ]
+    return [(text, []) for text in first] + [
+        ('{"x":1,"y":2}', ["x", "y"]), ('{"x":1,"y":2}', ["y", "z", "x"]), ('{"new":1,"y":2,"newer":3,"new":4}', ["x", "y"]),
+        ('{"":1,"é":2,"a b":3,"a":4}', ["é", "", "a b"]), ('{"":1}', [""]), ('{}', ["x"]), ('{"x":1', ["x"]),
+    ]
+
+
+NAMES = ["x", "y", "type", "turn", "yields", "RESOURCE_IRON", "a b", "é", "id"]
 
 
 def random_text(r: random.Random) -> bytes:
-    names = ["x", "y", "type", "turn", "yields", "RESOURCE_IRON", "a b", "é", "id"]
     blank = r.choice([[""], [""], ["", " "], ["", " ", "\n", "\t ", "\r\n"]])
 
     def space() -> str:
@@ -169,7 +179,7 @@ def random_text(r: random.Random) -> bytes:
         return fields(depth, one)
 
     def fields(depth: int, one: str) -> str:
-        rows = (f'"{r.choice(names)}"{space()}:{space()}{value(depth + 1)}' for _ in range(r.randrange(7)))
+        rows = (f'"{r.choice(NAMES)}"{space()}:{space()}{value(depth + 1)}' for _ in range(r.randrange(7)))
         return "{" + space() + one.join(rows) + space() + "}"
 
     made = (space() + fields(0, ",") + space()).encode()
@@ -189,15 +199,17 @@ CHECK = r"""
 local m=M.new()
 local draw=math.random
 math.randomseed(3)
-local function lay(text,want)
+local function lay(text,want,names)
     local at=4096+draw(0,3)
-    -- What stands around the text must not count.
+    local list=at+#text+8+draw(0,3)
+    -- What stands around the text and the names must not count.
     M.write(m,at-2,'"}'..text..'}]"1')
+    M.write(m,list-2,'"x'..names..'"y"')
     -- Enough room, too little, and just as much as is asked for at the most.
     for _,room in ipairs{#want+4+draw(0,9),draw(0,#want+3),#want+4} do
-        local tape=math.floor((at+#text+16)/4)+draw(0,3)
+        local tape=math.floor((list+#names+16)/4)+draw(0,3)
         for i=tape-1,tape+room+3 do m[i]=77 end
-        local got=X.json_tape(m,at,#text,tape*4,room)
+        local got=X.json_tape(m,at,#text,tape*4,room,#names>0 and list or 1,#names)
         if got~=0 or room>=#want+4 then
             if got~=#want then error(("%q: %d words, not %d"):format(text,got,#want)) end
             for i=1,got do
@@ -217,16 +229,16 @@ LONG = r"""
 local row='{"units":['..('{"x":12,"y":-3,"name":"UNIT_WARRIOR"},'):rep(2000).."0]}"
 steps=0
 M.write(m,4096,row)
-assert(X.json_tape(m,4096,#row,131072,#row/4)>16000 and steps>=#row/4/8+2000*4*2)
+assert(X.json_tape(m,4096,#row,131072,#row/4,1,0)>16000 and steps>=#row/4/8+2000*4*2)
 """
 
 
 class Tape(unittest.TestCase):
     def test_the_examples_are_what_the_rules_say(self):
         rows = json.loads(EXAMPLES.read_text(encoding="utf-8"))
-        self.assertEqual([row["text"] for row in rows], examples(), "write them anew with --examples")
+        self.assertEqual([(row["text"], row["names"]) for row in rows], examples(), "write them anew with --examples")
         for row in rows:
-            self.assertEqual(row["words"], tape(row["text"].encode()), row["text"][:200])
+            self.assertEqual(row["words"], tape(row["text"].encode(), row["names"]), row["text"][:200])
         self.assertGreater(sum(1 for row in rows if row["words"]), 20)
         self.assertGreater(sum(1 for row in rows if not row["words"]), 50)
 
@@ -251,10 +263,10 @@ class Tape(unittest.TestCase):
         module = bench.Builder(b"")
         name = b"_RNvNtNtCshmsjJ8Yu0Qy_6civvis6mirror9json_tape3lay"
         known = {}
-        for rust, arguments, result in ((name, 4, I32), (name, 3, I32), (name + b"_object", 4, I32), (name, 4, 0)):
+        for rust, arguments, result in ((name, 6, I32), (name, 4, I32), (name + b"_object", 6, I32), (name, 6, 0)):
             i = module.add((I32,) * arguments, result, [], b"\x41\0" if result else b"")
             module.names[i] = rust
-            if (rust, arguments, result) == (name, 4, I32):
+            if (rust, arguments, result) == (name, 6, I32):
                 known[i] = "json_tape"
         binary = bench.finish(module)
         self.assertEqual(planner.natives(planner.Module.read(binary)), known)
@@ -267,9 +279,11 @@ class Tape(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_the_form_for_lua_puts_down_the_same_words(self):
         r = random.Random(11)
-        texts = [text.encode() for text in examples()] + [random_text(r) for _ in range(3000)]
-        self.assertGreater(sum(1 for text in texts if tape(text)), 1500)
-        rows = "".join(f"lay({quoted(text)},{{{','.join(map(str, tape(text)))}}})\n" for text in texts)
+        texts = [(text.encode(), known) for text, known in examples()]
+        texts += [(random_text(r), r.sample(NAMES, r.randrange(len(NAMES) + 1))) for _ in range(3000)]
+        self.assertGreater(sum(1 for text, known in texts if tape(text, known)), 1500)
+        rows = "".join(f"lay({quoted(text)},{{{','.join(map(str, tape(text, known)))}}},"
+                       f"{quoted(''.join(name + chr(34) for name in known).encode())})\n" for text, known in texts)
         # One function of Lua holds only so many constants.
         parts = rows.splitlines(keepends=True)
         chunks = "".join("part=function()\n" + "".join(parts[i:i + 50]) + "end\npart()\n"
@@ -282,7 +296,8 @@ class Tape(unittest.TestCase):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--examples"]:
-        lines = [json.dumps({"text": text, "words": tape(text.encode())}, separators=(",", ":")) for text in examples()]
+        lines = [json.dumps({"text": text, "names": known, "words": tape(text.encode(), known)}, separators=(",", ":"))
+                 for text, known in examples()]
         EXAMPLES.write_text("[\n" + ",\n".join(lines) + "\n]\n", encoding="utf-8")
         print(f"{len(lines)} examples in {EXAMPLES}")
     else:

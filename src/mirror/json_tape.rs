@@ -6,13 +6,13 @@
 //! its work was this one text. But Lua has a string library in C, which finds a
 //! whole name or number in one call. So [`lay`] first puts the text down as
 //! words, with a second form written by hand in `Tape.lua`, and serde reads
-//! the words.
+//! the words. A game calls its things the same from row to row, so a name keeps
+//! the number it got and is looked up in each struct only once.
 //!
 //! A tape never guesses. Whatever is unusual, and every error, makes [`read`]
 //! answer `None`, and the caller has serde_json read the text itself.
 
-use serde::de::value::BorrowedStrDeserializer;
-use serde::de::{self, DeserializeOwned, DeserializeSeed, Visitor};
+use serde::de::{self, DeserializeOwned, DeserializeSeed, IntoDeserializer, Visitor};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -31,7 +31,7 @@ const COUNT: u32 = 1;
 const MINUS: u32 = 2;
 /// A text without escapes: 20 bits for where it begins, 9 for its length.
 const TEXT: u32 = 3;
-/// A key, by its number in the list that follows the last end.
+/// A key, by the number of its name.
 const KEY: u32 = 4;
 /// An object or a list, and how many words it takes with its end.
 const OBJECT: u32 = 5;
@@ -51,51 +51,67 @@ const SCALES: [f64; 9] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8];
 /// Brackets inside brackets. serde_json gives up at 128.
 const DEPTH: usize = 100;
 
+/// What stays from one row to the next. Lua clears the tape when it grows.
+#[derive(Default)]
+struct Kept {
+    tape: Vec<u32>,
+    names: Names,
+}
+
 thread_local! {
-    /// Kept from one row to the next, so that Lua clears it only when it grows.
-    static TAPE: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static KEPT: RefCell<Kept> = RefCell::default();
 }
 
 /// The value in `text`, or `None` where only the text itself will do.
 pub(super) fn read<T: DeserializeOwned>(text: &str) -> Option<T> {
-    TAPE.with(|tape| {
-        let mut tape = tape.try_borrow_mut().ok()?;
-        // A key and its number take two words and at least six bytes. A row
-        // that is all brackets and digits may not fit and is read as text.
-        let room = text.len() / 3 + 16;
+    KEPT.with(|kept| {
+        let Kept { tape, names } = &mut *kept.try_borrow_mut().ok()?;
+        // A board has more than six bytes for every word. The rows of a map
+        // have as few as three, but none has more than some ten thousand words.
+        // What does not fit is read as text.
+        let room = text.len() / 6 + 8192;
         if tape.len() < room {
             // The old words are no use. Give them back before asking for more.
             *tape = Vec::new();
             tape.resize(room + room / 8, 0);
         }
-        read_with(text, &mut tape)
+        read_with(text, tape, names)
     })
 }
 
-fn read_with<T: DeserializeOwned>(text: &str, tape: &mut [u32]) -> Option<T> {
-    let words = lay(text.as_bytes(), tape);
-    let mut reader = Reader::new(text, tape.get(..words)?)?;
-    T::deserialize(&mut reader).ok()
+fn read_with<T: DeserializeOwned>(text: &str, tape: &mut [u32], names: &mut Names) -> Option<T> {
+    let words = lay(text.as_bytes(), tape, names.text.as_bytes());
+    let (&new, words) = tape.get(..words)?.split_first()?;
+    let (words, new) = words.split_at_checked(words.len().checked_sub(2 * new as usize)?)?;
+    names.learn(text, new.as_chunks().0)?;
+    let words = words.iter();
+    T::deserialize(&mut Reader { text, words, names }).ok()
 }
 
-/// Put the tokens of `text` on the tape: the number of keys, the words of the
-/// object, then the begin and length of every key. Answers how many words that
-/// is, or 0 for a text it does not take. The Workshop package has this one
-/// written by hand, in `Tape.lua`, under this name. Both must put down the
-/// same words: `tests/fixtures/json_tape.json` has examples of every kind.
+/// Put the tokens of `text` on the tape: how many of its names are new, the
+/// words of the object, then the begin and length of every new name. `names`
+/// has the known ones in the order of their numbers, a quote behind each, and
+/// the new ones are counted on from there. Answers how many words that is, or
+/// 0 for a text it does not take. The Workshop package has this one written by
+/// hand, in `Tape.lua`, under this name. Both must put down the same words:
+/// `tests/fixtures/json_tape.json` has examples of every kind.
 #[inline(never)]
-fn lay(text: &[u8], tape: &mut [u32]) -> usize {
-    lay_object(text, tape).unwrap_or(0)
+fn lay(text: &[u8], tape: &mut [u32], names: &[u8]) -> usize {
+    lay_object(text, tape, names).unwrap_or(0)
 }
 
-fn lay_object(text: &[u8], tape: &mut [u32]) -> Option<usize> {
+fn lay_object(text: &[u8], tape: &mut [u32], names: &[u8]) -> Option<usize> {
     let behind_blanks = |from: usize| {
         let blank = |byte: &u8| matches!(byte, b' ' | b'\t' | b'\r' | b'\n');
         let rest = text.get(from..)?;
         rest.iter().position(|byte| !blank(byte)).map(|n| from + n)
     };
     let mut keys: BTreeMap<&[u8], u32> = BTreeMap::new();
-    let mut names: Vec<[u32; 2]> = Vec::new();
+    for name in names.split_inclusive(|byte| *byte == b'"') {
+        let number = keys.len() as u32;
+        keys.insert(&name[..name.len() - 1], number);
+    }
+    let mut new: Vec<[u32; 2]> = Vec::new();
     // The first word of every bracket still open, and its kind.
     let mut open: Vec<(usize, u32)> = Vec::new();
     let mut at = 1;
@@ -111,10 +127,10 @@ fn lay_object(text: &[u8], tape: &mut [u32]) -> Option<usize> {
         if matches!(open.last(), Some((_, OBJECT))) {
             let end = plain_text(text, pos)?;
             let key = &text[pos + 1..end];
-            let next = names.len() as u32;
+            let next = keys.len() as u32;
             let id = *keys.entry(key).or_insert(next);
             if id == next {
-                names.push([pos as u32 + 1, key.len() as u32]);
+                new.push([pos as u32 + 1, key.len() as u32]);
             }
             tape[at] = id * KINDS + KEY;
             at += 1;
@@ -190,12 +206,12 @@ fn lay_object(text: &[u8], tape: &mut [u32]) -> Option<usize> {
         // A comma leads to the next value. Before it brackets may close.
         loop {
             let Some(next) = behind_blanks(end) else {
-                if !open.is_empty() || at + 2 * names.len() > tape.len() {
+                let total = at + 2 * new.len();
+                if !open.is_empty() || total > tape.len() {
                     return None;
                 }
-                tape[0] = names.len() as u32;
-                let total = at + 2 * names.len();
-                tape[at..total].copy_from_slice(names.as_flattened());
+                tape[0] = new.len() as u32;
+                tape[at..total].copy_from_slice(new.as_flattened());
                 return Some(total);
             };
             let &(from, kind) = open.last()?;
@@ -343,22 +359,10 @@ type Read<T> = Result<T, Refused>;
 struct Reader<'t> {
     text: &'t str,
     words: std::slice::Iter<'t, u32>,
-    keys: &'t [[u32; 2]],
-    fields: Fields,
+    names: &'t mut Names,
 }
 
 impl<'t> Reader<'t> {
-    fn new(text: &'t str, tape: &'t [u32]) -> Option<Self> {
-        let (&keys, words) = tape.split_first()?;
-        let (words, keys) = words.split_at_checked(words.len().checked_sub(2 * keys as usize)?)?;
-        Some(Self {
-            text,
-            words: words.iter(),
-            keys: keys.as_chunks().0,
-            fields: Fields::default(),
-        })
-    }
-
     #[inline]
     fn peek(&self) -> Read<u32> {
         self.words.as_slice().first().copied().ok_or(Refused)
@@ -587,7 +591,7 @@ impl<'t> de::Deserializer<'t> for &mut Reader<'t> {
             return self.list(visitor);
         }
         self.next()?;
-        let row = self.fields.row(fields, self.keys.len())?;
+        let row = self.names.row_of(fields)?;
         let value = visitor.visit_map(Members {
             reader: self,
             name,
@@ -647,10 +651,8 @@ impl<'t> de::MapAccess<'t> for Entries<'_, 't> {
             return Ok(None);
         }
         self.0.next()?;
-        let &[from, length] = self.0.keys.get((word / KINDS) as usize).ok_or(Refused)?;
-        let key = self.0.slice(from, length)?;
-        seed.deserialize(BorrowedStrDeserializer::new(key))
-            .map(Some)
+        let key = self.0.names.get((word / KINDS) as usize)?;
+        seed.deserialize(key.into_deserializer()).map(Some)
     }
 
     fn next_value_seed<S: DeserializeSeed<'t>>(&mut self, seed: S) -> Read<S::Value> {
@@ -676,16 +678,11 @@ impl<'t> de::MapAccess<'t> for Members<'_, 't> {
         }
         self.reader.next()?;
         let id = (word / KINDS) as usize;
-        let mut place = *self
-            .reader
-            .fields
-            .places
-            .get(self.row + id)
-            .ok_or(Refused)?;
+        let names = &mut *self.reader.names;
+        let mut place = *names.places.get(self.row + id).ok_or(Refused)?;
         if place == 0 {
-            let &[from, length] = self.reader.keys.get(id).ok_or(Refused)?;
-            place = place_of(self.reader.slice(from, length)?, self.name, self.fields);
-            self.reader.fields.places[self.row + id] = place;
+            place = place_of(names.get(id)?, self.name, self.fields);
+            names.places[self.row + id] = place;
         }
         seed.deserialize(Place(place - 1)).map(Some)
     }
@@ -728,28 +725,58 @@ impl<'t> de::Deserializer<'t> for Place {
     }
 }
 
-/// Which field every key of the tape is, for every struct met on it. A name is
-/// compared once, however many cities have it.
+/// How many names a table has room for. A whole game has some 540.
+const NAMES: usize = 768;
+/// More than twice the structs that are read from a tape.
+const STRUCTS: usize = 128;
+
+/// The names met so far, by their numbers, and which field each is in every
+/// struct. So a name is compared once, however many cities and turns have it.
 #[derive(Default)]
-struct Fields {
-    /// The structs by the address of their list of names, and where the row of
+struct Names {
+    /// One behind the other with a quote behind each, as [`lay`] wants them.
+    text: String,
+    /// Where each begins in there, and its length.
+    spans: Vec<[u32; 2]>,
+    /// The structs by the address of their list of fields, and where the row of
     /// each begins. The address decides where to look first.
     rows: Vec<(usize, usize)>,
-    /// A row has a place for every key: 0 as long as nobody asked.
-    places: Vec<u32>,
     structs: usize,
+    /// A row has a place for every name: 0 as long as nobody asked.
+    places: Vec<u32>,
 }
 
-/// More than twice the structs of a row of the export.
-const ROWS: usize = 128;
+impl Names {
+    fn get(&self, id: usize) -> Read<&str> {
+        let &[from, length] = self.spans.get(id).ok_or(Refused)?;
+        let from = from as usize;
+        self.text.get(from..from + length as usize).ok_or(Refused)
+    }
 
-impl Fields {
-    fn row(&mut self, fields: &'static [&'static str], keys: usize) -> Read<usize> {
+    /// Number the new names of a row. Where there are too many, the row is left
+    /// to the text's own reader, and the next one begins a new table.
+    fn learn(&mut self, row: &str, new: &[[u32; 2]]) -> Option<()> {
+        if self.spans.len() + new.len() > NAMES {
+            *self = Self::default();
+            return None;
+        }
+        for &[from, length] in new {
+            let from = from as usize;
+            let name = row.get(from..from + length as usize)?;
+            self.spans.push([self.text.len() as u32, length]);
+            self.text.push_str(name);
+            self.text.push('"');
+        }
+        Some(())
+    }
+
+    /// Where the row of a struct begins.
+    fn row_of(&mut self, fields: &'static [&'static str]) -> Read<usize> {
         if self.rows.is_empty() {
-            self.rows.resize(ROWS, (0, 0));
+            self.rows.resize(STRUCTS, (0, 0));
         }
         let address = fields.as_ptr().addr();
-        let mut slot = address / 8 % ROWS;
+        let mut slot = address / 8 % STRUCTS;
         loop {
             let (known, row) = self.rows[slot];
             if known == address {
@@ -758,15 +785,16 @@ impl Fields {
             if known == 0 {
                 break;
             }
-            slot = (slot + 1) % ROWS;
+            slot = (slot + 1) % STRUCTS;
         }
         // One free place always ends the search above.
-        self.structs += 1;
-        if self.structs == ROWS {
+        if self.structs + 1 == STRUCTS {
             return Err(Refused);
         }
+        self.structs += 1;
         let row = self.places.len();
-        self.places.resize(row + keys, 0);
+        self.places.reserve_exact(NAMES);
+        self.places.resize(row + NAMES, 0);
         self.rows[slot] = (address, row);
         Ok(row)
     }

@@ -6,9 +6,22 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 
+thread_local! {
+    /// The names of all a test has read.
+    static KNOWN: RefCell<Names> = RefCell::default();
+}
+
 /// The value in `text` by a tape with room for everything.
-fn roomy<T: DeserializeOwned>(text: &str) -> Option<T> {
-    read_with(text, &mut vec![0; 2 * text.len() + 16])
+fn roomy<T: DeserializeOwned + Debug>(text: &str) -> Option<T> {
+    let mut tape = vec![0; 2 * text.len() + 16];
+    let first = read_with::<T>(text, &mut tape, &mut Names::default());
+    // Not the first row of a game: it reads the same with names known before.
+    // A full table gives one row up and is empty for the next.
+    let later = KNOWN.with_borrow_mut(|names| {
+        read_with::<T>(text, &mut tape, names).or_else(|| read_with(text, &mut tape, names))
+    });
+    assert_eq!(format!("{first:?}"), format!("{later:?}"), "{text}");
+    first
 }
 
 /// What both readers make of a text. NaN is unequal to itself, so in words.
@@ -28,10 +41,12 @@ fn both_forms_share_their_examples() {
     assert!(rows.len() > 70);
     for row in &rows {
         let text = row["text"].as_str().unwrap();
+        let known: Vec<String> = serde_json::from_value(row["names"].clone()).unwrap();
+        let known: String = known.iter().map(|name| format!("{name}\"")).collect();
         let want: Vec<u32> = serde_json::from_value(row["words"].clone()).unwrap();
         for room in 0..=want.len() + 8 {
             let mut tape = vec![77; room];
-            let words = lay(text.as_bytes(), &mut tape);
+            let words = lay(text.as_bytes(), &mut tape, known.as_bytes());
             if words == 0 {
                 assert!(want.is_empty() || room < want.len() + 4, "{text}: {room}");
             } else {
@@ -119,6 +134,47 @@ fn a_tape_reads_as_the_text_does() {
         }
     }
     assert!(right > 100 && wrong > 2000, "{right} right, {wrong} wrong");
+}
+
+#[test]
+fn a_full_table_of_names_is_begun_anew() {
+    let row = |from: usize, to: usize| {
+        let entries = (from..to).map(|n| format!("\"name {n}\":{n}"));
+        format!("{{{}}}", entries.collect::<Vec<_>>().join(","))
+    };
+    let (mut names, mut tape) = (Names::default(), vec![0; 1 << 13]);
+    let mut read = |text: &str| {
+        let read = read_with::<BTreeMap<String, usize>>(text, &mut tape, &mut names);
+        read.inspect(|read| assert!(read.iter().all(|(name, n)| *name == format!("name {n}"))))
+            .map_or(0, |read| read.len())
+    };
+    let (most, more) = (row(0, NAMES - 10), row(NAMES - 10, NAMES + 1));
+    assert_eq!(read(&most), NAMES - 10);
+    assert_eq!(read(&row(5, NAMES)), NAMES - 5);
+    // One too many, and for the empty table it is not.
+    assert_eq!((read(&more), read(&more)), (0, 11));
+    assert_eq!((read(&most), read(&most)), (0, NAMES - 10));
+    // A row with more names than that never gets a tape.
+    let all = row(0, NAMES + 1);
+    assert_eq!((read(&all), read(&all)), (0, 0));
+    assert_eq!(read(&row(1, NAMES + 1)), NAMES);
+}
+
+/// The places of a struct's fields go with the names they were found by.
+#[test]
+fn a_new_table_finds_the_fields_again() {
+    let (mut names, mut tape) = (Names::default(), vec![0; 1 << 13]);
+    let mut read = |text: &str| read_with::<Point>(text, &mut tape, &mut names);
+    let found = Some((Some(2), 1));
+    let both = |read: Option<Point>| read.map(|point| (point.y, point.x));
+    for turn in 0..3 {
+        // Each time the names come in another order, behind others.
+        let others: String = (0..turn).map(|n| format!("\"other {n}\":0,")).collect();
+        assert_eq!(both(read(&format!("{{{others}\"x\":1,\"y\":2}}"))), found);
+        assert_eq!(both(read("{\"y\":2,\"x\":1}")), found);
+        let full: String = (0..NAMES).map(|n| format!("\"{turn} {n}\":0,")).collect();
+        assert_eq!(both(read(&format!("{{{full}\"x\":1}}"))), None);
+    }
 }
 
 #[test]
@@ -325,6 +381,13 @@ fn every_second_name_of_a_field_is_known() {
     assert_eq!(compare::<StateUnit>(&unit.replace("id", "type")), None);
 }
 
+/// No row may be too dense for the tape it gets in a game.
+fn in_a_game<T: DeserializeOwned + Debug>(row: &str) {
+    let read = super::read::<T>(row).or_else(|| super::read(row));
+    let read = read.map(|value| format!("{value:?}"));
+    assert_eq!(read, Some(compare::<T>(row).expect("a tape has every row")));
+}
+
 /// Every recorded row of the export among the test data, by both readers.
 #[test]
 fn recorded_rows_read_the_same() {
@@ -339,21 +402,17 @@ fn recorded_rows_read_the_same() {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             assert_eq!(roomy::<Value>(line), Some(row.clone()));
-            // No row may be too dense for the tape it gets in a game.
             match row["kind"].as_str() {
                 Some("state") => {
-                    let state = compare::<StateSnapshot>(line).expect("the tape has every board");
-                    let usual =
-                        super::read::<StateSnapshot>(line).map(|state| format!("{state:?}"));
-                    assert_eq!(usual, Some(state));
+                    in_a_game::<StateSnapshot>(line);
                     read[0] += 1;
                 }
                 Some("tiles") => {
-                    compare::<TilesChunk>(line).expect("the tape has every map");
+                    in_a_game::<TilesChunk>(line);
                     read[1] += 1;
                 }
                 Some("seat") => {
-                    compare::<Seat>(line).expect("the tape has every seat");
+                    in_a_game::<Seat>(line);
                     read[2] += 1;
                 }
                 _ => {}
