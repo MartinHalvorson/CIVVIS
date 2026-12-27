@@ -38,6 +38,7 @@
 //! cities remain free to build ships when no faster port exists.
 
 use super::*;
+use crate::game::City;
 
 /// Maximum turns a fresh peacetime naval hull may take in a coastal town.
 pub(super) const FAST_PORT_PEACE_MAX_TURNS: f64 = 16.0;
