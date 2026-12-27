@@ -98,7 +98,7 @@ fn home_under_pressure_does_not_wipe_culture_rock_band_reserve_short_of_match_po
     g.players[0].faith = 450.0;
     g.board_written();
 
-    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.religious_spending_with_reserve(&mut g, 0, false, 600.0);
     assert!(
         !g.units

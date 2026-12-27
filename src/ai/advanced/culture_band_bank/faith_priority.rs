@@ -60,7 +60,7 @@ impl AdvancedAi {
 
     /// Faith floor that routine religious/building passes must leave untouched
     /// for a planning Culture seat's Naturalists and Rock Bands.
-    pub(super) fn planning_culture_faith_reserve(
+    pub(in crate::ai::advanced) fn planning_culture_faith_reserve(
         &self,
         g: &Game,
         pid: usize,
@@ -108,7 +108,7 @@ impl AdvancedAi {
 
     /// Whether `culture_spending` (Naturalists & Rock Bands) should run BEFORE
     /// routine religious and Faith-building passes on this turn.
-    pub(super) fn planning_culture_prioritizes_tourism_faith(
+    pub(in crate::ai::advanced) fn planning_culture_prioritizes_tourism_faith(
         &self,
         g: &Game,
         pid: usize,
@@ -129,7 +129,7 @@ impl AdvancedAi {
     /// Whether a planning Culture seat from Nationalism onward should hold
     /// counterweight Missionaries in `religious_defense` unless `threat`'s
     /// founder is actually at Religious match point.
-    pub(super) fn planning_culture_holds_counterweight(
+    pub(in crate::ai::advanced) fn planning_culture_holds_counterweight(
         &self,
         g: &Game,
         pid: usize,
