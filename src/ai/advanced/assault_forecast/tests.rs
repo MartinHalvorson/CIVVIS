@@ -422,11 +422,22 @@ fn a_siege_asks_what_it_is_short_of_only_when_it_looks_hopeless() {
     let (mut g, cid) = front(0, 25.0);
     g.spawn_test_unit("swordsman", 0, (3, 8));
     let shooters = army(&mut g, &["archer"; 4], 2);
-    let read = AdvancedAi::new()
-        .siege_forecast(&g, 0, cid, &shooters)
-        .unwrap();
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_goes_on_the_forecast();
+    let read = ai.siege_forecast(&g, 0, cid, &shooters).unwrap();
     assert!(read.gathered() && read.p() < HOPELESS_P, "{read:?}");
     assert_eq!(read.short_of, Some(ShortOf::Taker), "{read:?}");
+
+    // Stood down, the reading waits for the ten turns to pass.
+    let mut down = AdvancedAi::new();
+    down.enable_siege_goes_on_the_forecast();
+    let until = g.turn + 5;
+    down.siege_forecast_hopeless
+        .entry(TARGET)
+        .or_default()
+        .down_until = until;
+    let read = down.siege_forecast(&g, 0, cid, &shooters).unwrap();
+    assert_eq!(read.short_of, None, "{read:?}");
 }
 
 /// The reading changes nothing: four turns of a posed siege play out the

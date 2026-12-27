@@ -2725,9 +2725,8 @@ impl AdvancedAi {
     /// [`Self::assault_forecast`] for a siege under way: what the force is
     /// short of is read only where someone asks. The journal's line prints
     /// it, and [`Self::note_forecast_hopeless`] needs it for a gathered
-    /// force under [`HOPELESS_P`]. Every other siege decision is the
-    /// curve's, and those rollouts were 3% of a Deity game among five
-    /// rivals.
+    /// force under [`HOPELESS_P`] that is not stood down already. Every
+    /// other siege decision is the curve's.
     pub(super) fn siege_forecast(
         &self,
         g: &Game,
@@ -2737,7 +2736,8 @@ impl AdvancedAi {
     ) -> Option<AssaultForecast> {
         if !self.journal().wants(crate::reasoning::Level::Decision) {
             let curve = self.assault_capture_curve(g, pid, cid, force)?;
-            if !looks_hopeless(&g.cities[&cid], &curve) {
+            let city = &g.cities[&cid];
+            if !looks_hopeless(city, &curve) || self.forecast_stood_down_at(g, city.pos) {
                 return Some(curve);
             }
         }
