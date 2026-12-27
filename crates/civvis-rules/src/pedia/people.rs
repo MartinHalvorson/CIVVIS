@@ -56,6 +56,11 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "+{} Combat Strength for your units fighting in the city's territory",
     ),
     (
+        "campus_building_production_pct",
+        "+{}% Production toward Campus buildings",
+    ),
+    ("city_amenities", "+{} Amenities"),
+    (
         "commercial_harbor_adjacency_pct",
         "+{}% adjacency bonuses of Commercial Hubs and Harbors",
     ),
@@ -74,6 +79,10 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "+{}% Production toward districts",
     ),
     ("enemy_spy_level", "Enemy Spies here work {} level{s} lower"),
+    (
+        "entertainment_building_production_pct",
+        "+{}% Production toward Entertainment Complex and Water Park buildings",
+    ),
     (
         "faith_purchase_districts",
         "Districts can be bought with Faith",
@@ -95,6 +104,10 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "harvest_pct",
         "+{}% yields from harvests and removed features",
+    ),
+    (
+        "holy_site_building_production_pct",
+        "+{}% Production toward Holy Site buildings",
     ),
     (
         "host_alliance_points",
@@ -119,6 +132,15 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "incoming_trade_food",
         "Your Trade Routes ending here give their starting city +{} Food",
+    ),
+    (
+        "industrial_zone_building_production_pct",
+        "+{}% Production toward Industrial Zone buildings",
+    ),
+    (
+        "infrastructure_production_pct",
+        "+{}% Production toward Government Plaza buildings, the Granary, the Monument, \
+         the Sewer and the Water Mill",
     ),
     ("loyalty", "+{} Loyalty a turn"),
     (
@@ -159,6 +181,10 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
         "+{}% religious pressure from the city",
     ),
     (
+        "religious_unit_heal_full",
+        "Your religious units here heal fully in one turn",
+    ),
+    (
         "renewable_gold",
         "+{} Gold from each renewable power source",
     ),
@@ -187,6 +213,14 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     (
         "strategic_resource_discount_pct",
         "Units need {}% less of their Strategic resource",
+    ),
+    (
+        "strategic_resource_production",
+        "+{} Production from each Strategic resource of the city",
+    ),
+    (
+        "theater_square_building_production_pct",
+        "+{}% Production toward Theater Square buildings",
     ),
     (
         "theological_strength",
@@ -701,8 +735,9 @@ mod tests {
     #[test]
     fn every_governor_effect_has_words() {
         let rules = Rules::shipped();
+        let older = Rules::base(crate::setup::BaseRuleset::RiseAndFall);
         let mut used = std::collections::BTreeSet::new();
-        for spec in rules.governors.values() {
+        for spec in rules.governors.values().chain(older.governors.values()) {
             let own = spec.effects.iter();
             let earned = spec.promotions.values().flat_map(|row| row.effects.iter());
             used.extend(own.chain(earned).map(|(key, _)| key.to_string()));
@@ -721,7 +756,15 @@ mod tests {
                 "+8 Loyalty a turn"
             ]
         );
-        for line in words.values().flatten() {
+        let then = governor_words(&older);
+        assert_eq!(
+            then["liang/infrastructure"],
+            [
+                "+30% Production toward Government Plaza buildings, the Granary, the Monument, \
+              the Sewer and the Water Mill"
+            ]
+        );
+        for line in words.values().chain(then.values()).flatten() {
             assert!(!line.contains(['{', '}']), "{line}");
         }
     }

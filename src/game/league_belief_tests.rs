@@ -3,6 +3,8 @@
 use super::*;
 use crate::setup::BaseRuleset;
 
+mod older;
+
 const HOME: Pos = (6, 8);
 const AWAY: Pos = (16, 8);
 const STOCK: BaseRuleset = BaseRuleset::Civ6;

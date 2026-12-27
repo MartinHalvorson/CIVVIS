@@ -1,0 +1,373 @@
+{
+  "advanced_ai": null,
+  "advanced_ballistics": {
+    "boost": {
+      "count": 2,
+      "percent": 50,
+      "trigger": "building:nuclear_power_plant"
+    },
+    "cost": 1410
+  },
+  "advanced_flight": {
+    "boost": {
+      "count": 3,
+      "percent": 50
+    },
+    "cost": 1410
+  },
+  "advanced_power_cells": null,
+  "apprenticeship": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "archery": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "astrology": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "astronomy": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 660
+  },
+  "ballistics": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 845
+  },
+  "banking": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540
+  },
+  "bronze_working": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "buttress": null,
+  "cartography": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540,
+    "requires": [
+      "shipbuilding"
+    ]
+  },
+  "celestial_navigation": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "chemistry": {
+    "cost": 1250,
+    "requires": [
+      "sanitation"
+    ]
+  },
+  "combined_arms": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1410
+  },
+  "combustion": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1250,
+    "requires": [
+      "rifling",
+      "steel"
+    ]
+  },
+  "composites": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "computers": {
+    "cost": 1580
+  },
+  "construction": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "currency": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "cybernetics": null,
+  "economics": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 970
+  },
+  "education": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "electricity": {
+    "boost": {
+      "count": 3,
+      "percent": 50
+    },
+    "cost": 1250
+  },
+  "engineering": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "flight": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1140
+  },
+  "future_tech": {
+    "cost": 2500,
+    "era": 7,
+    "random_prereqs": false,
+    "requires": [
+      "nanotechnology",
+      "nuclear_fusion",
+      "robotics",
+      "satellites"
+    ]
+  },
+  "guidance_systems": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "gunpowder": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540
+  },
+  "horseback_riding": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "industrialization": {
+    "boost": {
+      "count": 3,
+      "percent": 50
+    },
+    "cost": 845
+  },
+  "iron_working": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "irrigation": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "lasers": {
+    "boost": null
+  },
+  "machinery": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "masonry": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "mass_production": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540,
+    "requires": [
+      "education",
+      "shipbuilding"
+    ]
+  },
+  "mathematics": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "metal_casting": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 660
+  },
+  "military_engineering": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "military_science": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 845
+  },
+  "military_tactics": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "nanotechnology": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "nuclear_fission": {
+    "cost": 1580
+  },
+  "nuclear_fusion": {
+    "boost": null
+  },
+  "offworld_mission": null,
+  "plastics": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1410
+  },
+  "predictive_systems": null,
+  "printing": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540
+  },
+  "radio": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1250
+  },
+  "refining": null,
+  "replaceable_parts": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1140
+  },
+  "rifling": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 970
+  },
+  "robotics": {
+    "boost": {
+      "percent": 50
+    },
+    "requires": [
+      "computers"
+    ]
+  },
+  "rocketry": {
+    "cost": 1410
+  },
+  "sailing": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "sanitation": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 970
+  },
+  "satellites": {
+    "boost": null
+  },
+  "scientific_theory": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 845
+  },
+  "seasteads": null,
+  "shipbuilding": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "siege_tactics": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 660
+  },
+  "smart_materials": null,
+  "square_rigging": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 660
+  },
+  "steam_power": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 970
+  },
+  "steel": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1140
+  },
+  "stirrups": {
+    "boost": {
+      "percent": 50
+    },
+    "requires": [
+      "horseback_riding"
+    ]
+  },
+  "synthetic_materials": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1580
+  },
+  "telecommunications": {
+    "boost": {
+      "count": 2,
+      "percent": 50,
+      "trigger": "building:broadcast_center"
+    }
+  },
+  "wheel": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "writing": {
+    "boost": {
+      "percent": 50
+    }
+  }
+}
