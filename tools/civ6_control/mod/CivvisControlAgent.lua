@@ -7177,8 +7177,13 @@ end
 -- all four actions are standard PlayerOperations checked via
 -- `UI.CanStartPlayerOperation` on revealed `IMPROVEMENT_BARBARIAN_CAMP` plots.
 -- At most one operation runs per turn so treasury stays healthy for upgrades.
+--
+-- Civ VI has these operations in every game, but shows them, prices them
+-- (`BARBARIAN_CLANS_*` in `BarbarianClansMode_GameplayData.xml`) and lets a
+-- person use them only in the mode. The command row tells the mode.
 function CivvisK.treatWithClans(player, pid, turn)
 	if cfg.Play == false or PlayerOperations == nil or not (Game and Game.GetBarbarianManager) then return nil; end
+	if cmdHash("UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE") == nil then return nil; end
 	local ransomOp = PlayerOperations.RANSOM_CLAN;
 	local inciteOp = PlayerOperations.INCITE_CLAN;
 	local hireOp = PlayerOperations.HIRE_CLAN;
