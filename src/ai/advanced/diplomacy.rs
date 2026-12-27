@@ -374,12 +374,12 @@ impl AdvancedAi {
         if !self.plays_planning_rules() || self.base.minor || self.base.barb || live {
             return;
         }
+        let luxury_threshold = self.surplus_trade_luxury_threshold(g, pid);
         let need_luxury = g
             .player_city_ids(pid)
             .into_iter()
-            .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 3);
-        let protect_favor = objective == GrandStrategy::Diplomacy
-            || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
+            .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < luxury_threshold);
+        let protect_favor = self.surplus_trade_protects_favor(g, pid, objective);
         for _ in 0..Self::MAX_SURPLUS_DEALS_PER_CYCLE {
             let best = g
                 .quick_deals(pid)
@@ -394,7 +394,8 @@ impl AdvancedAi {
                         };
                     let buy_amenity =
                         need_luxury && deal.direction == "buy" && deal.category == "luxury";
-                    sell_surplus || buy_amenity
+                    let buy_laser = self.surplus_trade_buys_laser_aluminum(g, pid, deal);
+                    sell_surplus || buy_amenity || buy_laser
                 })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, culture_threats)
@@ -588,9 +589,8 @@ impl AdvancedAi {
             return;
         }
         if !self.base.minor && !self.base.barb && trade_turn {
-            let protect_favor = self.plays_planning_rules()
-                && (objective == GrandStrategy::Diplomacy
-                    || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy));
+            let protect_favor =
+                self.plays_planning_rules() && self.surplus_trade_protects_favor(g, pid, objective);
             let best = g
                 .quick_deals(pid)
                 .into_iter()
