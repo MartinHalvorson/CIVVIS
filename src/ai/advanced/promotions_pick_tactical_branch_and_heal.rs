@@ -23,6 +23,7 @@
 //! gated on `self.plays_planning_rules()`.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
     /// Score a military promotion by real Civ VI tactical impact, falling back
@@ -113,7 +114,7 @@ impl AdvancedAi {
             })
             .collect();
         // Wounded units promote first (receiving +50 HP heal); deterministic tiebreak by uid.
-        crate::shared_sort::SharedSort::sort_by_shared(&mut candidates, |a, b| a.cmp(b));
+        candidates.sort_by_key_shared(|&(hp, uid)| (hp, uid));
 
         for (_, uid) in candidates {
             let offered = g.available_promotions(uid);
