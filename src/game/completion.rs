@@ -106,10 +106,7 @@ impl Game {
         }
         if effect("free_great_prophet") > 0.0 {
             if self.great_person_class_earnable(pid, "prophet") {
-                self.receive_great_prophet(pid);
-                self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-                self.dedication_trigger(pid, "great_person", 1);
-                bump(&mut self.players[pid], "great_people");
+                self.grant_great_prophet(pid);
             }
             // `STONEHENGE_ALTERNATE_GRANT_APOSTLE`, for whoever can earn no
             // Prophet any more, the one just received included.
