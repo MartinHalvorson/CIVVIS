@@ -139,6 +139,7 @@
  "lean_page_test.py": [],
  "link_preview_test.py": [],
  "live_check_test.py": [],
+ "keep_your_game_test.py": [],
  "lost_script_test.py": [],
  "minimap_look_test.py": [],
  "nuclear_strike_test.py": [],

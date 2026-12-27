@@ -643,7 +643,7 @@
          much"). What the figures count is under "How it is counted", closed
          until it is pressed. -->
     <p class="intro">
-      Elo estimates playing strength. Compare strategies we can test in <cite>Civilization VI</cite> within each column. The history chart tracks simulator and game results separately.
+      Elo estimates playing strength. Compare ratings within a column: each column is one kind of game. The history chart tracks simulator and <cite>Civilization VI</cite> results separately.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -842,7 +842,7 @@
         const who = ours.short + ", our best by self-play, ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
-          say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself."),
+          say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself, " + count(Math.round(real.elo)) + " to " + count(Math.round(deity.elo)) + "."),
             Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " The gap is known to \u00b1" + count(margin) + ", so either could be the stronger.");
         } else {
           say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
@@ -1171,8 +1171,9 @@
       document.getElementById("elo-over-time-note").textContent =
         "An agent\u2019s line moves each time we publish new ratings from the simulator\u2019s " + BOARD_NAME[board] + " games (" + count(view.fits)
         + " so far with the Diplomatic victory " + side + ") and is flat in between. "
-        + afresh.map((fit) => "The ratings of " + day(new Date(fit.t).toISOString()) + " are from new games only; those before also counted the games of " + count(fit.runs) + (fit.runs === 1 ? " older run" : " older runs")
-          + ". So the step there shows every change to the agents since. ").join("")
+        + (afresh.length ? "The ratings of " + afresh.map((fit) => day(new Date(fit.t).toISOString())).join(", ").replace(/, ([^,]*)$/, " and $1")
+          + " are from new games only; the ones just before " + (afresh.length === 1 ? "it" : "each") + " also counted older games. So the step on " + (afresh.length === 1 ? "that day" : "those days")
+          + " shows every change made to the agents since those older games. " : "")
         + "A Firaxis level\u2019s line has a point for each day, from the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it when there are at least three: "
         + (firaxis ? count(firaxis.all_games) : "the") + " games in all, each set against our agent\u2019s self-play rating of its day. New ratings for our agents do not move the Firaxis lines, so the heights of the two halves cannot be compared. Games against AI mods are not counted. Hover a name in the key to pick its line out, or click to pin it.";

@@ -168,7 +168,7 @@ function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);
   const [action, verb] = city
     ? [`data-hud-action="city" data-hud-city="${city.id}"`, `Go to ${escapeAttr(city.name || "the city")}`]
-    : [`data-hud-action="watch"`, `Watch ${civ}`];
+    : SPEC ? [`data-hud-action="watch"`, `Watch ${civ}`] : [`data-hud-action="dossier"`, `Open the ${civ} dossier`];
   return `<button class="ribbon-stat p10_happiness${isLeader ? " category-leader" : ""}" data-hud-col="p10_happiness" ` +
     `${action} data-hud-civ="${player.id}" title="${escapeAttr(label)} · ${verb}" ` +
     `aria-label="${escapeAttr(label)}; ${verb.toLowerCase()}"><b>${ribbonAverage("p10_happiness", value)}</b></button>`;
