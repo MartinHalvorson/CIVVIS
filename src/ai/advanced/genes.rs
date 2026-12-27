@@ -3554,6 +3554,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `barbarian-camp-sweeps-claim-gold-and-era`: Coordinate healthy idle peacetime soldiers to sweep explored Barbarian Camps within 7 hexes of our cities (+50 Gold, +2..3 Era Score). Opt-in; see `advanced/barbarian_camp_sweeps_claim_gold_and_era.rs`.
+    Gene { tag: "barbarian-camp-sweeps-claim-gold-and-era", field: "barbarian_camp_sweeps_claim_gold_and_era", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_camp_sweeps_claim_gold_and_era, disable: AdvancedAi::disable_barbarian_camp_sweeps_claim_gold_and_era },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

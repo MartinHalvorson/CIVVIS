@@ -4412,6 +4412,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `barbarian-camp-sweeps-claim-gold-and-era`: Coordinate healthy idle peacetime soldiers to sweep explored Barbarian Camps within 7 hexes of our cities (+50 Gold, +2..3 Era Score). See `advanced/barbarian_camp_sweeps_claim_gold_and_era.rs`.
+    barbarian_camp_sweeps_claim_gold_and_era: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11072,6 +11074,7 @@ mod world_religion_condemns;
 /// `world-religion-condemns-the-faith-2`: see `advanced/world_religion_condemns_2.rs`.
 mod world_religion_condemns_2;
 
+mod barbarian_camp_sweeps_claim_gold_and_era;
 /// Archery before Masonry, the capital's Slingers upgraded from held Gold,
 /// a second shooter trained or bought ahead of the next Settler, and the best
 /// shooter kept in the City Center, under the same watch. Opt-in gene
@@ -11841,6 +11844,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            barbarian_camp_sweeps_claim_gold_and_era: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,

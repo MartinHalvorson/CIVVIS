@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `barbarian-camp-sweeps-claim-gold-and-era`: Coordinate healthy idle peacetime soldiers to sweep explored Barbarian Camps within 7 hexes of our cities (+50 Gold, +2..3 Era Score). See `advanced/barbarian_camp_sweeps_claim_gold_and_era.rs`.
+        barbarian_camp_sweeps_claim_gold_and_era => enable_barbarian_camp_sweeps_claim_gold_and_era, disable_barbarian_camp_sweeps_claim_gold_and_era;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
