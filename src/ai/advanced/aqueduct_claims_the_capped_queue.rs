@@ -162,7 +162,7 @@ impl AdvancedAi {
                     adj_iz += 1;
                 } else if friendly
                     && standing_or_founded
-                        .and_then(|d| g.rules.districts.get(&d))
+                        .and_then(|d| g.rules.districts.get(d))
                         .is_some_and(|spec| spec.specialty)
                 {
                     adj_specialty += 1;
