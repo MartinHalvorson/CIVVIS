@@ -42,6 +42,7 @@ fn coal_plant_board(seed: u64) -> (Game, u32, u32, u32) {
         tile.owner_city = Some(c1);
         tile.district = Some(crate::name!("industrial_zone"));
     }
+    let mut placed_aqueduct = false;
     for npos in g.nbrs(iz_pos) {
         if npos == g.cities[&c1].pos {
             continue;
@@ -49,7 +50,18 @@ fn coal_plant_board(seed: u64) -> (Game, u32, u32, u32) {
         if !g.cities[&c1].owned_tiles.contains(&npos) {
             g.cities.get_mut(&c1).unwrap().owned_tiles.push(npos);
         }
-        if let Some(tile) = g.map.tiles.get_mut(&npos) {
+        if !placed_aqueduct {
+            placed_aqueduct = true;
+            g.cities
+                .get_mut(&c1)
+                .unwrap()
+                .districts
+                .insert(crate::name!("aqueduct"), npos);
+            if let Some(tile) = g.map.tiles.get_mut(&npos) {
+                tile.owner_city = Some(c1);
+                tile.district = Some(crate::name!("aqueduct"));
+            }
+        } else if let Some(tile) = g.map.tiles.get_mut(&npos) {
             tile.owner_city = Some(c1);
             tile.hills = true;
             tile.improvement = Some(crate::name!("mine"));
