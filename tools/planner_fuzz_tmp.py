@@ -28,6 +28,7 @@ ERAS = ("ANCIENT", "CLASSICAL", "MEDIEVAL", "RENAISSANCE", "INDUSTRIAL", "MODERN
 MAPS = ("Continents.lua", "Pangaea.lua", "InlandSea.lua", "Tilted_Axis.lua", "Island_Plates.lua", "Fractal.lua",
         "Europe_Large.Civ6Map", "Somebody_elses_map.lua", "")
 LEVELS = ("SETTLER", "CHIEFTAIN", "WARLORD", "PRINCE", "KING", "EMPEROR", "IMMORTAL", "DEITY", "OF_ANOTHER_MOD")
+SEED_SECONDS = 150
 WINS = ("conquest", "culture", "diplomatic", "religious", "score", "technology")
 
 
@@ -213,7 +214,7 @@ def changed(m: dict, r: random.Random, rows: list[dict]) -> list[tuple[int, str]
 
 
 def fed(binary: Path, lines: list[tuple[int, str]], plan: str) -> tuple[str, int, int, float, str]:
-    why, boards, orders, slowest = "", 0, 0, 0.0
+    why, boards, orders, slowest, started, at = "", 0, 0, 0.0, time.time(), 0
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile("w+") as said:
         command = [str(binary), "--mirror", folder, "--serve", "--fresh-board", "--workshop-agent", plan]
         with open(Path(folder) / "events.jsonl", "w", encoding="utf-8") as events, \
@@ -236,8 +237,13 @@ def fed(binary: Path, lines: list[tuple[int, str]], plan: str) -> tuple[str, int
                 except (BrokenPipeError, ValueError):
                     why = f"no answer at turn {turn}"
                     break
-                slowest = max(slowest, time.time() - began)
+                if time.time() - began > slowest:
+                    slowest, at = time.time() - began, turn
                 boards += 1
+                if time.time() - started > SEED_SECONDS:
+                    why = f"SLOW at turn {turn}: {boards} boards in {SEED_SECONDS} s, slowest {slowest:.1f} s at turn {at}"
+                    decider.kill()
+                    break
                 orders += len(answer.get("orders") or [])
             try:
                 decider.stdin.close()
@@ -258,6 +264,8 @@ def fuzz(binary: Path, games: Path, jobs: int, first: int, seconds: float) -> No
     ends, lock, seeds = time.time() + seconds, threading.Lock(), iter(range(first, first + 100000))
     done: Counter = Counter()
     places: Counter = Counter()
+    told = [time.time()]
+    print(f"FUZZ begins with {len(loaded)} games, {sum(len(g[1]) for g in loaded)} rows", flush=True)
 
     def work() -> None:
         while time.time() < ends:
@@ -271,6 +279,9 @@ def fuzz(binary: Path, games: Path, jobs: int, first: int, seconds: float) -> No
                 done["seeds"] += 1
                 done["boards"] += boards
                 done["orders"] += orders
+                if time.time() - told[0] > 120:
+                    told[0] = time.time()
+                    print(f"FUZZ so far {dict(done)}", flush=True)
                 if why or slowest > 20:
                     done["found"] += 1
                     where = re.search(r"panicked at ([^ ]+)", why)
