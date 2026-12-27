@@ -145,6 +145,14 @@ Automation = {Log=io.write}
         draw = saved(ranked)
         self.assertEqual(live.expected_plans(draw, report),
                          {i: "workshop:" + key for i, key in zip(seats, ranked, strict=True)})
+        lanes = live.solo.planner_lanes()
+        self.assertEqual(live.expected_plans(draw, dict(report, live_rules=True)),
+                         {i: lanes[key] for i, key in zip(seats, ranked, strict=True)})
+        for key, lane in lanes.items():
+            fixed = dict(report, lineup=key, seats=[1, 2])
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=True)), {1: lane, 2: lane})
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=False)),
+                             {1: "workshop:" + key, 2: "workshop:" + key})
         for bad in (None, saved(ranked[:-1]), draw + ",1=jack", saved([*ranked[:-1], "unknown"]),
                     saved([*ranked[:-1], ranked[0]])):
             with self.subTest(draw=bad), self.assertRaises(ValueError):

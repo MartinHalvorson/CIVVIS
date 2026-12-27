@@ -144,7 +144,10 @@ class Package(unittest.TestCase):
                 scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps),
                                              by_kind={"unit": 1, "produce": 1, "order_verified": 1})
                                   for name in release.plans(roster, sql, solo.planner_lanes())}
-            return PAGES, {"roster": roster, "sha256": release.checksums(PAGES), "replay": scores}
+            live = {file: {lane: dict(next(iter(rows.values()))) for lane in set(solo.planner_lanes().values())}
+                    for file, rows in scores.items()}
+            return PAGES, {"roster": roster, "sha256": release.checksums(PAGES),
+                           "replay": scores, "live_replay": live}
 
         with patch.object(release, "compile_and_test", side_effect=fake_build) as build:
             samples = {}
@@ -153,6 +156,12 @@ class Package(unittest.TestCase):
             self.assertEqual(a, release.certified(samples=samples))
             self.assertFalse(samples)
             coverage = a[1]["replay"][release.EVENTS[0].name]
+            with self.assertRaisesRegex(ValueError, "live_replay"):
+                release.validate_replay(dict(a[1], live_replay={}), list(coverage))
+            war = a[1]["live_replay"]["live_mirror_war_events.jsonl"]
+            with patch.dict(war), self.assertRaisesRegex(ValueError, "live_replay"):
+                del war["domination"]
+                release.validate_replay(a[1], list(coverage))
             row = coverage[next(iter(coverage))]
             for bad in (None, {"order_verified": 3}, {"unit": 3}, {"produce": 3},
                         {"unit": 1, "produce": 2, "combat_policy": 1}, {"unit": 3, "produce": 0},
