@@ -114,7 +114,9 @@ def own_ai(version: str = "") -> dict[str, str]:
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
-            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
+            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "Price", "Deals", "CivvisReport")),
+        # The game's trade screen loads every file whose name begins with its own.
+        "DiplomacyDealView_CivvisRivals.lua": source("DealScreen.lua"),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     payload["CivvisReport.lua"] += f'\nlocal strategyVersion = "{version}"\n' + source("StrategyNames.lua")
@@ -230,7 +232,8 @@ _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b
                 (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
-                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
+                # Also behind an underscore: DiplomacyDealView_CivvisRivals.lua.
+                (re.compile(r"(?<![A-Za-z0-9])Civvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:
