@@ -555,6 +555,7 @@ const EMBEDDED_APP_SOLID_JS: &str = include_str!("../web/assets/app_solid.js");
 const EMBEDDED_APP_MOBIUS_JS: &str = include_str!("../web/assets/app_mobius.js");
 const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
+const EMBEDDED_APP_TOUCH_JS: &str = include_str!("../web/assets/app_touch.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
 const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");

@@ -1160,6 +1160,10 @@ search result for the project's name. The public pages are listed for search
 engines in `/sitemap.xml`, which `link_preview.py` writes from the addresses the
 pages state; `/robots.txt` says where it is.
 
+A phone has no hover, so `touch_words.py` writes `web/assets/app_touch.js` into
+every page that does not load it: a finger that holds a button, or taps a
+figure, reads its `title`. A new page needs nothing but its titles.
+
 The routing is a `_worker.js` rather than the more obvious Pages `functions/`
 directory, and that is not a style choice. `functions/` is resolved against the
 **working directory wrangler runs in**, not the directory being deployed: run
