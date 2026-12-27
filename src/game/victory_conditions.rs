@@ -2173,6 +2173,7 @@ fn a_captured_city_starts_at_half_loyalty_and_grows_while_occupied() {
         "a low-Loyalty city is reset up"
     );
     g.cities.get_mut(&city).unwrap().loyalty = 90.0;
+    g.at_war.insert(pair(0, 1));
     g.capture_city(city, 0);
     assert_eq!(g.cities[&city].loyalty, 50.0, "and a loyal one down");
 

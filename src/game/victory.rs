@@ -843,11 +843,13 @@ impl Game {
         for other in (0..self.players.len()).filter(|other| *other != pid) {
             self.void_agreements(pid, other);
         }
-        for city in self.cities.values_mut() {
-            if city.occupied_from == Some(pid) {
-                city.occupied_from = None;
-                city.occupation_grievance = None;
-            }
+        // A civilization's fall leaves its cities with their takers for good (`af0ba0`).
+        let occupied = |city: &&City| city.occupied_from == Some(pid);
+        let ceded: Vec<u32> = (self.cities.values().filter(occupied))
+            .map(|city| city.id)
+            .collect();
+        for cid in ceded {
+            self.cede_occupied_city(cid);
         }
         if self.players[pid].is_minor {
             for player in self.players.iter_mut() {

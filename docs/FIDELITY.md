@@ -9559,16 +9559,14 @@ and each war that followed was one we or a rival declared for its own reasons.
 |---|---|---|
 | Holding a city taken in war | `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3 or `GRIEVANCES_POSSESS_NON_CAPITAL_PER_TURN` 1, one term of the change each turn. Live: a balance of 6 a turn's fading moved by -3 with an original Capital held, and by nothing at 3 | taken off the fading and then added again, so a held Capital could make Grievances grow from the Industrial era on |
 | A city that came over by Loyalty or a trade | not occupied: in `civvis-t12-20261222T085007Z` one gained on turn 110 left the fading at the plain 7 | slowed the fading like a captured one |
-| A captured city that is lost again | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city" | doubled when kept, never refunded |
+| A captured city at the end of the war | `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "either refunded or doubled at the end of the war depending on whether or not you keep the city". Everybody charged for it gets their own charge again, or back. See "Kept, returned or taken back" below | doubled when kept, never refunded |
 | A civilization's last city | twice what a Surprise War charges for that city, with every major that has met the taker; razed, the razing price once. See "When the last city falls" below | 150 with everybody, whatever the city, the casus belli and who was fighting |
 | Razing a city-state | 100, twice the 50 of keeping it (`WARMONGER_RAZE_PENALTY_PERCENT` 200) | could not be done at all; it said 140 here until 2026-12-27, from games with RHAI, which asks 280 percent |
 | Bringing a civilization back | `FAVOR_FOR_LIBERATE_PLAYER_CITY` 100 and `FAVOR_FOR_REVIVE_PLAYER` 200 (`RazeCity_Expansion2.lua:42`) | 200 in all |
 | Geneva | `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS` | a war with a city-state ended it too |
 
 `City::won_in_war` remembers how the owner came by a city; a treaty does not
-clear it. A captured city that leaves its captor any way but razing leaves its
-charge on the war's record, and the peace gives it back to the captor alone, not
-to the friends and allies it was shared with: the rows do not say.
+clear it.
 
 **What a taken city costs** (2026-12-26). Read in the shipped library (`927c00`), which
 the city's menu and the ledger both ask:
@@ -9592,8 +9590,9 @@ of the full one by the city's share below the average population, in whole numbe
 average runs over the cities of the civilizations still in the game; ours counted the
 city-states' too.
 
-One logged city shows it. We founded Birmingham, lost it and took it back in the war
-(`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the balance moved 35 against us, which
+One logged city shows it. We founded Birmingham, lost it to the Free Cities and took it
+from the rival it had joined (`civvis-t11-20261213T130646Z`, t165, 5 Citizens): the
+balance moved 35 against us, which
 is a Surprise War's 75 less 40 for a city of 5 where the average is 11. Arpinum, the
 rival's own, had cost 138 five turns before: 75 less 6 for a city of 10, twice, because
 Public Relations was in force against the rival.
@@ -9618,6 +9617,36 @@ One gain of 96 fits neither. Gains of 5 to 8 came as often before the victim as 
 
 CIVVIS did not read the row, and gave everybody the whole share. The shares are cut to
 whole numbers.
+
+**Kept, returned or taken back** (2026-12-27). The city itself remembers what each
+civilization was charged for its taking (`city+0x348`): the former owner, and its friends
+and allies with their own shares.
+
+- **The peace that leaves it with its taker** charges every one of them the same again
+  (`919b3c`). On turn 174 of `23T082112Z` a war of ours ended with four occupied cities.
+  Their owner went from 546 to 896, the 100, 100, 50 and 100 it had been charged; an ally
+  that was not in the war went from 56 to 140, its own 24, 24, 12 and 24. CIVVIS charged
+  the friends and allies of that day a share instead.
+- **The fall of a civilization** does the same for all cities still occupied from it
+  (`af0ba0`). 🟡 Read, not seen.
+- **Handing the city over in a deal** takes each one's charge off (`919f58`). The charges
+  stay with the city, so a later deal takes them off once more. 🟡 Read, not seen: no
+  logged peace returned a city.
+- **Lost any other way, nothing comes back.** 7 of 7 peaces after a captured city had been
+  retaken left the balance where it was. CIVVIS paid the charge back at the peace.
+- **Whose city it was** is asked of the holder before the occupation, not of the one it was
+  just taken from (`9190b0`, `377924`). A city its holder takes back in the same war is
+  therefore charged to nobody and is not occupied: 56 of 56 in the logs. Three more came
+  back to their founder after the Free Cities had had them, so that somebody else was the
+  holder, and all three were charged. CIVVIS charged the holder and took the 5 Loyalty of
+  an occupied city off it. A city taken from its occupier is charged with its
+  holder, and is occupied only if the two are at war (`2c27e4`). 🟡 Read, not seen.
+
+The peace itself is the control: of 626 that ended a war of ours without a captured city,
+603 moved the balance by 8 at most.
+
+🟡 Not modelled: `9190b0` would charge the friends and allies of one who takes back a city
+that somebody else had founded.
 
 **When the last city falls** (2026-12-27). Read in the library (`91940c` kept, `919c18`
 razed) and held against 340 logged games without RHAI, which rewrites these rows

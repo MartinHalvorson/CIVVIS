@@ -99,7 +99,7 @@ fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
         let declared = g.players[1].grievances[&0];
         g.capture_city(ids[1], 0);
         g.do_keep_city(0, ids[1]).unwrap();
-        (declared, g.cities[&ids[1]].occupation_grievance.unwrap())
+        (declared, g.cities[&ids[1]].occupation_charges[&1])
     };
     let nader = Some("LEADER_NADER_SHAH");
     let formal = charged(None, "formal_war");

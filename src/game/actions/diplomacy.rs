@@ -1607,13 +1607,11 @@ impl Game {
             second,
             terms,
         };
-        let mut refunds: Vec<CaptureRefund> = Vec::new();
         for war in self.wars.values_mut().filter(|war| {
             (first_side.contains(&war.aggressor) && second_side.contains(&war.defender))
                 || (second_side.contains(&war.aggressor) && first_side.contains(&war.defender))
         }) {
             war.peace_terms.push(settlement.clone());
-            refunds.append(&mut war.capture_refunds);
         }
         for first_member in &first_side {
             for second_member in &second_side {
@@ -1631,56 +1629,17 @@ impl Game {
         {
             self.note(participant, "Diplomacy", message.clone(), None);
         }
-        let cessions: Vec<(usize, usize, f64)> = self
-            .cities
-            .values()
-            .filter_map(|city| {
-                let cross_team_occupation = (first_side.contains(&city.owner)
-                    && city
-                        .occupied_from
-                        .is_some_and(|former| second_side.contains(&former)))
-                    || (second_side.contains(&city.owner)
-                        && city
-                            .occupied_from
-                            .is_some_and(|former| first_side.contains(&former)));
-                if !cross_team_occupation {
-                    return None;
-                }
-                let former = city.occupied_from?;
-                let grievance = city
-                    .occupation_grievance
-                    // Saves made before split capture/cession accounting can
-                    // still settle cleanly. Newer saves retain the exact
-                    // casus-adjusted amount recorded at capture time.
-                    .unwrap_or_else(|| self.city_capture_base_grievances(city.id));
-                Some((former, city.owner, grievance))
+        let ceded: Vec<u32> = (self.cities.values())
+            .filter(|city| {
+                city.occupied_from.is_some_and(|former| {
+                    (first_side.contains(&city.owner) && second_side.contains(&former))
+                        || (second_side.contains(&city.owner) && first_side.contains(&former))
+                })
             })
+            .map(|city| city.id)
             .collect();
-        for (former, holder, grievance) in cessions {
-            if self
-                .players
-                .get(former)
-                .is_some_and(|player| player.alive && player.is_major())
-            {
-                self.add_grievances(former, holder, grievance);
-            }
-        }
-        for refund in refunds {
-            self.relieve_direct_grievances(refund.former, refund.captor, refund.amount);
-        }
-        for city in self.cities.values_mut() {
-            let cross_team_occupation = (first_side.contains(&city.owner)
-                && city
-                    .occupied_from
-                    .is_some_and(|former| second_side.contains(&former)))
-                || (second_side.contains(&city.owner)
-                    && city
-                        .occupied_from
-                        .is_some_and(|former| first_side.contains(&former)));
-            if cross_team_occupation {
-                city.occupied_from = None;
-                city.occupation_grievance = None;
-            }
+        for cid in ceded {
+            self.cede_occupied_city(cid);
         }
         self.sync_war_log();
     }

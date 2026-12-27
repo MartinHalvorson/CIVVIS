@@ -213,22 +213,27 @@ impl Game {
         full - (full * missing as f64 / average as f64).floor()
     }
 
+    /// Books what the taking or razing of `cid` costs. `former` held it before the
+    /// occupation (`9190b0` asks for that one), which is the taker for a city taken back:
+    /// that costs nothing. Returns what razing costs and what each was charged.
     pub(super) fn capture_rewards(
         &mut self,
         conqueror: usize,
-        defeated: usize,
+        former: usize,
         cid: u32,
         razed: bool,
-    ) -> f64 {
-        let grievances = self.city_fate_grievances(conqueror, defeated, cid, razed);
+    ) -> (f64, BTreeMap<usize, f64>) {
+        let grievances = self.city_fate_grievances(conqueror, former, cid, razed);
         bump(&mut self.players[conqueror], "captures");
+        let mut charges = BTreeMap::new();
         // The last city is charged with every major instead, once its owner has
         // fallen: `last_city_grievances`.
-        let last_city = !self.cities.values().any(|other| other.owner == defeated);
-        if defeated != conqueror && self.players[defeated].is_major() && !last_city {
+        let last_city = !self.cities.values().any(|other| other.owner == former);
+        if former != conqueror && self.players[former].is_major() && !last_city {
             // `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT`, for one who holds Grievances
             // against the loser.
-            self.add_war_grievances(defeated, conqueror, grievances, |balance| balance <= -1.0);
+            charges =
+                self.add_war_grievances(former, conqueror, grievances, |balance| balance <= -1.0);
         }
         let duration = self
             .cities
@@ -242,7 +247,7 @@ impl Game {
                 self.turn as i64 + duration,
             );
         }
-        grievances
+        (grievances, charges)
     }
 
     fn city_state_elimination_grievances(
@@ -333,33 +338,55 @@ impl Game {
             .find(|&other| signed(other) == Some(deal))
     }
 
+    /// Books `charges` if `defeated` has fallen, and says whether it has.
     fn civilization_elimination_grievances(
         &mut self,
         defeated: usize,
         conqueror: usize,
-        charges: Vec<(usize, f64)>,
-    ) {
+        charges: &[(usize, f64)],
+    ) -> bool {
         if self.players[defeated].alive {
-            return;
+            return false;
         }
         for (observer, charge) in charges {
-            self.add_direct_grievances(observer, conqueror, charge);
+            self.add_direct_grievances(*observer, conqueror, *charge);
+        }
+        true
+    }
+
+    /// `cid` stays with its taker for good: the peace leaves it there, or its former owner
+    /// has fallen. Everybody who was charged for its taking is charged the same again
+    /// (`919b3c`).
+    pub(super) fn cede_occupied_city(&mut self, cid: u32) {
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.occupied_from = None;
+        let (owner, charges) = (city.owner, city.occupation_charges.clone());
+        if !self.players[owner].is_major() {
+            return;
+        }
+        for (holder, amount) in charges {
+            if self.players[holder].alive && self.has_met(holder, owner) {
+                self.add_direct_grievances(holder, owner, amount);
+            }
         }
     }
 
-    /// Note that `captor` has not kept a city of `former`'s, for the peace
-    /// between them to give the charge back.
-    fn owe_capture_refund(&mut self, former: usize, captor: usize, amount: f64) {
-        if !self.is_at_war(former, captor) {
-            return;
+    /// `giver` has handed `cid` over in a deal: everybody who was charged for its taking
+    /// holds that much less against them (`919f58`,
+    /// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`). The charges stay with the city
+    /// (`41e7f4`).
+    pub(super) fn refund_occupation(
+        &mut self,
+        cid: u32,
+        giver: usize,
+        charges: BTreeMap<usize, f64>,
+    ) {
+        for (&holder, &amount) in &charges {
+            if holder != giver && self.players[holder].alive && self.has_met(holder, giver) {
+                self.relieve_direct_grievances(holder, giver, amount);
+            }
         }
-        if let Some((war, _, _)) = self.war_ledger(captor, former) {
-            war.capture_refunds.push(CaptureRefund {
-                former,
-                captor,
-                amount,
-            });
-        }
+        self.cities.get_mut(&cid).unwrap().occupation_charges = charges;
     }
 
     pub(super) fn do_keep_city(&mut self, pid: usize, cid: u32) -> Result<(), String> {
@@ -375,14 +402,17 @@ impl Game {
         self.note_league_city_state_keep(pid, cid, defeated);
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = None;
-        city.held_before = None;
-        let grievances = self.capture_rewards(pid, defeated, cid, false);
-        self.cities.get_mut(&cid).unwrap().occupation_grievance = Some(grievances);
+        let former = city.held_before.take().unwrap_or(defeated);
+        let (_, charges) = self.capture_rewards(pid, former, cid, false);
+        self.cities.get_mut(&cid).unwrap().occupation_charges = charges;
         self.request_city_capture_emergency(pid, cid, defeated);
-        let charges = self.last_city_grievances(defeated, pid, cid, None);
+        let charges = self.last_city_grievances(former, pid, cid, None);
         self.check_last_city(defeated);
-        self.city_state_elimination_grievances(defeated, pid, false);
-        self.civilization_elimination_grievances(defeated, pid, charges);
+        self.city_state_elimination_grievances(former, pid, false);
+        if self.civilization_elimination_grievances(former, pid, &charges) {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.occupation_charges = charges.into_iter().collect();
+        }
         self.check_domination();
         Ok(())
     }
@@ -393,7 +423,8 @@ impl Game {
         if !self.city_can_be_razed_by(pid, &city) {
             return Err("that captured city cannot be razed".into());
         }
-        let grievances = self.capture_rewards(pid, defeated, cid, true);
+        let former = city.held_before.unwrap_or(defeated);
+        let (grievances, _) = self.capture_rewards(pid, former, cid, true);
         self.record_war_moment(
             pid,
             defeated,
@@ -452,10 +483,10 @@ impl Game {
         if !city.wonders.is_empty() {
             self.trim_policies_to_slots(pid);
         }
-        let charges = self.last_city_grievances(defeated, pid, cid, Some(grievances));
+        let charges = self.last_city_grievances(former, pid, cid, Some(grievances));
         self.check_last_city(defeated);
-        self.city_state_elimination_grievances(defeated, pid, true);
-        self.civilization_elimination_grievances(defeated, pid, charges);
+        self.city_state_elimination_grievances(former, pid, true);
+        self.civilization_elimination_grievances(former, pid, &charges);
         self.check_domination();
         Ok(())
     }
