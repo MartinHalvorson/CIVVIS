@@ -230,6 +230,28 @@ class ChooseAI(unittest.TestCase):
                 self.assertEqual(table.brains.workshop_agents, {1: "jack", 3: "foundry", 7: "jack",
                                                                8: "tourist", 10: "jack"})
 
+    def test_experimental_rules_keep_dealt_goals_and_validate_them_before_selecting_the_worker(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(solo.hotseat.Brains, "start_all"):
+            root = Path(directory)
+            brain.connect(root / "db").close()
+            table = solo.Table(root, "t", root / "db", root / "bin", ["live-only"],
+                               {"science": ["lane-only"]}, mock.Mock(), named=True)
+            event = dict(lineup="site", seats=[1, 2, 3, 4], no_religion=[3],
+                         site_agents={"1": "siege", "2": "moonshot", "3": "holy", "4": "foundry"})
+            for flag in (True, False, "true", True):
+                table.seat(dict(event, live_rules=flag), mock.Mock())
+                workers = table.brains
+                self.assertEqual(workers.victory,
+                                 {1: "domination", 2: "science", 3: "civvis", 4: "production"})
+                named = {1: "siege", 2: "moonshot", 3: "jack", 4: "foundry"}
+                self.assertEqual(workers.workshop_agents, {} if flag is True else named)
+                self.assertEqual(workers.treatments, ["live-only"] if flag is True else [])
+                self.assertEqual(workers.lane_treatments, {"science": ["lane-only"]} if flag is True else {})
+                table.brains = None
+            table.seat(dict(lineup="siege", seats=[1, 3], live_rules=True), mock.Mock())
+            self.assertEqual(table.brains.workshop_agents, {})
+            self.assertEqual(table.brains.treatments, ["live-only"])
+
     def test_invalid_site_assignments_cannot_reach_worker_arguments(self):
         for deal in (None, 0, [], {"1": ["holy"], "3": "--with", "7": "bythebook"}):
             self.assertEqual(solo.Table.site_agents([1, 3, 7, 9], {"site_agents": deal}),

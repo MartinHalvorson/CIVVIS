@@ -1731,6 +1731,71 @@ def commit_subjects_of(commits: Iterable[Dict[str, Any]]) -> List[str]:
     return [str(row["commit"]["message"]).splitlines()[0] for row in commits]
 
 
+EMPTY_CLAIM_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid isDraft changedFiles
+      commits(first: 1) {
+        totalCount
+        nodes {
+          commit {
+            oid message
+            author { name email user { login id: databaseId } }
+            committer { name email user { login id: databaseId } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def empty_claim_commit(
+    repository: str, current: Dict[str, Any], token: str
+) -> Optional[Dict[str, Any]]:
+    """Read a single empty draft commit and its credits in one request.
+
+    The first commit from `start` changes no files. Both REST reads still
+    use the installation's quota, even for an empty file list. Only take
+    this path when the event and the live pull request agree on that head,
+    its size and its empty diff. Otherwise use the ordinary paged reads.
+    """
+    head = (current.get("head") or {}).get("sha")
+    if not (head and current.get("draft") is True and current.get("commits") == 1
+            and current.get("changed_files") == 0):
+        return None
+    owner, name = repository.split("/", 1)
+    try:
+        data = github_graphql(
+            EMPTY_CLAIM_QUERY,
+            {"owner": owner, "name": name, "number": current["number"]},
+            token,
+        )
+        pull = data["repository"]["pullRequest"]
+        if (pull["headRefOid"] != head or pull["isDraft"] is not True
+                or pull["changedFiles"] != 0 or pull["commits"]["totalCount"] != 1):
+            return None
+        (node,) = pull["commits"]["nodes"]
+        commit = node["commit"]
+        if commit["oid"] != head or not commit["message"]:
+            return None
+        # Match pr_commits. Keep both the raw address and the account it
+        # resolves to. A null user is an uncredited address, still checked.
+        row = {"sha": head, "commit": commit}
+        for role in ("author", "committer"):
+            person = commit[role]
+            if not person["email"] or not person["name"]:
+                return None
+            if person["user"] is not None and not person["user"]["login"]:
+                return None
+            row[role] = person["user"]
+        return row
+    except (CommandError, KeyError, TypeError, ValueError):
+        return None
+
+
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
     """Every commit GitHub lists for the PR (the endpoint stops at 250)."""
     rows: List[Dict[str, Any]] = []
@@ -1912,10 +1977,11 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     # Two reads of the same pages spent the installation's API allowance
     # even on draft claims. Keep each answer for this check only, so both
     # consumers of a patch or a commit see exactly the same rows.
-    rows = pr_file_rows(repository, number, token)
+    claim = empty_claim_commit(repository, current, token)
+    rows = [] if claim else pr_file_rows(repository, number, token)
     ranges = file_ranges_of(rows)
     files = sorted(ranges)
-    commits = pr_commits(repository, number, token)
+    commits = [claim] if claim else pr_commits(repository, number, token)
     other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(

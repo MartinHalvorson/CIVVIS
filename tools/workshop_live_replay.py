@@ -106,9 +106,14 @@ class ComparedPlanner(worker.PackagedPlanner):
 
 def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     """A fixed plan comes from setup. A site draw must match the saved and active seats."""
+    lanes = solo.planner_lanes()
+
+    def worker_plan(name: str) -> str:
+        return lanes[name] if report.get("live_rules") is True else "workshop:" + name
+
     seats, lineup = report["seats"], report["lineup"]
-    if lineup in solo.planner_lanes() and draw is None:
-        return {seat: "workshop:" + lineup for seat in seats}
+    if lineup in lanes and draw is None:
+        return {seat: worker_plan(lineup) for seat in seats}
     if lineup != "site" or not draw or not re.fullmatch(r"\d+=[a-z]+(?:,\d+=[a-z]+)*", draw):
         raise ValueError("invalid saved lineup")
     entries = draw.split(",")
@@ -123,7 +128,7 @@ def expected_plans(draw: str | None, report: dict) -> dict[int, str]:
     if (report["ruleset"] == "RULESET_EXPANSION_2" and len(seats) >= len(ranked)
             and set(plans.values()) != ranked):
         raise ValueError("missing ranked strategy in the saved lineup")
-    return {seat: "workshop:" + name for seat, name in plans.items()}
+    return {seat: worker_plan(name) for seat, name in plans.items()}
 
 
 def verify(log: Path, content: Path, native: Path, draw: str | None, report: dict) -> dict:

@@ -2114,6 +2114,100 @@ do
 		check(reason .. ": refusal counted", (lastEvent("orders") or ""):find('"' .. refusal .. '":1', 1, true) ~= nil, true)
 	end
 
+	-- Cuenca, T62 in the isolated Solo siege. A wounded Man-at-Arms
+	-- takes the ram away. Its healthy replacement needs the tile it holds.
+	do
+		local start = UnitManager.CanStartCommand
+		local ok, RAM = true, 2490371
+		GameInfo.Units.UNIT_BATTERING_RAM = {UnitType = "UNIT_BATTERING_RAM",
+			Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_SUPPORT", Combat = 0}
+		UnitCommandTypes.PARAM_UNIT_PLAYER, UnitCommandTypes.PARAM_UNIT_ID = "player", "unit"
+		UnitManager.CanStartCommand = function(unit, hash)
+			if hash == "UNITCOMMAND_ENTER_FORMATION" or hash == "UNITCOMMAND_EXIT_FORMATION" then return ok end
+			return start(unit, hash)
+		end
+		local function escort(verb)
+			column("UNIT_WARRIOR")
+			host.units[RAM] = {id = RAM, kind = "UNIT_BATTERING_RAM", x = 5, y = 5, moves = 2}
+			return row(AHEAD, verb, PID, RAM)
+		end
+		for _, verb in ipairs({"ENTER_FORMATION", "EXIT_FORMATION"}) do
+			local first = escort(verb)
+			applyOrders(player, PID, 7, {first, lead(), follow()})
+			check("relief: accepted " .. verb, host.commands[1] and host.commands[1].command, "UNITCOMMAND_" .. verb)
+			check("relief: the leader's queued walk holds the follower", waited(), true)
+			queue.drain(player, PID, 7)
+			check("relief: the escort walks first", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			check("relief: the tile is still occupied", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			queue.drain(player, PID, 7)
+			check("relief: the follower now enters", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			check("relief: waiting ends on observed departure", lastEvent("queue_move_departure_released") ~= nil, true)
+		end
+		-- The owner can still have no route on the first callback after the
+		-- formation. There is no host operation to repeat at this point.
+		local path = UnitManager.GetMoveToPathEx
+		local blocked = true
+		UnitManager.GetMoveToPathEx = function(unit, target)
+			if blocked and unit.GetID() == AHEAD then return { plots = { 1 }, turns = { 0 } } end
+			return path(unit, target)
+		end
+		local forming = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {forming, lead(), follow()})
+		queue.drain(player, PID, 7)
+		check("relief: keep both walks through a transient no path", queue.pendingCount(), 2)
+		check("relief: a blocked path sends nothing", ops(AHEAD), "")
+		blocked = false
+		queue.drain(player, PID, 7)
+		check("relief: after forming send the first walk once", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("relief: replacement after the delayed walk", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		blocked = true
+		forming = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {forming, lead(), follow()})
+		for _ = 1, 3 do queue.drain(player, PID, 7) end
+		check("relief: a real block ends the wait", queue.pendingCount(), 0)
+		check("relief: do not send an impossible route", ops(AHEAD), "")
+		check("relief: no follower through the blocked formation", ops(BEHIND), "")
+		check("relief: name the blocked leader once", queue.stats.refusals.move_no_path, 1)
+		UnitManager.GetMoveToPathEx = path
+		-- The same handoff is common after a settler unlinks from its guard.
+		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_CIVILIAN", Combat = 0, RangedCombat = 0}
+		column("UNIT_BUILDER")
+		host.units[AHEAD].kind = "UNIT_SETTLER"
+		applyOrders(player, PID, 7, {row(AHEAD, "EXIT_FORMATION"), lead(), follow()})
+		check("relief: the builder waits for the settler", waited(), true)
+		queue.drain(player, PID, 7)
+		check("relief: no walk before the settler moves", ops(BEHIND), "")
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("relief: the builder follows", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		GameInfo.Units.UNIT_BUILDER = nil
+		local hold = escort("ENTER_FORMATION")
+		local held = follow()
+		held._civvis_active_fire_civilian_hold = true
+		applyOrders(player, PID, 7, {hold, lead(), held})
+		check("relief: preserve an existing safety hold", waited(), false)
+		local first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, follow(), lead()})
+		check("relief: a later plan is not a queued departure", waited(), false)
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, row(AHEAD, "MOVE_TO", 4, 5), follow()})
+		check("relief: no wait for a swap", waited(), false)
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, row(AHEAD, "FORTIFY"), lead(), follow()})
+		check("relief: no wait through another command", waited(), false)
+		ok = false
+		first = escort("ENTER_FORMATION")
+		applyOrders(player, PID, 7, {first, lead(), follow()})
+		check("relief: failed formation cannot hold the follower", waited(), false)
+		UnitManager.CanStartCommand = start
+		UnitCommandTypes.PARAM_UNIT_PLAYER, UnitCommandTypes.PARAM_UNIT_ID = nil, nil
+		GameInfo.Units.UNIT_BATTERING_RAM = nil
+	end
+
 	-- The follower's row comes first, as the decider usually sends it.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})

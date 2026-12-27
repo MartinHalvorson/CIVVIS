@@ -100,6 +100,9 @@ do
 		-- Older saves have no setting. Only an explicit opt-in can skip a look.
 		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
 		local quickTurns = quick == true or quick == 1;
+		-- Resolve the saved deal first. Only the worker profile changes.
+		local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
+		local liveRules = extra == true or extra == 1;
 		local seats = 0;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
 		-- Where a seat's turn goes, in seconds: up to its first board, the
@@ -367,7 +370,7 @@ do
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
 				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
-				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"workshop:%s","format":"tsv"}',
+				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv"}',
 					seat, open.turn, frame, w.plan);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
@@ -410,14 +413,18 @@ do
 				if not w or not w.loaded then stop("missing seat"); return false; end
 				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
 				if not ok or not plans[name] then stop("missing plan"); return false; end
-				w.plan, w.config.VictoryLane = name, plans[name];
+				w.config.VictoryLane = plans[name];
+				w.plan = liveRules and plans[name] or "workshop:" .. name;
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
 			others = rest or ",";
 			X.CivvisAiFixRest = others;
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
-			pcall(function() Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n"); end);
+			pcall(function()
+				Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n");
+				Automation.Log("CIVVIS_SOLO tactics " .. (liveRules and "experimental" or "standard") .. "\n");
+			end);
 			return true;
 		end
 		CivvisEmbedded = {
