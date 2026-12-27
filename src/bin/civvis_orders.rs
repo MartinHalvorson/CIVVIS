@@ -2228,6 +2228,44 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
         .sum()
 }
 
+/// Keep an engine purchase inside the same treasury and income reserves
+/// as our other asks. The engine values Gold per turn at 25 times the
+/// payment, but Civ VI takes whole numbers. Pay the fractional part up
+/// front, rounding down. Never raise the total bid or promise extra income.
+fn luxury_bid(
+    state: &civvis::mirror::StateSnapshot,
+    offer: &civvis::game::DealItems,
+) -> Option<(i32, i32, i32)> {
+    let cash = offer.gold;
+    let gpt = offer.gold_per_turn;
+    let price = cash + 25.0 * gpt;
+    if *offer
+        != (civvis::game::DealItems {
+            gold: cash,
+            gold_per_turn: gpt,
+            ..Default::default()
+        })
+        || !(1.0..=f64::from(LUXURY_BUY_CEILING_MAX)).contains(&price)
+        || cash < 0.0
+        || cash.fract() != 0.0
+        || gpt < 0.0
+    {
+        return None;
+    }
+    let gpt = gpt.floor();
+    let cash = price.floor() - 25.0 * gpt;
+    if state.gold < LUXURY_BUY_GOLD_RESERVE + (cash + gpt) as i64 {
+        return None;
+    }
+    if gpt > 0.0 {
+        let income = state.gold_per_turn?;
+        if !income.is_finite() || income - gpt < LUXURY_BUY_INCOME_FLOOR {
+            return None;
+        }
+    }
+    Some((price as i32, cash as i32, gpt as i32))
+}
+
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
 /// when one or more were.
 fn append_luxury_buy_order(
