@@ -51,6 +51,13 @@ impl Game {
         self.do_keep_city(new_owner, cid).is_ok()
     }
 
+    /// Experiment hook for the `price-*` levers (`ai/advanced/priced_levers.rs`);
+    /// no order in the game does this. `pid` sees the ground within `radius`
+    /// of `pos` as a unit of theirs standing there would.
+    pub fn priced_lever_sees(&mut self, pid: usize, pos: Pos, radius: i32) {
+        self.reveal(pid, pos, radius);
+    }
+
     /// A Military, Nuclear or Betrayal Emergency asks its members to capture
     /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
     /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency

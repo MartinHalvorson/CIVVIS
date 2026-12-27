@@ -424,3 +424,35 @@ fn the_near_city_state_joins_on_its_turn() {
     assert_eq!(far.player_city_ids(0).len(), 1, "no city-state, no city");
     assert_eq!(far.players[0].counters.get("price:city_states_taken"), None);
 }
+
+/// A met rival that stands a Spaceport has its cities shown to us on every
+/// fifth turn. A racer we have not met keeps its fog, and so does a met
+/// rival with no pad.
+#[test]
+fn the_racers_cities_are_charted_on_the_levers_turns() {
+    let mut g = board();
+    g.record_contact(0, 1);
+    let pad = give_pad(&mut g, 2);
+    let seen = |g: &Game, at: Pos| g.players[0].explored.contains(&at);
+    assert!(!seen(&g, FAR_CITY), "fixture: the far city is in fog");
+    let near_before = seen(&g, NEAR_CITY);
+    let mut on = AdvancedAi::new();
+    on.enable_price_racers_charted();
+    g.turn = CHART_EVERY * 20;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert!(!seen(&g, FAR_CITY), "a racer we have not met");
+    g.record_contact(0, 2);
+    g.turn += 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert!(!seen(&g, FAR_CITY), "not between the lever's turns");
+    g.turn = CHART_EVERY * 21;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert!(seen(&g, FAR_CITY) && seen(&g, pad));
+    assert_eq!(seen(&g, NEAR_CITY), near_before, "a rival with no pad");
+    assert_eq!(on.priced_levers.cities_charted, 1);
+    assert_eq!(g.players[0].counters.get("price:cities_charted"), Some(&1));
+    // Seen once, a city is not counted again.
+    g.turn = CHART_EVERY * 22;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert_eq!(on.priced_levers.cities_charted, 1);
+}

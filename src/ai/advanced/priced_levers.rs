@@ -67,6 +67,16 @@
 //!   the pilot's 100 baseline games with `city-state-harvest` on its list,
 //!   and a free Settler on turn 20 won 56 of 100 against 47.
 //!
+//! - `price-racers-charted`: from the turn a rival major we have met stands
+//!   a Spaceport, on every [`CHART_EVERY`]th turn we see each of its cities
+//!   and the ground [`CHART_RADIUS`] tiles around it
+//!   (`Game::priced_lever_sees`). What perfect scouting of the space racers
+//!   is worth to the Spies we already train: a Spy travels only to a city
+//!   whose tile we have explored, and in 19 replayed games lost alive with
+//!   the Diplomatic Victory on, 9 began no Disrupt Rocketry at all while the
+//!   search named 5 to 14 of the leading racer's cities as never seen and
+//!   went back to cities it had already searched.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -114,6 +124,13 @@ pub(super) const PADS_EVERY: u32 = 20;
 /// Turns between two pulls of `price-rival-pads-disrupted-often`.
 pub(super) const PADS_EVERY_OFTEN: u32 = 10;
 
+/// Turns between two pulls of `price-racers-charted`.
+pub(super) const CHART_EVERY: u32 = 5;
+
+/// How far around a racer's city `price-racers-charted` sees: a district
+/// stands within three tiles of its City Center.
+pub(super) const CHART_RADIUS: i32 = 3;
+
 /// What the levers have done in this game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Pulled {
@@ -138,6 +155,10 @@ pub(super) struct Pulled {
     pub(super) invaders_removed: u32,
     /// The near city-state was looked for, on its turn.
     city_state_tried: bool,
+    /// The last turn the racers' cities were shown to us.
+    charted_on: Option<u32>,
+    /// How many racers' cities we had not explored were shown to us.
+    pub(super) cities_charted: u32,
 }
 
 impl AdvancedAi {
@@ -161,13 +182,15 @@ impl AdvancedAi {
             || self.price_rival_pads_disrupted
             || self.price_rival_pads_disrupted_often
             || self.price_invaders_halved
-            || self.price_city_state_joins)
+            || self.price_city_state_joins
+            || self.price_racers_charted)
             || !g.is_handicap_exempt(pid)
         {
             return;
         }
         self.disrupt_the_rival_pads(g, pid);
         self.halve_the_invaders(g, pid);
+        self.chart_the_racers(g, pid);
         let Some(home) = capital_of(g, pid) else {
             return;
         };
@@ -264,6 +287,50 @@ impl AdvancedAi {
             .counters
             .entry("price:pads_disrupted".to_string())
             .or_insert(0) += i64::from(disrupted);
+    }
+
+    /// `price-racers-charted`: on the lever's turns, show us every city of
+    /// each met rival major that stands a Spaceport, and the ground around.
+    fn chart_the_racers(&mut self, g: &mut Game, pid: usize) {
+        if !self.price_racers_charted
+            || !g.turn.is_multiple_of(CHART_EVERY)
+            || self.priced_levers.charted_on == Some(g.turn)
+        {
+            return;
+        }
+        self.priced_levers.charted_on = Some(g.turn);
+        let racers: std::collections::BTreeSet<usize> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner != pid
+                    && g.players[city.owner].is_major()
+                    && g.has_met(pid, city.owner)
+                    && city
+                        .districts
+                        .iter()
+                        .any(|(district, _)| g.district_family(*district) == "spaceport")
+            })
+            .map(|city| city.owner)
+            .collect();
+        let cities: Vec<crate::Pos> = g
+            .cities
+            .values()
+            .filter(|city| racers.contains(&city.owner))
+            .map(|city| city.pos)
+            .collect();
+        let mut charted = 0;
+        for city in cities {
+            if !g.players[pid].explored.contains(&city) {
+                charted += 1;
+            }
+            g.priced_lever_sees(pid, city, CHART_RADIUS);
+        }
+        self.priced_levers.cities_charted += charted;
+        *g.players[pid]
+            .counters
+            .entry("price:cities_charted".to_string())
+            .or_insert(0) += i64::from(charted);
     }
 
     /// `price-city-state-joins`: on its turn, the city-state city nearest

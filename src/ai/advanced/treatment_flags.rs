@@ -2677,6 +2677,9 @@ impl AdvancedAi {
         /// Experiment lever `price-city-state-joins`; see
         /// `advanced/priced_levers.rs`.
         price_city_state_joins => enable_price_city_state_joins, disable_price_city_state_joins;
+        /// Experiment lever `price-racers-charted`; see
+        /// `advanced/priced_levers.rs`.
+        price_racers_charted => enable_price_racers_charted, disable_price_racers_charted;
         /// Experiment lever `price-meets-every-rival`; see
         /// `advanced/priced_levers.rs`.
         price_meets_every_rival => enable_price_meets_every_rival, disable_price_meets_every_rival;

@@ -2428,6 +2428,10 @@ struct Row {
     /// handed to the seat.
     #[serde(default)]
     city_states_taken: i64,
+    /// `price-racers-charted` (#10664): the space racers' cities the lever
+    /// showed the seat that it had not explored.
+    #[serde(default)]
+    cities_charted: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3850,6 +3854,7 @@ fn row_for_seat(
         pads_disrupted: counter("price:pads_disrupted"),
         invaders_removed: counter("price:invaders_removed"),
         city_states_taken: counter("price:city_states_taken"),
+        cities_charted: counter("price:cities_charted"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9077,6 +9082,7 @@ mod tests {
             pads_disrupted: 0,
             invaders_removed: 0,
             city_states_taken: 0,
+            cities_charted: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,
