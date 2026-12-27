@@ -9151,7 +9151,7 @@ Each of these had a row or a text of its own that the engine read differently.
 | a Cathedral's slot | `GREATWORKSLOT_CATHEDRAL`: religious art only | any art |
 | Disrupt Rocketry | "pillaging of the enemy Spaceport district" | also wiped the Production of every project there |
 | Steal Tech Boost | "No Tech Boost to steal" | offered with every Eureka already known |
-| Flower Power | civilizations at peace receive 50% of a concert's Tourism | quoted, never paid |
+| Flower Power | 50% more Tourism from a concert, see "What a concert pays" | quoted, never paid |
 | turning to another technology or civic | "Any research progress on a technology is not lost" (`LOC_META_69_BODY`); every node keeps its own | refused until the node was finished |
 
 `ScalingFactor` is a percentage of the whole. St. Basil's Cathedral has 200 and
@@ -10583,6 +10583,36 @@ the same, as if the deck starts over there; that is not settled.
 What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
 Hallyu and Non-State Actors still open the whole list, and a live board still uses the
 offer the game reports.
+
+
+## What a concert pays (2026-12-26)
+
+Everything on the tile adds up (`af22c0` in the shipped library, and `af3810` for the
+band's level): every row of `Building_TourismBombs_XP2` standing there, the band's own
+bonus for the district or improvement, 1,000 on a World Wonder, and 1,000 each for a
+National Park and a natural wonder with Music Festival. CIVVIS played for the best
+building alone, so a Theater Square with an Amphitheater and a Broadcast Center paid 750
+and not 1,000.
+
+In 1,500 logged games 1,734 concerts were played. Without Flower Power, those in a
+Theater Square, an Entertainment Complex or a Water Park and their replacements started
+from:
+
+| Tourism | Concerts |
+|---|---:|
+| 250, the first building alone | 354 |
+| 750, the third alone | 0 |
+| 1,000, both | 194 |
+
+A stage opens for one building that is not pillaged, or for the band's own bonus
+(`af1bac`), and the pillaged ones then count in the sum. No logged concert shows that.
+
+**Flower Power.** The card says "All Civilizations not currently at war receive +100% of
+the Tourism from your Concerts". Its row says 50, and the game (`91de90`) adds it to what
+the host of the concert receives, if that host is at war with no other living
+civilization. 18 of 41 concerts on Wonders under the card started from 1,500, and 1 of
+703 without it. CIVVIS sent half to every civilization at peace with the band's owner
+and nothing more to the host.
 
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 
