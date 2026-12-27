@@ -203,19 +203,20 @@ impl Game {
 
     /// TRADE_ROUTE_TURN_DURATION_BASE and Eras_XP2.TradeRouteMinimumEndTurnChange.
     /// Online halves the minimum, while the Trader still moves one tile per turn.
-    fn trade_route_minimum(speed: GameSpeed, world_era: usize) -> u32 {
+    fn trade_route_minimum(&self, world_era: usize) -> u32 {
         let extra = match world_era {
+            _ if !self.rules.parameters.trade_routes_lengthen_by_era => 0,
             0 | 1 => 0,
             2 | 3 => 10,
             4..=6 => 20,
             _ => 30,
         };
-        (20 + extra) * speed.cost_percent() / 100
+        (20 + extra) * self.game_speed.cost_percent() / 100
     }
 
     /// The first complete round trip strictly beyond the current minimum.
     pub(crate) fn trade_route_duration(&self, one_way_distance: u32, world_era: usize) -> u32 {
-        let minimum = Self::trade_route_minimum(self.game_speed, world_era);
+        let minimum = self.trade_route_minimum(world_era);
         Self::round_trip_duration(one_way_distance, minimum)
     }
 
@@ -229,8 +230,8 @@ impl Game {
     /// the difference between the two durations is exactly the extra laps.
     /// This preserves the original departure even across multiple era changes.
     pub(super) fn extend_trade_routes_for_era(&mut self, previous: usize) {
-        let old = Self::trade_route_minimum(self.game_speed, previous);
-        let new = Self::trade_route_minimum(self.game_speed, self.world_era);
+        let old = self.trade_route_minimum(previous);
+        let new = self.trade_route_minimum(self.world_era);
         if new <= old {
             return;
         }
@@ -640,6 +641,8 @@ impl Game {
         }
         self.remove_unit(uid); // the trader services the route until it ends
         self.plant_ortoo_post(pid, dest);
+        let host = self.cities[&dest].owner;
+        self.quest_is_met_by(pid, host, "send_trade_route");
         Ok(())
     }
 
@@ -1053,34 +1056,34 @@ impl Game {
         if owner == pid || !self.players[owner].is_major() {
             return;
         }
-        let post_key = format!("trading_post_in:{owner}");
-        let added = match self.players[pid].counters.entry(post_key) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(1);
-                true
-            }
-            std::collections::btree_map::Entry::Occupied(_) => false,
+        // Once for each civilization (`616d78`), and for the last of them the Moment of a
+        // post with every living one in its place: 30 of 30 logged ones came alone.
+        let post_in = |game: &Self, host: usize, but: Option<u32>| {
+            let posts = &game.players[pid].counters;
+            game.player_city_ids(host).into_iter().any(|cid| {
+                Some(cid) != but && posts.contains_key(&format!("trading_post_city:{cid}"))
+            })
         };
-        if added {
-            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
-            self.boost_from_first_post(pid);
+        if post_in(self, owner, Some(city)) {
+            return;
         }
-        let every_other_major = self
-            .players
-            .iter()
+        let post_key = format!("trading_post_in:{owner}");
+        let first_here = self.players[pid].counters.insert(post_key, 1).is_none();
+        let everywhere = (self.players.iter())
             .filter(|player| player.id != pid && player.alive && player.is_major())
-            .all(|player| {
-                self.players[pid]
-                    .counters
-                    .contains_key(&format!("trading_post_in:{}", player.id))
-            });
-        if every_other_major {
+            .all(|player| post_in(self, player.id, None));
+        if everywhere {
             self.first_historic_moment(
                 pid,
                 "trading_posts_in_every_civilization",
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV"),
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV_FIRST_IN_WORLD"),
             );
+        } else if first_here {
+            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+        }
+        if first_here {
+            self.boost_from_first_post(pid);
         }
     }
 

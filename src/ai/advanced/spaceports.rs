@@ -38,14 +38,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        [
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ]
-        .into_iter()
-        .any(|project| {
+        LAUNCHES.into_iter().any(|project| {
             g.players[pid].science_projects.contains(project)
                 || Self::science_project_is_queued(g, pid, project)
         })
@@ -68,7 +61,7 @@ impl AdvancedAi {
         {
             // The drive starts its second pad as soon as the Earth Satellite
             // is underway, so it is ready for the later parallel laser phase.
-            Self::science_drive_desired_pads(completed).max(
+            Self::science_drive_desired_pads(g, pid).max(
                 if self.victory_planning
                     && Self::science_project_is_queued(g, pid, "launch_mars_colony")
                 {
@@ -415,10 +408,18 @@ impl AdvancedAi {
         }
     }
 
-    /// The science lane's production pass: the Spaceport queues rebalanced,
-    /// then `science_production`.
+    /// The science lane's production pass: on planning seats, schedule active
+    /// endgame launches first so `science_spaceport_target` reflects newly
+    /// queued launches before excess Spaceports are rebalanced; frozen/legacy
+    /// seats preserve the historical rebalance-first order.
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
+            return;
+        }
+        if self.plays_planning_rules() && self.schedule_science_endgame(g, pid) {
+            self.rebalance_science_spaceport_queues(g, pid, plan);
+            self.science_spaceport_production(g, pid);
+            self.repair_stalled_science_project_queues(g, pid);
             return;
         }
         self.rebalance_science_spaceport_queues(g, pid, plan);
@@ -437,17 +438,7 @@ impl AdvancedAi {
     /// the project's progress by its normal item key, repairs the launch site,
     /// and lets the next science pass resume the same rung.
     pub(super) fn repair_stalled_science_project_queues(&self, g: &mut Game, pid: usize) {
-        let is_science_project = |project: &str| {
-            matches!(
-                project,
-                "launch_earth_satellite"
-                    | "launch_moon_landing"
-                    | "launch_mars_colony"
-                    | "exoplanet_expedition"
-                    | "lagrange_laser_station"
-                    | "terrestrial_laser_station"
-            )
-        };
+        let is_science_project = Game::is_space_race_project;
         if !g.cities.values().any(|city| {
             city.owner == pid
                 && matches!(
@@ -534,17 +525,12 @@ impl AdvancedAi {
         // only in a city with nothing else queued. One answer per turn; the
         // three tests below read it.
         let races_science = self.space_race_lane(g, pid);
-        let completed = g.players[pid].science_projects.clone();
-        let project = if !completed.contains("launch_earth_satellite") {
-            "launch_earth_satellite"
-        } else if !completed.contains("launch_moon_landing") {
-            "launch_moon_landing"
-        } else if !completed.contains("launch_mars_colony") {
-            "launch_mars_colony"
-        } else if !completed.contains("exoplanet_expedition") {
-            "exoplanet_expedition"
-        } else {
-            "lagrange_laser_station"
+        let open = Self::open_launches(g, pid);
+        let unclaimed = |project: &&&str| !Self::science_project_is_queued(g, pid, project);
+        let project = match open.first() {
+            // Only the parts of a colony can be open together.
+            Some(first) => open.iter().find(unclaimed).unwrap_or(first),
+            None => "lagrange_laser_station",
         };
         let project_item = Item::Project {
             project: Name::new(project),

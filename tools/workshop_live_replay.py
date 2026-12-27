@@ -21,6 +21,25 @@ from civ6_control import rivals, solo
 # coroutines or their engine tables across UI contexts.
 ANCHOR = "request.input = nil;"
 PREFIX = "CIVVISLAB replay "
+# A caught Lua exception can cost one action while the rest of a turn succeeds.
+# Observe the event as it is emitted, including after the very last decision.
+# Never log the message or its path. Only two filenames and a decimal
+# line can join the seat number. The line refers to the instrumented copy.
+EMIT = "function port.emit(kind, payload, line, queued)"
+ERROR_TRACE = r"""
+    if kind == "agent_error" then
+        local location = "";
+        local message = type(payload) == "table" and payload.message;
+        if type(message) == "string" then
+            local path, row = message:gsub("^%a:", ""):match("^([^:\r\n]+%.lua):([1-9]%d*):");
+            local name = path and path:match("([^/\\]+)$");
+            if (name == "CivvisSoloBody.lua" or name == "CivvisSoloMark.lua") and #row <= 6 then
+                location = " "..name..":"..row;
+            end
+        end
+        Automation.Log("CIVVISLAB replay error "..seat..location.."\n");
+    end
+"""
 TRACE = r'''
 do
     Automation.Log("CIVVISLAB replay start "..request.open.seat.." "..#request.input.." "..#result.."\n");
@@ -54,6 +73,10 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
         text = target.read_text(encoding="utf-8")
         if text.count(anchor) != 1:
             raise ValueError(f"cannot identify the trial trace point in {name}")
+        if name == "CivvisSoloMark.lua":
+            if text.count(EMIT) != 1:
+                raise ValueError(f"cannot identify the error hook in {name}")
+            text = text.replace(EMIT, EMIT + ERROR_TRACE)
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -76,6 +99,14 @@ def capture(log: Path, seats: list[int]) -> dict:
             if not line.startswith(PREFIX):
                 continue
             tag, _, data = line[len(PREFIX):].partition(" ")
+            if tag == "error":
+                fault = re.fullmatch(
+                    r"([0-9]{1,3})(?: (CivvisSolo(?:Body|Mark)\.lua:[1-9][0-9]{0,5}))?", data.rstrip("\n"))
+                if not fault:
+                    raise ValueError("malformed controller error")
+                seat, source = fault.groups()
+                location = f" in instrumented {source}" if source else ""
+                raise ValueError(f"caught controller error for seat {seat}{location}")
             if tag == "start":
                 finish()
                 current, n, m = map(int, data.split())

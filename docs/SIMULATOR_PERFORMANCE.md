@@ -361,8 +361,9 @@ spent planning a turn again, and 94 in 100 of those replans ordered no
 production. The next frame now keeps the queues when the last one reached its
 ordinary orders, had no production refused and ended with the same cities, no
 queue is empty, and the frame has ordered only trades, deals or unit upgrades
-so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
-every frame in full.
+so far (`src/ai/advanced/standing_production.rs`). The live ladder still plans
+every frame in full. A rival of the Workshop mod keeps its queues the same way
+since 2026-12-27, from its second look at a turn on.
 
 | Kept against planned again | Games | Result |
 |---|---:|---:|
@@ -374,6 +375,10 @@ every frame in full.
 The games are not identical, so the speed reading carries the spread of game
 length. The split games were judged by a rule fixed before they ran: no loss
 in win rate or score share.
+
+These numbers include something nobody meant: the first frame of the **next** turn
+kept the queues too, since the mark stayed after a turn's last frame. The live
+seat plans every first look in full, so since 2026-12-27 a simulated seat does.
 
 An earlier version kept the purchases too and planned only the units. It lost
 2.4% of score (z -2.6 over 892 split games). Each purchase pass buys one thing
@@ -461,6 +466,11 @@ reconciliation and audit (3,060 lines) was read on its own afterwards:
 
 The yields kept inside one read-only pass and across passes of one turn
 (`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
+
+**The district store is gone too (2026-12-27).** `DISTRICT_YIELD_CACHE` answered
+22 of 512 reads in a whole Deity game and 135 to 341 of 2,048 to 4,096 among
+eight of our own seats. Without it (322 lines) six games take between -0.10% and
++0.16% of the instructions, and play the same.
 
 **The two sight tables are gone as well.** `TLS_RAYS_FROM` (2,048 sets of four
 rays a thread) and `VISION_FRAME_TLS` (256 sets of eight whole frames) stood in
@@ -6419,3 +6429,31 @@ no memo was open for. With the first change in, six whole games spend 0.37
 seconds in all of them together, about half a per cent. The rest of what city
 yields cost (an eighth of a game) is asked under a memo already, so another
 memo buys nothing.
+
+## 2026-12-26 — a build for playing test games, without the gate's debug assertions
+
+Test games on one's own machine are played with `--profile ci`, because
+`--release` takes three to four times as long to build and wins that back only
+past about 2,000 games. `ci` is also the build the gate tests, so it keeps the
+debug assertions on. What they cost a game had not been measured: the 2026-12-22
+section on how the tournament binary is built tried a profile, `panic=abort` and
+the machine's own instructions, not this.
+
+`--profile games` is `ci` with `debug-assertions = false` and nothing else.
+Both built at `d533802daf`, `tools/speed_ab.py --workload deity`:
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -8.7% | -9.4% to -8.2% | -6.9% (±5.5) | yes |
+| 6 whole Deity games, seeds from 951000406 | -8.9% | -9.1% to -8.3% | -12.7% (±7.6) | yes |
+
+`tools/compare_games.py` played 100 random games on both: 983,391 lines, 0 differ.
+
+It costs nothing to build. The two were built at the same time, three jobs each,
+so that other load fell on both: 324 s against 335 s for `ci` from nothing, and
+141 s against 140 s after an edit to one file.
+
+`ci` stays the build for the first games of a new rule, for the proof that a
+change plays the same games, and for a replay of one that went wrong: there a
+broken assertion should stop the game. Hosted games are built with `--release`
+and never had them.

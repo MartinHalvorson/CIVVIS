@@ -883,3 +883,114 @@ fn a_housing_bound_citys_fresh_granary_is_not_given_to_the_siege_gun_under_the_g
         "room to grow: the fresh Granary is routine again"
     );
 }
+
+#[test]
+fn active_domination_wall_breaker_holds_against_advanced_production_pingpong() {
+    let (mut g, mut ai, mut plan, home, target) = siege_gap_case();
+    plan.strategy = GrandStrategy::Recovery;
+    ai.enable_lane_delegates_production_2();
+    let catapult = Item::Unit {
+        unit: crate::name!("catapult"),
+    };
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let walls = Item::Building {
+        building: crate::name!("walls"),
+    };
+
+    // Reserve on frame 1 (0 banked) and confirm it survives repeated
+    // advanced_production passes even when non-siege ranged units (e.g.
+    // crossbowman/field_cannon) out-strength the siege gun or army cap vetoes it.
+    let claim = ai
+        .reserve_delegated_domination_siege(&mut g, 0, &plan)
+        .expect("delegated siege reserves catapult");
+    assert_eq!(claim, (home, catapult.clone()));
+    assert_eq!(g.item_invested_production(home, &catapult), 0.0);
+
+    // Stronger non-siege ranged unit unlocked (Crossbowman 40 vs Catapult 35)
+    // must NOT release the land siege gun.
+    g.players[0].techs.insert(crate::name!("machinery"));
+    assert!(
+        ai.active_domination_wall_breaker_holds(&g, 0, home, &catapult, &archer, &plan),
+        "planning seat holds active wall breaker even at 0 banked and with stronger ranged units"
+    );
+    // Repeated replan passes (frame 1 and frame 2) must keep the catapult.
+    ai.advanced_production(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&home].queue.first(),
+        Some(&catapult),
+        "frame 1 advanced_production does not displace the reserved catapult"
+    );
+    ai.advanced_production(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&home].queue.first(),
+        Some(&catapult),
+        "frame 2 replan advanced_production still keeps the uninvested catapult"
+    );
+
+    // Walls are never blocked by the hold.
+    assert!(
+        !ai.active_domination_wall_breaker_holds(&g, 0, home, &catapult, &walls, &plan),
+        "city walls may still preempt the siege gun"
+    );
+
+    // A strictly stronger buildable land siege weapon (Trebuchet 45 vs Catapult 35)
+    // releases the obsolete gun so the city can upgrade its queue.
+    let mut upgraded = g.clone();
+    upgraded.players[0]
+        .techs
+        .insert(crate::name!("military_engineering"));
+    if upgraded.can_produce(
+        0,
+        home,
+        &Item::Unit {
+            unit: crate::name!("trebuchet"),
+        },
+    ) {
+        assert!(
+            !ai.active_domination_wall_breaker_holds(&upgraded, 0, home, &catapult, &archer, &plan),
+            "a strictly stronger buildable land siege unit releases the obsolete catapult"
+        );
+    }
+
+    // Threatened city, treasury recovery, peace, wall fall, or legacy rival
+    // without planning rules all release the hold immediately.
+    let mut threatened_plan = plan.clone();
+    threatened_plan.threatened_city = Some(home);
+    assert!(!ai.active_domination_wall_breaker_holds(
+        &g,
+        0,
+        home,
+        &catapult,
+        &archer,
+        &threatened_plan
+    ));
+
+    let mut broke = g.clone();
+    broke.players[0].gold = 10.0;
+    broke.players[0].gold_per_turn = -5.0;
+    assert!(!ai.active_domination_wall_breaker_holds(&broke, 0, home, &catapult, &archer, &plan));
+
+    let mut peaceful = g.clone();
+    peaceful.at_war.clear();
+    assert!(!ai.active_domination_wall_breaker_holds(&peaceful, 0, home, &catapult, &archer, &plan));
+
+    let mut breached = g.clone();
+    breached.cities.get_mut(&target).unwrap().wall_hp = 0;
+    breached.cities.get_mut(&target).unwrap().hp = 100;
+    assert!(!ai.active_domination_wall_breaker_holds(&breached, 0, home, &catapult, &archer, &plan));
+
+    let mut legacy = AdvancedAi::targeting(VictoryTarget::Domination);
+    legacy.victory_planning = false;
+    assert!(
+        !legacy.active_domination_wall_breaker_holds(&g, 0, home, &catapult, &archer, &plan),
+        "frozen/legacy controller without plays_planning_rules stays bit-identical"
+    );
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Domination);
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.active_domination_wall_breaker_holds(&g, 0, home, &catapult, &archer, &plan),
+        "frozen rival stays bit-identical"
+    );
+}

@@ -42,7 +42,8 @@ class LiveReplayTests(unittest.TestCase):
         self.body = self.lab / "CivvisSoloBody.lua"
         self.body.write_text(dispatch.ANCHOR)
         shutil.copy2(self.body, self.content / self.body.name)
-        self.source.write_text(live.ANCHOR)
+        self.mark = "function port.emit(kind, payload, line, queued)\nend\n" + live.ANCHOR
+        self.source.write_text(self.mark)
         shutil.copy2(self.source, self.copy)
         self.log = self.home / "Automation.log"
         self.log.write_bytes(record())
@@ -52,7 +53,7 @@ class LiveReplayTests(unittest.TestCase):
         self.assertIn(live.TRACE, self.copy.read_text())
         self.assertIn(dispatch.TRACE, self.body.read_text())
         self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
-        self.assertEqual(self.source.read_text(), live.ANCHOR)
+        self.assertEqual(self.source.read_text(), self.mark)
         for dest in (self.content, self.lab):
             with self.assertRaises(ValueError):
                 live.instrument(self.home, dest, self.content)
@@ -64,14 +65,14 @@ class LiveReplayTests(unittest.TestCase):
         self.copy.hardlink_to(self.source)
         with self.assertRaises(ValueError):
             live.instrument(self.home, self.lab, self.content)
-        self.assertEqual(self.source.read_text(), live.ANCHOR)
+        self.assertEqual(self.source.read_text(), self.mark)
 
     def test_changed_or_linked_dispatcher_leaves_both_scripts_untouched(self):
         self.body.write_text("wrong script")
         for _ in range(2):
             with self.assertRaises(ValueError):
                 live.instrument(self.home, self.lab, self.content)
-            self.assertEqual(self.copy.read_text(), live.ANCHOR)
+            self.assertEqual(self.copy.read_text(), self.mark)
             self.body.unlink()
             self.body.symlink_to(self.content / self.body.name)
         self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
@@ -109,6 +110,71 @@ Automation = {Log=io.write}
         self.log.write_bytes(record())
         with self.assertRaises(ValueError):
             live.capture(self.log, [1, 2])
+
+    def test_caught_controller_error_before_or_after_an_otherwise_valid_request(self):
+        error = b"CIVVISLAB replay error 1\n"
+        for data in (error + record(), record() + error):
+            self.log.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "controller error for seat 1"):
+                live.capture(self.log, [1])
+
+    def test_missing_or_duplicate_error_hook_leaves_both_files_alone(self):
+        for text in (live.ANCHOR, self.mark.replace(live.ANCHOR, "") + self.mark):
+            self.source.write_text(text)
+            self.copy.write_text(text)
+            with self.assertRaisesRegex(ValueError, "identify"):
+                live.instrument(self.home, self.lab, self.content)
+            self.assertEqual(self.copy.read_text(), text)
+            self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_caught_error_is_visible_even_after_the_last_request_and_omits_payload(self):
+        live.instrument(self.home, self.lab, self.content)
+        # Use the actual insertion in a stub seat. A refused order is ordinary game feedback.
+        before, _ = self.copy.read_text().split(live.TRACE)
+        code = """local seat, port = 3, {}
+Automation = {Log=io.write}
+""" + before + """
+port.emit("orders", {refused=1}, "", 0)
+port.emit("agent_error", {message="private detail", turn=10}, "private event", 0)
+"""
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()),
+                         b"CIVVISLAB replay error 3\n")
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_fault_location_keeps_only_the_known_lab_file_and_line(self):
+        live.instrument(self.home, self.lab, self.content)
+        before, _ = self.copy.read_text().split(live.TRACE)
+        code = "local seat, port = 1, {}\nAutomation = {Log=io.write}\n" + before + r"""
+for _, message in ipairs({
+    [[\private\lab name\Mods\CivvisRivals\CivvisSoloBody.lua:3847: function expected instead]],
+    [[C:\private\CivvisSoloMark.lua:54: hidden]],
+    "/private/mod/CivvisSoloBody.lua:92: secret\nCIVVISLAB replay out bad",
+    "CivvisSoloBody.lua:105: hidden",
+    "OtherCivvisSoloBody.lua:12: hidden",
+    "CivvisSoloBody.lua:12broken: hidden",
+    "CivvisSoloBody.lua:0: hidden",
+    "Private.lua:3: /path/CivvisSoloBody.lua:72: hidden",
+    "CivvisSoloBody.lua:123456789: hidden",
+    {}
+}) do port.emit("agent_error", {message=message}, "private line", 0) end
+"""
+        result = subprocess.check_output(["lua5.1", "-"], input=code.encode())
+        prefix = b"CIVVISLAB replay error 1"
+        self.assertEqual(result.splitlines(), [
+            prefix + b" CivvisSoloBody.lua:3847",
+            prefix + b" CivvisSoloMark.lua:54",
+            prefix + b" CivvisSoloBody.lua:92",
+            prefix + b" CivvisSoloBody.lua:105",
+        ] + [prefix] * 6)
+        self.log.write_bytes(record() + result)
+        with self.assertRaisesRegex(ValueError, r"controller error for seat 1 .*CivvisSoloBody\.lua:3847"):
+            live.capture(self.log, [1])
+
+    def test_malformed_fault_does_not_echo_private_log_content(self):
+        self.log.write_bytes(record() + b"CIVVISLAB replay error 1 Secret.lua:42\n")
+        with self.assertRaisesRegex(ValueError, "^malformed controller error$"):
+            live.capture(self.log, [1])
 
     def test_matched_and_mismatched_bytes(self):
         lua = live.ComparedPlanner(self.content)

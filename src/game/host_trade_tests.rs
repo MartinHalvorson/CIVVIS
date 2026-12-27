@@ -11,6 +11,7 @@ fn trade_game(observed: bool) -> Game {
             .unwrap();
         g.found_city_for(pid, g.units[&settler].pos, None);
         g.players[pid].gold = 500.0;
+        g.players[pid].gold_per_turn = 10.0;
         g.players[pid].diplomatic_favor = 100.0;
         g.players[pid].civics.insert(crate::name!("early_empire"));
     }

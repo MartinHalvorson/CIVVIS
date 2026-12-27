@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::ai::{AdvancedAi, Ai, BasicAi};
 use crate::civ6;
 use crate::game::{Action, Game, GameOptions, LeaderPool, PlayOnMode, VictoryConditions};
-use crate::leader_roster;
+use crate::leaders;
 use crate::name::Name;
 use crate::obs::{observation, observation_player_view, observation_spectator};
 use crate::rules::Rules;
@@ -472,7 +472,14 @@ fn offered_work(game: &Game, city: u32, item: &crate::game::Item) -> (f64, f64) 
         let left = at_hand.map_or(home.production, |_| Game::leftover_production(home));
         Game::saved_item_progress(home, item) + left
     };
-    (done, game.item_prod_mult(0, city, Some(item)))
+    // The page multiplies the Production of the order at hand.
+    let made = game.city_yields(city).production;
+    let kind = if made > 0.0 {
+        game.city_production_for_item(city, item) / made
+    } else {
+        1.0
+    };
+    (done, game.item_prod_mult(0, city, Some(item)) * kind)
 }
 
 /// What the page should print beside an action the played seat is offered,
@@ -555,6 +562,7 @@ const EMBEDDED_APP_SOLID_JS: &str = include_str!("../web/assets/app_solid.js");
 const EMBEDDED_APP_MOBIUS_JS: &str = include_str!("../web/assets/app_mobius.js");
 const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
+const EMBEDDED_APP_TOUCH_JS: &str = include_str!("../web/assets/app_touch.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
 const EMBEDDED_APP_DEBUGGER_JS: &str = include_str!("../web/assets/app_debugger.js");
 const EMBEDDED_GROUND_BAKE_SHARED_JS: &str = include_str!("../web/assets/ground_bake_shared.js");
@@ -630,7 +638,8 @@ pub struct Params {
     /// Roster used for every major seat the setup did not name explicitly.
     pub leader_pool: LeaderPool,
     /// Civilizations for the leading major seats, in seat order — seat 0 is
-    /// the person's own. Empty is the stock roster; see `Game::seat_civs`.
+    /// the person's own. Empty is the stock roster; see `Game::seat_civs`. A
+    /// leader's name stands for his or her civilization under that leader.
     pub civs: Vec<String>,
     /// A lifecycle supervisor, rather than the browser countdown, owns the
     /// transition after a completed spectator game.
@@ -661,7 +670,7 @@ pub enum Opening {
     /// One generated from the launch parameters.
     Generated,
     /// A checkpoint, resumed in the mode the launch asked for (`--resume`).
-    Resumed(Game),
+    Resumed(crate::protocol::Saved),
     /// A game of Civilization VI rebuilt for repainting (`--mirror`).
     Mirror(Game),
 }
@@ -2439,6 +2448,24 @@ impl Session {
         Self::from_game(params, game)
     }
 
+    /// [`Session::from_saved_game`], against the rivals the save names. A save
+    /// says nothing of what an agent was planning, and what it is called only
+    /// where a person picked it: until 2026-12-27 a reload seated the house
+    /// fleet over that choice and did not say so.
+    pub fn from_save(params: Params, saved: crate::protocol::Saved) -> Session {
+        let mut session = Self::from_saved_game(params, saved.game);
+        session.seat_saved_rivals(saved.rivals);
+        session
+    }
+
+    /// Seat the rivals a save names. An agent this build no longer has leaves
+    /// the house fleet in its place, which the lobby then shows.
+    fn seat_saved_rivals(&mut self, rivals: Option<String>) {
+        if let Some(name) = rivals {
+            let _ = self.seat_rivals(&name);
+        }
+    }
+
     /// Restore an interrupted match and rebuild only the AIs' transient plans.
     /// The serialized game retains the authoritative RNG and world state.
     pub fn from_game(params: Params, game: Game) -> Session {
@@ -3767,13 +3794,14 @@ fn save_path(name: &str) -> Option<std::path::PathBuf> {
 /// Write a save whole or not at all. A game interrupted mid-write is exactly
 /// the game most likely to be reloaded, and a half-written save reads as a
 /// corrupt one.
-fn write_save(game: &Game, path: &std::path::Path) -> std::io::Result<()> {
+fn write_save(session: &Session, path: &std::path::Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension("writing");
     let mut bytes = Vec::new();
-    crate::protocol::write_save(game, &mut bytes).map_err(std::io::Error::other)?;
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), &mut bytes)
+        .map_err(std::io::Error::other)?;
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)
 }
@@ -4370,10 +4398,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.leader_pool = v.available_or_default();
     }
     let selected_pool = p.leader_pool;
-    p.civs.retain(|civ| {
-        leader_roster::entry(civ)
-            .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-    });
+    p.civs.retain(|civ| leaders::offered_in(civ, selected_pool));
     // The two settings a Civ 6 lobby asks for that this protocol could not
     // carry: how hard the rivals play, and who the player is. Both are
     // validated against the live ruleset rather than trusted, because the
@@ -4389,10 +4414,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.civs = civs
             .iter()
             .filter_map(|civ| civ.as_str())
-            .filter(|civ| {
-                leader_roster::entry(civ)
-                    .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-            })
+            .filter(|civ| leaders::offered_in(civ, selected_pool))
             .map(str::to_string)
             .collect();
     }
@@ -4947,7 +4969,7 @@ pub fn serve_with_game(
     game: Option<Game>,
     initially_paused: bool,
 ) {
-    let opening = game.map_or(Opening::Generated, Opening::Resumed);
+    let opening = game.map_or(Opening::Generated, |game| Opening::Resumed(game.into()));
     serve_opening(port, open_browser, params, opening, initially_paused);
 }
 
@@ -4993,7 +5015,11 @@ fn serve_opening_at_pace(
     let url = format!("http://127.0.0.1:{actual}/");
     let mut session = match opening {
         Opening::Generated => Session::new(params),
-        Opening::Resumed(game) => Session::from_game(params, game),
+        Opening::Resumed(saved) => {
+            let mut session = Session::from_game(params, saved.game);
+            session.seat_saved_rivals(saved.rivals);
+            session
+        }
         // The seat is the host's human slot, which the rebuild always puts
         // first; the follower names the lane with its first frame.
         Opening::Mirror(game) => Session::from_mirror(params, game, MirrorTable::default()),

@@ -59,6 +59,9 @@
 //! difficulty bonus, which piles up the Culture that keeps a rival's people at
 //! home.
 //!
+//! Beside a person the other computer seats leave Religion to the one dealt it,
+//! and it stays (`one_faith_at_the_table.rs`).
+//!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
 //! seat assigned Religion, for Culture, on level terms and among three. Among
@@ -100,7 +103,7 @@ impl AdvancedAi {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
                 self.leave_a_trailing_science_race(g, pid);
-                self.leave_a_trailing_congress_race(g, pid);
+                self.leave_a_congress_race(g, pid);
                 self.leave_a_trailing_culture_race(g, pid);
             }
             return;
@@ -157,6 +160,7 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+        self.table_has_one_faith = Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
@@ -274,7 +278,7 @@ impl AdvancedAi {
     /// else. A race nobody plays for is a race an opponent has to itself. So the
     /// last computer seats take one each and the rest play for Culture. All
     /// they need to know of each other is the list of seats in the lobby.
-    fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+    pub(super) fn split_opening(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         let seats_after = g
@@ -495,7 +499,8 @@ impl AdvancedAi {
         } else {
             self.religion_race_lost_since = None;
             // A team's founder stays: its faith is what holds the other side's.
-            let Some(majors) = majors else {
+            // So does the one computer seat on Religion beside a person.
+            let Some(majors) = majors.filter(|_| !self.table_has_one_faith) else {
                 return;
             };
             // Among four or more an assigned seat with a religion plays it out:

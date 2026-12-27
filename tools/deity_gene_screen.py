@@ -1990,7 +1990,7 @@ def _replace_or_append_flag(args: list[str], flag: str, value: str) -> list[str]
 
 
 def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
-    """Locate a built `gene_screen` binary, preferring the newest release build."""
+    """Locate a built `gene_screen` binary, preferring the newest build."""
     if explicit is not None:
         if not explicit.is_file():
             raise FileNotFoundError(f"gene_screen binary not found: {explicit}")
@@ -2001,7 +2001,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
         if candidate.is_file():
             return candidate
     candidates: list[Path] = []
-    for rel in ("target/release/gene_screen", "target/ci/gene_screen"):
+    for rel in ("target/release/gene_screen", "target/games/gene_screen", "target/ci/gene_screen"):
         path = ROOT / rel
         if path.is_file() and os.access(path, os.X_OK):
             candidates.append(path)
@@ -2013,7 +2013,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
     if not candidates:
         raise FileNotFoundError(
             "no built `gene_screen` binary found; build with "
-            "`nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4` "
+            "`nice -n 10 cargo build --profile games --features developer-tools --bin gene_screen --jobs 4` "
             "or pass --binary PATH"
         )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)

@@ -51,9 +51,7 @@ fn science_empire(plaza: bool, head: Item) -> (Game, u32, u32) {
         .civics
         .insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    game.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    game.players[0].government = Some("democracy".to_string());
     for cid in [capital, second] {
         let center = game.cities[&cid].pos;
         let owned: Vec<Pos> = game.cities[&cid].owned_tiles.to_vec();

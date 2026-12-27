@@ -162,7 +162,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "viking_longship" => &[
             "+1 Movement when it starts its turn on Coast or a Lake",
             "Enemy zones of control do not stop it",
-            "Can raid the coast from the water, pillaging land beside it, for 3 Movement",
+            "Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn",
         ],
         "domrey" => &["Enemy units have to stop when they come beside it, as they do not for other siege units"],
         "janissary" => &["Training it takes 1 Population from a city you founded, if the city has 3 or more"],
@@ -263,7 +263,7 @@ fn own_words(rules: &Rules, id: &str) -> Vec<String> {
 /// civilization has others who train the ordinary one (`LEADER_UNITS`).
 fn leader_of(id: &str) -> Option<&'static str> {
     Some(match id {
-        "rough_rider" => "Teddy Roosevelt",
+        "rough_rider" => "Teddy Roosevelt (Rough Rider)",
         "tagma" => "Basil II",
         "redcoat" => "Victoria",
         "viking_longship" => "Harald Hardrada",
@@ -295,7 +295,7 @@ fn kind_words(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
         "naval_raider" => {
             say("Enemies see it only from the next tile, or with a Destroyer, a Scout or a naval raider of their own");
             if spec.effects.get("advanced_coastal_raid").is_none() {
-                say("Can raid the coast from the water, pillaging land beside it, for 3 Movement");
+                say("Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn");
             }
         }
         "air_fighter" => {
@@ -545,10 +545,19 @@ pub(super) fn cost_fact(id: &str, spec: &UnitSpec) -> (String, String) {
     ("Cost".to_string(), cost(id, spec))
 }
 
+/// Whether the leader who plays the civilization here trains the unit. America is
+/// Lincoln's, and Rough Riders are one of the two Teddy Roosevelts'.
+pub(super) fn trained_here(id: &str) -> bool {
+    id != "rough_rider"
+}
+
 /// Whose unit it is.
 pub(super) fn owner_words(id: &str, civ: &str) -> String {
     match leader_of(id) {
-        Some(leader) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) if trained_here(id) => format!("{civ}. In Civ 6, only under {leader}"),
+        Some(leader) => format!(
+            "{civ}. In Civ 6, only under {leader}, so not here, where Abraham Lincoln leads it"
+        ),
         None => civ.to_string(),
     }
 }
@@ -668,5 +677,11 @@ mod tests {
             "England. In Civ 6, only under Victoria"
         );
         assert_eq!(owner_words("hoplite", "Greece"), "Greece");
+        assert_eq!(
+            owner_words("rough_rider", "America"),
+            "America. In Civ 6, only under Teddy Roosevelt (Rough Rider), so not here, where \
+             Abraham Lincoln leads it"
+        );
+        assert_eq!(Rules::shipped().civs["America"].leader, "Abraham Lincoln");
     }
 }

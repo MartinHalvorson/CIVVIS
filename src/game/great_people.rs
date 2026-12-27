@@ -814,6 +814,26 @@ impl Game {
         self.send_last_prophet();
     }
 
+    /// The Prophet on offer comes to `pid` without points: `EFFECT_GRANT_GREAT_PERSON_CLASS`.
+    /// Of 28 logged Stonehenges the 25 with a named offer brought that Prophet, and the next
+    /// one was offered after.
+    pub(super) fn grant_great_prophet(&mut self, pid: usize) {
+        let offered =
+            (self.current_great_person("prophet")).map(|(id, person)| (id.to_string(), person.era));
+        let mut moment = "MOMENT_GREAT_PERSON_CREATED_GAME_ERA";
+        if let Some((id, era)) = offered {
+            if era < self.world_era {
+                moment = "MOMENT_GREAT_PERSON_CREATED_PAST_ERA";
+            }
+            self.retire_great_person(id, "prophet");
+        }
+        self.receive_great_prophet(pid);
+        self.add_historic_moment(pid, moment);
+        self.dedication_trigger(pid, "great_person", 1);
+        bump(&mut self.players[pid], "great_people");
+        self.refresh_great_person_offers();
+    }
+
     fn retire_class_policies(&mut self, kind: &str) {
         for pid in 0..self.players.len() {
             if self.great_person_class_earnable(pid, kind) {
@@ -963,7 +983,9 @@ impl Game {
         kind: &str,
         currency: &str,
     ) -> Option<f64> {
-        if !self.great_person_class_offered_now(pid, kind) {
+        if !self.great_person_class_offered_now(pid, kind)
+            || self.live_great_person_offer_passed(pid, kind)
+        {
             return None;
         }
         let cost = if let Some(slot) = gp_kind_slot(kind) {
@@ -1002,7 +1024,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.ceil()),
+            "gold" => Some(self.leader_patronage_gold(pid, 200.0 + 15.0 * missing.ceil())),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(
@@ -1325,20 +1347,20 @@ impl Game {
                 };
                 let mut cultural_alliance_route: Option<bool> = None;
                 let has_oracle = !c.wonders.is_empty() && c.wonders.contains_key(&oracle_name);
-                // Track active district families once during the district walk so the
+                // Track district families once during the district walk so the
                 // building pass below checks `building_district_is_active` in O(1) without
                 // re-walking `c.districts` / `c.defending_districts` / `self.map.tiles`.
-                let mut active_fams = SmallList::<Name, 16>::new(holy_site_name);
-                let record_active_fams = !c.buildings.is_empty();
+                let mut families = SmallList::<Name, 16>::new(holy_site_name);
+                let record_families = !c.buildings.is_empty();
                 for (d, position) in &c.districts {
-                    if !self.district_is_active(c, d, *position) {
-                        continue;
-                    }
                     let dinfo_opt = idx.district(*d);
-                    if record_active_fams {
+                    if record_families {
                         let dfam =
                             dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                        active_fams.push_new(dfam);
+                        families.push_new(dfam);
+                    }
+                    if !self.district_is_active(c, d, *position) {
+                        continue;
                     }
                     if let Some(dinfo) = dinfo_opt {
                         if dinfo.gpp_len > 0 {
@@ -1422,7 +1444,7 @@ impl Game {
                             continue;
                         }
                         if let Some(req_fam) = binfo.district_family {
-                            if !active_fams.contains(&req_fam) {
+                            if !families.contains(&req_fam) {
                                 continue;
                             }
                         }
@@ -1676,6 +1698,16 @@ impl Game {
             .map(String::as_str)
     }
 
+    /// Whether the host reports that `pid` has already passed the current
+    /// Great Person offer in `kind` (Civ VI exports `i32::MAX` patronage costs
+    /// and rejects further `gp_pass` / `gp_recruit` orders for that individual).
+    /// Always false on native boards and older exports.
+    pub fn live_great_person_offer_passed(&self, pid: usize, kind: &str) -> bool {
+        self.players[pid]
+            .live_great_person_offer_passed
+            .contains(kind)
+    }
+
     /// The normalized named individual presently offered by the host for a
     /// Great Person class. Unlike [`Self::current_great_person`], this is
     /// host authority rather than CIVVIS's native roster, so an AI can value
@@ -1906,6 +1938,9 @@ impl Game {
         if !self.great_person_class_offered_now(pid, kind) {
             return Err("Great Person class is not currently offered by the live game".into());
         }
+        if self.live_great_person_offer_passed(pid, kind) {
+            return Err("Great Person offer has already been passed in the live game".into());
+        }
         let (id, spec) = self
             .current_great_person(kind)
             .map(|(id, spec)| (id.to_string(), spec.clone()))
@@ -1981,9 +2016,10 @@ impl Game {
             .or_insert(0) += 1;
         self.add_historic_moment(
             pid,
-            if patronage == Some("faith") && missing > cost / 2.0 {
+            // Half of the points or more were bought (`60a298`).
+            if patronage == Some("faith") && missing >= cost / 2.0 {
                 "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_FAITH_OVER_HALF"
-            } else if patronage == Some("gold") && missing > cost / 2.0 {
+            } else if patronage == Some("gold") && missing >= cost / 2.0 {
                 "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_GOLD_OVER_HALF"
             } else if spec.era < self.world_era {
                 "MOMENT_GREAT_PERSON_CREATED_PAST_ERA"
@@ -1993,6 +2029,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.quest_is_met(pid, "recruit_great_person_class", kind);
         self.award_nobel_favor(pid);
         if self.takes_the_field(pid, kind) {
             self.field_commander(pid, &id, &spec);

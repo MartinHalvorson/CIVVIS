@@ -227,5 +227,60 @@ class Report(unittest.TestCase):
             self.assertIn("live_ledger.py pull", str(stopped.exception))
 
 
+class Duels(unittest.TestCase):
+    def ledger(self, root: Path) -> None:
+        def duel(level, mod):
+            return {"difficulty": f"DIFFICULTY_{level}", "rival_mods": [mod], "seat": {"players": 2}}
+
+        def frames(turns, cities):
+            return [_frame(turn, [_rival(cities)]) for turn in turns]
+
+        _write(root, "a", duel("KING", "rhai-5"), frames((50, 100, 100), 9))
+        _write(root, "b", duel("KING", "rhai-5"), frames((50,), 5) + [_frame(100, [])])
+        _write(root, "b-cont1", duel("KING", "rhai-5"), frames((100,), 11))
+        _write(root, "c", duel("EMPEROR", "rhai-5"), frames((100,), 14))
+        _write(root, "old", duel("KING", "rhai"), frames((50, 100), 2))
+        _write(root, "six", {**duel("KING", "rhai-5"), "seat": {"players": 6}}, frames((100,), 3))
+
+    def test_a_duel_counts_once_a_turn_at_its_level_and_against_v5_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.ledger(Path(tmp))
+            cities = size.duel_cities(Path(tmp), (50, 100))
+        self.assertEqual({turn: sorted(held) for turn, held in cities["king"].items()},
+                         {50: [5, 9], 100: [9]},
+                         "a turn is read from the first log that has it, met or not")
+        self.assertEqual(cities["emperor"], {100: [14]})
+        self.assertEqual(cities["deity"], {})
+
+    def test_the_curves_come_from_the_rust_source_and_rise(self):
+        curves = size.duel_curves()
+        self.assertEqual(list(curves), ["prince", "king", "emperor", "immortal", "deity"])
+        self.assertAlmostEqual(curves["emperor"][100], 14.2)
+        for level, curve in curves.items():
+            held = [curve[turn] for turn in sorted(curve)]
+            self.assertEqual(len(held), 14, level)
+            self.assertEqual(held, sorted(held), level)
+
+    def test_the_report_sets_a_batch_of_one_level_beside_the_live_duels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.ledger(root)
+            rows = _rows(root / "rows.jsonl", [([[_sample(100, 10)]], [31])])
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                result = size.report_duels(root, [rows], "king")
+            self.assertEqual(list(result), ["king"])
+            self.assertEqual(result["king"][100],
+                             {"live": 9.0, "games": 1, "keeps_to": 9.4, "simulated": 10.0})
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                size.main(["--root", tmp, "--duels", "--rows", str(rows)])
+
+    def test_an_empty_ledger_says_how_to_fill_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "runs").mkdir()
+            with self.assertRaises(SystemExit) as stopped:
+                size.report_duels(Path(tmp))
+            self.assertIn("live_ledger.py pull", str(stopped.exception))
+
 if __name__ == "__main__":
     unittest.main()

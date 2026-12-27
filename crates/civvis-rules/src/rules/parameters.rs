@@ -17,12 +17,18 @@ pub struct Parameters {
     pub city_amenities_for_free: f64,
     /// The lowest blow between equals. See [`Self::blow_low`].
     pub combat_base_damage: u32,
+    /// Points of wall one point of Production mends, at every game speed.
+    #[serde(default = "newest::<10>")]
+    pub combat_heal_city_outer_defenses: f64,
     /// How many whole numbers from there up are as likely; 0 is no die at all.
     pub combat_max_extra_damage: u32,
     /// Era Score that ends an era in a Normal Age, before every shift.
     pub dark_age_score_base_threshold: u32,
     /// Turns a peace treaty holds, at Standard speed.
     pub diplomacy_peace_min_turns: u32,
+    /// Whether the world answers an attack with an Emergency: since Rise and Fall.
+    #[serde(default = "yes")]
+    pub emergencies: bool,
     pub experience_maximum_one_combat: i64,
     /// The most Diplomatic Favor a turn that Grievances cost, below zero.
     pub favor_grievances_minimum: f64,
@@ -30,9 +36,15 @@ pub struct Parameters {
     pub favor_per_owned_original_capital: f64,
     pub fortify_bonus_per_turn: f64,
     pub fortify_turn_max: i32,
+    /// Culture and Tourism of a Great Work of Writing: its rows of `GreatWorks`.
+    #[serde(default = "newest::<2>")]
+    pub great_work_of_writing: f64,
     /// Best first. In the file, by name.
     #[serde(deserialize_with = "bands")]
     pub happiness: Vec<HappinessBand>,
+    /// Whether a city can turn away from its owner: since Rise and Fall.
+    #[serde(default = "yes")]
+    pub loyalty: bool,
     /// Loyalty of a city taken back by the player it was last taken from.
     pub loyalty_after_transferred_by_combat_owner_before_occupation: f64,
     /// `RandomEvent_Frequencies` of the meteor shower, by disaster setting.
@@ -45,18 +57,50 @@ pub struct Parameters {
     pub religion_spread_unit_capture: f64,
     /// The native base game overrides this to 70. Keep the implicit 50 for
     /// shipped Gathering Storm tables and their existing rules fingerprint.
-    #[serde(default = "population_science")]
+    #[serde(default = "newest::<50>")]
     pub science_percentage_yield_per_pop: f64,
+    /// Before Gathering Storm a strategic resource was no stock that fills and
+    /// is spent: a unit asks for one or two connected sources and uses none up.
+    #[serde(default)]
+    pub strategic_resources_are_sources: bool,
     /// Percent on a technology from an era the world has not reached.
     pub tech_cost_percent_change_after_game_era: f64,
+    /// Tourism that makes one visitor, for every civilization of the start.
+    #[serde(default = "newest::<200>")]
+    pub tourism_tourism_to_move_citizen: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+    /// Whether a Trade Route runs longer in later eras: since Gathering Storm.
+    #[serde(default = "yes")]
+    pub trade_routes_lengthen_by_era: bool,
+    /// Percent of the Production between two units that an upgrade is charged for.
+    #[serde(default = "newest::<100>")]
+    pub upgrade_net_production_percent_cost: f64,
     /// By the id `src/game/congress.rs` proposes them under.
     pub world_congress: SpecMap<Resolution>,
 }
 
-fn population_science() -> f64 {
-    50.0
+/// Gathering Storm's value of a row only an older rule set has otherwise. It
+/// is not in our file, so that the fingerprint of these rules stays.
+fn newest<const VALUE: u32>() -> f64 {
+    f64::from(VALUE)
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl RuleSheet {
+    /// Whether the World Congress meets. A rule set where nothing is put to
+    /// the vote has no Diplomatic Favor and no Diplomatic victory either.
+    pub fn congress_meets(&self) -> bool {
+        !self.parameters.world_congress.is_empty()
+    }
+
+    /// Whether an era ends in an age: there is something to dedicate one to.
+    pub fn has_ages(&self) -> bool {
+        !self.dedications.is_empty()
+    }
 }
 
 /// One row of `Happinesses` and `Happinesses_XP1`.

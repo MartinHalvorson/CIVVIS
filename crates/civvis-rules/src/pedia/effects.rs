@@ -138,7 +138,7 @@ const WORDS: &[(&str, &str)] = &[
     ("anti_cavalry_production_pct", "+{}% Production toward anti-cavalry units"),
     ("corps_army_production_pct", "Corps and Armies can be trained here, for {}% less"),
     ("fleet_armada_production_pct", "Fleets and Armadas can be trained here, for {}% less"),
-    ("duplicate_naval_units", "A second ship each time you train one, except raiders"),
+    ("duplicate_naval_units", "A second ship each time you train one"),
     ("science_per_unit_cost_pct", "Science equal to {}% of the cost of each unit trained here, except civilians"),
     ("faith_purchase_land_units", "Land units can be bought with Faith"),
     ("builder_charge_space_project_pct",

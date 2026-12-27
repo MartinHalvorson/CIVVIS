@@ -15,6 +15,16 @@ use super::*;
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
 
+// The search tests membership for every tile it visits. The goals are
+// our own map coordinates. The router chooses between equally near tiles
+// by its frontier and movement order, never by the set's iteration order.
+// Use the same table as exploration in the translated planner, where
+// each full-width bit operation costs a series of Lua instructions.
+#[cfg(any(test, feature = "embedded-orders"))]
+use crate::fast_map::FastSet as MarchGoals;
+#[cfg(not(any(test, feature = "embedded-orders")))]
+use std::collections::HashSet as MarchGoals;
+
 impl AdvancedAi {
     /// Redirect an otherwise idle field unit to the active conquest front.
     /// Returning `Some` means the campaign owns this unit's peacetime order,
@@ -76,7 +86,7 @@ impl AdvancedAi {
         }
 
         let current = unit.pos;
-        let goals: HashSet<Pos> = {
+        let goals: MarchGoals<Pos> = {
             let _memo = g.query_memo();
             g.wdisk(
                 objective,
@@ -93,7 +103,7 @@ impl AdvancedAi {
         // every beach on its island, leaving its nominal dry staging ring
         // behind closed borders. In that case embark next to a landing shore
         // and wait offshore until the assembled army can declare.
-        let (water, dry): (HashSet<_>, HashSet<_>) = goals
+        let (water, dry): (MarchGoals<_>, MarchGoals<_>) = goals
             .into_iter()
             .partition(|position| g.rules.is_water(&g.map.tiles[position]));
         let (next, overland) = if let Some(next) = g.route_step_to_any(uid, &dry) {
@@ -238,7 +248,7 @@ impl AdvancedAi {
         // The same road the pre-war assembly walks: route to the objective's
         // staging ring, never onto the city tile itself (a city is attacked,
         // not entered, so a route aimed at its tile finds nothing).
-        let goals: HashSet<Pos> = {
+        let goals: MarchGoals<Pos> = {
             let _memo = g.query_memo();
             g.wdisk(objective, 5)
                 .into_iter()

@@ -68,6 +68,26 @@ fn only_the_recipients_offered_plots_compete_for_the_swap() {
 }
 
 #[test]
+fn a_plot_beyond_the_edge_is_near_only_where_the_map_joins() {
+    let (mut chunk, mut state) = board();
+    // The smaller city in the last column, everything else past the seam.
+    let moved = |x: i32| (x - 11).rem_euclid(74);
+    for tile in &mut chunk.plots {
+        tile.x = moved(tile.x);
+    }
+    for city in &mut state.cities {
+        city.x = moved(city.x);
+        for plot in city.worked.iter_mut().flatten() {
+            plot.x = moved(plot.x);
+        }
+    }
+    assert_eq!((state.cities[0].x, state.cities[1].x), (73, 3));
+    assert_eq!(ask(&chunk, &state).unwrap().pos, Some((1, 8)));
+    state.seat.walled = true;
+    assert!(ask(&chunk, &state).is_none());
+}
+
+#[test]
 fn only_idle_surplus_crosses_to_the_smaller_city() {
     let (chunk, state) = board();
     let order = ask(&chunk, &state).unwrap();

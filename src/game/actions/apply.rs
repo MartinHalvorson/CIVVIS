@@ -356,7 +356,7 @@ impl Game {
                 player,
                 casus_belli,
             } => self.do_declare_war_with_casus_belli(pid, *player, casus_belli),
-            Action::MakePeace { player } => self.do_make_peace(pid, *player),
+            Action::MakePeace { player } => self.do_sign_with_city_state(pid, *player),
             Action::Denounce { player } => self.do_denounce(pid, *player),
             Action::SendDelegation { player } => self.do_send_delegation(pid, *player),
             Action::SendEmbassy { player } => self.do_send_embassy(pid, *player),

@@ -9,6 +9,8 @@ them in both languages and compare every answer and the memory left behind.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+import json
 from pathlib import Path
 import random
 import shutil
@@ -566,24 +568,32 @@ def finish(module: Builder) -> bytes:
 
 
 REFERENCE = r"""
-const fs = require("fs");
-const module = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
-const seats = {}, out = [];
-for (const row of fs.readFileSync(0, "utf8").trim().split("\n")) {
-    const [seat, hex] = row.split(" "), request = Buffer.from(hex, "hex");
-    const e = seats[seat] ??= new WebAssembly.Instance(module).exports;
-    try {
-        const at = e.input(request.length);
-        new Uint8Array(e.memory.buffer).set(request, at);
-        const to = e.decide(request.length);
-        out.push(Buffer.from(e.memory.buffer, to, e.output_len()).toString("hex"));
-    } catch (why) {
-        if (!(why instanceof WebAssembly.RuntimeError)) throw why;
-        out.push("trap");
-        delete seats[seat];
+function answers([binary, text]) {
+    const module = new WebAssembly.Module(Buffer.from(binary, "hex"));
+    const seats = {}, out = [];
+    for (const row of text.trim().split("\n")) {
+        const [seat, hex] = row.split(" "), request = Buffer.from(hex, "hex");
+        const e = seats[seat] ??= new WebAssembly.Instance(module).exports;
+        try {
+            const at = e.input(request.length);
+            new Uint8Array(e.memory.buffer).set(request, at);
+            const to = e.decide(request.length);
+            out.push(Buffer.from(e.memory.buffer, to, e.output_len()).toString("hex"));
+        } catch (why) {
+            if (!(why instanceof WebAssembly.RuntimeError)) throw why;
+            out.push("trap");
+            delete seats[seat];
+        }
     }
+    return out;
 }
-console.log(out.join("\n"));
+require("readline").createInterface({input: process.stdin}).on("line", line => {
+    try {
+        console.log(JSON.stringify(answers(JSON.parse(line))));
+    } catch (error) {
+        console.log(JSON.stringify({error: String(error)}));
+    }
+});
 """
 
 REPLAY = r"""
@@ -615,17 +625,30 @@ end
 TOOLS = unittest.skipUnless(shutil.which("node") and shutil.which("lua5.1"), "needs Node and Lua 5.1")
 
 
-def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0) -> list[str]:
+def reference() -> subprocess.Popen[str]:
+    """One Node process can run many modules. Each has fresh instances for its own seats."""
+    return subprocess.Popen(["node", "-e", REFERENCE], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+
+def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
+            node: subprocess.Popen[str] | None = None) -> list[str]:
     """Both languages' answers to the same requests, which have to agree."""
     text = "".join(f"{seat} {data.hex()}\n" for seat, data in requests)
+    with reference() if node is None else nullcontext(node) as worker:
+        worker.stdin.write(json.dumps([binary.hex(), text]) + "\n")
+        worker.stdin.flush()
+        reply = worker.stdout.readline()
+        if not reply:
+            raise RuntimeError("Node ended before returning the reference answers")
+        want = json.loads(reply)
+        if isinstance(want, dict):
+            raise ValueError(want["error"])
+    # Node just validated these exact bytes to compute the expected answers.
+    with patch.object(planner, "MAX_SOURCE", page or planner.MAX_SOURCE):
+        payload = planner._render_validated(binary)
     with tempfile.TemporaryDirectory() as root:
         path = Path(root)
-        (path / "test.wasm").write_bytes(binary)
         (path / "replay.lua").write_text(REPLAY)
-        want = subprocess.run(["node", "-e", REFERENCE, "test.wasm"], cwd=path, input=text, text=True,
-                              stdout=subprocess.PIPE, check=True).stdout.split()
-        with patch.object(planner, "MAX_SOURCE", page or planner.MAX_SOURCE):
-            payload = planner.render(binary)
         for name, source in payload.items():
             (path / name).write_text(source)
         run = subprocess.run(["lua5.1", "replay.lua"], cwd=path, input=text, text=True, timeout=120,
@@ -653,11 +676,11 @@ def questions(roots: list[int], seed: int, each: int) -> list[tuple[int, bytes]]
     return out + [(seat, bytes(32)) for seat in (0, 1)]
 
 
-def run_seed(seed: int, each: int = 12) -> int:
+def run_seed(seed: int, each: int = 12, *, node: subprocess.Popen[str] | None = None) -> int:
     binary, roots = random_module(seed)
     # Small pages now and then, so that functions meet across pages.
     asked = questions(roots, seed, each)
-    compare(binary, asked, page=60_000 if seed % 4 == 0 else 0)
+    compare(binary, asked, page=60_000 if seed % 4 == 0 else 0, node=node)
     return len(asked)
 
 
@@ -678,19 +701,35 @@ class ReadModule(unittest.TestCase):
 
 @TOOLS
 class Differential(unittest.TestCase):
+    def test_reference_starts_each_module_with_fresh_seats(self):
+        m = Builder()
+        # Increment the mutable global, then return it.
+        root = m.add(ROOT, I64, [], b"\x23\x01" + i32(1) + b"\x6a\x24\x01\x23\x01\xad")
+        binary = finish(m)
+        request = struct.pack("<I", root + 1) + bytes(28)
+        asked = [(0, request), (0, request), (1, request)]
+        with reference() as node:
+            initial = compare(binary, asked, node=node)
+            self.assertEqual([int.from_bytes(bytes.fromhex(r)[:8], "little") for r in initial], [8, 9, 8])
+            with self.assertRaisesRegex(ValueError, "CompileError"):
+                compare(binary[:-1], asked, node=node)
+            self.assertEqual(compare(binary, asked, node=node), initial)
+
     def test_random_programs(self):
-        for seed in range(1, 41):
-            with self.subTest(seed=seed):
-                self.assertGreater(run_seed(seed), 80)
+        with reference() as node:
+            for seed in range(1, 41):
+                with self.subTest(seed=seed):
+                    self.assertGreater(run_seed(seed, node=node), 80)
 
     def test_functions_that_would_nest_too_deeply(self):
         # Those get a dispatch over their joins, like the ones too long for
         # one chunk. Low limits make every program take that way, or pass over
         # more code on the way that is left.
         for limits, seeds in (({"DEEPEST": 0}, range(1, 9)), ({"NESTED": 1}, range(9, 17))):
-            for seed in seeds:
-                with self.subTest(seed=seed, **limits), patch.multiple(Flow, **limits):
-                    self.assertGreater(run_seed(seed), 80)
+            with reference() as node, patch.multiple(Flow, **limits):
+                for seed in seeds:
+                    with self.subTest(seed=seed, **limits):
+                        self.assertGreater(run_seed(seed, node=node), 80)
 
     def test_a_function_too_large_for_one_chunk_or_for_the_registers(self):
         # Lua allows 200 locals and jumps of 131071 instructions.
@@ -805,14 +844,17 @@ class Differential(unittest.TestCase):
 
 if __name__ == "__main__" and len(sys.argv) > 2:
     first, last = int(sys.argv[1]), int(sys.argv[2])
-    for number in range(first, last + 1):
-        try:
-            run_seed(number)
-        except Exception as why:
-            print(f"module {number}: {str(why)[:1800]}", flush=True)
-            sys.exit(1)
-        if number % 25 == 0:
-            print(f"{number} modules agree", flush=True)
+    # Bound the number of compiled modules one Node process can retain.
+    for start in range(first, last + 1, 50):
+        with reference() as node:
+            for number in range(start, min(last + 1, start + 50)):
+                try:
+                    run_seed(number, node=node)
+                except Exception as why:
+                    print(f"module {number}: {str(why)[:1800]}", flush=True)
+                    sys.exit(1)
+                if number % 25 == 0:
+                    print(f"{number} modules agree", flush=True)
     sys.exit()
 
 if __name__ == "__main__":

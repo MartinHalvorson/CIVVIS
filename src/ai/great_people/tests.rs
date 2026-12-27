@@ -157,3 +157,97 @@ fn an_artist_can_still_open_art_slots_when_a_music_path_is_prepared() {
         Some(building("art_museum"))
     );
 }
+
+#[test]
+fn live_gp_resume_preserves_diplomatic_competition_and_space_projects() {
+    let (mut g, _, other, ai) = fixture();
+    for project in [
+        "train_athletes",
+        "send_aid",
+        "train_astronauts",
+        "launch_earth_satellite",
+    ] {
+        g.cities.get_mut(&other).unwrap().queue = vec![Item::Project {
+            project: Name::new(project),
+        }];
+        assert!(
+            ai.live_great_person_activation_resume_item(&g, 0, other)
+                .is_none(),
+            "live Great Person resume must not displace {project}"
+        );
+    }
+    // Ordinary repeatable district projects still yield to missing GP slots.
+    g.cities.get_mut(&other).unwrap().queue = vec![Item::Project {
+        project: crate::name!("campus_research_grants"),
+    }];
+    assert_eq!(
+        ai.live_great_person_activation_resume_item(&g, 0, other),
+        Some(building("art_museum"))
+    );
+}
+
+#[test]
+fn live_gp_admiral_skips_fuel_starved_ironclad_for_fuel_free_hull() {
+    let mut g = Game::new_full(2, 24, 16, 471_799, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.cities.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.owner_city = None;
+        tile.district = None;
+        tile.improvement = None;
+        tile.resource = None;
+    }
+    // Carve an open coast adjacent to the port city.
+    for x in 9..16 {
+        for y in 6..11 {
+            if let Some(t) = g.map.tiles.get_mut(&(x, y)) {
+                t.terrain = crate::name!("coast");
+            }
+        }
+    }
+    let port = g.found_city_for(0, (8, 8), Some("Utrecht".into()));
+    g.cities.get_mut(&port).unwrap().pop = 8;
+    g.players[0].techs.extend(
+        [
+            "sailing",
+            "shipbuilding",
+            "cartography",
+            "square_rigging",
+            "steam_power",
+            "industrialization",
+        ]
+        .map(Name::new),
+    );
+    g.players[0].civics.insert(crate::name!("mercantilism"));
+    // Zero Coal stockpile and zero Coal income: ironclad is fuel-starved,
+    // while frigate/privateer need zero Coal upkeep.
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 0.0);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 40.0);
+    let need = LiveGreatPersonActivationNeed {
+        kind: "admiral".into(),
+        required_district: Some("city_center".into()),
+        ..Default::default()
+    };
+    let ai = BasicAi::new();
+    let pick = ai.live_great_person_military_item(&g, 0, port, &need);
+    assert!(
+        pick.is_some(),
+        "must still find a fuel-free naval hull for the Great Admiral"
+    );
+    assert_ne!(
+        pick,
+        Some(Item::Unit {
+            unit: crate::name!("ironclad")
+        }),
+        "must not pick a Coal-starved Ironclad when Coal income/stockpile is 0"
+    );
+}

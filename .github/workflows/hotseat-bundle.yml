@@ -557,6 +557,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/
+            /deploy/
             /tests/fixtures/differential/
       - uses: actions/download-artifact@v4
         with:
