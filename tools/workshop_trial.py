@@ -72,19 +72,37 @@ def seats(size: str, lineup: str) -> list[int]:
     return list(range(1, SIZES[size], 2 if lineup == "split" else 1))
 
 
+def board_rules(event: dict, size: str) -> dict:
+    """Rules that change decisions, independent of who controls the seat."""
+    speed, victories = event.get("speed"), event.get("victories")
+    if (event.get("players") != SIZES[size] or not isinstance(speed, str)
+            or not speed.startswith("GAMESPEED_") or not isinstance(victories, dict)
+            or "conquest" not in victories or not all(isinstance(v, bool) for v in victories.values())):
+        raise ValueError("incomplete board rules")
+    return dict(players=event["players"], speed=speed, victories=victories)
+
+
 def check_board(seat: int, stream, report: dict) -> None:
     """All workers can agree on bad inputs. Compare each seat with the host."""
+    from civ6_embedded_orders import order_counts, tsv_orders
+
     board = report["board"]
     first = report["first"] - board["origin"] + 1
     last = report["last"] - board["origin"] + 1
     seen = False
-    previous = first - 1
-    for request, _ in stream:
+    # Reloads and mid-game seats can legitimately have nothing to do.
+    needs_action = first == 1 and last > first
+    previous, next_frame = first - 1, 0
+    for request, reply in stream:
         header, _, events = request.partition(b"\n")
-        turn = json.loads(header)["turn"]
-        if not first <= turn <= last or turn not in (previous, previous + 1):
+        stamp = json.loads(header)
+        turn, frame = stamp["turn"], stamp.get("frame")
+        if type(turn) is not int or not first <= turn <= last or turn not in (previous, previous + 1):
             raise ValueError(f"wrong planner round for seat {seat}")
-        previous = turn
+        # Contact and production may open extra frames beyond the normal limit.
+        if type(frame) is not int or frame != (next_frame if turn == previous else 0):
+            raise ValueError(f"wrong planner frame for seat {seat}")
+        previous, next_frame = turn, frame + 1
         for line in events.splitlines():
             if b'"seat"' not in line:
                 continue
@@ -93,14 +111,27 @@ def check_board(seat: int, stream, report: dict) -> None:
                 continue
             if (event.get("local_player") != seat or event.get("map") != board["map"]
                     or event.get("walled", False) is not board["walled"]
+                    or event.get("start_era") != board["start_era"]
+                    or board_rules(event, report["size"]) != board_rules(board, report["size"])
                     or event.get("size") != report["size"] or event.get("ruleset") != report["ruleset"]
                     or sorted(event.get("modes") or []) != report["modes"]):
                 raise ValueError(f"wrong board for seat {seat}")
+            # The game temporarily borrows computer seats. is_human can be true.
+            required = ("computer", "order_queue", "moves_at_turn_start", "settler_escort_sync",
+                        "tile_delta", "replan_frames")
+            if (any(event.get(k) is not True for k in required)
+                    or event.get("replan_frame_limit") != 2):
+                raise ValueError(f"unexpected planning settings for seat {seat}")
             seen = True
         if not seen:
             raise ValueError(f"missing board for seat {seat}")
+        if needs_action:
+            rows = order_counts(tsv_orders(reply, stamp))
+            needs_action = not (rows["unit"] or rows["produce"])
     if previous != last:
         raise ValueError(f"missing final round for seat {seat}")
+    if needs_action:
+        raise ValueError(f"no opening unit or production order for seat {seat}")
 
 
 def gate_human(control: Path, turns: int, *, relative: bool = False) -> None:
@@ -132,8 +163,9 @@ def gate_human(control: Path, turns: int, *, relative: bool = False) -> None:
 Events.LocalPlayerTurnBegin.Add(function()
     if Game.GetLocalPlayer() ~= 0 then return end
     local era = GameInfo.Eras[GameConfiguration.GetStartEra()]
+    local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS")
     Automation.Log("CIVVISLAB board "..tostring(GameConfiguration.GetStartTurn()).." "
-        ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).."\n")
+        ..tostring(era and era.EraType).." "..tostring(Map.IsWrapX()).." "..tostring(quick == true or quick == 1).."\n")
     local read = ExposedMembers.CivvisRivalsSite
     if read then
         Automation.Log("CIVVISLAB draw "..tostring(Game.GetCurrentGameTurn()).." "..tostring(read())
@@ -318,17 +350,18 @@ class Trial(lab.Game):
             readings = {line.strip() for line in lines if line.startswith("CIVVISLAB board ")}
         if len(readings) != 1:
             raise ValueError("missing or inconsistent board readings")
-        observed = re.fullmatch(r"CIVVISLAB board (\d+) (\w+) (true|false)", readings.pop())
+        observed = re.fullmatch(r"CIVVISLAB board (\d+) (\w+) (true|false) (true|false)", readings.pop())
         if not observed:
             raise ValueError("invalid board reading")
-        origin, era, wraps = observed.groups()
+        origin, era, wraps, quick = observed.groups()
         first, walled = max(1, int(origin)), wraps == "false"
-        if (era != self.start_era or (first == 1) != (era == DEFAULT_ERA)
+        if (era != self.start_era or era != human.get("start_era") or (first == 1) != (era == DEFAULT_ERA)
                 or (self.number == 1 and self.first != first) or self.first < first
                 or human.get("map") != self.map_script or human.get("size") != self.size
                 or human.get("walled", False) is not walled):
             raise ValueError("game did not use the requested board")
-        return dict(origin=first, start_era=era, map=self.map_script, walled=walled)
+        return dict(origin=first, start_era=era, map=self.map_script, walled=walled,
+                    quick_turns=quick == "true", **board_rules(human, self.size))
 
     def report(self) -> dict:
         log = (self.out / "Modding.log").read_text(encoding="utf-8-sig", errors="replace")
@@ -350,7 +383,7 @@ class Trial(lab.Game):
         result = workshop_game.verify(self.content, records, expected, self.until - self.first + 1)
         if result["first"] != self.first or result["last"] != self.until or not result["reported_applied"]:
             raise ValueError("incomplete fresh game or no applied orders")
-        if result.get("live_rules", False) is not self.live_rules:
+        if result.get("live_rules") is not self.live_rules:
             raise ValueError("game did not use the requested tactical profile")
         if self.lineup == "site" and self.until > board["origin"]:
             self.draw = draw(records, self.first, self.until, expected, origin=board["origin"])
