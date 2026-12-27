@@ -1,0 +1,40 @@
+{
+  "civics": {
+    "colonialism": {
+      "fishing_boats_production": null
+    },
+    "feudalism": {
+      "plantation_food": null
+    },
+    "future_civic": {
+      "diplomatic_favor_per_completion": null
+    },
+    "humanism": {
+      "colossal_head_culture": 1
+    }
+  },
+  "techs": {
+    "advanced_ai": null,
+    "advanced_power_cells": null,
+    "banking": {
+      "quarry_gold": 2
+    },
+    "cybernetics": null,
+    "gunpowder": {
+      "quarry_production": null
+    },
+    "offworld_mission": null,
+    "predictive_systems": null,
+    "replaceable_parts": {
+      "pasture_production": null
+    },
+    "robotics": {
+      "pasture_food": null,
+      "pasture_production": 1
+    },
+    "smart_materials": null,
+    "synthetic_materials": {
+      "camp_gold": 1
+    }
+  }
+}
