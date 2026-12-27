@@ -4411,6 +4411,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `all-lanes-power-the-grid`: extend multi-city grid Power
+    /// Plant valuation, powered-building yield pricing, and fuelled Power Plant
+    /// queue claims from Science-only to every victory lane. See
+    /// `advanced/all_lanes_power_the_grid.rs`.
+    all_lanes_power_the_grid: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9959,6 +9964,10 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod all_lanes_power_the_grid;
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
@@ -9979,14 +9988,11 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+mod duel_grows_first_then_guards;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
-/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
-/// middle game, then an army close to the rival's. One opt-in gene; see
-/// `advanced/duel_grows_first_then_guards.rs`.
-mod duel_grows_first_then_guards;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -21503,16 +21509,17 @@ impl AdvancedAi {
                 // not what this building will earn. Valued at the same 42 a
                 // point as `spec.yields` above, through the lane's own
                 // price of a beaker.
-                let power_unlock = if self.plant_reads_the_grid {
+                let power_unlock = if self.grid_power_active() {
                     self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy) * 42.0
                 } else if self.power_the_laboratory_on() {
                     self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy) * 42.0
                 } else {
                     0.0
                 };
-                // See `power_the_laboratory_2`: a building whose powered
-                // half would be on the day it stands is worth that half.
-                let powered_now = if self.power_the_laboratory_2 {
+                // See `power_the_laboratory_2` / `all-lanes-power-the-grid`: a
+                // building whose powered half would be on the day it stands is
+                // worth that half.
+                let powered_now = if self.powered_building_pricing_active() {
                     self.yield_value(
                         Self::powered_yields_if_powered(g, city, spec),
                         plan.strategy,

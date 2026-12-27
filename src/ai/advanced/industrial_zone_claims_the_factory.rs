@@ -266,7 +266,7 @@ impl AdvancedAi {
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
-                || ((self.plant_reads_the_grid || science_alt_plants)
+                || ((self.grid_power_active() || science_alt_plants)
                     && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }
