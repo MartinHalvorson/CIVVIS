@@ -18,7 +18,7 @@ use super::*;
 /// Maximum distance from a Settler to its catching-up guard to hold for stacking.
 const ESCORT_CATCHUP_MAX_DIST: i32 = 3;
 /// Maximum turns this rule will hold a Settler before letting normal logic proceed.
-const ESCORT_HOLD_MAX_TURNS: u32 = 2;
+const ESCORT_HOLD_MAX_TURNS: u8 = 2;
 /// Threat radius (hexes) for explored Barbarian Camps or hostile/unfriendly rivals.
 const ESCORT_DANGER_RADIUS: i32 = 5;
 
@@ -33,7 +33,7 @@ impl AdvancedAi {
         pid: usize,
         current: Pos,
         guard_pos: Pos,
-        waited: u32,
+        waited: u8,
     ) -> bool {
         if !self.settlers_keep_escort_near_hostiles_and_camps
             || !self.plays_planning_rules()
