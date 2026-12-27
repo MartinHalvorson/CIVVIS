@@ -256,12 +256,14 @@ def _chunks(m: Module):
 
 
 def _compact(code: str) -> str:
-    """Drop redundant spaces after choosing which functions share a body."""
+    """Compact generated code after choosing which functions share a body."""
     if '"' in code or "'" in code or "[[" in code or "--" in code:
         return code
-    # These delimiters already separate tokens. Keep line breaks and
-    # leave spaces between names and numerals alone (e.g. 0 then).
-    return code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    # These delimiters already separate tokens. Keep whitespace between names
+    # and numerals (e.g. 0 then) and the final newline of each fragment so
+    # that search_helpers can still recognize standalone native bindings.
+    code = code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+    return code[:-1].replace(")\n", ")").replace("]\n", "]") + code[-1:]
 
 
 def _pages(m: Module):

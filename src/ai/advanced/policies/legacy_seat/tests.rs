@@ -181,3 +181,100 @@ fn legacy_protects_active_serfdom_and_stops_same_turn_thrash_with_off_list_cards
         "Republican Legacy must block an off-list wanted card worth less than it so the deck does not thrash"
     );
 }
+
+#[test]
+fn future_era_victory_wildcards_keep_their_seat_on_their_own_lane() {
+    let takes = |ai: &AdvancedAi, g: &mut Game, objective, card| {
+        let now = ai.policy_outlook(g, 0, objective);
+        assert_eq!(now.objective, objective);
+        let mut deck = ai.wanted_cards(g, &now);
+        ai.measure_the_legacy(g, &now, &mut deck);
+        AdvancedAi::legacy_takes_the_seat(&deck, card).unwrap()
+    };
+
+    let mut diplo = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    diplo.enable_republican_legacy_claims_its_seat();
+    let mut conquest = AdvancedAi::targeting(VictoryTarget::Domination);
+    conquest.enable_republican_legacy_claims_its_seat();
+    let science = science_seat(true);
+    let culture = culture_seat();
+
+    // Diplomacy: Diplomatic Victory wildcard (+4 Favor/turn) stays protected,
+    // while off-lane Science and frozen rival chairs still let Legacy replace it.
+    let mut g = one_amenity_short("future_victory_diplomatic");
+    assert!(!takes(
+        &diplo,
+        &mut g,
+        GrandStrategy::Diplomacy,
+        "future_victory_diplomatic"
+    ));
+    assert!(takes(
+        &science,
+        &mut g,
+        GrandStrategy::Science,
+        "future_victory_diplomatic"
+    ));
+    let mut frozen_diplo = diplo.clone();
+    frozen_diplo.set_rival_rules_frozen();
+    assert!(takes(
+        &frozen_diplo,
+        &mut g,
+        GrandStrategy::Diplomacy,
+        "future_victory_diplomatic"
+    ));
+
+    // Culture: Hells Bells (any Rock Band promotion) stays protected on Culture only.
+    let mut g = one_amenity_short("future_victory_culture");
+    assert!(!takes(
+        &culture,
+        &mut g,
+        GrandStrategy::Culture,
+        "future_victory_culture"
+    ));
+    assert!(takes(
+        &science,
+        &mut g,
+        GrandStrategy::Science,
+        "future_victory_culture"
+    ));
+
+    // Conquest: +1 enemy-territory Movement & +50% GDR stays protected on Conquest only.
+    let mut g = one_amenity_short("future_victory_domination");
+    assert!(!takes(
+        &conquest,
+        &mut g,
+        GrandStrategy::Conquest,
+        "future_victory_domination"
+    ));
+    assert!(takes(
+        &culture,
+        &mut g,
+        GrandStrategy::Culture,
+        "future_victory_domination"
+    ));
+
+    // Science: +3 Spaceport Aluminum stays protected once a Spaceport stands,
+    // and yields before any Spaceport exists.
+    let mut g = one_amenity_short("future_victory_science");
+    assert!(takes(
+        &science,
+        &mut g,
+        GrandStrategy::Science,
+        "future_victory_science"
+    ));
+    let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "spaceport");
+    g.board_written();
+    assert!(!takes(
+        &science,
+        &mut g,
+        GrandStrategy::Science,
+        "future_victory_science"
+    ));
+    assert!(takes(
+        &culture,
+        &mut g,
+        GrandStrategy::Culture,
+        "future_victory_science"
+    ));
+}

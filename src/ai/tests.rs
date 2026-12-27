@@ -11166,7 +11166,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_013),
+        crate::rng::fixture_seed("SPACEPORT", 324_014),
         100,
         0,
         false,

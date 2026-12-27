@@ -410,7 +410,7 @@ fn culture_theater_building_keeps_queue_and_passes_zone_claim_to_next_producer()
 
 #[test]
 fn idle_trade_claim_city_passes_zone_claim_to_next_producer() {
-    let (mut game, ranked) = producer_empire("ZNTDC", 93_112, 1);
+    let (mut game, ranked) = producer_empire("ZNTDC", 93_113, 1);
     let top = ranked[0];
     let second = ranked[1];
     game.players[0]
