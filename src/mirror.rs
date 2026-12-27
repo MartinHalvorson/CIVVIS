@@ -10646,6 +10646,12 @@ impl LiveMirror {
                         if let Some(name) =
                             civvis_node_name(&self.game.rules.buildings, civ6, "BUILDING_")
                         {
+                            // As on rebuild, city_has_palace pays the capital
+                            // once. Listing it again adds a second Palace to
+                            // the policy forecast after the first refresh.
+                            if name == "palace" {
+                                continue;
+                            }
                             let named = crate::name::Name::new(&name);
                             if !live.buildings.contains(&named) {
                                 live.buildings.push(named);
@@ -11109,6 +11115,9 @@ mod native_levy_tests;
 
 #[cfg(test)]
 mod ruined_center_tests;
+
+#[cfg(test)]
+mod palace_sync_tests;
 
 #[cfg(test)]
 mod flood_state_tests;
