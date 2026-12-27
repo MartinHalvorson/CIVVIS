@@ -1089,15 +1089,26 @@ local function interfaceCity(owner, id)
     if city then return {IsOriginalCapital = constant(city == player.cities[1])} end
 end
 
--- Loading a saved game starts the scripts afresh. Only properties are kept.
+-- Loading a saved game starts the scripts afresh. Only properties are kept. Before
+-- that the interface hears that its game is over, and takes back what it has lent.
+local closing, lent = nil, {}
 local function start(scripts)
+    if closing then
+        closing()
+        for name, mine in pairs(lent) do
+            if shared[name] == mine then problem("the interface left " .. name .. " behind") end
+        end
+        closing, lent = nil, {}
+    end
     for name in pairs(shared) do shared[name] = nil end
     uiEvents.PlayerTurnActivated = event()
     for _, name in ipairs({"CivvisRivalsActive", "CivvisElsewhere", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        local context = setmetatable({}, {__index = game})
+        local context, before = setmetatable({}, {__index = game}), {}
+        for key, value in pairs(shared) do before[key] = value end
         if name == "CivvisReport" then
             context.Events = uiEvents
+            context.ContextPtr = {SetShutdown = function(_, handler) closing = handler end}
             context.CityManager = setmetatable({GetCity = interfaceCity}, {__index = game.CityManager})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
@@ -1115,6 +1126,9 @@ local function start(scripts)
                 end}
         end
         setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
+        for key, value in pairs(name == "CivvisReport" and shared or {}) do
+            if before[key] ~= value then lent[key] = value end
+        end
     end
 end
 local function opening(memory) return tostring(memory):match("^%a+|") end
