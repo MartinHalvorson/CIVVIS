@@ -38,7 +38,7 @@ impl Game {
     }
 
     /// A turn passes over a Spy that is still siphoning.
-    pub(super) fn siphon_goes_on(&mut self, spy: u32) {
+    pub(in crate::game) fn siphon_goes_on(&mut self, spy: u32) {
         let mission = self.spies.get(&spy).and_then(|spy| spy.mission.clone());
         let Some(mission) = mission.filter(|mission| mission.kind == "siphon_funds") else {
             return;
