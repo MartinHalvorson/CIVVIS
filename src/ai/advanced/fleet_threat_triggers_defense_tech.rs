@@ -189,7 +189,7 @@ mod tests {
         ];
         for pos in city_positions {
             let cid = g.found_city_for(0, pos, None);
-            g.cities.get_mut(&cid).unwrap().pop = 10;
+            g.cities.get_mut(&cid).unwrap().pop = 16;
             crate::game::install_test_district(&mut g, cid, "campus");
             g.cities
                 .get_mut(&cid)
@@ -201,6 +201,11 @@ mod tests {
                 .unwrap()
                 .buildings
                 .push(crate::name!("university"));
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .buildings
+                .push(crate::name!("research_lab"));
         }
         g.found_city_for(1, crate::hex::offset_to_axial(34, 18), None);
         for tech in [
