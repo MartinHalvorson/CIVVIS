@@ -364,6 +364,44 @@ fn repeats_a_refusal(
         })
 }
 
+/// Counterparts whose `PROPOSE` the host recently refused with `deal_cooldown`
+/// (e.g. a stale hotseat session whose `seat.proposed[to]` never reached
+/// `board.outcomes`) or `deal_pending_exists`. Filtering them inside
+/// `propose_with_engine_offers` lets the seat propose to the next eligible
+/// partner instead of burning turns repeating a cooldown refusal.
+fn refused_propose_partners(refusals: &super::HostOrderRefusals, turn: u32) -> BTreeSet<usize> {
+    let cooldown = u32::try_from(civvis::trade_decider::propose::PROPOSE_COOLDOWN_TURNS)
+        .unwrap_or(5)
+        .saturating_sub(1);
+    let mut blocked = BTreeSet::new();
+    for (key, &failed) in &refusals.failed_on {
+        let (kind, Some(verb), Some(to), None) = key else {
+            continue;
+        };
+        if kind != "deal" || !verb.starts_with("PROPOSE;") {
+            continue;
+        }
+        let age = turn.saturating_sub(failed);
+        if age == 0 {
+            continue;
+        }
+        let Some(record) = refusals.seen.get(key) else {
+            continue;
+        };
+        let skip = match record.reason.as_str() {
+            "deal_refused:deal_cooldown" => age < cooldown,
+            "deal_refused:deal_pending_exists" => age == 1,
+            _ => false,
+        };
+        if skip {
+            if let Ok(player) = usize::try_from(*to) {
+                blocked.insert(player);
+            }
+        }
+    }
+    blocked
+}
+
 /// `own-price-proposes-the-deal`: this turn's one proposal, if the seat has
 /// a deal worth proposing (`trade_decider::propose`), as a `PROPOSE` order,
 /// with its journal note. Nothing off the opening frame or without a board.
@@ -387,6 +425,7 @@ pub(super) fn propose_order(
         i64::from(state.turn),
     );
     let refused = refused_offer_items(refusals, state.turn);
+    let blocked_partners = refused_propose_partners(refusals, state.turn);
     // Replies and proposals share one snapshot. A bid just accepted can
     // take our last spare before a new proposal reaches another buyer.
     let committed = |name: &str| {
@@ -406,12 +445,13 @@ pub(super) fn propose_order(
         person_window,
         engine_offers,
         |partner, terms| {
-            !terms.give.iter().any(|item| {
-                item.class.as_deref() == Some("luxury")
-                    && item.name.as_deref().is_some_and(|name| {
-                        committed(name) || repeats_a_refusal(&refused, partner, name)
-                    })
-            })
+            !blocked_partners.contains(&partner.player)
+                && !terms.give.iter().any(|item| {
+                    item.class.as_deref() == Some("luxury")
+                        && item.name.as_deref().is_some_and(|name| {
+                            committed(name) || repeats_a_refusal(&refused, partner, name)
+                        })
+                })
         },
     )?;
     let items = proposal.terms.render()?;
@@ -1771,5 +1811,54 @@ mod tests {
             vec![Some(3), Some(1)],
             "sessionless AI ACCEPT and the first hotseat deal stay; the second waits a turn"
         );
+    }
+
+    #[test]
+    fn host_refused_deal_cooldown_and_pending_skip_partner_for_next_counterpart() {
+        use super::super::{HostOrderRefusals, OrderCheck, Verdict};
+        let mut state = ottoman_with_table();
+        // Baseline on turn 32 picks seat 3 (Canada).
+        let (base, _) = propose_order(&state, None, &Default::default(), &[])
+            .expect("baseline proposes to Canada");
+        assert_eq!(base.subject, Some(3));
+
+        // After host refuses seat 3 with deal_cooldown on turn 31, turns 32..=34
+        // skip seat 3 and fall through to seat 0; turn 35 (age 4 = PROPOSE_COOLDOWN_TURNS - 1)
+        // allows seat 3 again.
+        let mut cooldown = HostOrderRefusals::default();
+        cooldown.observe(
+            &[OrderCheck {
+                order: issued(3, "PROPOSE;give=OPEN_BORDERS@30;get=OPEN_BORDERS@30", None),
+                verdict: Verdict::Failed("deal_refused:deal_cooldown".into()),
+            }],
+            31,
+        );
+        for turn in 32..=34 {
+            state.turn = turn;
+            let picked = propose_order(&state, None, &cooldown, &[]).map(|(o, _)| o.subject);
+            assert_ne!(picked, Some(Some(3)), "seat 3 must wait on turn {turn}");
+        }
+        state.turn = 35;
+        let resumed = propose_order(&state, None, &cooldown, &[])
+            .expect("seat 3 resumes once host cooldown expires");
+        assert_eq!(resumed.0.subject, Some(3));
+
+        // deal_pending_exists skips the partner on the very next turn (age == 1)
+        // and resumes once a turn passes (age == 2).
+        let mut pending = HostOrderRefusals::default();
+        pending.observe(
+            &[OrderCheck {
+                order: issued(3, "PROPOSE;give=GOLD=20;get=RESOURCE_FURS=1@30", None),
+                verdict: Verdict::Failed("deal_refused:deal_pending_exists".into()),
+            }],
+            31,
+        );
+        state.turn = 32;
+        let skipped = propose_order(&state, None, &pending, &[]).map(|(o, _)| o.subject);
+        assert_ne!(skipped, Some(Some(3)));
+        state.turn = 33;
+        let cleared =
+            propose_order(&state, None, &pending, &[]).expect("seat 3 resumes after pending wait");
+        assert_eq!(cleared.0.subject, Some(3));
     }
 }
