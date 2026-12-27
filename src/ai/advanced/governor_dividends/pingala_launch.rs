@@ -9,6 +9,8 @@
 //! an experimental policy, not evidence of a stronger strategy.
 
 use super::*;
+#[cfg(test)]
+use crate::ai::VictoryTarget;
 
 struct LaunchMove {
     city: u32,
