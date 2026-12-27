@@ -82,6 +82,15 @@ yields; the planner reckons with the ordinary ones and picks a district's place
 by the ordinary rules. A unit, building or improvement that replaces nothing is
 left alone.
 
+## Maps that end in the east and in the west
+
+On most maps the last column is the neighbour of the first. Inland Sea, Tilted Axis
+and the fixed maps of Europe, East Asia and the Mediterranean end there. The agent
+asks the game which kind it is (`Map.IsWrapX`) and says so in the seat's first
+message (`walled`). The planner's board then has a wall at both ends
+(`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
+to the other side of the world.
+
 ## Optional game modes
 
 The planner plans by the rules of Gathering Storm. A game with one of Civ VI's

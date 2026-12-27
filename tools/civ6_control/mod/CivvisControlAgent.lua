@@ -1873,6 +1873,9 @@ local function survey()
 		ruleset = typeName(GameInfo.Rulesets,
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		map = try(function() return MapConfiguration.GetScript(); end, "?"),
+		-- Inland Sea, Tilted Axis and the maps of Europe, East Asia and the Mediterranean
+		-- end in the east and in the west. Every other one joins up, and says nothing.
+		walled = try(function() return Map.IsWrapX ~= nil and Map.IsWrapX() == false or nil; end, nil),
 		size = typeName(GameInfo.Maps,
 			try(function() return MapConfiguration.GetMapSize(); end)) or "?",
 		-- The running game can retain 250 even after SetMaxTurns(650) updates
