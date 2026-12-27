@@ -66,7 +66,7 @@ def source_id() -> str:
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
-                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
+                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py", ROOT / "tools/civ6_tactics_ledger.py",
                   ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
                   # The native reference resolves lane overrides and their switch in Python.
                   ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
@@ -310,6 +310,10 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                         raise ValueError(f"missing {field} for {name} on {event.name}")
                 if genomes.setdefault(name, row["genome_sha256"]) != row["genome_sha256"]:
                     raise ValueError(f"{name} changed settings on {event.name}")
+                actions = row.get("battle_actions", [])
+                if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+                    raise ValueError(f"invalid battle actions for {name} on {event.name}")
+                worker.require_battle(event.name, name, set(actions))
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

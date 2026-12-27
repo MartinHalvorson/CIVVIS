@@ -506,7 +506,10 @@ impl AdvancedAi {
             // across live frames (Game 3 `p1` Awdaghust t195–197, `p4`
             // Guayaquil t206). Route the Builder to the next-fastest clean
             // city instead.
-            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
                 continue;
             }
             // `science-heads-keep-their-queue`: science in progress keeps its
@@ -540,7 +543,8 @@ impl AdvancedAi {
                         || self.campus_and_library_holds(g, pid, cid, plan, item)
                         || (self.plays_planning_rules()
                             && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
-                                || self.near_done_head_holds(g, pid, cid, plan, item)))
+                                || self.near_done_head_holds(g, pid, cid, plan, item)
+                                || self.capital_door_defender_holds(g, pid, cid, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))
                 {
                     continue;
