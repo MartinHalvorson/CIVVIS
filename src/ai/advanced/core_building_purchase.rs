@@ -40,8 +40,18 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> f64 {
         let base = self.science_library_gold_floor(g, pid, plan);
-        if g.at_war_with_a_major(pid) {
-            base + g.game_speed.scale(150.0)
+        let our_power = g.military_power(pid).max(1.0);
+        let outgunned_by_unfriendly = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && g.players[pid].met.contains(&other.id)
+                && !g.are_friends(pid, other.id)
+                && g.alliance_with(pid, other.id).is_none()
+                && g.military_power(other.id) >= 1.35 * our_power
+        });
+        if outgunned_by_unfriendly {
+            base + g.game_speed.scale(300.0)
         } else {
             base
         }
@@ -57,7 +67,9 @@ impl AdvancedAi {
             || self.victory_target.is_none()
             || self.base.minor
             || self.base.barb
+            || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }

@@ -129,3 +129,43 @@ fn threatened_city_or_tight_treasury_keeps_gold_reserved() {
     assert!(!planning.planning_core_building_purchase(&mut g, 0, &plan));
     assert!(!g.cities[&cap].buildings.contains(&crate::name!("library")));
 }
+
+#[test]
+fn major_war_and_recovery_keep_gold_for_military_upgrades() {
+    let (mut g, cap, mut plan) = economy_board();
+    crate::game::install_test_district(&mut g, cap, "campus");
+    g.board_written();
+    let planning = AdvancedAi::targeting(VictoryTarget::Science);
+
+    plan.strategy = GrandStrategy::Recovery;
+    assert!(!planning.planning_core_building_purchase(&mut g, 0, &plan));
+
+    plan.strategy = GrandStrategy::Expansion;
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.board_written();
+    assert!(!planning.planning_core_building_purchase(&mut g, 0, &plan));
+    assert!(!g.cities[&cap].buildings.contains(&crate::name!("library")));
+}
+
+#[test]
+fn outgunned_by_unfriendly_major_raises_deterrence_gold_floor() {
+    let (mut g, cap, plan) = economy_board();
+    crate::game::install_test_district(&mut g, cap, "campus");
+    let planning = AdvancedAi::targeting(VictoryTarget::Science);
+    let calm_floor = planning.planning_core_building_gold_floor(&g, 0, &plan);
+
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    let rival_pos = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.spawn_unit("knight", 1, rival_pos);
+    g.spawn_unit("knight", 1, rival_pos);
+    g.board_written();
+    let deterrence_floor = planning.planning_core_building_gold_floor(&g, 0, &plan);
+    assert!(
+        deterrence_floor >= calm_floor + g.game_speed.scale(300.0) - 1e-6,
+        "unfriendly stronger major should add deterrence reserve: calm={calm_floor}, det={deterrence_floor}"
+    );
+}
