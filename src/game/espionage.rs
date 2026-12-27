@@ -16,6 +16,7 @@ use super::*;
 
 mod aftermath;
 mod operation_odds;
+pub(super) mod siphon;
 use operation_odds::{Escape, Outcome};
 
 const GAIN_SOURCES_TURNS: u32 = 8;
@@ -544,6 +545,9 @@ impl Game {
                 || self.nbrs(mission.target).contains(&target))
     }
 
+    /// The Counterspy that answers for `target`: the first in its owner's list of units,
+    /// not the best (`ae4da8`). A Spy joins the list when it arrives, so the one that came
+    /// first is first, as long as no lost unit has left a place in the list to a later one.
     pub(super) fn defending_counterspy(
         &self,
         defender: usize,
@@ -557,14 +561,7 @@ impl Game {
                     && spy.captured_by.is_none()
                     && self.counterspy_protects(spy, city, target)
             })
-            .max_by_key(|spy| {
-                (
-                    spy.level
-                        + self.spy_promotion_effect(spy, "counterspy_defense_level") as i64
-                        + self.spy_promotion_effect(spy, "counterspy_entire_city") as i64,
-                    std::cmp::Reverse(spy.id),
-                )
-            })
+            .min_by_key(|spy| (spy.ready_turn, spy.id))
             .map(|spy| spy.id)
     }
 
@@ -792,6 +789,12 @@ impl Game {
     /// Alliance is signed (`92546c`). One still on its way turns back at its owner's next
     /// turn (`96ecc0`).
     pub(super) fn spies_leave(&mut self, cid: u32, of: Option<usize>) {
+        if of.is_none() {
+            // What Spies took from the city was the old owner's to make up.
+            if let Some(city) = self.cities.get_mut(&cid) {
+                city.siphoned = siphon::Siphoned::default();
+            }
+        }
         let leaving: Vec<(u32, u32)> = (self.spies.values())
             .filter(|spy| spy.city == Some(cid) && spy.captured_by.is_none())
             .filter(|spy| of.is_none_or(|owner| spy.owner == owner))
@@ -947,18 +950,6 @@ impl Game {
         (base * pct / 100.0) as u32
     }
 
-    /// The turns of income a siphoning mission brings home: those it took. One
-    /// cut to nothing still takes a turn and brings nothing, as all 15 such
-    /// live missions did.
-    fn siphoned_turns(&self, spy: &Spy, mission: &SpyMission) -> u32 {
-        let taken = mission.ends.saturating_sub(mission.started);
-        if taken > 1 {
-            return taken;
-        }
-        let base = Self::spy_mission_spec(&mission.kind).map_or(0, |(turns, _)| turns);
-        taken.min(self.discounted_mission_turns(spy, self.game_speed.scale(f64::from(base))))
-    }
-
     pub(super) fn do_spy_mission(
         &mut self,
         pid: usize,
@@ -986,6 +977,9 @@ impl Game {
             started: self.turn,
             ends: self.turn + duration,
         });
+        if let Some(city) = self.cities.get_mut(&city) {
+            city.siphoned.hauls.remove(&spy_id);
+        }
         Ok(())
     }
 
@@ -1079,14 +1073,8 @@ impl Game {
                 spy.sources_until = sources_until;
             }
             "siphon_funds" => {
-                // One more than the city earns a turn, for each turn the mission
-                // took: 271 of the logged hauls against 12 without the one.
-                let turns = f64::from(self.siphoned_turns(&spy, mission));
-                let amount = ((self.city_yields(city.id).gold.floor() + 1.0) * turns)
-                    .max(0.0)
-                    .min(self.players[defender].gold.max(0.0));
-                self.players[defender].gold -= amount;
-                self.players[spy.owner].gold += amount;
+                let haul = self.siphoned_haul(spy_id, mission);
+                self.siphon_pays(spy.owner, city.id, haul);
             }
             "steal_tech_boost" => {
                 let bonus = if undetected {
@@ -1165,17 +1153,37 @@ impl Game {
         }
     }
 
-    fn reward_defending_spy(
-        &mut self,
-        defender: usize,
-        defender_spy: Option<u32>,
-        defeated_level: i64,
-    ) {
-        if let Some(spy) = defender_spy {
-            self.level_up_spy(spy);
+    /// Whether a Spy that has to run has the prize of `mission` on it. Gold, a technology
+    /// and a Great Work are only theirs once they are out (`ae7fa8`); what the other
+    /// missions break is broken by then.
+    fn spy_runs_with_a_prize(&self, spy: &Spy, mission: &SpyMission) -> Option<bool> {
+        let defender = self.cities[&mission.city].owner;
+        match mission.kind.as_str() {
+            "siphon_funds" => Some(self.siphoned_haul(spy.id, mission) > 0),
+            "steal_tech_boost" => Some(self.spy_city_has_stealable_tech(spy.owner, defender)),
+            "great_work_heist" => Some(self.spy_city_has_stealable_work(spy.owner, mission.city)),
+            _ => None,
         }
-        self.players[defender].research_overflow +=
-            self.spy_capture_science(defender, defeated_level + 1);
+    }
+
+    /// `mission` has brought its owner what it was for.
+    fn spy_mission_pays(&mut self, spy_id: u32, mission: &SpyMission, undetected: bool) {
+        let owner = self.spies[&spy_id].owner;
+        self.apply_spy_mission_effect(spy_id, mission, undetected);
+        self.level_up_spy(spy_id);
+        // Bodyguard of Lies pays for offensive work only — a counterspy
+        // succeeding at home is not a Historic Moment.
+        self.dedication_trigger(owner, "spy_success", 1);
+        self.pay_wu_zetian_for_a_success(owner, mission.city);
+    }
+
+    /// The Counterspy that caught a Spy at its mission gains a level, walks back to the
+    /// City Center and waits there for a new order (`ae7244`).
+    fn counterspy_made_a_catch(&mut self, guard: u32) {
+        self.level_up_spy(guard);
+        if let Some(guard) = self.spies.get_mut(&guard) {
+            guard.mission = None;
+        }
     }
 
     pub(super) fn resolve_spy_mission(&mut self, spy_id: u32) {
@@ -1213,17 +1221,18 @@ impl Game {
         let base = Self::spy_mission_spec(&mission.kind).map_or(i64::MAX, |(_, base)| base);
         let level = self.spy_effective_level(spy_id, &mission);
         let outcome = operation_odds::outcome(base, level, self.roll_three_dice());
-        if matches!(
-            outcome,
-            Outcome::SuccessUndetected | Outcome::SuccessMustEscape
-        ) {
-            self.apply_spy_mission_effect(spy_id, &mission, outcome == Outcome::SuccessUndetected);
-            self.level_up_spy(spy_id);
-            // Bodyguard of Lies pays for offensive work only — a counterspy
-            // succeeding at home is not a Historic Moment.
-            self.dedication_trigger(spy.owner, "spy_success", 1);
-            self.pay_wu_zetian_for_a_success(spy.owner, mission.city);
+        let prize = match outcome {
+            Outcome::SuccessMustEscape => self.spy_runs_with_a_prize(&spy, &mission),
+            _ => None,
+        };
+        match outcome {
+            Outcome::SuccessUndetected => self.spy_mission_pays(spy_id, &mission, true),
+            Outcome::SuccessMustEscape if prize.is_none() => {
+                self.spy_mission_pays(spy_id, &mission, false);
+            }
+            _ => {}
         }
+        let caught_at_it = matches!(outcome, Outcome::Captured | Outcome::Killed);
         let captured = match outcome {
             Outcome::SuccessUndetected | Outcome::FailUndetected => {
                 if let Some(spy) = self.spies.get_mut(&spy_id) {
@@ -1236,6 +1245,9 @@ impl Game {
                 let roll = self.roll_three_dice();
                 match operation_odds::escape(self.spy_escape_levels(&spy), police, roll) {
                     Escape::Escaped => {
+                        if prize == Some(true) {
+                            self.spy_mission_pays(spy_id, &mission, false);
+                        }
                         self.spy_return_home(spy_id, ESCAPE_ON_FOOT_TURNS);
                         return;
                     }
@@ -1250,8 +1262,16 @@ impl Game {
         let host = &self.players[defender];
         let captured = captured && (!host.is_city_state() || host.is_free_city);
         self.break_promises_on_spying(spy.owner, defender);
-        let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
-        self.reward_defending_spy(defender, counterspy, spy.level);
+        // The police take whoever is caught on the way out, and no Counterspy gains by it
+        // (`ae7810`).
+        if caught_at_it {
+            let guard = self.defending_counterspy(defender, mission.city, mission.target);
+            if let Some(guard) = guard {
+                self.counterspy_made_a_catch(guard);
+            }
+        }
+        self.players[defender].research_overflow +=
+            self.spy_capture_science(defender, spy.level + 1);
         if captured {
             if let Some(spy) = self.spies.get_mut(&spy_id) {
                 spy.mission = None;
