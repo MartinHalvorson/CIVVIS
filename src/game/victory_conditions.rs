@@ -2998,7 +2998,10 @@ fn diplomacy_requires_twenty_victory_points() {
     g.world_era = 5;
     g.turn = 30;
     g.process_congress();
-    assert!(g.congress.is_some(), "the session remains open for voting");
+    let session = g.congress.as_mut();
+    let session = session.expect("the session remains open for voting");
+    // A silent civilization votes too, and could win a point on another resolution.
+    session.resolutions.retain(|one| one.id == "world_leader");
     let score_before = g.players[0].era_score;
     g.do_congress_vote(0, "world_leader", "A:0", 1).unwrap();
     g.turn = 35;
@@ -3070,7 +3073,8 @@ fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
         g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
         g.turn = 35;
         g.process_congress();
-        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        // Player 1 said nothing, so it voted A on itself: right in the second case.
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 8 });
         g.players[0].diplomatic_favor
     };
     // The second vote cost 10. Only the card and only the loss pay any back.
@@ -3357,7 +3361,9 @@ fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
         });
         assert!(g.do_congress_vote(0, "sovereignty", "B:0", 1).is_err());
         let side = if era % 2 == 0 { "A" } else { "B" };
-        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 1)
+        // More than the others' silent votes for A.
+        g.players[0].diplomatic_favor = 1_000.0;
+        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 5)
             .unwrap();
         g.turn += 1;
         g.resolve_congress();

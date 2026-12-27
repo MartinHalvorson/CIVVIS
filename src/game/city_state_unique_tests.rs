@@ -735,11 +735,17 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.award_unit_combat_xp(attacker, &opponent, false, true, false);
     assert_eq!(game.units[&attacker].xp, 8);
     game.units.get_mut(&attacker).unwrap().xp = 0;
-    game.award_initiated_combat_xp(attacker, 3.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
     assert_eq!(
         game.units[&attacker].xp, 6,
         "Kabul also doubles fixed XP from initiated district combat"
     );
+    // It adds to what else the unit has: 3 with +50% and +100% is 7.5.
+    let unit = game.units.get_mut(&attacker).unwrap();
+    (unit.xp, unit.xp_bonus_pct) = (0, 50.0);
+    game.award_initiated_combat_xp(attacker, 1, 3.0);
+    assert_eq!(game.units[&attacker].xp, 8);
+    game.units.get_mut(&attacker).unwrap().xp_bonus_pct = 0.0;
 
     game.players[minor].civ = "Kandy".to_string();
     let apostle = game.spawn_test_unit("apostle", 0, game.cities[&cities[0]].pos);
