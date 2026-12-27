@@ -77,15 +77,17 @@ fn embargo_penalizes_runaway_trade_route_and_rejects_open_borders_and_frozen_sta
         from: 1,
         to: 0,
         give_gold: 20.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: true,
         friendship: false,
         peace: false,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     let plan = ai.assess(&g, 0);
