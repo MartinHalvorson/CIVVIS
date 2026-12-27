@@ -293,31 +293,25 @@ mod tests {
         g.apply(0, &Action::FoundCity { unit: settler })
             .expect("found capital");
         let cap = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cap].pos;
         g.turn = 140;
         g.players[0].techs.insert(crate::name!("combustion"));
         g.players[0].techs.insert(crate::name!("replaceable_parts"));
         g.players[0].techs.insert(crate::name!("military_science"));
         g.players[0].civics.insert(crate::name!("nationalism"));
         g.players[0].civics.insert(crate::name!("mobilization"));
-        g.players[0].stockpiles.insert(crate::name!("oil"), 60.0);
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("oil"), 60.0);
         g.players[0].gold = 1_000.0;
         g.players[0].gold_per_turn = 120.0;
         // Place an Encampment + Military Academy and give high city production.
-        let enc_pos = g
-            .neighbors(cap_pos)
-            .into_iter()
-            .find(|&p| g.map.get(p).is_some_and(|t| !t.is_water() && !t.mountain))
-            .expect("encampment tile");
-        g.map.tiles.get_mut(&enc_pos).unwrap().owner_city = Some(cap);
-        g.map.tiles.get_mut(&enc_pos).unwrap().district = Some(crate::name!("encampment"));
+        crate::game::install_test_district(&mut g, cap, "encampment");
         let city = g.cities.get_mut(&cap).unwrap();
-        city.pop = 8;
-        city.districts.insert(crate::name!("encampment"), enc_pos);
+        city.pop = 4;
         city.buildings.push(crate::name!("barracks"));
         city.buildings.push(crate::name!("armory"));
         city.buildings.push(crate::name!("military_academy"));
-        g.players[0].observed_city_yield_adjustments.insert(
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
             cap,
             crate::rules::Yields {
                 production: 70.0,
@@ -386,7 +380,7 @@ mod tests {
     fn threatened_slow_formation_yields_to_fast_single_defender() {
         let (mut g, cap) = academy_city_fixture();
         // Cut production so single Tank takes ~8 turns and Army takes ~18 turns.
-        g.players[0].observed_city_yield_adjustments.insert(
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
             cap,
             crate::rules::Yields {
                 production: 45.0,
