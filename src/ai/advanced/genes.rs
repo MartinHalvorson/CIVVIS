@@ -4769,6 +4769,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `research-unlocks-early-luxuries-and-improvements`: unlock cheap Ancient
+    // luxury-connecting and dense Production/Housing improvement techs early
+    // when unimproved owned Luxuries or Hill/Pasture/Quarry/Coastal clusters
+    // sit inside borders. Opt-in; see
+    // `advanced/research_unlocks_early_luxuries_and_improvements.rs`.
+    Gene { tag: "research-unlocks-early-luxuries-and-improvements", field: "research_unlocks_early_luxuries_and_improvements", kind: Kind::OptIn, enable: AdvancedAi::enable_research_unlocks_early_luxuries_and_improvements, disable: AdvancedAi::disable_research_unlocks_early_luxuries_and_improvements },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

@@ -882,6 +882,9 @@ impl AdvancedAi {
         if goals.luxury.is_some() && known.len() >= PROPHET_RACE_OPENING_TECHS {
             return goals.luxury;
         }
+        if let Some(tech) = self.early_luxury_and_improvement_tech_goal(g, pid) {
+            return Some(tech);
+        }
         let named = goals
             // Two founded cities can invest in campuses. Finish their
             // unlock before optional bargains and generic branch scores.
