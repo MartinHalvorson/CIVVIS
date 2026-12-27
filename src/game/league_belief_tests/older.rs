@@ -1,11 +1,6 @@
 //! The beliefs of Civilization VI's two older rule sets, each beside Gathering Storm's.
 
-use super::league_belief_tests::{
-    board, district, gained, less, paid, round, unbelieving, with_pantheon, with_religion, Pay,
-    HOME,
-};
 use super::*;
-use crate::setup::BaseRuleset;
 
 /// Gathering Storm and what it says, then the two older rule sets and what they do.
 fn each<T: Copy>(newest: T, older: T) -> [(BaseRuleset, T); 3] {

@@ -428,8 +428,6 @@ mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
 #[cfg(test)]
-mod older_belief_tests;
-#[cfg(test)]
 mod older_rules_tests;
 #[cfg(test)]
 mod orders_on_offer_tests;

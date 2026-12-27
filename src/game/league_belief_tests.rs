@@ -3,13 +3,15 @@
 use super::*;
 use crate::setup::BaseRuleset;
 
-pub(super) const HOME: Pos = (6, 8);
-pub(super) const AWAY: Pos = (16, 8);
+mod older;
+
+const HOME: Pos = (6, 8);
+const AWAY: Pos = (16, 8);
 const STOCK: BaseRuleset = BaseRuleset::Civ6;
 const LEAGUE: BaseRuleset = BaseRuleset::Bbg;
 
 /// Bare flat grassland with a city of each player on it.
-pub(super) fn board(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
+fn board(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
     let mut g = Game::new_with(GameOptions {
         base_ruleset,
         barbarians: false,
@@ -37,19 +39,19 @@ pub(super) fn board(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
     (g, ours, theirs)
 }
 
-pub(super) fn change(g: &Game, how: impl FnOnce(&mut Game)) -> Game {
+fn change(g: &Game, how: impl FnOnce(&mut Game)) -> Game {
     let mut changed = g.clone();
     how(&mut changed);
     changed.board_written();
     changed
 }
 
-pub(super) fn with_pantheon(g: &Game, belief: &str) -> Game {
+fn with_pantheon(g: &Game, belief: &str) -> Game {
     change(g, |g| g.players[0].pantheon = Some(belief.into()))
 }
 
 /// The first player's religion, which every city on the list follows whole.
-pub(super) fn with_religion(g: &Game, belief: &str, cities: &[u32]) -> Game {
+fn with_religion(g: &Game, belief: &str, cities: &[u32]) -> Game {
     change(g, |g| {
         g.players[0].religion = Some("Test Faith".into());
         g.players[0].religion_beliefs = vec![Name::new(belief)];
@@ -62,18 +64,18 @@ pub(super) fn with_religion(g: &Game, belief: &str, cities: &[u32]) -> Game {
 }
 
 /// The same board without the belief.
-pub(super) fn unbelieving(g: &Game) -> Game {
+fn unbelieving(g: &Game) -> Game {
     change(g, |g| {
         g.players[0].pantheon = None;
         g.players[0].religion_beliefs.clear();
     })
 }
 
-pub(super) fn round(more: f64) -> f64 {
+fn round(more: f64) -> f64 {
     (more * 1e6).round() / 1e6
 }
 
-pub(super) fn less(with: Yields, bare: Yields) -> Yields {
+fn less(with: Yields, bare: Yields) -> Yields {
     Yields {
         food: round(with.food - bare.food),
         production: round(with.production - bare.production),
@@ -85,11 +87,11 @@ pub(super) fn less(with: Yields, bare: Yields) -> Yields {
 }
 
 /// What the belief adds to the city.
-pub(super) fn gained(g: &Game, cid: u32) -> Yields {
+fn gained(g: &Game, cid: u32) -> Yields {
     less(g.city_yields(cid), unbelieving(g).city_yields(cid))
 }
 
-pub(super) fn paid(pairs: &[(&str, f64)]) -> Yields {
+fn paid(pairs: &[(&str, f64)]) -> Yields {
     let mut yields = Yields::default();
     for &(name, amount) in pairs {
         match name {
@@ -105,7 +107,7 @@ pub(super) fn paid(pairs: &[(&str, f64)]) -> Yields {
     yields
 }
 
-pub(super) fn district(g: &mut Game, cid: u32, district: &str, buildings: &[&str]) -> Pos {
+fn district(g: &mut Game, cid: u32, district: &str, buildings: &[&str]) -> Pos {
     let position = install_test_district(g, cid, district);
     let city = g.cities.get_mut(&cid).unwrap();
     city.buildings
@@ -114,7 +116,7 @@ pub(super) fn district(g: &mut Game, cid: u32, district: &str, buildings: &[&str
     position
 }
 
-pub(super) type Pay = &'static [(&'static str, f64)];
+type Pay = &'static [(&'static str, f64)];
 
 /// (belief, feature, resource, improvement, the game's pay, the league's).
 type Plot = (
