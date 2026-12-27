@@ -5870,6 +5870,14 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `frontier-walls-read-early-border-pressure`: arm unwalled
+    /// frontier Walls when a peaceful rival at >= 1.25x our military power
+    /// fields >= 2 visible land soldiers within 6 tiles; see
+    /// `advanced/frontier_walls_before_the_surprise.rs`.
+    frontier_walls_read_early_border_pressure: bool,
+    /// Sightings of >= 2 land soldiers within 6 tiles for
+    /// `frontier-walls-read-early-border-pressure`: `(city, rival) -> turn`.
+    frontier_early_pressures: BTreeMap<(u32, usize), u32>,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11857,6 +11865,8 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frontier_walls_read_early_border_pressure: false,
+            frontier_early_pressures: BTreeMap::new(),
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `frontier-walls-read-early-border-pressure`: arm unwalled frontier
+    // Walls (and bring Masonry forward) when a non-friend, non-ally peaceful
+    // rival at >= 1.25x our military power shows >= 2 visible land soldiers
+    // within 6 tiles of a frontier city. See
+    // `advanced/frontier_walls_before_the_surprise.rs`.
+    Gene { tag: "frontier-walls-read-early-border-pressure", field: "frontier_walls_read_early_border_pressure", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_early_border_pressure, disable: AdvancedAi::disable_frontier_walls_read_early_border_pressure },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

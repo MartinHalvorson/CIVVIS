@@ -702,3 +702,32 @@ fn a_column_that_left_stops_arming_after_the_watch_window() {
     ai.observe_turn_start_hostiles(&game, 0);
     assert!(ai.frontier_massings.is_empty());
 }
+
+#[test]
+fn early_border_pressure_arms_frontier_walls_at_two_soldiers_above_ratio() {
+    let (mut game, frontier) = massed_frontier(2);
+    // 1.4x our military power: below 2.0x stock ratio, >= 1.25x early pressure ratio.
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 140.0);
+
+    let mut off_g = game.clone();
+    assert!(
+        !walls_after_a_turn_of_watching(reading_the_massing(), &mut off_g, frontier),
+        "gene off ignores two soldiers below 2.0x military power"
+    );
+
+    // Standalone gene on (even without frontier-walls-before-the-surprise) arms Walls.
+    let mut on = AdvancedAi::new();
+    on.enable_frontier_walls_read_early_border_pressure();
+    let mut on_g = game.clone();
+    assert!(
+        walls_after_a_turn_of_watching(on.clone(), &mut on_g, frontier),
+        "gene on arms frontier Walls for two visible soldiers at 1.4x power"
+    );
+
+    // Below 1.25x ratio, stays silent.
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 110.0);
+    assert!(
+        !walls_after_a_turn_of_watching(on, &mut game, frontier),
+        "gene on stays silent below 1.25x military power"
+    );
+}
