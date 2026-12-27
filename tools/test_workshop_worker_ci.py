@@ -1,5 +1,6 @@
 """The real planner replay runs on release, including failures in staged output."""
 from pathlib import Path
+import inspect
 import io
 import os
 import re
@@ -61,6 +62,26 @@ class WorkshopCertification(unittest.TestCase):
                 self.assertTrue(controller.relevant({path}))
         self.assertTrue(controller.relevant(None))  # missing comparison
         self.assertFalse(controller.relevant({"src/game/map.rs", "README.md"}))
+
+    def test_lane_loaders_invalidate_cached_replays_and_trigger_qualification(self):
+        import check_workshop_controller as controller
+        import civ6_hotseat as hotseat
+        import workshop_planner as planner
+
+        flow = (FLOWS / "wasm-qualify.yml").read_text()
+        paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0].splitlines()
+        # Exercise the cache key without writing to the checkout or reading all
+        # the game data. Only one native loader's contents change at a time.
+        edits = {}
+        with patch.object(Path, "read_bytes", lambda file: edits.get(file, b"unchanged")):
+            baseline = planner.source_id()
+            for read in (hotseat.lane_force.read, hotseat.play.read_policy_value):
+                file = Path(inspect.getsourcefile(read)).resolve()
+                name = file.relative_to(ROOT).as_posix()
+                with self.subTest(path=name), patch.dict(edits, {file: b"changed"}):
+                    self.assertNotEqual(planner.source_id(), baseline)
+                    self.assertIn("      - " + name, paths)
+                    self.assertTrue(controller.relevant({name}))
 
     def test_missing_lua_wheel_fails_the_gate_only_where_required(self):
         import check_workshop_controller as controller
