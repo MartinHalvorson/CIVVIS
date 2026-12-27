@@ -31215,7 +31215,11 @@ function tradeWords(items) {
 // is what we are paid.
 function dealWords(action, theirs = false) {
   if (action.trade) {
-    const {offer, request} = action.trade;
+    const {offer, request, mission} = action.trade;
+    if (mission) {
+      const what = `${mission === "embassy" ? "a Resident Embassy" : "a Delegation"} with ${compactStat(offer.gold)} Gold`;
+      return theirs ? `they send you ${what}` : `you send them ${what}`;
+    }
     const [given, asked] = [tradeWords(offer), tradeWords(request)];
     return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
       asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");

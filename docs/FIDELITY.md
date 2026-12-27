@@ -10593,6 +10593,18 @@ price as before.
 
 🟡 A person cannot change the terms of an offer and send it back.
 
+**A Delegation and an Embassy are asked for in the same way.** The rival's request opens a
+session of its own (`DIPLOMATIC_DELEGATION`, `RESIDENT_EMBASSY`) with a choice, and closes
+as `HUMAN_ACCEPT_DEAL` or `HUMAN_REFUSE_DEAL`. In 330 logged games our seat was asked 446
+times, 143 for a Delegation and 303 for an Embassy, and said yes every time; 440 of those
+sessions are logged to their end, all as accepted. CIVVIS opened the mission and paid its
+Gold at once. Now a person answers it among the proposals (`TradeTerms::mission`), one from
+each rival at a time. Nothing is paid before they agree, and it lapses if by then the
+sender lacks the Gold, or the two have denounced each other or gone to war.
+
+🟡 A computer player takes in every mission here. In the same games rivals turned down 285
+of our 455 Delegations and none of our 171 Embassies. What decides it was not looked for.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:

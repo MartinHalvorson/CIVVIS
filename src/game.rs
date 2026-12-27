@@ -7633,8 +7633,8 @@ pub struct DiplomaticDeal {
     /// Refusal is a diplomatic event and therefore carries a grievance.
     #[serde(default)]
     pub demand: bool,
-    /// An `Action::Trade` with a person, who has yet to answer it. No other field of the
-    /// proposal says anything then.
+    /// An `Action::Trade` with a person, who has yet to answer it, or a Delegation or an
+    /// Embassy to one. No other field of the proposal says anything then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
@@ -7645,6 +7645,9 @@ pub struct DiplomaticDeal {
 pub struct TradeTerms {
     pub offer: DealItems,
     pub request: DealItems,
+    /// `delegation` or `embassy`, with its price as the offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
 }
 
 /// One civilization's side of a Civ VI-style trade. Lump Gold, Favor, and

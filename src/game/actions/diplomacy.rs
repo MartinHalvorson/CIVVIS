@@ -889,11 +889,53 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
-        let waits =
-            |deal: &DiplomaticDeal| deal.trade.is_some() && (deal.from, deal.to) == (from, to);
-        if self.pending_deals.iter().any(waits) {
+        if self.waits_for_an_answer(from, to, false) {
             return Err("they have not answered your last trade".into());
         }
+        let terms = TradeTerms {
+            offer: offer.clone(),
+            request: request.clone(),
+            mission: None,
+        };
+        self.put_to_a_person(from, to, terms);
+        Ok(())
+    }
+
+    /// Ask a person to receive a Delegation or an Embassy that brings them `price` Gold.
+    pub(in crate::game) fn offer_mission(
+        &mut self,
+        from: usize,
+        to: usize,
+        kind: &str,
+        price: f64,
+    ) {
+        let offer = DealItems {
+            gold: price,
+            ..DealItems::default()
+        };
+        let terms = TradeTerms {
+            offer,
+            request: DealItems::default(),
+            mission: Some(kind.to_string()),
+        };
+        self.put_to_a_person(from, to, terms);
+    }
+
+    /// Whether a trade of `from`, or a mission of theirs, still waits for the answer of `to`.
+    pub(in crate::game) fn waits_for_an_answer(
+        &self,
+        from: usize,
+        to: usize,
+        mission: bool,
+    ) -> bool {
+        self.pending_deals.iter().any(|deal| {
+            (deal.from, deal.to) == (from, to)
+                && deal.expires >= self.turn
+                && (deal.trade.as_deref()).is_some_and(|terms| terms.mission.is_some() == mission)
+        })
+    }
+
+    fn put_to_a_person(&mut self, from: usize, to: usize, terms: TradeTerms) {
         let id = self.next_deal_id;
         self.next_deal_id = self.next_deal_id.saturating_add(1);
         self.pending_deals.push(DiplomaticDeal {
@@ -911,19 +953,18 @@ impl Game {
             joint_war_target: None,
             promise: None,
             demand: false,
-            trade: Some(Box::new(TradeTerms {
-                offer: offer.clone(),
-                request: request.clone(),
-            })),
+            trade: Some(Box::new(terms)),
             expires: self.turn + self.standard_duration(10),
         });
-        Ok(())
     }
 
     /// Whether a trade put to `deal.to` can still be made and the one who proposed it, if a
     /// computer player, still gains by it. What it is worth to `deal.to` is for them to say.
     fn trade_still_stands(&self, deal: &DiplomaticDeal, terms: &TradeTerms) -> Result<(), String> {
-        let TradeTerms { offer, request } = terms;
+        if let Some(kind) = terms.mission.as_deref() {
+            return self.mission_price(deal.from, deal.to, kind).map(|_| ());
+        }
+        let TradeTerms { offer, request, .. } = terms;
         self.trade_can_be_carried_out(deal.from, deal.to, offer, request)?;
         let gains = |utilities: (f64, f64)| request.is_empty() || utilities.0 > 0.25;
         if !self.is_human_seat(deal.from)
@@ -936,7 +977,7 @@ impl Game {
 
     /// What a trade put to `deal.to` is worth to them; `None` for any other proposal.
     pub fn trade_offer_worth(&self, deal: &DiplomaticDeal) -> Option<f64> {
-        let TradeTerms { offer, request } = deal.trade.as_deref()?;
+        let TradeTerms { offer, request, .. } = deal.trade.as_deref()?;
         let worth = self.trade_utilities(deal.from, deal.to, offer, request);
         Some(worth.1)
     }
@@ -1042,8 +1083,12 @@ impl Game {
         let deal = self.pending_deals[index].clone();
         self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
-        if let Some(TradeTerms { offer, request }) = deal.trade.as_deref() {
-            self.carry_out_trade(deal.from, deal.to, offer, request);
+        if let Some(terms) = deal.trade.as_deref() {
+            let TradeTerms { offer, request, .. } = terms;
+            match terms.mission.as_deref() {
+                Some(kind) => self.open_mission(deal.from, deal.to, kind, offer.gold),
+                None => self.carry_out_trade(deal.from, deal.to, offer, request),
+            }
             return Ok(());
         }
         let mut peace_terms = Vec::new();
@@ -1223,6 +1268,19 @@ impl Game {
                 "{} refused {}'s demand",
                 self.civ_name(pid),
                 self.civ_name(deal.from)
+            );
+            self.note(deal.from, "Diplomacy", message.clone(), None);
+            self.note(pid, "Diplomacy", message, None);
+        } else if let Some(kind) = deal
+            .trade
+            .as_ref()
+            .and_then(|terms| terms.mission.as_deref())
+        {
+            let message = format!(
+                "{} turned away {}'s {}",
+                self.civ_name(pid),
+                self.civ_name(deal.from),
+                Self::mission_name(kind)
             );
             self.note(deal.from, "Diplomacy", message.clone(), None);
             self.note(pid, "Diplomacy", message, None);
