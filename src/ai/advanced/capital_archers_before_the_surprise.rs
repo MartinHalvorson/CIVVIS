@@ -153,8 +153,58 @@ pub(crate) const CAPITAL_ARCHERS_DOOR_TILES: i32 = 6;
 /// Version two's door reads only in the opening: standard turns, 45 on
 /// Online.
 pub(crate) const CAPITAL_ARCHERS_OPENING_STANDARD: u32 = 67;
+/// `frontier-threat-arms-archers`: power ratio and tile radius at which
+/// visible non-friend land soldiers near any unwalled owned city arm early
+/// Archer preparation during the opening window.
+const FRONTIER_ARCHERS_RATIO: f64 = 2.0;
+const FRONTIER_ARCHERS_SIGHT_TILES: i32 = 6;
 
 impl AdvancedAi {
+    fn frontier_archers_threat(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
+        if !self.frontier_threat_arms_archers
+            || g.turn > g.standard_duration(CAPITAL_ARCHERS_OPENING_STANDARD)
+        {
+            return None;
+        }
+        let unwalled: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let city = g.cities.get(&cid)?;
+                (g.city_max_wall_hp(city) == 0).then_some(city.pos)
+            })
+            .collect();
+        if unwalled.is_empty() {
+            return None;
+        }
+        let our_power = g.military_power(pid).max(1.0);
+        let visible = g.player_vision_frame(pid);
+        let mut best: Option<(usize, f64)> = None;
+        for unit in g.units.values() {
+            if !Self::capital_watch_suspect(g, pid, unit.owner)
+                || !g.rules.units[unit.kind].is_land_soldier()
+                || !g.sees(&visible, unit.pos)
+                || !g.unit_visible_to(unit.id, pid)
+                || !unwalled
+                    .iter()
+                    .any(|&pos| g.wdist(unit.pos, pos) <= FRONTIER_ARCHERS_SIGHT_TILES)
+            {
+                continue;
+            }
+            let ratio = g.military_power(unit.owner) / our_power;
+            if ratio < FRONTIER_ARCHERS_RATIO {
+                continue;
+            }
+            if best.is_none_or(|(old_rival, old_ratio)| {
+                ratio > old_ratio + 1e-9
+                    || ((ratio - old_ratio).abs() <= 1e-9 && unit.owner < old_rival)
+            }) {
+                best = Some((unit.owner, ratio));
+            }
+        }
+        best
+    }
+
     /// The watched major the gene answers and its power over ours: the gene
     /// on, an original capital of ours without Walls, and the capital watch
     /// reading [`CAPITAL_ARCHERS_RATIO`]. `None` otherwise.
@@ -164,7 +214,7 @@ impl AdvancedAi {
         }
         let capital = Self::capital_watch_city(g, pid)?;
         if g.city_max_wall_hp(&g.cities[&capital]) > 0 {
-            return None;
+            return self.frontier_archers_threat(g, pid);
         }
         // Version two: in the opening, a watched major whose soldier stood at
         // the door arms the spending legs at the watch bar.
@@ -172,11 +222,12 @@ impl AdvancedAi {
             .filter(|(rival, ratio)| {
                 *ratio >= CAPITAL_ARCHERS_RATIO || self.capital_archers_opening_door(g, *rival)
             })
+            .or_else(|| self.frontier_archers_threat(g, pid))
     }
 
     /// Either version of the gene.
     pub(super) fn capital_archers_on(&self) -> bool {
-        self.capital_archers_before_the_surprise_2
+        self.capital_archers_before_the_surprise_2 || self.frontier_threat_arms_archers
     }
 
     /// Version two's door: the game is still in its opening (Online turn
@@ -245,6 +296,7 @@ impl AdvancedAi {
         }
         self.capital_watched_major_power(g, pid)
             .filter(|(_, ratio)| *ratio >= CAPITAL_ARCHERS_WATCH_RATIO)
+            .or_else(|| self.frontier_archers_threat(g, pid))
     }
 
     /// A land shooter that is no siege engine: a Slinger, an Archer and the

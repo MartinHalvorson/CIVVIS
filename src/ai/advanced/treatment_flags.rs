@@ -2587,6 +2587,9 @@ impl AdvancedAi {
         /// Opt-in gene `near-done-work-finishes`; see
         /// `advanced/near_done_work_finishes.rs`.
         near_done_work_finishes => enable_near_done_work_finishes, disable_near_done_work_finishes;
+        /// Opt-in gene `frontier-threat-arms-archers`; see
+        /// `advanced/capital_archers_before_the_surprise.rs`.
+        frontier_threat_arms_archers => enable_frontier_threat_arms_archers, disable_frontier_threat_arms_archers;
         /// Opt-in gene `outclassed-siege-stands-down`; see
         /// [`Self::outclassed_siege_stands_down`].
         outclassed_siege_stands_down => enable_outclassed_siege_stands_down, disable_outclassed_siege_stands_down;

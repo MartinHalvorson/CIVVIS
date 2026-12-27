@@ -567,3 +567,73 @@ fn version_two_opens_the_door_at_two_and_a_half_times_in_the_opening() {
     let reason = two.capital_archers_research_reason(&game, 0).unwrap();
     assert!(reason.contains("opening door"), "{reason}");
 }
+
+#[test]
+fn frontier_threat_arms_archers_is_opt_in_and_detects_frontier_massing() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "frontier-threat-arms-archers",
+        |ai| ai.frontier_threat_arms_archers,
+    );
+
+    let (mut game, capital) = watched();
+    power(&mut game, 0, 50.0);
+    power(&mut game, 1, 110.0); // 2.2x: below 2.5x watch bar and 3.5x capital bar
+    for uid in game.player_unit_ids(1) {
+        game.remove_unit(uid);
+    }
+    // Found a second unwalled frontier city far from the capital (>8 tiles away).
+    let frontier_pos = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&p| {
+            game.wdist(p, game.cities[&capital].pos) >= 10
+                && game.city_at(p).is_none()
+                && game
+                    .map
+                    .get(p)
+                    .is_some_and(|t| !game.rules.is_water(t) && t.terrain != "mountain")
+                && game.nbrs(p).into_iter().any(|n| {
+                    game.city_at(n).is_none()
+                        && game
+                            .map
+                            .get(n)
+                            .is_some_and(|t| !game.rules.is_water(t) && t.terrain != "mountain")
+                })
+        })
+        .expect("frontier land site");
+    let _frontier = game.found_city_for(0, frontier_pos, None);
+    let enemy_pos = game
+        .nbrs(frontier_pos)
+        .into_iter()
+        .find(|&n| {
+            game.city_at(n).is_none()
+                && game
+                    .map
+                    .get(n)
+                    .is_some_and(|t| !game.rules.is_water(t) && t.terrain != "mountain")
+        })
+        .unwrap();
+    game.spawn_unit("warrior", 1, enemy_pos);
+    let mut obs: std::collections::BTreeSet<Pos> = game.host_observed.iter().copied().collect();
+    obs.extend(game.wdisk(frontier_pos, 3));
+    game.host_observed = Arc::new(obs);
+    game.record_contact(0, 1);
+    game.board_written();
+
+    let mut off = armed_two();
+    off.observe_turn_start_hostiles(&game, 0);
+    assert!(
+        off.capital_archers_threat(&game, 0).is_none(),
+        "off: 2.2x rival outside capital watch does not trigger capital archers"
+    );
+
+    let mut on = off.clone();
+    on.enable_frontier_threat_arms_archers();
+    let (rival, ratio) = on
+        .capital_archers_threat(&game, 0)
+        .expect("on: visible 2.2x soldier at unwalled frontier city triggers Archer prep");
+    assert_eq!(rival, 1);
+    assert!(ratio >= 2.0, "ratio={ratio}");
+}
