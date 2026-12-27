@@ -3569,6 +3569,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "price-free-army", field: "price_free_army", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army, disable: AdvancedAi::disable_price_free_army },
     Gene { tag: "price-war-on-the-neighbour", field: "price_war_on_the_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_price_war_on_the_neighbour, disable: AdvancedAi::disable_price_war_on_the_neighbour },
     Gene { tag: "price-free-army-late", field: "price_free_army_late", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army_late, disable: AdvancedAi::disable_price_free_army_late },
+    Gene { tag: "three-archers-by-turn-forty", field: "three_archers_by_turn_forty", kind: Kind::OptIn, enable: AdvancedAi::enable_three_archers_by_turn_forty, disable: AdvancedAi::disable_three_archers_by_turn_forty },
     Gene { tag: "army-floor-two-a-city", field: "army_floor_two_a_city", kind: Kind::OptIn, enable: AdvancedAi::enable_army_floor_two_a_city, disable: AdvancedAi::disable_army_floor_two_a_city },
     Gene { tag: "army-floor-three-a-city", field: "army_floor_three_a_city", kind: Kind::OptIn, enable: AdvancedAi::enable_army_floor_three_a_city, disable: AdvancedAi::disable_army_floor_three_a_city },
     Gene { tag: "price-free-army-at-war", field: "price_free_army_at_war", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_army_at_war, disable: AdvancedAi::disable_price_free_army_at_war },

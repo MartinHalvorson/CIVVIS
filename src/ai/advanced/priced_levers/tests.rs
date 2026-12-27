@@ -581,6 +581,41 @@ fn the_doses_of_the_army_field_their_own_soldiers() {
     );
 }
 
+/// The paid Archers are ordered from turn 30, one a city that can train
+/// one, at the head of its queue, and never more than three.
+#[test]
+fn the_paid_archers_are_ordered_once_from_turn_thirty() {
+    let mut g = board();
+    g.players[0].techs.insert(crate::name!("archery"));
+    g.current = 0;
+    let archer = crate::game::Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let ours = g.player_city_ids(0)[0];
+    let mut seat = AdvancedAi::new();
+    g.turn = PAID_FROM;
+    seat.claim_the_paid_archers(&mut g, 0);
+    assert_ne!(
+        g.cities[&ours].queue.first(),
+        Some(&archer),
+        "off: no order"
+    );
+    seat.enable_three_archers_by_turn_forty();
+    g.turn = PAID_FROM - 1;
+    seat.claim_the_paid_archers(&mut g, 0);
+    assert_ne!(g.cities[&ours].queue.first(), Some(&archer), "not yet");
+    g.turn = PAID_FROM;
+    seat.claim_the_paid_archers(&mut g, 0);
+    assert_eq!(g.cities[&ours].queue.first(), Some(&archer));
+    assert_eq!(seat.priced_levers.paid_archers, 1, "one city, one order");
+    seat.claim_the_paid_archers(&mut g, 0);
+    assert_eq!(
+        seat.priced_levers.paid_archers, 1,
+        "a city training a soldier is passed over"
+    );
+    assert_eq!(g.players[0].counters.get("price:paid_archers"), Some(&1));
+}
+
 /// The paid floor is lent only inside its window, the larger when both are on.
 #[test]
 fn the_paid_army_floor_holds_inside_its_window() {

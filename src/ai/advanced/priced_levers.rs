@@ -89,6 +89,13 @@
 //!   city instead of the genome's one, and pays for them out of the cities'
 //!   own Production ([`AdvancedAi::opening_army_floor`]).
 //!
+//! - `three-archers-by-turn-forty`: the paid twin of `price-free-archers`,
+//!   and the hook the floor above lacked (that governor counts heads, and
+//!   our seat holds five with two cities by turn 27). From turn
+//!   [`PAID_FROM`] the seat orders [`PAID_ARCHERS`] Archers of its own at the
+//!   head of its most productive cities' queues, once a game
+//!   ([`AdvancedAi::claim_the_paid_archers`]).
+//!
 //! - `price-war-on-the-neighbour`: on turn [`ARMY_TURN`] + 1 the seat
 //!   declares war on the nearest major, as any seat may. With the army lever
 //!   this is the test of feasibility: handed the army and the war, how many
@@ -174,6 +181,9 @@ pub(super) const LATE_ARMY_TURN: u32 = 60;
 /// war.
 pub(super) const FLOOR_FROM: u32 = 20;
 pub(super) const FLOOR_UNTIL: u32 = 70;
+/// The turn `three-archers-by-turn-forty` starts ordering, and how many.
+pub(super) const PAID_FROM: u32 = 30;
+pub(super) const PAID_ARCHERS: u32 = 3;
 /// How far from our capital the free army may stand.
 const ARMY_REACH: i32 = 3;
 
@@ -227,6 +237,8 @@ pub(super) struct Pulled {
     conquest_tried: bool,
     /// The free army was handed over.
     army_given: bool,
+    /// The Archers `three-archers-by-turn-forty` has ordered.
+    paid_archers: u32,
     /// The war on the neighbour was declared, or could not be.
     war_tried: bool,
     /// The last turn the racers' cities were shown to us.
@@ -509,6 +521,54 @@ impl AdvancedAi {
             Some(2.0)
         } else {
             None
+        }
+    }
+
+    /// `three-archers-by-turn-forty`: from turn [`PAID_FROM`] the seat
+    /// orders [`PAID_ARCHERS`] Archers of its own, one a city, the most
+    /// productive city first, at the head of the queue; the build it steps
+    /// over keeps its place and its progress. A city already training a land
+    /// soldier is passed over, and so is one that cannot train an Archer.
+    pub(super) fn claim_the_paid_archers(&mut self, g: &mut Game, pid: usize) {
+        if !self.three_archers_by_turn_forty
+            || g.turn < PAID_FROM
+            || self.priced_levers.paid_archers >= PAID_ARCHERS
+        {
+            return;
+        }
+        let item = crate::game::Item::Unit {
+            unit: crate::name!("archer"),
+        };
+        let mut cities: Vec<(f64, u32)> = g
+            .player_city_ids(pid)
+            .iter()
+            .map(|&cid| (g.city_yields(cid).production, cid))
+            .collect();
+        cities.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, cid) in cities {
+            if self.priced_levers.paid_archers >= PAID_ARCHERS {
+                break;
+            }
+            let training = g.cities[&cid].queue.first().is_some_and(|head| {
+                matches!(head, crate::game::Item::Unit { unit }
+                    | crate::game::Item::Formation { unit, .. }
+                    if g.rules.units.get(unit).is_some_and(|spec| spec.class == "military"
+                        && spec.domain.as_deref().is_none_or(|domain| domain == "land")))
+            });
+            if training || !g.can_produce(pid, cid, &item) {
+                continue;
+            }
+            let order = crate::game::Action::Produce {
+                city: cid,
+                item: item.clone(),
+            };
+            if g.apply(pid, &order).is_ok() {
+                self.priced_levers.paid_archers += 1;
+                *g.players[pid]
+                    .counters
+                    .entry("price:paid_archers".to_string())
+                    .or_insert(0) += 1;
+            }
         }
     }
 

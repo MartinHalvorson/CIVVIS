@@ -2467,6 +2467,9 @@ struct Row {
     /// lever handed to the seat.
     #[serde(default)]
     neighbour_taken: i64,
+    /// `three-archers-by-turn-forty` (#10883): the Archers the rule ordered.
+    #[serde(default)]
+    paid_archers: i64,
     /// `price-free-army` (#10883): the soldiers the lever fielded.
     #[serde(default)]
     army_fielded: i64,
@@ -3904,6 +3907,7 @@ fn row_for_seat(
         city_states_taken: counter("price:city_states_taken"),
         neighbour_taken: counter("price:neighbour_cities_taken"),
         army_fielded: counter("price:army_units"),
+        paid_archers: counter("price:paid_archers"),
         lever_wars: counter("price:wars_declared"),
         cities_charted: counter("price:cities_charted"),
         rocketry_disrupted: counter("rocketry_disrupted"),
@@ -9136,6 +9140,7 @@ mod tests {
             city_states_taken: 0,
             neighbour_taken: 0,
             army_fielded: 0,
+            paid_archers: 0,
             lever_wars: 0,
             cities_charted: 0,
             rocketry_disrupted: 0,

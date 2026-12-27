@@ -6921,6 +6921,10 @@ pub struct AdvancedAi {
     /// three soldiers a city from turn 20 to turn 70. See
     /// `advanced/priced_levers.rs`. Off by default.
     army_floor_three_a_city: bool,
+    /// `three-archers-by-turn-forty`: experiment rule, the seat orders three
+    /// Archers of its own from turn 30. See `advanced/priced_levers.rs`.
+    /// Off by default.
+    three_archers_by_turn_forty: bool,
     /// `price-free-army-late`: experiment lever, the ten soldiers on turn 60. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_free_army_late: bool,
@@ -11954,6 +11958,7 @@ impl AdvancedAi {
             price_free_army: false,
             price_war_on_the_neighbour: false,
             price_free_army_late: false,
+            three_archers_by_turn_forty: false,
             army_floor_two_a_city: false,
             army_floor_three_a_city: false,
             price_free_army_at_war: false,

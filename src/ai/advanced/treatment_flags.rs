@@ -2713,6 +2713,9 @@ impl AdvancedAi {
         /// Experiment lever `price-free-army-late`; see
         /// `advanced/priced_levers.rs`.
         price_free_army_late => enable_price_free_army_late, disable_price_free_army_late;
+        /// Experiment rule `three-archers-by-turn-forty`; see
+        /// `advanced/priced_levers.rs`.
+        three_archers_by_turn_forty => enable_three_archers_by_turn_forty, disable_three_archers_by_turn_forty;
         /// Experiment rule `army-floor-two-a-city`; see
         /// `advanced/priced_levers.rs`.
         army_floor_two_a_city => enable_army_floor_two_a_city, disable_army_floor_two_a_city;

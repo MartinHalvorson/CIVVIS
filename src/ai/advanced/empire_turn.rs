@@ -1246,6 +1246,8 @@ impl AdvancedAi {
         // capital's second shooter ahead of the next Settler. Exact no-op
         // while the gene is off.
         self.claim_capital_archers_before_the_surprise(g, pid);
+        // `three-archers-by-turn-forty` (experiment, #10883): no-op while off.
+        self.claim_the_paid_archers(g, pid);
         // `first-ship-closes-the-dark-age`: the first ship, a 2-point Moment,
         // when it alone closes the Age. Exact no-op while the gene is off. See
         // `advanced/first_ship_closes_the_age.rs`.
