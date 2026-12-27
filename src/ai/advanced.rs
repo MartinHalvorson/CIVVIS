@@ -65,13 +65,12 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
-/// `governor-promotions-read-board-payoffs`: see
-/// `advanced/governor_promotions_read_board_payoffs.rs`.
-mod governor_promotions_read_board_payoffs;
-||||||| be79171ada
 /// `gold-buys-missing-luxuries-and-wonders`: see
 /// `advanced/gold_buys_missing_luxuries_and_wonders.rs`.
 mod gold_buys_missing_luxuries_and_wonders;
+/// `governor-promotions-read-board-payoffs`: see
+/// `advanced/governor_promotions_read_board_payoffs.rs`.
+mod governor_promotions_read_board_payoffs;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -6588,7 +6587,6 @@ pub struct AdvancedAi {
     /// promotions from live city and empire board payoffs. See
     /// `advanced/governor_promotions_read_board_payoffs.rs`. Off by default.
     governor_promotions_read_board_payoffs: bool,
-||||||| be79171ada
     /// `gold-buys-missing-luxuries-and-wonders`: admit BuyPlot for unowned
     /// Luxury resources and Natural Wonders without the +200g extra buffer.
     /// See `advanced/gold_buys_missing_luxuries_and_wonders.rs`. Off by default.
@@ -11888,7 +11886,6 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             governor_promotions_read_board_payoffs: false,
-||||||| be79171ada
             gold_buys_missing_luxuries_and_wonders: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
