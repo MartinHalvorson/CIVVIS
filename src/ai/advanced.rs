@@ -9769,6 +9769,11 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// All-lane Golden and Heroic Age dedication mastery: see
+/// `advanced/golden_dedications.rs`.
+mod golden_dedications;
+#[cfg(test)]
+mod golden_dedications_tests;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -14083,7 +14088,7 @@ impl AdvancedAi {
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             // `delegated-settler-asks-the-walker`: `None` with it off.
             self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-            self.culture_budgeted_base_cities(g, pid);
+            self.delegated_base_cities(g, pid, plan);
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
@@ -14128,7 +14133,7 @@ impl AdvancedAi {
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
-        self.culture_budgeted_base_cities(g, pid);
+        self.delegated_base_cities(g, pid, plan);
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
@@ -14143,6 +14148,12 @@ impl AdvancedAi {
         self.base.w.faith_builder = restore_faith_builder;
         self.base.lent_military_floor_base = None;
         self.base.plan_threatened_city = None;
+    }
+
+    fn delegated_base_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let held_fuel = self.reserve_delegated_fuel_production(g, pid, plan);
+        self.culture_budgeted_base_cities(g, pid);
+        Self::restore_delegated_fuel_production(g, held_fuel);
     }
 
     /// The delegated governor's standing army is `mil_per_city * cities` (1.0

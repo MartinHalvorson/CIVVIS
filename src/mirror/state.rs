@@ -1295,6 +1295,15 @@ pub struct StateGreatPersonOffer {
     /// host object name until the mirror translates it to a CIVVIS work kind.
     #[serde(default)]
     pub required_great_work: Option<String>,
+    /// Firaxis Gold patronage quote for the local player. Civ VI reports
+    /// `i32::MAX` (`2147483647`) once the player has already passed this
+    /// individual and can neither pass nor recruit them again.
+    #[serde(default)]
+    pub patron_gold: Option<f64>,
+    /// Firaxis Faith patronage quote for the local player (`i32::MAX` once
+    /// already passed).
+    #[serde(default)]
+    pub patron_faith: Option<f64>,
 }
 
 /// One founded religion as the host's Religion screen lists it: its type, the
