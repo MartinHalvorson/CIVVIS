@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `beliefs-read-the-holy-board` | off (unmeasured) | Opt-in gene `beliefs-read-the-holy-board`; see `advanced/beliefs_read_the_holy_board.rs`. | 1 \| 1 |
 | `district-placement-prices-neighbor-lift` | off (unmeasured) | Opt-in gene `district-placement-prices-neighbor-lift`; see `advanced/district_placement_prices_neighbor_lift.rs`. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
