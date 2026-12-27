@@ -82,8 +82,10 @@ mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -6789,6 +6791,10 @@ fn civvis_production_item(
             wonder: crate::name::Name::new(&name),
             pos: centre.unwrap_or((0, 0)),
         });
+    }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
