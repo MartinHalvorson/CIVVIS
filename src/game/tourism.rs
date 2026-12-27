@@ -935,6 +935,12 @@ impl Game {
     }
 
     pub fn foreign_tourists(&self, pid: usize) -> i64 {
+        self.memo
+            .foreign_tourists
+            .remembered(pid, || self.foreign_tourists_uncached(pid))
+    }
+
+    fn foreign_tourists_uncached(&self, pid: usize) -> i64 {
         // A live mirror cannot reconstruct tourism from culture history, but
         // the host's World Rankings screen publishes both tourist counters
         // for every major and the mirror records them. Prefer the observation

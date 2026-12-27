@@ -31099,6 +31099,13 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
+// A Missionary spreads the religion of the city that sells it, a rival's too.
+function soldFaithNote(unit, city) {
+  const spec = RULES?.units?.[unit], own = state.me?.religion;
+  if (spec?.class !== "religious" || !city.religion) return "";
+  const named = `${spec.religious_spread ? "spreads" : "follows"} ${escapeAttr(titleCase(city.religion))}`;
+  return own && own !== city.religion ? `<span class="ubar-warn"><b>⚠ ${named}, not your ${escapeAttr(titleCase(own))}</b></span>` : named;
+}
 function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
@@ -31590,7 +31597,8 @@ function drawCityScreen() {
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
           const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name, note,
+          return lead + cityBuildRow({glyph, name,
+            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1
