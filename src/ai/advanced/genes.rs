@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `builders-price-amenity-improvements`: price ruleset Amenity
+    // improvements (`ski_resort`, `golf_course`, `ice_hockey_rink`, waterfront
+    // `city_park`, `mound`) in `improvement_value_with_appeal` across all
+    // victory lanes and unlock live Mountain Ski Resort jobs for non-Culture
+    // cities below Ecstatic. See `advanced/builders_price_amenity_improvements.rs`.
+    Gene { tag: "builders-price-amenity-improvements", field: "builders_price_amenity_improvements", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_price_amenity_improvements, disable: AdvancedAi::disable_builders_price_amenity_improvements },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

@@ -49,6 +49,10 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-price-amenity-improvements`: price ruleset Amenity improvements
+/// across all victory lanes and unlock live non-Culture Ski Resort jobs. See
+/// `advanced/builders_price_amenity_improvements.rs`.
+mod builders_price_amenity_improvements;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -9341,6 +9345,12 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `builders-price-amenity-improvements`: price ruleset Amenity
+    /// improvements (`ski_resort`, `golf_course`, `ice_hockey_rink`,
+    /// waterfront `city_park`, `mound`) across every victory lane and dispatch
+    /// non-Culture live Builders to Mountain Ski Resorts below Ecstatic. See
+    /// `advanced/builders_price_amenity_improvements.rs`. Opt-in.
+    builders_price_amenity_improvements: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.

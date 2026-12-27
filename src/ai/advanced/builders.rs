@@ -285,6 +285,10 @@ impl AdvancedAi {
         // which its spec does not carry. Zero with the gene off. See
         // `advanced/sweden_builds_open_air_museums.rs`.
         value += self.open_air_museum_value(g, pid, pos, improvement, strategy);
+        // `builders-price-amenity-improvements`: ruleset Amenity improvement
+        // yield-band lift across all victory lanes. Zero with the gene off.
+        // See `advanced/builders_price_amenity_improvements.rs`.
+        value += self.amenity_improvement_bonus(g, pid, pos, improvement, strategy);
         // `unique-improvement-closes-the-dark-age`: the first unique
         // improvement while it would turn this era's Dark Age Normal. Zero
         // with the gene off. See `advanced/unique_improvement_closes_the_age.rs`.
