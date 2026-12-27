@@ -5870,6 +5870,8 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. See `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+    frontier_fortresses_garrison_and_upgrade_defenders: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11092,6 +11094,7 @@ mod competitive_economy;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
+mod frontier_fortresses_garrison_and_upgrade_defenders;
 mod frontier_walls_before_the_surprise;
 mod fuel_units_wait_for_the_income;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
@@ -11859,6 +11862,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frontier_fortresses_garrison_and_upgrade_defenders: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

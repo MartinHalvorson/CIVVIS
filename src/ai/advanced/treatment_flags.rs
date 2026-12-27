@@ -459,6 +459,8 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. See `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+        frontier_fortresses_garrison_and_upgrade_defenders => enable_frontier_fortresses_garrison_and_upgrade_defenders, disable_frontier_fortresses_garrison_and_upgrade_defenders;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.

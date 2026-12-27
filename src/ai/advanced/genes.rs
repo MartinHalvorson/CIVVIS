@@ -4200,6 +4200,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `frontier-fortresses-garrison-and-upgrade-defenders`: Upgrade obsolete land defenders and garrison ungarrisoned frontier City Centers when facing a threatening bordering major. Opt-in; see `advanced/frontier_fortresses_garrison_and_upgrade_defenders.rs`.
+    Gene { tag: "frontier-fortresses-garrison-and-upgrade-defenders", field: "frontier_fortresses_garrison_and_upgrade_defenders", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_fortresses_garrison_and_upgrade_defenders, disable: AdvancedAi::disable_frontier_fortresses_garrison_and_upgrade_defenders },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
