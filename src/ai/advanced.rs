@@ -6814,6 +6814,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// Opt-in gene `liberation-prices-favor-suzerainty-and-grievances`: price Action::LiberateCity across all lanes by Diplomatic Favor, instant Suzerainty, Grievance relief, and doomed-loyalty escapes.
+    /// See `advanced/liberation_prices_favor_suzerainty_and_grievances.rs`.
+    liberation_prices_favor_suzerainty_and_grievances: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -9624,6 +9627,8 @@ pub use genes::{
     Kind, GENES,
 };
 
+/// Opt-in gene `liberation-prices-favor-suzerainty-and-grievances`; see `advanced/liberation_prices_favor_suzerainty_and_grievances.rs`.
+mod liberation_prices_favor_suzerainty_and_grievances;
 /// Every `enable_*` / `disable_*` capability toggle lives in its own file.
 ///
 /// The other half of the same problem: the toggle pair is the second anchor a
@@ -11862,6 +11867,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            liberation_prices_favor_suzerainty_and_grievances: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -24127,6 +24133,15 @@ impl AdvancedAi {
                             15.0
                         };
                     }
+                    value += self.liberation_capture_bonus(
+                        before,
+                        pid,
+                        city_id,
+                        strategy,
+                        nearest_core,
+                        loyalty_delta,
+                        turns_to_flip,
+                    );
                 }
                 _ => {}
             }
