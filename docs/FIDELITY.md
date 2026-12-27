@@ -9464,9 +9464,12 @@ project for every request its owner takes part in.
 anybody's who is asked to join, one for each target in a call. The session opens at the end
 of the turn, and others may add their requests until then. Calls are blocked from the last
 special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
-In 149 live games our own seat, which calls nothing, had a request for aid waiting for
-tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
-would vote for and can pay.
+In 149 earlier live games our own seat left an offer to request aid waiting for tens
+of turns. The engine once put every request to a vote for free. 🟡 The AI now calls
+what it would vote for and can pay. On a live board the control mod passes only an
+enabled, unblocked request for the acting seat's **own** disaster aid at the observed
+30 Favor price. It reads the menu on the opening board and checks the offer and
+balance again before submitting. A submission does not establish that a vote passed.
 
 **Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
 the peaceful competitions only. In 435 games there were 714 hostile Emergencies
@@ -9474,7 +9477,7 @@ the peaceful competitions only. In 435 games there were 714 hostile Emergencies
 none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
 with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
 12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
-calls no Special Session and votes on aid alone.
+can request its own disaster aid and votes on aid alone.
 
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
