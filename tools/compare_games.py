@@ -18,6 +18,15 @@ that gets there, so draw wide rather than long.
 Build OLD from the commit right before the change. Built from an older `main`,
 it differs by whatever `main` changed since.
 
+A change that adds a rule can be compared too. A game that draws its rules at
+random draws them from a longer list in NEW, so it plays other rules and proves
+nothing. When the two builds do not carry the same rules, every game instead
+plays the rules the ledger ships (`--deployment-genome`), or the live list, and
+what only counts or names the rules is left out of the comparison: a name the
+other build lacks, its place in each seat's row, and how many rules there are.
+The rule must still be off by default: one that is on changes play, and that
+is a difference.
+
 A game that never reaches the changed code says nothing about it. `--reach`
 counts the games that write a text, a reason the changed code gives for example,
 and it fails when none does.
@@ -31,6 +40,7 @@ Exit status: 0 the same, 1 a game differs, 2 nothing was proved.
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import re
 import subprocess
@@ -53,11 +63,53 @@ PASSING = tuple(re.compile(pattern, re.MULTILINE) for pattern in (
     r"\d+ answered from what a view kept",
 ))
 
+#: What two builds that do not carry the same rules write differently in the
+#: report of one game: how many rules there are, and what the list hashes to.
+COUNTS_THE_RULES = tuple(re.compile(pattern) for pattern in (
+    r"\d+ genes sha \w+",
+    r"of \d+ genes",
+    r'"genes_sha256":"[^"]*"',
+))
+#: A rule as `--list` prints it: its place, its name, its field, then its states.
+A_LISTED_RULE = re.compile(r"^\s*\d+\s+([a-z0-9]+(?:-[a-z0-9]+)*)\s+\S+\s+universe:", re.MULTILINE)
 
-def drawn_games(count: int, seed: int) -> list[list[str]]:
-    """The options of `count` games, the same ones for the same `seed`."""
+
+def drawn_games(count: int, seed: int, fixed_rules: bool = False) -> list[list[str]]:
+    """The options of `count` games, the same ones for the same `seed`.
+
+    With `fixed_rules` they are the same games, each playing a list of rules
+    that does not depend on how many rules the build carries.
+    """
     draw = random.Random(seed)
-    return [one_game(draw) for _ in range(count)]
+    games = [one_game(draw) for _ in range(count)]
+    return [with_fixed_rules(options) for options in games] if fixed_rules else games
+
+
+def with_fixed_rules(options: list[str]) -> list[str]:
+    """`options` without its random draw of rules: the ledger's list, or the live one."""
+    kept = list(options)
+    if "--p-on" in kept:
+        at = kept.index("--p-on")
+        del kept[at:at + 2]
+    return [*kept, "--deployment-genome"]
+
+
+def rules_of(binary: Path) -> frozenset[str]:
+    """The rules a build carries, by name (`--list`); none when it cannot say."""
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([str(binary), "--list"], cwd=folder, capture_output=True, text=True)
+    return frozenset(A_LISTED_RULE.findall(done.stdout) if done.returncode == 0 else ())
+
+
+def rules_apart(old: frozenset[str], new: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """The rules only the old build carries, and those only the new one does.
+
+    Nothing when either build could not say what it carries: the games are then
+    compared whole, as two builds of one list are.
+    """
+    if not old or not new:
+        return frozenset(), frozenset()
+    return old - new, new - old
 
 
 def one_game(draw: random.Random) -> list[str]:
@@ -95,20 +147,85 @@ class Played(NamedTuple):
     complaint: str
 
 
-def play(binary: Path, options: list[str]) -> Played:
+def play(binary: Path, options: list[str], only_here: frozenset[str] | None = None) -> Played:
+    """One game of `binary`.
+
+    `only_here` is given when the two builds do not carry the same rules: the
+    rules this one carries and the other lacks, which may be none.
+    """
     with tempfile.TemporaryDirectory() as folder:
         done = subprocess.run([str(binary), *options], cwd=folder, capture_output=True, text=True)
         written = {path.name: path.read_text(encoding="utf-8") for path in sorted(Path(folder).iterdir())}
     written["the report"] = done.stdout
-    return Played(done.returncode, {name: lasting(text) for name, text in written.items()},
+    return Played(done.returncode,
+                  {name: lasting(text, only_here) for name, text in written.items()},
                   done.stderr.strip()[-300:])
 
 
-def lasting(text: str) -> str:
-    """`text` without what differs between two runs of one build."""
+def lasting(text: str, only_here: frozenset[str] | None = None) -> str:
+    """`text` without what differs between two runs of one build.
+
+    With `only_here`, also without what names those rules or counts the rules
+    of either build.
+    """
+    if only_here is not None:
+        text = without_the_rules(text, only_here)
+        for pattern in COUNTS_THE_RULES:
+            text = pattern.sub("#", text)
     for pattern in PASSING:
         text = pattern.sub("#", text)
     return text
+
+
+def without_the_rules(text: str, only_here: frozenset[str]) -> str:
+    """The rows of a game without the rules named in `only_here`.
+
+    A rows file opens with a header that lists every rule the build carries.
+    The header loses those rules wherever it has one entry a rule (the list of
+    names, a list of one number a rule) and wherever it names them. A row after
+    it loses their places in a seat's rules, written as one `0` or `1` a rule,
+    and nothing else: a row's other lists are the game's. Text that is not such
+    a file is returned as it is.
+    """
+    lines = text.split("\n")
+    try:
+        header = json.loads(lines[0])
+    except ValueError:
+        return text
+    names = header.get("genes") if isinstance(header, dict) else None
+    if not isinstance(names, list):
+        return text
+    dropped = {at for at, name in enumerate(names) if name in only_here}
+    if not dropped:
+        return text
+
+    def one_a_rule(value):
+        return [entry for at, entry in enumerate(value) if at not in dropped]
+
+    def in_the_header(value):
+        if not isinstance(value, list):
+            return value
+        if len(value) == len(names) and not any(isinstance(entry, (list, dict)) for entry in value):
+            value = one_a_rule(value)
+        return [in_the_header(entry) for entry in value
+                if not (isinstance(entry, str) and entry in only_here)]
+
+    def in_a_row(value):
+        if isinstance(value, str) and len(value) == len(names) and not value.strip("01"):
+            return "".join(one_a_rule(value))
+        return value
+
+    rows = []
+    for at, line in enumerate(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            rows.append(line)
+            continue
+        if isinstance(row, dict):
+            row = {key: (in_the_header if at == 0 else in_a_row)(value) for key, value in row.items()}
+        rows.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+    return "\n".join(rows)
 
 
 def first_difference(old: Played, new: Played) -> str:
@@ -138,14 +255,28 @@ def main(argv: list[str] | None = None) -> int:
         print("the two builds are the same file, byte for byte: nothing to compare")
         return 2
 
+    only_old, only_new = rules_apart(rules_of(old_build), rules_of(new_build))
+    if only_old or only_new:
+        for where, names in (("OLD", only_old), ("NEW", only_new)):
+            if names:
+                print(f"only {where} carries: {', '.join(sorted(names))}")
+        print("the builds do not carry the same rules, so no game draws its rules at random: "
+              "each plays the ledger's list or the live one, and what names or counts "
+              "the rules above is not compared")
+
+    apart = bool(only_old or only_new)
+
     def both(options: list[str]) -> tuple[list[str], Played, Played]:
-        return options, play(old_build, options), play(new_build, options)
+        if not apart:
+            return options, play(old_build, options), play(new_build, options)
+        return options, play(old_build, options, only_old), play(new_build, options, only_new)
 
     different = finished = lines = 0
     refused = set()
     reached = dict.fromkeys(args.reach, 0)
+    games = drawn_games(args.games, args.seed, fixed_rules=apart)
     with ThreadPoolExecutor(args.jobs) as pool:
-        for options, old, new in pool.map(both, drawn_games(args.games, args.seed)):
+        for options, old, new in pool.map(both, games):
             if (old.status, old.written) != (new.status, new.written):
                 different += 1
                 print(f"DIFFERENT {' '.join(options)}\n{first_difference(old, new)}")
