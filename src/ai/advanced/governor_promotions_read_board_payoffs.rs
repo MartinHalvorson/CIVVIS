@@ -52,6 +52,49 @@
 use super::*;
 
 impl AdvancedAi {
+    fn regional_iz_count(g: &Game, pid: usize, city_id: u32) -> usize {
+        let Some(target) = g.cities.get(&city_id) else {
+            return 0;
+        };
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let other = &g.cities[cid];
+                let Some(iz_pos) = other.districts.iter().find_map(|(d, p)| {
+                    (g.district_family(*d).as_str() == "industrial_zone").then_some(*p)
+                }) else {
+                    return false;
+                };
+                let has_regional = other.buildings.iter().any(|b| {
+                    matches!(
+                        b.as_str(),
+                        "factory" | "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant"
+                    ) && !other.pillaged_buildings.contains(b)
+                });
+                has_regional && g.wdist_capped(target.pos, iz_pos, 6) <= 6
+            })
+            .count()
+    }
+
+    fn amani_puppeteer_terms(g: &Game, pid: usize, minor: usize) -> (i64, i64, bool, bool) {
+        let raw = g.players[pid]
+            .envoys
+            .iter()
+            .find(|&&(m, _)| m == minor)
+            .map_or(0, |&(_, n)| n);
+        let with_amani = ((raw as f64 + 2.0) * 2.0).round() as i64;
+        let best_rival = g
+            .players
+            .iter()
+            .filter(|other| other.alive && other.is_major() && other.id != pid)
+            .map(|other| g.envoys_at(other.id, minor))
+            .max()
+            .unwrap_or(0);
+        let suz_without = raw >= 3 && raw > best_rival;
+        let suz_with = with_amani >= 3 && with_amani > best_rival;
+        (raw, best_rival, suz_without, suz_with)
+    }
+
     fn score_governor_promotion(
         &self,
         g: &Game,
@@ -92,7 +135,7 @@ impl AdvancedAi {
             ("magnus", "vertical_integration") => {
                 let izs = cid
                     .filter(|id| g.cities.get(id).is_some_and(|c| c.owner == pid))
-                    .map(|id| Self::regional_iz_sources_in_range(g, pid, id))
+                    .map(|id| Self::regional_iz_count(g, pid, id))
                     .unwrap_or(0) as f64;
                 let has_spaceport = own_city.is_some_and(|c| {
                     c.districts
@@ -104,7 +147,7 @@ impl AdvancedAi {
             ("magnus", "industrialist") => {
                 let izs = cid
                     .filter(|id| g.cities.get(id).is_some_and(|c| c.owner == pid))
-                    .map(|id| Self::regional_iz_sources_in_range(g, pid, id))
+                    .map(|id| Self::regional_iz_count(g, pid, id))
                     .unwrap_or(0) as f64;
                 let has_plant = own_city.is_some_and(|c| {
                     c.buildings.iter().any(|b| {
@@ -147,14 +190,14 @@ impl AdvancedAi {
                 let cities = g.player_city_ids(pid).len();
                 let izs = cid
                     .filter(|id| g.cities.get(id).is_some_and(|c| c.owner == pid))
-                    .map(|id| Self::regional_iz_sources_in_range(g, pid, id))
+                    .map(|id| Self::regional_iz_count(g, pid, id))
                     .unwrap_or(0) as f64;
                 260.0 + izs * 45.0 + if cities >= 8 { 60.0 } else { 0.0 }
             }
             ("magnus", "black_marketeer") => {
                 let izs = cid
                     .filter(|id| g.cities.get(id).is_some_and(|c| c.owner == pid))
-                    .map(|id| Self::regional_iz_sources_in_range(g, pid, id))
+                    .map(|id| Self::regional_iz_count(g, pid, id))
                     .unwrap_or(0) as f64;
                 let has_surplus = state.is_some_and(|s| s.promotions.contains("surplus_logistics"));
                 let war_pull = if is_conquest || (at_major_war && low_strategics) {
@@ -178,7 +221,7 @@ impl AdvancedAi {
                         .keys()
                         .filter(|d| {
                             matches!(
-                                g.district_family(**d),
+                                g.district_family(**d).as_str(),
                                 "aqueduct" | "neighborhood" | "dam" | "canal"
                             )
                         })
@@ -214,7 +257,7 @@ impl AdvancedAi {
                         .keys()
                         .filter(|d| {
                             matches!(
-                                g.district_family(**d),
+                                g.district_family(**d).as_str(),
                                 "aqueduct" | "neighborhood" | "dam" | "canal"
                             )
                         })
@@ -246,7 +289,7 @@ impl AdvancedAi {
             ("amani", "puppeteer") => {
                 if let Some(cs_city) = city.filter(|c| g.players[c.owner].is_city_state()) {
                     let (raw, best_rival, suz_without, suz_with) =
-                        Self::amani_suzerain_terms(g, pid, cs_city.owner, true);
+                        Self::amani_puppeteer_terms(g, pid, cs_city.owner);
                     if (suz_with && !suz_without) || (raw >= 3 && raw <= best_rival + 2) {
                         520.0
                     } else {
@@ -292,11 +335,11 @@ impl AdvancedAi {
             ("reyna", "harbormaster") => {
                 let has_trade_district = own_city.is_some_and(|c| {
                     c.districts.keys().any(|d| {
-                        matches!(g.district_family(*d), "commercial_hub" | "harbor")
+                        matches!(g.district_family(*d).as_str(), "commercial_hub" | "harbor")
                     }) || matches!(
                         c.queue.first(),
                         Some(Item::District { district, .. })
-                            if matches!(g.district_family(*district), "commercial_hub" | "harbor")
+                            if matches!(g.district_family(*district).as_str(), "commercial_hub" | "harbor")
                     )
                 });
                 if has_trade_district {
@@ -541,7 +584,7 @@ mod tests {
             "diplomatic_service",
             "nationalism",
         ] {
-            g.players[0].civics.insert(crate::name!(civic));
+            g.players[0].civics.insert(Name::new(civic));
         }
         let c1 = g.found_city_for(0, crate::hex::offset_to_axial(6, 8), None);
         let c2 = g.found_city_for(0, crate::hex::offset_to_axial(10, 8), None);
