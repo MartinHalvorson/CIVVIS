@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `amenities-price-happy-and-ecstatic-yields` | off (unmeasured) | Opt-in gene `amenities-price-happy-and-ecstatic-yields`: price Happy (+10%) / Ecstatic (+20%) yield lifts, `powered_amenity`, Zoo/Aquarium tile Science, and Stadium/Aquatics Tourism; see `advanced/amenities_price_happy_and_ecstatic_yields.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `price-favor-and-clean-power-buildings` | off (unmeasured) | Opt-in gene `price-favor-and-clean-power-buildings`: price Diplomatic Favor, Influence, and clean renewable Power buildings. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
