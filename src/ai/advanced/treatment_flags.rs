@@ -1226,6 +1226,11 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `wide-empire-scales-industrial-zones`: scale Industrial
+        /// Zones & Workshops with empire width, 6-tile Factory coverage, and
+        /// high-adjacency sites; see
+        /// `advanced/wide_empire_scales_industrial_zones.rs`.
+        wide_empire_scales_industrial_zones => enable_wide_empire_scales_industrial_zones, disable_wide_empire_scales_industrial_zones;
     }
 
     toggles! {

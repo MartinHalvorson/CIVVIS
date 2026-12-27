@@ -9338,6 +9338,11 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `wide-empire-scales-industrial-zones`: scale Industrial Zone & Workshop
+    /// placement with empire width, 6-tile Factory regional coverage, and
+    /// high-adjacency sites. See
+    /// `advanced/wide_empire_scales_industrial_zones.rs`. Opt-in.
+    wide_empire_scales_industrial_zones: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -11040,6 +11045,10 @@ mod soft_city_window;
 /// `score-seat-takes-what-pays`: see `advanced/score_takes_what_pays.rs`.
 mod score_takes_what_pays;
 
+/// `wide-empire-scales-industrial-zones`: see
+/// `advanced/wide_empire_scales_industrial_zones.rs`.
+mod wide_empire_scales_industrial_zones;
+
 /// `builders-improve-the-worked-for-production`: the Builder prices the
 /// Production an improvement adds under a citizen. One opt-in gene; see
 /// `advanced/worked_production.rs`.
@@ -11888,6 +11897,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            wide_empire_scales_industrial_zones: false,
             ..Default::default()
         }
     }
