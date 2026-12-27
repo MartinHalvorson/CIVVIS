@@ -300,6 +300,7 @@
 "SetProgressingCivic": "brg",
 "SetProperty": "brg",
 "SetResearchingTech": "brg",
+"SetShutdown": "a",
 "SetSizeX": "a",
 "SetText": "a",
 "SetToolTipString": "a",

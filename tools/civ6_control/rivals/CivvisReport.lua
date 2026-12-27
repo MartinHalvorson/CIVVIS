@@ -135,6 +135,21 @@ if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsSettle = settleOrders
     ExposedMembers.CivvisRivalsWarnings = warnings
     ExposedMembers.CivvisRivalsDeal = answerDeal
+    -- Civ VI keeps ExposedMembers from one game to the next, and a second game of the same session runs its game script
+    -- before its interface. What this context lends goes when the context does: until the new one has loaded, a rival
+    -- looks at the board from the game script and never through the interface of a game that is over.
+    if ContextPtr.SetShutdown then
+        local lent = {}
+        for _, name in ipairs({"Wars", "Original", "Observe", "Swaps", "Beyond", "CivicOpen", "Modern", "Cards", "Cities",
+            "Earning", "Crew", "Settle", "Warnings", "Deal", "Governments", "Governors"}) do
+            lent["CivvisRivals" .. name] = ExposedMembers["CivvisRivals" .. name]
+        end
+        ContextPtr:SetShutdown(function()
+            for name, mine in pairs(lent) do
+                if ExposedMembers[name] == mine then ExposedMembers[name] = nil end
+            end
+        end)
+    end
 end
 
 local books = {

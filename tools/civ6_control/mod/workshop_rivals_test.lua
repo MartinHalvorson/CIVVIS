@@ -1928,6 +1928,7 @@ local function reportUI(row)
         return {CalculateSize=function() end}
     end
     function ctx:SetInputHandler(fn) self.input=fn end
+    function ctx:SetShutdown(fn) self.shutdown=fn end
     local events={LocalPlayerChanged=signal(),LocalPlayerTurnEnd=signal(),LoadGameViewStateDone=signal(),
         TeamVictory=signal(),PlayerDefeat=signal(),DiplomacyMeet=signal(),DiplomacyDeclareWar=signal(),
         DiplomacyMakePeace=signal(),DiplomacyRelationshipChanged=signal(),DiplomacySessionClosed=signal(),
@@ -2062,6 +2063,43 @@ local function strategyNames()
     assert(rival.tip == plain, "the next person has not met this rival")
 end
 strategyNames()
+
+-- Exit to the main menu and start another game: Civ VI keeps ExposedMembers, and the game script of the second game
+-- runs before its interface. The first game's interface must be gone from there by then.
+local function secondGame()
+    local first, own = world("mixed"), {}
+    local shared = first.env.ExposedMembers
+    for name in pairs(shared) do own[name] = true end
+    local _,_,_,menu = reportUI(first)
+    local lent = {}
+    for name, value in pairs(shared) do
+        if not own[name] then
+            assert(type(value) == "function", name)
+            lent[name] = value
+        end
+    end
+    for _, name in ipairs({"Observe", "Cities", "Governments", "Governors"}) do assert(lent["CivvisRivals"..name], name) end
+    menu.shutdown()
+    for name in pairs(lent) do assert(shared[name] == nil, name.." is still that of the finished game") end
+    for name in pairs(own) do assert(shared[name] ~= nil, name.." belongs to the game script") end
+
+    -- The second game's rivals play from the game script until the interface has loaded, and by it from then on.
+    local second = world("mixed")
+    second.env.ExposedMembers = shared
+    second:load()
+    second:start(1)
+    assert(second.p.properties.CivvisRivalsMemory1 and not second.p.properties.CivvisRivalsFault1)
+    reportUI(second)
+    local now = {}
+    for name, value in pairs(lent) do
+        now[name] = assert(shared[name], name)
+        assert(now[name] ~= value, name)
+    end
+    -- A context that goes late takes only what is its own.
+    menu.shutdown()
+    for name, value in pairs(now) do assert(shared[name] == value, name) end
+end
+secondGame()
 
 -- The same game may have a UI on one peer and none on another. Host AI
 -- polls may precede the turn event. Neither can change the saved choices.
