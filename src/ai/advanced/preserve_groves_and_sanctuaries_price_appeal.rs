@@ -359,7 +359,7 @@ mod tests {
         let ring1: Vec<Pos> = g.nbrs(preserve_pos).into_iter().collect();
         for &p in &ring1 {
             if let Some(tile) = g.map.tiles.get_mut(&p) {
-                tile.feature = Some(crate::name!("woods"));
+                tile.feature = Some(crate::name!("forest"));
             }
             for outer in g.nbrs(p) {
                 if outer != preserve_pos && outer != cap_pos && !ring1.contains(&outer) {
