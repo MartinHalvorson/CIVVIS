@@ -6819,6 +6819,11 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// Opt-in gene `gold-runway-guards-every-threatened-war`: pauses the
+    /// wartime insolvency guard when a major war threatens a city or matches
+    /// our power and the treasury covers at least 8 turns of deficit. See
+    /// `advanced/war_defense_spends_the_runway.rs`. Off by default.
+    gold_runway_guards_every_threatened_war: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -11875,6 +11880,7 @@ impl AdvancedAi {
             endgame_science_beelines_from_rocketry: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            gold_runway_guards_every_threatened_war: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,

@@ -4519,6 +4519,12 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // `gold-runway-guards-every-threatened-war`: extends
+    // `war-defense-spends-the-runway` so a major war with at least 8 turns of
+    // deficit runway keeps its military queues whenever a rival matches our
+    // power (>= 1.0x) or any city is threatened/attacked. Opt-in; see
+    // `advanced/war_defense_spends_the_runway.rs`.
+    Gene { tag: "gold-runway-guards-every-threatened-war", field: "gold_runway_guards_every_threatened_war", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_runway_guards_every_threatened_war, disable: AdvancedAi::disable_gold_runway_guards_every_threatened_war },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready

@@ -99,3 +99,31 @@ fn a_solvent_seat_is_untouched() {
     assert!(!science(false).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
     assert!(!science(true).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
 }
+
+#[test]
+fn gold_runway_guards_every_threatened_war_is_opt_in() {
+    opt_in_off_in_both_controllers("gold-runway-guards-every-threatened-war", |ai| {
+        ai.gold_runway_guards_every_threatened_war
+    });
+}
+
+#[test]
+fn gold_runway_guards_parity_and_attacked_city_above_eight_turns() {
+    // 1.1x rival power with 10 turns of deficit runway: off enters recovery, on keeps war queues.
+    let parity = board(100.0, -10.0, 1000.0, 1100.0, true);
+    let mut ai_on = science(true);
+    ai_on.enable_gold_runway_guards_every_threatened_war();
+    assert!(science(true).live_war_economy_requires_recovery(&parity, 0, &garrisoned()));
+    assert!(!ai_on.live_war_economy_requires_recovery(&parity, 0, &garrisoned()));
+
+    // Under-attack city even against a weaker rival keeps war queues at >= 8 turns runway.
+    let mut attacked = board(90.0, -10.0, 1000.0, 800.0, true);
+    let c0 = attacked.player_city_ids(0)[0];
+    attacked.cities.get_mut(&c0).unwrap().last_attacked = attacked.turn;
+    assert!(science(true).live_war_economy_requires_recovery(&attacked, 0, &garrisoned()));
+    assert!(!ai_on.live_war_economy_requires_recovery(&attacked, 0, &garrisoned()));
+
+    // Short runway (< 8 turns) still triggers insolvency recovery.
+    let short = board(50.0, -10.0, 1000.0, 1800.0, true);
+    assert!(ai_on.live_war_economy_requires_recovery(&short, 0, &garrisoned()));
+}

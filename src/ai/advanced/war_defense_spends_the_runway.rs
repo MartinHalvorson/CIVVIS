@@ -55,7 +55,7 @@ impl AdvancedAi {
     /// treasury covers for [`WAR_DEFENSE_RUNWAY_TURNS`] or more, and a living
     /// major at war with `pid` at [`OUTMATCHED_RATIO`] or more of our power.
     pub(super) fn war_defense_spends_the_runway_holds(&self, g: &Game, pid: usize) -> bool {
-        if !self.war_defense_spends_the_runway {
+        if !(self.war_defense_spends_the_runway || self.gold_runway_guards_every_threatened_war) {
             return false;
         }
         let player = &g.players[pid];
@@ -64,7 +64,12 @@ impl AdvancedAi {
             return false;
         }
         let runway = player.gold.max(0.0) / deficit;
-        if runway < WAR_DEFENSE_RUNWAY_TURNS {
+        let min_runway = if self.gold_runway_guards_every_threatened_war {
+            8.0
+        } else {
+            WAR_DEFENSE_RUNWAY_TURNS
+        };
+        if runway < min_runway {
             return false;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -79,7 +84,21 @@ impl AdvancedAi {
         let Some((rival, power)) = attacker else {
             return false;
         };
-        if power < ours * OUTMATCHED_RATIO {
+        let under_attack = self.gold_runway_guards_every_threatened_war
+            && (self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.threatened_city.is_some())
+                || g.player_city_ids(pid).iter().any(|cid| {
+                    let city = &g.cities[cid];
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4
+                }));
+        let min_ratio = if self.gold_runway_guards_every_threatened_war {
+            1.0
+        } else {
+            OUTMATCHED_RATIO
+        };
+        if !under_attack && power < ours * min_ratio {
             return false;
         }
         think!(self.journal(), Economy, Detail,
