@@ -1016,3 +1016,54 @@ function refusalWords(error) {
   const said = REFUSALS[error] || String(error);
   return said.replace(/^./, first => first.toUpperCase()).replace(/[^.!?]$/, "$&.");
 }
+
+// What a Corps or an Army adds to each strength of its unit, the Zulu 5 more on
+// land (`Game::unit_formation_bonus`), and what it costs to keep
+// (`Game::formation_upkeep`).
+function formationStrength(unit, formation, owner = 0) {
+  if (!formation) return 0;
+  const civ = ((RULES && RULES.civs) || {})[((state && state.players[owner]) || {}).civ] || {};
+  const land = !["sea", "air"].includes(((RULES && RULES.units[unit]) || {}).domain);
+  return (formation >= 2 ? 17 : 10) + (land && Number((civ.effects || {}).formation_combat_strength) || 0);
+}
+function formationUpkeep(gold, formation) {
+  return formation >= 2 ? gold * 2 : formation ? Math.ceil(gold * 1.5) : gold;
+}
+
+// Where a Spy can go, under the name of whoever has the cities: yours first, then
+// each civilization, then the city-states. In one list of sixty names nothing
+// said whose a city was.
+function spyPosts(assign) {
+  const groups = new Map();
+  for (const action of assign) {
+    const city = state.cities.find(each => each.id === action.city) || {};
+    const owner = state.players[city.owner] || {};
+    const [rank, whose] = city.owner === 0 ? [0, "one of your cities"]
+      : owner.is_free_city ? [3, "a Free City"] : owner.is_minor ? [2, "a city-state"] : [1, owner.civ ? `a city of ${owner.civ}` : "another city"];
+    if (!groups.has(whose)) groups.set(whose, {rank, posts: []});
+    groups.get(whose).posts.push([city.name || `city ${action.city}`, action]);
+  }
+  return [...groups].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]))
+    .flatMap(([whose, {posts}]) => [`<div class="empire-act-head">Post to ${escapeAttr(whose)}:</div>`,
+      ...posts.sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, action]) => empireAct(action, escapeAttr(name), "", `Post this Spy to ${name}`))]);
+}
+
+// "Mapuche and 2 city-states": the city-states stand further down the screen.
+function enemiesInWords(enemies) {
+  const minor = enemies.filter(player => player.is_minor);
+  const said = enemies.filter(player => !player.is_minor).map(player => player.civ);
+  if (minor.length) said.push(minor.length === 1 ? minor[0].civ : `${minor.length} city-states`);
+  return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0];
+}
+
+// A leader's tag on the ribbon: the two letters of `fdMonogram`, or as many as
+// it takes to tell them from the others here. Korea and the Kongo were both "KO".
+function ribbonTag(civ, civs) {
+  const others = civs.filter(name => name !== civ);
+  if (others.every(name => fdMonogram(name) !== fdMonogram(civ))) return fdMonogram(civ);
+  const cut = (name, letters) => name.replace(/\s+/g, "").slice(0, letters).toUpperCase();
+  let letters = 3;
+  while (letters < 6 && others.some(name => cut(name, letters) === cut(civ, letters))) letters++;
+  return cut(civ, letters);
+}
