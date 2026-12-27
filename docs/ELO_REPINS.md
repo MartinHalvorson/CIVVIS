@@ -4095,3 +4095,16 @@ The engine before this change measures **15,694 decisions /
 `0xf51f_8e1a_e8a7_a0be`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v155 (2026-12-26) — a road is the one of fewest turns
+
+A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
+goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
+walk will be charged for it. Searches for the nearest of many places, dry roads and roads that
+avoid danger still count tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
+
+The engine before this change measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **16,053 decisions /
+`0x00e1_f3f4_21aa_69c8`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

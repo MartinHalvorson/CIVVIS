@@ -147,11 +147,21 @@ fn play(seed: u64, start_era: usize) -> (usize, usize) {
 
 #[test]
 fn an_order_out_of_place_is_refused_and_changes_nothing() {
-    for (seed, start_era) in [(71_001, 0), (71_002, 3), (71_003, 6)] {
-        let (taken, refused) = play(seed, start_era);
+    for start_era in [0, 3, 6] {
+        // A seat that is given odd orders can lose its first Settler and be out in a few
+        // turns, so games are played until enough orders were seen.
+        let (mut taken, mut refused) = (0, 0);
+        for seed in 71_001..71_011 {
+            let (took, declined) = play(seed + 100 * start_era as u64, start_era);
+            taken += took;
+            refused += declined;
+            if taken > 20 && refused > 20 {
+                break;
+            }
+        }
         assert!(
             taken > 20 && refused > 20,
-            "seed {seed}: {taken} taken, {refused} refused"
+            "era {start_era}: {taken} taken, {refused} refused"
         );
     }
 }

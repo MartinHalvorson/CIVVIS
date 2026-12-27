@@ -11666,6 +11666,32 @@ searches in `pathfinding.rs` and `route_avoidance.rs` ask on every step now
 (`cliff_ends_road`), and so do the choice of a new city's site, the count of
 ground left to settle and the choice of a landing shore.
 
+
+## The road of fewest turns (2026-12-26)
+
+Civilization VI plans a unit's road by the turns it takes: a unit told to go far goes round
+hills and woods, and along roads. CIVVIS looked for the fewest tiles, whatever they cost to
+enter, and its common march did not look for a road at all: it took the neighbour nearest the
+goal in a straight line, and asked for a road only when none was nearer.
+
+What that cost, on 1,386 random journeys of 4 to 15 tiles over 8 empty maps, against the
+quickest road the rules allow:
+
+| Unit | Turns over the quickest | Not there in 60 turns |
+|---|---|---|
+| Settler | 12% to 16% | 39 of 455, 21 of 467 |
+| Scout | 19% to 22% | 35 of 463, 22 of 472 |
+| Horseman | 20% to 28% | 18 of 454, 24 of 469 |
+| each, by the road of fewest turns | 0% to 3.5% | none |
+
+`Game::quickest_road` prices a step as `move` charges for it, and what a turn has left when the
+next step costs more is lost. Of two roads as quick it takes the one that leaves more Movement,
+then the one of fewer tiles. A unit whose next step costs more than it has left waits for the
+next turn. `route_distance` counts the tiles of that road, so it can be more than the fewest.
+
+What still counts tiles: the nearest of many places (`route_step_to_any`, `first_route_step`),
+roads that keep dry or avoid danger, and `route_lengths`.
+
 ## City yields read on the same turn (2026-12-24)
 
 `live_divergence` had compared a city's yields one turn on, with growth and moved
