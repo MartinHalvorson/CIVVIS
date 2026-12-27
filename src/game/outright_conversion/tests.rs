@@ -79,8 +79,9 @@ fn a_city_that_follows_the_faith_is_left_alone() {
 /// them the turn's own.
 #[test]
 fn a_polish_culture_bomb_converts_the_city_that_loses_land() {
-    let bombed = |civ: &str, takes_owned: bool, faith_at_home: bool| {
+    let bomb = |civ: &str, takes_owned: bool, faith_at_home: bool, founded: Option<&str>| {
         let (mut g, ours, theirs) = neighbours(civ);
+        g.players[0].religion = founded.map(str::to_string);
         if faith_at_home {
             follow(&mut g, ours, 5, 0.0, &[("catholicism", 900.0)]);
         }
@@ -105,8 +106,15 @@ fn a_polish_culture_bomb_converts_the_city_that_loses_land() {
         g.culture_bomb(ours, center, takes_owned);
         g.cities[&theirs].pressure["catholicism"]
     };
+    let bombed = |civ: &str, takes_owned: bool, faith_at_home: bool| {
+        bomb(civ, takes_owned, faith_at_home, Some("catholicism"))
+    };
     assert_eq!(bombed("Poland", true, true), 3796.0);
     assert_eq!(bombed("Poland", false, true), 286.0, "no land lost");
     assert_eq!(bombed("Poland", true, false), 286.0, "no faith to give");
     assert_eq!(bombed("Rome", true, true), 286.0);
+    // The faith is the one most of its cities follow, once she has founded any.
+    let founded = |faith| bomb("Poland", true, true, faith);
+    assert_eq!(founded(Some("islam")), 3796.0);
+    assert_eq!(founded(None), 286.0, "no religion of her own");
 }

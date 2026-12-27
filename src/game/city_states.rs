@@ -367,15 +367,13 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
-            self.rules.wonders["kilwa_kisiwani"]
-                .effects
-                .get("suzerain_type_city_bonus_pct")
-                .copied()
-                .unwrap_or(0.0)
-        } else {
-            0.0
+        if !city.wonder_works(&crate::name!("kilwa_kisiwani")) {
+            return 0.0;
         }
+        let kilwa = self.rules.wonders.get("kilwa_kisiwani");
+        kilwa
+            .and_then(|spec| spec.effects.get("suzerain_type_city_bonus_pct").copied())
+            .unwrap_or(0.0)
     }
 
     /// Most cities have neither modifier. When one does apply, count the
@@ -872,7 +870,8 @@ impl Game {
             })
             .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
             .unwrap_or(0);
-        let amount = 1 + first + different_government + same_religion;
+        let by_route = self.corollary_envoys(pid, minor);
+        let amount = 1 + first + different_government + same_religion + by_route;
         self.land_envoys(pid, minor, amount);
         self.papal_primacy_presses(pid, minor, amount);
     }
@@ -954,6 +953,17 @@ impl Game {
         }
     }
 
+    /// Whether a levy takes `unit` along: whatever can fight, and the support
+    /// units (`ba6380` in the installed library, which the price and the levy
+    /// both ask). A Builder or a Trader stays.
+    fn goes_with_a_levy(&self, unit: &Unit) -> bool {
+        unit.levied_from.is_none()
+            && matches!(
+                self.rules.units[unit.kind].class.as_str(),
+                "military" | "support"
+            )
+    }
+
     /// Gold required to control all currently available military units of a
     /// city-state for the standard 30-turn levy. Civ VI prices a levy at the
     /// units' combined Production costs, a Corps or Army as one unit (1,803 of
@@ -989,7 +999,7 @@ impl Game {
             let mut base = 0.0;
             for &uid in uids {
                 let unit = &self.units[&uid];
-                if unit.levied_from.is_none() && self.rules.units[unit.kind].class == "military" {
+                if self.goes_with_a_levy(unit) {
                     count += 1;
                     base += self.item_cost_for(minor, &Item::Unit { unit: unit.kind });
                 }
@@ -1049,10 +1059,7 @@ impl Game {
         let units: Vec<u32> = self.units.with_owner_ids(minor, |uids| {
             uids.iter()
                 .copied()
-                .filter(|uid| {
-                    let unit = &self.units[uid];
-                    unit.levied_from.is_none() && self.rules.units[unit.kind].class == "military"
-                })
+                .filter(|uid| self.goes_with_a_levy(&self.units[uid]))
                 .collect()
         });
         self.players[pid].gold -= cost;

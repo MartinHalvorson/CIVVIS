@@ -17,6 +17,7 @@ fn two_traders(turn: u32, ours: f64, theirs: f64) -> Game {
         // (`MILITARY_TREASURY_SHARE`): enough for the deal, under the
         // powers each test pins.
         game.players[pid].gold = 300.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid]
             .civics
             .insert(crate::name!("early_empire"));

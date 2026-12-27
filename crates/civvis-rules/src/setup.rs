@@ -17,27 +17,35 @@ use serde::{Deserialize, Serialize};
 /// Civilization VI, as Firaxis ships it or with the numbers of Better Balanced
 /// Game, the rules mod league games are played on. Like the Future Era it is
 /// resolved in [`crate::rules::Rules::for_game`] and recorded on the save.
+///
+/// The last two are what Civilization VI is without Gathering Storm, and without
+/// both expansions. The Steam mod's rivals meet them in games started under those
+/// rules. The lobby does not offer them: a good part of what they lack, loyalty
+/// and Governors in the oldest one, is still played by the engine.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaseRuleset {
     #[default]
     Civ6,
     Bbg,
+    RiseAndFall,
+    Standard,
 }
 
 impl BaseRuleset {
+    pub const ALL: [Self; 4] = [Self::Civ6, Self::Bbg, Self::RiseAndFall, Self::Standard];
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::Civ6 => "civ6",
             Self::Bbg => "bbg",
+            Self::RiseAndFall => "rise_and_fall",
+            Self::Standard => "standard",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        BASE_RULESETS
-            .iter()
-            .find(|spec| spec.id == id)
-            .map(|spec| spec.ruleset)
+        Self::ALL.into_iter().find(|ruleset| ruleset.id() == id)
     }
 }
 
@@ -62,7 +70,7 @@ pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
         id: "bbg",
         name: "Better Balanced Game",
         description:
-            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, and what many abilities are worth. The beliefs, governments and leaders it rebuilds are not in yet.",
+            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, governments, beliefs and World Congress, and what many abilities are worth. The leaders, Governors and Great People it rebuilds are not in yet.",
         ruleset: BaseRuleset::Bbg,
     },
 ];

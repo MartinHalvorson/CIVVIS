@@ -1,0 +1,103 @@
+//! What stands on the board for a soldier the rules have no row for.
+
+use crate::rules::Rules;
+
+/// The foot soldiers and the shooters of the rules, from the first on.
+const FOOT: [&str; 7] = [
+    "warrior",
+    "swordsman",
+    "man_at_arms",
+    "musketman",
+    "line_infantry",
+    "infantry",
+    "mechanized_infantry",
+];
+const SHOOTERS: [&str; 5] = [
+    "slinger",
+    "archer",
+    "crossbowman",
+    "field_cannon",
+    "machine_gun",
+];
+
+/// The soldiers of a promotion class, from the first on, for the classes the
+/// Heroes of Heroes & Legends come in.
+fn line_of(class: &str) -> &'static [&'static str] {
+    match class {
+        "PROMOTION_CLASS_MELEE" => &FOOT,
+        "PROMOTION_CLASS_RANGED" => &SHOOTERS,
+        "PROMOTION_CLASS_ANTI_CAVALRY" => &[
+            "spearman",
+            "pikeman",
+            "pike_and_shot",
+            "at_crew",
+            "modern_at",
+        ],
+        "PROMOTION_CLASS_LIGHT_CAVALRY" => &["horseman", "courser", "cavalry", "helicopter"],
+        "PROMOTION_CLASS_HEAVY_CAVALRY" => &[
+            "heavy_chariot",
+            "knight",
+            "cuirassier",
+            "tank",
+            "modern_armor",
+        ],
+        "PROMOTION_CLASS_NAVAL_MELEE" => &["galley", "caravel", "ironclad", "destroyer"],
+        _ => &[],
+    }
+}
+
+/// The soldier of its own class nearest in strength to one that replaces nothing.
+///
+/// Such a unit used to stand on the board as the same soldier in every era
+/// (`class_representative`): Beowulf, who fights with 34 in the Ancient Era and
+/// with 86 in the Industrial one, as a Swordsman of 35 throughout. `None` when the
+/// export says nothing of its strength, or of a class without a line here.
+pub(super) fn of_class(
+    rules: &Rules,
+    class: &str,
+    combat: f64,
+    ranged: f64,
+) -> Option<&'static str> {
+    nearest(rules, line_of(class), combat, ranged)
+}
+
+/// The soldier nearest in strength to one that neither its name, nor the unit it
+/// replaces, nor its promotion class says anything of.
+///
+/// That is a zombie of Zombie Defense, which has no class at all, and a vampire
+/// of Secret Societies, whose class is its own. Both left the board as
+/// `untranslatable`, so a rival sent its settlers and builders through a horde it
+/// was looking at. The export says how strong such a unit is, and a zombie grows
+/// with every one that falls (`CivvisK.zombieGrowth` in the agent), so the one
+/// that stands in for it changes with the game.
+///
+/// `None` for a unit that does not fight.
+pub(super) fn by_strength(rules: &Rules, combat: f64, ranged: f64) -> Option<&'static str> {
+    let line: &[&'static str] = if ranged > 0.0 { &SHOOTERS } else { &FOOT };
+    nearest(rules, line, combat, ranged)
+}
+
+/// The one of `line` whose strength is nearest: by its shot if it has one. Of two
+/// as near, the stronger.
+fn nearest(rules: &Rules, line: &[&'static str], combat: f64, ranged: f64) -> Option<&'static str> {
+    let shoots = ranged > 0.0;
+    let strength = if shoots { ranged } else { combat };
+    if strength.is_nan() || strength <= 0.0 {
+        return None;
+    }
+    line.iter()
+        .filter_map(|&name| {
+            let spec = rules.units.get(name)?;
+            let own = if shoots {
+                spec.ranged_strength
+            } else {
+                spec.strength
+            };
+            Some((name, own))
+        })
+        .min_by(|(_, one), (_, other)| {
+            let far = |own: f64| (own - strength).abs();
+            far(*one).total_cmp(&far(*other)).then(other.total_cmp(one))
+        })
+        .map(|(name, _)| name)
+}

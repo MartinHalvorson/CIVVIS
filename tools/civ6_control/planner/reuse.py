@@ -13,6 +13,7 @@ import re
 from .lower import S, W, Block
 
 WORD = re.compile(r"(?<![\w\])])(?:\((v\d+)([+-]\d+)\)|(v\d+))/4(?![\w.])")
+SIGN = f"+{S})%{W}"
 SIGNED = re.compile(rf"\((v\d+)\+{S}\)%{W}(?!\w)")
 WRITTEN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
 
@@ -66,8 +67,12 @@ class Graph:
 
 
 def uses(text: str) -> list[str]:
-    return (["q" + (m[1] or m[3])[1:] for m in WORD.finditer(text)]
-            + ["u" + m[1][1:] for m in SIGNED.finditer(text)])
+    # Most instructions use neither form. The two markers are mandatory
+    # parts of the expressions checked by WORD and SIGNED.
+    names = ["q" + (m[1] or m[3])[1:] for m in WORD.finditer(text)] if "/4" in text else []
+    if SIGN in text:
+        names.extend("u" + m[1][1:] for m in SIGNED.finditer(text))
+    return names
 
 
 def writes(line: str) -> list[str]:
@@ -93,26 +98,29 @@ def replace(text: str, have) -> str:
 
     if "/4" in text:
         text = WORD.sub(word, text)
-    if f"+{S})%" in text:
+    if SIGN in text:
         text = SIGNED.sub(lambda m: "u" + m[1][1:] if "u" + m[1][1:] in have else m[0], text)
     return text
 
 
 def share(blocks: list[Block], room: int) -> tuple[list[Block], list[str]]:
     """Add at most `room` such registers. Returns the blocks and their names."""
+    if room <= 0:
+        return blocks, []
     need = {b: [uses(line) for line in b.lines] + [uses(b.condition)] for b in blocks}
-    lost = {b: [writes(line) for line in b.lines] + [[]] for b in blocks}
     count = defaultdict(int)
     graph = Graph(blocks)
     for b in blocks:
+        weight = 8 ** min(6, len(graph.around[b]))
         for names in need[b]:
             for n in names:
-                count[n] += 8 ** min(6, len(graph.around[b]))
+                count[n] += weight
     names = {n for n, c in count.items() if c > 1}
     if len(names) > room:
         names = set(sorted(names, key=lambda n: (-count[n], n))[:room])
     if not names:
         return blocks, []
+    lost = {b: [writes(line) for line in b.lines] + [[]] for b in blocks}
     need = {b: [[n for n in line if n in names] for line in lines] for b, lines in need.items()}
     changed = {b: {n for line in lines for n in line} & names for b, lines in lost.items()}
 
@@ -155,7 +163,10 @@ def share(blocks: list[Block], room: int) -> tuple[list[Block], list[str]]:
     def after(b, have):
         have = have | given[b]
         for line, gone in zip(need[b], lost[b]):
-            have = (have | set(line)) - set(gone)
+            if line:
+                have.update(line)
+            if gone:
+                have.difference_update(gone)
         return have
 
     ways = defaultdict(list)
@@ -182,7 +193,10 @@ def share(blocks: list[Block], room: int) -> tuple[list[Block], list[str]]:
         for b in work:
             later = set().union(*(asked[t] for t in b.targets)) if b.targets else set()
             for line, gone in zip(reversed(need[b]), reversed(lost[b])):
-                later = (later - set(gone)) | set(line)
+                if gone:
+                    later.difference_update(gone)
+                if line:
+                    later.update(line)
             later -= given[b]
             if not later <= asked[b]:
                 asked[b] |= later
@@ -195,21 +209,25 @@ def share(blocks: list[Block], room: int) -> tuple[list[Block], list[str]]:
         later = set().union(*(asked[t] for t in b.targets)) if b.targets else set()
         wanted = []
         for line, gone in zip(reversed(need[b]), reversed(lost[b])):
-            wanted.append(later - set(gone))
-            later = (later - set(gone)) | set(line)
+            if gone:
+                later = later.difference(gone)
+            wanted.append(later)
+            if line:
+                later = later.union(line)
         wanted.reverse()
         have, lines = ready[b] | given[b], []
         for i, (line, gone) in enumerate(zip(need[b], lost[b])):
             for n in dict.fromkeys(line):
                 if n not in have and (n in wanted[i] or line.count(n) > 1):
                     lines.append(formula(n))
-                    have = have | {n}
+                    have.add(n)
                     taken.add(n)
             if i < len(b.lines):
                 lines.append(replace(b.lines[i], have) if line else b.lines[i])
             elif line:
                 b.condition = replace(b.condition, have)
-            have = have - set(gone)
+            if gone:
+                have.difference_update(gone)
         b.lines = lines
         taken |= given[b]
     return blocks, sorted(taken, key=lambda n: (int(n[1:]), n[0]))

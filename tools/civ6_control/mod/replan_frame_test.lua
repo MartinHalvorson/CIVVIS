@@ -632,6 +632,266 @@ do
 	assert(shoot())
 	frames.finishAnonymousCombat(PID, 12)
 	check("ordinary companion combat keeps its timing", frames.pendingSpend, nil)
+
+	-- A current Single Player app has the same delay between combat
+	-- and the UI as the embedded planner. Keep other controllers separate.
+	local original = ExposedMembers
+	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a non-Solo controller ignores app state", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat = true
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("an unnamed controller ignores app state", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloNamed = true
+	assert(shoot())
+	check("a dead target cancels the app shot", frames.releaseKilledTarget(12, 2, 1), 1)
+	check("no wait for a cancelled app shot", frames.pendingSpend, nil)
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	beginFrame(12)
+	check("a named app waits for the shot to be spent", frames.current, 0)
+	sub.attacks = 0
+	beginFrame(12)
+	check("the next app board sees the spent shot", frames.current, 1)
+	sub.attacks = 1
+	assert(shoot())
+	frames.finishStrikeCombat(PID, 25, 12, 2, 1)
+	for _ = 1, 16 do beginFrame(12) end
+	check("app wait shares the same poll bound", frames.current, 0)
+	beginFrame(12)
+	check("a stalled app count is released", frames.current, 1)
+	ExposedMembers.CivvisSoloApp = nil
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a legacy Solo app keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	ExposedMembers = original
+end
+
+-- Turn 73. The step and found both went through, but the first replan
+-- still saw a Settler with one move and ordered it away from the new city.
+do
+	local app, cities, clock = ExposedMembers, player.GetCities, 100
+	local canStart, permitted = UnitManager.CanStartOperation, true
+	UnitManager.CanStartOperation = function(_, op) return permitted and op == "UNITOPERATION_FOUND_CITY" end
+	local roster = { city }
+	player.GetCities = function() return { Members = members(roster) } end
+	CivvisClock.now = function() return clock end
+	CivvisControlConfig.Hotseat = true
+	host.units[27] = { id = 27, kind = "UNIT_SETTLER", x = 2, y = 1, moves = 1 }
+	local function found(turn, x)
+		return CivvisApplyOrder(player, PID,
+			{ kind = "unit", subject = 27, verb = "FOUND_CITY", x = x or 2, y = 1 }, turn)
+	end
+	frames.reset()
+	assert(found(72))
+	beginFrame(72)
+	check("ordinary Hot Seat keeps its replan timing", frames.current, 1)
+	frames.reset()
+	CivvisControlConfig.SoloEmbedded = true
+	check("an off-site request is refused", found(73, 1), false)
+	permitted = false
+	check("a refused request leaves the roster alone", found(73), false)
+	permitted = true
+	beginFrame(73)
+	check("a refused found owes no city", frames.current, 1)
+	frames.reset()
+	assert(found(73))
+	check("founding alone requests no frame", frames.wanted(), false)
+	frames.begin(player, PID, 73, "revealed")
+	check("a moved Settler waits for its city", frames.current, 0)
+	check("the reveal is remembered", frames.heldFrameReason, "revealed")
+	roster[2] = { GetID = function() return 8 end }
+	frames.begin(player, PID, 73, frames.heldFrameReason)
+	check("the city releases the same replan", frames.current, 1)
+	check("the replan reason is consumed once", frames.heldFrameReason, nil)
+	check("the settled city needs no second handoff wait", frames.awaitFounding(player, 73), false)
+	frames.reset()
+	assert(found(74))
+	frames.noteStrike()
+	for _ = 1, 16 do beginFrame(74) end
+	check("a clock stalled on the founding tick holds briefly", frames.current, 0)
+	beginFrame(74)
+	check("a missing city cannot wedge a replan", frames.current, 1)
+	check("a replan poll limit preserves the end-of-turn hold", frames.awaitFounding(player, 74), true)
+	frames.reset()
+	CivvisControlConfig.SoloEmbedded = nil
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = {} }
+	assert(found(75))
+	beginFrame(75)
+	check("the current app waits for the city too", frames.current, 0)
+	clock = 102
+	beginFrame(75)
+	check("the normal founding deadline releases the wait", frames.current, 1)
+	check("a timeout is shared with the handoff", frames.awaitFounding(player, 75), false)
+	frames.reset()
+	ExposedMembers.CivvisSoloApp = nil
+	assert(found(76))
+	beginFrame(76)
+	check("the old app keeps its replan timing", frames.current, 1)
+	frames.reset()
+	ExposedMembers, player.GetCities = app, cities
+	UnitManager.CanStartOperation = canStart
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	CivvisControlConfig.Hotseat, host.units[27] = nil, nil
+	CivvisClock.now = realNow
+end
+
+-- On turn 96 the Horseman received the attack and was immediately
+-- offered a second look with its old health, movement and attack count.
+-- A normal melee move has no ranged or city combat ticket to wait for.
+do
+	local rider = { id = 26, kind = "UNIT_HORSEMAN", x = 1, y = 1, moves = 1, attacks = 1 }
+	host.units[26] = rider
+	local preview, canStart, request = ledger.preview, UnitManager.CanStartOperation, UnitManager.RequestOperation
+	local app = ExposedMembers
+	local accepted, forecast = true, { damage_to_defender = 54 }
+	ledger.preview = function() return forecast end
+	UnitManager.CanStartOperation = function(unit, op)
+		return accepted and op == "UNITOPERATION_MOVE_TO"
+	end
+	local function attack(x)
+		frames.reset()
+		return CivvisApplyOrder(player, PID,
+			{ kind = "unit", subject = 26, verb = "ATTACK", x = x or 2, y = 1 }, 12)
+	end
+	CivvisControlConfig.SoloEmbedded = true
+	assert(attack())
+	beginFrame(12)
+	check("a melee replan waits while the old attack count is visible", frames.current, 0)
+	rider.attacks = 0
+	beginFrame(12)
+	check("the spent attack releases the waiting replan", frames.current, 1)
+	rider.attacks = 2
+	UnitManager.RequestOperation = function(...) rider.attacks = 1; request(...) end
+	assert(attack())
+	beginFrame(12)
+	check("a synchronously spent first attack leaves the second available", frames.current, 1)
+	UnitManager.RequestOperation = request
+	accepted = false
+	check("host refuses the adjacent move", attack(), false)
+	check("no wait on a refused melee request", frames.pendingSpend, nil)
+	accepted = true
+	assert(attack(3))
+	check("no wait on a distant approach", frames.pendingSpend, nil)
+	forecast = nil
+	assert(attack())
+	check("no wait without a combat forecast", frames.pendingSpend, nil)
+	forecast = { damage_to_defender = 54 }
+	-- Turn 97 has a valid melee preview at range one but the route
+	-- puts the first step on turn two. Still request the operation.
+	local annotate, matches = ledger.annotateMeleePath, true
+	ledger.annotateMeleePath = function(unit, x, y, modifiers, payload)
+		annotate(unit, x, y, modifiers, payload)
+		payload.native_move_path_destination_matches_order = matches
+		payload.native_move_path_first_step = { x = x, y = y, turn = 2 }
+		payload.native_move_path_this_turn_end = { x = rider.x, y = rider.y, turn = 1 }
+	end
+	local count = #host.ops
+	assert(attack())
+	check("still request a legal adjacent blow", #host.ops, count + 1)
+	check("no wait for a move quoted next turn", frames.pendingSpend, nil)
+	matches = false
+	assert(attack())
+	beginFrame(12)
+	check("a mismatched quote does not skip the wait", frames.current, 0)
+	ledger.annotateMeleePath = annotate
+	CivvisControlConfig.SoloEmbedded = nil
+	assert(attack())
+	check("a non-Solo melee keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
+	assert(attack())
+	for _ = 1, 16 do beginFrame(12) end
+	check("the named app waits too", frames.current, 0)
+	beginFrame(12)
+	check("a stale melee counter uses the existing bounded wait", frames.current, 1)
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	ExposedMembers = app
+	ledger.preview, UnitManager.CanStartOperation = preview, canStart
+	host.units[26] = nil
+end
+
+-- A raze can clear the occupation flag while the old city is still
+-- present. Use the roster that feeds the board, even if lookup disagrees.
+do
+	local other = { GetID = function() return 8 end }
+	local roster = { city, other }
+	local accepted, throws = true, false
+	CityManager = {
+		GetCity = function(_, id) return id == 7 and city or other end,
+		CanStartCommand = function() return accepted end,
+		RequestCommand = function() if throws then error("refused") end end,
+	}
+	CityDestroyDirectives = { KEEP = 1, RAZE = 2, LIBERATE_FOUNDER = 3, LIBERATE_PREVIOUS_OWNER = 4 }
+	CityCommandTypes = { DESTROY = 10 }
+	UnitOperationTypes.PARAM_FLAGS = "flags"
+	player.GetCities = function() return { Members = members(roster) } end
+	local function decide(verb, id)
+		return CivvisApplyOrder(player, PID, { kind = "city", subject = id or 7, verb = verb }, 12)
+	end
+	frames.reset()
+	assert(decide("RAZE"))
+	check("standard controller keeps its timing", frames.departures, nil)
+	CivvisControlConfig.SoloEmbedded = true
+	assert(decide("KEEP"))
+	check("kept cities can be managed immediately", frames.departures, nil)
+	accepted = false
+	check("the host vetoes a raze", decide("RAZE"), false)
+	check("a veto never delays a board", frames.departures, nil)
+	accepted, throws = true, true
+	check("a thrown request fails", decide("RAZE"), false)
+	check("a thrown request never delays a board", frames.departures, nil)
+	throws = false
+	assert(decide("RAZE"))
+	check("a raze alone requests no frame", frames.wanted(), false)
+	frames.noteStrike()
+	beginFrame(12)
+	check("a departing city holds a strike frame", frames.current, 0)
+	check("the strike is retained", frames.why(), "strike")
+	roster = { other }
+	beginFrame(12)
+	check("remaining cities do not hold the frame", frames.current, 1)
+	check("settled departures are forgotten", frames.departures, nil)
+	frames.reset()
+	roster = { city, other }
+	assert(decide("LIBERATE"))
+	assert(decide("RESTORE", 8))
+	roster = { city }
+	beginFrame(12)
+	check("both transfers have to settle", frames.current, 0)
+	roster = {}
+	beginFrame(12)
+	check("last transfer settled", frames.current, 1)
+	frames.reset()
+	roster = { city }
+	assert(decide("RAZE"))
+	clock = 10
+	CivvisClock.now = function() return clock end
+	frames.requested = true
+	beginFrame(12)
+	check("an observation keeps its reason", frames.heldFrameReason, "air_assault")
+	clock = 10.81
+	beginFrame(12)
+	check("the wall clock can release a lost request first", frames.current, 1)
+	check("a timed-out observation resumes once", frames.heldFrameReason, nil)
+	CivvisClock.now = realNow
+	frames.reset()
+	roster = { city }
+	CivvisControlConfig.SoloEmbedded = nil
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = {} }
+	assert(decide("RAZE"))
+	for _ = 1, 16 do beginFrame(12) end
+	check("the named app observes the same wait", frames.current, 0)
+	beginFrame(12)
+	check("dropped commands cannot block the turn", frames.current, 1)
+	assert(decide("RAZE"))
+	frames.reset()
+	check("a new turn clears a pending departure", frames.departures, nil)
 end
 
 if failures > 0 then

@@ -96,8 +96,10 @@ pub struct Board {
     pub edge: Vec<u16>,
     pub city_at: Vec<u8>,
     pub cities: Vec<CitySpec>,
-    /// Heal per turn by tile and side.
+    /// Heal per turn by tile and side for a soldier with supplies.
     pub heal: Vec<[u8; 2]>,
+    /// A missing strategic resource blocks only the soldier that needs it.
+    pub supplied: Vec<bool>,
     pub flank: [f32; 2],
     pub support: [f32; 2],
     pub n: usize,
@@ -117,6 +119,15 @@ pub struct Board {
 }
 
 impl Board {
+    #[inline]
+    fn healing(&self, unit: usize, tile: usize, side: usize) -> u8 {
+        if self.supplied[unit] {
+            self.heal[tile][side]
+        } else {
+            0
+        }
+    }
+
     #[inline]
     pub fn d(&self, a: u16, b: u16) -> u8 {
         self.dist[a as usize * self.tiles + b as usize]
@@ -351,6 +362,12 @@ impl<'b> Sim<'b> {
     fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
         let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
+    }
+
+    /// `blow_on_a_city`: one roll for the city, one for its walls.
+    fn blow_on_a_city(&mut self, att: f32, def: f32, unit: usize) -> (i16, i16) {
+        let city = self.damage_to_city(att, def, unit);
+        (city, self.damage_to_city(att, def, unit))
     }
 
     #[inline]
@@ -605,7 +622,8 @@ impl<'b> Sim<'b> {
     }
 
     /// `city_take_damage`: a Siege Tower's blow (`bypass`) passes the walls.
-    fn city_takes(&mut self, c: usize, dmg: i16, wall_mult: f32, bypass: bool) {
+    fn city_takes(&mut self, c: usize, blow: (i16, i16), wall_mult: f32, bypass: bool) {
+        let (dmg, on_walls) = blow;
         let (wall, max) = (self.s.city_wall[c], self.b.cities[c].wall_max);
         if wall > 0 && max > 0 {
             let through = if bypass {
@@ -614,9 +632,9 @@ impl<'b> Sim<'b> {
                 crate::game::Game::city_damage_through_walls(dmg as i32, wall as i32, max as i32)
                     as i16
             };
-            let hit = ((dmg as f32 * wall_mult).round() as i16).max(1);
+            let hit = crate::game::Game::wall_loss(on_walls as i32, wall_mult as f64) as i16;
             self.s.city_wall[c] = (wall - hit).max(0);
-            self.s.city_hp[c] -= through.max(1);
+            self.s.city_hp[c] -= through;
         } else {
             self.s.city_hp[c] -= dmg;
         }
@@ -644,8 +662,8 @@ impl<'b> Sim<'b> {
             self.s.units[i].hp as i32,
         );
         let def = self.city_strength(c);
-        let out = self.damage_to_city(att, def, i);
         let back = self.damage(def, att, i);
+        let out = self.blow_on_a_city(att, def, i);
         // A Battering Ram beside the city: full damage to the walls.
         let (ram, tower) = self.wall_support(i, c);
         self.city_takes(c, out, if ram { 1.0 } else { 0.15 }, tower);
@@ -669,7 +687,7 @@ impl<'b> Sim<'b> {
         );
         let def = self.city_strength(c);
         let was = self.s.city_hp[c];
-        let dmg = self.damage_to_city(att, def, i);
+        let dmg = self.blow_on_a_city(att, def, i);
         let siege = self.s.units[i].has(F_SIEGE);
         self.city_takes(c, dmg, if siege { 1.0 } else { 0.5 }, false);
         self.s.city_hp[c] = if was <= 0 || (self.s.city_hp[c] <= 0 && siege) {
@@ -1550,7 +1568,8 @@ impl<'b> Sim<'b> {
             let tiles = self.b.tiles;
             for &(t, _) in &self.reach {
                 let ti = t as usize;
-                let bonus = self.b.heal[ti][side as usize] as f32 * 0.1 + self.b.defense[ti] * 0.1;
+                let bonus =
+                    self.b.healing(i, ti, side as usize) as f32 * 0.1 + self.b.defense[ti] * 0.1;
                 let prune_d: i32 = if pick_score == f32::MIN {
                     -1
                 } else {
@@ -1636,13 +1655,13 @@ impl<'b> Sim<'b> {
     #[inline(never)]
     pub fn begin_side(&mut self, side: u8) {
         let side_idx = side as usize;
-        for u in &mut self.s.units {
+        for (i, u) in self.s.units.iter_mut().enumerate() {
             if !u.alive() || u.side != side {
                 continue;
             }
             if !u.acted {
                 if u.hp < 100 {
-                    let heal = self.b.heal[u.tile as usize][side_idx] as i16;
+                    let heal = i16::from(self.b.healing(i, u.tile as usize, side_idx));
                     u.hp = (u.hp + heal).min(100);
                 }
                 if u.fort < 2 {

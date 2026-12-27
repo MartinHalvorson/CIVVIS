@@ -234,8 +234,10 @@ impl Game {
             || ZocTables::promo_sum(&tables.promo_escort_mobility, &unit.promotions) > 0.0
     }
 
+    /// Unit and promotion eligibility. Domain, war and the river edge
+    /// to a particular target are checked separately.
     #[inline]
-    pub(crate) fn exerts_zoc(&self, u: &Unit) -> bool {
+    pub fn exerts_zoc(&self, u: &Unit) -> bool {
         // Embarkation does not remove a land unit's ZOC. Its native domain
         // still limits projection to land tiles, which is handled by the
         // caller when comparing the target tile's domain.
@@ -277,7 +279,7 @@ impl Game {
     /// Cavalry, Naval Raiders, the Viking Longship, and air units ignore
     /// incoming ZOC. Civilian/support passengers inherit that ability from
     /// an escort, matching linked-formation behavior in Civ VI.
-    pub(crate) fn unit_ignores_zoc(&self, uid: u32) -> bool {
+    pub fn unit_ignores_zoc(&self, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };

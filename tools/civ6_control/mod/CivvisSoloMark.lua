@@ -35,7 +35,8 @@ local function plans()
 end
 local function standIn()
 	if rest == nil then return; end
-	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
+	local app = X.CivvisSoloApp;
+	X.CivvisAiFixRest = CivvisSoloLive() and (app and app.rest or rest) or nil;
 end
 local function mark(pid, human)
 	standIn();
@@ -184,6 +185,7 @@ if ContextPtr.SetShutdown then
 		endView();
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
+			X.CivvisSoloApp = nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
@@ -299,7 +301,8 @@ local function ready(open)
 	open.marked = X.CivvisSoloAfter(open.seat) or false;
 	if open.marked then
 		local marked = X.CivvisSoloMark(open.marked, true);
-		open.retryMark = cfg.SoloEmbedded == true and marked == false;
+		open.retryMark = marked == false and (cfg.SoloEmbedded == true
+			or (X.CivvisSoloApp ~= nil and open.close == "agent"));
 	end
 	return open.marked ~= false;
 end
@@ -758,6 +761,8 @@ end
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- Load Game can replace the shared turn before this context shuts down.
+	if X.CivvisSoloMark ~= thisMark then return; end
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
 	local now = clock();
@@ -892,7 +897,7 @@ local function rivals()
 		end
 	end
 	table.sort(order);
-	local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP");
+	local lineup = CivvisSoloLineup();
 	local found, list, others = {}, {}, ",";
 	for i, id in ipairs(order) do
 		if lineup ~= "firaxis" and (lineup ~= "split" or i % 2 == 1) and id <= (tonumber(cfg.SoloMaxSeat) or 11) then
@@ -1011,8 +1016,11 @@ local function announce(list, lineup, agents)
 		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
+		-- As the seats count it: from the start of the game (CivvisSoloSeat.lua).
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag),
+			Game.GetCurrentGameTurn() - math.max(1, start) + 1,
 			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 		if #list == 0 then return; end
@@ -1032,7 +1040,7 @@ local function announce(list, lineup, agents)
 	end);
 end
 local function start()
-	planLoad, X.CivvisSoloPlans = nil, nil;
+	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
@@ -1107,6 +1115,13 @@ local function start()
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup, agents);
+	-- Only the verified Workshop package has the deployment lanes.
+	-- An app that understands the whole deal can use its turn handling
+	-- too. Older apps and app-only helpers keep their existing protocol.
+	if #list > 0 and cfg.SoloSharedDeal == true and cfg.SoloNamed == true
+			and type(cfg.SoloDeploymentLanes) == "table" then
+		X.CivvisSoloApp = { others = others, rest = others };
+	end
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.

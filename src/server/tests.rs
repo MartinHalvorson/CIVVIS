@@ -345,6 +345,21 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
     let (done, hurried) = super::offered_work(&session.game, city, train);
     assert_eq!((done, hurried), (12.0, 1.5));
 
+    // A unit that takes a resource says how much, until it has been paid.
+    let swordsman = crate::game::Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("swordsman"),
+        },
+    };
+    let crate::game::Action::Produce { ref item, .. } = swordsman else {
+        unreachable!("the Swordsman is an order to produce");
+    };
+    let asked = session.game.unit_resource_cost(city, item);
+    assert!(asked > 0.0);
+    assert_eq!(session.game.resource_still_to_pay(&swordsman), asked);
+    assert_eq!(session.game.resource_still_to_pay(&settler), 0.0);
+
     // The trees are priced on the page by era, and come out as the engine's.
     for world_era in [0, 3] {
         session.game.world_era = world_era;
@@ -4675,7 +4690,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 28] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4693,7 +4708,6 @@ const UNSENT: [&str; 28] = [
     "home_museum",
     "host_embarked",
     "levied_from",
-    "levied_until",
     "occupied_from",
     "product_capacity",
     "production_cost",
@@ -8459,6 +8473,10 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
+    // A city's purchase menu asks its own question in each of the three too.
+    assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("../../beta/shim.js").contains("\"/shop\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
         .split_once("async function showForecastAt(pos) {")
@@ -12374,7 +12392,7 @@ fn browser_has_a_city_screen_that_can_spend() {
         "function drawCityScreen()",
         "function openCityScreen(id)",
         "function sendFromCity(action)",
-        "function itemNote(item)",
+        "function itemNote(item, takes = 0)",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(piece),
@@ -12610,6 +12628,56 @@ fn a_human_finale_counts_itself_down_to_the_next_game() {
         EMBEDDED_INDEX.contains("cancelFinaleCountdown();\n  // Name the only non-human caller.")
     );
     assert!(EMBEDDED_INDEX.contains("startNewSimulation(\"finale_countdown\");"));
+}
+
+/// A reload keeps who a person chose to play against, from every place a save
+/// is written: the page's own, one kept on disk by name, and a debugger pane's.
+/// Each used to seat the house fleet over the choice.
+#[test]
+fn a_reloaded_game_keeps_the_rivals_a_person_chose() {
+    let mut played = Session::new(current());
+    played
+        .start_new_game(&json!({
+            "seed": 11, "spectate": false, "force": true, "rival_strategy": "siege",
+        }))
+        .expect("a registered agent can be seated");
+    let reload = |save: Value| {
+        let mut other = Session::new(current());
+        crate::routes::load_uploaded(&mut other, &json!({"game": save})).expect("it loads");
+        other
+    };
+
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&played, &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert_eq!(save["rivals"], json!("siege"));
+    let again = reload(save.clone());
+    assert_eq!(again.rival_strategy_name(), Some("siege"));
+    assert_eq!(again.seated_strategy_name(0), Some("player"));
+    assert_eq!(again.seated_strategy_name(1), Some("siege"));
+
+    let file = std::env::temp_dir().join(format!("civvis-rivals-{}.json", std::process::id()));
+    super::write_save(&played, &file).expect("the save is written");
+    let kept = std::fs::read(&file).expect("the save is there");
+    std::fs::remove_file(&file).expect("the save is ours to remove");
+    let kept = crate::protocol::saved_from(serde_json::from_slice(&kept).unwrap()).unwrap();
+    let resumed = Session::from_save(current(), kept);
+    assert_eq!(resumed.rival_strategy_name(), Some("siege"));
+
+    // A save from before the choice was kept, and one that names an agent
+    // this build no longer has, both open on the house fleet and say so.
+    let mut older = save.clone();
+    older.as_object_mut().unwrap().remove("rivals");
+    assert_eq!(reload(older).rival_strategy_name(), None);
+    let mut retired = save;
+    retired["rivals"] = json!("nobody");
+    assert_eq!(reload(retired).rival_strategy_name(), None);
+
+    // The house fleet has no name to write.
+    let mut text = Vec::new();
+    assert!(crate::routes::save(&Session::new(current()), &mut text));
+    let save: Value = serde_json::from_slice(&text).expect("it is JSON");
+    assert!(save.get("rivals").is_none());
 }
 
 /// A person chooses who they play against. The choice is one of the
@@ -16456,6 +16524,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
         ("app_frontdoor.js", EMBEDDED_APP_FRONTDOOR_JS),
+        ("app_touch.js", super::EMBEDDED_APP_TOUCH_JS),
         ("app_debugger.js", super::EMBEDDED_APP_DEBUGGER_JS),
     ];
     let mut seen = std::collections::HashMap::new();

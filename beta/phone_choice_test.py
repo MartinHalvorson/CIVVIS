@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""On a phone, a vote, a dedication and a proposal are answered beside the big button.
+
+    python3 beta/phone_choice_test.py
+
+These three have no screen of their own. The button used to open the command
+deck for them, which on a phone covered the game and the button itself, so the
+turn could not go on. With the standings open, a unit's orders were covered too. The page's own code for the button runs in Node here.
+"""
+
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+WEB = pathlib.Path(__file__).resolve().parents[1] / "web"
+APP = (WEB / "assets/app.js").read_text(encoding="utf-8")
+PAGE_CSS = (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def cut(start: str, end: str) -> str:
+    at = APP.index(start)
+    return APP[at:APP.index(end, at) + len(end)]
+
+
+STAGE = """
+const did = [], marks = {};
+const box = id => ({id, innerHTML: "", classList: {
+  add: name => did.push(`${id} +${name}`), remove: () => {}, toggle: (name, on) => { marks[name] = on; }}});
+const boxes = {actionpanel: box("actionpanel"), actionhead: box("actionhead"), actionoptions: box("actionoptions")};
+const document = {getElementById: id => boxes[id]}, matchMedia = () => ({matches: PHONE}), setTimeout = () => {};
+const SPEC = false, turnAdvancePending = false, autoplaying = false, state = {players: [{alive: true}]};
+let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null;
+const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishSoloHeight = () => {}, drawTurnLoop = () => {};
+const actionOptionsFor = () => "<button>a choice</button>", send = action => did.push(action.type);
+const turnBlockers = () => kind ? [{kind, icon: "", label: kind, act: () => did.push("opens")}] : [];
+"""
+RUN = """
+const seen = {};
+for (kind of ["congress", "dedication", "deal", "research", "units", "capture", null]) {
+  did.length = 0; paintActionCorner(); advanceTurn();
+  seen[kind] = {asks: marks.asks, did: [...did]};
+}
+console.log(JSON.stringify(seen));
+"""
+
+
+def press(phone: bool) -> dict:
+    code = "\n".join([
+        f"const PHONE = {json.dumps(phone)};", STAGE, cut("function flashSection(", "\n}\n"),
+        cut("const CORNER_CHOICES", "\n}\nfunction advanceTurn(").rsplit("function advanceTurn(", 1)[0],
+        cut("function advanceTurn(", "\n}\n"), RUN])
+    done = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise AssertionError(done.stderr[-1500:])
+    return json.loads(done.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node runs the page's own code")
+class BigButton(unittest.TestCase):
+    def test_a_phone_keeps_the_choice_beside_the_button(self) -> None:
+        seen = press(phone=True)
+        for kind in ("congress", "dedication", "deal"):
+            self.assertEqual(seen[kind], {"asks": True, "did": ["actionoptions +section-flash"]}, kind)
+
+    def test_a_phone_still_opens_the_screens_that_exist(self) -> None:
+        seen = press(phone=True)
+        for kind in ("research", "units"):
+            self.assertEqual(seen[kind], {"asks": False, "did": ["opens"]}, kind)
+
+    def test_a_captured_city_waits_and_a_settled_turn_ends(self) -> None:
+        seen = press(phone=True)
+        self.assertEqual(seen["capture"]["did"], [])
+        self.assertEqual(seen["null"]["did"], ["end_turn"])
+
+    def test_a_desktop_opens_the_deck_as_before(self) -> None:
+        seen = press(phone=False)
+        for kind in ("congress", "dedication", "deal", "research"):
+            self.assertEqual(seen[kind]["did"], ["opens"], kind)
+
+
+class PhoneCorner(unittest.TestCase):
+    def test_the_page_shows_the_choices_clear_of_what_covered_them(self) -> None:
+        rules = dict(re.findall(r"^    (body\.civ6-frame[^{\n]*asks[^{\n]*) \{ ([^}\n]*) \}$", PAGE_CSS, re.M))
+        found = " | ".join(f"{name} => {rule}" for name, rule in rules.items())
+        for name, rule in {
+            "#actionpanel.asks #actionoptions": "display: grid",
+            ".ballot select": "min-height: 44px",
+            ":is(#map-controls-dock, #notify)": "display: none",
+            "#moments": "top: 8px; z-index: 10",
+        }.items():
+            self.assertTrue(any(name in key and rule in value for key, value in rules.items()), f"{name}: {found}")
+
+    def test_a_units_orders_stand_over_the_shortcuts_and_under_the_choices(self) -> None:
+        def layer(selector: str, phone: bool) -> int:
+            blocks = re.findall(r"\n" + ("    " if phone else "  ") + r"(?:body\.civ6-frame )?" + selector + r" \{([^}]*)\}", PAGE_CSS)
+            return next(int(at.group(1)) for at in (re.search(r"z-index: (\d+)", block) for block in blocks) if at)
+        shortcuts = max(layer("#hooksbar", False), layer("#launchbar", False))
+        self.assertLess(shortcuts, layer("#ubar", True))
+        self.assertLess(layer("#ubar", True), layer("#actionpanel", True))
+
+
+if __name__ == "__main__":
+    unittest.main()

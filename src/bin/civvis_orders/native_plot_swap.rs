@@ -59,7 +59,7 @@ fn idle(
         .into_iter()
         .filter_map(|(q, r)| {
             let (x, y) = hex::axial_to_offset(q, r);
-            let pos = (x.rem_euclid(snapshot.width), y);
+            let pos = (x.rem_euclid(state.seat.lap(snapshot.width)), y);
             let p = snapshot.plot_observed_since(pos, state.turn)?;
             if !p.vis
                 || p.o != state.seat.local_player
@@ -163,7 +163,7 @@ pub(super) fn choose(
             // A fourth-ring plot cannot cost the donor a citizen job.
             // Otherwise move only from larger cities, so a pair cannot
             // shuffle a spare back and forth on successive turns.
-            if range(donor, pos, snapshot.width) <= 3
+            if range(donor, pos, state.seat.lap(snapshot.width)) <= 3
                 && (donor.pop <= city.pop
                     || !donor.growth_turns.is_finite()
                     || donor.growth_turns <= 3.0

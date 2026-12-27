@@ -612,6 +612,25 @@ fn one_special_session_votes_on_every_request() {
     assert_eq!([0, 1, 2, 3].map(answers), [false, false, true, false]);
 }
 
+/// Our seat's score in 2,332 logged turns of Send Aid, those without a gift, a project or
+/// a war: 2,294 lost what this rule allows, and 238 of the 241 that lost anything.
+#[test]
+fn carbon_over_the_average_costs_points_in_an_aid_request() {
+    let mut game = two_ask_for_aid();
+    game.pass_every_request();
+    game.at_war.clear();
+    assert_eq!(game.players.iter().filter(|p| p.is_major()).count(), 4);
+    for (pid, points) in [(0, 0.0), (1, 0.0), (2, 40.0), (3, 9.0)] {
+        game.players[pid].co2_this_turn = points * Game::CO2_PER_POINT;
+    }
+    game.score_competition_holdings(2);
+    game.score_competition_holdings(3);
+    // 49 points between four is 12 each: 28 over it cost 11, and 9 is under it.
+    for request in &game.aid_requests {
+        assert_eq!(request.scores, BTreeMap::from([(2, -11.0)]));
+    }
+}
+
 #[test]
 fn requests_run_side_by_side_and_pay_on_their_own() {
     let mut game = two_ask_for_aid();
@@ -620,7 +639,14 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     game.score_aid_gift(2, 1, 300.0);
     game.score_aid_gift(1, 1, 300.0);
     let aid = game.rules.projects["send_aid"].clone();
+    let gold = |game: &Game| [0, 1, 2, 3].map(|pid| game.players[pid].gold);
+    let before = gold(&game);
     game.score_competition_project(3, &aid);
+    // Both who asked get the aid, and it costs the sender no Gold.
+    assert_eq!(
+        gold(&game),
+        [before[0] + 200.0, before[1] + 200.0, before[2], before[3]]
+    );
     let scores: Vec<_> = game
         .aid_requests
         .iter()

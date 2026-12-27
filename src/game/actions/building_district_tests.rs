@@ -1,6 +1,7 @@
 use super::*;
 
-/// Reference walk before checking the named district directly.
+/// Reference walk before checking the named district directly. What is pillaged does
+/// not matter: a building stops by its own mark alone.
 fn by_family(g: &Game, city: &City, building: Name) -> bool {
     let Some(parent) = g.rules.buildings[building].district else {
         return true;
@@ -9,9 +10,7 @@ fn by_family(g: &Game, city: &City, building: Name) -> bool {
         return true;
     }
     let wanted = g.district_family(parent);
-    city.districts.iter().any(|(district, pos)| {
-        g.district_family(*district) == wanted && g.district_is_active(city, district, *pos)
-    })
+    (city.districts.keys()).any(|district| g.district_family(*district) == wanted)
 }
 
 #[test]

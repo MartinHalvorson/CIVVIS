@@ -24,7 +24,7 @@ function frontDoorWanted() {
 const fdElement = id => document.getElementById(id);
 const FD_ESCAPE = text => String(text ?? "").replace(/[&<>"']/g,
   c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c]));
-let fdChoice = "";       // the civ picked on the Create Game screen ("" = random)
+let fdChoice = "";       // the leader's `pick` on the Create Game screen ("" = random)
 let fdLeaderFilter = "";
 // A stable hue from a civ's name: the tiles need to be told apart at a glance
 // and must not change between visits. Art for fifty leaders would be better;
@@ -45,8 +45,9 @@ function fdCrest(name, size = "") {
 function fdLeaders() {
   const pools = Array.isArray(RULES?.leader_pools) ? RULES.leader_pools : [];
   const pool = pools.find(entry => entry.id === "civ6") || pools[0];
-  return (pool?.leaders || []).filter(entry => entry.available !== false)
-    .slice().sort((a, b) => a.civ.localeCompare(b.civ));
+  // A civilization's other leaders follow the usual one.
+  return leaderPoolEntries(pool).filter(entry => entry.available !== false)
+    .sort((a, b) => a.civ.localeCompare(b.civ));
 }
 function fdCivRules(civ) {
   const civs = RULES?.civs;
@@ -54,12 +55,21 @@ function fdCivRules(civ) {
   return civs[civ] || civs[String(civ).toLowerCase()] ||
     civs[String(civ).toLowerCase().replaceAll(" ", "_")] || null;
 }
+// What a leader who is not the civilization's usual one can do.
+function fdOtherLeader(civ, leader) {
+  const pools = Array.isArray(RULES?.leader_pools) ? RULES.leader_pools : [];
+  return pools.flatMap(pool => pool.other_leaders || [])
+    .find(entry => entry.civ === civ && entry.leader === leader)?.note || "";
+}
 // "Royal Road: +1 gold and +2 combat strength" reads better split.
-function fdAbility(civ) {
+function fdAbility(civ, leader = "") {
   // A note can end by citing the engine's trait ids, or by saying which part
   // of the civilization is modelled: both are for the audit and not for a
   // player. They stay in the data: its fingerprint is audited.
-  const note = (fdCivRules(civ)?.note || "").replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
+  // Its second line is the usual leader's.
+  const other = fdOtherLeader(civ, leader);
+  const whole = fdCivRules(civ)?.note || "";
+  const note = (other ? `${whole.split("\n")[0]}\n${other}` : whole).replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
     .replace(/; [^;.:]*\bis(?: not)?(?: modelled(?: yet)?)?(?=[;.]|$)/g, "");
   const colon = note.indexOf(":");
   const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
@@ -121,14 +131,14 @@ function fdRenderLeaders() {
   const needle = fdLeaderFilter.trim().toLowerCase();
   const leaders = fdLeaders().filter(entry => !needle ||
     `${entry.civ} ${entry.leader}`.toLowerCase().includes(needle));
-  const tile = (civ, title, sub, crest) =>
-    `<button type="button" class="fd-leader${fdChoice === civ ? " on" : ""}" role="radio" ` +
-    `aria-checked="${fdChoice === civ}" data-civ="${FD_ESCAPE(civ)}">${crest}` +
+  const tile = (pick, title, sub, crest) =>
+    `<button type="button" class="fd-leader${fdChoice === pick ? " on" : ""}" role="radio" ` +
+    `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}">${crest}` +
     `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b><small>${FD_ESCAPE(sub)}</small></span></button>`;
   grid.innerHTML =
     (needle ? "" : tile("", "Random", "Surprise me",
       `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`)) +
-    leaders.map(entry => tile(entry.civ, entry.civ, entry.leader, fdCrest(entry.civ))).join("") +
+    leaders.map(entry => tile(entry.pick, entry.civ, leaderLabel(entry), fdCrest(entry.civ))).join("") +
     (leaders.length ? "" : `<p class="fd-empty">No civilization matches that.</p>`);
 }
 function fdRenderDossier() {
@@ -141,11 +151,12 @@ function fdRenderDossier() {
       `<p class="fd-ability">Every civilization has its own strengths. Play the hand you are dealt, or pick one from the list.</p></div>`;
     return;
   }
-  const leader = fdLeaders().find(entry => entry.civ === fdChoice);
-  const ability = fdAbility(fdChoice);
-  box.innerHTML = fdCrest(fdChoice, "fd-crest-large") +
-    `<div class="fd-dossier-text"><h3>${FD_ESCAPE(leader?.leader || fdChoice)}</h3>` +
-    `<p class="fd-dossier-sub">leads ${FD_ESCAPE(fdChoice)}</p>` +
+  const leader = fdLeaders().find(entry => entry.pick === fdChoice);
+  const civ = leader?.civ || fdChoice;
+  const ability = fdAbility(civ, leader?.leader);
+  box.innerHTML = fdCrest(civ, "fd-crest-large") +
+    `<div class="fd-dossier-text"><h3>${FD_ESCAPE(leader ? leaderLabel(leader) : fdChoice)}</h3>` +
+    `<p class="fd-dossier-sub">leads ${FD_ESCAPE(civ)}</p>` +
     (ability.name ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
       : (ability.text ? `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>` : "")) + `</div>`;
 }
@@ -260,14 +271,15 @@ async function fdSaveGame() {
 function fdShowIntro() {
   const me = state?.players?.[0];
   if (!me || SPEC || state.turn !== 1) return;
-  const ability = fdAbility(me.civ);
+  const ability = fdAbility(me.civ, me.leader);
   fdElement("fd-intro-crest").innerHTML = fdCrest(me.civ, "fd-crest-large");
   fdElement("fd-intro-kicker").textContent = `${me.civ} · ${titleCase(state.difficulty || "")}`;
   fdElement("fd-intro-leader").textContent = me.leader || me.civ;
   fdElement("fd-intro-ability").innerHTML = ability.name
     ? `<b>${FD_ESCAPE(ability.name)}</b>${FD_ESCAPE(ability.text)}` : FD_ESCAPE(ability.text);
   fdElement("fd-intro-goal").textContent =
-    "Found your capital, then build, research and expand. Right-click or tap a tile to move a unit.";
+    "Found your capital, then build, research and expand. Right-click or tap a tile to move a unit." +
+    (matchMedia("(hover: none)").matches ? " Press and hold a button to read what it does." : "");
   fdElement("frontdoor").hidden = false;
   document.body.classList.add("frontdoor-over-game");
   fdShow("intro");
@@ -314,7 +326,7 @@ function fdWire() {
   fdElement("fd-leaders").addEventListener("click", event => {
     const tile = event.target.closest(".fd-leader");
     if (!tile) return;
-    fdChoice = tile.dataset.civ;
+    fdChoice = tile.dataset.pick;
     fdRenderLeaders();
     fdRenderDossier();
   });

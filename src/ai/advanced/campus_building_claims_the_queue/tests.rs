@@ -284,3 +284,240 @@ fn assigned_science_drive_claims_labs_over_uninvested_filler_but_keeps_settlers(
         "Walls always keep their queue"
     );
 }
+
+#[test]
+fn campus_building_claim_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_199, 1);
+    game.players[0].techs.insert(crate::name!("archery"));
+    let archer = unit("archer");
+    all_queue(&mut game, &ranked, &archer);
+    let first = ranked[0];
+    let second = ranked[1];
+    assert!(game.can_produce(0, first, &archer));
+    let cost = game.item_cost_for_city(0, first, &archer);
+    let target_prod = (cost / 2.5).max(12.0);
+    // Keep `first` strictly fastest for frozen parity while ensuring 1.5 turns
+    // remain on its Archer (> 1 turn deferrable, <= 2 turns near-done).
+    {
+        let base_first = game.city_yields(first).production;
+        let base_others: Vec<(u32, f64)> = ranked[1..]
+            .iter()
+            .map(|&cid| (cid, game.city_yields(cid).production))
+            .collect();
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        let prev_first = adjustments
+            .get(&first)
+            .map_or(0.0, |yields| yields.production);
+        adjustments.insert(
+            first,
+            crate::rules::Yields {
+                production: prev_first + target_prod - base_first,
+                ..Default::default()
+            },
+        );
+        for (idx, (cid, base)) in base_others.into_iter().enumerate() {
+            let prev = adjustments
+                .get(&cid)
+                .map_or(0.0, |yields| yields.production);
+            let want = if idx == 0 {
+                (target_prod * 0.7).max(9.0)
+            } else {
+                (target_prod * 0.5).max(7.0)
+            };
+            adjustments.insert(
+                cid,
+                crate::rules::Yields {
+                    production: prev + want - base,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    game.board_written();
+    let prod = game.city_yields(first).production;
+    game.cities.get_mut(&first).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, first, &plan, &archer),
+        "fixture: first city's near-done Archer is held by near-done-work-finishes"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(archer),
+        "first city keeps its near-done Archer instead of wasting the 1/turn University claim"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the 1/turn University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University selection"
+    );
+}
+
+#[test]
+fn campus_building_claim_skips_trade_building_reclaim_and_keeps_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSMARKET", 94_205, 1);
+    game.players[0].civ = "Gran Colombia".into();
+    game.players[0]
+        .techs
+        .insert(crate::name!("military_tactics"));
+    let pikeman = unit("pikeman");
+    all_queue(&mut game, &ranked, &pikeman);
+    let first = ranked[0];
+    let second = ranked[1];
+    crate::game::install_test_district(&mut game, first, "commercial_hub");
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_trade_district_follows_the_campus();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.trade_claim_item(&game, 0, first, &plan)
+            .is_some_and(|(item, kind, _)| {
+                item == building("market")
+                    && kind == super::super::trade_district_follows_the_campus::TradeClaim::Building
+            }),
+        "fixture: fastest Campus city is ready for its Market claim"
+    );
+    assert!(
+        ai.trade_claim_may_pass(
+            &game,
+            0,
+            first,
+            &plan,
+            &building("university"),
+            super::super::trade_district_follows_the_campus::TradeClaim::Building,
+        ),
+        "fixture: Market claim would immediately overwrite the University on the same frame"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(pikeman),
+        "city about to be reclaimed by a Market keeps its queue instead of wasting the 1/turn University claim"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the 1/turn University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University selection"
+    );
+}
+
+#[test]
+fn campus_building_claim_spares_held_diplo_wonder_and_keeps_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSDIPLO", 94_206, 1);
+    game.victory_conditions.diplomatic = true;
+    game.players[0].techs.insert(crate::name!("astronomy"));
+    let first = ranked[0];
+    let second = ranked[1];
+    let center = game.cities[&first].pos;
+    // Pick two adjacent owned free tiles of `first` for a Potala Palace site
+    // (hill adjacent to a mountain) so `diplo_wonder_holds` is true.
+    let owned: Vec<Pos> = game.cities[&first].owned_tiles.clone();
+    let (hill_pos, mtn_pos) = owned
+        .iter()
+        .copied()
+        .find_map(|p| {
+            if p == center
+                || game.map.tiles[&p].district.is_some()
+                || game.map.tiles[&p].wonder.is_some()
+            {
+                return None;
+            }
+            let nb = game.nbrs(p).into_iter().find(|&q| {
+                q != center
+                    && game.map.tiles[&q].district.is_none()
+                    && game.map.tiles[&q].wonder.is_none()
+            })?;
+            Some((p, nb))
+        })
+        .expect("fixture: two adjacent clear tiles for Potala Palace");
+    {
+        let hill = game.map.tiles.get_mut(&hill_pos).unwrap();
+        hill.terrain = crate::name!("grassland");
+        hill.hills = true;
+        hill.feature = None;
+        hill.resource = None;
+        hill.improvement = None;
+        let mtn = game.map.tiles.get_mut(&mtn_pos).unwrap();
+        mtn.terrain = crate::name!("mountain");
+        mtn.hills = false;
+        mtn.feature = None;
+        mtn.resource = None;
+        mtn.improvement = None;
+    }
+    game.board_written();
+    let potala = Item::Wonder {
+        wonder: crate::name!("potala_palace"),
+        pos: hill_pos,
+    };
+    assert!(
+        game.can_produce(0, first, &potala),
+        "fixture: Potala Palace is legal on hill beside mountain"
+    );
+
+    all_queue(&mut game, &ranked, &unit("knight"));
+    game.cities.get_mut(&first).unwrap().queue = vec![potala.clone()];
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    ai.enable_diplo_seat_wonder_claim();
+    ai.enable_science_seat_builds_the_statue();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.diplo_wonder_holds(&game, 0, first, &plan, &potala),
+        "fixture: Diplomatic-point wonder is held by diplo-seat-wonder-claim"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(potala),
+        "held Diplomatic-point wonder keeps its queue instead of thrashing same-frame with University"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the 1/turn University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University selection"
+    );
+}

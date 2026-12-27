@@ -11,13 +11,12 @@ of `docs/eval` and a few of the self-play reports (`eval_manifest.py`,
 `genes.py check`), so it leaves out the archives and the reports and brings
 back the ones it reads (`tools/checkout_reports.py`). The site's pages are made from the archives. Of
 the two jobs that may test them (`published-build` and `cargo-test`), the one
-that does brings the rest of the tree when it knows, all but the compressed
-archives of `docs/eval` (`.github/actions/site-checks`).
+that does brings the rest of the tree when it knows, except compressed recordings (`.github/actions/site-checks`).
 
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
 
-* these jobs leave out the same two directories, and nothing else;
+* these jobs omit the same directories and compressed performance recordings;
 * every archive file the Rust sources name is one they keep, or one that is
   only cited and never opened;
 * no script those jobs run reads the archives.
@@ -28,7 +27,8 @@ here. A Rust test that reads one more file adds it to `KEPT` and to each checkou
 The Ubuntu jobs that need most of the tree start with the Git objects
 cached by `git-objects-auto-1h.yml` and fetch the rest. Both workflows need
 to agree on the path, key and Git template folder. The PR policy check
-takes just its scripts and the machine registry.
+takes just its scripts and the machine registry. The overwrite check needs
+full history and reads other files directly from the two revisions under test.
 """
 
 from pathlib import Path
@@ -59,11 +59,10 @@ LEAN = {
     "live-decisions.yml": ("live-decisions",),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
-    "overwrite-guard.yml": ("overwrite-guard",),
     "release.yml": ("build",),
 }
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
-            *(f"/{path}" for path in KEPT)]
+            "!/docs/performance/**/*.gz", *(f"/{path}" for path in KEPT)]
 #: The jobs that leave out the reports and archives and bring back what they read.
 READS_SOME = (("tests.yml", "repository-ratchets"),)
 #: The workflow that keeps a recent `main`'s git objects, and the first two
@@ -85,7 +84,7 @@ STARTS_FROM_THEM = """\
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 """
-READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|[\"'](?:eval|gene_screens)[\"']")
+READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|docs/performance/[\w./{}-]+\.gz\b|[\"'](?:eval|gene_screens)[\"']")
 
 
 def reads_an_archive(source: str):
@@ -132,8 +131,8 @@ class LeanCheckoutTests(unittest.TestCase):
     def test_the_sites_checks_bring_all_but_the_archives_before_anything_reads(self):
         checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
         steps = re.sub(r"(?m)^ *#.*\n", "", checks).split("  steps:\n", 1)[1].split("    - name: ")[1:]
-        archives = [pattern for pattern in checkout_reports.LEFT_OUT if pattern.startswith(f"/{checkout_reports.ARCHIVES}/")]
-        self.assertEqual(len(archives), 2)
+        archives = checkout_reports.COMPRESSED
+        self.assertEqual(len(archives), 4)
         self.assertEqual(steps[0], "Bring the reports the pages are made from\n      shell: bash\n      run: git sparse-checkout set --no-cone '/*' "
                          + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
 
@@ -145,6 +144,17 @@ class LeanCheckoutTests(unittest.TestCase):
                 self.assertIn("          sparse-checkout-cone-mode: false\n", job)
                 ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
                 self.assertEqual(ran[0], "tools/checkout_reports.py")
+
+    def test_overwrite_guard_keeps_the_history_and_checks_out_just_its_scripts(self):
+        # test_overwrite_guard exercises diff and blame on a clone missing
+        # every file's contents, including the versions they need to compare.
+        job = workflow_jobs(WORKFLOWS / "overwrite-guard.yml")["overwrite-guard"]
+        self.assertEqual(sparse_patterns(job), ["/tools/overwrite_guard.py", "/tools/_common.py"])
+        self.assertIn("          sparse-checkout-cone-mode: false\n", job)
+        self.assertIn("          filter: blob:none\n", job)
+        self.assertIn("          fetch-depth: 0\n", job)
+        self.assertNotIn("actions/cache/restore", job)
+        self.assertNotIn("GIT_TEMPLATE_DIR", job)
 
     def test_policy_can_check_a_pull_request_with_only_the_files_it_fetches(self):
         job = workflow_jobs(WORKFLOWS / "collaboration-policy.yml")["collaboration-policy"]
@@ -243,6 +253,7 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
         files = set(filter(None, tracked.decode().split("\0")))
         left_out = files - set(filter(None, taken.stdout.decode().split("\0")))
         archived = {path for path in files if path.startswith(tuple(f"{d}/" for d in ARCHIVES))}
+        archived.update(path for path in files if path.startswith("docs/performance/") and path.endswith(".gz"))
         self.assertEqual(left_out, archived - set(KEPT))
         self.assertLessEqual(set(KEPT), files)
 
@@ -253,7 +264,9 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
                 for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
                     if line.lstrip().startswith("//"):
                         continue
-                    for path in re.findall(r"docs/(?:eval|gene_screens)/[\w./{}-]*", line):
+                    for path in re.findall(r"docs/(?:eval|gene_screens|performance)/[\w./{}-]*", line):
+                        if path.startswith("docs/performance/") and not path.endswith(".gz"):
+                            continue
                         named.setdefault(path, f"{source.relative_to(ROOT)}:{number}")
         self.assertLessEqual(set(KEPT), set(named), "a file kept for a test that is gone")
         for path, where in named.items():
@@ -277,6 +290,9 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
         for path in KEPT:
             self.assertIsNone(reads_an_archive(f'READ = ("{path}",)\n'))
             self.assertIsNotNone(reads_an_archive(f'READ = ("{path}", "docs/eval/another.md")\n'))
+        self.assertIsNotNone(reads_an_archive('READ = "docs/performance/turns.json.gz"'))
+        self.assertIsNone(reads_an_archive('READ = "docs/performance/timings.json"'))
+        self.assertIsNone(reads_an_archive('READ = "data/performance/headless_benchmark.json"'))
         for path in CITED:
             self.assertIsNotNone(reads_an_archive(f'READ = ("{path}",)\n'))
 

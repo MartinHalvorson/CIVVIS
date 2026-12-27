@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 mod abilities;
 mod future_technology;
 mod parameters;
+pub mod space_race;
 pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 mod world_congress;
@@ -953,6 +954,10 @@ pub struct DistrictSpec {
     pub citizen_yields: Yields,
     #[serde(default)]
     pub adjacency: BTreeMap<String, Yields>,
+    /// The districts that `adjacency` names do not include their replacements:
+    /// a Hansa gains nothing special from a Suguba or a Bath.
+    #[serde(default)]
+    pub adjacency_to_originals: bool,
     /// Great Person points produced by the completed district itself.
     /// Buildings contribute their own points separately.
     #[serde(default)]
@@ -1551,6 +1556,10 @@ pub struct ProjectSpec {
     /// legal-production and valuation path.
     #[serde(default)]
     pub competition_score: f64,
+    /// Gold the player who asked for the aid receives when this project completes. The
+    /// sender pays none of it.
+    #[serde(default)]
+    pub gold_to_the_target: f64,
     #[serde(default)]
     pub repeatable: bool,
     /// Per-turn yield conversion percentages while this project is active.
@@ -2444,18 +2453,16 @@ pub fn grant_ability_effect_key(ability: &str) -> String {
 pub enum EffectFamily {
     BuildingYield = 1,
     UnitPurchase = 2,
-    GrantAbility = 4,
 }
 
 impl EffectFamily {
-    pub const ALL: [Self; 3] = [Self::BuildingYield, Self::UnitPurchase, Self::GrantAbility];
+    pub const ALL: [Self; 2] = [Self::BuildingYield, Self::UnitPurchase];
 
     /// What every key of the family begins with.
     pub const fn prefix(self) -> &'static str {
         match self {
             Self::BuildingYield => BUILDING_YIELD_EFFECT_PREFIX,
             Self::UnitPurchase => UNIT_PURCHASE_EFFECT_PREFIX,
-            Self::GrantAbility => GRANT_ABILITY_EFFECT_PREFIX,
         }
     }
 }
@@ -2476,6 +2483,10 @@ pub struct BundleIndex {
     words: usize,
     /// The [`EffectFamily`] bits of each bundle, in the order of `modifiers`.
     families: Box<[u8]>,
+    /// The bits of every family some bundle names.
+    any_family: u8,
+    /// Each ability some bundle grants, and where its key stands in `effects`.
+    abilities: Box<[(Name, usize)]>,
 }
 
 impl BundleIndex {
@@ -2505,11 +2516,22 @@ impl BundleIndex {
                 }
             }
         }
+        let any_family = families.iter().fold(0, |any, bundle| any | bundle);
+        let abilities = effects
+            .keys()
+            .enumerate()
+            .filter_map(|(at, key)| {
+                let ability = key.as_str().strip_prefix(GRANT_ABILITY_EFFECT_PREFIX)?;
+                Some((Name::new(ability), at))
+            })
+            .collect();
         Self {
             effects,
             bits,
             words,
             families,
+            any_family,
+            abilities,
         }
     }
 
@@ -2520,6 +2542,16 @@ impl BundleIndex {
         self.effects.get_index_key(effect).map(|(at, _)| at)
     }
 
+    /// [`Self::effect`] of the key that grants `ability`, found without putting
+    /// the key together. The shipped bundles grant three.
+    #[inline]
+    pub fn ability(&self, ability: &str) -> Option<usize> {
+        self.abilities
+            .iter()
+            .find(|(granted, _)| granted.as_str() == ability)
+            .map(|&(_, at)| at)
+    }
+
     /// Whether the bundle at `bundle` in `modifiers` names the effect at
     /// `effect` ([`Self::effect`]).
     #[inline]
@@ -2527,6 +2559,12 @@ impl BundleIndex {
         self.bits
             .get(bundle * self.words + (effect >> 6))
             .is_some_and(|word| word & (1 << (effect & 63)) != 0)
+    }
+
+    /// Whether some bundle of these rules names a key of `family`.
+    #[inline]
+    pub fn family_is_named(&self, family: EffectFamily) -> bool {
+        self.any_family & family as u8 != 0
     }
 
     /// Whether the bundle at `bundle` in `modifiers` names a key of `family`.
@@ -4398,126 +4436,126 @@ static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::
 /// The active ruleset with each pick of overlays a lobby can ask for merged
 /// on, built at most once per process and shared exactly like the stock one.
 /// See [`Rules::variant`].
-static VARIANTS: [OnceLock<Arc<Rules>>; 4] = [const { OnceLock::new() }; 4];
+static VARIANTS: [OnceLock<Arc<Rules>>; 2 * crate::setup::BaseRuleset::ALL.len()] =
+    [const { OnceLock::new() }; 2 * crate::setup::BaseRuleset::ALL.len()];
+
+/// Native builds read the files in the checkout. WebAssembly reads the
+/// same files with insignificant whitespace removed by the build script.
+macro_rules! overlay_files {
+    ($folder:literal, $($file:literal),* $(,)?) => {
+        [$((
+            $file,
+            {
+                #[cfg(target_arch = "wasm32")]
+                { include_str!(concat!(env!("OUT_DIR"), "/mods/", $folder, "/", $file, ".json")) }
+                #[cfg(not(target_arch = "wasm32"))]
+                { include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")) }
+            },
+        )),*]
+    };
+}
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
 /// It is embedded from `mods/modified-future-era/` rather than copied into
 /// `data/`, so there is one source of truth for it: the lobby setting loads
-/// these bytes, and `--mods mods/modified-future-era` loads the same folder
+/// these rules, and `--mods mods/modified-future-era` loads the same folder
 /// off disk. Growing it is editing those files, not this array.
-pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
-    (
-        "projects",
-        include_str!("../../../mods/modified-future-era/projects.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/modified-future-era/resources.json"),
-    ),
-];
+pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
+    overlay_files!("modified-future-era", "projects", "resources",);
 
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
-    (
-        "abilities",
-        include_str!("../../../mods/better-balanced-game/abilities.json"),
-    ),
-    (
-        "beliefs",
-        include_str!("../../../mods/better-balanced-game/beliefs.json"),
-    ),
-    (
-        "buildings",
-        include_str!("../../../mods/better-balanced-game/buildings.json"),
-    ),
-    (
-        "civics",
-        include_str!("../../../mods/better-balanced-game/civics.json"),
-    ),
-    (
-        "civs",
-        include_str!("../../../mods/better-balanced-game/civs.json"),
-    ),
-    (
-        "disasters",
-        include_str!("../../../mods/better-balanced-game/disasters.json"),
-    ),
-    (
-        "districts",
-        include_str!("../../../mods/better-balanced-game/districts.json"),
-    ),
-    (
-        "features",
-        include_str!("../../../mods/better-balanced-game/features.json"),
-    ),
-    (
-        "goody_huts",
-        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
-    ),
-    (
-        "governments",
-        include_str!("../../../mods/better-balanced-game/governments.json"),
-    ),
-    (
-        "governors",
-        include_str!("../../../mods/better-balanced-game/governors.json"),
-    ),
-    (
-        "great_people",
-        include_str!("../../../mods/better-balanced-game/great_people.json"),
-    ),
-    (
-        "improvements",
-        include_str!("../../../mods/better-balanced-game/improvements.json"),
-    ),
-    (
-        "modifiers",
-        include_str!("../../../mods/better-balanced-game/modifiers.json"),
-    ),
-    (
-        "parameters",
-        include_str!("../../../mods/better-balanced-game/parameters.json"),
-    ),
-    (
-        "policies",
-        include_str!("../../../mods/better-balanced-game/policies.json"),
-    ),
-    (
-        "projects",
-        include_str!("../../../mods/better-balanced-game/projects.json"),
-    ),
-    (
-        "promotions",
-        include_str!("../../../mods/better-balanced-game/promotions.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/better-balanced-game/resources.json"),
-    ),
-    (
-        "techs",
-        include_str!("../../../mods/better-balanced-game/techs.json"),
-    ),
-    (
-        "terrains",
-        include_str!("../../../mods/better-balanced-game/terrains.json"),
-    ),
-    (
-        "tree_effects",
-        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
-    ),
-    (
-        "units",
-        include_str!("../../../mods/better-balanced-game/units.json"),
-    ),
-    (
-        "wonders",
-        include_str!("../../../mods/better-balanced-game/wonders.json"),
-    ),
-];
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+    "better-balanced-game",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "terrains",
+    "tree_effects",
+    "units",
+    "wonders",
+);
+
+/// What Rise and Fall does otherwise than Gathering Storm, and the base game
+/// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
+/// from the installed game's own files.
+pub const RISE_AND_FALL_FILES: [(&str, &str); 26] = overlay_files!(
+    "rise-and-fall",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "dedications",
+    "difficulties",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "historic_moments",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
+pub const STANDARD_RULES_FILES: [(&str, &str); 26] = overlay_files!(
+    "standard-rules",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "dedications",
+    "difficulties",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "historic_moments",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
 
 /// Merge one embedded overlay into a ruleset's JSON.
 fn merge_embedded(
@@ -4702,20 +4740,22 @@ impl Rules {
         base_ruleset: crate::setup::BaseRuleset,
         future_era: crate::setup::FutureEra,
     ) -> Arc<Rules> {
-        let balanced = base_ruleset == crate::setup::BaseRuleset::Bbg;
+        use crate::setup::BaseRuleset;
+        let overlay: Option<(&str, &[(&str, &str)])> = match base_ruleset {
+            BaseRuleset::Civ6 => None,
+            BaseRuleset::Bbg => Some(("Better Balanced Game", &BETTER_BALANCED_GAME_FILES)),
+            BaseRuleset::RiseAndFall => Some(("Rise and Fall", &RISE_AND_FALL_FILES)),
+            BaseRuleset::Standard => Some(("the base game", &STANDARD_RULES_FILES)),
+        };
         let modified = future_era == crate::setup::FutureEra::Modified;
-        if !balanced && !modified {
+        if overlay.is_none() && !modified {
             return Self::shared();
         }
-        VARIANTS[usize::from(balanced) * 2 + usize::from(modified)]
+        VARIANTS[base_ruleset as usize * 2 + usize::from(modified)]
             .get_or_init(|| {
                 let mut values = Rules::active_values();
-                if balanced {
-                    merge_embedded(
-                        &mut values,
-                        "Better Balanced Game",
-                        &BETTER_BALANCED_GAME_FILES,
-                    );
+                if let Some((what, files)) = overlay {
+                    merge_embedded(&mut values, what, files);
                 }
                 if modified {
                     merge_embedded(
@@ -4738,6 +4778,11 @@ impl Rules {
             crate::setup::BaseRuleset::Civ6,
             crate::setup::FutureEra::Modified,
         )
+    }
+
+    /// The active ruleset as `base_ruleset` has it, with the classic Future Era.
+    pub fn base(base_ruleset: crate::setup::BaseRuleset) -> Arc<Rules> {
+        Self::variant(base_ruleset, crate::setup::FutureEra::Classic)
     }
 
     /// The active ruleset with Better Balanced Game's numbers.
@@ -5016,7 +5061,7 @@ impl Rules {
                 .ok_or_else(|| format!("tree_effects.json references missing civic {node}"))?;
             add_effects(&mut spec.effects, &values);
         }
-        if rules.historic_moments.is_empty() {
+        if rules.has_ages() && rules.historic_moments.is_empty() {
             return Err("historic_moments.json contains no positive Moments".to_string());
         }
         for (moment, spec) in &rules.historic_moments {

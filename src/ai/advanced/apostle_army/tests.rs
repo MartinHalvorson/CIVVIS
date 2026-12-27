@@ -19,6 +19,7 @@ fn field() -> (Game, u32, Pos, u32) {
         tile.resource = None;
         tile.hills = false;
     }
+    g.map.clear_rivers();
     g.found_city_for(0, (6, 8), None);
     let home = g.player_city_ids(0)[0];
     let site = install_test_district(&mut g, home, "holy_site");

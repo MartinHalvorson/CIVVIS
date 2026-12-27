@@ -287,8 +287,9 @@ impl AdvancedAi {
         if claimed_elsewhere {
             return 0.0;
         }
-        let production =
-            (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item))).max(1.0);
+        let production = (g.city_production_for_item(cid, item)
+            * g.item_prod_mult(pid, cid, Some(item)))
+        .max(1.0);
         let build_turns = g.item_remaining_cost_for_city(pid, cid, item) / production;
         let payout: f64 = active
             .into_iter()

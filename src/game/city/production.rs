@@ -41,7 +41,8 @@ impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
         // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
         // is 32 at Online and a Workshop 97.
-        self.game_speed.scale(self.base_item_cost(item)).floor()
+        let price = self.game_speed.scale(self.base_item_cost(item)).floor();
+        self.price_after_a_late_start(item, price)
     }
 
     /// What repairing something of this price takes. The game puts it on the menu at
@@ -156,7 +157,7 @@ impl Game {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
-                if maximum <= 0.0 {
+                let price = if maximum <= 0.0 {
                     self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
@@ -164,7 +165,8 @@ impl Game {
                     let percent = self.game_progress_percent(pid);
                     let progressed = standard * (100.0 + (maximum / 100.0 - 1.0) * percent) / 100.0;
                     self.game_speed.scale(progressed).floor()
-                }
+                };
+                self.price_after_a_late_start(item, price)
             }
             _ => self.item_cost(item),
         }
@@ -236,10 +238,8 @@ impl Game {
             }
         }
         if let Item::District { district, .. } = item {
-            return self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district))
-                .floor();
+            let price = self.district_cost_for_placement(pid, district);
+            return self.price_after_a_late_start(item, self.game_speed.scale(price).floor());
         }
         // Nothing was ever paid for a City Center, so its repair is the whole
         // price of one: 27 on Online, on all 392 logged offers.
@@ -302,7 +302,8 @@ impl Game {
             };
             if per_lowland > 0.0 {
                 let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
-                return self.game_speed.scale(per_lowland * units).floor();
+                let price = self.game_speed.scale(per_lowland * units).floor();
+                return self.price_after_a_late_start(item, price);
             }
         }
         let mut cost = match item {
@@ -501,21 +502,30 @@ impl Game {
     }
 
     /// Stop the order at the head of `cid`'s queue once a pillage has taken what it
-    /// needs. The host drops such an order at once, keeps the work paid into it and
+    /// needs, or an enemy stands on it ([`Game::enemy_stops`]). The host drops such an order at once, keeps the work paid into it and
     /// lists it again after the repair: 349 of 350 in 400 logged games
     /// (docs/FIDELITY.md, "Nothing new on a pillaged building").
     pub(in crate::game) fn stop_work_on_pillaged_ground(&mut self, cid: u32) {
         loop {
             let city = &self.cities[&cid];
             let head = city.queue.first();
-            if head.is_none_or(|item| self.order_survives_the_pillage(city, item)) {
+            if head.is_none_or(|item| {
+                self.order_survives_the_pillage(city, item)
+                    && (matches!(item, Item::District { .. }) || !self.enemy_stops(city, item))
+            }) {
                 return;
             }
-            self.set_the_head_aside(cid);
-            let city = self.cities.get_mut(&cid).unwrap();
-            if let Some(next) = city.queue.first().cloned() {
-                city.production += Self::take_saved_item_progress(city, &next);
-            }
+            self.go_on_to_the_next_order(cid);
+        }
+    }
+
+    /// Set the order at the head of `cid`'s queue aside with the work paid into it, and
+    /// take up the next with its own.
+    pub(in crate::game) fn go_on_to_the_next_order(&mut self, cid: u32) {
+        self.set_the_head_aside(cid);
+        let city = self.cities.get_mut(&cid).unwrap();
+        if let Some(next) = city.queue.first().cloned() {
+            city.production += Self::take_saved_item_progress(city, &next);
         }
     }
 
@@ -625,6 +635,12 @@ impl Game {
         }
         let (unit, multiplier) = match item {
             Item::Unit { unit } => (unit, 1.0),
+            // A source serves a whole Army.
+            Item::Formation { unit, .. }
+                if self.rules.parameters.strategic_resources_are_sources =>
+            {
+                (unit, 1.0)
+            }
             Item::Formation {
                 unit, formation, ..
             } => (unit, if *formation >= 2 { 3.0 } else { 2.0 }),
@@ -645,6 +661,9 @@ impl Game {
         if base == 0.0 || self.units_need_no_resource(city.owner) {
             return 0.0;
         }
+        if self.rules.parameters.strategic_resources_are_sources {
+            return self.sources_a_unit_needs(city, spec);
+        }
         // GetUnitResourceCost in civvis-t11-20261213T124203Z, turn 181:
         // the new Seaport took 20/30 to 15/23. Round up once at the end.
         let formation_discount = if multiplier > 1.0 {
@@ -664,6 +683,33 @@ impl Game {
         (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }
 
+    /// One source where the city has the district for units of this domain, two
+    /// without it (`STRATEGIC_RESOURCE_MINIMUM_FOR_PRODUCTION_WITH_DISTRICT` and
+    /// `_ANYWHERE`; the text of the Civilopedia names the districts). Resource
+    /// Management makes one enough everywhere, the Black Marketeer none in his
+    /// city.
+    fn sources_a_unit_needs(&self, city: &City, spec: &crate::rules::UnitSpec) -> f64 {
+        let district = match spec.domain.as_deref() {
+            Some("sea") => crate::name!("harbor"),
+            Some("air") => crate::name!("aerodrome"),
+            _ => crate::name!("encampment"),
+        };
+        if self.governor_effect(
+            city.owner,
+            city.id,
+            crate::name!("strategic_resource_discount_pct"),
+        ) >= 100.0
+        {
+            0.0
+        } else if self.city_has_active_district_family(city, district)
+            || self.policy_effect(city.owner, crate::name!("one_strategic_source_is_enough")) > 0.0
+        {
+            1.0
+        } else {
+            2.0
+        }
+    }
+
     /// Whether the empire holds what `cid` pays in `resource` to train `unit`.
     ///
     /// ⚠ This, not "holds any", is when Civilization VI takes the unit it replaces
@@ -680,7 +726,7 @@ impl Game {
         let held = self.strategic_stockpile(owner, resource);
         // A discount only lowers the full price, so most calls stop here.
         self.stock_pays_full_price(held, unit)
-            || (held > 0.0
+            || ((held > 0.0 || self.rules.parameters.strategic_resources_are_sources)
                 && held + f64::EPSILON >= self.unit_resource_cost(cid, &Item::Unit { unit }))
     }
 
@@ -707,8 +753,16 @@ impl Game {
     /// Whether `held` of its resource pays for `unit` where nothing cuts the price.
     pub(in crate::game) fn stock_pays_full_price(&self, held: f64, unit: Name) -> bool {
         let spec = self.rules.units.get_interned(unit);
+        // Two sources are enough in every city.
+        let cities = if self.rules.parameters.strategic_resources_are_sources {
+            2.0
+        } else {
+            1.0
+        };
         held > 0.0
-            && spec.is_none_or(|spec| held + f64::EPSILON >= self.unit_resource_base_cost(spec))
+            && spec.is_none_or(|spec| {
+                held + f64::EPSILON >= self.unit_resource_base_cost(spec) * cities
+            })
     }
 
     /// Drop queued units the owner has just retired. Without this a city that
@@ -752,10 +806,9 @@ impl Game {
                 if refund > 0.0 {
                     if let Some(resource) = self.rules.units[unit].requires_resource {
                         let held = self.strategic_stockpile(pid, resource);
-                        let capacity = self.strategic_stockpile_capacity(pid);
                         self.players[pid]
                             .strategic_resources
-                            .insert(Name::new(&resource), (held + refund).min(capacity));
+                            .insert(Name::new(&resource), held + refund);
                     }
                 }
             }
@@ -876,10 +929,10 @@ impl Game {
             .turns
     }
 
-    /// Whether the host menu is asked about this kind of item at all. Repairs
-    /// and Corporation products are not among the exported families.
+    /// Repairs have no separate menu row. Corporation Products appear as
+    /// projects, so a missing Product on a known menu is a real denial.
     pub(in crate::game) fn host_menu_gates(item: &Item) -> bool {
-        !matches!(item, Item::Repair { .. } | Item::Product { .. })
+        !matches!(item, Item::Repair { .. })
     }
 
     /// The host's purchase price for an item in this city in a currency, when
@@ -913,11 +966,10 @@ impl Game {
     /// was re-bought in the same city on turns 114, 117, 121, 122, 123 and 128 of
     /// live run `civvis-20260804T091315Z`, 8 of that game's 9 purchases refused.
     pub(crate) fn purchase_is_blocked(&self, cid: u32, item: &Item) -> bool {
-        if self
-            .cities
-            .get(&cid)
-            .is_some_and(|city| self.city_has_fallout(city) && self.contamination_stops(city, item))
-        {
+        if self.cities.get(&cid).is_some_and(|city| {
+            (self.city_has_fallout(city) && self.contamination_stops(city, item))
+                || self.enemy_stops(city, item)
+        }) {
             return true;
         }
         if self.blocked_purchases.is_empty() {
@@ -1080,6 +1132,7 @@ impl Game {
             (false, false) => {
                 !tile.pillaged
                     && city.pillaged_buildings.contains(&repair)
+                    && !self.stands_elsewhere(city, repair, pos)
                     && !self.stands_on_a_broken_building(city, repair)
             }
         };
@@ -1090,9 +1143,10 @@ impl Game {
             // A Flood Barrier must clear flooding before repairs can start.
             || tile.flooded
             || tile.submerged
-            || self.unit_ids_at(pos).iter().any(|unit| {
-                self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
-            })
+            || self.enemy_holds(pid, pos)
+            // A live game's own menu, read below, has asked this already.
+            || !(self.host_buildable.contains_key(&cid)
+                || self.may_mend(pid, repair, tile.district))
         {
             return false;
         }
@@ -1158,6 +1212,15 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
+    /// Whether an active live-host strategic-resource unit (or formation) head
+    /// may continue after Civ VI deducted its upfront resource at queue start
+    /// and omitted it from `host_buildable`. Always false outside live mirrored
+    /// boards (`host_observed` empty).
+    pub fn can_continue_live_paid_unit(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        !(self.is_arena() && self.tactics.production == 0)
+            && Menu::of(self, pid, cid).offers_live_paid_unit(item)
+    }
+
     /// [`Self::can_produce`] for one unit after another, asked of one menu.
     pub(crate) fn can_train(&self, pid: usize, cid: u32) -> impl Fn(Name) -> bool + '_ {
         let may_build = !(self.is_arena() && self.tactics.production == 0);
@@ -1166,6 +1229,11 @@ impl Game {
             menu.as_ref()
                 .is_some_and(|menu| menu.offers(&Item::Unit { unit }))
         }
+    }
+
+    /// [`Menu::units_but_for_resources`].
+    pub(in crate::game) fn units_a_city_could_train(&self, pid: usize, cid: u32) -> Vec<Name> {
+        Menu::of(self, pid, cid).units_but_for_resources()
     }
 
     /// The wall the city could build now: none while the one it has is damaged. Each tier
