@@ -293,7 +293,7 @@ mod tests {
         g.found_city_for(1, crate::hex::offset_to_axial(20, 8), None);
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
-        g.apply(0, &Action::DeclareWar { target: 1 }).unwrap();
+        g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
 
         let ring1: Vec<Pos> = g.nbrs(cap_pos).into_iter().collect();
         let iz_pos = ring1[0];
