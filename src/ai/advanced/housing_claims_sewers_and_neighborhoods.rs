@@ -93,7 +93,7 @@ impl AdvancedAi {
                 }
                 g.rules
                     .units
-                    .get(unit)
+                    .get(*unit)
                     .is_some_and(|spec| spec.class != "military")
             }
             Item::District { district, .. } => {
@@ -111,34 +111,36 @@ impl AdvancedAi {
                 )
             }
             Item::Building { building } => {
-                if g.rules.is_wall(*building)
-                    || matches!(
-                        building.as_str(),
-                        "granary"
-                            | "sewer"
-                            | "shrine"
-                            | "temple"
-                            | "library"
-                            | "university"
-                            | "research_lab"
-                            | "workshop"
-                            | "factory"
-                            | "coal_power_plant"
-                            | "oil_power_plant"
-                            | "nuclear_power_plant"
-                            | "amphitheater"
-                            | "art_museum"
-                            | "archaeological_museum"
-                            | "broadcast_center"
-                            | "consulate"
-                            | "chancery"
-                    )
-                {
+                if matches!(
+                    building.as_str(),
+                    "walls"
+                        | "medieval_walls"
+                        | "renaissance_walls"
+                        | "tsikhe"
+                        | "granary"
+                        | "sewer"
+                        | "shrine"
+                        | "temple"
+                        | "library"
+                        | "university"
+                        | "research_lab"
+                        | "workshop"
+                        | "factory"
+                        | "coal_power_plant"
+                        | "oil_power_plant"
+                        | "nuclear_power_plant"
+                        | "amphitheater"
+                        | "art_museum"
+                        | "archaeological_museum"
+                        | "broadcast_center"
+                        | "consulate"
+                        | "chancery"
+                ) {
                     return false;
                 }
                 !g.rules
                     .buildings
-                    .get(building)
+                    .get(*building)
                     .is_some_and(|spec| spec.outer_defense > 0)
             }
         }
