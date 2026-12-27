@@ -3554,6 +3554,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `buildings-price-board-and-housing-multipliers`: price board-dependent
+    // tile yields (Water Mill cereal, Lighthouse/Shipyard/Seaport coast, Zoo
+    // rainforest/marsh, Aquarium reef/coastal resources), Lighthouse coastal
+    // Housing, Tourism multipliers, and non-Granary Housing-cap relief. See
+    // `advanced/buildings_price_board_and_housing_multipliers.rs`.
+    Gene { tag: "buildings-price-board-and-housing-multipliers", field: "buildings_price_board_and_housing_multipliers", kind: Kind::OptIn, enable: AdvancedAi::enable_buildings_price_board_and_housing_multipliers, disable: AdvancedAi::disable_buildings_price_board_and_housing_multipliers },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
