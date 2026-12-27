@@ -12,6 +12,8 @@ use super::*;
 struct SeatStamp {
     rules_ptr: usize,
     known: bool,
+    /// Whether it goes by its own name; see [`RivalReader::is_named`].
+    named: bool,
     falls_are_public: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
@@ -169,6 +171,7 @@ impl<'a> RivalReader<'a> {
         let stamp = SeatStamp {
             rules_ptr: self.rules_ptr,
             known,
+            named: self.is_named(other, known),
             falls_are_public: self.game.plays_to_the_last_civ(),
             seat_epoch: self.game.players.seat_epoch(other).unwrap_or(0),
             met_minors_hash: if governs || (known && !source.envoys.is_empty()) {
@@ -191,6 +194,7 @@ impl<'a> RivalReader<'a> {
             // to things this player is not shown.
             let same_stranger = !known
                 && !kept.stamp.known
+                && kept.stamp.named == stamp.named
                 && kept.stamp.rules_ptr == stamp.rules_ptr
                 && kept.player.alive == self.shown_alive(source, known)
                 && kept.player.is_minor == source.is_minor
@@ -202,7 +206,10 @@ impl<'a> RivalReader<'a> {
                 kept.stamp = stamp;
                 return Arc::clone(&kept.player);
             }
-            if kept.stamp.known == known && Arc::strong_count(&kept.player) == 1 {
+            if kept.stamp.known == known
+                && kept.stamp.named == stamp.named
+                && Arc::strong_count(&kept.player) == 1
+            {
                 self.write_seat(Arc::make_mut(&mut kept.player), other, known);
                 kept.stamp = stamp;
                 return Arc::clone(&kept.player);
@@ -225,11 +232,23 @@ impl<'a> RivalReader<'a> {
         source.alive || !known && !self.game.plays_to_the_last_civ()
     }
 
+    /// Whether this player knows `other` by name. Religious Unity sends an Envoy to a
+    /// city-state its founder never met, and what he is paid there tells him its type:
+    /// nameless it counted as a trade one, and paid him Gold for Faith (2026-12-27).
+    fn is_named(&self, other: usize, known: bool) -> bool {
+        let envoys = &self.game.players[self.pid].envoys;
+        known || envoys.iter().any(|(minor, _)| *minor == other)
+    }
+
     #[cold]
     #[inline(never)]
     fn fresh_seat(&self, other: usize, known: bool) -> Player {
         let source = &self.game.players[other];
-        let civ = if known { &source.civ } else { CIV_NAMES[0] };
+        let civ = if self.is_named(other, known) {
+            &source.civ
+        } else {
+            CIV_NAMES[0]
+        };
         let mut player = Player::new(other, civ, source.is_minor);
         self.write_seat(&mut player, other, known);
         player

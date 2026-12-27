@@ -231,6 +231,21 @@ fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     assert!(sent(None, "campus", faith).is_empty());
     assert!(sent(None, "mbanza", None).is_empty());
     assert!(sent(Some("LEADER_NZINGA_MBANDE"), "mbanza", faith).is_empty());
+
+    // Another preacher holds the city, so this one stands beside it. The second city
+    // follows nothing, and the empire has no religion of its own.
+    let (mut g, [mbanza, ..]) = board("Kongo", None);
+    let center = g.cities[&mbanza].pos;
+    g.place_city(0, (28, 12), None);
+    g.spawn_unit("missionary", 0, center);
+    let pressure = &mut g.cities.get_mut(&mbanza).unwrap().pressure;
+    pressure.insert("Buddhism".to_string(), 5000.0);
+    g.send_convert_apostle(0, mbanza, Name::new("mbanza"));
+    let units = g.player_unit_ids(0).into_iter().map(|uid| &g.units[&uid]);
+    let sent: Vec<_> = units.filter(|unit| unit.kind == "apostle").collect();
+    assert_eq!(sent.len(), 1);
+    assert_ne!(sent[0].pos, center);
+    assert_eq!(sent[0].religion.as_deref(), Some("Buddhism"));
 }
 
 #[test]

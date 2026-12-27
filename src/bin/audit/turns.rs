@@ -45,8 +45,8 @@ pub(super) struct Before {
     suzerains: BTreeMap<usize, Option<usize>>,
     /// Orders given so far, to tell this turn's from the rest.
     orders: usize,
-    /// The strategic resources every player holds.
-    stockpiles: Vec<BTreeMap<Name, f64>>,
+    /// The strategic resources every player holds, and the cap of each.
+    stockpiles: Vec<(BTreeMap<Name, f64>, f64)>,
     techs: NameSet,
     civics: NameSet,
     /// Specialty Districts in each of the player's cities.
@@ -124,7 +124,10 @@ impl Before {
             suzerains: suzerains(g),
             orders: g.log.len(),
             stockpiles: (g.players.iter())
-                .map(|player| player.strategic_resources.clone())
+                .map(|player| {
+                    let cap = g.strategic_stockpile_capacity(player.id);
+                    (player.strategic_resources.clone(), cap)
+                })
                 .collect(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -418,12 +421,14 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
         }
     }
     // A deal, a village and a refund may fill a stockpile past its cap, and the
-    // player's next income cuts it. That of the player whose turn begins has run.
+    // player's next income cuts it. That of the player whose turn begins has run. An
+    // Encampment lost right after it lowers the cap under what is held.
     let next = &g.players[g.current];
     if !next.is_minor && !next.is_barbarian {
-        let cap = g.strategic_stockpile_capacity(next.id);
+        let (stock, cap) = &before.stockpiles[next.id];
+        let cap = cap.max(g.strategic_stockpile_capacity(next.id));
         for (resource, held) in &next.strategic_resources {
-            let had = before.stockpiles[next.id].get(resource);
+            let had = stock.get(resource);
             let had = had.copied().unwrap_or(0.0);
             if *held < -1e-6 || held.min(had) > cap + 1e-6 {
                 reported.violation(
