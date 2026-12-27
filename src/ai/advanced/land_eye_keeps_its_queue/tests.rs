@@ -464,22 +464,31 @@ fn recovery_and_urgent_queues_stop_land_recon_while_frozen_keeps_parity() {
 
     // Near-done heads are spared by claim_queue_for_the_missing_land_eye.
     let mut urgent = base.clone();
-    let monument = Item::Building {
-        building: name!("monument"),
+    urgent.players[0].civ = "Gran Colombia".to_string();
+    urgent.players[0].techs.insert(name!("pottery"));
+    let granary = Item::Building {
+        building: name!("granary"),
     };
-    let mon_cost = urgent.item_cost_for_city(0, capital, &monument);
+    let granary_cost = urgent.item_cost_for_city(0, capital, &granary);
     for cid in &ours {
         let city = urgent.cities.get_mut(cid).unwrap();
-        city.queue = vec![monument.clone()];
+        city.buildings.clear();
+        city.queue = vec![granary.clone()];
         city.production_progress.insert(
-            Game::item_progress_key(&monument),
-            (mon_cost - 1.0).max(0.0),
+            Game::item_progress_key(&granary),
+            (granary_cost - 1.0).max(0.0),
         );
     }
     urgent.board_written();
     let mut near_done_ai = seat();
     near_done_ai.enable_near_done_work_finishes();
     let urgent_plan = plan(&urgent);
+    for cid in &ours {
+        assert!(
+            near_done_ai.near_done_head_holds(&urgent, 0, *cid, &urgent_plan, &granary),
+            "fixture: city {cid} holds near-done Granary"
+        );
+    }
     near_done_ai.claim_queue_for_the_missing_land_eye(&mut urgent, 0, &urgent_plan);
     assert_eq!(
         scout_heads(&urgent, &ours),
