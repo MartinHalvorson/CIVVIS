@@ -2049,8 +2049,7 @@ impl Game {
             .floor();
         let remaining = (price - lump).max(0.0);
         let gpt = ((remaining / 25.0) * 10.0).ceil() / 10.0;
-        if gpt > self.empire_gold_per_turn(payer).max(0.0) || lump + gpt > self.players[payer].gold
-        {
+        if gpt > self.available_deal_gpt(payer) + 1e-9 {
             return None;
         }
         Some(DealItems {
