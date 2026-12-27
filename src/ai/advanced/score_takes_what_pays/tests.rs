@@ -416,3 +416,49 @@ fn an_idle_army_sees_the_war_it_began_through() {
         "peace ends the commitment"
     );
 }
+
+#[test]
+fn idle_army_stands_down_during_exoplanet_launch_and_keeps_frozen_parity() {
+    let (mut game, forward) = idle_board();
+    game.victory_conditions.science = true;
+    let ai = idle_army(VictoryTarget::Science);
+    assert_eq!(
+        ai.score_take_pick(&game, 0, false).map(|take| take.city),
+        Some(forward),
+        "before Exoplanet launch, idle army still considers an open paying city"
+    );
+
+    // Queued Exoplanet Expedition keeps the Science seat at home defending its Spaceports.
+    let mut queued = game.clone();
+    let home = queued.player_city_ids(0)[0];
+    queued.cities.get_mut(&home).unwrap().queue = vec![Item::Project {
+        project: crate::name!("exoplanet_expedition"),
+    }];
+    assert_eq!(
+        ai.score_take_pick(&queued, 0, false),
+        None,
+        "queued Exoplanet Expedition stands down idle-army Score campaigns"
+    );
+
+    // Launched Exoplanet Expedition also keeps the Science seat on home defense.
+    let mut launched = game.clone();
+    launched.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    assert_eq!(
+        ai.score_take_pick(&launched, 0, false),
+        None,
+        "flying Exoplanet Expedition stands down idle-army Score campaigns"
+    );
+
+    // Frozen rival chair remains bit-identical.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen
+            .score_take_pick(&launched, 0, false)
+            .map(|take| take.city),
+        Some(forward),
+        "frozen rival chair preserves pre-fix idle-army selection"
+    );
+}

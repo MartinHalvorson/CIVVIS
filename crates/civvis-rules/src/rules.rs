@@ -362,8 +362,9 @@ pub struct FeaturePlacement {
     /// Woods, Ik-Kil wants Rainforest).
     #[serde(default)]
     pub adjacent_feature: Vec<Name>,
-    /// `Feature_NotNearFeatures`: no neighbour may carry one of these. Every
-    /// shipped row names Sea Ice, keeping the water wonders out of the pack.
+    /// `Feature_NotNearFeatures`: none of these may lie near, and near is a
+    /// distance that grows with the map. Every shipped row names Sea Ice,
+    /// keeping the water wonders in warm seas.
     #[serde(default)]
     pub avoid_feature: Vec<Name>,
     /// `NoAdjacentFeatures`: no neighbour may carry *any* feature.
@@ -4439,134 +4440,61 @@ static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::
 static VARIANTS: [OnceLock<Arc<Rules>>; 2 * crate::setup::BaseRuleset::ALL.len()] =
     [const { OnceLock::new() }; 2 * crate::setup::BaseRuleset::ALL.len()];
 
-/// The Modified Future Era, as the same kind of JSON overlay any mod is.
-///
-/// It is embedded from `mods/modified-future-era/` rather than copied into
-/// `data/`, so there is one source of truth for it: the lobby setting loads
-/// these bytes, and `--mods mods/modified-future-era` loads the same folder
-/// off disk. Growing it is editing those files, not this array.
-pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
-    (
-        "projects",
-        include_str!("../../../mods/modified-future-era/projects.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/modified-future-era/resources.json"),
-    ),
-];
-
-/// The numbers of Better Balanced Game, embedded from
-/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
-/// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
-    (
-        "abilities",
-        include_str!("../../../mods/better-balanced-game/abilities.json"),
-    ),
-    (
-        "beliefs",
-        include_str!("../../../mods/better-balanced-game/beliefs.json"),
-    ),
-    (
-        "buildings",
-        include_str!("../../../mods/better-balanced-game/buildings.json"),
-    ),
-    (
-        "civics",
-        include_str!("../../../mods/better-balanced-game/civics.json"),
-    ),
-    (
-        "civs",
-        include_str!("../../../mods/better-balanced-game/civs.json"),
-    ),
-    (
-        "disasters",
-        include_str!("../../../mods/better-balanced-game/disasters.json"),
-    ),
-    (
-        "districts",
-        include_str!("../../../mods/better-balanced-game/districts.json"),
-    ),
-    (
-        "features",
-        include_str!("../../../mods/better-balanced-game/features.json"),
-    ),
-    (
-        "goody_huts",
-        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
-    ),
-    (
-        "governments",
-        include_str!("../../../mods/better-balanced-game/governments.json"),
-    ),
-    (
-        "governors",
-        include_str!("../../../mods/better-balanced-game/governors.json"),
-    ),
-    (
-        "great_people",
-        include_str!("../../../mods/better-balanced-game/great_people.json"),
-    ),
-    (
-        "improvements",
-        include_str!("../../../mods/better-balanced-game/improvements.json"),
-    ),
-    (
-        "modifiers",
-        include_str!("../../../mods/better-balanced-game/modifiers.json"),
-    ),
-    (
-        "parameters",
-        include_str!("../../../mods/better-balanced-game/parameters.json"),
-    ),
-    (
-        "policies",
-        include_str!("../../../mods/better-balanced-game/policies.json"),
-    ),
-    (
-        "projects",
-        include_str!("../../../mods/better-balanced-game/projects.json"),
-    ),
-    (
-        "promotions",
-        include_str!("../../../mods/better-balanced-game/promotions.json"),
-    ),
-    (
-        "resources",
-        include_str!("../../../mods/better-balanced-game/resources.json"),
-    ),
-    (
-        "techs",
-        include_str!("../../../mods/better-balanced-game/techs.json"),
-    ),
-    (
-        "terrains",
-        include_str!("../../../mods/better-balanced-game/terrains.json"),
-    ),
-    (
-        "tree_effects",
-        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
-    ),
-    (
-        "units",
-        include_str!("../../../mods/better-balanced-game/units.json"),
-    ),
-    (
-        "wonders",
-        include_str!("../../../mods/better-balanced-game/wonders.json"),
-    ),
-];
-
-/// The files of an overlay folder under `mods/`, embedded.
+/// Native builds read the files in the checkout. WebAssembly reads the
+/// same files with insignificant whitespace removed by the build script.
 macro_rules! overlay_files {
     ($folder:literal, $($file:literal),* $(,)?) => {
         [$((
             $file,
-            include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")),
+            {
+                #[cfg(target_arch = "wasm32")]
+                { include_str!(concat!(env!("OUT_DIR"), "/mods/", $folder, "/", $file, ".json")) }
+                #[cfg(not(target_arch = "wasm32"))]
+                { include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")) }
+            },
         )),*]
     };
 }
+
+/// The Modified Future Era, as the same kind of JSON overlay any mod is.
+///
+/// It is embedded from `mods/modified-future-era/` rather than copied into
+/// `data/`, so there is one source of truth for it: the lobby setting loads
+/// these rules, and `--mods mods/modified-future-era` loads the same folder
+/// off disk. Growing it is editing those files, not this array.
+pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] =
+    overlay_files!("modified-future-era", "projects", "resources",);
+
+/// The numbers of Better Balanced Game, embedded from
+/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
+/// writes that folder.
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = overlay_files!(
+    "better-balanced-game",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "disasters",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "terrains",
+    "tree_effects",
+    "units",
+    "wonders",
+);
 
 /// What Rise and Fall does otherwise than Gathering Storm, and the base game
 /// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
@@ -5345,6 +5273,11 @@ impl RuleSheet {
                     .collect()
             })
             .collect();
+    }
+
+    /// Take every civic's ancestry again after replacing observed prerequisites.
+    pub fn index_civic_ancestors(&mut self) {
+        self.civic_ancestors = ancestry(&self.civics);
     }
 
     /// Build the one authoritative unlock list from each content object's

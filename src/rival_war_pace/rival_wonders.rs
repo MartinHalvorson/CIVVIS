@@ -36,8 +36,9 @@ const LEAD: u32 = 10;
 /// The longest build a chair starts.
 const MOST_TURNS: f64 = 30.0;
 
-/// The mean wonders of the rival in the live duels of `rival_army`'s
-/// `DUEL_ARMY`, Prince to Deity, at the same turns.
+/// The mean wonders of the rival in 128 live duels, Prince to Deity, at the
+/// turns of `rival_army`'s `DUEL_ARMY`: its 64 against RHAI v5 and 64 against
+/// 3.2.8, which build wonders at much the same pace.
 const DUEL_WONDERS: [[f64; 14]; 5] = [
     [
         0.0, 0.0, 0.0, 0.2, 0.3, 0.4, 1.3, 2.8, 5.1, 6.8, 7.7, 9.7, 10.3, 11.2,

@@ -285,7 +285,7 @@ class Text(unittest.TestCase):
                 known[i] = native
         binary = planner.Module.read(bench.finish(module))
         self.assertEqual(planner.natives(binary), known)
-        source = (SOURCE / "Natives.lua").read_text(encoding="utf-8")
+        source = "".join((SOURCE / name).read_text(encoding="utf-8") for name in ("Natives.lua", "Tape.lua"))
         for name in planner.NATIVE:
             first = "ordinary" if name in planner.WRAPPED else "m,"
             self.assertIn(f"function X.{name}({first}", source)

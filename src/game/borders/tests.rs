@@ -63,6 +63,15 @@ fn a_culture_bomb_takes_a_rivals_land_and_what_was_started_there() {
         });
     g.cities.get_mut(&theirs).unwrap().queue = vec![work];
     g.map.tiles.get_mut(&open[1]).unwrap().district = Some(campus);
+    let mut park = g.clone();
+    let tile = park.map.tiles.get_mut(&open[2]).unwrap();
+    tile.improvement = Some(crate::name!("national_park"));
+    park.culture_bomb(ours, center, true);
+    assert_eq!(
+        park.map.tiles[&open[2]].owner_city,
+        Some(theirs),
+        "a National Park stays whole"
+    );
 
     g.culture_bomb(ours, center, true);
 
@@ -87,6 +96,26 @@ fn a_mines_culture_bomb_takes_unowned_land_only() {
     g.culture_bomb(ours, center, false);
     assert_eq!(g.map.tiles[&open[0]].owner_city, Some(theirs));
     assert_eq!(g.map.tiles[&open[1]].owner_city, Some(ours));
+}
+
+/// Of 85 tiles of other owners beside a Preserve just finished, it took none.
+#[test]
+fn a_preserve_claims_the_free_land_beside_it_and_none_of_a_rivals() {
+    for (district, takes) in [("preserve", false), ("encampment", true)] {
+        let (mut g, ours, theirs) = neighbours();
+        // Poland's Encampments claim land as well, and a rival's too.
+        g.players[0].civ = "Poland".to_string();
+        let (center, open) = bomb_site(&mut g, ours);
+        give(&mut g, theirs, open[0]);
+        let item = Item::District {
+            district: Name::new(district),
+            pos: center,
+        };
+        assert!(g.complete_item(0, ours, &item));
+        let taken = g.map.tiles[&open[0]].owner_city == Some(ours);
+        assert_eq!(taken, takes, "{district}");
+        assert_eq!(g.map.tiles[&open[1]].owner_city, Some(ours), "{district}");
+    }
 }
 
 #[test]

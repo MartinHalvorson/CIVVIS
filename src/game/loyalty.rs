@@ -455,8 +455,7 @@ impl Game {
     /// Whether `one` is known not to have met `other`. A live board hears only
     /// whom its own seat has met, so two rivals on it pass for acquainted.
     pub(super) fn known_strangers(&self, one: usize, other: usize) -> bool {
-        !self.has_met(one, other)
-            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
+        !self.has_met(one, other) && (!self.leaders_come_from_a_host() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -1208,6 +1207,7 @@ impl Game {
         happiness_delta: Option<f64>,
     ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
+            || self.opens_in_a_later_era()
             || self.map.tiles.get(&site).is_none()
             || self
                 .observed_city_loyalty_per_turn
@@ -1245,7 +1245,8 @@ impl Game {
                     && self.dedication_active(pid, "hic_sunt_dracones")
                     && foreign_continent
                 {
-                    3
+                    // Three more than the first, as in `stand_city`.
+                    4
                 } else {
                     1
                 };

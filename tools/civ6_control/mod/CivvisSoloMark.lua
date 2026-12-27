@@ -379,6 +379,7 @@ local function sameTerms(a, b)
 			if not used[i] and item.from == term.from and item.kind == term.kind
 					and item.sub == term.sub and item.value == term.value
 					and item.war_type == term.war_type
+					and item.locked == term.locked
 					and item.amount == term.amount and item.duration == term.duration then
 				used[i], found = true, true;
 				break;
@@ -398,6 +399,7 @@ local function readTerms(from, to, expected)
 		local owner, kind = item:GetFromPlayerID(), item:GetType();
 		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
 		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
 		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
 			term.sub, term.value = item:GetSubType(), item:GetValueType();
 			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
@@ -432,6 +434,7 @@ local function lay(from, to, items)
 		end
 		item:SetDuration(term.duration);
 		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
+		if term.locked and item.SetLocked ~= nil then item:SetLocked(true); end
 		if (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end

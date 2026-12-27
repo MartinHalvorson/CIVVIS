@@ -147,25 +147,16 @@ impl Game {
         crate::rules::government_tier(self.players.get(pid)?.government.as_deref()?)
     }
 
-    /// The highest government tier `pid` has held, now or before; 0 for none.
-    pub(in crate::game) fn highest_government_tier(&self, pid: usize) -> u8 {
-        let past = &self.players[pid].past_governments;
-        self.government_tier(pid)
-            .into_iter()
-            .chain(past.iter().filter_map(|g| crate::rules::government_tier(g)))
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// Whether `pid` may build what asks for government tier `tier`.
+    /// Whether `pid` may start what asks for government tier `tier`.
     /// `Expansion1_Buildings.xml` gives each Government Plaza building a
     /// `GovernmentTierRequirement`, and the live production menu follows it:
     /// over 150 games of 2026-12-12..22, a second- or third-tier building was
-    /// offered in none of the 1,865 readings taken below its tier. No seat in
-    /// them went back to a lower tier, so whether the host then takes the
-    /// offer away is not known; here it stands.
+    /// offered in none of the 1,865 readings taken below its tier. The game's
+    /// own test (`2ab530` in the installed library) looks at the government of
+    /// this moment alone: one of a lower tier takes the offer away again, and
+    /// under Anarchy there is none.
     pub(in crate::game) fn government_tier_reached(&self, pid: usize, tier: u8) -> bool {
-        tier == 0 || self.highest_government_tier(pid) >= tier
+        self.government_tier(pid).unwrap_or(0) >= tier
     }
 
     /// Whether two of `pid`'s cities have a city of `other`'s within ten tiles, the same
@@ -709,8 +700,8 @@ impl Game {
             || other >= self.players.len()
             || !self.players[other].alive
             || !self.has_met(pid, other)
-            || self.players[other].is_barbarian
-            || self.players[pid].is_barbarian
+            || !self.players[other].is_major()
+            || !self.players[pid].is_major()
             || self.is_at_war(pid, other)
             || self.are_friends(pid, other)
             || self.alliance_with(pid, other).is_some()
@@ -819,9 +810,9 @@ impl Game {
             || request_gold < 0.0
             || request_gpt < 0.0
             || (give_gpt > 0.0 && request_gpt > 0.0)
-            || give_gold + give_gpt > self.players[pid].gold
+            || give_gold > self.players[pid].gold
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
-            || request_gold + request_gpt > self.players[other].gold
+            || request_gold > self.players[other].gold
             || (request_gpt > 0.0 && request_gpt > self.available_deal_gpt(other) + 1e-9)
             || (peace && !self.is_at_war(pid, other))
             || (peace && self.emergency_bars_peace(pid, other))
@@ -889,11 +880,53 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
-        let waits =
-            |deal: &DiplomaticDeal| deal.trade.is_some() && (deal.from, deal.to) == (from, to);
-        if self.pending_deals.iter().any(waits) {
+        if self.waits_for_an_answer(from, to, false) {
             return Err("they have not answered your last trade".into());
         }
+        let terms = TradeTerms {
+            offer: offer.clone(),
+            request: request.clone(),
+            mission: None,
+        };
+        self.put_to_a_person(from, to, terms);
+        Ok(())
+    }
+
+    /// Ask a person to receive a Delegation or an Embassy that brings them `price` Gold.
+    pub(in crate::game) fn offer_mission(
+        &mut self,
+        from: usize,
+        to: usize,
+        kind: &str,
+        price: f64,
+    ) {
+        let offer = DealItems {
+            gold: price,
+            ..DealItems::default()
+        };
+        let terms = TradeTerms {
+            offer,
+            request: DealItems::default(),
+            mission: Some(kind.to_string()),
+        };
+        self.put_to_a_person(from, to, terms);
+    }
+
+    /// Whether a trade of `from`, or a mission of theirs, still waits for the answer of `to`.
+    pub(in crate::game) fn waits_for_an_answer(
+        &self,
+        from: usize,
+        to: usize,
+        mission: bool,
+    ) -> bool {
+        self.pending_deals.iter().any(|deal| {
+            (deal.from, deal.to) == (from, to)
+                && deal.expires >= self.turn
+                && (deal.trade.as_deref()).is_some_and(|terms| terms.mission.is_some() == mission)
+        })
+    }
+
+    fn put_to_a_person(&mut self, from: usize, to: usize, terms: TradeTerms) {
         let id = self.next_deal_id;
         self.next_deal_id = self.next_deal_id.saturating_add(1);
         self.pending_deals.push(DiplomaticDeal {
@@ -911,19 +944,18 @@ impl Game {
             joint_war_target: None,
             promise: None,
             demand: false,
-            trade: Some(Box::new(TradeTerms {
-                offer: offer.clone(),
-                request: request.clone(),
-            })),
+            trade: Some(Box::new(terms)),
             expires: self.turn + self.standard_duration(10),
         });
-        Ok(())
     }
 
     /// Whether a trade put to `deal.to` can still be made and the one who proposed it, if a
     /// computer player, still gains by it. What it is worth to `deal.to` is for them to say.
     fn trade_still_stands(&self, deal: &DiplomaticDeal, terms: &TradeTerms) -> Result<(), String> {
-        let TradeTerms { offer, request } = terms;
+        if let Some(kind) = terms.mission.as_deref() {
+            return self.mission_price(deal.from, deal.to, kind).map(|_| ());
+        }
+        let TradeTerms { offer, request, .. } = terms;
         self.trade_can_be_carried_out(deal.from, deal.to, offer, request)?;
         let gains = |utilities: (f64, f64)| request.is_empty() || utilities.0 > 0.25;
         if !self.is_human_seat(deal.from)
@@ -936,7 +968,7 @@ impl Game {
 
     /// What a trade put to `deal.to` is worth to them; `None` for any other proposal.
     pub fn trade_offer_worth(&self, deal: &DiplomaticDeal) -> Option<f64> {
-        let TradeTerms { offer, request } = deal.trade.as_deref()?;
+        let TradeTerms { offer, request, .. } = deal.trade.as_deref()?;
         let worth = self.trade_utilities(deal.from, deal.to, offer, request);
         Some(worth.1)
     }
@@ -966,9 +998,9 @@ impl Game {
             || deal.request_gold < 0.0
             || deal.request_gpt < 0.0
             || (deal.give_gpt > 0.0 && deal.request_gpt > 0.0)
-            || self.players[deal.from].gold < deal.give_gold + deal.give_gpt
+            || self.players[deal.from].gold < deal.give_gold
             || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
-            || self.players[deal.to].gold < deal.request_gold + deal.request_gpt
+            || self.players[deal.to].gold < deal.request_gold
             || (deal.request_gpt > 0.0
                 && deal.request_gpt > self.available_deal_gpt(deal.to) + 1e-9)
         {
@@ -1042,8 +1074,12 @@ impl Game {
         let deal = self.pending_deals[index].clone();
         self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
-        if let Some(TradeTerms { offer, request }) = deal.trade.as_deref() {
-            self.carry_out_trade(deal.from, deal.to, offer, request);
+        if let Some(terms) = deal.trade.as_deref() {
+            let TradeTerms { offer, request, .. } = terms;
+            match terms.mission.as_deref() {
+                Some(kind) => self.open_mission(deal.from, deal.to, kind, offer.gold),
+                None => self.carry_out_trade(deal.from, deal.to, offer, request),
+            }
             return Ok(());
         }
         let mut peace_terms = Vec::new();
@@ -1097,17 +1133,9 @@ impl Game {
         self.players[deal.from].gold += deal.request_gold - deal.give_gold;
         self.players[deal.to].gold += deal.give_gold - deal.request_gold;
         if deal.give_gpt > 0.0 || deal.request_gpt > 0.0 {
-            // Mirror `do_trade`: settle the first installment immediately on
-            // signing and track the remaining installments through
-            // `active_trade_deals` for `diplomatic_deal_turns()` total turns,
-            // so war declaration (`cancel_trade_deals_with`) and elimination
-            // cancel the recurring stream automatically.
-            if deal.give_gpt > 0.0 {
-                self.transfer_gold(deal.from, deal.to, deal.give_gpt);
-            }
-            if deal.request_gpt > 0.0 {
-                self.transfer_gold(deal.to, deal.from, deal.request_gpt);
-            }
+            // As in a trade, the instalments run through `active_trade_deals`
+            // from next turn, so a declaration of war
+            // (`cancel_trade_deals_with`) and an elimination end them.
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
             self.active_trade_deals.push(ActiveTradeDeal {
@@ -1223,6 +1251,19 @@ impl Game {
                 "{} refused {}'s demand",
                 self.civ_name(pid),
                 self.civ_name(deal.from)
+            );
+            self.note(deal.from, "Diplomacy", message.clone(), None);
+            self.note(pid, "Diplomacy", message, None);
+        } else if let Some(kind) = deal
+            .trade
+            .as_ref()
+            .and_then(|terms| terms.mission.as_deref())
+        {
+            let message = format!(
+                "{} turned away {}'s {}",
+                self.civ_name(pid),
+                self.civ_name(deal.from),
+                Self::mission_name(kind)
             );
             self.note(deal.from, "Diplomacy", message.clone(), None);
             self.note(pid, "Diplomacy", message, None);

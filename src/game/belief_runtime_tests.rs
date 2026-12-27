@@ -2193,7 +2193,7 @@ fn a_trade_route_pressures_its_destination_twice_as_hard_as_its_origin() {
     // measure it once so the route's share can be read as a delta.
     let gain = |game: &mut Game| {
         game.cities.get_mut(&target).unwrap().pressure.clear();
-        game.process_pressure(1);
+        game.process_pressure(0);
         game.cities[&target]
             .pressure
             .get(&religion)
@@ -2300,8 +2300,9 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
 
     game.players[0].religion_beliefs = vec!["tithe".into()];
     assert_eq!(game.founder_belief_yields(0).gold, 6.0);
+    // Six followers are one and a half times four.
     game.players[0].religion_beliefs = vec!["world_church".into()];
-    assert_eq!(game.founder_belief_yields(0).culture, 1.0);
+    assert_eq!(game.founder_belief_yields(0).culture, 1.5);
     game.players[0].religion_beliefs = vec!["pilgrimage".into()];
     assert_eq!(game.founder_belief_yields(0).faith, 4.0);
 
@@ -3130,14 +3131,14 @@ fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
     let sacred_places = effect("yield_per_wonder_city") * wonder_cities;
     Yields {
         gold: effect("gold_per_city") * following
-            + (effect("gold_per_followers") * followers).floor()
+            + effect("gold_per_followers") * followers
             + effect("gold_per_commercial_hub") * commercial_hubs
             + sacred_places,
-        culture: (effect("culture_per_followers") * followers).floor()
-            + (effect("culture_per_foreign_followers") * foreign_followers).floor()
+        culture: effect("culture_per_followers") * followers
+            + effect("culture_per_foreign_followers") * foreign_followers
             + effect("culture_per_theater_square") * theater_squares
             + sacred_places,
-        science: (effect("science_per_followers") * followers).floor()
+        science: effect("science_per_followers") * followers
             + effect("science_per_campus") * campuses
             + sacred_places,
         faith: effect("faith_per_city") * following

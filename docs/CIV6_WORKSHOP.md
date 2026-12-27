@@ -156,6 +156,7 @@ Civ VI warns you when another civilization nears a Culture Victory, but has
 no such warning for the other victories. In a game with CIVVIS opponents you
 get a notification when:
 
+- a foreign religion leads in a third of the civilizations, then in two thirds
 - a foreign religion leads in your civilization, or is one city short of it
 - a foreign religion leads in every civilization but one
 - a rival needs two more launches for a Science Victory, then one, and when
@@ -476,8 +477,10 @@ friend or an ally gets any loan that pays.
 What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
 rival makes you stay as the game has them. A war, an alliance, a city or a
 Corporation's Product has no price here, so the game decides, as long as the
-rest of the deal costs the rival little. Deals made through the mod Quick
-Deals go straight to the game's AI.
+rest of the deal costs the rival little and does not disguise underpriced goods.
+When the optional mod Quick Deals is installed, CIVVIS rivals are quoted with
+the same valuation across Sale, Purchase and Exchange and routed through Details
+for review while stock Firaxis rivals keep their native behavior.
 
 ### Research, cards and envoys
 

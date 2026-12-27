@@ -107,13 +107,19 @@ makes of each mode:
 
 * **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
   the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
-  rival never raids, hires, bribes, ransoms or incites a clan.
+  rival also treats with revealed outposts via `CivvisK.treatWithClans`:
+  ransoming captured civilians, inciting clans against active war enemies when
+  treasury permits, hiring clan troops during war or army shortfalls, and
+  bribing nearby clans away from undefended cities.
 * **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
-  the fallen ones have made them (`src/mirror/stand_ins.rs`). It builds no
-  traps or barricades and starts no project to control zombies.
-* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
-  technology the game has revealed. A civic is chosen from the ordinary tree,
-  and Civ VI's own route leads there.
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). When visible
+  zombies threaten its cities, `CivvisK.defendZombies` starts the Campus or
+  Holy Site conversion projects (`PROJECT_CONVERT_ZOMBIES_SCIENCE`,
+  `PROJECT_CONVERT_ZOMBIES_RELIGIOUS`) and has Builders and Military Engineers
+  on threatened approaches build Traps and Barricades.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites and live
+  eligibility of every technology (`research_tree`) and civic (`civic_tree`)
+  the game has revealed, without inferring hidden shuffled nodes.
 * **Monopolies and Corporations.** It builds Industries. When the planner
   chooses a Corporation, the rival recruits a Great Merchant and sends that
   individual to the chosen Industry. The Merchant resumes ordinary work
@@ -123,22 +129,29 @@ makes of each mode:
   city's empty Product slot. A transfer shares the turn's allowance for
   moving Great Works.
 * **Secret Societies.** The rival spends its first free Governor Title on a
-  society it has met. Culture and Religion prefer the Voidsingers. From the
-  Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
-  Minerva come first. With no suitable invitation the rival waits. It pays for
-  later phases that work by themselves (`CivvisK.leadSociety` in the agent).
-  It never joins the Sanguine Pact. Another player's Vampire counts as an
+  society it has met. Domination prefers the Sanguine Pact, Culture and
+  Religion prefer the Voidsingers, Science prefers the Hermetic Order from the
+  Medieval Era on, and otherwise the Owls of Minerva come first. It promotes
+  through all usable phases (`CivvisK.leadSociety`), builds Vampire Castles on
+  high-yield safe tiles, and uses Cultists' `UNITCOMMAND_SPREAD_DISSENT`
+  (`CivvisK.leadSocietyUnits`). Another player's Vampire counts as an
   ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first
-  (`CivvisK.openHeroes` in the agent). Anansi, Hercules, Himiko, Maui and Sinbad
-  go where their gift is worth most; Beowulf, Oya and Sinbad use their strike; a
-  Hero whose life is over is called back for Faith. On the planner's board a Hero
-  is a soldier of its class and strength. Unused: Arthur's knights, Hippolyta's
-  second turn, Hercules' rage and Himiko's levy.
-* **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
-  cards alone.
+  (`CivvisK.openHeroes` in the agent). Anansi, Hercules (both completing friendly
+  districts and smashing enemy specialty districts in war), Himiko (both granting
+  Envoys and levying Suzerain city-states in war), Maui and Sinbad go where their
+  gift is worth most; Arthur turns weak adjacent soldiers into Questing Knights
+  in war; Hippolyta restores an adjacent spent ally's moves and attack; Beowulf,
+  Oya and Sinbad use their strike; a Hero whose life is over is called back for
+  Faith. On the planner's board a Hero is a soldier of its class and strength.
+* **Apocalypse** and **Dramatic Ages.** Soothsayers (`CivvisK.leadSoothsayer`)
+  trigger disasters inside active war enemies' borders and sacrifice cheap or
+  heavily damaged units during Appease the Gods competitions while sparing
+  Heroes, Great People, Settlers, and Corps/Armies. Policy fallback under
+  Dramatic Ages (`fillPolicies`) respects `CivvisPolicy.isAvailable` and
+  prioritizes lane-matched Golden Age Wildcard policies in open Wildcard slots.
 
 This was read from the game's files and is tested on small models of its rules.
 A game with each mode inside Civ VI is still to be played
@@ -280,6 +293,11 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   and `link_words` routines in `Natives.lua`. A missing name or a changed
   signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
   see which routines were selected. Only the generated scripts go into the mod.
+* The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
+  most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
+  reads the board from those. A name keeps its number from one board to the
+  next. Both forms must write down the same numbers:
+  `tools/test_workshop_planner_tape.py` and the Rust tests share their examples.
 
 Time follows the number of instructions Lua executes: a table read costs only
 a little more than an addition, a call about as much as ten of them. Compare
@@ -411,6 +429,10 @@ A fresh build also records `lua_cpu_us` during the existing decision
 comparisons. Find it in `workshop-reports/planner.json` from qualification
 or run the build command above with `--refresh`. Each recording has one
 entry per Lua process. Page loading is shared by that process's seats.
+Each worker starts with the shipped Lua text (`loader: source`). Later
+recordings start fresh processes with bytecode from the same Lua interpreter
+and the same pages (`loader: bytecode`). Use the source samples for startup
+timing. Only the temporary build directory holds the bytecode.
 Each seat reports initialization, genome lookup, all decisions and its
 slowest turn in CPU microseconds. A turn includes its replans. These are
 short recorded samples, excluding rendering and the rest of the game.

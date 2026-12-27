@@ -65,6 +65,17 @@ impl Game {
             .copied()
     }
 
+    /// Whether this frame observed the complete prerequisite list for `civic`.
+    pub fn host_civic_prerequisites_revealed(&self, civic: Name) -> bool {
+        self.host_revealed_civics.contains(&civic)
+    }
+
+    /// Current host civic eligibility (`CanProgress`), distinct from
+    /// hypothetical prerequisites. Missing observations stay unknown.
+    pub fn host_can_progress_civic(&self, pid: usize, civic: Name) -> Option<bool> {
+        self.host_civic_eligibility.get(&pid)?.get(&civic).copied()
+    }
+
     /// Switching the host's research path banks the previous node's work.
     /// TechTree.lua:238-245 sends VALUE_EXCLUSIVE while another node is active;
     /// :1114 reads saved progress for every node. Use that measured bank, not a

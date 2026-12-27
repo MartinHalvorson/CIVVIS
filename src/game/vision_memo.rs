@@ -376,6 +376,26 @@ impl Game {
         stamp
     }
 
+    /// This board's ground is laid, and other boards will start from it. Fold what a
+    /// sight ray reads of it once for all of them, and leave them the write log.
+    pub(crate) fn close_ground(&mut self) {
+        self.map_vision_geometry_stamp();
+        self.map.tiles.start_history();
+    }
+
+    /// A board of its own on this ground, and where its write history begins.
+    pub(crate) fn open_ground(&self) -> (Self, u64) {
+        let mut game = self.clone_for_native_rebuild();
+        let folded_at = game.map.tiles.write_chain();
+        let since = game.map.tiles.start_own_history();
+        let geometry = game.vision_frames.map_geometry.get_mut();
+        if let Some(geometry) = geometry.as_mut().filter(|kept| kept.chain == folded_at) {
+            // The same tiles under another name.
+            geometry.chain = since;
+        }
+        (game, since)
+    }
+
     /// A rebuilt board has a new grid identity even when no sight geometry
     /// changed. Keep the last tile inputs across rebuilds and update only the
     /// changed terms of the very same wrapping sum. This also handles a new

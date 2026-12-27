@@ -1160,9 +1160,7 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
     game.turn = 180;
     install_ai_test_district(&mut game, city, "government_plaza");
     // Its buildings wait for a government of their tier.
-    game.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    game.players[0].government = Some("democracy".to_string());
     game.cities
         .get_mut(&city)
         .expect("capital")
@@ -6693,8 +6691,7 @@ fn a_sale_is_priced_at_the_counterpartys_ceiling_only_with_the_gene() {
         sharp.request.gold,
         sale.request.gold
     );
-    // The shipped close banks the midpoint (and the first instalment of any
-    // Gold-per-turn rider `do_trade` settles at signing), which is less.
+    // The shipped close banks the midpoint, which is less.
     let mut shipped = game.clone();
     let before = shipped.players[0].gold;
     assert!(off.base.close_quick_deal(&mut shipped, 0, sale.clone()));

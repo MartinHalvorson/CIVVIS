@@ -73,7 +73,7 @@ def gate_arguments(flag: str) -> list:
 
 class TheVerdict(unittest.TestCase):
     LANE = ("rust-target-tests", "rust-warnings")
-    ADVISORY = ("control-mod",)
+    ADVISORY = ("some-advice",)
     SITE = ("published-build",)
 
     def judge(self, jobs, rust_gate=True, push=False, site_gate=False, on_main=None):
@@ -245,9 +245,9 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual((state, lines), (ci_gate.FAILED, ["a-new-job: failure"]))
 
     def test_advisory_jobs_are_not_read(self):
-        jobs = self.run_of() + [job("control-mod", conclusion="failure")]
+        jobs = self.run_of() + [job("some-advice", conclusion="failure")]
         self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
-        jobs = self.run_of() + [job("control-mod", "in_progress", None)]
+        jobs = self.run_of() + [job("some-advice", "in_progress", None)]
         self.assertEqual(self.judge(jobs), (ci_gate.PASSED, []))
 
     def test_a_run_that_does_not_list_this_job_is_not_trusted(self):
@@ -277,7 +277,7 @@ class TheSiteCheck(unittest.TestCase):
         if site is not None:
             jobs.append(site)
         return ci_gate.verdict(
-            jobs, own="cargo-test", rust_lane=TheVerdict.LANE, advisory=("control-mod",),
+            jobs, own="cargo-test", rust_lane=TheVerdict.LANE,
             pull_request_only=("scope",), site_lane=("published-build",),
             site_gate=site_gate, on_main=on_main, **more)
 
@@ -694,6 +694,15 @@ class WhatFailedHereAndNotOnMain(unittest.TestCase):
         self.assertIn('say(f"::error title={SITE_TESTS_FAILED}::" + " ".join(result.name for result in failed))', source)
         self.assertRegex(ci_gate.SITE_TESTS_FAILED, r"^[a-z ]+$", "no comma or colon: the title ends at either")
 
+    def test_the_mod_job_names_its_tests_under_a_title_this_reads(self):
+        """And runs every one of them: the loop does not end at a failure."""
+        body = workflow_jobs()["control-mod"]
+        self.assertIn(f'echo "::error title={ci_gate.MOD_TESTS_FAILED}::${{failed[*]}}"', body)
+        self.assertIn('lua5.1 "$t" || failed+=(', body)
+        notes = self.notes("a_test.lua", "b_test.lua", title=ci_gate.MOD_TESTS_FAILED)
+        self.assertEqual(ci_gate.failed_site_tests({"check_run_url": "here"}, "t", lambda url, token: notes),
+                         {"a_test.lua", "b_test.lua"})
+
 
 class TheReads(unittest.TestCase):
     """`run_jobs` and `api_json`: what is asked of GitHub, and how."""
@@ -1016,9 +1025,9 @@ class TheSiteCheckInARun(unittest.TestCase):
     RUN = {"GITHUB_REPOSITORY": "an/example", "GITHUB_RUN_ID": "1", "GITHUB_JOB": "cargo-test",
            "GH_TOKEN": "t", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_WORKFLOW": "cargo-test"}
     NAMED = ["--pull-request-only", "scope", "--rust-lane", "rust-target-tests", "--rust-lane", "rust-warnings",
-             "--site-lane", "published-build", "--advisory", "control-mod", "--poll-seconds", "0"]
+             "--site-lane", "published-build", "--unless-red-on-main", "control-mod", "--poll-seconds", "0"]
 
-    def run_gate(self, site, *arguments, on_main=(), environment=None, there=None, scripts=None):
+    def run_gate(self, site, *arguments, on_main=(), environment=None, there=None, scripts=None, mod=None):
         """`on_main`: what `main`'s run answers each time it is asked.
         `there`: the job as `main`'s run lists it. `scripts`: the test
         scripts each job's annotations name, by the job's address."""
@@ -1027,7 +1036,7 @@ class TheSiteCheckInARun(unittest.TestCase):
         import os
         from unittest import mock
         jobs = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
-                job("rust-warnings"), job("control-mod", conclusion="failure"), site]
+                job("rust-warnings"), mod or job("control-mod"), site]
         answers, asked, out = list(on_main), [], io.StringIO()
 
         def conclusion(name, **how):
@@ -1046,6 +1055,27 @@ class TheSiteCheckInARun(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             code = ci_gate.main([*self.NAMED, *arguments])
         return code, asked, out.getvalue().splitlines()
+
+    def test_a_mod_test_holds_the_change_that_broke_it_and_no_other(self):
+        def mod(address):
+            return {"name": "control-mod", "status": "completed", "conclusion": "failure", "check_run_url": address,
+                    "steps": [{"name": "Every mod test the tree ships", "conclusion": "failure"}]}
+
+        site, broken = job("published-build"), mod("here")
+        one, two = {"a_test.lua"}, {"a_test.lua", "b_test.lua"}
+        for on_main, scripts, expected in (
+                (["success"], {}, 1),
+                (["failure"], {"here": one, "there": one}, 0),
+                (["failure"], {"here": two, "there": one}, 1),
+                ([""], {}, 1)):
+            with self.subTest(on_main=on_main, scripts=scripts):
+                code, asked, said = self.run_gate(site, mod=broken, on_main=on_main, there=mod("there"), scripts=scripts)
+                self.assertEqual((code, [name for name, _ in asked]), (expected, ["control-mod"]))
+                self.assertIn("control-mod: ", "".join(said))
+        # A push is held to neither of the two, and waits for neither.
+        self.assertEqual(self.run_gate(site, "--site-gate", "false", mod=broken)[:2], (0, []))
+        unfinished = job("control-mod", "in_progress", None)
+        self.assertEqual(self.run_gate(site, "--site-gate", "false", mod=unfinished)[:2], (0, []))
 
     FAILED = job("published-build", conclusion="failure")
     TESTS = "The publish pipeline's own tests"
@@ -1135,8 +1165,8 @@ class TheSiteCheckInARun(unittest.TestCase):
         import os
         from unittest import mock
         waiting = [job("scope"), job("cargo-test", "in_progress", None), job("rust-target-tests"),
-                   job("rust-warnings", "in_progress", None), self.FAILED]
-        done = [*waiting[:3], job("rust-warnings"), self.FAILED]
+                   job("rust-warnings", "in_progress", None), job("control-mod"), self.FAILED]
+        done = [*waiting[:3], job("rust-warnings"), job("control-mod"), self.FAILED]
         asked = []
 
         def conclusion(name, **how):
@@ -1253,9 +1283,11 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         lane = gate_arguments("--rust-lane")
         advisory = gate_arguments("--advisory")
         site = gate_arguments("--site-lane")
-        self.assertTrue(lane and advisory)
+        mod = gate_arguments("--unless-red-on-main")
+        self.assertTrue(lane)
         self.assertEqual(site, ["published-build"])
-        self.assertEqual(advisory, ["control-mod"])
+        self.assertEqual(mod, ["control-mod"])
+        self.assertEqual(advisory, [])
         # The jobs that ask whether the change needs Rust are the compile
         # jobs the verdict names, `cargo-test`, and the site's, which
         # compiles the library for the browser.
@@ -1264,10 +1296,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(asking, sorted([*lane, *site, "cargo-test"]))
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
-            sorted(set(jobs) - set(lane) - set(advisory) - set(site)),
+            sorted(set(jobs) - set(lane) - set(advisory) - set(site) - set(mod)),
             ["cargo-test", "repository-ratchets", "scope"])
-        for name in site:
-            with self.subTest(site=name):
+        for name in (*site, *mod):
+            with self.subTest(against_main=name):
                 self.assertIn(name, jobs)
                 self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN.get(name), "cargo-test")
                 self.assertNotIn(name, collab.ADVISORY_CHECKS)

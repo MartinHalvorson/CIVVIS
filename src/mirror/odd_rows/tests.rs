@@ -148,12 +148,6 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
                     from -= 1;
                 }
             }
-            if let Some(at) = way
-                .iter()
-                .position(|step| matches!(step, Way::Of(key) if WHOLE.contains(&key.as_str())))
-            {
-                from = from.min(at + 1);
-            }
             let want = (1..=from)
                 .rev()
                 .find_map(|end| plain(&without(&changed, &way[..end])).ok())
@@ -170,22 +164,6 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
     }
     assert!(refused > 200 && fitting > 200, "{refused} {fitting}");
 }
-
-/// The maps `map_or_empty_sequence` reads. serde refuses one as a whole and
-/// does not say which of its values it was.
-const WHOLE: [&str; 11] = [
-    "our_tradeable_resources",
-    "tradeable_strategics",
-    "inspiration_progress",
-    "historic_moments",
-    "great_person_points",
-    "great_person_points_per_turn",
-    "strategic_resources",
-    "luxury_counts",
-    "strategic_resource_income",
-    "great_person_costs",
-    "great_person_offers",
-];
 
 /// With `CIVVIS_ODD_ROWS` set the test tries every value at every field.
 fn stride() -> usize {

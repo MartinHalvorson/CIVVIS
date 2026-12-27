@@ -2040,7 +2040,8 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PangaeaOverviewFraming(unittest.TestCase):
     def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
-        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        # The camera, without the zoom that stands below it in the file.
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8").split("// ------------------------------------------------ what a zoom")[0]
         block = source[source.index("function unwrapPointAxis("):]
         stubs = r"""
 const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
@@ -3180,9 +3181,11 @@ class PlayerScreens(unittest.TestCase):
             ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
             ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
         lines = [next(line for line in source.splitlines() if line.startswith(start))
-                 for start in ("function titleCase(", "const governorWords = ")]
+                 for start in ("function titleCase(", "const governorWords = ", "const POLICY_KINDS = ",
+                               "const fitsPolicySlot = ")]
         code = "\n".join(lines + [block("function " + name + "(") for name in (
-            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "empireGovernment")])
+            "studyName", "empireGreatWorks", "empireCityStates", "suzerainWords", "cityStateGains", "emptySlotCard",
+            "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
@@ -5896,7 +5899,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
     """
 
     def setUp(self):
-        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_camera.js"))
         self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
         self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 
