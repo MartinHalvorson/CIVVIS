@@ -74,7 +74,7 @@ impl AdvancedAi {
                 .filter(|cid| {
                     let city = &g.cities[*cid];
                     g.city_has_active_specialty_districts(city, 3)
-                        && (g.city_housing(city) - own_h - city.pop as f64
+                        && (g.city_housing(city) - own_h - (city.pop as f64)
                             < HOUSING_THROTTLE_HEADROOM
                             || g.city_amenity_surplus(city) - own_a < 1)
                 })
@@ -100,7 +100,7 @@ impl AdvancedAi {
                 active_governed += 1;
                 let city = &g.cities[&cid];
                 let housing_tight =
-                    g.city_housing(city) - own_h - city.pop as f64 < HOUSING_THROTTLE_HEADROOM;
+                    g.city_housing(city) - own_h - (city.pop as f64) < HOUSING_THROTTLE_HEADROOM;
                 let amenity_tight = g.city_amenity_surplus(city) - own_a < 1;
                 if housing_tight || amenity_tight {
                     qualifying += 1;
@@ -130,7 +130,7 @@ impl AdvancedAi {
                 .filter(|cid| {
                     let city = &g.cities[*cid];
                     g.city_has_active_specialty_districts(city, 2)
-                        && g.city_housing(city) - own_h - city.pop as f64
+                        && g.city_housing(city) - own_h - (city.pop as f64)
                             < HOUSING_THROTTLE_HEADROOM
                 })
                 .count();
@@ -191,8 +191,16 @@ mod tests {
         // Grant two luxuries so both cities stay Content/Happy (surplus >= 0).
         let lux_ring: Vec<Pos> = g.nbrs(p1).into_iter().collect();
         for &(pos, res, imp) in &[
-            (lux_ring[3], crate::name!("wine"), crate::name!("plantation")),
-            (lux_ring[4], crate::name!("silk"), crate::name!("plantation")),
+            (
+                lux_ring[3],
+                crate::name!("wine"),
+                crate::name!("plantation"),
+            ),
+            (
+                lux_ring[4],
+                crate::name!("silk"),
+                crate::name!("plantation"),
+            ),
         ] {
             if let Some(t) = g.map.tiles.get_mut(&pos) {
                 t.owner_city = Some(c1);
