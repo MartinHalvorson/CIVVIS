@@ -1410,6 +1410,11 @@ impl Game {
         if !self.players[pid].is_major() {
             return;
         }
+        if !self.rules.congress_meets() {
+            // Nothing spends Favor there, so what a deed brought is no Favor.
+            self.players[pid].diplomatic_favor = 0.0;
+            return;
+        }
         let favor = self.favor_per_turn(pid);
         self.players[pid].diplomatic_favor = (self.players[pid].diplomatic_favor + favor).max(0.0);
         *self.players[pid]
@@ -1419,8 +1424,12 @@ impl Game {
     }
 
     /// The Diplomatic Favor a civilization makes a turn, below 0 where
-    /// Grievances, capitals it holds and Carbon cost more than it earns.
+    /// Grievances, capitals it holds and Carbon cost more than it earns. None
+    /// where no World Congress meets.
     pub(crate) fn favor_per_turn(&self, pid: usize) -> f64 {
+        if !self.rules.congress_meets() {
+            return 0.0;
+        }
         let government_favor = self.players[pid]
             .government
             .as_deref()

@@ -357,13 +357,8 @@ impl Game {
             .filter(|candidate| self.players[*candidate].alive)
             .collect();
 
-        let science_projects = [
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ];
-        let completed_projects = science_projects
+        let launches = self.rules.space_race();
+        let completed_projects = launches
             .iter()
             .filter(|project| player.science_projects.contains(**project))
             .count();
@@ -377,7 +372,9 @@ impl Game {
                 0 => 0.0,
                 1 => 25.0,
                 2 => 45.0,
-                _ => 65.0,
+                3 => 65.0,
+                // Two parts of a colony on Mars that wins with the third.
+                _ => 80.0,
             }
         }
         .clamp(0.0, 100.0);
@@ -500,7 +497,7 @@ impl Game {
         VictoryRaces {
             science,
             science_projects: completed_projects,
-            science_project_target: science_projects.len(),
+            science_project_target: launches.len(),
             exoplanet_distance,
             exoplanet_distance_target,
             exoplanet_speed,

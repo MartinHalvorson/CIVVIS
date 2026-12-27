@@ -86,6 +86,7 @@ impl Game {
     pub(super) fn deal_start_units(&mut self, pid: usize, pos: Pos) {
         let era = self.opening_era();
         for &(kind, count, place) in era.units {
+            let kind = self.opening_kind(kind);
             if place == Place::City {
                 self.owe_start_units(pid, kind, count);
                 continue;
@@ -108,7 +109,7 @@ impl Game {
             }
             // The table has the same number of every era's own soldier.
             let kind = if kind == "warrior" {
-                era.soldier
+                self.opening_kind(era.soldier)
             } else {
                 &kind
             };
@@ -124,6 +125,7 @@ impl Game {
         let extra = self.difficulty_spec().order.saturating_sub(4);
         let soldiers = std::iter::repeat_n(&era.city_state_soldier, extra);
         for kind in era.city_state_units.iter().chain(soldiers) {
+            let kind = self.opening_kind(kind);
             self.place_city_state_starting_unit(kind, pid, pos);
         }
     }
