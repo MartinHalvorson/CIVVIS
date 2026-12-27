@@ -358,25 +358,18 @@ impl AdvancedAi {
     /// either (no Wonder, Project, walls, Settler, Spy or soldier). Version 2
     /// also leaves other claims' work alone and stands off a city that took
     /// the hull back.
-    fn sea_scout_may_claim(&self, g: &Game, pid: usize, plan: &StrategicPlan, cid: u32) -> bool {
+    fn sea_scout_may_claim(&self, g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
         let careful = self.sea_scout_claims_the_queue_2;
         plan.threatened_city != Some(cid)
             && !attacked
-            && !(self.plays_planning_rules()
-                && (self.pillaged_repair_item(g, pid, cid).is_some()
-                    || self.paused_district_finish_item(g, pid, cid).is_some()))
             && city.queue.first().is_none_or(|head| {
-                (if careful {
+                if careful {
                     Self::queue_claim_may_displace(g, head)
                 } else {
                     Self::spy_displaces(g, head)
-                }) && !(self.plays_planning_rules()
-                    && (self.near_done_head_holds(g, pid, cid, plan, head)
-                        || self.capital_door_defender_holds(g, pid, cid, head)
-                        || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
-                        || self.science_road_build_holds(g, pid, cid, plan, head)))
+                }
             })
             && (!careful || self.queue_claim_open(g, SEA_SCOUT_CLAIM, cid))
     }
@@ -404,7 +397,6 @@ impl AdvancedAi {
             || !self.base.contact_gap_open(g, pid)
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
-            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
         {
             return;
@@ -412,7 +404,7 @@ impl AdvancedAi {
         let claim = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|cid| self.sea_scout_may_claim(g, pid, plan, *cid))
+            .filter(|cid| self.sea_scout_may_claim(g, plan, *cid))
             .filter_map(|cid| {
                 let unit = self.base.best_naval_recon(g, pid, cid)?;
                 let item = Item::Unit {
