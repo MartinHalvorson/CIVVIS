@@ -134,11 +134,25 @@ def _shorten(code: str) -> str:
     return _ASSIGN.sub(_ungroup, code)
 
 
+def _links(m: Module):
+    """One compact run of function and signature numbers per contiguous span."""
+    run = []
+    start = 0
+    for slot, index in sorted(m.table.items()):
+        # Bound each constructor independently of the number of table entries.
+        if run and (slot != start + len(run) or len(run) >= 1024):
+            yield f"D.link({start},{{{','.join(run)}}})\n"
+            run.clear()
+        if not run:
+            start = slot
+        run.append(f"{index},{m.type_ids[m.signatures[index]]}")
+    if run:
+        yield f"D.link({start},{{{','.join(run)}}})\n"
+
+
 def _chunks(m: Module):
     own = natives(m)
     yield from _image(m)
-    for i, j in m.table.items():
-        yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -162,6 +176,8 @@ def _chunks(m: Module):
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
         if i in own:
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
+    # Finalize aliases and native wrappers before resolving any indirect call.
+    yield from _links(m)
 
 
 def _pages(m: Module):
@@ -208,7 +224,13 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+function CivvisPlannerImage.link(slot,entries)
+    for k=1,#entries,2 do
+        targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
+        slot=slot+1
+    end
+end
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil

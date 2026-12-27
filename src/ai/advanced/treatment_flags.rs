@@ -785,6 +785,11 @@ impl AdvancedAi {
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
         queue_production_cards => enable_queue_production_cards, disable_queue_production_cards;
+        /// Opt-in gene `racer-names-the-likely-winner`: a racing seat that
+        /// cannot win World Leader casts its free vote for the likely winner;
+        /// see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and
+        /// `advanced/diplomacy/live_world_leader.rs`.
+        racer_names_the_likely_winner => enable_racer_names_the_likely_winner, disable_racer_names_the_likely_winner;
         /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
         /// Congress points spends its Favor on every resolution and repeats
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
