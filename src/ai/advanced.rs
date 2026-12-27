@@ -8572,6 +8572,11 @@ pub struct AdvancedAi {
     /// stronger lead gate, legal-pad routing, research funnel, and live
     /// launch-chain estimate. Opt-in gene `science-victory-drive-2`.
     science_victory_drive_2: bool,
+    /// `science-drive-builds-parallel-industry`: unlocks Science-drive
+    /// industrial bonuses at Apprenticeship and extends 65% of the industrial
+    /// chain bonus to the 2nd highest-Production / 2nd Spaceport city (4+
+    /// cities). See `advanced/science_victory_drive.rs`. Off by default.
+    science_drive_builds_parallel_industry: bool,
     /// `science_victory_drive`'s state while the seat is driving: since
     /// when, the last reading of the field, and the launch city.
     science_drive: Option<ScienceDrive>,

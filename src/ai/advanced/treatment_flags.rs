@@ -1610,6 +1610,9 @@ impl AdvancedAi {
         /// lever does. Filed above the markers: the append-point check reads a
         /// method line's first identifier.
         science_victory_drive => enable_science_victory_drive, disable_science_victory_drive;
+        /// Opt-in gene `science-drive-builds-parallel-industry`; see
+        /// `advanced/science_victory_drive.rs`.
+        science_drive_builds_parallel_industry => enable_science_drive_builds_parallel_industry, disable_science_drive_builds_parallel_industry;
         /// Wait only on a two-turn node whose final boost trigger is already at
         /// the front of an owned city queue, using the boost as a light tie-break.
         /// Opt-in gene `boost-wait-research-2`.
