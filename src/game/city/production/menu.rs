@@ -494,7 +494,7 @@ impl<'a> Menu<'a> {
                 .requires_building
                 .is_none_or(|building| self.has_whole(building))
             && unit.row.district.is_none_or(|family| {
-                family == crate::name!("city_center") || self.standing().families.contains(family)
+                family == crate::name!("city_center") || self.working().all.contains(family)
             })
             && self.game.player_unit_replacement(self.pid, name) == name
             && (name != crate::name!("spy")

@@ -627,6 +627,36 @@ fn scythian_training_grants_two_bodies_for_one_material_payment() {
 }
 
 #[test]
+fn a_scythian_corps_comes_twice() {
+    let mut game = strategic_game();
+    game.players[0].civ = "Scythia".to_string();
+    game.players[0]
+        .techs
+        .insert(crate::name!("horseback_riding"));
+    let city = game.player_city_ids(0)[0];
+    for pos in std::iter::once(game.cities[&city].pos).chain(game.nbrs(game.cities[&city].pos)) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let corps = Item::Formation {
+        unit: crate::name!("horseman"),
+        formation: 1,
+    };
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 100.0);
+    assert!(game.complete_item(0, city, &corps));
+    let formations: Vec<_> = game
+        .units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == "horseman")
+        .map(|unit| unit.formation)
+        .collect();
+    assert_eq!(formations, [1, 1]);
+}
+
+#[test]
 fn scythian_training_copy_is_not_added_to_a_gold_purchase() {
     let mut game = strategic_game();
     game.players[0].civ = "Scythia".to_string();

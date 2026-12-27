@@ -2682,3 +2682,34 @@ fn a_hills_city_never_shoots_over_mountains_or_wooded_hills() {
         "even a Ranger in a Hills City Center cannot fire through a Mountain"
     );
 }
+
+/// `bee710`: the ground alone stops one, whatever grows on it or is it.
+#[test]
+fn a_sentry_sees_past_every_feature() {
+    let (mut game, origin) = controlled_game(91_020);
+    let blocker = along(&game, origin, 1);
+    let target = along(&game, origin, 2);
+    let scout = game.spawn_unit("scout", 0, origin);
+    let sentry = game.spawn_unit("scout", 0, origin);
+    let learned = &mut game.units.get_mut(&sentry).unwrap().promotions;
+    learned.insert(crate::name!("sentry"));
+    for feature in ["forest", "jungle", "yosemite"] {
+        game.map.tiles.get_mut(&blocker).unwrap().feature = Some(Name::new(feature));
+        let mut game = game.clone();
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(scout).contains(&target),
+            "{feature}"
+        );
+        assert!(
+            game.unit_visible_tiles(sentry).contains(&target),
+            "{feature}"
+        );
+        game.map.tiles.get_mut(&blocker).unwrap().hills = true;
+        game.board_written();
+        assert!(
+            !game.unit_visible_tiles(sentry).contains(&target),
+            "{feature} on a Hill"
+        );
+    }
+}
