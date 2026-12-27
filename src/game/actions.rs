@@ -1011,7 +1011,7 @@ impl Game {
     /// `UNIT_NATURALIST`) retreat to their owner's nearest friendly city rather
     /// than being captured or destroyed when a hostile military unit enters
     /// their tile.
-    fn unit_retreats_when_captured(kind: &str) -> bool {
+    pub(super) fn unit_retreats_when_captured(kind: &str) -> bool {
         matches!(
             kind,
             "rock_band"
@@ -3474,6 +3474,11 @@ impl Game {
         let strategic_payment = self.purchase_resource(cid, unit, formation);
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
+        }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
         }
         let placed = self
             .place_bought_unit(cid, unit)
@@ -6769,7 +6774,8 @@ impl Game {
                 .abilities
                 .bbg_sumer_influence_point_per_alliance_level
                 * self.gilgamesh_alliance_level(pid)
-            + building_effect("influence_points"))
+            + building_effect("influence_points")
+            + self.leader_influence(pid))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
         if self.policy_effect(pid, crate::name!("no_influence")) > 0.0 {

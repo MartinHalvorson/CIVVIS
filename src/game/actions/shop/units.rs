@@ -44,7 +44,7 @@ impl Shop<'_, '_> {
     ) -> Option<f64> {
         let game = self.buyer.game;
         let spec = game.rules.units.get_interned(unit)?;
-        if unit == crate::name!("spy") || formation > 2 {
+        if formation > 2 || unit == crate::name!("spy") && !self.sells_spies(formation, currency) {
             return None;
         }
         // ★ The host's own answer first, for the standard formation the menu
@@ -153,6 +153,14 @@ impl Shop<'_, '_> {
             || (spec.faith_purchasable && is_land_soldier(spec) && self.buyer.faith_buys_soldiers())
             || Game::exalted_goddess_naval(self.buyer.player, spec)
             || Game::aksumite_archaeologist(self.buyer.player, &unit)
+            || unit == crate::name!("spy")
+    }
+
+    /// Nobody buys a Spy with Gold, and only Wu Zetian buys one with Faith.
+    fn sells_spies(&self, formation: u8, currency: Currency) -> bool {
+        currency == Currency::Faith
+            && formation == 0
+            && self.buyer.game.led_by_wu_zetian(self.buyer.pid)
     }
 
     fn model_unit_price(

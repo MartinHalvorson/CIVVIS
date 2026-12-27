@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::ai::{AdvancedAi, Ai, BasicAi};
 use crate::civ6;
 use crate::game::{Action, Game, GameOptions, LeaderPool, PlayOnMode, VictoryConditions};
-use crate::leader_roster;
+use crate::leaders;
 use crate::name::Name;
 use crate::obs::{observation, observation_player_view, observation_spectator};
 use crate::rules::Rules;
@@ -638,7 +638,8 @@ pub struct Params {
     /// Roster used for every major seat the setup did not name explicitly.
     pub leader_pool: LeaderPool,
     /// Civilizations for the leading major seats, in seat order — seat 0 is
-    /// the person's own. Empty is the stock roster; see `Game::seat_civs`.
+    /// the person's own. Empty is the stock roster; see `Game::seat_civs`. A
+    /// leader's name stands for his or her civilization under that leader.
     pub civs: Vec<String>,
     /// A lifecycle supervisor, rather than the browser countdown, owns the
     /// transition after a completed spectator game.
@@ -4378,10 +4379,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.leader_pool = v.available_or_default();
     }
     let selected_pool = p.leader_pool;
-    p.civs.retain(|civ| {
-        leader_roster::entry(civ)
-            .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-    });
+    p.civs.retain(|civ| leaders::offered_in(civ, selected_pool));
     // The two settings a Civ 6 lobby asks for that this protocol could not
     // carry: how hard the rivals play, and who the player is. Both are
     // validated against the live ruleset rather than trusted, because the
@@ -4397,10 +4395,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.civs = civs
             .iter()
             .filter_map(|civ| civ.as_str())
-            .filter(|civ| {
-                leader_roster::entry(civ)
-                    .is_some_and(|entry| entry.available && entry.pool == selected_pool)
-            })
+            .filter(|civ| leaders::offered_in(civ, selected_pool))
             .map(str::to_string)
             .collect();
     }

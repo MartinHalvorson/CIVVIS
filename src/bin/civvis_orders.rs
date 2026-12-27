@@ -4523,7 +4523,9 @@ mod production_hints;
 /// separate, non-mutating order kind: the Lua controller stores them and uses
 /// one only if the corresponding city later raises its production blocker.  A
 /// city with a direct choice is intentionally excluded because replacing its
-/// queue would make the hint race the decision it is meant to follow.
+/// queue would make the hint race the decision it is meant to follow. So is a
+/// city that was given its hint by an earlier look at this turn, while the
+/// queues stand: the controller keeps a hint until the turn ends.
 fn append_next_production_hints(
     ai: &civvis::ai::AdvancedAi,
     planned_game: &civvis::game::Game,
@@ -4551,6 +4553,10 @@ fn append_next_production_hints(
             || orders
                 .iter()
                 .any(|order| order.kind == "produce" && order.subject == Some(city.id))
+            || ai.kept_its_production()
+                && ours
+                    .get(&city.id)
+                    .is_some_and(|lease| deferred_production_hint(lease).is_some())
         {
             continue;
         }

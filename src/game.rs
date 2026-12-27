@@ -10641,7 +10641,9 @@ pub struct GameOptions {
     /// screen picks the person's own civilization here; every seat it does
     /// not name is filled from [`Self::leader_pool`], skipping anything
     /// already chosen so no two majors share an identity by accident. Empty
-    /// uses that pool's stock order.
+    /// uses that pool's stock order. An entry may name a leader instead
+    /// (`Ramses II`, `LEADER_RAMSES`), who then leads his or her civilization
+    /// in that seat: see [`crate::leaders`].
     pub civs: Vec<String>,
     /// Roster from which every unnamed seat is filled. Civilization VI leaders
     /// are the default and the only tier with modeled leader/civilization
@@ -11313,11 +11315,15 @@ pub struct HostMirror {
     /// Our Spies on their way to another city, whom no board shows: the host takes
     /// them off the map until they arrive. They keep their slots.
     pub observed_spies_travelling: Option<i64>,
-    /// Exact Firaxis leader type for mirrored seats. CIVVIS models one leader
-    /// per civilization, while Civ VI can seat alternates and personas; keeping
-    /// the host type separate preserves identity without claiming their rules
-    /// have been folded into the modeled civilization.
+    /// The leader of each seat whose leader is known, by the type of the shipped
+    /// tables. `data/civs.json` names one for each civilization, who plays it in
+    /// a seat missing here. A live board fills this from its host, and a new
+    /// game from the leaders its [`GameOptions::civs`] name.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
+    /// Whether those leaders were picked when this game was set up. Without it a
+    /// seat with a known leader makes the board a live one: see
+    /// [`Game::leaders_come_from_a_host`].
+    pub leaders_were_picked: bool,
     /// The Great Generals, Great Admirals and Comandante Generals on the map,
     /// which help the units beside them. The host shows them to a live board;
     /// a simulated game keeps the list in step with its units
@@ -11919,8 +11925,11 @@ pub(crate) struct LeaderUnit {
     pub(crate) civ: &'static str,
     pub(crate) unit: &'static str,
     pub(crate) replaces: &'static str,
-    /// The leaders with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
-    leaders: &'static [&'static str],
+    /// The leader with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
+    leader: &'static str,
+    /// Whether that is the leader `data/civs.json` gives the civilization, who
+    /// plays it in every game of ours.
+    ours: bool,
 }
 
 /// ⚠ The other leaders train the ORDINARY unit. While our rules gave Harald
@@ -11928,36 +11937,44 @@ pub(crate) struct LeaderUnit {
 /// and Victoria (Age of Steam) the Redcoat and Lincoln the Rough Rider, those seats
 /// could train neither unit: 46 live games offered the unique one 0 times and the
 /// ordinary one on 17,726 city turns, and it was never once built.
+///
+/// The other Teddy Roosevelt has no Rough Riders either: the persona's file takes
+/// them from him. His cities were offered the Cuirassier on 1,174 city-turns.
 pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     LeaderUnit {
         civ: "America",
         unit: "rough_rider",
         replaces: "cuirassier",
-        leaders: &["LEADER_T_ROOSEVELT", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+        leader: "LEADER_T_ROOSEVELT_ROUGHRIDER",
+        ours: false,
     },
     LeaderUnit {
         civ: "Byzantium",
         unit: "tagma",
         replaces: "knight",
-        leaders: &["LEADER_BASIL"],
+        leader: "LEADER_BASIL",
+        ours: true,
     },
     LeaderUnit {
         civ: "England",
         unit: "redcoat",
         replaces: "line_infantry",
-        leaders: &["LEADER_VICTORIA"],
+        leader: "LEADER_VICTORIA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Norway",
         unit: "viking_longship",
         replaces: "galley",
-        leaders: &["LEADER_HARDRADA"],
+        leader: "LEADER_HARDRADA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Ottomans",
         unit: "janissary",
         replaces: "musketman",
-        leaders: &["LEADER_SULEIMAN"],
+        leader: "LEADER_SULEIMAN",
+        ours: true,
     },
 ];
 
@@ -13103,8 +13120,21 @@ impl Game {
         if !player.is_major() {
             return None;
         }
+        // The agenda is the leader's, and only one leader of each has his or hers here.
+        let known = self.observed_leader_types.get(&pid);
+        let first = crate::leaders::who_plays(&player.civ).map(|leader| leader.host);
+        if known.is_some_and(|known| first != Some(known.as_str())) {
+            return None;
+        }
         let civ = self.rules.civs.get(player.civ.as_str())?;
         self.rules.agendas.get(civ.agenda.as_ref()?)
+    }
+
+    /// Whether this is a live board that has named somebody's leader. Such a
+    /// board knows only what its own seat has seen of the others. A game that was
+    /// set up with leaders knows everything, as one without does.
+    pub(crate) fn leaders_come_from_a_host(&self) -> bool {
+        !self.observed_leader_types.is_empty() && !self.leaders_were_picked
     }
 
     /// Whether this leader carries a named preference trait, as the shipped
@@ -14097,13 +14127,11 @@ impl Game {
     /// The unique unit this seat's civilization has but its leader does not, after
     /// the unit it would replace: `(knight, tagma)` for Theodora.
     ///
-    /// `None` for every seat whose host leader is unknown, as in a simulated game,
-    /// except the Byzantine ones [`Self::byzantium_uses_basil_kit`] speaks for.
+    /// Where nobody named a leader, a simulated game plays the one of
+    /// `data/civs.json`, so Lincoln's America trains Cuirassiers there. On a live
+    /// board a rival whose leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
-        if self.observed_leader_types.is_empty() && player.civ != "Byzantium" {
-            return None;
-        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -14111,9 +14139,10 @@ impl Game {
         let fields_it = if row.civ == "Byzantium" {
             self.byzantium_uses_basil_kit(pid)
         } else {
-            self.observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
+            match self.observed_leader_types.get(&pid) {
+                Some(leader) => leader == row.leader,
+                None => row.ours || self.leaders_come_from_a_host(),
+            }
         };
         (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
     }

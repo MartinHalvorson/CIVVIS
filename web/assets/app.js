@@ -9354,10 +9354,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // list's own "Random leader" entry, so the seat has to be real before any
     // of this runs.
     const leaderSelect = document.getElementById("leader");
-    const seatCiv = st.players.find(player => player.id === st.view_player)?.civ || "";
-    if (leaderSelect && seatCiv &&
-        [...leaderSelect.options].some(option => option.value === seatCiv))
-      leaderSelect.value = seatCiv;
+    const seat = st.players.find(player => player.id === st.view_player);
+    // Under a leader's own name, or the civilization's for its usual one.
+    const seatPick = leaderSelect && seat?.civ && [seat.leader, seat.civ].find(pick =>
+      pick && [...leaderSelect.options].some(option => option.value === pick));
+    if (seatPick) leaderSelect.value = seatPick;
     const difficultySelect = document.getElementById("difficulty");
     if (difficultySelect && st.difficulty &&
         [...difficultySelect.options].some(option => option.value === st.difficulty))
@@ -28793,8 +28794,8 @@ function drawDossierWindows(majors, rankById, relationById) {
 // Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
-function civAbilityLine(civ) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+function civAbilityLine(civ, leader) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
   if (!ability?.text) return "";
   return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
 }
@@ -28979,7 +28980,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ, p.leader) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -29548,12 +29549,18 @@ function drawCivTop() {
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
+  const turnWords = `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}`;
+  // On a phone the timeline and its tools open from here (`debugToggleFold`).
+  const timeline = window.debugFoldable?.() === true, shut = timeline && debugFolded();
   const html =
     `<div class="civtop-left">${yields}${meters}${empire ? soloResourceChips(me) : ""}</div>` +
     `<div class="civtop-right">` +
       soloEraChip(me) +
-      `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">` +
-        `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}</span>` +
+      (timeline
+        ? `<button class="civtop-turn civtop-timeline" type="button" onclick="debugToggleFold()" aria-expanded="${!shut}" ` +
+          `title="${shut ? "Open" : "Close"} the timeline: go to another turn, auto-play, or leave Single player">` +
+          `${turnWords}<i aria-hidden="true">${shut ? "▾" : "▴"}</i></button>`
+        : `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">${turnWords}</span>`) +
       `<button class="civtop-btn" type="button" onclick="toggleSound()" ` +
         `title="${soundButtonLabel()}" aria-label="${soundButtonLabel()}" ` +
         `aria-pressed="${soundEnabled}">${soundEnabled ? "♪" : "∅"}</button>` +

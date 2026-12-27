@@ -2244,9 +2244,12 @@ pub struct AdvancedAi {
     /// `player::policy_window`.
     pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
     /// Whether the last frame of this turn left every queue it chose
-    /// standing. Written only by `ai::player::take_turn`, and used up by the
-    /// frame that reads it. See `advanced/standing_production.rs`.
+    /// standing. Written only by `ai::player::take_turn` and the live bridge,
+    /// and used up by the frame that reads it. See
+    /// `advanced/standing_production.rs`.
     pub(crate) production_stands: bool,
+    /// Whether that frame kept them.
+    production_kept: bool,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
