@@ -306,7 +306,7 @@ mod tests {
         crate::game::install_test_district(&mut g, cap, "industrial_zone");
         let iz_pos = g.cities[&cap]
             .districts
-            .get(&crate::name!("industrial_zone"))
+            .get(crate::name!("industrial_zone"))
             .copied()
             .unwrap();
         for nbr in g.nbrs(iz_pos) {
