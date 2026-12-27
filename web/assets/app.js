@@ -29542,7 +29542,9 @@ function civDossier(p, rank, relation) {
         : `<div class="dossier-note"><span class="dossier-empty">No coordinated forces in the field</span></div>`) +
       row("Settlement goal", `${p.cities} of ${plan.desired_cities}`, "Cities held against the cities this plan wants") +
       row("Reassessed", planAge === 0 ? "This turn" : `Turn ${plan.assessed_turn} · ${planAge} ago`)
-    : `<div class="dossier-empty">No published plan. The hierarchical AI reports one from its first turn of a spectated game.</div>`);
+    : `<div class="dossier-empty">${isPerson ? "You decide what this civilization is after."
+      : SPEC ? "No plan yet. A Civ AI reports one from its first turn."
+      : "A rival's plan is hidden while you play. Watch the game to see it."}</div>`);
 
   // --- the victory tracker, at the width the topbar cannot spare
   const tracks = VICTORY_TRACKS
@@ -29562,21 +29564,25 @@ function civDossier(p, rank, relation) {
     : p.open_borders_to_me ? "They granted"
     : p.my_open_borders_to_them ? `${whom === "you" ? "You" : whom} granted`
     : "Closed";
-  const opinion = +p.opinion_of_me || 0;
+  // The figure of the Diplomacy screen. The agenda's part alone stood here under
+  // the same name: -3 of somebody at war, and -100 there.
+  const agendaOpinion = +p.opinion_of_me || 0, opinion = +(p.relationship_opinion_of_me ?? agendaOpinion) || 0;
   const diplomacy =
     row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
     (!toward ? "" :
       row(`Opinion of ${whom}`, `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
-        `From +15 they approve of ${whom}, from -15 they disapprove`) +
+        `From -100 to +100, all told: war or friendship, Grievances, an embassy, and ${agendaOpinion > 0 ? "+" : ""}${exactStat(agendaOpinion)} from their agenda. ` +
+        `From +15 on that agenda they approve of ${whom}, from -15 they disapprove`) +
       row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
         `Grievances ${whom} ${whom === "you" ? "hold" : "holds"} against them ↔ grievances they hold against ${whom}`) +
       row("Open borders", borders)) +
     (wars.length
       ? `<div class="dossier-note">${wars.slice(0, 3).map(war =>
-          `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turns ago · ` +
-          `${war.units} units and ${war.cities} cities lost">⚔ ${civName(war.enemy)} · ${war.turns}t</span>`).join("")}</div>`
+          `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turn${war.turns === 1 ? "" : "s"} ago · ` +
+          `lost ${war.units} unit${war.units === 1 ? "" : "s"} and ${war.cities} cit${war.cities === 1 ? "y" : "ies"}">⚔ ${civName(war.enemy)} · ${war.turns} turn${war.turns === 1 ? "" : "s"}</span>`).join("")}` +
+          `${wars.length > 3 ? ` <span class="dossier-empty">+${wars.length - 3} more</span>` : ""}</div>`
       : `<div class="dossier-note"><span class="dossier-empty">At peace with the world</span></div>`);
 
   // --- the empire behind the ribbon's four-glyph columns
