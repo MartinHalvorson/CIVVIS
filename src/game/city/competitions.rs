@@ -15,6 +15,8 @@
 use super::*;
 
 #[cfg(test)]
+mod aid_answer_tests;
+#[cfg(test)]
 mod aid_war_tests;
 mod station;
 mod world_games;
@@ -158,8 +160,13 @@ impl Game {
     ///
     /// One draw a request, at those two rates and the same for every chair, so
     /// it holds for as long as the request runs.
+    ///
+    /// The board draws. A seat's own view has a seed of its own, a new one every
+    /// turn, and holds only the requests the board says it answers
+    /// ([`Self::aid_requests_shown_to`]), so there is nothing left to draw.
     fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
-        if !self.sends_no_aid_gift(pid)
+        if self.observed_by == Some(pid)
+            || !self.sends_no_aid_gift(pid)
             // A field that contests the leader answers every request once the
             // leader holds twelve points.
             || self.contests_the_leader(pid, 12)
@@ -184,6 +191,21 @@ impl Game {
         draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         (draw ^ (draw >> 31)) % 100 >= answered_pct
+    }
+
+    /// The Aid Requests on `pid`'s own view: all of them, less those a
+    /// calibrated rival seat leaves alone.
+    ///
+    /// Drawn on the view too, the plan and the board agreed only by chance.
+    /// Rivals planned Send Aid for requests they had left, 27 refused orders a
+    /// Deity game and a turn planned again for each, and on most turns had no
+    /// project to plan for one they were to answer.
+    pub(in crate::game) fn aid_requests_shown_to(&self, pid: usize) -> Vec<Competition> {
+        self.aid_requests
+            .iter()
+            .filter(|running| !self.leaves_the_aid_request(pid, running))
+            .cloned()
+            .collect()
     }
 
     /// The competitions CIVVIS can seat itself, with the Diplomatic Victory
