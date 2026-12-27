@@ -37923,7 +37923,9 @@ function turnBlockers() {
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
       detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
-  const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
+  // An offer the player cannot take as things stand, for want of the Gold, waits on the
+  // Diplomacy screen until it lapses. It is no question to hold the turn for.
+  const replies = legal("accept_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
       button: "Answer proposal",
@@ -38279,11 +38281,8 @@ function actionOptionsFor(next) {
   }
   if (kind === "deal") {
     const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-    const deals = new Map();
-    for (const reply of replies) {
-      if (!deals.has(reply.deal)) deals.set(reply.deal, []);
-      deals.get(reply.deal).push(reply);
-    }
+    const deals = new Map(legalFor("accept_deal").map(reply => [reply.deal, []]));
+    for (const reply of replies) deals.get(reply.deal)?.push(reply);
     let h = "";
     for (const [id, actions] of deals) {
       const pending = (state.pending_deals || []).find(deal => deal.id === id);

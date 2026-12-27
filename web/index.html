@@ -2712,7 +2712,7 @@
   .empire-slot-diplomatic { --slot: #76cde4; }
   .empire-slot-wildcard { --slot: #c49be8; }
   .empire-card[class*="empire-slot-"] { border-left: 3px solid var(--slot); }
-  .empire-meter { display: flex; align-items: center; gap: 8px; font-size: var(--type-secondary); color: var(--muted); }
+  .empire-meter { font-size: var(--type-secondary); color: var(--muted); }
   .empire-meter b { color: var(--text); font-variant-numeric: tabular-nums; }
   .cs-gain { color: var(--muted); }
   .cs-gain.has { color: #c1cfc9; }
@@ -7178,6 +7178,16 @@
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
+    /* The bar has room for three yields beside the turn: Gold is what a
+       purchase and a deal are weighed against, so it leads, and stays in view
+       over Quick Deals. One that does not fit wraps out of sight whole: +109
+       cut to +10 is worse than nothing. */
+    body.civ6-frame .civtop-left { flex: 1; flex-wrap: wrap; align-content: flex-start; height: 23px; gap: 14px 4px; }
+    body.civ6-frame .civtop-yield { box-sizing: border-box; height: 23px; padding: 3px 6px; gap: 3px; }
+    body.civ6-frame .civtop-gold { order: -1; }
+    body.civ6-frame .civtop-turn b + small { display: none; }
+    body.civ6-frame #trade { top: 42px; }
+    :is(#pedia, #tree, #empire, #diplomacy, #trade) .ghost { flex: none; white-space: nowrap; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
     #site-pick button { flex: none; min-height: 40px; }
