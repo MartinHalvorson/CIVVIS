@@ -277,9 +277,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.task == "record":
         commit = args.commit or subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, check=True,
                                                capture_output=True, text=True).stdout.strip()
-        import twin_fuzz_tmp  # TEMPORARY, for one run of this draft: instead of the record
-        twin_fuzz_tmp.check(args.binary, args.games, args.jobs, 40000, 900)
-        return 0
         made = record(args.binary, args.games, commit, args.jobs)
         with gzip.open(args.out, "wt", encoding="utf-8") as sink:
             json.dump(made, sink, separators=(",", ":"))
