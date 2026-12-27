@@ -443,8 +443,9 @@ fn idle_trade_claim_city_passes_zone_claim_to_next_producer() {
     frozen.enable_trade_district_follows_the_campus();
     frozen.rival_rules_frozen = true;
     frozen.claim_producer_zone(&mut frozen_game, 0, &plan);
-    assert!(
-        is_zone(&frozen_game, &head(&frozen_game, top)),
+    assert_eq!(
+        head(&frozen_game, top),
+        Some(building("workshop")),
         "frozen controller preserves prior behavior on top producer"
     );
 
