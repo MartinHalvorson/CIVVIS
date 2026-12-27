@@ -90,7 +90,17 @@ mod tests {
         }
         let cap = g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
         g.found_city_for(1, crate::hex::offset_to_axial(24, 10), None);
-        crate::game::install_test_district(&mut g, cap, "industrial_zone");
+        let iz = crate::game::install_test_district(&mut g, cap, "industrial_zone");
+        for n in crate::hex::neighbors(iz) {
+            if g.city_at(n).is_none() {
+                if let Some(tile) = g.map.tiles.get_mut(&n) {
+                    if tile.district.is_none() {
+                        tile.hills = true;
+                        tile.improvement = Some(crate::name!("mine"));
+                    }
+                }
+            }
+        }
         for uid in g.player_unit_ids(0) {
             g.remove_unit(uid);
         }
