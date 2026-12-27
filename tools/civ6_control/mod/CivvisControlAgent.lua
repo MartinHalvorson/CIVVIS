@@ -2823,6 +2823,7 @@ CivvisMajorProduction = function()
 	return out;
 end;
 
+-- BEGIN mirror totals
 function CivvisK.unitTotals(subject)
 	local tally = { unit_count = 0, military_unit_count = 0 };
 	for _, unit in subject:GetUnits():Members() do
@@ -2892,7 +2893,7 @@ function CivvisK.mirrorCities(subject, row)
 	end
 end
 
-function CivvisK.mirrorStandings(pid, turn, frame, alive, stats, rivals, publicEmpireStats, suzerains)
+function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, suzerains)
 	local public = { [pid] = stats };
 	for _, rival in ipairs(rivals) do public[rival.player] = rival.public_stats; end
 	local rows, living = {}, {};
@@ -2938,8 +2939,9 @@ function CivvisK.mirrorStandings(pid, turn, frame, alive, stats, rivals, publicE
 		local id = try(function() return player:GetID(); end, nil);
 		if id and not living[id] then pcall(record, id, player); end
 	end
-	emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows });
+	return rows;
 end
+-- END mirror totals
 
 -- What a rival AI mod is thinking, read every 5th turn for the `turn` record
 -- (operator 2026-12-06: "please get real strategy working correctly so we can
@@ -10772,6 +10774,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- compare without learning where the underlying cities, Wonders or weapons
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
+	-- BEGIN public totals
 	local wonderBuildingIndices = {};
 	for building in GameInfo.Buildings() do
 		if building.IsWonder then
@@ -10879,6 +10882,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end
 		return stats;
 	end
+	-- END public totals
 
 	local cities = {};
 	-- Firaxis leaves a Trader unit on the map while it travels, so its position
@@ -13406,7 +13410,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
 	if eventKind == nil and cfg.SoloEmbedded ~= true then
 		CivvisK.guard(function()
-			CivvisK.mirrorStandings(pid, turn, frame, aliveMajors, publicStats, rivals, publicEmpireStats, suzerainCounts);
+			local rows = CivvisK.mirrorStandings(pid, aliveMajors, publicStats, rivals, publicEmpireStats, suzerainCounts);
+			emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows });
 		end);
 	end
 	emit(eventKind or "state", {

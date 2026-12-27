@@ -3564,6 +3564,54 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
         self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
         self.assertEqual(ET.fromstring(xml).tag, "Context")
 
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_dev_playtesting_shares_empire_totals_but_keeps_the_persons_map(self) -> None:
+        import subprocess
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        other = self.install(dict(asked, HotseatPersonName="guest"))
+        self.assertNotIn("function CivvisK.mirrorStandings", (other / self.FILES[0]).read_text())
+        out = self.install(dict(asked, HotseatPersonName="Dev"))
+        # Run the installed context. An unmet player's Production changes
+        # without a single change to the board that the person sees.
+        probe = """
+local p = CivvisPersonBoard
+local production = 25
+local city = {GetYield = function() return production end,
+    GetBuildings = function() return {} end, GetPopulation = function() return 5 end}
+local function collection(items) return {Members = function() return ipairs(items) end} end
+Game = {GetCurrentGameTurn = function() return 12 end}
+GameInfo = {Buildings = function() return ipairs({}) end}
+YieldTypes = {PRODUCTION = 1, FOOD = 2}
+PlayerManager = {GetAliveMajorIDs = function() return {0, 1} end,
+    GetAliveMinors = function() return {} end}
+Players = {}
+for i = 0, 1 do
+    Players[i] = {GetID = function() return i end,
+        GetCities = function() return collection(i == 0 and {} or {city, city}) end,
+        GetUnits = function() return collection({}) end}
+end
+p.plots = function() return {}, 4, 4, 0 end
+local events = {}
+p.emit = function(run, kind, fields)
+    if run == p.run(0) then events[#events + 1] = {kind, fields} end
+end
+local function check(frame)
+    assert(p.publish(0, "test"))
+    local report, board = events[#events - 2], events[#events - 1]
+    assert(report[1] == "mirror_standings" and board[1] == "state")
+    assert(report[2].frame == frame and board[2].frame == frame and report[2].turn == 12)
+    assert(report[2].rows[2].production == 2 * production and report[2].rows[2].cities == 2)
+    assert(#board[2].rivals == 0 and board[2].rows == nil)
+    assert(not p.publish(0, "unchanged"))
+end
+check(0)
+production = 31.5
+check(1)
+"""
+        subprocess.run(["lua5.1", "-"], input=(out / self.FILES[0]).read_text() + "\n" + probe,
+                       text=True, check=True)
+
     def test_the_script_holds_no_call_that_plays(self) -> None:
         # What it may call is in mod/person_board_test.lua (it is handed
         # nothing else); this names what must never be written into it.

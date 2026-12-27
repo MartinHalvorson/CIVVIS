@@ -52,7 +52,8 @@ shows only cities the seat has discovered.
 The control agent writes `mirror_standings` before the corresponding `state`.
 The display pairs them by seat, turn and frame. The report carries no unit
 or city locations. Neither the decision board nor a normal game loaded from
-a save uses it. The separate personal hotseat board retains its own fog.
+a save uses it. The [Dev Playtesting mirror](CIV6_HOTSEAT_MIRROR.md#dev-playtesting)
+uses the same totals alongside the human seat's map.
 
 Older recordings use full yields from `public_stats` when present. If a
 rival's Production is missing, the mirror can use that turn's
