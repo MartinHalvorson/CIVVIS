@@ -69,10 +69,15 @@ def _literal(data: bytes) -> str:
 # little-endian words holding small numbers. Give each a printable two-byte
 # spelling. A literal tilde has its own entry so even a string of codes is
 # unambiguous. Keep the table and the encoder on the same list of bytes.
-_RUN = re.compile(rb"\x00{2,63}|\xff{2,17}|[\x01-\x0f]\x00{3}|~")
-_BLOCKS = ([bytes(n) for n in range(2, 64)] + [b"\xff" * n for n in range(2, 18)]
-           + [bytes([n, 0, 0, 0]) for n in range(1, 16)] + [b"~"])
-_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), strict=True)}
+# Reserve long runs first. Most other runs fit in 32 zero bytes or eight
+# 0xff bytes, leaving space for four-byte integers through 51. Skip both
+# characters that need escaping even in the most common codes.
+_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}|~")
+_BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
+           + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
+           + [n.to_bytes(4, "little") for n in range(1, 52)] + [b"~"])
+_CODES = [c for c in range(32, 127) if c not in b'"\\']
+_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, _CODES, strict=True)}
 
 
 def _image(m: Module):
