@@ -22,10 +22,8 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
     }
     g.current = 0;
     g.turn = 160;
-    let s0 = g.spawn_test_unit("settler", 0, (4, 8));
-    g.apply(0, &Action::FoundCity { unit: s0 }).unwrap();
-    let s1 = g.spawn_test_unit("settler", 1, (26, 8));
-    g.apply(1, &Action::FoundCity { unit: s1 }).unwrap();
+    g.found_city_for(0, (4, 8), None);
+    g.found_city_for(1, (26, 8), None);
     let cap = g.player_city_ids(0)[0];
 
     let hub_pos = (5, 8);

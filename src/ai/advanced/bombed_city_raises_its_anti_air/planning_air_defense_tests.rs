@@ -24,12 +24,9 @@ fn air_board() -> (Game, u32, u32, StrategicPlan) {
     g.current = 0;
     g.turn = 180;
     g.world_era = 6;
-    let s0 = g.spawn_test_unit("settler", 0, (4, 8));
-    g.apply(0, &Action::FoundCity { unit: s0 }).unwrap();
-    let s1 = g.spawn_test_unit("settler", 0, (12, 8));
-    g.apply(0, &Action::FoundCity { unit: s1 }).unwrap();
-    let s2 = g.spawn_test_unit("settler", 1, (26, 8));
-    g.apply(1, &Action::FoundCity { unit: s2 }).unwrap();
+    g.found_city_for(0, (4, 8), None);
+    g.found_city_for(0, (12, 8), None);
+    g.found_city_for(1, (26, 8), None);
 
     let cap = g.player_city_ids(0)[0];
     let second = g.player_city_ids(0)[1];
