@@ -14,7 +14,11 @@
 //! 120 later shots were held back for it. The seat a person watches never
 //! reports one of its own moves out of view: 0 of 43,204 over 20 games.
 
-use super::{own_unit, Readback};
+use super::{
+    at_war_with, foreign_city_at, foreign_units_by_owner, host_move_postconditions::same_seat,
+    own_unit, Readback,
+};
+use civvis::mirror::{StateSnapshot, StateUnit};
 use serde_json::Value;
 
 fn says(event: &Value, key: &str, want: i64) -> bool {
@@ -44,7 +48,7 @@ pub(super) fn could_have_landed(check: &Readback<'_>, unit: i64, harmed: bool) -
         return false;
     };
     let (turn, verb, evidence) = (check.turn, check.verb(), check.evidence);
-    if !harmed && verb != "ATTACK" {
+    if !harmed && !matches!(verb, "ATTACK" | "RANGE_ATTACK") {
         return false;
     }
     let this_turn = |event: &&Value| says(event, "turn", i64::from(turn));
@@ -56,30 +60,47 @@ pub(super) fn could_have_landed(check: &Readback<'_>, unit: i64, harmed: bool) -
                 && says(event, "x", i64::from(x))
                 && says(event, "y", i64::from(y))
         })
-        && (harmed || traded_damage(check, unit, (x, y)))
+        && (harmed || intermediate_damage(check, unit, (x, y)))
 }
 
 /// Island Plates, turn 52. A Guru went from 100 HP to 68 and back to
 /// 100 before the next turn. The Apostle spent its attack and lost 20 HP.
 /// The next frame of the same turn saw both losses. Without a combat
 /// event the blow remains unproven, so leave it out of the refusal count.
-fn traded_damage(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
+fn intermediate_damage(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
     let before = check.before;
-    let Some(next) = check.later.states.iter().find(|s| {
+    let mut frames = check.later.states.iter().filter(|s| {
         s.turn == check.turn
             && s.frame.saturating_sub(before.frame) == 1
             && s.seat.local_player == before.seat.local_player
-    }) else {
+    });
+    let Some(next) = frames.next() else {
         return false;
     };
     let (Some(was), Some(now)) = (own_unit(before, unit), own_unit(next, unit)) else {
         return false;
     };
-    if was.kind != now.kind
-        || was.attacks_remaining != Some(1)
-        || now.attacks_remaining != Some(0)
-        || !(now.hp > 0.0 && now.hp < was.hp)
+    if was.kind != now.kind || was.attacks_remaining != Some(1) || now.attacks_remaining != Some(0)
     {
+        return false;
+    }
+    if check.verb() == "RANGE_ATTACK" {
+        return frames.next().is_none()
+            && before.turn == check.turn
+            && check.after.turn.checked_sub(1) == Some(check.turn)
+            && check.after.frame == 0
+            && same_seat(&before.seat, &next.seat)
+            && same_seat(&before.seat, &check.after.seat)
+            && before.seat.local_player >= 0
+            && unit > 0
+            && !was.kind.is_empty()
+            && (was.x, was.y) == (now.x, now.y)
+            && was.hp > 0.0
+            && now.hp == was.hp
+            && lone_shot(check, unit, pos)
+            && recovered_target(check, next, pos);
+    }
+    if !(now.hp > 0.0 && now.hp < was.hp) {
         return false;
     }
     // Rival unit ids are local to their owner. Losing sight of a unit,
@@ -101,4 +122,54 @@ fn traded_damage(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
         }
     }
     false
+}
+
+/// Ranged shots leave the shooter unharmed. Require a single matching
+/// request and no competing order for this shooter or this target.
+fn lone_shot(check: &Readback<'_>, unit: i64, pos: (i32, i32)) -> bool {
+    let mut orders = check
+        .later
+        .same_turn_orders
+        .iter()
+        .filter(|o| match o.kind.as_str() {
+            "unit" => o.subject == Some(unit) || o.pos == Some(pos),
+            "city_strike" | "district_strike" | "encampment_strike" | "wmd_strike" => {
+                o.pos == Some(pos)
+            }
+            _ => false,
+        });
+    orders.next() == Some(check.order)
+        && orders.next().is_none()
+        && !check.events("order_refused").any(|e| e["unit"] == unit)
+        && check
+            .events("strike")
+            .filter(|e| e["unit"] == unit || (e["x"] == pos.0 && e["y"] == pos.1))
+            .count()
+            == 1
+}
+
+fn sole_defender(state: &StateSnapshot, pos: (i32, i32)) -> Option<(i64, &StateUnit)> {
+    let mut present = foreign_units_by_owner(state).filter(|(_, u)| (u.x, u.y) == pos);
+    let (owner, unit) = present.next()?;
+    (present.next().is_none()
+        && owner != i64::from(state.seat.local_player)
+        && at_war_with(state, owner) == Some(true)
+        && foreign_city_at(state, pos).is_none())
+    .then_some((owner, unit))
+}
+
+/// A Crossbowman hit Rome's Heavy Chariot at (13, 11) for 42 HP on
+/// turn 70. Rome promoted it before the next board, masking the loss.
+fn recovered_target(check: &Readback<'_>, next: &StateSnapshot, pos: (i32, i32)) -> bool {
+    let Some((owner, target)) = sole_defender(check.before, pos) else {
+        return false;
+    };
+    let hp = |s| {
+        let (player, u) = sole_defender(s, pos)?;
+        (player == owner && u.id == target.id && u.kind == target.kind).then_some(u.hp)
+    };
+    target.id > 0
+        && !target.kind.is_empty()
+        && hp(next).is_some_and(|health| health > 0.0 && health < target.hp)
+        && hp(check.after).is_some_and(|health| health >= target.hp)
 }

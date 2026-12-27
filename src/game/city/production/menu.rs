@@ -113,7 +113,7 @@ struct StandingDistricts {
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameList<16>,
-    /// Without those an enemy unit stands on.
+    /// Without those an enemy that can fight stands on.
     unoccupied: NameList<16>,
 }
 
@@ -173,6 +173,9 @@ impl Game {
         if self.city_has_fallout(menu.city) {
             items.retain(|item| !self.contamination_stops(menu.city, item));
         }
+        if self.city_ground_is_held(menu.city) {
+            items.retain(|item| !self.enemy_stops(menu.city, item));
+        }
         items
     }
 }
@@ -222,6 +225,7 @@ impl<'a> Menu<'a> {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
         if !self.allows(item)
             || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+            || game.enemy_stops(self.city, item)
         {
             return false;
         }
@@ -584,7 +588,6 @@ impl<'a> Menu<'a> {
 
     fn working_districts(&self) -> WorkingDistricts {
         let game = self.game;
-        let at_war = game.war_mask_cached(self.pid) != Some(0);
         let mut working = WorkingDistricts {
             all: NameList::new(),
             unoccupied: NameList::new(),
@@ -596,12 +599,7 @@ impl<'a> Menu<'a> {
                     continue;
                 }
                 working.all.push(family);
-                let occupied = at_war
-                    && game.unit_ids_at(pos).iter().any(|unit| {
-                        let owner = game.units[unit].owner;
-                        owner != self.pid && game.is_at_war(self.pid, owner)
-                    });
-                if !occupied {
+                if !game.enemy_holds(self.pid, pos) {
                     working.unoccupied.push(family);
                 }
             }
