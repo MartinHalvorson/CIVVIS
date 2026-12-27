@@ -38213,7 +38213,7 @@ function actionOptionsFor(next) {
           : `send(${JSON.stringify(entry.sites[0])})`,
         title: several ? "Several tiles could take it — choose one on the map"
           : `Produce ${name} in ${city ? city.name : "this city"}${orderWords(entry.sites[0])}`});
-    }).join("") + actionMore(entries.length, screen, `${city ? city.name : "City"} — city screen`);
+    }).join("") + actionMore(entries.length, `openCityScreen(${cityId})`, `${city ? city.name : "City"} — city screen`);
   }
   if (kind === "units") {
     const waiting = unitsNeedingOrders();
