@@ -299,9 +299,11 @@ mod tests {
 
     fn mountain_city_fixture(pop: i32) -> (Game, u32, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_932, 200, 0, false);
+        g.units.clear();
         g.turn = 140;
-        let cap = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cap].pos;
+        let cap_pos = crate::hex::offset_to_axial(8, 8);
+        let cap = g.found_city_for(0, cap_pos, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(18, 8), None);
         g.cities.get_mut(&cap).unwrap().pop = pop;
         g.players[0]
             .civics
@@ -320,6 +322,9 @@ mod tests {
                 tile.resource = None;
                 tile.improvement = None;
                 tile.district = None;
+            }
+            if !g.cities[&cap].owned_tiles.contains(&p) {
+                g.cities.get_mut(&cap).unwrap().owned_tiles.push(p);
             }
         }
         if let Some(tile) = g.map.tiles.get_mut(&staging) {
