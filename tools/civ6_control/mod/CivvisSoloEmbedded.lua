@@ -177,7 +177,7 @@ do
 		local stuck, stuckAt = 0, 0;
 		local function fail(seat, reason, waited)
 			if not live() then return; end
-			local w, open = workers[seat], X.CivvisSoloOpen;
+			local w = workers[seat];
 			-- Each of these kept the person waiting for most of a minute, so
 			-- the third in a row is the last for everybody.
 			if waited then stuck, stuckAt = now - stuckAt > 10 and 1 or stuck + 1, now; end
@@ -188,7 +188,8 @@ do
 			w.back, w.whole, missed[seat] = now + w.failures ^ 3, true, now;
 			rest();
 			diagnostic(string.format("%s seat=%d turn=%d again=%d", reason, seat, now, w.back), "missed turn");
-			if open and open.seat == seat and not open.close then pcall(X.CivvisSoloClose, seat, "planner"); end
+			-- This leaves another seat's turn alone, and one already closing.
+			pcall(X.CivvisSoloClose, seat, "planner");
 		end
 
 		-- Stop at a regular checkpoint even if the UI clock has only
@@ -301,7 +302,12 @@ do
 				return open and open.seat == seat and open.turn == turn and open.close == "agent";
 			end
 			function port.emit(kind, payload, line, queued)
-				if not port.live() or kind == "await" or payload.terminal_snapshot then return; end
+				if not live() or kind == "await" or payload.terminal_snapshot then return; end
+				if kind == "seat" then
+					if payload.local_player ~= seat then stop("wrong seat"); return; end
+					w.seat = line;
+				end
+				if resting(seat) then return; end
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
@@ -338,10 +344,6 @@ do
 							seat, payload.turn, payload.queued, payload.applied, payload.refused,
 							w.releaseTurn == payload.turn and w.released or 0));
 					end);
-				end
-				if kind == "seat" then
-					if payload.local_player ~= seat then stop("wrong seat"); return; end
-					w.seat = line;
 				end
 				if unread[kind] then return; end
 				w.bytes = w.bytes + #line;

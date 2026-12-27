@@ -81,10 +81,19 @@ fn plain(row: &Value) -> serde_json::Result<StateSnapshot> {
     serde_json::from_str(&row.to_string())
 }
 
-/// What a board says, without the notes on how it was read.
-fn said(mut state: StateSnapshot) -> String {
+/// What a board says, without the notes on how it was read. The rows of its
+/// maps come in no order, so neither do the words here.
+fn said(mut state: StateSnapshot) -> Vec<String> {
     state.schema_gaps.clear();
-    format!("{state:?}")
+    let mut words: Vec<_> = format!("{state:?}")
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(['{', '}', '[', ']', '(', ')', ','])
+                .to_string()
+        })
+        .collect();
+    words.sort_unstable();
+    words
 }
 
 #[test]
@@ -118,7 +127,8 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
             }
             refused += 1;
             let got = state_from_json(&changed.to_string());
-            if matches!(&way[..], [Way::Of(key)] if key == "turn" || key == "kind") {
+            let needed = ["turn", "kind", "cities", "units"];
+            if matches!(&way[..], [Way::Of(key)] if needed.contains(&key.as_str())) {
                 assert!(got.is_err(), "{way:?} {value}");
                 continue;
             }
@@ -137,6 +147,12 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
                     from -= 1;
                 }
             }
+            if let Some(at) = way
+                .iter()
+                .position(|step| matches!(step, Way::Of(key) if WHOLE.contains(&key.as_str())))
+            {
+                from = from.min(at + 1);
+            }
             let want = (1..=from)
                 .rev()
                 .find_map(|end| plain(&without(&changed, &way[..end])).ok())
@@ -148,11 +164,27 @@ fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
                     .any(|gap| gap.starts_with("schema:odd state.")),
                 "{way:?} {value}: said nowhere"
             );
-            assert_eq!(said(got), said(want), "{way:?} {value}");
+            assert!(said(got) == said(want), "{way:?} {value}");
         }
     }
     assert!(refused > 200 && fitting > 200, "{refused} {fitting}");
 }
+
+/// The maps `map_or_empty_sequence` reads. serde refuses one as a whole and
+/// does not say which of its values it was.
+const WHOLE: [&str; 11] = [
+    "our_tradeable_resources",
+    "tradeable_strategics",
+    "inspiration_progress",
+    "historic_moments",
+    "great_person_points",
+    "great_person_points_per_turn",
+    "strategic_resources",
+    "luxury_counts",
+    "strategic_resource_income",
+    "great_person_costs",
+    "great_person_offers",
+];
 
 /// `CIVVIS_ODD_ROWS=1` in the build tries every value at every field.
 const STRIDE: usize = if option_env!("CIVVIS_ODD_ROWS").is_some() {
@@ -250,17 +282,19 @@ fn only_a_row_of_that_kind_is_mended() {
         r#"{"kind":"state","frame":0}"#,
         r#"{"kind":"state","turn":-1}"#,
         r#"{"kind":"state","turn":5,"units":[{"id":1"#,
-        r#"{"kind":"state","turn":5,"units":inf}"#,
+        r#"{"kind":"state","turn":5,"gold":inf}"#,
+        r#"{"kind":"state","turn":5,"units":3}"#,
+        r#"{"kind":"state","turn":5,"cities":{"1":{},"3":{}}}"#,
         r#"["kind","state"]"#,
         "",
     ] {
         assert!(state_from_json(line).is_err(), "{line}");
     }
-    let mended = state_from_json(r#"{ "kind" : "state" , "units" : 3 , "turn" : 5 }"#).unwrap();
+    let mended = state_from_json(r#"{ "kind" : "state" , "minors" : 3 , "turn" : 5 }"#).unwrap();
     assert_eq!(
         (mended.turn, mended.schema_gaps),
-        (5, vec!["schema:odd state.units".to_string()])
+        (5, vec!["schema:odd state.minors".to_string()])
     );
-    let last = state_from_json(r#"{"kind":"state","turn":5 , "units":3 }"#).unwrap();
+    let last = state_from_json(r#"{"kind":"state","turn":5 , "minors":3 }"#).unwrap();
     assert_eq!(last.turn, 5);
 }

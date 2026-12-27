@@ -39,8 +39,14 @@ on saves without the setting. The desktop app always keeps the full review.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
-cannot load, loses the turn or exceeds its limits, the mod returns control
-to Civ VI. **CIVVIS stopped** reports the reason. Reload to try again.
+fails in one opponent's turn, that turn ends as it stands. The opponent has a
+new planner on its next turn, which gets the whole known map as after a
+load. One that fails again belongs to Civ VI and the Workshop priorities for
+8 turns, then for 27, then for 64. **CIVVIS partial** says so, and the other
+opponents keep their planners. If the planner cannot load, needs two minutes
+for one turn or keeps the player waiting three times in a row, the mod
+returns control of all opponents to Civ VI. **CIVVIS stopped** reports the
+reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 

@@ -16,9 +16,13 @@ use std::ops::Range;
 /// this is no board.
 const ROUNDS: usize = 64;
 
+/// A board without these lists is worse than none: its seat would play on as if
+/// it had lost everything.
+const NEEDED: [&str; 2] = ["cities", "units"];
+
 /// The row of `kind` on `line` without the values a `T` cannot hold, and where
 /// those stood. `None` for another kind of row, for one that is no JSON, and
-/// where the row itself lacks something it needs.
+/// where the row itself lacks something it needs or a list no board can miss.
 pub(super) fn read<T: DeserializeOwned>(line: &str, kind: &str) -> Option<(T, Vec<String>)> {
     let mut row = None;
     let gone = repair(line, kind, &mut |text| {
@@ -51,6 +55,9 @@ fn repair(
             return None;
         }
         let odd = Part::at(&text, error.column())?;
+        if matches!(&odd.path[..], [Step::Key(key)] if NEEDED.contains(&key.as_str())) {
+            return None;
+        }
         // A type that is wrong once is wrong on every row of the list, and so is
         // a number below zero where none may be. Anything else is this one's.
         let sort = Sort::of(&text.as_bytes()[odd.value.clone()]);

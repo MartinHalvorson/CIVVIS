@@ -18,9 +18,11 @@ end
 local function game(mode, quick)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
     local X = {CivvisSoloPlanner="old"}
-    function X.CivvisSoloClose(seat, why)
-        assert(X.CivvisSoloOpen.seat == seat)
-        X.CivvisSoloOpen.close = why
+    function X.CivvisSoloClose(seat, why) -- as CivvisSolo.lua has it
+        local open = X.CivvisSoloOpen
+        if type(open) ~= "table" or open.seat ~= seat then return false end
+        open.close = open.close or why
+        return true
     end
     function X.CivvisRivalsAgent(seat)
         if mode == "unknown" then return "unknown" end
@@ -508,12 +510,14 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
 
     -- Again: this time the game has it for longer, but no more than it.
     trouble(4)
+    local said = #h.log
     for turn = 5, 11 do
         X.CivvisSoloPlanner.turn(nil, turn)
         assert(h.scheduler.rests(1) and rests() and not port.live() and not h.scheduler.rests(2), turn)
         X.CivvisSoloPlanner.turn(1, turn) -- it opens as the computer it is
         assert(rests() and X.CivvisAiFixRest == ",3,1,", X.CivvisAiFixRest)
     end
+    assert(#h.log == said, "a rest is said once")
     X.CivvisSoloPlanner.turn(nil, 12)
     assert(not h.scheduler.rests(1) and not rests() and h.live())
     local waited = failure == "idle" or failure == "watchdog"
@@ -534,5 +538,53 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
     assert(not table.concat(h.log):match("Dido") and not table.concat(h.log):match("private"))
     h.scheduler.shutdown()
     assert(not X.CivvisSoloPlanner and not X.CivvisRivalsEngine)
+end
+
+-- Waits far apart are no slow computer.
+do
+    local h = game()
+    h.again = true
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}, ","))
+    for _, turn in ipairs({50, 80, 110, 140}) do
+        -- Loaded in the middle of a game: this turn began before the engine did.
+        if turn > 50 then h.X.CivvisSoloPlanner.turn(nil, turn) end
+        local open = h.open(1, turn)
+        for _ = 1, 22 do h.frame(2) end
+        assert(open.close == "planner" and h.live() and h.scheduler.rests(1))
+        assert(table.concat(h.log):match("time limit seat=1 turn="..turn.." again="..(turn + 1).."\n"))
+        h.X.CivvisSoloPlanner.turn(nil, turn + 1)
+        assert(not h.scheduler.rests(1))
+    end
+    h.scheduler.shutdown()
+end
+
+-- A rival that speaks out of its turn fails alone. The one whose turn it is
+-- still gets its answer, and its turn stays open.
+do
+    local h = game()
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}, ","))
+    h.X.CivvisSoloPlanner.turn(nil, 2)
+    local open = h.open(2,2)
+    two.send("state", {turn=2})
+    h.response, h.work = "2\t0\t0\n", 3000
+    h.frame()
+    assert(not two.CivvisOrdersReady(2))
+    one.send("state", {turn=2})
+    assert(h.scheduler.rests(1) and not h.scheduler.rests(2) and h.live())
+    for _ = 1, 100 do h.frame() end
+    assert(two.CivvisOrdersReady(2) == 0 and not open.close and not one.CivvisOrdersReady(2))
+    h.scheduler.shutdown()
+end
+
+-- Before the engine has started there is nobody to fail alone.
+do
+    local h = game()
+    local agent = h.agent(1)
+    agent.send("state", {turn=1})
+    assert(not h.live() and h.X.CivvisRivalsEngine == "unexpected board")
+    assert(not h.scheduler.start({1}, ","))
+    h.scheduler.shutdown()
 end
 print("solo_embedded_test: ok")

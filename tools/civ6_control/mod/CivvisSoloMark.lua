@@ -737,8 +737,13 @@ end
 -- frames are the clock an open turn needs: the core publishes almost nothing
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
-local since, seat, peeked, pulsed = nil, nil, 0, 0;
+local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- No frame takes longer than five seconds but the one after the computer
+	-- slept. What it slept is not this seat's waiting.
+	local now = clock();
+	if since ~= nil and now - drawn > 5 then since = since + now - drawn - 5; end
+	drawn = now;
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open);

@@ -667,6 +667,20 @@ for _, fail in ipairs({false, true}) do
 		port.emit("state", {turn=8}, "{}")
 		h.frame(0.1)
 		assert(port.ready(8, 0) == 0 and not port.whole())
+		-- It fails again. Its next turn is an ordinary computer player's, and
+		-- the turn after that is an engine's as ever.
+		setting.response = "broken"
+		port.emit("state", {turn=8, frame=1}, "{}")
+		h.frame(0.1)
+		assert(X.CivvisSoloOpen.close == "planner" and not port.live())
+		frames(h, 30)
+		h.close(1)
+		h.turn = 9
+		h.toFirst()
+		assert(not X.CivvisSoloOpen and h.slot[1] == 1 and not plays(1) and h.localPlayer == 0)
+		assert(X.CivvisAiFixRest == ",1," and h.slot[2] == 3 and X.CivvisRivalsEngine == "missed turn")
+		h.close(1); h.open(2)
+		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1))
 	end
 	h.shutdown()
 	assert(not h.X.CivvisSoloPlanner)
@@ -762,7 +776,14 @@ do
 	local h = game(0, {embedded=true, lineup="site"})
 	fire(h.hooks.loaded)
 	h.toFirst()
-	h.now = 0; h.frame(0.01); h.now = 46; h.frame(0.01)
+	h.now = 0; h.frame(0.01)
+	-- A night asleep counts for five seconds of it.
+	h.now = 30000; h.frame(0.01)
+	for t = 5, 40, 5 do
+		assert(h.X.CivvisSoloOpen.close == nil and h.ports[1].live(), t)
+		h.now = 30000 + t; h.frame(0.01)
+	end
+	h.now = 30041; h.frame(0.01)
 	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "missed turn")
 	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == ",1,")
 	frames(h, 8)
@@ -1313,8 +1334,11 @@ end
 assert(#g.closed == 1 and g.closed[1] == 44 and #g.sent > 0)
 
 -- A seat nobody plays is closed for it, so the person's game goes on.
-g = game(); g.toFirst(); g.now = 0; g.frame(0.01); g.now = 44; g.frame(0.01)
-assert(g.X.CivvisSoloOpen.close == nil)
+g = game(); g.toFirst()
+for t = 0, 45 do
+	g.now = t; g.frame(0.01)
+	assert(g.X.CivvisSoloOpen.close == nil, t)
+end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
 
