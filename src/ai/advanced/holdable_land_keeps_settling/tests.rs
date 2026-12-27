@@ -379,7 +379,7 @@ fn holdable_land_routes_to_magnus_provision_hub_and_settles_through_distant_war(
         },
     );
     game.players[0].governor_roster.insert(
-        crate::name!("magnus"),
+        "magnus".to_string(),
         crate::game::GovernorState {
             city: Some(second),
             assigned_turn: 0,
@@ -425,7 +425,7 @@ fn holdable_land_routes_to_magnus_provision_hub_and_settles_through_distant_war(
         tile.feature = None;
         tile.hills = true;
         tile.resource = None;
-        tile.river_edges = 0;
+        tile.river_edges = [false; 6];
     }
     let c0 = war_g.found_city_for(0, (4, 6), None);
     let c1 = war_g.found_city_for(0, (8, 6), None);
