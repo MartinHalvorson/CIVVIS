@@ -39,7 +39,7 @@ fn plains_hills_new_luxury_and_aqueduct_mountain_outscore_plain_dry_site() {
     g.map.tiles.get_mut(&rich).unwrap().hills = true;
     g.map.tiles.get_mut(&(12, 7)).unwrap().terrain = crate::name!("plains");
     g.map.tiles.get_mut(&(12, 7)).unwrap().hills = true;
-    g.map.tiles.get_mut(&(12, 7)).unwrap().feature = Some(crate::name!("woods"));
+    g.map.tiles.get_mut(&(12, 7)).unwrap().feature = Some(crate::name!("forest"));
     g.map.tiles.get_mut(&(11, 7)).unwrap().resource = Some(crate::name!("silk"));
     g.map.tiles.get_mut(&(14, 6)).unwrap().terrain = crate::name!("mountain");
 
