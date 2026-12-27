@@ -776,6 +776,9 @@ mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
+/// How long a rival waits between its offers to a person. See
+/// `game/gaps_between_offers.rs`.
+mod gaps_between_offers;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
 mod start_era;
 mod start_units;
@@ -942,6 +945,9 @@ mod governor_runtime_tests;
 
 #[cfg(test)]
 mod action_family_tests;
+
+#[cfg(test)]
+mod any_order_tests;
 
 #[cfg(test)]
 mod arena_only_the_fighting_tests;
@@ -7386,6 +7392,10 @@ pub struct City {
     /// bonuses still take them for the land they were.
     #[serde(default, skip_serializing_if = "city::sunk_land::LostLand::is_empty")]
     pub sunk_land: city::sunk_land::LostLand,
+    /// The Gold that Spies took from this city and it has yet to make up, and what those
+    /// at work here have together.
+    #[serde(default, skip_serializing_if = "espionage::siphon::Siphoned::is_empty")]
+    pub siphoned: espionage::siphon::Siphoned,
     /// The City Center and the districts that were finished when Kenzo Tange
     /// acted here, each with how many of his charges reached it. His rows are
     /// `RunOnce`: a district finished later pays no Tourism for its adjacency.
@@ -14117,6 +14127,8 @@ impl Game {
             }
             if should_resolve {
                 self.resolve_spy_mission(spy_id);
+            } else {
+                self.siphon_goes_on(spy_id);
             }
         }
     }

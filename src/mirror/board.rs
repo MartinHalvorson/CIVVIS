@@ -10,6 +10,7 @@
 //! everything here, so every path is unchanged. Items the rest of `mirror`
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
+use super::kept_ground::Laid;
 use super::plot_index::Known;
 use super::*;
 
@@ -115,12 +116,12 @@ pub(super) fn lay_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, bla
 /// on which the cities and units have been placed since.
 ///
 /// Only two things can have come between a tile and its plot: somebody opened the
-/// tile for writing after `laid` (the write chain as it stood then), or a technology
-/// the seat has learned since shows its resource. The rivers, the landmass and the
-/// cliffs are the snapshot's own and no placement touches them.
-pub(super) fn restore_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, laid: u64) {
+/// tile for writing since then, or a technology the seat has learned shows its
+/// resource. The rivers, the landmass and the cliffs are the snapshot's own and no
+/// placement touches them.
+pub(super) fn restore_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, laid: &Laid) {
     let resources = resources_in_view(game);
-    let Some(places) = plots_to_restore(game, snapshot, laid, &resources) else {
+    let Some(places) = plots_to_restore(game, laid, &resources) else {
         // More was written than the log holds.
         return lay_terrain(game, snapshot, false);
     };
@@ -131,33 +132,32 @@ pub(super) fn restore_terrain(game: &mut crate::game::Game, snapshot: &Snapshot,
         whole
     };
     write_plots(game, snapshot, &places, &resources);
-    settle_the_ground(game, snapshot);
-    apply_explored(game, snapshot);
+    leave_the_unseen(game, snapshot);
+    let turn = game.turn;
+    game.barb_camps = laid.camps.iter().map(|&camp| (camp, turn)).collect();
+    if let Some(seat) = game.players.get_mut(0) {
+        seat.explored = laid.explored.clone();
+    }
     #[cfg(test)]
     assert_same_ground(game, &whole);
 }
 
 fn plots_to_restore(
     game: &crate::game::Game,
-    snapshot: &Snapshot,
-    laid: u64,
+    laid: &Laid,
     resources: &std::collections::BTreeSet<Name>,
 ) -> Option<Vec<(i32, i32)>> {
-    let written = game.map.tiles.writes_since(laid)?;
+    if !laid.shown.is_subset(resources) {
+        return None;
+    }
+    let written = game.map.tiles.writes_since(laid.since)?;
     let mut places: Vec<(i32, i32)> = written
         .into_iter()
         .map(|(q, r)| crate::hex::axial_to_offset(q, r))
         .collect();
-    for ((x, y), known) in snapshot.revealed.iter() {
-        let Some(tile) = game.map.get(crate::hex::offset_to_axial(x, y)) else {
-            continue;
-        };
-        // A plot whose terrain has no name here is unknown ground to the frontier.
-        let assumed = tile.assumed_traversable || tile.assumed_navigable;
-        if assumed || tile.resource != resource_of(known, resources) {
-            places.push((x, y));
-        }
-    }
+    places.extend(laid.nameless.iter());
+    let in_view = laid.hidden.iter().filter(|(_, r)| resources.contains(r));
+    places.extend(in_view.map(|&(place, _)| place));
     places.sort_unstable();
     places.dedup();
     Some(places)
@@ -165,7 +165,7 @@ fn plots_to_restore(
 
 /// What the ground of two boards must share after a terrain pass.
 #[cfg(test)]
-fn assert_same_ground(game: &crate::game::Game, whole: &crate::game::Game) {
+pub(super) fn assert_same_ground(game: &crate::game::Game, whole: &crate::game::Game) {
     for (tile, other) in game.map.tiles.values().zip(whole.map.tiles.values()) {
         assert!(tile == other, "the tile at {:?} was not restored", tile.pos);
     }
@@ -178,7 +178,7 @@ fn assert_same_ground(game: &crate::game::Game, whole: &crate::game::Game) {
     }
 }
 
-fn resources_in_view(game: &crate::game::Game) -> std::collections::BTreeSet<Name> {
+pub(super) fn resources_in_view(game: &crate::game::Game) -> std::collections::BTreeSet<Name> {
     game.rules
         .resources
         .keys()
@@ -195,7 +195,7 @@ fn resource_of(known: &Known, resources: &std::collections::BTreeSet<Name>) -> O
 
 /// Write what the snapshot says of these plots, named by the host's columns and rows,
 /// onto their tiles. A plot it does not hold becomes unknown ground.
-fn write_plots(
+pub(super) fn write_plots(
     game: &mut crate::game::Game,
     snapshot: &Snapshot,
     places: &[(i32, i32)],
@@ -329,11 +329,11 @@ fn write_plots(
     }
 }
 
-/// What follows from the tiles: which of them a city holds, and where camps stand.
-fn settle_the_ground(game: &mut crate::game::Game, snapshot: &Snapshot) {
+/// A city holds none of the ground the seat has not seen.
+fn leave_the_unseen(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // `place_city` initially claims its complete first ring. When part of that
-    // ring is undisclosed, clearing `owner_city` above must clear the city's
-    // reverse index too or the two halves of ownership disagree.
+    // ring is undisclosed, clearing `owner_city` in `write_plots` must clear the
+    // city's reverse index too or the two halves of ownership disagree.
     let map = &game.map;
     for city in game.cities.values_mut() {
         city.owned_tiles.retain(|&pos| {
@@ -341,6 +341,11 @@ fn settle_the_ground(game: &mut crate::game::Game, snapshot: &Snapshot) {
             snapshot.is_revealed((x, y)) || map.get(pos).is_none()
         });
     }
+}
+
+/// What follows from the tiles: which of them a city holds, and where camps stand.
+fn settle_the_ground(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    leave_the_unseen(game, snapshot);
     // ★★★★ THE HOST'S BARBARIAN CAMPS REACH THE BOARD'S CAMP REGISTER.
     //
     // The tile above carries `barbarian_camp` as an improvement, and that is all
@@ -453,48 +458,57 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
     if !blank {
         game.map.clear_rivers();
     }
-    for ((x, y), known) in snapshot.revealed.iter() {
-        let plot = known.plot();
-        let pos = crate::hex::offset_to_axial(x, y);
-        // `ri` is `Plot:IsRiver()`, the host's own answer to "is this plot riverside".
-        // `rv` carries the six edges, but a segment whose Firaxis holder is an
-        // unrevealed neighbour reads back as 0 here while the plot is riverside — the
-        // Lua says so where it writes `ri` — and until 2026-08-26 nothing read the
-        // bit, so housing, fresh water and river adjacency on such a plot were all
-        // dry. The flag marks the tile riverside without inventing a crossing.
-        if plot.ri {
-            if let Some(tile) = game.map.tiles.get_mut(&pos) {
-                tile.riverside = true;
-            }
+    for (place, known) in snapshot.revealed.iter() {
+        lay_rivers_of(game, snapshot, place, known.plot());
+    }
+}
+
+/// The part of [`apply_rivers`] that one plot tells.
+fn lay_rivers_of(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    (x, y): (i32, i32),
+    plot: &Plot,
+) {
+    let pos = crate::hex::offset_to_axial(x, y);
+    // `ri` is `Plot:IsRiver()`, the host's own answer to "is this plot riverside".
+    // `rv` carries the six edges, but a segment whose Firaxis holder is an
+    // unrevealed neighbour reads back as 0 here while the plot is riverside — the
+    // Lua says so where it writes `ri` — and until 2026-08-26 nothing read the
+    // bit, so housing, fresh water and river adjacency on such a plot were all
+    // dry. The flag marks the tile riverside without inventing a crossing.
+    if plot.ri {
+        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+            tile.riverside = true;
         }
-        // A river's last segment may run on between the land and the sea. The host
-        // lists that edge and still says neither plot is on a river: 26 of 26 plots
-        // of 200 logged games, one of them under a Commercial Hub that earned
-        // nothing from it.
-        if plot.rv == 0 || plot.w {
+    }
+    // A river's last segment may run on between the land and the sea. The host
+    // lists that edge and still says neither plot is on a river: 26 of 26 plots
+    // of 200 logged games, one of them under a Commercial Hub that earned
+    // nothing from it.
+    if plot.rv == 0 || plot.w {
+        return;
+    }
+    // Bits 8/16/32 carry W/NW/NE edges read from the neighbouring Firaxis
+    // holders. The exporter includes them even when that neighbour is hidden:
+    // the segment on this revealed plot is itself known. North-up staging can
+    // also map any of the six directions onto any other one.
+    for (bit, direction) in [(1u8, 0usize), (2, 1), (4, 2), (8, 3), (16, 4), (32, 5)] {
+        if plot.rv & bit == 0 {
             continue;
         }
-        // Bits 8/16/32 carry W/NW/NE edges read from the neighbouring Firaxis
-        // holders. The exporter includes them even when that neighbour is hidden:
-        // the segment on this revealed plot is itself known. North-up staging can
-        // also map any of the six directions onto any other one.
-        for (bit, direction) in [(1u8, 0usize), (2, 1), (4, 2), (8, 3), (16, 4), (32, 5)] {
-            if plot.rv & bit == 0 {
-                continue;
-            }
-            let delta = crate::hex::DIRS[direction];
-            let neighbour = (pos.0 + delta.0, pos.1 + delta.1);
-            let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
-            if snapshot.plot(across).is_some_and(|plot| plot.w) {
-                continue;
-            }
-            if !game.map.set_river_edge(pos, neighbour, true) {
-                // A river edge on a revealed boundary tile is visible even when
-                // the tile across it is not. Preserve that one-sided boundary
-                // fact instead of turning a known riverside plot into dry land.
-                if let Some(tile) = game.map.tiles.get_mut(&pos) {
-                    tile.river_edges[direction] = true;
-                }
+        let delta = crate::hex::DIRS[direction];
+        let neighbour = (pos.0 + delta.0, pos.1 + delta.1);
+        let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
+        if snapshot.plot(across).is_some_and(|plot| plot.w) {
+            continue;
+        }
+        if !game.map.set_river_edge(pos, neighbour, true) {
+            // A river edge on a revealed boundary tile is visible even when
+            // the tile across it is not. Preserve that one-sided boundary
+            // fact instead of turning a known riverside plot into dry land.
+            if let Some(tile) = game.map.tiles.get_mut(&pos) {
+                tile.river_edges[direction] = true;
             }
         }
     }
@@ -528,15 +542,7 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 /// safe here because every consumer compares ids **within one reconstruction**, and the
 /// whole map is rebuilt from the snapshot on each sync anyway.
 pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    // Sorted so the numbering is a function of the snapshot and nothing else. A
-    // board repeats a handful of names, so a list finds one as soon as a map would.
-    let mut names: Vec<&str> = Vec::new();
-    for name in (snapshot.revealed.values()).filter_map(|plot| plot.ct.as_deref()) {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names.sort_unstable();
+    let names = continent_names(snapshot);
 
     // Rebuilt from the plots on every apply, like the landmass: a plot whose
     // reading lapsed keeps none. The map holds its tiles in the order of these
@@ -548,17 +554,7 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
         let Some(plot) = snapshot.plot(place) else {
             continue;
         };
-        // ⚠ Assigned unconditionally, including the `None` case. A plot the export says
-        // has no continent must LOSE the generated one rather than keep it, which is
-        // the whole defect.
-        tile.continent = (plot.ct.as_deref())
-            .and_then(|name| names.iter().position(|continent| *continent == name));
-        // PlotTooltip_Expansion2.lua displays a native 0 as one metre, not
-        // safe ground. The model stores metres and reserves 0 for no band.
-        tile.coastal_lowland = match plot.cl {
-            0..=2 => plot.cl as u8 + 1,
-            _ => 0,
-        };
+        lay_land_of(tile, plot, &names);
         // The host's own appeal, which `Game::tile_appeal` prefers to its
         // derivation from the six neighbours it can see.
         appeals.extend(plot.ap.map(|appeal| (tile.pos, appeal)));
@@ -567,6 +563,43 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
     }
     game.observed_appeal = Arc::new(appeals.into_iter().collect());
     game.observed_fresh_water = Arc::new(fresh_water.into_iter().collect());
+}
+
+/// The continents of a snapshot, each at its number.
+///
+/// Sorted so the numbering is a function of the snapshot and nothing else. A board
+/// repeats a handful of names, so a list finds one as soon as a map would.
+pub(super) fn continent_names(snapshot: &Snapshot) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for name in (snapshot.revealed.values()).filter_map(|plot| plot.ct.as_deref()) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.sort_unstable();
+    names
+}
+
+/// The part of [`apply_landmass`] that a tile keeps.
+pub(super) fn lay_land_of<S: AsRef<str>>(
+    tile: &mut crate::world::Tile,
+    plot: &Plot,
+    continents: &[S],
+) {
+    // ⚠ Assigned unconditionally, including the `None` case. A plot the export says
+    // has no continent must LOSE the generated one rather than keep it, which is
+    // the whole defect.
+    tile.continent = (plot.ct.as_deref()).and_then(|name| {
+        continents
+            .iter()
+            .position(|continent| continent.as_ref() == name)
+    });
+    // PlotTooltip_Expansion2.lua displays a native 0 as one metre, not
+    // safe ground. The model stores metres and reserves 0 for no band.
+    tile.coastal_lowland = match plot.cl {
+        0..=2 => plot.cl as u8 + 1,
+        _ => 0,
+    };
 }
 
 /// The cliffs Civilization VI has, and none of the generated map's.
@@ -584,20 +617,70 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
             tile.cliff_edges = [false; 6];
         }
     }
-    for ((x, y), known) in snapshot.revealed.iter() {
-        let plot = known.plot();
-        if plot.cf == 0 {
+    for (place, known) in snapshot.revealed.iter() {
+        lay_cliffs_of(game, snapshot, place, known.plot());
+    }
+}
+
+/// The part of [`apply_cliffs`] that one plot tells.
+fn lay_cliffs_of(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    (x, y): (i32, i32),
+    plot: &Plot,
+) {
+    if plot.cf == 0 {
+        return;
+    }
+    let pos = crate::hex::offset_to_axial(x, y);
+    for neighbour in game.map.neighbors(pos) {
+        let Some(direction) = game.map.direction_to(pos, neighbour) else {
             continue;
+        };
+        let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
+        if plot.cf & (1 << direction) != 0 && snapshot.plot(across).is_some() {
+            game.map.set_cliff_edge(pos, neighbour, true);
         }
-        let pos = crate::hex::offset_to_axial(x, y);
-        for neighbour in game.map.neighbors(pos) {
-            let Some(direction) = game.map.direction_to(pos, neighbour) else {
-                continue;
-            };
-            let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
-            if plot.cf & (1 << direction) != 0 && snapshot.plot(across).is_some() {
-                game.map.set_cliff_edge(pos, neighbour, true);
-            }
+    }
+}
+
+/// Lay the rivers and the cliffs around these plots again, as [`apply_rivers`] and
+/// [`apply_cliffs`] lay those of a whole map.
+///
+/// A plot writes on its own edges and on those of its neighbours, and what is across an
+/// edge decides whether it does. So the edges that a new plot can change are its own
+/// and its neighbours', and they are told by the plots up to two steps away.
+pub(super) fn lay_edges_again(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    places: &[(i32, i32)],
+) {
+    let with_neighbours = |map: &crate::world::WorldMap, plots: &[crate::Pos]| {
+        let mut all = plots.to_vec();
+        for &pos in plots {
+            all.extend(map.neighbors(pos));
+        }
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let changed: Vec<crate::Pos> = places
+        .iter()
+        .map(|&(x, y)| crate::hex::offset_to_axial(x, y))
+        .collect();
+    let bare = with_neighbours(&game.map, &changed);
+    for pos in &bare {
+        if let Some(tile) = game.map.tiles.get_mut(pos) {
+            tile.river_edges = [false; 6];
+            tile.riverside = false;
+            tile.cliff_edges = [false; 6];
+        }
+    }
+    for pos in with_neighbours(&game.map, &bare) {
+        let place = crate::hex::axial_to_offset(pos.0, pos.1);
+        if let Some(plot) = snapshot.plot(place) {
+            lay_rivers_of(game, snapshot, place, plot);
+            lay_cliffs_of(game, snapshot, place, plot);
         }
     }
 }

@@ -391,7 +391,8 @@ fn housed_products_keep_the_same_prefix_as_hosts_and_districts_are_pillaged() {
         if damage & 8 != 0 {
             city.pillaged_buildings.insert(port);
         }
-        let capacity = 3 * (usize::from(damage & 5 == 0) + usize::from(damage & 10 == 0));
+        // The district's own mark stops nothing in it.
+        let capacity = 3 * (usize::from(damage & 4 == 0) + usize::from(damage & 8 == 0));
         for count in 0..=products.len() {
             game.cities.get_mut(&origin).unwrap().products = products[..count].to_vec();
             let city = &game.cities[&origin];

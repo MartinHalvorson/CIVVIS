@@ -1132,6 +1132,7 @@ impl Game {
             (false, false) => {
                 !tile.pillaged
                     && city.pillaged_buildings.contains(&repair)
+                    && !self.stands_elsewhere(city, repair, pos)
                     && !self.stands_on_a_broken_building(city, repair)
             }
         };

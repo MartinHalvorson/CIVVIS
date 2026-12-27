@@ -323,6 +323,68 @@ impl AdvancedAi {
         best.map(|(_, price, name)| (name, price))
     }
 
+    /// Whether an active, unpaid fresh-war window is saving Gold for a real
+    /// non-siege land ranged defender reachable within the remaining turns of
+    /// the window.
+    ///
+    /// Live Game 6 (`rhai5-ffa-20261227T182221Z`, seat 4, T138-T142): Persia
+    /// declared surprise war on T138, yet on T139 `p4` spent Gold buying a
+    /// Monument while still short of a Crossbowman, leaving the fresh-war
+    /// window unpaid until T142. Holding discretionary civil Gold buys until
+    /// the shooter is bought (or no longer reachable inside the window) also
+    /// protects multi-turn saving under
+    /// [`Self::fresh_war_better_shooter_in_reach`]. Guarded on
+    /// `self.plays_planning_rules()` for frozen/legacy parity.
+    pub(super) fn fresh_war_holds_the_chest(&self, g: &Game, pid: usize) -> bool {
+        if !self.plays_planning_rules()
+            || !self.fresh_war_holds_the_home
+            || self.base.minor
+            || self.base.barb
+        {
+            return false;
+        }
+        let Some((declarer, onset)) = self.fresh_war_window(g, pid) else {
+            return false;
+        };
+        if self.fresh_war_bought.contains(&(declarer, onset)) {
+            return false;
+        }
+        let gpt = g.players[pid].gold_per_turn;
+        if gpt <= 0.0 {
+            return false;
+        }
+        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS));
+        let save_turns = window_end.saturating_sub(g.turn).saturating_sub(1);
+        if save_turns == 0 {
+            return false;
+        }
+        let budget = (g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE).max(0.0);
+        let max_budget = budget + gpt * f64::from(save_turns);
+        for city in g.player_city_ids(pid) {
+            for (name, spec) in &g.rules.units {
+                if spec.class != "military"
+                    || !spec.has_ranged_attack()
+                    || spec.bombard_strength > 0.0
+                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                {
+                    continue;
+                }
+                let item = Item::Unit { unit: *name };
+                let Some(price) = g.unit_purchase_cost(pid, city, name, "gold") else {
+                    continue;
+                };
+                if price > budget + 1e-9
+                    && price <= max_budget + 1e-9
+                    && g.can_produce(pid, city, &item)
+                    && !g.purchase_is_blocked(city, &item)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Once per window, buy the strongest ranged land unit the treasury
     /// affords in the city nearest the declarer's sightings (the cheapest of
     /// equals). Returns whether it bought. `false` with the gene off.

@@ -140,6 +140,7 @@ local function table_()
     end
     function env.ProposeWorkingDeal(auto) env.DealManager.SendWorkingDeal(auto and say.INSPECT or say.PROPOSED, ME, h.with) end
     function env.RequestEqualizeWorkingDeal() env.DealManager.SendWorkingDeal(say.EQUALIZE, ME, h.with) end
+    function env.OnConfirmSetDealItemUnacceptable() env.DealManager.SendWorkingDeal(say.INSPECT, ME, h.with) end
     env.Events.DiplomacyIncomingDeal.Add(env.OnDiplomacyIncomingDeal)
     setfenv(assert(loadstring(screen, "=DealScreen.lua")), env)()
     assert(#listeners == 1 and listeners[1] == env.OnDiplomacyIncomingDeal, "the game tells ours instead of its own, not both")
@@ -277,6 +278,15 @@ h.state = 1
 same(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, A, 0, 0, pacts.JOINT_WAR}}), "ACCEPTED: I give 0 agreements, they give 0 agreements")
 assert(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {RIVAL, G, 290}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 assert(h:terms():match("^EQUALIZE_FAILED"), "and it has no terms for it")
+-- Disguising 20 Favor for 1 Gold with a trivial extra item or a pact is still refused.
+assert(h:offer({{RIVAL, F, 20}, {RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 1}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {RIVAL, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 116}, {ME, A, 0, 0, pacts.JOINT_WAR}}):match("^ACCEPTED"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, W, 0, 0, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, kinds.CAPTIVE, 0, 0, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, R, 1, 0, IRON}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, A, 0, 30, pacts.OPEN_BORDERS}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+-- A pact does not bypass the stranger loan limit either.
+assert(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {RIVAL, G, 300}, {ME, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 20, 30}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 -- Nor has a city. Civ VI's AI decides, once the rival gets anything for its own.
 assert(h:offer({{RIVAL, G, 290}, {ME, C, 0, 0, 7}}):match("^ACCEPTED"))
 assert(h:offer({{RIVAL, C, 0, 0, 7}, {ME, G, 1}}):match("^REJECTED"))
@@ -345,6 +355,14 @@ h.env.RequestEqualizeWorkingDeal()
 h:answer()
 h:change(G, 9, 30)
 same(h:result(), "ACCEPTED: I give 116 gold, I give 9 gold/t, they give 20 favor")
+
+-- "Stop Asking" sends INSPECT directly: clear equalize state so the reinspection is weighed fresh.
+h = table_()
+h:offer({{RIVAL, F, 20}, {ME, G, 1}})
+same(h:terms(), "ADJUSTED: I give 116 gold, they give 20 favor")
+h.env.DealManager.GetWorkingDeal(2, ME, RIVAL).items[2]:SetAmount(1)
+h.env.OnConfirmSetDealItemUnacceptable()
+same(h:result(), "REJECTED LOC_DIPLO_DEAL_UNFAIR: I give 1 gold, they give 20 favor")
 
 -- A peace, a rival of the game's own AI, a demand, and a game without our AI: the game's answer stands.
 local cheap = {{RIVAL, F, 20}, {ME, G, 1}}

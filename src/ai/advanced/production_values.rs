@@ -751,7 +751,7 @@ impl AdvancedAi {
     /// `min_power` (skipping recon units and formations). Prefers ranged
     /// defenders slightly (+3 tiebreak) since garrisoned shooters strike
     /// besiegers without taking counter-damage.
-    fn best_affordable_emergency_land_buy(
+    pub(super) fn best_affordable_emergency_land_buy(
         g: &Game,
         purchases: &[Action],
         city_id: u32,
@@ -777,6 +777,7 @@ impl AdvancedAi {
                 if spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || spec.promotion_class == "recon"
+                    || (spec.siege && !g.host_observed.is_empty())
                 {
                     return None;
                 }

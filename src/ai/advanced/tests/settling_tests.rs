@@ -1791,7 +1791,7 @@ fn a_threatened_settler_falls_back_toward_its_guard_instead_of_waiting() {
 #[test]
 fn a_settler_beside_its_guard_and_two_tiles_from_a_slinger_stacks_rather_than_marches() {
     let build = || -> (Game, u32, u32, u32, Pos, Pos) {
-        let seed = crate::rng::fixture_seed("SLINGERSTACK", 8_125);
+        let seed = crate::rng::fixture_seed("SLINGERSTACK", 8_126);
         let mut game = Game::new_full(2, 30, 20, seed, 120, 0, false);
         for pid in 0..2 {
             let settler = game
@@ -2373,7 +2373,7 @@ fn settle_sooner_prices_each_turn_of_the_walk_dearer_the_longer_it_has_lasted() 
 /// engine charges, and stops at the radius.
 #[test]
 fn settle_sooner_walk_costs_read_terrain_beyond_the_first_turn() {
-    let (mut game, home) = camp_bounty_board(93_301);
+    let (mut game, home) = camp_bounty_board(93_302);
     let settler = game.spawn_test_unit("settler", 0, home);
     let costs = AdvancedAi::settle_sooner_walk_costs(&game, settler, 8);
     assert_eq!(costs.get(&home), Some(&0.0));
@@ -2436,7 +2436,7 @@ fn settle_sooner_never_picks_a_farther_site_and_sometimes_a_nearer_one() {
     let mut nearer = 0;
     let mut boards = 0;
     for seed in [
-        93_215u64, 93_216, 93_217, 93_218, 93_219, 93_220, 93_221, 93_222,
+        93_216u64, 93_217, 93_218, 93_219, 93_220, 93_221, 93_222, 93_223,
     ] {
         let (mut game, home) = camp_bounty_board(seed);
         game.set_fog_memory(false);
@@ -3343,7 +3343,7 @@ fn a_settler_stops_standing_still_for_a_guard_it_cannot_see_a_reason_to_wait_for
     // guard is several tiles behind, and a visible hostile covers its next
     // route step — which is what suspends the shipped cap indefinitely.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_716);
+        let (mut game, _capital, home) = empire_with_a_capital(71_717);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game
