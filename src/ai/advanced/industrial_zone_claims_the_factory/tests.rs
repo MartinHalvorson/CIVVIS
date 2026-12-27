@@ -346,3 +346,115 @@ fn plant_new_power_counts_dark_research_labs_and_claims_oil_plant_without_coal()
     let plain = armed();
     assert!(!plain.factory_claim_holds(&game, 0, host, &plan, &item));
 }
+
+#[test]
+fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
+    let (mut game, ranked) = industrial_empire(94_101);
+    all_queue(&mut game, &ranked, &unit("knight"));
+    game.barb_camps.clear();
+    let mut ai = armed();
+    ai.enable_paused_district_finishes();
+    let plan = ai.assess(&game, 0);
+
+    // Find which zone city wins the 1/turn Factory claim before placing a
+    // paused district foundation there.
+    let mut probe = game.clone();
+    ai.claim_factory(&mut probe, 0, &plan);
+    let first = factory_heads(&probe, &ranked)[0];
+
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.cities.get_mut(&first).unwrap().pop = 10;
+    let site = game
+        .district_sites(first, crate::name!("campus"))
+        .into_iter()
+        .next()
+        .expect("fixture: first zone city has a Campus site");
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    game.apply(
+        0,
+        &Action::Produce {
+            city: first,
+            item: campus.clone(),
+        },
+    )
+    .expect("fixture: place Campus foundation");
+    let knight = unit("knight");
+    game.apply(
+        0,
+        &Action::Produce {
+            city: first,
+            item: knight.clone(),
+        },
+    )
+    .expect("fixture: switch back to Knight");
+    let factory = building("factory");
+    let max_wall = game.city_max_wall_hp(&game.cities[&first]);
+    let city = game.cities.get_mut(&first).unwrap();
+    if !city.buildings.contains(&crate::name!("granary")) {
+        city.buildings.push(crate::name!("granary"));
+    }
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = max_wall;
+    city.production_progress
+        .insert(Game::item_progress_key(&campus), 40.0);
+    std::sync::Arc::make_mut(&mut game.host_buildable).insert(
+        first,
+        [
+            (
+                Game::production_block_key(&campus),
+                crate::game::HostMenuEntry {
+                    cost: Some(60.0),
+                    turns: Some(2.0),
+                },
+            ),
+            (
+                Game::production_block_key(&factory),
+                crate::game::HostMenuEntry {
+                    cost: Some(200.0),
+                    turns: Some(5.0),
+                },
+            ),
+            (
+                Game::production_block_key(&knight),
+                crate::game::HostMenuEntry {
+                    cost: Some(150.0),
+                    turns: Some(5.0),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert!(
+        ai.paused_district_finish_item(&game, 0, first).is_some(),
+        "fixture: paused Campus is ready to finish within 2 turns"
+    );
+
+    let mut live = game.clone();
+    ai.claim_factory(&mut live, 0, &plan);
+    let live_factories = factory_heads(&live, &ranked);
+    assert_eq!(
+        head(&live, first),
+        Some(knight),
+        "city finishing a paused district keeps its queue instead of wasting the 1/turn Factory claim"
+    );
+    assert_eq!(
+        live_factories.len(),
+        1,
+        "another Industrial Zone city receives the 1/turn Factory claim instead"
+    );
+    assert_ne!(live_factories[0], first);
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_factory(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(factory),
+        "frozen rival chair preserves pre-fix Factory selection"
+    );
+}

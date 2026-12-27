@@ -929,3 +929,45 @@ fn a_denouncing_rival_is_read_whatever_the_seat_aims_at() {
         );
     }
 }
+
+#[test]
+fn capital_door_defender_holds_tracks_active_door_threat_and_garrison() {
+    let (mut game, capital) = flat_watched_capital();
+    let warrior = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let ai = armed();
+    assert!(
+        !ai.capital_door_defender_holds(&game, 0, capital, &warrior),
+        "calm capital without visible rival soldiers at the door does not hold"
+    );
+
+    let p1 = ground(&game, capital, 4);
+    game.spawn_test_unit("warrior", 1, p1);
+    let p2 = ground(&game, capital, 5);
+    game.spawn_test_unit("warrior", 1, p2);
+    assert!(
+        ai.capital_door_defender_holds(&game, 0, capital, &warrior),
+        "land defender at the original capital holds when two stronger rival soldiers stand at the door"
+    );
+    assert!(
+        !ai.capital_door_defender_holds(&game, 0, capital, &monument),
+        "non-military buildings are not held as door defenders"
+    );
+    assert!(
+        !AdvancedAi::new().capital_door_defender_holds(&game, 0, capital, &warrior),
+        "inert when capital-walls-before-the-surprise is off"
+    );
+
+    let g1 = ground(&game, capital, 1);
+    game.spawn_test_unit("warrior", 0, g1);
+    let g2 = ground(&game, capital, 2);
+    game.spawn_test_unit("warrior", 0, g2);
+    assert!(
+        !ai.capital_door_defender_holds(&game, 0, capital, &warrior),
+        "releases once local capital garrison reaches CAPITAL_GARRISON"
+    );
+}

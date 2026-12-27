@@ -916,3 +916,113 @@ fn government_plaza_is_not_deferred_by_monument_or_theater_claims() {
         &game, 0, cid, &hall, false
     ));
 }
+
+#[test]
+fn culture_first_building_skips_paused_district_and_keeps_frozen_parity() {
+    let (mut game, cities, amphitheater) = theaters_without_writing_slots();
+    game.barb_camps.clear();
+    let mut ai = seat_two();
+    ai.enable_paused_district_finishes();
+    let plan = ai.assess(&game, 0);
+
+    // Find which city wins the empire's first Amphitheater claim before placing
+    // a 2-turn paused Campus foundation there.
+    let mut probe = game.clone();
+    ai.claim_culture_theaters(&mut probe, 0, &plan);
+    let first = cities
+        .iter()
+        .copied()
+        .find(|cid| probe.cities[cid].queue.first() == Some(&amphitheater))
+        .expect("fixture: one city claims the first Amphitheater");
+
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.cities.get_mut(&first).unwrap().pop = 10;
+    let site = game
+        .district_sites(first, crate::name!("campus"))
+        .into_iter()
+        .next()
+        .expect("fixture: first culture city has a Campus site");
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    game.apply(
+        0,
+        &Action::Produce {
+            city: first,
+            item: campus.clone(),
+        },
+    )
+    .expect("fixture: place Campus foundation");
+    let warrior = unit("warrior");
+    game.apply(
+        0,
+        &Action::Produce {
+            city: first,
+            item: warrior.clone(),
+        },
+    )
+    .expect("fixture: restore Warrior head");
+    let max_wall = game.city_max_wall_hp(&game.cities[&first]);
+    let city = game.cities.get_mut(&first).unwrap();
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = max_wall;
+    city.production_progress
+        .insert(Game::item_progress_key(&campus), 40.0);
+    Arc::make_mut(&mut game.host_buildable).insert(
+        first,
+        [
+            (
+                Game::production_block_key(&campus),
+                crate::game::HostMenuEntry {
+                    cost: Some(60.0),
+                    turns: Some(2.0),
+                },
+            ),
+            (
+                Game::production_block_key(&amphitheater),
+                crate::game::HostMenuEntry {
+                    cost: Some(150.0),
+                    turns: Some(1.5),
+                },
+            ),
+            (
+                Game::production_block_key(&warrior),
+                crate::game::HostMenuEntry {
+                    cost: Some(40.0),
+                    turns: Some(5.0),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert!(
+        ai.paused_district_finish_item(&game, 0, first).is_some(),
+        "fixture: paused Campus is ready to finish within 2 turns"
+    );
+
+    let mut live = game.clone();
+    ai.claim_culture_theaters(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&first].queue.first(),
+        Some(&warrior),
+        "city finishing a paused district keeps its queue instead of bouncing the 1st Amphitheater claim"
+    );
+    assert!(
+        cities
+            .iter()
+            .any(|&cid| cid != first && live.cities[&cid].queue.first() == Some(&amphitheater)),
+        "another Theater city receives the empire's first Amphitheater claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_culture_theaters(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&first].queue.first(),
+        Some(&amphitheater),
+        "frozen rival chair preserves pre-fix first Amphitheater selection"
+    );
+}
