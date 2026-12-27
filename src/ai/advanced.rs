@@ -97,6 +97,9 @@ mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
+/// `price-favor-and-clean-power-buildings`: see
+/// `advanced/price_favor_and_clean_power_buildings.rs`.
+mod price_favor_and_clean_power_buildings;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
@@ -8099,6 +8102,13 @@ pub struct AdvancedAi {
     /// city for its Spaceport steals from it at good odds instead of planting
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
+    /// `price-favor-and-clean-power-buildings`: price Diplomatic Favor
+    /// buildings (`foreign_ministry`, `pagoda`, Monarchy `renaissance_walls`),
+    /// Diplomatic Quarter Influence buildings (`consulate`, `chancery`), and
+    /// clean renewable Power buildings (`hydroelectric_dam`) in
+    /// `production_value_with_ctx`. See
+    /// `advanced/price_favor_and_clean_power_buildings.rs`. Off by default.
+    price_favor_and_clean_power_buildings: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -9979,14 +9989,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11855,6 +11865,7 @@ impl AdvancedAi {
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
+            price_favor_and_clean_power_buildings: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21597,6 +21608,14 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.favor_and_clean_power_building_bonus(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        spec,
+                        plan.strategy,
+                    )
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
