@@ -83,6 +83,7 @@ local function game(refuse, set, X0)
 				HasMet = function() return true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
 				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
+				GetAllianceType = function(_, to) return g.allied and g.allied[id .. "+" .. to] or -1 end,
 				SetHasDeclaredFriendship = function(_, to, yes) assert(yes == true and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to end,
 				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
@@ -200,7 +201,7 @@ local function game(refuse, set, X0)
 				end }
 		end },
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource", AGREEMENTS = "agreement" },
-		DealAgreementTypes = { MAKE_PEACE = 4, JOINT_WAR = 8 },
+		DealAgreementTypes = { MAKE_PEACE = 4, ALLIANCE = 6, JOINT_WAR = 8 },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
@@ -2286,6 +2287,40 @@ do
 	assert(g.X.CivvisSoloMail["1:2"] == nil, "GPT gift is not an Aid Request lump-Gold gift")
 	sendGold(120, 0)
 	assert(g.X.CivvisSoloMail["1:2"] ~= nil and g.X.CivvisSoloMail["1:2"].items[1].amount == 120, "active Aid Request Gold gift enters mail")
+end
+
+-- Human-facing Alliance proposals deliver locked ALLIANCE deals via CivvisSoloSpeak,
+-- enforce escalating 15/30-turn refusal backoff via CivvisSolo.allyReady, and reset
+-- once the alliance is enacted.
+do
+	g = game(0, person); fire(g.hooks.loaded); g.turn = 80; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == true, "initial alliance ask ready")
+	local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally = side:AddItemOfType("agreement", 1)
+	ally:SetSubType(6); ally:SetValueType(101); ally:SetDuration(30); ally:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "same-turn duplicate alliance ask held")
+	theirs(g)
+	assert(#g.deals == 1 and g.deals[1]:find("^1>0 proposed "), "locked alliance proposal sent to human")
+	assert(g.X.CivvisSoloAllied and g.X.CivvisSoloAllied[1].times == 1 and g.X.CivvisSoloAllied[1].turn == 81,
+		"first human alliance offer recorded for backoff")
+	-- Still inside 15-turn backoff on turn 95; clear on turn 96.
+	g.sessions = {}; g.close(0); g.deals = {}; g.turn = 95; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "15-turn backoff active after first refusal")
+	g.close(1); g.turn = 96; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == true, "15-turn backoff expired")
+	-- Second offer bumps backoff to 30 turns; enacting an alliance clears it on activation.
+	local side2 = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
+	local ally2 = side2:AddItemOfType("agreement", 1)
+	ally2:SetSubType(6); ally2:SetValueType(101); ally2:SetDuration(30); ally2:SetLocked(true)
+	put(g, g.agent, 1, 0, "proposed")
+	theirs(g)
+	assert(g.X.CivvisSoloAllied[1].times == 2, "second human alliance offer escalates backoff")
+	g.sessions = {}; g.close(0); g.turn = 115; g.toFirst(); g.frame(0.01)
+	assert(g.agent.CivvisSolo.allyReady(0) == false, "30-turn backoff active after second refusal")
+	-- Human accepts the alliance: next PlayerTurnActivated clears prior backoff.
+	g.close(1); g.allied = { ["1+0"] = 0 }; g.turn = 116; g.toFirst(); g.frame(0.01)
+	assert(g.X.CivvisSoloAllied[1] == nil, "enacted alliance clears refusal backoff")
 end
 
 print("solo_seat_test: ok")
