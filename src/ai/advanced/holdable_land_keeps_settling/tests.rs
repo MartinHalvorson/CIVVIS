@@ -427,9 +427,22 @@ fn holdable_land_routes_to_magnus_provision_hub_and_settles_through_distant_war(
         tile.resource = None;
         tile.river_edges = [false; 6];
     }
-    let c0 = war_g.found_city_for(0, (4, 6), None);
-    let c1 = war_g.found_city_for(0, (8, 6), None);
-    war_g.found_city_for(1, (26, 14), None);
+    let mut positions: Vec<Pos> = war_g.map.tiles.keys().copied().collect();
+    positions.sort_unstable();
+    let p0 = positions[0];
+    let p1 = positions
+        .iter()
+        .copied()
+        .find(|p| war_g.wdist(*p, p0) == 4)
+        .expect("second city tile");
+    let p_rival = positions
+        .iter()
+        .copied()
+        .max_by_key(|p| war_g.wdist(*p, p0))
+        .expect("distant rival tile");
+    let c0 = war_g.found_city_for(0, p0, None);
+    let c1 = war_g.found_city_for(0, p1, None);
+    war_g.found_city_for(1, p_rival, None);
     for cid in [c0, c1] {
         war_g.cities.get_mut(&cid).unwrap().pop = 4;
         war_g.cities.get_mut(&cid).unwrap().queue.clear();
