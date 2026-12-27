@@ -79,6 +79,7 @@ impl AdvancedAi {
     /// Route slots the empire is short of the floor: `1 + cities / 3`
     /// against the capacity it holds. Zero below three cities and before
     /// Foreign Trade's first slot.
+    #[cfg(test)]
     pub(super) fn stuck_trade_slot_shortfall(g: &Game, pid: usize) -> usize {
         let cities = g.player_city_ids(pid).len();
         let capacity = g.trade_capacity(pid);
