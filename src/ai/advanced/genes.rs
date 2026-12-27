@@ -4504,6 +4504,12 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Scores unlocked governments in the highest unlocked policy-slot tier by
+    // live board effects (Democracy trade routes, Communism governed pop +
+    // Science, Fascism major war, Monarchy walled Housing, Synthetic
+    // Technocracy projects/power, Digital Democracy districts/amenities).
+    // Opt-in; see `advanced/governments_price_board_and_tier_bonuses.rs`.
+    Gene { tag: "governments-price-board-and-tier-bonuses", field: "governments_price_board_and_tier_bonuses", kind: Kind::OptIn, enable: AdvancedAi::enable_governments_price_board_and_tier_bonuses, disable: AdvancedAi::disable_governments_price_board_and_tier_bonuses },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready

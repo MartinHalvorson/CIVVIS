@@ -6808,6 +6808,10 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `governments-price-board-and-tier-bonuses`: score unlocked governments
+    /// within the highest unlocked policy-slot tier by their live board payoff.
+    /// See `advanced/governments_price_board_and_tier_bonuses.rs`. Off by default.
+    governments_price_board_and_tier_bonuses: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -10404,6 +10408,9 @@ mod expansion_scales_with_difficulty;
 /// opt-in gene; see `advanced/science_victory_drive.rs`.
 mod expansion_schedule;
 mod government_ladder;
+/// `governments-price-board-and-tier-bonuses`: see
+/// `advanced/governments_price_board_and_tier_bonuses.rs`.
+mod governments_price_board_and_tier_bonuses;
 mod governor_dividends;
 mod higher_level_strategy;
 mod host_government_deck;
@@ -11853,6 +11860,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            governments_price_board_and_tier_bonuses: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -15387,6 +15395,8 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
+        let choice =
+            self.board_priced_government_choice(g, pid, objective, culture_match.is_some(), choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {

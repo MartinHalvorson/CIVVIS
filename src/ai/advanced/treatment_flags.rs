@@ -589,6 +589,10 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `governments-price-board-and-tier-bonuses`: score
+        /// unlocked governments in the top unlocked tier by live board payoff;
+        /// see `advanced/governments_price_board_and_tier_bonuses.rs`.
+        governments_price_board_and_tier_bonuses => enable_governments_price_board_and_tier_bonuses, disable_governments_price_board_and_tier_bonuses;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
