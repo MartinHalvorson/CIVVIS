@@ -83,9 +83,15 @@ fn a_holy_city_is_turned() -> (Game, u32) {
     found_religion(&mut game, 0, "Buddhism");
     found_religion(&mut game, 2, "Islam");
     let holy_city = found_religion(&mut game, 1, "Catholicism");
-    game.call_religious_emergency(0, holy_city, "Buddhism");
-    follow(&mut game, holy_city, "Buddhism");
+    turn(&mut game, holy_city, "Buddhism");
     (game, holy_city)
+}
+
+/// `city` comes to follow `religion`, and the world hears of it.
+fn turn(game: &mut Game, city: u32, religion: &str) {
+    let before = game.religions_of(&[city]);
+    follow(game, city, religion);
+    game.answer_for_turned_holy_cities(&before);
 }
 
 #[test]
@@ -122,11 +128,74 @@ fn turning_a_city_that_is_no_other_faiths_holy_city_calls_nobody() {
     let mut game = world(3, 91_302);
     let own = found_religion(&mut game, 0, "Buddhism");
     let theirs = found_religion(&mut game, 1, "Catholicism");
+    found_religion(&mut game, 2, "Islam");
+    let plain = game.found_city_for(2, open_land(&game), None);
     // A plain city, one's own Holy City, and a Holy City brought back.
-    game.call_religious_emergency(0, game.player_city_ids(2)[0], "Buddhism");
-    game.call_religious_emergency(0, own, "Buddhism");
-    game.call_religious_emergency(2, theirs, "Catholicism");
+    turn(&mut game, plain, "Buddhism");
+    turn(&mut game, own, "Buddhism");
+    follow(&mut game, theirs, "Buddhism");
+    turn(&mut game, theirs, "Catholicism");
+    // One that its founder has lost.
+    let mut lost = game.clone();
+    lost.players[1].holy_city = None;
+    turn(&mut lost, theirs, "Buddhism");
+    assert!(lost.pending_emergencies.is_empty());
     assert!(game.pending_emergencies.is_empty());
+    turn(&mut game, theirs, "Buddhism");
+    assert_eq!(game.pending_emergencies.len(), 1);
+}
+
+/// Land three tiles from every city.
+fn open_land(game: &Game) -> Pos {
+    game.map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+        .map(|(position, _)| *position)
+        .find(|position| {
+            game.cities
+                .values()
+                .all(|city| game.wdist(city.pos, *position) >= 3)
+        })
+        .unwrap()
+}
+
+/// `EMERGENCY_TRIGGER_CONVERT_CITY` is raised wherever a city's majority
+/// changes, so pressure alone calls one, on the founder of the faith.
+#[test]
+fn a_holy_city_turned_by_pressure_alone_calls_on_the_founder_of_the_faith() {
+    let mut game = world(4, 91_306);
+    let source = found_religion(&mut game, 0, "Buddhism");
+    let holy_city = found_religion(&mut game, 1, "Catholicism");
+    found_religion(&mut game, 2, "Islam");
+    // A Trade Route of player 3 carries Buddhism there.
+    game.routes.push(TradeRoute {
+        origin: source,
+        dest: holy_city,
+        owner: 3,
+        ends: game.turn + 20,
+    });
+    let city = game.cities.get_mut(&holy_city).unwrap();
+    city.pressure.insert("Catholicism".to_string(), 1_000.0);
+    city.pressure.insert("Buddhism".to_string(), 999.9);
+    let majority = |game: &Game| {
+        game.city_religion(&game.cities[&holy_city])
+            .map(str::to_string)
+    };
+    assert_eq!(majority(&game).as_deref(), Some("Catholicism"));
+    for _ in 0..200 {
+        for pid in 0..4 {
+            game.process_pressure(pid);
+        }
+        if majority(&game).as_deref() == Some("Buddhism") {
+            break;
+        }
+        assert!(game.pending_emergencies.is_empty());
+    }
+    assert_eq!(majority(&game).as_deref(), Some("Buddhism"));
+    let request = &game.pending_emergencies[0];
+    assert_eq!((request.target, request.city), (0, holy_city));
+    assert_eq!(request.eligible, BTreeSet::from([1, 2]));
 }
 
 #[test]
@@ -149,16 +218,27 @@ fn a_religious_emergency_is_settled_as_soon_as_it_is_decided() {
         lost.cities[&holy_city].pressure["Buddhism"],
         before + PRESSURE_BURST
     );
-    // The same converter calls no other for 10 turns, at any speed.
+    // Nobody calls another on the same founder for 10 turns, at any speed.
+    lost.turn += emergency_lockout("religious") - 1;
     follow(&mut lost, holy_city, "Catholicism");
-    lost.turn += RELIGIOUS_LOCKOUT - 1;
-    lost.call_religious_emergency(0, holy_city, "Buddhism");
+    turn(&mut lost, holy_city, "Buddhism");
     assert!(lost.pending_emergencies.is_empty());
     lost.turn += 1;
-    lost.call_religious_emergency(0, holy_city, "Buddhism");
+    follow(&mut lost, holy_city, "Catholicism");
+    turn(&mut lost, holy_city, "Buddhism");
     assert_eq!(lost.pending_emergencies.len(), 1);
 
-    // Freed after two turns: won after ten turns off the new faith.
+    // Free from the first turn: won on turn 12, as six of eight were.
+    let mut soon = game.clone();
+    follow(&mut soon, holy_city, "Catholicism");
+    while !soon.active_emergencies.is_empty() {
+        soon.turn += 1;
+        soon.process_emergencies();
+    }
+    assert_eq!(soon.turn - started, 12);
+    assert_eq!(soon.players[0].diplomatic_favor, 0.0);
+
+    // Freed after two turns: won after eleven turns off the new faith.
     for _ in 0..2 {
         game.turn += 1;
         game.process_emergencies();
@@ -169,7 +249,7 @@ fn a_religious_emergency_is_settled_as_soon_as_it_is_decided() {
         game.turn += 1;
         game.process_emergencies();
     }
-    assert_eq!(game.turn - started, 12);
+    assert_eq!(game.turn - started, 14);
     // "All members who participated": player 2 has no score.
     let relics = |pid: usize| {
         game.players[pid]
@@ -261,7 +341,12 @@ fn war_on_a_close_ally_of_old_calls_on_everyone() {
     // Taken: the betrayer fights the members who fought at -3 from now on.
     let mut taken = game.clone();
     taken.active_emergencies[0].contributions.insert(1, 5);
+    taken.active_emergencies[0].contributions.insert(2, 5);
     taken.capture_city(capital, 2);
+    // It is decided there and then, and ends with the turn.
+    assert_eq!(taken.active_emergencies.len(), 1);
+    taken.turn += 1;
+    taken.process_emergencies();
     assert!(taken.active_emergencies.is_empty());
     assert_eq!(taken.betrayal_strength_against(0, 1), -3.0);
     assert_eq!(taken.betrayal_strength_against(0, 2), -3.0);
@@ -296,7 +381,10 @@ fn a_nuclear_strike_calls_on_the_world_and_ends_in_strength_or_loyalty() {
     assert_eq!(game.emergency_strength_against_units(0, 1), -2.0);
 
     let mut taken = game.clone();
+    taken.active_emergencies[0].contributions.insert(1, 5);
     taken.capture_city(capital, 1);
+    taken.turn += 1;
+    taken.process_emergencies();
     assert_eq!(taken.emergency_strength_against_units(0, 1), -3.0);
     assert_eq!(taken.emergency_strength_against_units(0, 2), 0.0);
 
@@ -317,21 +405,14 @@ fn a_nuclear_strike_calls_on_the_world_and_ends_in_strength_or_loyalty() {
     );
 }
 
-/// Player 0 takes a second city of player 1 with `edit` applied first.
+/// Player 0 takes and keeps a second city of player 1 with `edit` applied first.
 fn after_taking_a_city(edit: impl Fn(&mut Game)) -> Vec<EmergencyProposal> {
+    a_city_is_taken(edit).0.pending_emergencies
+}
+
+fn a_city_is_taken(edit: impl Fn(&mut Game)) -> (Game, u32) {
     let mut game = world(4, 91_305);
-    let site = game
-        .map
-        .tiles
-        .iter()
-        .filter(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
-        .map(|(position, _)| *position)
-        .find(|position| {
-            game.cities
-                .values()
-                .all(|city| game.wdist(city.pos, *position) >= 3)
-        })
-        .unwrap();
+    let site = open_land(&game);
     let city = game.found_city_for(1, site, None);
     for tile in game.map.tiles.values_mut() {
         tile.continent = Some(0);
@@ -345,22 +426,132 @@ fn after_taking_a_city(edit: impl Fn(&mut Game)) -> Vec<EmergencyProposal> {
     game.capture_city(city, 0);
     // It is called when the city is kept.
     game.do_keep_city(0, city).unwrap();
-    game.pending_emergencies
+    (game, city)
 }
 
+/// "Leading in some victory type" is true of everybody: see
+/// `request_city_capture_emergency`.
 #[test]
-fn a_military_emergency_is_called_on_the_leader_of_any_lane() {
-    assert!(after_taking_a_city(|_| {}).is_empty());
-    let called = after_taking_a_city(|game| game.players[0].dvp = 5);
+fn a_military_emergency_is_called_on_whoever_takes_a_city() {
+    // Player 3 leads in score, and player 2 in Diplomatic Victory points.
+    let called = after_taking_a_city(|game| game.players[2].dvp = 6);
     assert_eq!(called.len(), 1);
     assert_eq!(called[0].kind, "military");
     assert_eq!(called[0].eligible, BTreeSet::from([1, 2, 3]));
-    // Level with another leader is leading; behind one is not.
-    let behind = after_taking_a_city(|game| {
-        game.players[0].dvp = 5;
-        game.players[2].dvp = 6;
-    });
-    assert!(behind.is_empty());
+}
+
+#[test]
+fn an_emergency_needs_two_who_have_met_its_target() {
+    let friends = |game: &mut Game, others: &[usize]| {
+        for other in others {
+            let until = game.turn + 60;
+            game.players[0].friends_until.insert(*other, until);
+            game.players[*other].friends_until.insert(0, until);
+        }
+    };
+    assert_eq!(after_taking_a_city(|game| friends(game, &[2])).len(), 1);
+    assert!(after_taking_a_city(|game| friends(game, &[2, 3])).is_empty());
+    // A civilization that has not met the target is not asked.
+    let strangers = |game: &mut Game, others: &[usize]| {
+        for other in others {
+            game.players[0].met.remove(other);
+            game.players[*other].met.remove(&0);
+        }
+    };
+    let called = after_taking_a_city(|game| strangers(game, &[3]));
+    assert_eq!(called[0].eligible, BTreeSet::from([1, 2]));
+    assert!(after_taking_a_city(|game| strangers(game, &[2, 3])).is_empty());
+}
+
+#[test]
+fn whoever_answers_for_one_already_is_called_on_for_no_other_conquest() {
+    let running = |kind: &str, target: usize, members: &[usize]| Emergency {
+        id: 900,
+        kind: kind.to_string(),
+        target,
+        city: 0,
+        original_owner: target,
+        members: members.iter().copied().collect(),
+        contributions: BTreeMap::new(),
+        started: 90,
+        ends: 130,
+        religion: None,
+        turns_held: 0,
+    };
+    // Its target, for any kind, and a member of one against the city's owner.
+    for (blocked, emergency) in [
+        (true, running("nuclear", 0, &[2, 3])),
+        (true, running("nuclear", 1, &[0, 3])),
+        (false, running("nuclear", 1, &[2, 3])),
+        (false, running("nuclear", 2, &[0, 3])),
+    ] {
+        let called = after_taking_a_city(|game| {
+            game.active_emergencies = vec![emergency.clone()];
+        });
+        assert_eq!(called.is_empty(), blocked, "{emergency:?}");
+    }
+    // One of a kind for each target, about whichever city.
+    let mut game = betray(40.0);
+    assert_eq!(game.pending_emergencies.len(), 1);
+    let guests = game.emergency_guests(0, "betrayal");
+    let elsewhere = game.player_city_ids(2)[0];
+    game.call_emergency("betrayal", 0, elsewhere, None, guests.clone());
+    assert_eq!(game.pending_emergencies.len(), 1);
+    game.call_emergency("nuclear", 0, elsewhere, None, guests);
+    assert_eq!(game.pending_emergencies.len(), 2);
+}
+
+#[test]
+fn an_emergency_is_called_off_if_the_city_goes_back_before_it_begins() {
+    let (game, city) = a_city_is_taken(|_| {});
+    let request = game.pending_emergencies[0].clone();
+    assert!(game.emergency_still_stands(&request));
+    assert_eq!(game.emergency_goal(&request), city);
+    let held_by = |owner: usize| {
+        let mut game = game.clone();
+        game.cities.get_mut(&city).unwrap().owner = owner;
+        game
+    };
+    assert!(!held_by(1).emergency_still_stands(&request));
+    // A third civilization has it: the members are sent for the Capital.
+    let mut moved = held_by(2);
+    moved.cities.get_mut(&city).unwrap().original_owner = 3;
+    assert!(moved.emergency_still_stands(&request));
+    assert_eq!(moved.emergency_goal(&request), game.player_city_ids(0)[0]);
+}
+
+#[test]
+fn the_members_win_as_soon_as_the_target_loses_the_city_to_anybody() {
+    let (mut game, city) = a_city_is_taken(|_| {});
+    pass(&mut game);
+    let ended = |mut game: Game| {
+        game.active_emergencies[0].contributions.insert(2, 5);
+        game.turn += 1;
+        game.process_emergencies();
+        let favor = |pid: usize| game.players[pid].diplomatic_favor;
+        (game.active_emergencies.len(), favor(0), favor(2))
+    };
+    assert_eq!(ended(game.clone()), (1, 0.0, 0.0));
+    // Lost to a revolt, destroyed, or its target gone.
+    let mut revolt = game.clone();
+    revolt.cities.get_mut(&city).unwrap().owner = 4;
+    assert_eq!(ended(revolt), (0, 0.0, 100.0));
+    let mut razed = game.clone();
+    razed.cities.remove(&city);
+    assert_eq!(ended(razed), (0, 0.0, 100.0));
+    let mut gone = game.clone();
+    gone.players[0].alive = false;
+    assert_eq!(ended(gone), (0, 0.0, 100.0));
+    // Taken by a member and taken back the same turn: it is won all the same.
+    let mut regained = game.clone();
+    regained.capture_city(city, 2);
+    regained.cities.get_mut(&city).unwrap().owner = 0;
+    assert_eq!(ended(regained), (0, 0.0, 100.0));
+    // Nobody left to win it.
+    for member in game.active_emergencies[0].members.clone() {
+        game.players[member].alive = false;
+    }
+    assert_eq!(ended(game), (0, 200.0, 0.0));
 }
 
 #[test]
@@ -444,8 +635,8 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     assert!(game.pending_emergencies.is_empty());
     let points = |game: &Game| [2, 3].map(|pid| game.players[pid].dvp);
     let before = points(&game);
-    let opened = game.turn;
     game.turn = game.aid_requests[0].ends;
+    let ended = game.turn;
     game.close_native_competition();
     assert!(game.aid_requests.is_empty());
     assert_eq!(points(&game), [before[0] + 2, before[1] + 2]);
@@ -454,9 +645,30 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
         game.pending_emergencies.is_empty(),
         "locked out for 30 turns"
     );
-    game.turn = opened + 30;
+    // Of 44 live repeats the soonest began 32 turns after the last one's end.
+    game.turn = ended + 29;
+    game.one_disaster_kills(city, 4);
+    assert!(game.pending_emergencies.is_empty());
+    game.turn = ended + 30;
     game.one_disaster_kills(city, 4);
     assert_eq!(game.pending_emergencies.len(), 1);
+
+    // One voted down counts from the turn it was asked for.
+    let asked = game.turn;
+    game.call_every_request();
+    game.turn += 5;
+    game.process_congress();
+    let id = game.congress.as_ref().unwrap().resolutions[0].id.clone();
+    game.do_congress_vote(2, &id, "B:oppose", 1).unwrap();
+    game.turn = game.congress.as_ref().unwrap().closes;
+    game.process_congress();
+    assert!(game.pending_emergencies.is_empty() && game.aid_requests.is_empty());
+    for (turn, asks) in [(asked + 29, false), (asked + 30, true)] {
+        game.turn = turn;
+        game.cities.get_mut(&city).unwrap().pop = 20;
+        game.one_disaster_kills(city, 4);
+        assert_eq!(!game.pending_emergencies.is_empty(), asks, "{turn}");
+    }
 }
 
 /// A regular session at Online in the Modern Era, with its competition.

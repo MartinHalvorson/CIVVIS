@@ -147,10 +147,14 @@ impl AdvancedAi {
                 return safe;
             }
             // During a continuous war with thin Gold income, only safe rear
-            // cities with no nearby hostile army divert to the first Hub/Market.
+            // cities with no nearby visible hostile army divert to the first
+            // Hub/Market.
+            let visible = g.player_vision_frame(pid);
             !g.units.values().any(|unit| {
                 unit.owner != pid
                     && g.is_at_war(pid, unit.owner)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
                     && g.rules.units[unit.kind].class == "military"
                     && g.wdist(city.pos, unit.pos) <= 6
             })

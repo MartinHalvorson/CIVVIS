@@ -49,6 +49,26 @@ fn growth_charges_the_whole_threshold_and_keeps_fractional_food() {
     }
 }
 
+/// What is left when a city has grown is cut to 1 less than the next citizen needs,
+/// if it was more.
+#[test]
+fn a_large_harvest_grows_a_city_once_and_leaves_it_one_short() {
+    let (mut g, cid) = board();
+    let (need, next) = (g.growth_cost(3), g.growth_cost(4));
+    for (over, stored) in [
+        (next - 2.0, next - 2.0),
+        (next, next),
+        (next + 0.5, next - 1.0),
+        (500.0, next - 1.0),
+    ] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        (city.pop, city.food) = (3, 1.0);
+        g.bank_city_food(cid, need - 1.0 + over);
+        let city = &g.cities[&cid];
+        assert_eq!((city.pop, city.food), (4, stored), "{over} left over");
+    }
+}
+
 /// Population, Food stored, the deficit and what the next turn showed: five of
 /// 852 logged cities that starved, one of 40 that ended a turn on nothing, and a
 /// lone citizen, who stays.

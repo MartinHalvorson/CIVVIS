@@ -1,4 +1,6 @@
-"""The events the Workshop controller keeps from the planner are ones it never reads."""
+"""The events the Workshop's planner does without are ones it never reads.
+
+Its controller keeps some kinds from it, and it cuts its own log when a turn is over."""
 import re
 import unittest
 from pathlib import Path
@@ -8,6 +10,24 @@ MOD = ROOT / "tools/civ6_control/mod"
 # Fields of many records, and the reply's own list. Only a comparison with an
 # event's kind counts for these.
 FIELDS = {"orders", "turn"}
+# How the log is searched, with what is searched for.
+SEARCH = re.compile(r"\b(?:line_ranges_containing(?:_rc)?|lines_containing|lines_through)\(\s*&?(?:self\.)?raw\w*,\s*([^;]*?)\)")
+# The readers that ask for more than one kind of event. They may meet a board of
+# an earlier turn, and each was checked against what is left of one.
+CHECKED = {
+    # The board asked for, or a log without a turn, which the planner never has.
+    "mirror.rs requested_state", "mirror.rs latest_state_range_bounded",
+    "mirror.rs latest_state_range_scan", "mirror.rs latest_state_value_bounded",
+    "mirror.rs state_from_events", "host_log.rs ledger_evidence_and_states",
+    # Refusals, which stay in the log. Their kind is handed over, or a reason is looked for.
+    "mirror.rs refusals_of_kind_through", "mirror.rs recent_host_item_refusals",
+    "mirror.rs refused_policies_through", "mirror.rs refused_pantheons_through",
+    "native_builder_denials.rs before", "held_steps.rs before", "host_log.rs indexed_events",
+    # What a cut board still says: era, climate, and the rivals before a combat preview.
+    "era_history.rs through", "climate_history.rs note_rivals", "previewed_cards.rs through",
+    # Read once, while the board is whole, and remembered.
+    "great_people_used.rs read", "competition_prizes.rs read", "dedication_history.rs through",
+}
 
 
 def readers():
@@ -40,6 +60,35 @@ class PlannerEventsTest(unittest.TestCase):
                     name = rf"kind[^;\n]*(?:[=!]=|Some\()\s*{name}"
                 hits = [file for file, source in code if re.search(name, source)]
                 self.assertEqual(bool(hits), found, hits)
+
+    def test_every_reader_of_earlier_boards_knows_that_the_planner_cuts_them(self):
+        agent = (MOD / "CivvisControlAgent.lua").read_text(encoding="utf-8")
+        kinds = set(re.findall(r'\bemit\("(\w+)"', agent))
+        self.assertGreater(len(kinds), 100)
+        history = (ROOT / "src/mirror/embedded_history.rs").read_text(encoding="utf-8")
+        settled = re.findall(r'"(\w+)"', re.search(r"const SETTLED: .*?= \[(.*?)\];", history, re.S).group(1))
+        self.assertGreater(len(settled), 5)
+        whole = kinds - {"state", *settled}
+        found = set()
+        # A reader of one of the other kinds finds all of them, in full.
+        for file, source in readers():
+            for call in SEARCH.finditer(source):
+                kind = re.fullmatch(r'"(?:\\")?(\w+)(?:\\")?"', call.group(1).strip())
+                if kind and kind.group(1) in whole:
+                    continue
+                names = re.findall(r"\bfn (\w+)", source[:call.start()])
+                found.add(f"{file} {names[-1]}")
+        # The loyalty of the plots is only ever asked for on its own board.
+        found.discard("settlement_loyalty.rs read")
+        helpers = {f"mirror.rs {name}" for name in ("lines_containing", "lines_through", "line_ranges_containing")}
+        self.assertEqual(found - helpers - CHECKED, set(), """
+This looks for something that a board of an earlier turn may say. The app keeps
+its whole log, but the planner inside the game cuts a board down when its turn is
+over (src/mirror/embedded_history/record.rs), so the two would play differently.
+Read each board once, while it is new, as climate_history::Kept does, or keep the
+field in Record. Give `look` in src/mirror/embedded_history/tests.rs a row with
+it, and add the reader to CHECKED here.""")
+        self.assertEqual(CHECKED - found, set(), "no longer there")
 
 
 if __name__ == "__main__":

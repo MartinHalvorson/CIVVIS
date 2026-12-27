@@ -56,9 +56,10 @@ impl Game {
         (plays && self.uses_civ6_content(pid)).then_some(row)
     }
 
-    /// What a war under `profile` counts as for `pid`, in Grievances and in War
-    /// Weariness. `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to 100 percent,
-    /// a Formal War's; of the rows only a Surprise War's is above that.
+    /// What a war under `profile` counts as for `pid`, in the Grievances of its
+    /// declaration and in War Weariness. `TRAIT_FALLBABYLON_WARMONGER_MAX` holds
+    /// Cyrus to 100 percent, a Formal War's; of the rows only a Surprise War's is
+    /// above that. What he takes in it is charged by the war's own row.
     pub(super) fn war_profile_of(
         &self,
         pid: usize,
