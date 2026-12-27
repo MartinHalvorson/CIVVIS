@@ -3710,6 +3710,12 @@ pub const GENES: &[Gene] = &[
     // against the empire board across all lanes. Opt-in; see
     // `advanced/dark_age_cards_price_the_board.rs`.
     Gene { tag: "dark-age-cards-price-the-board", field: "dark_age_cards_price_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_dark_age_cards_price_the_board, disable: AdvancedAi::disable_dark_age_cards_price_the_board },
+    // `commanders-lead-the-frontline`: keeps era-matched Great Generals, Great
+    // Admirals, and Comandante Generals leading the frontline army/fleet (+5
+    // CS and +1 Movement within 2 tiles, enabling Siege move-and-fire) while
+    // retiring obsolete, duplicate, or peacetime-economic commanders. Opt-in;
+    // see `advanced/commanders_lead_the_frontline.rs`.
+    Gene { tag: "commanders-lead-the-frontline", field: "commanders_lead_the_frontline", kind: Kind::OptIn, enable: AdvancedAi::enable_commanders_lead_the_frontline, disable: AdvancedAi::disable_commanders_lead_the_frontline },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

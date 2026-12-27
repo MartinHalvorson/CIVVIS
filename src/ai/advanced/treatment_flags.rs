@@ -212,6 +212,9 @@ impl AdvancedAi {
         /// Opt-in gene `dark-age-cards-price-the-board`; see
         /// `advanced/dark_age_cards_price_the_board.rs`.
         dark_age_cards_price_the_board => enable_dark_age_cards_price_the_board, disable_dark_age_cards_price_the_board;
+        /// Opt-in gene `commanders-lead-the-frontline`; see
+        /// `advanced/commanders_lead_the_frontline.rs`.
+        commanders_lead_the_frontline => enable_commanders_lead_the_frontline, disable_commanders_lead_the_frontline;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
