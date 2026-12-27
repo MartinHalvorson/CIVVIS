@@ -11591,7 +11591,9 @@ before the step.
 `game/unseen_units.rs`. The game's test for a zone of control (`aeb988`) goes over the
 enemy units beside a plot and counts one only if the mover's side sees the plot it stands
 on (`a7e050`) and, for a unit that hides, has found it out. So a move is planned as if an
-enemy in the fog were not there. The walk stops beside them once they are seen.
+enemy in the fog were not there. The walk stops beside them once they are seen. A
+district's zone counts in the game's test whether or not anybody sees it, and here too:
+only units are left out.
 
 CIVVIS planned on the whole board. The tiles offered to a person stopped short of an enemy
 nobody had seen, which told them where it stood, and an order past it was refused as
