@@ -4756,6 +4756,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `pantheons-read-full-start-board`: score all 23 pantheons on an honest
+    // turn-20 start-board economic scale (owned + workable ring-2/3 tiles,
+    // best Holy Site terrain adjacency, River Goddess, City Patron Goddess,
+    // Religious Settlements priority). Opt-in; see
+    // `ai/pantheons_read_full_start_board.rs`.
+    Gene { tag: "pantheons-read-full-start-board", field: "pantheons_read_full_start_board", kind: Kind::OptIn, enable: AdvancedAi::enable_pantheons_read_full_start_board, disable: AdvancedAi::disable_pantheons_read_full_start_board },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },

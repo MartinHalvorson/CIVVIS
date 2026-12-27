@@ -448,6 +448,11 @@ impl BasicAi {
                     (rank, belief.clone(), prior + board)
                 })
                 .collect();
+            // `pantheons-read-full-start-board`: re-score pantheons on an
+            // honest turn-20 start-board economic scale. No-op with gene off.
+            if self.pantheons_read_full_start_board {
+                self.rescore_pantheons_for_start_board(g, pid, &mut ranked);
+            }
             // Descending score, and the shipped order breaks every tie, so the
             // result is a total order and does not depend on map iteration.
             ranked.sort_by_shared(|left, right| {

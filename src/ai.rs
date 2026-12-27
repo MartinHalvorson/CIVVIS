@@ -457,6 +457,9 @@ mod native_duel_chapel_reserve;
 mod naval;
 mod naval_demand;
 mod opening_builder;
+/// `pantheons-read-full-start-board`: score all 23 pantheons on an honest
+/// turn-20 start-board economic scale. See `ai/pantheons_read_full_start_board.rs`.
+mod pantheons_read_full_start_board;
 /// The policy deck and Dedications: which cards to hold and which Dedications
 /// to take. See `ai/policy_deck.rs`.
 mod policy_deck;
@@ -3185,6 +3188,10 @@ pub struct BasicAi {
     /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
     /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
     pub(crate) fertility_rites_last: bool,
+    /// Opt-in gene `pantheons-read-full-start-board`: score all 23 pantheons
+    /// on an apples-to-apples turn-20 start-board scale. See
+    /// `ai/pantheons_read_full_start_board.rs`. Off by default.
+    pub(crate) pantheons_read_full_start_board: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -4301,6 +4308,7 @@ impl BasicAi {
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
+            pantheons_read_full_start_board: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
