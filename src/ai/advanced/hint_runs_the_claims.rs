@@ -260,6 +260,9 @@ impl AdvancedAi {
         if let Some((city, item)) = commerce {
             self.claim_culture_commerce(g, pid, plan, city, item);
         }
+        // `discounted-districts-lock-the-bargain`: peacetime claim to lock a
+        // 40%-discounted core specialty district before inflation closes it.
+        self.claim_discounted_district(g, pid, plan);
         // `pillaged-districts-repair-first`: a pillaged district's repair,
         // after every claim above so none of them takes the queue back.
         // Exact no-op while the gene is off. See

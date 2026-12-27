@@ -61,6 +61,8 @@ mod defender_gold_outlasts_the_full_garrison;
 #[cfg(test)]
 mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
+/// `discounted-districts-lock-the-bargain`: see `advanced/discounted_districts_lock_the_bargain.rs`.
+mod discounted_districts_lock_the_bargain;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
@@ -5869,6 +5871,8 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// Opt-in gene `discounted-districts-lock-the-bargain`: price and lock 40%-discounted core specialty districts before tech/civic inflation closes the bargain window. See `advanced/discounted_districts_lock_the_bargain.rs`.
+    discounted_districts_lock_the_bargain: bool,
     // ---- append: e-f ------------------------------------------------
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
@@ -11856,6 +11860,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            discounted_districts_lock_the_bargain: false,
             // ---- append: e-f ----------------------------------------
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
@@ -18693,6 +18698,9 @@ impl AdvancedAi {
             // `commercial-hub-in-the-strategic-queue`: a queued Commercial Hub
             // or its Market finishes before routine rescoring can claim the
             // city.
+            let discounted_district_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.discounted_district_holds(g, pid, cid, plan, item));
             let commercial_hub_commitment = (self.commercial_hub_in_the_strategic_queue
                 && committed.as_ref().is_some_and(|(_, item)| {
                     self.base
@@ -18737,6 +18745,7 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || discounted_district_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18768,6 +18777,7 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || discounted_district_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
