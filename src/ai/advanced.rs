@@ -19205,6 +19205,14 @@ impl AdvancedAi {
                     let displaces_commitment = match &committed {
                         Some((current, current_item)) => {
                             *current_item != item
+                                && !self.active_domination_wall_breaker_holds(
+                                    g,
+                                    pid,
+                                    cid,
+                                    current_item,
+                                    &item,
+                                    plan,
+                                )
                                 && ((self.victory_planning
                                     && (*current <= -1_000.0 || !current.is_finite()))
                                     || (score > *current + current.abs() * (preempt_margin - 1.0)
@@ -21682,7 +21690,9 @@ impl AdvancedAi {
                         *building,
                         self.dig_museum_bonus(g, pid, *building) > 0.0,
                     )
-                    + if building == "monument" && g.turn < 120 {
+                    + if (building == "monument" || spec.replaces == Some(crate::name!("monument")))
+                        && g.turn < 120
+                    {
                         240.0
                     } else {
                         0.0
