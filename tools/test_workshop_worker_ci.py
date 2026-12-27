@@ -126,6 +126,37 @@ class WorkshopCertification(unittest.TestCase):
             if not good:
                 self.assertIn(key, output.getvalue())
 
+    def test_treatment_lists_trigger_replay_including_a_new_lane(self):
+        import civ6_hotseat as app
+
+        flow = (FLOWS / "wasm-qualify.yml").read_text()
+        paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
+        patterns = re.findall(r"^      - (deploy/\S+)$", paths, re.M)
+        lanes = app.lane_force.lane_files(app.LANE_FORCE_DIR)
+        self.assertTrue(lanes)
+        # Jack and Forward share civvis. A new file is picked up by the app
+        # immediately, even if the embedded worker still uses its empty fallback.
+        for file in (app.LIVE_FORCE_FILE, app.HOTSEAT_FORCE_FILE, *lanes.values(),
+                     app.LANE_FORCE_DIR / "civvis.txt", app.LANE_FORCE_DIR / "future.txt"):
+            path = file.relative_to(ROOT)
+            with self.subTest(path=path):
+                self.assertTrue(any(path.match(p) for p in patterns), f"missing replay for {path}")
+        for other in ("deploy/README.md", "deploy/lane-force-on/README.md"):
+            self.assertFalse(any(Path(other).match(p) for p in patterns), other)
+
+    def test_deployed_lanes_have_their_own_embedded_treatments(self):
+        import civ6_hotseat as app
+        from civ6_control import solo
+
+        source = (ROOT / "src/bin/civvis_orders/embedded.rs").read_text()
+        files = app.lane_force.lane_files(app.LANE_FORCE_DIR)
+        lanes = set(solo.planner_lanes().values()) & files.keys()
+        self.assertTrue(lanes)
+        for lane in sorted(lanes):
+            path = re.escape(files[lane].relative_to(ROOT).as_posix())
+            with self.subTest(lane=lane):
+                self.assertRegex(source, rf'"{re.escape(lane)}"\s*=>\s*include_str!\(\s*"[^"]*/{path}"')
+
     def test_target_specific_paths_trigger_a_full_replay(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         section = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
