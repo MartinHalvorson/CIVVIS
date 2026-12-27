@@ -5463,6 +5463,13 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // `settlers-price-new-luxuries-and-plains-hills`: credits settlement sites
+    // for ruleset-exact high-yield City Center floors (Plains Hill 2F/2P,
+    // Sugar/Rice 3F/1P, instant-connect Luxury), distinct unowned first-copy
+    // Luxuries (+4 Empire Amenities), and missing era-relevant Strategic
+    // deposits in rings 0-2. See
+    // `advanced/settlers_price_new_luxuries_and_plains_hills.rs`.
+    Gene { tag: "settlers-price-new-luxuries-and-plains-hills", field: "settlers_price_new_luxuries_and_plains_hills", kind: Kind::OptIn, enable: AdvancedAi::enable_settlers_price_new_luxuries_and_plains_hills, disable: AdvancedAi::disable_settlers_price_new_luxuries_and_plains_hills },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
