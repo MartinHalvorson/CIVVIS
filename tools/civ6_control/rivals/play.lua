@@ -888,6 +888,8 @@ local game = setmetatable({
         GetValue = function(key)
             -- Civ VI answers with no value at all, not nil, for a setting the game was not begun with.
             if key:find("^CIVVIS_") and (key ~= "CIVVIS_LINEUP" or options.table == "online") then return end
+            -- The setup screen and the observer read the same ruleset as GetRuleSet.
+            if key == "RULESET" then return options.ruleset end
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
                 or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0

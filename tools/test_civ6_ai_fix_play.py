@@ -308,6 +308,20 @@ end
     def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
         lua, numbers = self._setup_menu()
         g = lua.globals()
+
+        # A turn budget must never pick a different set
+        # of tactics. Exercise both switches in Civ VI's
+        # menu and read what the planner will actually get.
+        def check_switches(quick, live):
+            shown = g.refresh()
+            self.assertTrue(shown.CivvisQuickTurns.Visible and shown.CivvisQuickTurns.Enabled)
+            self.assertTrue(shown.CivvisLiveRules.Visible and shown.CivvisLiveRules.Enabled)
+            self.assertIs(shown.CivvisQuickTurns.Value, quick)
+            self.assertIs(shown.CivvisLiveRules.Value, live)
+            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, quick)
+            self.assertIs(g.settings.CIVVIS_LIVE_RULES, live)
+            return shown
+
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
         for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
             g.lobby = lobby
@@ -339,12 +353,11 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
-                            quick = params.CivvisQuickTurns
-                            self.assertTrue(quick.Visible and quick.Enabled)
-                            self.assertIs(quick.Value, False)
-                            g.menu.SetParameterValue(g.menu, quick, True)
-                            self.assertIs(g.refresh().CivvisQuickTurns.Value, True)
-                            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisQuickTurns, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisLiveRules, True)
+                            g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisQuickTurns, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
+                            check_switches(True, True)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -364,6 +377,7 @@ end
                         self.assertIsNone(g.settings.CIVVIS_BONUSES)
                         self.assertIsNone(g.settings.CIVVIS_SHOW_STRATEGIES)
                         self.assertIsNone(g.settings.CIVVIS_QUICK_TURNS)
+                        self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
             # The opponents of the tutorial, a scenario or another mod's ruleset are left alone.
@@ -376,9 +390,13 @@ end
                 g.settings.RULESET = "RULESET_EXPANSION_2"
                 self.assertIn(which, set(g.refresh()))
                 self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                if lobby == "single":
+                    g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
+                    check_switches(False, True)
                 g.settings.RULESET = rules
                 self.assertFalse(list(g.refresh()))
                 self.assertIsNone(g.settings.CIVVIS_LINEUP)
+                self.assertIsNone(g.settings.CIVVIS_LIVE_RULES)
 
     def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
         from lupa.lua51 import LuaError
