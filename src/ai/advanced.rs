@@ -68,6 +68,8 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
+/// `multi-alliance-network`: see `advanced/multi_alliance_network.rs`.
+mod multi_alliance_network;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -6822,6 +6824,12 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `multi-alliance-network`: build a multi-partner alliance network across
+    /// all five alliance types (Research, Economic, Cultural, Military,
+    /// Religious) instead of stopping after a single strategy-matched kind,
+    /// and propose immediately to un-allied declared Friends. See
+    /// `advanced/multi_alliance_network.rs`. Off by default.
+    multi_alliance_network: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11863,6 +11871,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            multi_alliance_network: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,

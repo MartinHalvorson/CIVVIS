@@ -660,6 +660,16 @@ impl AdvancedAi {
         // it when the next-turn Favor can still reach the host score.
         let nobel_peace_alliance_pays =
             self.nobel_peace_favor_score_value(g, pid, 1.0, 1.0) > f64::EPSILON;
+        if self.multi_alliance_network {
+            self.propose_multi_alliance_network(
+                g,
+                pid,
+                plan,
+                denied_partner,
+                nobel_peace_alliance_pays,
+            );
+            return;
+        }
         // `research-alliance-first`: the kind is Research and the cadence is
         // not waited for while a Research Alliance is worth having. Off,
         // `Stock`. See `advanced/research_alliance.rs`.
