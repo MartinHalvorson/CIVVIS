@@ -24141,6 +24141,11 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Whether `magnus-provision-leads-the-settlers` is enabled on this seat.
+    pub fn magnus_provision_leads_the_settlers_on(&self) -> bool {
+        self.base.magnus_provision_leads_the_settlers
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {

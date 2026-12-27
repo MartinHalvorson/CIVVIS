@@ -124,10 +124,3 @@ impl BasicAi {
         false
     }
 }
-
-impl super::advanced::AdvancedAi {
-    /// Whether `magnus-provision-leads-the-settlers` is enabled on this seat.
-    pub fn magnus_provision_leads_the_settlers_on(&self) -> bool {
-        self.base.magnus_provision_leads_the_settlers
-    }
-}
