@@ -277,10 +277,11 @@ mod tests {
         let (mut g_off, cap) = valletta_and_moksha_fixture();
         let mut g_on = g_off.clone();
 
+        let before_buildings = g_off.cities[&cap].buildings.len();
         let off = AdvancedAi::new();
         let plan_off = off.assess(&g_off, 0);
         assert!(!off.faith_buy_unlocked_buildings_and_districts(&mut g_off, 0, &plan_off));
-        assert!(g_off.cities[&cap].buildings.is_empty());
+        assert_eq!(g_off.cities[&cap].buildings.len(), before_buildings);
 
         let mut on = AdvancedAi::new();
         on.enable_faith_buys_unlocked_buildings_and_districts();
@@ -290,7 +291,7 @@ mod tests {
             "on: Valletta Suzerain spends surplus Faith on unlocked City Center buildings"
         );
         assert!(
-            !g_on.cities[&cap].buildings.is_empty() && g_on.players[0].faith < 600.0,
+            g_on.cities[&cap].buildings.len() > before_buildings && g_on.players[0].faith < 600.0,
             "on: city gained Faith-bought building(s): {:?}, faith left {:.0}",
             g_on.cities[&cap].buildings,
             g_on.players[0].faith
