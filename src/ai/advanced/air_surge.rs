@@ -2757,7 +2757,25 @@ impl AdvancedAi {
         // switched Bogotá from an outer-defense repair to an 18-turn Bomber
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
-        let held = [confirmed_defense_city, threatened, air_cover_queue];
+        // Multi-front sieges can also leave a second city damaged or actively
+        // besieged outside the single `confirmed_defense_city` slot (live
+        // Game 3 `p4` Barinas t202–205 ping-ponged `bomber <-> cuirassier` 11
+        // times across 4 turns); keep every damaged or besieged city out of
+        // the surge's comparison and claim so a safe city builds the wing.
+        let mut held = vec![confirmed_defense_city, threatened, air_cover_queue];
+        if self.plays_planning_rules() {
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                let damaged =
+                    city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
+                let besieged = (self.base.garrison_under_fire
+                    && self.base.besieged_city_item(g, pid, cid).is_some())
+                    || self.native_emergency_item(g, pid, cid).is_some();
+                if damaged || besieged {
+                    held.push(Some(cid));
+                }
+            }
+        }
         let status = self.air_surge_status;
         let field = Self::air_surge_field(g, pid);
         let bomber = Self::air_surge_bomber(g, pid);

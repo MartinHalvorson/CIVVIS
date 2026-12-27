@@ -134,6 +134,33 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether `head` is the trade-route building `cid` would immediately
+    /// reclaim under `stuck-trade-slot-reclaims-the-market` if a routine
+    /// claim displaced it with a Builder (live Game 3 `p1` Niani t59–61
+    /// ping-ponged `builder <-> market` on every frame).
+    pub(super) fn stuck_trade_slot_market_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        head: &Item,
+    ) -> bool {
+        if !self.stuck_trade_slot_reclaims_the_market
+            || Self::stuck_trade_slot_shortfall(g, pid) == 0
+            || Self::trade_claim_building(g, pid, cid).as_ref() != Some(head)
+            || !self.stuck_market_city_calm(g, pid, cid, plan)
+        {
+            return false;
+        }
+        let turns = g.host_production_turns(cid, head).unwrap_or_else(|| {
+            let remaining =
+                g.item_cost_for_city(pid, cid, head) - g.item_invested_production(cid, head);
+            remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
+        });
+        turns.is_finite() && turns <= Self::stuck_market_max_turns(g)
+    }
+
     /// See the module: while the capacity is short, the fastest calm cities'
     /// Markets and Lighthouses take their heads back. Exact no-op with the
     /// gene off.
