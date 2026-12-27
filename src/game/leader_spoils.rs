@@ -63,7 +63,7 @@ impl Game {
             .values()
             .filter(|city| city.owner == pid && city.buildings.contains(&stave))
             .filter(|city| !city.pillaged_buildings.contains(&stave))
-            .filter(|city| self.building_district_is_active(city, &stave))
+            .filter(|city| self.building_district_is_active(city, stave))
             .count() as f64
     }
 
