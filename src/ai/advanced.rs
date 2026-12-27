@@ -19348,6 +19348,13 @@ impl AdvancedAi {
                                             current_item,
                                             plan,
                                         )
+                                        && !self.plaza_tier_claim_holds(
+                                            g,
+                                            pid,
+                                            cid,
+                                            plan,
+                                            current_item,
+                                        )
                                         // `defence-holds-under-fire`: see
                                         // `advanced/defence_holds.rs`.
                                         && !self.defence_holds_under_fire(

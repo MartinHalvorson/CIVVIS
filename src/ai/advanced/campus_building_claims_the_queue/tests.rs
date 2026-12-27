@@ -430,3 +430,87 @@ fn campus_building_claim_skips_trade_building_reclaim_and_keeps_frozen_parity() 
         "frozen rival chair preserves pre-fix University selection"
     );
 }
+
+#[test]
+fn campus_building_claim_spares_held_diplo_wonder_with_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSWONDER", 94_206, 1);
+    game.victory_conditions.diplomatic = true;
+    game.players[0].techs.insert(crate::name!("astronomy"));
+    let first = ranked[0];
+    let second = ranked[1];
+    let first_pos = game.cities[&first].pos;
+    // Prepare a legal Potala Palace site (hill adjacent to a mountain) in `first`.
+    let (hill_pos, mtn_pos) = game.cities[&first]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&p| p != first_pos && game.map.get(p).is_some_and(|t| t.district.is_none()))
+        .find_map(|hill| {
+            let mtn = game.map.neighbors(hill).into_iter().find(|&n| {
+                n != first_pos
+                    && game.city_at(n).is_none()
+                    && game.map.get(n).is_some_and(|t| t.district.is_none())
+            })?;
+            Some((hill, mtn))
+        })
+        .expect("fixture: hill + adjacent mountain tile");
+    if let Some(t) = game.map.tiles.get_mut(&hill_pos) {
+        t.terrain = crate::name!("grassland");
+        t.hills = true;
+        t.feature = None;
+        t.resource = None;
+    }
+    if let Some(t) = game.map.tiles.get_mut(&mtn_pos) {
+        t.terrain = crate::name!("mountain");
+        t.hills = false;
+        t.feature = None;
+        t.resource = None;
+    }
+    game.board_written();
+    let potala = Item::Wonder {
+        wonder: crate::name!("potala_palace"),
+        pos: hill_pos,
+    };
+    assert!(
+        game.can_produce(0, first, &potala),
+        "fixture: Potala Palace is legal in first city"
+    );
+    let monument = building("monument");
+    all_queue(&mut game, &ranked, &monument);
+    game.cities.get_mut(&first).unwrap().queue = vec![potala.clone()];
+    game.cities.get_mut(&second).unwrap().queue.clear();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    ai.enable_diplo_seat_wonder_claim();
+    ai.enable_science_seat_builds_the_statue();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.diplo_wonder_holds(&game, 0, first, &plan, &potala),
+        "fixture: Diplomatic-point wonder is held by diplo-seat-wonder-claim"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(potala),
+        "live planning seat keeps its Diplomatic-point wonder instead of bouncing with University"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University overwrite"
+    );
+}

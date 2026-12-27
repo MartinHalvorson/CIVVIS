@@ -479,6 +479,42 @@ impl AdvancedAi {
                 if g.district_family(*district) == "campus")
     }
 
+    /// Whether `item` at the head of `cid` is the Government Plaza tier
+    /// building that `plaza-serves-the-scientist-2` actively claims for this
+    /// city: `choose_city_production` must not immediately displace it back to
+    /// a routine district or unit on the same frame (Game 5 `p3` Cenabum
+    /// t143/t146/t147 `ancestral_hall <-> oppidum` bounce). Always false on
+    /// frozen rival chairs or when the claim is off.
+    pub(super) fn plaza_tier_claim_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules()
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city == Some(cid)
+            || self.second_city_settler_due(g, pid, plan).is_some()
+        {
+            return false;
+        }
+        let Some(lane_plan) = self.plaza_lane_plan(g, pid, false) else {
+            return false;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        let attacked = city.last_attacked > 0
+            && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
+        if attacked {
+            return false;
+        }
+        BasicAi::plaza_tier_from(g, pid, cid, lane_plan.tiers).as_ref() == Some(item)
+            && g.can_produce(pid, cid, item)
+    }
+
     /// See the module: the Plaza city's next tier building, from the lane's
     /// own list, claims its queue. Exact no-op with version 3 off.
     pub(super) fn claim_queue_for_the_plaza_tier(

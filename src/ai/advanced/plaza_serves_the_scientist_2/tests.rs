@@ -1053,3 +1053,29 @@ fn plaza_tier_spares_bound_granary_and_near_done_head_with_frozen_parity() {
         "frozen rival chair preserves pre-fix behavior for near-done head"
     );
 }
+
+#[test]
+fn plaza_tier_claim_holds_prevents_routine_overwrite_with_frozen_parity() {
+    let ancestral = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let (g, city) = plaza_city(ancestral.clone());
+    let mut ai = scientist(VictoryTarget::Science);
+    assert!(
+        ai.plaza_tier_claim_holds(&g, 0, city, &plan(), &ancestral),
+        "live planning seat holds its claimed Plaza tier building against routine overwrites"
+    );
+
+    // Recovery strategy or a threatened city releases the hold for emergency defense.
+    let mut recovery_plan = plan();
+    recovery_plan.strategy = GrandStrategy::Recovery;
+    assert!(!ai.plaza_tier_claim_holds(&g, 0, city, &recovery_plan, &ancestral));
+
+    let mut threatened_plan = plan();
+    threatened_plan.threatened_city = Some(city);
+    assert!(!ai.plaza_tier_claim_holds(&g, 0, city, &threatened_plan, &ancestral));
+
+    // Frozen rival chairs preserve exact pre-fix behavior.
+    ai.set_rival_rules_frozen();
+    assert!(!ai.plaza_tier_claim_holds(&g, 0, city, &plan(), &ancestral));
+}
