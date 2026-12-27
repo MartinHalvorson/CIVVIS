@@ -4438,9 +4438,11 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     let (host_city, city) = mirror.cid_of.iter().next().map(|(h, c)| (*h, *c)).unwrap();
     let home = mirror.game.cities[&city].pos;
+    // Five plots off: no blast may reach the one that fires.
+    let target = civvis::hex::offset_to_axial(9, 4);
     let strike = Action::WmdStrike {
         city,
-        target: home,
+        target,
         thermonuclear: false,
     };
     assert!(
@@ -4460,7 +4462,7 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     assert_eq!(flown.verb.as_deref(), Some("WMD_NUCLEAR_DEVICE"));
     assert_eq!(
         flown.pos,
-        Some(civvis::hex::axial_to_offset(home.0, home.1))
+        Some(civvis::hex::axial_to_offset(target.0, target.1))
     );
 
     mirror.game.units.get_mut(&unit).unwrap().attacks_left = 0;
@@ -4473,11 +4475,11 @@ fn a_launch_crosses_as_the_call_its_platform_needs() {
     }
     let thermo = Action::WmdStrike {
         city,
-        target: home,
+        target,
         thermonuclear: true,
     };
     let silo = translate(&thermo, &mirror, &state).expect("a silo launches");
-    let (x, y) = civvis::hex::axial_to_offset(home.0, home.1);
+    let (x, y) = civvis::hex::axial_to_offset(target.0, target.1);
     assert_eq!(silo.kind, "wmd_strike");
     assert_eq!(silo.subject, Some(host_city));
     assert_eq!(
