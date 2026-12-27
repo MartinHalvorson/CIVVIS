@@ -55,6 +55,14 @@
 //! The chairs with no such Settler hold 14.0 cities at turn 150, live 13.5;
 //! the others 10.6. About a tenth of the live rivals' cities our seat saw
 //! stand off their capital's landmass, where this pace sends no Settler.
+//!
+//! **A duel has its own curve** ([`DUEL_CITIES`], 2026-12-27, Prince to Deity).
+//! Left to its own plan a duel's chair stopped at ten cities: at Emperor the
+//! middle eight of ten games held 9 to 10 at turn 80, 10 to 11 at turn 100 and
+//! 10 to 13 at turn 150, a mean of 11.3. A live Emperor rival held 11.1, 14.2
+//! and 18.6 on those turns, about one of the 18.6 a city it had taken. The
+//! curve only tells a chair to settle on; one ahead of it is not held back.
+use super::rival_army::{in_a_duel, is_a_duel};
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
 use std::collections::HashSet;
@@ -78,6 +86,32 @@ pub const LIVE_CITIES: [(u32, f64); 14] = [
     (120, 13.02),
     (150, 13.51),
     (175, 13.73),
+];
+
+/// The mean city count of a live RHAI v5 rival in a two-player game, Prince to
+/// Deity, at the turns the duel tables of [`super::rival_army`] are read at:
+/// 7, 7, 13, 13 and 24 duels of 2026-12-16..22 (Pangaea, Duel size, Online),
+/// over the games still played on that turn that had met the rival. The first
+/// point is the cities a level starts with, a mean of under four games late is
+/// held level, and Immortal's points of turns 20 and 30, met by none and by
+/// two, lie midway between Emperor and Deity.
+/// `tools/rhai_rival_size.py --duels`.
+const DUEL_CITIES: [[f64; 14]; 5] = [
+    [
+        1.0, 1.7, 3.0, 4.0, 5.0, 5.1, 6.9, 9.0, 9.9, 10.9, 11.2, 13.8, 13.8, 13.8,
+    ],
+    [
+        1.0, 2.3, 2.8, 3.8, 4.4, 5.7, 7.7, 9.4, 11.3, 12.1, 13.3, 14.1, 14.3, 15.2,
+    ],
+    [
+        2.0, 3.7, 4.8, 6.4, 7.3, 8.4, 11.1, 14.2, 16.3, 18.6, 21.8, 23.2, 23.2, 23.2,
+    ],
+    [
+        2.0, 3.8, 5.1, 6.1, 7.5, 9.2, 11.9, 14.6, 17.9, 19.4, 21.4, 21.4, 21.8, 21.8,
+    ],
+    [
+        3.0, 4.0, 5.4, 7.5, 8.9, 10.6, 13.6, 16.3, 18.8, 21.9, 22.5, 22.5, 22.5, 22.5,
+    ],
 ];
 
 /// A Settler started today stands as a city this many turns on: the turns to
@@ -105,6 +139,18 @@ pub fn follows(g: &Game) -> bool {
     g.difficulty == "deity"
         && g.speed == "online"
         && g.players.iter().filter(|p| p.is_major()).count() >= 4
+}
+
+/// The cities a live rival of this game's kind holds on raw `turn`, or `None`
+/// for a game no live curve was read for: another speed, another table size, or
+/// below Prince.
+pub fn live_count(g: &Game, turn: u32) -> Option<f64> {
+    if follows(g) {
+        return Some(live_cities(turn));
+    }
+    let order = g.difficulty_spec().order;
+    (is_a_duel(g) && g.speed == "online" && order >= 3)
+        .then(|| in_a_duel(&DUEL_CITIES, order, turn))
 }
 
 /// Whether `item` is a Settler.
@@ -326,9 +372,13 @@ pub fn walk(g: &mut Game, pid: usize, want: usize) -> usize {
 
 /// Start a Settler for chair `pid` when it is short of the live curve
 /// [`LEAD`] turns ahead, has none out and has room, and walk the Settlers of a
-/// chair that is short ([`walk`]). Whether it started one. See the module.
+/// chair that is short ([`walk`]). Whether it started one. A game with no live
+/// curve ([`live_count`]) is left alone. See the module.
 pub fn keep(g: &mut Game, pid: usize) -> bool {
-    let want = live_cities(g.turn + LEAD).round() as usize;
+    let Some(want) = live_count(g, g.turn + LEAD) else {
+        return false;
+    };
+    let want = want.round() as usize;
     if g.player_city_ids(pid).len() < want {
         walk(g, pid, want);
     }
@@ -372,6 +422,7 @@ mod tests {
     fn chair(turn: u32) -> Game {
         let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
         g.difficulty = "deity".into();
+        g.speed = "online".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)
@@ -461,7 +512,7 @@ mod tests {
         let mut g = chair(1);
         let city = g.player_city_ids(1)[0];
         let before = g.cities[&city].queue.clone();
-        // Live RHAI has three by turn 13; give the chair two more.
+        // Live RHAI has four in a duel by turn 13; give the chair three more.
         let mut sites: Vec<crate::Pos> = g
             .map
             .tiles
@@ -470,17 +521,17 @@ mod tests {
             .map(|(pos, _)| *pos)
             .collect();
         sites.sort_unstable();
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = sites
                 .iter()
                 .copied()
                 .find(|&pos| !g.within_city_range(pos))
-                .expect("fixture: room for three cities");
+                .expect("fixture: room for four cities");
             let settler = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: settler })
                 .expect("fixture: a city");
         }
-        assert_eq!(g.player_city_ids(1).len(), 3);
+        assert_eq!(g.player_city_ids(1).len(), 4);
         assert!(!keep(&mut g, 1));
         assert_eq!(g.cities[&city].queue, before);
     }
@@ -538,7 +589,48 @@ mod tests {
         let mut duel = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
         duel.difficulty = "deity".into();
         duel.speed = "online".into();
-        assert!(!follows(&duel), "a duel keeps its own pace");
+        assert!(!follows(&duel), "a duel has its own curve");
+        assert_eq!(live_count(&duel, 100), Some(16.3));
+        g.difficulty = "deity".into();
+        assert_eq!(live_count(&g, 100), Some(12.23));
+    }
+
+    #[test]
+    fn a_duel_from_prince_up_at_online_speed_has_its_own_curve() {
+        let mut g = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
+        g.speed = "online".into();
+        for (level, at_80, at_150) in [
+            ("prince", 6.9, 10.9),
+            ("king", 7.7, 12.1),
+            ("emperor", 11.1, 18.6),
+            ("immortal", 11.9, 19.4),
+            ("deity", 13.6, 21.9),
+        ] {
+            g.difficulty = level.into();
+            assert_eq!(live_count(&g, 80), Some(at_80), "{level}");
+            assert_eq!(live_count(&g, 150), Some(at_150), "{level}");
+            let rising = (1..250).all(|turn| live_count(&g, turn + 1) >= live_count(&g, turn));
+            assert!(rising, "{level}: a live rival never plans for fewer cities");
+        }
+        g.difficulty = "warlord".into();
+        assert_eq!(live_count(&g, 80), None, "no duel below Prince was read");
+        g.difficulty = "king".into();
+        g.speed = "standard".into();
+        assert_eq!(live_count(&g, 80), None, "the curve is in Online turns");
+        let mut four = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        four.speed = "online".into();
+        four.difficulty = "king".into();
+        assert_eq!(live_count(&four, 80), None, "read at Deity among more");
+    }
+
+    #[test]
+    fn a_game_without_a_curve_is_left_alone() {
+        let mut g = chair(60);
+        g.speed = "standard".into();
+        let city = g.player_city_ids(1)[0];
+        let before = g.cities[&city].queue.clone();
+        assert!(!keep(&mut g, 1));
+        assert_eq!(g.cities[&city].queue, before);
     }
 
     /// A tile of the chair's landmass a city may stand on, the first in map
@@ -601,9 +693,10 @@ mod tests {
             g.units[&settler].pos, home,
             "one city where live RHAI has ten"
         );
-        // Turn 1: live RHAI has three cities by turn 13, and so has this chair.
+        // Turn 1: live RHAI has four cities in a duel by turn 13, and so has this
+        // chair.
         let mut g = chair(1);
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = a_site(&g);
             let founder = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: founder })
@@ -640,6 +733,7 @@ mod tests {
     fn a_chair_with_no_city_founds_its_capital_itself() {
         let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
         g.difficulty = "deity".into();
+        g.speed = "online".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)

@@ -420,3 +420,80 @@ fn international_space_agency_and_integrated_space_cell_reclaim_filler_slots_on_
         g.players[0].policies
     );
 }
+
+#[test]
+fn force_modernization_does_not_evict_active_integrated_space_cell() {
+    let (mut g, cid, _) = research_city();
+    g.cities.get_mut(&cid).unwrap().pop = 15;
+    crate::game::install_test_district(&mut g, cid, "spaceport");
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_earth_satellite"),
+    }];
+    g.players[0].government = Some("communism".into());
+    g.players[0].civics.extend([
+        crate::name!("ideology"),
+        crate::name!("class_struggle"),
+        crate::name!("cold_war"),
+        crate::name!("space_race"),
+        crate::name!("urbanization"),
+        crate::name!("globalization"),
+    ]);
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0].gold = 600.0;
+    g.players[0].gold_per_turn = 100.0;
+    // All 3 Military slots in Communism are occupied by protected upkeep/loyalty
+    // cards plus `integrated_space_cell`, leaving only `integrated_space_cell`
+    // exposed to a `force_modernization` upgrade claim.
+    g.players[0].policies = [
+        "levee_en_masse",
+        "limitanei",
+        "integrated_space_cell",
+        "five_year_plan",
+        "rationalism",
+        "ecommerce",
+        "international_space_agency",
+        "nobel_prize",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(
+            0,
+            BTreeSet::from([
+                crate::name!("force_modernization"),
+                crate::name!("integrated_space_cell"),
+            ]),
+        );
+    g.board_written();
+
+    let mut legacy_board = g.clone();
+    let legacy = AdvancedAi::legacy();
+    let legacy_now = legacy.policy_outlook(&legacy_board, 0, GrandStrategy::Science);
+    let mut legacy_deck = legacy.wanted_cards(&legacy_board, &legacy_now);
+    legacy_deck.cards = vec!["integrated_space_cell", "force_modernization"];
+    legacy_deck.upgrade = Some("force_modernization");
+    legacy.seat_the_wanted(&mut legacy_board, &legacy_now, &mut legacy_deck);
+    assert!(
+        !legacy_board.players[0]
+            .policies
+            .contains(&crate::name!("integrated_space_cell")),
+        "frozen legacy chair keeps historical upgrade-card replacement: {:?}",
+        legacy_board.players[0].policies
+    );
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    let mut deck = ai.wanted_cards(&g, &now);
+    deck.cards = vec!["integrated_space_cell", "force_modernization"];
+    deck.upgrade = Some("force_modernization");
+    ai.seat_the_wanted(&mut g, &now, &mut deck);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("integrated_space_cell")),
+        "planning Science seat with an active Spaceport must keep Integrated Space Cell against Force Modernization: {:?}",
+        g.players[0].policies
+    );
+}

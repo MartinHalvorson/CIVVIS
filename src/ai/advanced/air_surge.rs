@@ -2460,7 +2460,8 @@ impl AdvancedAi {
     /// Turns this city needs for `item`, at its current production.
     fn air_surge_item_turns(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
         g.item_remaining_cost_for_city(pid, cid, item)
-            / (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item))).max(0.1)
+            / (g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item)))
+                .max(0.1)
     }
 
     /// The airfield or Bomber this package item is, if it is one.
@@ -2491,7 +2492,7 @@ impl AdvancedAi {
             .filter(|cid| !held.contains(&Some(*cid)))
             .map(|cid| {
                 (
-                    g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item)),
+                    g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item)),
                     cid,
                 )
             })
@@ -2542,7 +2543,7 @@ impl AdvancedAi {
         let Some(fastest) = Self::air_surge_fastest_rate(g, pid, item, held) else {
             return false;
         };
-        let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+        let rate = g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
         let cost = g.item_remaining_cost_for_city(pid, cid, item);
         let here = cost / rate.max(0.1);
         let there = g.item_cost_for_city(pid, cid, item) / fastest.max(0.1);
@@ -2804,8 +2805,9 @@ impl AdvancedAi {
         let launch_missing = AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(status.bombers_committed);
         let wing_turns = |city| {
             let item = Item::Unit { unit: bomber? };
-            let rate = (g.city_yields(city).production * g.item_prod_mult(pid, city, Some(&item)))
-                .max(0.1);
+            let rate = (g.city_production_for_item(city, &item)
+                * g.item_prod_mult(pid, city, Some(&item)))
+            .max(0.1);
             Some(launch_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
         };
         // A single slow base can monopolize the whole wing while the rest of
@@ -2828,7 +2830,7 @@ impl AdvancedAi {
                         .filter_map(|cid| {
                             let waiting = g.cities[&cid].queue.first().map_or(0.0, |item| {
                                 g.item_remaining_cost_for_city(pid, cid, item)
-                                    / (g.city_yields(cid).production
+                                    / (g.city_production_for_item(cid, item)
                                         * g.item_prod_mult(pid, cid, Some(item)))
                                     .max(0.1)
                             });
@@ -2866,7 +2868,7 @@ impl AdvancedAi {
                     .filter_map(|cid| {
                         let waiting = g.cities[&cid].queue.first().map_or(0.0, |item| {
                             g.item_remaining_cost_for_city(pid, cid, item)
-                                / (g.city_yields(cid).production
+                                / (g.city_production_for_item(cid, item)
                                     * g.item_prod_mult(pid, cid, Some(item)))
                                 .max(0.1)
                         });

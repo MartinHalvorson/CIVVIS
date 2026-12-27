@@ -112,3 +112,70 @@ fn a_new_russian_city_opens_with_eleven_tiles() {
     let cid = rome.place_city(0, center, None);
     assert_eq!((ring(&rome, cid, 1), ring(&rome, cid, 2)), (6, 0));
 }
+
+/// What a site would do for Loyalty is forecast straight off the board, and a city founded
+/// there says the same: also where its land past the free ring holds what lifts it. An
+/// improved luxury somebody left there is worth 3 Loyalty to a city short of an Amenity.
+#[test]
+fn a_loyalty_forecast_sees_the_land_a_city_opens_with() {
+    let site = (12, 12);
+    let past_the_ring = |g: &Game| {
+        let mut second = g.map.disk(site, 2).into_iter();
+        second.find(|&pos| g.wdist(pos, site) == 2).unwrap()
+    };
+    let agree = |g: &Game, what: &str| -> f64 {
+        let ctx = g.loyalty_empire_ctx(0);
+        let mut founded = g.clone();
+        let cid = founded.place_city(0, site, None);
+        let told = founded.settlement_loyalty_per_turn(&founded.cities[&cid]);
+        let forecast = g.speculative_settlement_loyalty_per_turn(0, site, Some(&ctx));
+        assert_eq!(forecast, told, "{what}");
+        told
+    };
+    let with_a_capital = |civ: &str| {
+        let mut g = board(civ, "plains");
+        g.place_city(0, (24, 12), None);
+        g
+    };
+    let leave = |g: &mut Game, at: Pos, resource: Option<&str>, improvement: &str| {
+        let tile = g.map.tiles.get_mut(&at).unwrap();
+        tile.resource = resource.map(Name::new);
+        tile.improvement = Some(Name::new(improvement));
+        g.board_written();
+    };
+
+    // Russia takes five tiles past the ring.
+    let plain = with_a_capital("Russia");
+    let at = past_the_ring(&plain);
+    let without = agree(&plain, "bare land");
+    let mut wine = plain.clone();
+    leave(&mut wine, at, Some("wine"), "plantation");
+    assert_eq!(agree(&wine, "a luxury left improved"), without + 3.0);
+    let mut museum = plain.clone();
+    leave(&mut museum, at, None, "open_air_museum");
+    assert!(agree(&museum, "a museum left standing") >= without);
+
+    // Rome takes one, for the tile of its ring that is somebody else's.
+    let mut whole = with_a_capital("Rome");
+    leave(&mut whole, at, Some("wine"), "plantation");
+    let missed = agree(&whole, "Rome with its ring whole");
+    let mut crowded = whole.clone();
+    let theirs = crowded.place_city(1, (12, 16), None);
+    // Their Citizens press on the city once the two have met, as founding it makes them.
+    for pid in 0..2 {
+        crowded.players[pid].met.insert(1 - pid);
+    }
+    let near = crowded.nbrs(site)[0];
+    let tile = crowded.map.tiles.get_mut(&near).unwrap();
+    tile.change_hands(Some(theirs));
+    (crowded.cities.get_mut(&theirs).unwrap())
+        .owned_tiles
+        .push(near);
+    crowded.board_written();
+    let mut bare = crowded.clone();
+    leave(&mut bare, at, None, "farm");
+    let taken = agree(&crowded, "Rome with a tile of its ring taken");
+    let by = taken - agree(&bare, "and nothing there");
+    assert!((by - 3.0).abs() < 1e-9, "{by}");
+    assert!(missed < without + 3.0);
+}

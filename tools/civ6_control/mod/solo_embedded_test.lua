@@ -52,6 +52,7 @@ local function game(mode, quick, rules)
             end)))
         end},
         CivvisSoloLive=function() return mode == "app" end,
+        CivvisSoloLineup=function() return mode == "scenario" and "firaxis" or mode end,
     }
     if mode == "no_threads" then env.coroutine = false end
     function env.include(name)
@@ -120,7 +121,7 @@ do
 end
 
 -- Skip the include altogether while the desktop app is in charge.
-for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_threads"}) do
+for _, mode in ipairs({"app", "multiplayer", "firaxis", "scenario", "missing", "old", "no_threads"}) do
     local g = game(mode)
     assert(not g.scheduler and not g.X.CivvisSoloPlanner and g.live() == (mode == "app"), mode)
     if mode ~= "old" then assert(g.loaded == 0, mode) end

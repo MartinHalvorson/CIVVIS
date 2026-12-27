@@ -1,0 +1,52 @@
+//! A seat plans its moves on the board it sees: a foreign unit out of its sight is not on it
+//! (docs/FIDELITY.md, "A unit nobody sees bends no path").
+use super::*;
+
+#[cfg(test)]
+mod tests;
+
+impl Game {
+    /// Whether foreign units that `pid` does not see stand where `near` says.
+    fn unseen_units_stand(&self, pid: usize, near: impl Fn(Pos) -> bool) -> bool {
+        self.units.values().any(|unit| {
+            unit.owner != pid && near(unit.pos) && !self.unit_currently_visible_to(unit.id, pid)
+        })
+    }
+
+    /// Whether a unit its owner does not see changes where `uid` could walk this turn. The
+    /// first tile such a unit closes, or stops a walk on, is a tile of that walk or beside one.
+    pub(crate) fn unseen_units_hem_in(&self, uid: u32) -> bool {
+        let Some(unit) = self.units.get(&uid).filter(|unit| unit.moves_left > 0.0) else {
+            return false;
+        };
+        let walk = self.flow(uid, unit.pos, unit.moves_left);
+        self.unseen_units_stand(unit.owner, |pos| {
+            walk.iter()
+                .any(|(tile, _)| self.wdist_capped(*tile, pos, 1) <= 1)
+        })
+    }
+
+    /// This board without the foreign units `pid` does not see.
+    pub(crate) fn without_unseen_units(&self, pid: usize) -> Game {
+        let mut board = self.clone();
+        for unit in self.units.values() {
+            if unit.owner != pid && !self.unit_currently_visible_to(unit.id, pid) {
+                board.remove_unit(unit.id);
+            }
+        }
+        board
+    }
+
+    /// The way `uid`'s owner would send it to `to` this turn. A unit they do not see bends
+    /// it no more than it closes it; who walks into one is stopped there.
+    pub(crate) fn path_as_seen(&self, uid: u32, to: Pos) -> Option<Vec<Pos>> {
+        let unit = self.units.get(&uid)?;
+        let (owner, from) = (unit.owner, unit.pos);
+        let apart = self.wdist(from, to);
+        let beside_the_way = |pos| self.wdist(from, pos) + self.wdist(pos, to) <= apart + 3;
+        if apart > 1 && self.unseen_units_stand(owner, beside_the_way) {
+            return self.without_unseen_units(owner).path_to(uid, to);
+        }
+        self.path_to(uid, to)
+    }
+}

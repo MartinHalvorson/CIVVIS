@@ -9662,6 +9662,8 @@ mod futile_siege;
 mod great_person_housing;
 /// `great-works-never-wait`: see `advanced/great_works_never_wait.rs`.
 mod great_works_never_wait;
+#[cfg(test)]
+mod host_competition_lead_tests;
 mod host_war_losses;
 mod live_gp_commitment;
 /// The opportunistic war: a surprise war priced on what the board exposes —
@@ -15023,11 +15025,28 @@ impl AdvancedAi {
         }
         let deficit = (competition.leader - competition.ours).max(0.0);
         let after = competition.ours + score_gain;
+        // `competition.leader` includes `ours`, so our real lead over every
+        // rival comes from `competition.rival` when known (falling back to
+        // `ours - leader` when rival scores are absent).
+        let lead = competition
+            .rival
+            .map_or((competition.ours - competition.leader).max(0.0), |rival| {
+                (competition.ours - rival).max(0.0)
+            });
         // The closer the host clock, the less opportunity remains to replace
         // this move. The clamp prevents a final-turn score from becoming an
         // unbounded override while still making a 29-turn competition matter.
         let urgency = (1.0 + 10.0 / remaining.max(1.0)).min(3.5);
-        let base = score_gain * 38.0 * urgency;
+        // Once we hold a decisive lead over every rival (`>= 1.5 * score_gain`),
+        // taper the base score down to zero so we stop pinning every city to
+        // repeatable World Games / Aid projects after the competition is won.
+        let base_scale = if self.plays_planning_rules() && deficit <= f64::EPSILON && lead > 0.0 {
+            let cushion = (score_gain * 1.5).max(1.0);
+            (1.0 - lead / cushion).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let base = score_gain * 38.0 * urgency * base_scale;
         let race_swing = if deficit > f64::EPSILON && after + f64::EPSILON >= competition.leader {
             // Catching the current leader is where the tier and its victory
             // rewards change hands; carry a concrete tempo premium rather than
@@ -15040,7 +15059,12 @@ impl AdvancedAi {
         } else {
             // A narrow lead must be defended; a decisive lead does not justify
             // pinning every city to the same repeatable project.
-            (score_gain - (competition.ours - competition.leader).max(0.0)).max(0.0) * 14.0
+            let effective_lead = if self.plays_planning_rules() {
+                lead
+            } else {
+                (competition.ours - competition.leader).max(0.0)
+            };
+            (score_gain - effective_lead).max(0.0) * 14.0
         };
         base + race_swing
     }
@@ -18197,10 +18221,56 @@ impl AdvancedAi {
     /// target, the queued-recon accounting, and the withhold all live in
     /// `recon_is_the_missing_arm` — `--without recon-replacement` disables
     /// this reach exactly as it disables the BasicAi one.
+    /// Whether `unit` is a sea unit that `production_value` would immediately
+    /// veto as obsolete (`power + 5.0 < best_role_power` in the same domain and
+    /// ranged/melee class, e.g., Classical Dromon once Frigate is buildable).
+    fn naval_recon_hull_is_obsolete(g: &Game, pid: usize, cid: u32, unit: &str) -> bool {
+        let Some(spec) = g.rules.units.get(unit) else {
+            return false;
+        };
+        let power = spec.strength.max(spec.ranged_attack_strength());
+        let can_train = g.can_train(pid, cid);
+        let best_role_power = g
+            .rules
+            .units
+            .iter()
+            .filter(|(name, candidate)| {
+                candidate.class == "military"
+                    && candidate.domain == spec.domain
+                    && candidate.has_ranged_attack() == spec.has_ranged_attack()
+                    && can_train(**name)
+            })
+            .map(|(_, candidate)| candidate.strength.max(candidate.ranged_attack_strength()))
+            .fold(0.0_f64, f64::max);
+        power + 5.0 < best_role_power
+    }
+
+    /// Cheapest non-obsolete buildable sea military hull in `cid`, used when
+    /// `best_naval_recon` picked an obsolete hull that `advanced_production`
+    /// would immediately veto at `-2000`.
+    fn cheapest_non_obsolete_naval_recon(g: &Game, pid: usize, cid: u32) -> Option<String> {
+        let mut best: Option<((i64, i64), String)> = None;
+        let can_train = g.can_train(pid, cid);
+        for (name, spec) in &g.rules.units {
+            if spec.class != "military" || spec.domain.as_deref() != Some("sea") {
+                continue;
+            }
+            if !can_train(*name) || Self::naval_recon_hull_is_obsolete(g, pid, cid, name.as_str()) {
+                continue;
+            }
+            let rank = (spec.cost as i64, -(spec.moves as i64));
+            if best.as_ref().is_none_or(|(b, _)| rank < *b) {
+                best = Some((rank, name.to_string()));
+            }
+        }
+        best.map(|(_, n)| n)
+    }
+
     fn reserve_idle_land_recon(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit — the same precedence the naval eye honours.
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.recon_is_the_missing_arm(g, pid)
         {
             return;
@@ -18210,7 +18280,12 @@ impl AdvancedAi {
             let current = &g.cities[&city];
             let threatened = plan.threatened_city == Some(city)
                 || (current.last_attacked > 0 && g.turn.saturating_sub(current.last_attacked) <= 4);
-            if !current.queue.is_empty() || threatened {
+            if !current.queue.is_empty()
+                || threatened
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, city).is_some()
+                        || self.paused_district_finish_item(g, pid, city).is_some()))
+            {
                 continue;
             }
             let Some(unit) = self.base.best_recon(g, pid, city) else {
@@ -18233,6 +18308,17 @@ impl AdvancedAi {
         let Some((turns, city, unit)) = best else {
             return;
         };
+        // Match `claim_queue_for_the_missing_land_eye` and `land_eye_keeps_its_queue`:
+        // once the opening has passed, never lock a slow newly founded city on a
+        // 40-100 turn Skirmisher/Ranger while satisfying `recon_is_the_missing_arm`
+        // and blocking a fast core city from claiming the eye in a few turns.
+        if self.plays_planning_rules()
+            && g.turn >= g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
+            && turns
+                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD))
+        {
+            return;
+        }
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
@@ -18259,6 +18345,7 @@ impl AdvancedAi {
         // war-economy deficit. The ordinary governor's recovery branch takes
         // precedence unless the existing emergency-garrison exception applies.
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
         {
@@ -18269,15 +18356,33 @@ impl AdvancedAi {
             let current = &g.cities[&city];
             let threatened = plan.threatened_city == Some(city)
                 || (current.last_attacked > 0 && g.turn.saturating_sub(current.last_attacked) <= 4);
-            if !current.queue.is_empty() || threatened {
+            if !current.queue.is_empty()
+                || threatened
+                || (self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, city).is_some()
+                        || self.paused_district_finish_item(g, pid, city).is_some()))
+            {
                 continue;
             }
-            let Some(unit) = self.base.best_naval_recon(g, pid, city) else {
+            let Some(mut unit) = self.base.best_naval_recon(g, pid, city) else {
                 continue;
             };
-            let item = Item::Unit {
+            let mut item = Item::Unit {
                 unit: Name::new(&unit),
             };
+            if self.plays_planning_rules()
+                && !self.naval_eye_commitment(g, pid, city, plan, &item)
+                && Self::naval_recon_hull_is_obsolete(g, pid, city, &unit)
+            {
+                let Some(replacement) = Self::cheapest_non_obsolete_naval_recon(g, pid, city)
+                else {
+                    continue;
+                };
+                unit = replacement;
+                item = Item::Unit {
+                    unit: Name::new(&unit),
+                };
+            }
             let turns = g.item_remaining_cost_for_city(pid, city, &item)
                 / g.city_yields(city).production.max(1.0);
             let replace = best.as_ref().is_none_or(|(old_turns, old_city, old_unit)| {
@@ -18717,6 +18822,20 @@ impl AdvancedAi {
                     self.trade_district_claim_holds(g, pid, cid, plan, item)
                         && Self::production_commitment_is_legal(g, pid, cid, item)
                 });
+            let anti_cavalry_defense_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.spear_defense_holds(g, pid, cid, plan, item));
+            // `pillaged-districts-repair-first`: keep a claimed pillaged repair
+            // ahead of routine `advanced_production` rescoring on safe cities.
+            let pillaged_repair_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.pillaged_repair_holds(g, pid, cid, item));
+            // `plaza-serves-the-scientist-2/3`: keep a claimed Government Plaza
+            // or Plaza tier building ahead of same-frame `advanced_production`
+            // rescoring on safe cities outside `GrandStrategy::Recovery`.
+            let plaza_claim_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.plaza_claim_holds(g, pid, cid, plan, item));
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18749,6 +18868,9 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
+                    || plaza_claim_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18780,6 +18902,9 @@ impl AdvancedAi {
                     || higher_level_builder_commitment
                     || industrial_zone_commitment
                     || commercial_hub_commitment
+                    || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
+                    || plaza_claim_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
@@ -19654,7 +19779,11 @@ impl AdvancedAi {
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
-        Some(preview.powered_laser_hint(&board, pid, city, choice))
+        let hint = preview.powered_laser_hint(&board, pid, city, choice);
+        if after_end_turn {
+            g.keep_forecast_routes(&mut board);
+        }
+        Some(hint)
     }
 
     /// The army target, raised while a war is running to account for the enemy
@@ -21276,6 +21405,7 @@ impl AdvancedAi {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
+                    let can_train = g.can_train(pid, cid);
                     let (best_role_power, best_role_ratio) = g
                         .rules
                         .units
@@ -21286,7 +21416,7 @@ impl AdvancedAi {
                                 && candidate.has_ranged_attack() == spec.has_ranged_attack()
                                 // A missing wall breaker cannot be replaced by field fire.
                                 && (!missing_siege || candidate.siege)
-                                && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                                && can_train(**name)
                         })
                         .map(|(_, candidate)| {
                             let candidate_power =

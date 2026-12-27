@@ -9,7 +9,7 @@ use super::*;
 
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
-    (moves * 4.0).round() as u32
+    nearest_whole(moves * 4.0) as u32
 }
 
 /// What the search takes each tile still to go to cost, in quarters. Open ground costs 4, but
@@ -224,9 +224,11 @@ impl Game {
                 return Some(roads.road_to(at, tiles));
             }
             let steps = roads.reached[at].steps + 1;
-            let left = (day - spent % day) % day;
+            let used = spent % day;
+            let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
-            let whole = whole_on(position(from)).min(day - 1);
+            let departure = position(from);
+            let whole = whole_on(departure).min(day - 1);
             let river = from.river_edges != [false; 6] && !tables.is_water(from);
             let bridge = from.wonder == Some(tables.golden_gate_bridge);
             // No way on from here spends less than this, so a tile already reached for that
@@ -250,29 +252,29 @@ impl Game {
                 .iter()
                 .map(|&index| (index as usize, false));
             for (index, through) in beside.chain(ways) {
-                if at != start && !ground.open(self, index) {
-                    continue;
-                }
                 let there = roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
-                if no_better(spent + least_step) {
+                // The way back to a tile already reached sooner needs
+                // neither a border check nor another price for its terrain.
+                if no_better(spent + least_step) || (at != start && !ground.open(self, index)) {
                     continue;
                 }
                 let tile = &tiles[index];
+                let arrival = position(tile);
                 let cost = quarters(if through {
                     self.trip_price(&terms, from, tile)
                 } else {
                     self.price_step_for_flood(
                         &terms,
                         tables,
-                        position(from),
+                        departure,
                         at,
                         from.road,
                         river,
                         bridge,
                         &mut facility,
-                        position(tile),
+                        arrival,
                         index,
                         city_slots,
                     )
@@ -288,16 +290,16 @@ impl Game {
                 }
                 // No tile leaves a unit more than it would have there after a night, and one
                 // that goes aboard or ashore pays for that out of what it would have there.
-                let crosses_shore = position(from).embarked != position(tile).embarked
+                let crosses_shore = departure.embarked != arrival.embarked
                     && terms.amphibious <= 0.0
                     && !terms.ignores_shores;
                 let left = if crosses_shore {
-                    let room = whole_on(position(tile)).min(day - 1);
+                    let room = whole_on(arrival).min(day - 1);
                     left.min(room).saturating_sub(cost)
                 } else if left <= cost + ONE_MOVE {
                     left.saturating_sub(cost)
                 } else {
-                    let room = whole_on(position(tile)).min(day - 1);
+                    let room = whole_on(arrival).min(day - 1);
                     (left - cost).min(room)
                 };
                 let after = night - left;

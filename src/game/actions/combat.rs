@@ -1575,8 +1575,7 @@ impl Game {
             || unit.moves_left <= 0.0
             || unit.attacks_left <= 0
             || self.map.get(to).is_none()
-            || self.wdist(unit.pos, to) > spec.moves.floor() as i32
-            || !self.can_air_patrol_at(pid, to)
+            || !self.can_deploy_fighter(&unit, to)
         {
             return Err("aircraft cannot patrol".into());
         }

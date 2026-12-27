@@ -421,6 +421,7 @@ impl Game {
     pub(super) fn begin_turn(&mut self, pid: usize) {
         self.gift_far_city(pid);
         self.forget_districts_finished(pid);
+        self.ask_sunk_land_again(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
         self.show_city_state_maps(pid);
@@ -435,7 +436,7 @@ impl Game {
         if self.is_arena() {
             self.arena_auto_research(pid);
         }
-        self.process_trade_deals(pid);
+        self.process_trade_deals();
         // Before the ordinary accumulation, so a turn's cargo is subject to
         // the same stockpile ceiling as a turn's mining rather than sitting
         // outside it.

@@ -126,6 +126,37 @@ class WorkshopCertification(unittest.TestCase):
             if not good:
                 self.assertIn(key, output.getvalue())
 
+    def test_treatment_lists_trigger_replay_including_a_new_lane(self):
+        import civ6_hotseat as app
+
+        flow = (FLOWS / "wasm-qualify.yml").read_text()
+        paths = flow.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
+        patterns = re.findall(r"^      - (deploy/\S+)$", paths, re.M)
+        lanes = app.lane_force.lane_files(app.LANE_FORCE_DIR)
+        self.assertTrue(lanes)
+        # Jack and Forward share civvis. A new file is picked up by the app
+        # immediately, even if the embedded worker still uses its empty fallback.
+        for file in (app.LIVE_FORCE_FILE, app.HOTSEAT_FORCE_FILE, *lanes.values(),
+                     app.LANE_FORCE_DIR / "civvis.txt", app.LANE_FORCE_DIR / "future.txt"):
+            path = file.relative_to(ROOT)
+            with self.subTest(path=path):
+                self.assertTrue(any(path.match(p) for p in patterns), f"missing replay for {path}")
+        for other in ("deploy/README.md", "deploy/lane-force-on/README.md"):
+            self.assertFalse(any(Path(other).match(p) for p in patterns), other)
+
+    def test_deployed_lanes_have_their_own_embedded_treatments(self):
+        import civ6_hotseat as app
+        from civ6_control import solo
+
+        source = (ROOT / "src/bin/civvis_orders/embedded.rs").read_text()
+        files = app.lane_force.lane_files(app.LANE_FORCE_DIR)
+        lanes = set(solo.planner_lanes().values()) & files.keys()
+        self.assertTrue(lanes)
+        for lane in sorted(lanes):
+            path = re.escape(files[lane].relative_to(ROOT).as_posix())
+            with self.subTest(lane=lane):
+                self.assertRegex(source, rf'"{re.escape(lane)}"\s*=>\s*include_str!\(\s*"[^"]*/{path}"')
+
     def test_target_specific_paths_trigger_a_full_replay(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         section = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
@@ -288,6 +319,16 @@ echo '{}'
             return (root / "calls").read_text()
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
+    def test_failed_source_check_starts_neither_build(self):
+        for failure in ("unittest discover", CONTROLLER):
+            with self.subTest(check=failure):
+                calls = self.exercise("qualification/civvis.wasm", fail=failure, publish=True)
+                self.assertNotIn("publisher", calls)
+                self.assertNotIn("workshop_planner.py", calls)
+                self.assertNotIn("workshop_parity.mjs", calls)
+                self.assertIn(failure, calls.splitlines()[-1])
+
+    @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_replay_uses_the_available_cores_up_to_four_unless_given_a_budget(self):
         for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
             with self.subTest(cores=cores, jobs=jobs):
@@ -314,7 +355,7 @@ echo '{}'
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_matching_site_is_reused_and_the_app_build_gets_a_fresh_one(self):
         site = self.exercise("qualification/civvis.wasm")
-        self.assertTrue(site.startswith("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n"))
+        self.assertIn("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n", site)
         self.assertLess(site.index("workshop.py build "), site.index("workshop.py verify "))
         self.assertIn("workshop_parity.mjs qualification/civvis.wasm target/release/civvis_orders ", site)
         self.assertNotIn("cargo rustc", site)
@@ -323,6 +364,9 @@ echo '{}'
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
         self.assertIn("compiled " + "a" * 40 + "\n", app)
         for calls in (site, app):
+            for check in ("unittest discover", CONTROLLER):
+                self.assertEqual(calls.count(check), 1)
+                self.assertLess(calls.index(check), calls.index("workshop_planner.py"))
             check = "workshop_archive.py check-source " + "a" * 40 + " "
             self.assertLess(calls.index("workshop_parity.mjs"), calls.index(check))
             self.assertTrue(calls.split(check)[1].strip().endswith("/parity.json"))

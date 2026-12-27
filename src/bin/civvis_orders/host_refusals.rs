@@ -408,7 +408,7 @@ impl HostMoveRefusals {
 
             if matches!(
                 order.kind,
-                "writing_evacuation" | "museum_swap" | "palace_rehang"
+                "writing_evacuation" | "museum_swap" | "palace_rehang" | "move_product"
             ) {
                 if self.same_turn_museum_swap_sent {
                     dropped += 1;
@@ -1199,10 +1199,11 @@ mod museum_swap_tests {
             transfer("writing_evacuation", 30),
             transfer("palace_rehang", 40),
             transfer("museum_swap", 50),
+            transfer("move_product", 60),
         ];
         assert_eq!(
             refusals.suppress_same_turn_replays(&mut batch, &state, &mut ours),
-            3
+            4
         );
         assert_eq!(batch[0].kind, "writing_evacuation");
         assert_eq!(batch[0].pos, Some((20, 0)));
