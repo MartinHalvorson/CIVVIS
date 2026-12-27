@@ -462,8 +462,24 @@ or finish partway through a turn.
 This isolates planner cost. The game also spends time drawing, collecting
 the board, yielding between updates and executing moves. Verify the full
 game separately with the [Single Player trial](#isolated-game-check-on-macos).
-A replay measures one strategy on recorded boards. It cannot measure a
+A replay measures decisions on recorded boards. It cannot measure a
 change in win rate.
+
+To time all computer seats on exactly the boards Civ VI sent them, save
+the exchanges from a verified trial in a new private directory.
+
+```sh
+python3 tools/workshop_trial.py /tmp/old/content --turns 6 --reload \
+    --compare-native target/release/civvis_orders --save-benchmark "$HOME/private-turns"
+python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content \
+    --trial "$HOME/private-turns/game.jsonl.gz" --pairs 3
+```
+
+Each seat keeps its own planner in a shared Lua process. The benchmark
+times seats in game order, including each replan. Both builds have to
+reproduce every reply from the game. Use `resume.jsonl.gz` separately to
+measure the fresh process after a reload. These files contain private
+game state. Keep them local and share only the timing report.
 
 The trial's `pace` shows both parts for every twenty turns, as the mean
 seconds of one rival's turn: `board_s` up to its first board, `thinking_s`

@@ -82,7 +82,7 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
         target.write_text(text, encoding="utf-8")
 
 
-def capture(log: Path, seats: list[int]) -> dict:
+def capture(log: Path, seats: list[int], *, on_frame=None) -> dict:
     """One entry per completed request. Tabs and trailing empty fields matter."""
     streams = {seat: deque() for seat in seats}
     current = None
@@ -92,7 +92,10 @@ def capture(log: Path, seats: list[int]) -> dict:
             if (len(request), len(answer)) != sizes:
                 raise ValueError(f"incomplete decision trace for seat {current}, "
                                  f"expected bytes {sizes}, got {(len(request), len(answer))}")
-            streams[current].append((bytes(request), bytes(answer)))
+            entry = bytes(request), bytes(answer)
+            streams[current].append(entry)
+            if on_frame is not None:
+                on_frame(current, *entry)
 
     with log.open(encoding="utf-8-sig") as lines:
         for line in lines:
