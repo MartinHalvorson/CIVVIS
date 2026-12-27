@@ -70,7 +70,11 @@ fn a_building_that_takes_a_new_name_comes_out_whole() {
     let held = &game.cities[&city];
     assert!(game.map.tiles[&campus].pillaged);
     assert!(held.buildings.contains(&crate::name!("madrasa")));
-    let broken: Vec<&str> = held.pillaged_buildings.iter().map(Name::as_str).collect();
+    let broken: Vec<&str> = held
+        .pillaged_buildings
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
     assert_eq!(broken, ["library", "monument"]);
 }
 
