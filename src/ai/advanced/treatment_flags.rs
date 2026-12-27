@@ -80,6 +80,11 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `all-lanes-climb-government-ladder`: extend Tier-3
+        /// 8-slot government climbs to all non-Religious lanes and climb
+        /// sideways to Merchant Republic before Ideology; see
+        /// `advanced/all_lanes_climb_government_ladder.rs`.
+        all_lanes_climb_government_ladder => enable_all_lanes_climb_government_ladder, disable_all_lanes_climb_government_ladder;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

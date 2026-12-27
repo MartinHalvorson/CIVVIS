@@ -520,6 +520,15 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
+        if self.all_lanes_climb_government_ladder {
+            if !g.players[pid]
+                .civics
+                .contains(&crate::name!("political_philosophy"))
+            {
+                return None;
+            }
+            return self.all_lanes_government_ladder_route(g, pid, objective);
+        }
         if !self.government_ladder_2 && !self.government_ladder_3 {
             return None;
         }
@@ -713,6 +722,9 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
+        if self.all_lanes_climb_government_ladder {
+            return self.all_lanes_government_ladder_rung(g, pid, objective);
+        }
         let capacity = |name: &str| {
             g.rules.governments.get(name).map_or(0, |spec| {
                 spec.slots.military

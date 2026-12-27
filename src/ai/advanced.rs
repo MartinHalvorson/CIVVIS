@@ -4411,6 +4411,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `all-lanes-climb-government-ladder`: extend the Tier-3 8-slot
+    /// government climb to all non-Religious lanes and let 6-slot builder
+    /// lanes climb sideways to Merchant Republic before Ideology. See
+    /// `advanced/all_lanes_climb_government_ladder.rs`. Opt-in.
+    all_lanes_climb_government_ladder: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -10366,6 +10371,9 @@ mod victory_conversion;
 mod victory_lane;
 pub mod victory_portfolio;
 
+/// `all-lanes-climb-government-ladder`: see
+/// `advanced/all_lanes_climb_government_ladder.rs`.
+mod all_lanes_climb_government_ladder;
 /// A Builder a turn from done and a Settler two turns from done finish first,
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.

@@ -7,7 +7,7 @@ use super::{
 use std::collections::BTreeSet;
 
 /// A late government must leave twenty Standard turns to use its extra slots.
-const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
+pub(super) const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
@@ -19,13 +19,13 @@ impl AdvancedAi {
         self.government_ladder_3 = false;
     }
 
-    fn government_route_capacity(g: &Game, name: &str) -> i64 {
+    pub(super) fn government_route_capacity(g: &Game, name: &str) -> i64 {
         g.rules.governments.get(name).map_or(0, |spec| {
             spec.slots.military + spec.slots.economic + spec.slots.diplomatic + spec.slots.wildcard
         })
     }
 
-    fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
+    pub(super) fn government_route_cost(g: &Game, pid: usize, goal: Name) -> f64 {
         let player = &g.players[pid];
         let path: BTreeSet<Name> = g
             .rules
@@ -57,6 +57,9 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
+        if self.all_lanes_climb_government_ladder {
+            return self.all_lanes_government_ladder_route(g, pid, objective);
+        }
         if !self.government_ladder_3 {
             return None;
         }
