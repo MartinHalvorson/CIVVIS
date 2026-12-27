@@ -947,7 +947,8 @@ impl Game {
         )
     }
 
-    pub(super) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+    /// [`Game::modeled_tile_yields`] of `tile`, for a caller that asks once.
+    pub(crate) fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
         let pos = tile.pos;
         let tile = without_pillaged_improvement(tile);
         let city = tile.owner_city.and_then(|city| self.cities.get(&city));
