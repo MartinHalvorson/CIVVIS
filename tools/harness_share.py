@@ -47,6 +47,9 @@ settings); it is safe to delete.
   short list of LLVM's passes, and `--cap-lints allow` added to `RUSTFLAGS`
   (a helper that only a switched-off test calls is unused in this build;
   `cargo check --all-targets` is where warnings are read).
+* `--only src` is every test, with the same settings: 11,673 tests built from
+  nothing in 674 s of processor time, where a plain `cargo test --profile ci
+  --lib` took 1,853 (mbp-m5-pro-64, 2026-12-27). Running them took 291 s.
 * The gate runs every test whatever you ran, so a pull request's checklist
   asks for `--changed` and not for the whole suite.
 
@@ -835,9 +838,6 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
             applied = plan(root, the_files(root, asked[1:]))
             if not applied.kept:
                 raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
-            if not applied.files:
-                raise Refused("every test of the library is in those paths: that is "
-                              "`cargo test`, and this tool would save nothing")
             command = command or the_gates_command(env)
         else:
             which, of = parse_share(asked[0])

@@ -1662,8 +1662,9 @@ civilizations), wins of the seats assigned Science, all from turn 75:
 "Always" went for Diplomacy in the first row and for Culture in the others. Bold is
 the rule. With only Diplomacy closed the seat stays: Science and conquest won it
 half of those duels. With Religion closed a lead in science at turn 75 won little,
-and leaving whatever the standing won most. It was not taken, for the reason above:
-it leaves no strategy that plays Science there.
+and leaving whatever the standing won most. It was not taken then, for the reason above:
+it leaves no strategy that plays Science there. Since 2026-12-26 it is the rule: see "In a
+duel without Religion both always play for Culture" below.
 
 **Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
 The same duels, Religion closed:
@@ -1680,7 +1681,31 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### In a duel without Religion both always play for Culture (2026-12-26)
+
+The rules above and below this section kept an assigned Science or Diplomacy seat on its
+own victory in a duel with Religion closed while it led there. That lead does not win the
+duel. Such a seat now names Culture on turn 75 of an Online game whatever the standing, at
+every difficulty. One assigned seat a duel against the other strategies, both ways on the
+same maps, on main with the bigger World Leader bid of #10525 (`ac1bc6720`); duels on
+Pangaea, Religion closed. Duels it won:
+
+| Seat | Difficulty | Duels | Leaves unless it leads | Always leaves | Maps only one way won | z |
+|---|---|---:|---:|---:|---:|---:|
+| Diplomacy (SwingVote) | Prince | 300 | 96 | **133** | 45 to 8 | +5.1 |
+| Diplomacy | Emperor | 200 | 40 | **55** | 18 to 3 | +3.3 |
+| Diplomacy | Immortal | 200 | 29 | **58** | 29 to 0 | +5.4 |
+| Science (MoonshotMaxxer) | Prince | 300 | 106 | **175** | 72 to 3 | +8.0 |
+| Science | Emperor | 200 | 54 | **81** | 31 to 4 | +4.6 |
+| Science | Immortal | 200 | 56 | **81** | 27 to 2 | +4.6 |
+| Science, Diplomacy closed too | Prince | 300 | 99 | **147** | 52 to 4 | +6.4 |
+
+What it costs is variety: 42 of the 96 were won by Diplomacy and 23 of the 106 by Science,
+and now every one is won by Culture. In all other games both play as before.
+
 ### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+(Since 2026-12-26 it leaves whatever the points: see the section above.)
 
 SwingVote won more than half of its duels at Prince with every victory open, and 37
 of 139 with Religion closed. There the rival plays Culture and wins around turn 146
@@ -1764,7 +1789,8 @@ At Prince and below, with exactly three players and every victory open, a Domina
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
 instead of Culture. Section above: up to six players since 2026-12-27.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
-Culture.
+Culture. ProdMaxxer names Diplomacy on turn 75, there and at more tables
+(`docs/PRODUCTION_FIRST.md`).
 
 An earlier test of this found nothing (see "Tried with three and four players" below).
 It was played before the leader of the World Congress bid all the Favor it can spare
@@ -1778,7 +1804,7 @@ civilizations, main `08c984880`):
 | Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
 | Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
 | Culture, unless it makes most (not in this rule) | 300 | 97 | 120 | 48 : 25 | +2.7 |
-| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
+| ProdMaxxer from turn 75, beside its industry | 300 | 78 | **145** | 99 : 32 | +5.9 |
 
 **A second seat in the same race takes much of it away.** The same games by how many
 of the other two seats were assigned Diplomacy:
@@ -1795,8 +1821,10 @@ throughout, and only the tested seat differed. Its other way to play is main's:
 
 | Tested seat | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
 |---|---:|---:|---:|---:|---:|
+| Domination | 300 | 72 | **105** | 77 : 44 | +3.0 |
 | Science | 300 | 52 | **74** | 39 : 17 | +2.9 |
 | ProdMaxxer | 300 | 17 | **122** | 113 : 8 | +9.5 |
+| Culture, unless it makes most (not in this rule) | 300 | **113** | 93 | 18 : 38 | -2.7 |
 
 **No condition on the rivals was added**, because their race cannot be read in time. In
 180 games, of the rivals the tested seat had met:
@@ -1811,11 +1839,28 @@ At turn 75 they lead no more city-states than the others (24% of them lead more 
 the tested seat, 22% of the others), and hold less Favor (55 against 66 to 88), with
 much overlap.
 
-A Culture seat keeps its race for now: its gain is not proven, and it is being measured
-on other maps.
+A Culture seat keeps its race: it gains only while the others do not follow it, and loses
+once they do.
 
-The cost is variety: most of these games are won by Diplomacy. King and above were not
-measured with this rule and keep theirs, and so do larger tables, teams and live boards.
+**With four players, a second test.** Beside the 1,000 games of the section above, one
+tested seat a game was played both ways on the same maps, at Prince with every victory
+open (60x38, six city-states, main `2cb32ea96`). In the lower rows the other seats
+followed the rule named:
+
+| Tested seat | Others that leave for Diplomacy | Maps | As main plays | To Diplomacy | Only Diplomacy : only main | z |
+|---|---|---:|---:|---:|---:|---:|
+| Domination | none | 300 | 55 | 97 | 67 : 25 | +4.4 |
+| Science | none | 300 | 54 | 85 | 55 : 24 | +3.5 |
+| Domination | Science, ProdMaxxer | 300 | 48 | 66 | 52 : 34 | +1.9 |
+| Science | Domination, ProdMaxxer | 300 | **68** | 54 | 25 : 39 | -1.8 |
+| Domination | ProdMaxxer | 300 | 57 | 75 | 48 : 30 | +2.0 |
+
+ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
+
+The cost is variety: most of these games are won by Diplomacy. At King, with three
+players, a Domination seat that left for Diplomacy won 78 of 300 against 67 for Science
+(z +1.2), so from King up both keep what they do now. ProdMaxxer names Diplomacy up to
+Emperor. Teams and live boards keep theirs too.
 
 ### The same rules, counted against other strategies only (2026-12-25)
 
