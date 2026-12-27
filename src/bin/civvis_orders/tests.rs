@@ -4301,6 +4301,9 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
         (Action::Jump { unit, to: target }, "MOVE_JUMP", (8, 6)),
         (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
+        (Action::BuildRoad { unit }, "BUILD_ROAD", (5, 5)),
+        (Action::PillageRoad { unit }, "PILLAGE_ROUTE", (5, 5)),
+        (Action::RepairRoad { unit }, "REPAIR_ROUTE", (5, 5)),
         (
             Action::PlunderTradeRoute { unit },
             "PLUNDER_TRADE_ROUTE",
@@ -4337,6 +4340,13 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         send(Action::PlunderTradeRoute { unit }).unwrap().pos,
         Some((7, 5))
     );
+    for action in [
+        Action::BuildRoad { unit },
+        Action::PillageRoad { unit },
+        Action::RepairRoad { unit },
+    ] {
+        assert_eq!(send(action).unwrap().pos, Some((7, 5)));
+    }
     send(Action::Paradrop { unit, to: target }).unwrap();
     assert!(send(Action::Move { unit, to: target }).is_none());
     send(Action::Jump { unit, to }).unwrap();
@@ -4349,10 +4359,68 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
         Action::Paradrop { unit: u32::MAX, to },
         Action::Jump { unit: u32::MAX, to },
         Action::BuildRailroad { unit: u32::MAX },
+        Action::BuildRoad { unit: u32::MAX },
+        Action::PillageRoad { unit: u32::MAX },
+        Action::RepairRoad { unit: u32::MAX },
+        Action::RemoveImprovement { unit: u32::MAX },
         Action::PlunderTradeRoute { unit: u32::MAX },
     ] {
         assert!(send(missing).is_none());
     }
+}
+
+#[test]
+fn a_planned_tile_swap_names_both_host_cities_and_obeys_the_latest_offer() {
+    let (snapshot, mut state) = local_barbarian_defense_board();
+    state.seat.plot_swap = true;
+    state.seat.tile_delta = true;
+    state.seat.local_player = 0;
+    state.cities[0].swap_plots = Some(vec![(6, 4)]);
+    state.cities.push(StateCity {
+        id: 31,
+        x: 8,
+        y: 4,
+        pop: 2,
+        ..Default::default()
+    });
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let pos = civvis::hex::offset_to_axial(6, 4);
+    let city = mirror.cid_of[&7];
+    let donor = mirror.cid_of[&31];
+    let swap = Action::SwapTile { city, pos };
+    mirror.game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(donor);
+    let sent = translate(&swap, &mirror, &state).unwrap();
+    assert_eq!(sent.kind, "swap_plot");
+    assert_eq!(sent.subject, Some(7));
+    assert_eq!(sent.pos, Some((6, 4)));
+    assert_eq!(sent.verb.as_deref(), Some("FROM=31"));
+    state.cities[0].swap_plots = Some(vec![]);
+    assert!(translate(&swap, &mirror, &state).is_none());
+    state.cities[0].swap_plots = None;
+    state.seat.plot_swap = false;
+    assert!(translate(&swap, &mirror, &state).is_none());
+    state.seat.plot_swap = true;
+    mirror.game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    assert!(translate(&swap, &mirror, &state).is_none());
+}
+
+#[test]
+fn a_removal_names_the_improvement_under_the_planned_destination() {
+    let (snapshot, state) = local_barbarian_defense_board();
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let (&unit, _) = mirror.civ6_of.iter().find(|(_, h)| **h == 101).unwrap();
+    let to = civvis::hex::offset_to_axial(7, 5);
+    let remove = Action::RemoveImprovement { unit };
+    assert!(translate(&remove, &mirror, &state).is_none());
+    let mut positions = std::collections::BTreeMap::from([(unit, to)]);
+    mirror.game.map.tiles.get_mut(&to).unwrap().improvement = Some(civvis::name!("seaside_resort"));
+    let sent = translate_with_pos(&remove, &mirror, &state, &mut positions).unwrap();
+    assert_eq!(sent.subject, Some(101));
+    assert_eq!(sent.pos, Some((7, 5)));
+    assert_eq!(
+        sent.verb.as_deref(),
+        Some("REMOVE_IMPROVEMENT:IMPROVEMENT_BEACH_RESORT")
+    );
 }
 
 #[test]
