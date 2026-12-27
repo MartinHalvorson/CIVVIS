@@ -54,17 +54,40 @@ fn faith_rich_culture_seat_picks_monumentality_over_alphabetical_exodus() {
 
 #[test]
 fn atomic_culture_seat_picks_wish_you_were_here_and_science_picks_sky_and_stars() {
-    let (base, _) = golden_board(7); // Information era (offers automaton_warfare, sky_and_stars, wish_you_were_here, bodyguard_of_lies)
+    let (base, cap) = golden_board(7); // Information era (offers automaton_warfare, sky_and_stars, wish_you_were_here, bodyguard_of_lies)
 
     let mut culture_game = base.clone();
+    let nbrs = culture_game.nbrs(culture_game.cities[&cap].pos);
+    for (idx, w) in ["oracle", "pyramids", "colosseum", "bolshoi_theatre"]
+        .into_iter()
+        .enumerate()
+    {
+        culture_game
+            .cities
+            .get_mut(&cap)
+            .unwrap()
+            .wonders
+            .insert(crate::name!(w), nbrs[idx]);
+    }
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.dedicate_the_age(&mut culture_game, 0);
     assert!(
         culture_game.players[0]
             .dedications
             .contains("wish_you_were_here"),
-        "Culture seat must pick Wish You Were Here (+100% Park Tourism) over alphabetical Automaton Warfare; got {:?}",
+        "Wonder-rich Culture seat must pick Wish You Were Here (+50% Wonder Tourism) over alphabetical Automaton Warfare; got {:?}",
         culture_game.players[0].dedications
+    );
+
+    let mut parkless_culture = base.clone();
+    let mut culture2 = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture2.dedicate_the_age(&mut parkless_culture, 0);
+    assert!(
+        parkless_culture.players[0]
+            .dedications
+            .contains("sky_and_stars"),
+        "Park-less / Wonder-poor Culture seat must take Sky and Stars instead of an empty Wish You Were Here; got {:?}",
+        parkless_culture.players[0].dedications
     );
 
     let mut science_game = base.clone();
@@ -107,13 +130,24 @@ fn industrial_science_seat_with_campuses_picks_heartbeat_of_steam() {
 
 #[test]
 fn culture_seat_overrides_conquest_dedication_list_for_wish_you_were_here() {
-    let (mut g, _) = golden_board(7); // Information era
+    let (mut g, cap) = golden_board(7); // Information era
+    let nbrs = g.nbrs(g.cities[&cap].pos);
+    for (idx, w) in ["oracle", "pyramids", "colosseum", "bolshoi_theatre"]
+        .into_iter()
+        .enumerate()
+    {
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .wonders
+            .insert(crate::name!(w), nbrs[idx]);
+    }
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
     culture.enable_golden_dedication_serves_the_conquest();
     culture.dedicate_the_age(&mut g, 0);
     assert!(
         g.players[0].dedications.contains("wish_you_were_here"),
-        "Live Culture seat with golden-dedication-serves-the-conquest enabled must still pick Wish You Were Here over Sky and Stars; got {:?}",
+        "Wonder-rich live Culture seat with golden-dedication-serves-the-conquest enabled must still pick Wish You Were Here over Sky and Stars; got {:?}",
         g.players[0].dedications
     );
 }

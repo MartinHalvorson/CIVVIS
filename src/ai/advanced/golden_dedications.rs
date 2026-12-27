@@ -86,33 +86,40 @@ impl AdvancedAi {
         let expanding = cids.len() < desired_cities;
         let unimproved = BasicAi::unimproved_worked_tiles(g, pid);
         let routes = g.active_routes(pid).max(g.trade_capacity(pid)).max(0) as f64;
+        let parks = g.established_national_parks(pid).len();
+        let wonders: usize = cids.iter().map(|cid| g.cities[cid].wonders.len()).sum();
 
         match dedication {
             "monumentality" => {
-                let faith_power = if faith_horizon >= 160.0 {
-                    150.0 + ((faith_horizon - 160.0) / 10.0).min(130.0)
+                // Monumentality (-30% Builder/Settler Gold+Faith cost and +2
+                // Builder movement) is the strongest general Classical-Renaissance
+                // dedication across all non-Religion lanes; keep it ahead of
+                // Pen, Brush and Voice and low-yield Free Inquiry unless a
+                // Science seat has low Faith and high Hub/Harbor adjacency.
+                let faith_bonus = if faith_horizon >= 160.0 {
+                    ((faith_horizon - 160.0) / 15.0).min(80.0)
                 } else {
-                    40.0
+                    0.0
                 };
-                let expansion_need =
-                    if expanding { 85.0 } else { 0.0 } + if unimproved >= 4 { 45.0 } else { 0.0 };
-                faith_power + expansion_need
+                let expansion_bonus =
+                    if expanding { 35.0 } else { 0.0 } + if unimproved >= 4 { 20.0 } else { 0.0 };
+                300.0 + faith_bonus + expansion_bonus
             }
             "free_inquiry" => {
-                let weight = if is_science {
-                    14.0
-                } else if is_domination {
-                    10.0
+                if is_science && faith_horizon < 160.0 && trade_adj >= 10.0 {
+                    340.0 + trade_adj * 14.0
+                } else if is_science {
+                    180.0 + trade_adj * 12.0
                 } else {
-                    9.0
-                };
-                let base = if is_science { 120.0 } else { 75.0 };
-                base + trade_adj * weight
+                    110.0 + trade_adj * 9.0
+                }
             }
             "pen_brush_and_voice" => {
-                let weight = if is_culture { 16.0 } else { 8.0 };
-                let base = if is_culture { 125.0 } else { 65.0 };
-                base + specialty_districts as f64 * weight
+                if is_culture {
+                    200.0 + specialty_districts as f64 * 10.0
+                } else {
+                    85.0 + specialty_districts as f64 * 8.0
+                }
             }
             "exodus_of_the_evangelists" => {
                 if is_religion && (has_religion || self.prophet_race_open_for(g, pid)) {
@@ -124,65 +131,76 @@ impl AdvancedAi {
                 }
             }
             "heartbeat_of_steam" => {
-                let weight = if is_science { 18.0 } else { 13.0 };
-                let base = if is_science { 145.0 } else { 70.0 };
-                let steam_floor_bonus = if campus_adj >= 18.0 {
-                    140.0
-                } else if campus_adj >= 8.0 && !at_major_war {
-                    120.0
+                let qualifies = campus_adj >= 18.0
+                    || (campus_adj >= 8.0 && !at_major_war)
+                    || (is_science && campus_adj >= 5.0 && !at_major_war);
+                if qualifies {
+                    380.0 + campus_adj * 15.0
+                } else if is_science {
+                    160.0 + campus_adj * 14.0
                 } else {
-                    0.0
-                };
-                base + steam_floor_bonus + campus_adj * weight
+                    90.0 + campus_adj * 12.0
+                }
             }
             "reform_the_coinage" => {
-                let per_route = if is_diplomacy || is_culture {
-                    28.0
+                if is_diplomacy && !at_major_war && routes >= 6.0 {
+                    330.0 + routes * 18.0
+                } else if is_diplomacy {
+                    180.0 + routes * 16.0
                 } else {
-                    18.0
-                };
-                let base = if is_diplomacy { 110.0 } else { 60.0 };
-                base + routes * per_route
+                    80.0 + routes * 14.0
+                }
             }
             "hic_sunt_dracones" => {
-                55.0 + if expanding { 40.0 } else { 0.0 }
+                70.0 + if expanding { 40.0 } else { 0.0 }
                     + if coastal_cities >= 2 { 30.0 } else { 0.0 }
             }
             "to_arms" => {
-                if is_domination || at_major_war {
-                    260.0 + if at_major_war { 60.0 } else { 0.0 }
+                let war_bonus = if at_major_war { 60.0 } else { 0.0 };
+                let lane_base = if is_domination {
+                    330.0
+                } else if is_diplomacy && !at_major_war {
+                    240.0
                 } else {
-                    45.0
-                }
+                    310.0
+                };
+                lane_base + war_bonus
             }
             "wish_you_were_here" => {
-                if is_culture {
-                    460.0
+                // Only take Wish You Were Here (+100% National Park Tourism,
+                // +50% Wonder Tourism) when the Culture board actually has
+                // Parks or a real Wonder portfolio to multiply.
+                if is_culture && (parks >= 1 || wonders >= 4) {
+                    440.0 + parks as f64 * 40.0 + wonders as f64 * 15.0
+                } else if is_culture {
+                    160.0 + wonders as f64 * 25.0
                 } else {
                     50.0
                 }
             }
             "sky_and_stars" => {
                 if is_science {
-                    420.0
+                    400.0
                 } else if is_domination {
-                    340.0
+                    370.0
                 } else {
-                    180.0
+                    350.0
                 }
             }
             "bodyguard_of_lies" => {
-                if is_diplomacy {
-                    260.0
+                if is_diplomacy && !at_major_war {
+                    380.0
                 } else if is_culture || is_science {
-                    210.0
+                    240.0
                 } else {
-                    120.0
+                    140.0
                 }
             }
             "automaton_warfare" => {
-                if is_domination || at_major_war {
-                    360.0
+                if is_domination && at_major_war {
+                    410.0
+                } else if is_domination || at_major_war {
+                    330.0
                 } else {
                     110.0
                 }
