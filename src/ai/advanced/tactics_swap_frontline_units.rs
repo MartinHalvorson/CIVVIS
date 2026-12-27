@@ -53,14 +53,14 @@ fn is_critical_defensive_post(g: &Game, pid: usize, pos: Pos) -> bool {
             .is_some_and(|c| c.owner == pid)
             && tile
                 .district
-                .is_some_and(|d| g.district_is_family(d, crate::name!("encampment")))
+                .is_some_and(|d| g.district_family(d) == "encampment")
     })
 }
 
 fn hostile_exposure(g: &Game, pid: usize, pos: Pos, is_religious: bool, visible: &TileBits) -> i32 {
     let mut score = 0i32;
     if is_religious {
-        let own_religion = g.players[pid].religion;
+        let own_religion = g.players[pid].religion.as_deref();
         for enemy in g.units.values() {
             if enemy.owner == pid
                 || !g.sees(visible, enemy.pos)
@@ -71,7 +71,7 @@ fn hostile_exposure(g: &Game, pid: usize, pos: Pos, is_religious: bool, visible:
             let spec = &g.rules.units[enemy.kind];
             if spec.class == "religious"
                 && spec.religious_strength > 0.0
-                && enemy.religion != own_religion
+                && enemy.religion.as_deref() != own_religion
             {
                 let d = g.wdist(pos, enemy.pos);
                 if d == 1 {
