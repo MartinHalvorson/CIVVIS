@@ -58,7 +58,7 @@ impl AdvancedAi {
 
         let mut best: Option<(f64, usize, &'static str)> = None;
         for &(card, min_districts, delta) in &AMENITY_TIER_CARDS {
-            let card_name = crate::name!(card);
+            let card_name = Name::new(card);
             if !available.contains(&card_name) && !slotted.contains(&card_name) {
                 continue;
             }
@@ -68,7 +68,7 @@ impl AdvancedAi {
             let mut weighted_gain = 0.0_f64;
             for &cid in cities {
                 let city = &g.cities[&cid];
-                if !g.city_has_active_specialty_districts(city, min_districts) {
+                if g.city_specialty_district_count(city) < min_districts {
                     continue;
                 }
                 let current_surplus = g.city_amenity_surplus(city);
@@ -137,11 +137,15 @@ mod tests {
             .tiles
             .iter()
             .find(|(&p, t)| {
-                !t.water && !t.impassable && g.wdist(pos1, p) >= 4 && g.wdist(pos1, p) <= 7
+                !g.is_water(t)
+                    && t.terrain != "mountain"
+                    && t.feature.as_deref() != Some("ice")
+                    && g.wdist(pos1, p) >= 4
+                    && g.wdist(pos1, p) <= 7
             })
             .map(|(&p, _)| p)
             .expect("second city plot");
-        let s2 = g.spawn_unit(0, "settler", pos2);
+        let s2 = g.spawn_unit("settler", 0, pos2);
         g.apply(0, &Action::FoundCity { unit: s2 }).unwrap();
         let cids = g.player_city_ids(0);
         assert_eq!(cids.len(), 2);
@@ -156,7 +160,7 @@ mod tests {
             crate::game::install_test_district(&mut g, cid, "industrial_zone");
             // Set observed amenity adjustment so both cities sit at +2 (1 short of Happy +3).
             let cur = g.city_amenity_surplus(&g.cities[&cid]);
-            g.observed_city_amenity_adjustments.insert(cid, 2 - cur);
+            std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(cid, 2 - cur);
         }
         g.board_written();
         (g, cids)
