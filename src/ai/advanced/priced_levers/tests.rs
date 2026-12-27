@@ -442,7 +442,11 @@ fn the_neighbour_is_conquered_on_its_turn() {
     seat.pull_the_priced_levers(&mut g, 0);
     assert_eq!(g.player_city_ids(1).len(), 0);
     assert_eq!(g.player_city_ids(0).len(), 1 + theirs);
-    assert_eq!(g.player_city_ids(2).len(), 1, "the far rival keeps its city");
+    assert_eq!(
+        g.player_city_ids(2).len(),
+        1,
+        "the far rival keeps its city"
+    );
     assert_eq!(
         g.players[0].counters.get("price:neighbour_cities_taken"),
         Some(&2)
