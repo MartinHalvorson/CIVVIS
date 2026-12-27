@@ -100,6 +100,9 @@ impl AdvancedAi {
             "wars_of_religion" | "gov_oligarchy" | "gov_fascism" | "twilight_valor" => {
                 now.at_major_war
             }
+            "religious_orders" => {
+                now.objective == GrandStrategy::Religion || g.players[now.pid].religion.is_some()
+            }
             _ => false,
         }
     }
