@@ -153,6 +153,38 @@ fn the_table_leaves_the_prophets_to_its_founder() {
     assert!(!leaves("tourist:me,swing,moonshot"));
 }
 
+/// With one founder of theirs the rivals turn sooner to the person's faith, so
+/// inside Civilization VI too they answer it at once.
+#[test]
+fn the_persons_faith_is_answered_by_a_table_with_one_founder() {
+    let mut g = board(1);
+    g.human_seats = [1].into();
+    for pid in 0..6 {
+        g.found_city_for(pid, (4 + pid as i32 * 8, 8), None);
+    }
+    g.players[1].religion = Some("Orthodoxy".into());
+    g.players[2].religion = Some("Islam".into());
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    let mut later = g.clone();
+    later.turn = 40;
+    let answers = |table: &str, whose: usize| {
+        let mut ai = seated(&g, table);
+        ai.reads_the_table(&later, 0);
+        ai.meets_the_converter_early(&later, 0, whose)
+    };
+    assert!(answers("tourist:me,holy,jack", 1));
+    assert!(answers("tourist,holy:me,jack", 1));
+    assert!(!answers("tourist:me,holy,jack", 2), "a rival's");
+    // Nobody plays for Religion, or nobody else at the table is ours.
+    assert!(!answers("tourist:me,swing,moonshot", 1));
+    assert!(!answers("tourist:me", 1));
+    later.players[1].religion = None;
+    let mut ai = seated(&g, "tourist:me,holy,jack");
+    ai.reads_the_table(&later, 0);
+    assert!(!ai.fights_the_converter(), "the person founded none");
+}
+
 #[test]
 fn a_table_it_cannot_read_is_refused() {
     let (mut ai, _) = planner_named("jack").unwrap();
