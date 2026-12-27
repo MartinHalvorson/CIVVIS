@@ -7499,6 +7499,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Read free policy offers again after the cities pick their builds.
+    /// See `advanced/queue_production_cards.rs`. Opt-in.
+    queue_production_cards: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -10627,6 +10630,7 @@ mod nusantara_settles_the_shore;
 /// `obsolete-army-holds-its-upgrade-gold`: see
 /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
 mod obsolete_army_holds_its_upgrade_gold;
+mod queue_production_cards;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;

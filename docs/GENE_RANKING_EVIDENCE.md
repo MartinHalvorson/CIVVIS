@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `obsolete-army-holds-its-upgrade-gold` | off (unmeasured) | Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold purchases while a standing land combat unit has a legal, resource-ready upgrade within four turns of income; see `advanced/obsolete_army_holds_its_upgrade_gold.rs`. | 1 \| 1 |
+| `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use a free policy change to finish a Settler or land combat unit sooner once the queues are set. See `advanced/queue_production_cards.rs`. | 1 \| 1 |
 | `racer-spies-steal-while-they-wait` | off (unmeasured) | A Spy waiting in a space racer's city steals from it at good odds. | 1 \| 1 |
 
 ## Removed from the code
