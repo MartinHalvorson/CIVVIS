@@ -5083,6 +5083,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `strategic-mines-and-mills-boost-worked-industry`: Price Industrial Zone adjacency on adjacent Mines/Quarries and prioritize unimproved actively worked tiles in Builder improvement scoring. Opt-in; see `advanced/strategic_mines_and_mills_boost_worked_industry.rs`.
+    Gene { tag: "strategic-mines-and-mills-boost-worked-industry", field: "strategic_mines_and_mills_boost_worked_industry", kind: Kind::OptIn, enable: AdvancedAi::enable_strategic_mines_and_mills_boost_worked_industry, disable: AdvancedAi::disable_strategic_mines_and_mills_boost_worked_industry },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.
