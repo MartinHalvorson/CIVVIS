@@ -7501,6 +7501,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `monumentality-faith-buys-civilians`: spend surplus Faith and
+    /// 30%-discounted peacetime Gold on Settlers, Traders, and 4-move Builders
+    /// during a Monumentality Golden/Heroic Age. See
+    /// `advanced/monumentality_faith_buys_civilians.rs`. Opt-in.
+    monumentality_faith_buys_civilians: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -9905,6 +9910,11 @@ mod foreign_site_open_border;
 /// `monument-first`: a city with no Monument opens on one, and the routine
 /// claims leave it there. See `advanced/monument_first.rs`.
 mod monument_first;
+/// `monumentality-faith-buys-civilians`: spend surplus Faith and discounted
+/// peacetime Gold on Settlers, Traders, and 4-move Builders during a
+/// Monumentality Golden/Heroic Age. See
+/// `advanced/monumentality_faith_buys_civilians.rs`.
+mod monumentality_faith_buys_civilians;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
 mod capital_walls_at_any_ratio;
