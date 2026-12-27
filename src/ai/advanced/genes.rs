@@ -3697,6 +3697,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `district-placement-prices-neighbor-lift`: generalize counterfactual
+    // neighbor-district adjacency pricing from Aqueduct/Dam/Canal to all
+    // districts (Government Plaza clusters, Harbor-Hub triangles, EC-Theater
+    // pairs, IZ Aqueduct/Dam diamonds, +4 policy-card threshold crossings).
+    // Opt-in; see `advanced/district_placement_prices_neighbor_lift.rs`.
+    Gene { tag: "district-placement-prices-neighbor-lift", field: "district_placement_prices_neighbor_lift", kind: Kind::OptIn, enable: AdvancedAi::enable_district_placement_prices_neighbor_lift, disable: AdvancedAi::disable_district_placement_prices_neighbor_lift },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
