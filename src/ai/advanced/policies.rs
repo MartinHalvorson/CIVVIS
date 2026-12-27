@@ -890,7 +890,8 @@ impl AdvancedAi {
             }
 
             let primary_promo = if self.governor_titles_buy_high_value_posts {
-                self.core_governor_promotion_for_board(g, pid, strategy, primary)
+                self.governor_promotion_for_board(g, pid, strategy, primary)
+                    .filter(|promo| self.is_core_governor_promotion(g, strategy, primary, promo))
             } else {
                 self.governor_promotion_for_board(g, pid, strategy, primary)
             };
@@ -936,7 +937,10 @@ impl AdvancedAi {
 
             let next_promotion = priority.iter().find_map(|governor| {
                 let promo = if self.governor_titles_buy_high_value_posts {
-                    self.core_governor_promotion_for_board(g, pid, strategy, governor)
+                    self.governor_promotion_for_board(g, pid, strategy, governor)
+                        .filter(|promo| {
+                            self.is_core_governor_promotion(g, strategy, governor, promo)
+                        })
                 } else {
                     self.governor_promotion_for_board(g, pid, strategy, governor)
                 };

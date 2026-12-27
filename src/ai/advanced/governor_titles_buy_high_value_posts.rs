@@ -87,20 +87,6 @@ impl AdvancedAi {
             _ => false,
         }
     }
-
-    /// Next **core** promotion available for `governor`, or `None` if only
-    /// low-ROI filler promotions remain.
-    pub(super) fn core_governor_promotion_for_board(
-        &self,
-        g: &Game,
-        pid: usize,
-        strategy: GrandStrategy,
-        governor: &str,
-    ) -> Option<String> {
-        let promo = self.governor_promotion_for_board(g, pid, strategy, governor)?;
-        self.is_core_governor_promotion(g, strategy, governor, &promo)
-            .then_some(promo)
-    }
 }
 
 #[cfg(test)]
@@ -115,7 +101,14 @@ mod tests {
         g.found_city_for(1, crate::hex::offset_to_axial(32, 16), None);
         g.players[0].governor_titles_earned = titles;
         g.board_written();
-        let plan = StrategicPlan::new(GrandStrategy::Conquest, 4);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
         (g, plan)
     }
 
