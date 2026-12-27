@@ -460,11 +460,40 @@ fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace
 
 #[test]
 fn barbarian_shelter_holds_unstacked_settler_and_is_noop_when_off() {
-    let (mut base, home, rival) = board();
+    let mut base = Game::new_full(2, 30, 20, 8_133, 120, 0, true);
     let barb_pid = base.barb_pid.expect("fixture has barbarian player");
+    for pid in 0..2 {
+        let settler = base
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| base.units[unit].kind == "settler")
+            .unwrap();
+        let pos = base.units[&settler].pos;
+        base.remove_unit(settler);
+        base.found_city_for(pid, pos, None);
+    }
+    for uid in base.units.keys().copied().collect::<Vec<_>>() {
+        base.remove_unit(uid);
+    }
+    let positions: Vec<Pos> = base.map.tiles.keys().copied().collect();
+    for position in positions {
+        let tile = base.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        base.players[0].explored.insert(position);
+    }
+    base.barb_camps.clear();
+    base.record_contact(0, 1);
+    base.current = 0;
+    base.turn = 98;
+    let home = base.cities[&base.player_city_ids(0)[0]].pos;
+    let rival = base.cities[&base.player_city_ids(1)[0]].pos;
     let settler = base.spawn_test_unit("settler", 0, home);
     let raider_pos = toward_rival(&base, home, rival, 2);
     base.spawn_test_unit("warrior", barb_pid, raider_pos);
+    base.board_written();
 
     let mut off = version(3);
     assert!(!off.settler_shelters_from_barbarian_raiders);
