@@ -52,7 +52,7 @@ impl AdvancedAi {
         let mut beside = self.worth_beside_the_deck(g, now, &cards);
         let planning = self.plays_planning_rules();
         for (card, worth) in &mut beside {
-            if Self::drives_the_victory(g, now, card)
+            if Self::drives_the_victory(g, now, card, planning)
                 || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
             {
                 *worth = f64::INFINITY;
@@ -108,9 +108,12 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether `card` speeds up the plan's victory in a way no yield shows: Tourism for
-    /// Culture, and Production toward launches for Science while one is being built.
-    fn drives_the_victory(g: &Game, now: &Outlook, card: &Name) -> bool {
+    /// Whether `card` speeds up the plan's victory in a way no city-yield diff
+    /// shows: Tourism (or Hells Bells Rock Band promotions) for Culture,
+    /// Space Race launch production or Spaceport Aluminum (Lagrange Lasers)
+    /// for Science, major Diplomatic Favor for Diplomacy, and enemy-territory
+    /// movement / Giant Death Robot production for Conquest.
+    fn drives_the_victory(g: &Game, now: &Outlook, card: &Name, planning: bool) -> bool {
         let Some(policy) = g.rules.policies.get(card) else {
             return false;
         };
@@ -119,12 +122,30 @@ impl AdvancedAi {
             effects.any(|(name, value)| name.ends_with(kind) && *value > 0.0)
         };
         match now.objective {
-            GrandStrategy::Culture => raises("tourism_pct"),
+            GrandStrategy::Culture => {
+                raises("tourism_pct") || (planning && raises("rock_band_any_promotion"))
+            }
             GrandStrategy::Science => {
-                raises("space_project_production_pct") && Self::builds_a_launch(g, now.pid)
+                (raises("space_project_production_pct") && Self::builds_a_launch(g, now.pid))
+                    || (planning
+                        && raises("spaceport_aluminum")
+                        && Self::has_a_spaceport(g, now.pid))
+            }
+            GrandStrategy::Diplomacy if planning => policy
+                .effects
+                .iter()
+                .any(|(name, value)| name.as_str() == "diplomatic_favor_per_turn" && *value >= 2.0),
+            GrandStrategy::Conquest if planning => {
+                raises("enemy_start_movement") || raises("gdr_production_pct")
             }
             _ => false,
         }
+    }
+
+    fn has_a_spaceport(g: &Game, pid: usize) -> bool {
+        g.player_city_ids(pid)
+            .iter()
+            .any(|city| g.city_has_district_family(&g.cities[city], crate::name!("spaceport")))
     }
 
     fn builds_a_launch(g: &Game, pid: usize) -> bool {
