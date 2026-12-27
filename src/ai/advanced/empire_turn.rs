@@ -579,6 +579,7 @@ impl AdvancedAi {
         // the queues have not answered. See
         // `advanced/gold_buys_the_backlog_builder.rs`.
         self.backlog_builder_purchase(g, pid, plan);
+        self.planning_core_building_purchase(g, pid, plan);
         held_acropolis_site
     }
 
