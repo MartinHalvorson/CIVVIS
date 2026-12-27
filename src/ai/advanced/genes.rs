@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Prices engine-real building effects stock Item::Building ignores: full-
+    // loyalty Monument culture, Water Mill cereal food, Zoo/Aquarium terrain
+    // science, powered regional amenities, late-game tourism, Tier-3
+    // specialist upgrades, and Aerodrome XP/airlift. Opt-in; see
+    // `advanced/buildings_price_terrain_and_powered_amenities.rs`.
+    Gene { tag: "buildings-price-terrain-and-powered-amenities", field: "buildings_price_terrain_and_powered_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_buildings_price_terrain_and_powered_amenities, disable: AdvancedAi::disable_buildings_price_terrain_and_powered_amenities },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

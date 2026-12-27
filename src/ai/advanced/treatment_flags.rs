@@ -205,6 +205,12 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `buildings-price-terrain-and-powered-amenities`: price
+        /// full-loyalty Monument culture, Water Mill cereals, Zoo/Aquarium
+        /// terrain science, powered regional amenities, late-game tourism,
+        /// Tier-3 specialist upgrades, and Aerodrome XP/airlift; see
+        /// `advanced/buildings_price_terrain_and_powered_amenities.rs`.
+        buildings_price_terrain_and_powered_amenities => enable_buildings_price_terrain_and_powered_amenities, disable_buildings_price_terrain_and_powered_amenities;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

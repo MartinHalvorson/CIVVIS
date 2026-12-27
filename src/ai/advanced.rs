@@ -49,6 +49,9 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `buildings-price-terrain-and-powered-amenities`: see
+/// `advanced/buildings_price_terrain_and_powered_amenities.rs`.
+mod buildings_price_terrain_and_powered_amenities;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4827,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `buildings-price-terrain-and-powered-amenities`: price full-loyalty
+    /// Monument culture, Water Mill cereal food, Zoo/Aquarium terrain science,
+    /// powered regional amenities, late-game tourism, Tier-3 specialist
+    /// upgrades, and Aerodrome buildings. See
+    /// `advanced/buildings_price_terrain_and_powered_amenities.rs`. Off by default.
+    buildings_price_terrain_and_powered_amenities: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -11829,6 +11838,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            buildings_price_terrain_and_powered_amenities: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
@@ -21697,6 +21707,14 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.terrain_and_powered_amenity_building_bonus(
+                        g,
+                        pid,
+                        city,
+                        *building,
+                        spec,
+                        plan.strategy,
+                    )
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
