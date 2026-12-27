@@ -166,7 +166,7 @@ impl BasicAi {
             return Self::producer_zone_item(g, pid, cid, n_cities, threatened);
         }
         let zone = Self::civ_district(g, pid, "industrial_zone");
-        let spec = g.rules.districts.get(&zone)?;
+        let spec = g.rules.districts.get(zone)?;
         let unlocked = spec
             .tech
             .as_ref()
@@ -349,7 +349,7 @@ impl BasicAi {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let zone = Self::civ_district(g, pid, "industrial_zone");
-        let spec = g.rules.districts.get(&zone)?;
+        let spec = g.rules.districts.get(zone)?;
         let unlocked = spec
             .tech
             .as_ref()
