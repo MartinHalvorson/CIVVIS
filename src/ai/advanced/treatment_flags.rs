@@ -554,6 +554,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `flood-barriers-protect-coastal-cities`: price Flood
+        /// Barriers by threatened coastal lowland Districts, Wonders, and
+        /// improvements. See
+        /// `advanced/flood_barriers_protect_coastal_cities.rs`.
+        flood_barriers_protect_coastal_cities => enable_flood_barriers_protect_coastal_cities, disable_flood_barriers_protect_coastal_cities;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
