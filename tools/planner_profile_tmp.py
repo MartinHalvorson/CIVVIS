@@ -147,14 +147,17 @@ def one(job):
     lua = engine(pages); g = lua.globals()
     rows = []
     for turn, (memory, asks) in sorted(made.items()):
-        g[b'restore'](memory); g[b'fresh']()
-        same = 0
-        for request, want, _ in asks: same += g[b'asked'](request) == want
-        paths = {k.decode(): v for k, v in g[b'PATHS'].items()}
+        g[b'restore'](memory)
+        same, looks = 0, []
+        for request, want, _ in asks:
+            g[b'fresh']()
+            same += g[b'asked'](request) == want
+            looks.append({k.decode(): v for k, v in g[b'PATHS'].items()})
+        paths = dict(sum(map(collections.Counter, looks), collections.Counter()))
         g[b'restore'](memory)
         seconds = [round(g[b'plain'](request)[1], 3) for request, _, _ in asks]
         rows.append(dict(lane=lane, plan=plan, turn=turn, boards=len(asks), same=same, node_ms=[round(t, 1) for _, _, t in asks],
-                         lua_s=seconds, memory=len(memory), instructions=sum(paths.values()) * EVERY, paths=paths))
+                         lua_s=seconds, memory=len(memory), instructions=sum(paths.values()) * EVERY, paths=paths, looks=looks))
         print(f'{lane:11} {plan:9} T{turn:3} boards {len(asks)} same {same} memory {len(memory) / 1e6:5.1f} MB node {sum(t for _, _, t in asks):6.0f} ms '
               f'lua {sum(seconds):6.2f} s {rows[-1]["instructions"] / 1e6:8.1f} M instructions  ({time.time() - began:.0f} s)', flush=True)
     return rows
