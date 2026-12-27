@@ -115,7 +115,9 @@ impl AdvancedAi {
         uid: u32,
         settler_pos: Pos,
     ) -> bool {
-        if !self.guard_breaks_the_pin && !self.plays_planning_rules() {
+        if !self.guard_breaks_the_pin
+            && !(self.plays_planning_rules() && self.active_victory_target(g).is_some())
+        {
             return false;
         }
         let Some(unit) = g.units.get(&uid).cloned() else {
