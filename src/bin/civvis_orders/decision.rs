@@ -40,6 +40,8 @@ pub(super) struct DecisionMemory {
     pub(super) host_order_refusals: HostOrderRefusals,
     pub(super) air_assault_continuation: air_assault_continuation::Continuation,
     pub(super) governor_exchange: governor_exchange::Continuation,
+    /// The turn of the last look, and the cities it settled the queues of.
+    pub(super) last_look: Option<(u32, BTreeSet<i64>)>,
 }
 
 pub(super) fn decide(
@@ -96,6 +98,15 @@ fn play_turn<'a>(
     if ai.unseen_capital_is_unseen() {
         mirror::refresh_city_memory(&mut mirror_state.game);
     }
+
+    // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
+    // keeps what the look before chose for the same cities, while none stands idle.
+    let look = Some((
+        state.turn,
+        state.cities.iter().map(|city| city.id).collect(),
+    ));
+    ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
+    memory.last_look = look;
 
     let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
     let work = turn.cross_the_plan(arm.withheld);
@@ -570,6 +581,10 @@ impl Turn<'_> {
             append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
+        self.note(
+            "production_kept",
+            usize::from(self.ai.kept_its_production()),
+        );
         self.note("production_next_hints", hints);
         self.note("production_next_consumed", self.opening.hints_consumed);
         self.note("production_next_expired", self.opening.hints_expired);
