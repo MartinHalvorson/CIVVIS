@@ -181,6 +181,13 @@ fn open_city_pressure(g: &Game, pid: usize, enemy: u32) -> f64 {
 /// standing walls for a shooter that is not siege (`city_take_damage`'s 50%).
 /// Zero for anything else.
 pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
+    shooter_wall_damage_in(g, pid, enemy, false)
+}
+
+/// Same as [`shooter_wall_damage`], optionally including hostile sea shooters
+/// (Quadriremes, Frigates, Battleships, Missile Cruisers, Submarines) under
+/// `warships-at-the-walls-die-first`.
+pub(super) fn shooter_wall_damage_in(g: &Game, pid: usize, enemy: u32, include_sea: bool) -> f64 {
     let Some(unit) = g.units.get(&enemy) else {
         return 0.0;
     };
@@ -188,8 +195,10 @@ pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
         return 0.0;
     }
     let spec = &g.rules.units[unit.kind];
+    let domain = spec.domain.as_deref();
     if spec.class != "military"
-        || matches!(spec.domain.as_deref(), Some("air" | "sea"))
+        || domain == Some("air")
+        || (domain == Some("sea") && !include_sea)
         || !spec.has_ranged_attack()
     {
         return 0.0;
@@ -213,6 +222,13 @@ pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
 /// Whether hostile unit `enemy` threatens the walls of a city of `pid`: see
 /// the module. Read regardless of the gene; the gene gates the premium.
 pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
+    threatens_our_walls_in(g, pid, enemy, false)
+}
+
+/// Same as [`threatens_our_walls`], optionally including hostile warships
+/// (ranged naval bombarders within range + 1, or melee warships threatening
+/// an open coastal city) under `warships-at-the-walls-die-first`.
+pub(super) fn threatens_our_walls_in(g: &Game, pid: usize, enemy: u32, include_sea: bool) -> bool {
     let Some(unit) = g.units.get(&enemy) else {
         return false;
     };
@@ -220,11 +236,13 @@ pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
         return false;
     }
     let spec = &g.rules.units[unit.kind];
-    if spec.class != "military" || matches!(spec.domain.as_deref(), Some("air" | "sea")) {
+    let domain = spec.domain.as_deref();
+    if spec.class != "military" || domain == Some("air") || (domain == Some("sea") && !include_sea)
+    {
         return false;
     }
     let cities = g.player_city_ids(pid);
-    if spec.siege {
+    if spec.siege || (include_sea && domain == Some("sea") && spec.has_ranged_attack()) {
         let reach = g.unit_attack_range(enemy).max(1) + WALL_GUN_MARGIN;
         return cities
             .iter()
@@ -253,20 +271,23 @@ impl AdvancedAi {
     /// (`threatens_our_walls`); with it, a shooter's
     /// [`shooter_wall_damage`] over [`REFERENCE_WALL_DAMAGE`] (none under
     /// [`MIN_WALL_DAMAGE`]), or a melee unit's [`open_city_pressure`],
-    /// with a floor of one for a taker already threatening capture.
+    /// with a floor of one for a taker already threatening capture. Under
+    /// `warships-at-the-walls-die-first`, hostile sea bombarders and coastal
+    /// naval capturers are priced on the exact same scale.
     pub(super) fn every_shooter_at_the_walls_active(&self) -> bool {
         self.every_shooter_at_the_walls || self.plays_planning_rules()
     }
 
     pub(super) fn wall_threat_scale(&self, g: &Game, pid: usize, enemy: u32) -> f64 {
+        let include_sea = self.warships_at_the_walls_die_first;
         if !self.every_shooter_at_the_walls_active() {
-            return if threatens_our_walls(g, pid, enemy) {
+            return if threatens_our_walls_in(g, pid, enemy, include_sea) {
                 1.0
             } else {
                 0.0
             };
         }
-        let shot = shooter_wall_damage(g, pid, enemy);
+        let shot = shooter_wall_damage_in(g, pid, enemy, include_sea);
         let scale = if shot >= MIN_WALL_DAMAGE {
             (shot / REFERENCE_WALL_DAMAGE).clamp(SCALE_FLOOR, SCALE_CEILING)
         } else {
@@ -275,7 +296,7 @@ impl AdvancedAi {
         let taker = g.units.get(&enemy).is_some_and(|unit| {
             !g.rules.units[unit.kind].siege
                 && !g.rules.units[unit.kind].has_ranged_attack()
-                && threatens_our_walls(g, pid, enemy)
+                && threatens_our_walls_in(g, pid, enemy, include_sea)
         });
         let scale = scale.max(open_city_pressure(g, pid, enemy));
         if taker {

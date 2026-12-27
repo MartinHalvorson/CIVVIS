@@ -330,6 +330,108 @@ fn every_shooter_is_priced_by_its_city_damage() {
 }
 
 #[test]
+fn warships_at_the_walls_gene_ships_off_and_prices_naval_bombarders_and_takers() {
+    let (mut game, capital) = walls();
+    let cid = game.player_city_ids(0)[0];
+    let sea_adj = free_at(&game, capital, 1);
+    let sea_range = free_at(&game, capital, 2);
+    let land_adj = game
+        .wdisk(capital, 1)
+        .into_iter()
+        .find(|pos| {
+            game.wdist(*pos, capital) == 1
+                && *pos != sea_adj
+                && game.unit_ids_at(*pos).is_empty()
+                && game.city_at(*pos).is_none()
+        })
+        .expect("a second adjacent tile");
+    for water in [sea_adj, sea_range] {
+        let tile = game.map.tiles.get_mut(&water).expect("water tile");
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    game.board_written();
+
+    let frigate = game.spawn_test_unit("frigate", 1, sea_range);
+    let ironclad = game.spawn_test_unit("ironclad", 1, sea_adj);
+    let _warrior = game.spawn_test_unit("warrior", 1, land_adj);
+
+    let mut off = AdvancedAi::new();
+    off.enable_siege_at_the_walls_dies_first();
+    off.enable_every_shooter_at_the_walls();
+    assert!(!off.warships_at_the_walls_die_first, "opt-in ships off");
+    assert_eq!(off.wall_threat_scale(&game, 0, frigate), 0.0);
+    assert_eq!(off.wall_threat_scale(&game, 0, ironclad), 0.0);
+    assert!(!off.wall_threat(&game, 0, frigate));
+
+    let mut on = off.clone();
+    on.enable_warships_at_the_walls_die_first();
+    assert!(
+        on.wall_threat(&game, 0, frigate),
+        "ranged warship in range of coastal walls is a wall threat"
+    );
+    assert!(
+        on.wall_threat_scale(&game, 0, frigate) > 0.0,
+        "frigate receives positive wall-threat scale"
+    );
+    assert_eq!(
+        on.wall_threat_scale(&game, 0, ironclad),
+        0.0,
+        "melee warship is no taker while walls stand"
+    );
+
+    let strike_frigate = Action::CityStrike {
+        city: cid,
+        target: sea_range,
+    };
+    let strike_warrior = Action::CityStrike {
+        city: cid,
+        target: land_adj,
+    };
+    let frigate_off = off.defensive_strike_value(&game, 0, &strike_frigate);
+    let frigate_on = on.defensive_strike_value(&game, 0, &strike_frigate);
+    assert!(
+        frigate_on > frigate_off,
+        "city strike prices the bombarding frigate higher: {frigate_on} > {frigate_off}"
+    );
+    assert_eq!(
+        off.defensive_strike_value(&game, 0, &strike_warrior),
+        on.defensive_strike_value(&game, 0, &strike_warrior),
+        "landed soldier beside standing walls is unchanged"
+    );
+
+    // Once walls fall and city HP drops to OPEN_CITY_HP, the adjacent Ironclad
+    // becomes an immediate coastal capture threat (even without
+    // `every-shooter-at-the-walls`, where `threatens_our_walls` decides).
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.wall_hp = 0;
+    city.hp = OPEN_CITY_HP;
+    let mut base_off = AdvancedAi::new();
+    base_off.enable_siege_at_the_walls_dies_first();
+    let mut base_on = base_off.clone();
+    base_on.enable_warships_at_the_walls_die_first();
+    assert_eq!(base_off.wall_threat_scale(&game, 0, ironclad), 0.0);
+    assert_eq!(
+        base_on.wall_threat_scale(&game, 0, ironclad),
+        1.0,
+        "melee warship beside open coastal city gets full taker priority"
+    );
+    assert!(
+        on.wall_threat_scale(&game, 0, ironclad) >= 1.0,
+        "melee warship beside open coastal city holds at least taker floor 1.0"
+    );
+
+    assert!(super::super::GENES
+        .iter()
+        .any(|gene| gene.opt_in() && gene.field == "warships_at_the_walls_die_first"));
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "warships-at-the-walls-die-first",
+        |ai| ai.warships_at_the_walls_die_first,
+    );
+}
+
+#[test]
 fn ram_and_tower_supported_melee_and_fast_cavalry_takers_threaten_walls() {
     let (mut game, capital) = walls();
     let cid = game.player_city_ids(0)[0];

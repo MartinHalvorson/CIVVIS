@@ -6432,6 +6432,12 @@ pub struct AdvancedAi {
     /// and an escort may shoot one. See
     /// `advanced/siege_at_the_walls_dies_first.rs`. Off by default.
     every_shooter_at_the_walls: bool,
+    /// `warships-at-the-walls-die-first`: hostile naval ranged bombarders in
+    /// reach of our coastal City Centers and hostile naval melee capturers
+    /// beside an open coastal city receive the same wall-threat priority as
+    /// land siege guns and takers. See
+    /// `advanced/siege_at_the_walls_dies_first.rs`. Off by default.
+    warships_at_the_walls_die_first: bool,
     /// `faith-war-on-a-small-world`: on a world of four living majors or
     /// fewer, the faith war on a founder whose faith already holds another
     /// major (or whose race reads 50%) opens without the power floor, the

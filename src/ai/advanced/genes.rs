@@ -4244,6 +4244,13 @@ pub const GENES: &[Gene] = &[
     // were 59 of 383 gun-turns before t130 and no siege-class gun. See
     // `advanced/siege_at_the_walls_dies_first.rs`.
     Gene { tag: "every-shooter-at-the-walls", field: "every_shooter_at_the_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_every_shooter_at_the_walls, disable: AdvancedAi::disable_every_shooter_at_the_walls },
+    // Series 3 films (11/39 lost cities fell with hostile warships within 3
+    // tiles, e.g. Rome losing 100 walls in one turn to Frigates & Ironclads):
+    // `siege-at-the-walls-dies-first` and `every-shooter-at-the-walls` both
+    // skipped `domain == Some("sea")`. Extend the exact same wall-threat
+    // priority to naval bombarders and open-city naval capturers. See
+    // `advanced/siege_at_the_walls_dies_first.rs`.
+    Gene { tag: "warships-at-the-walls-die-first", field: "warships_at_the_walls_die_first", kind: Kind::OptIn, enable: AdvancedAi::enable_warships_at_the_walls_die_first, disable: AdvancedAi::disable_warships_at_the_walls_die_first },
     // Live Deity 4-player Pangaea civvis-20261111T040245Z: the Netherlands'
     // Protestantism held a second major from t51 ("religion race reads 50%")
     // and won at t83; the faith war on it was held at t52 on power alone (199

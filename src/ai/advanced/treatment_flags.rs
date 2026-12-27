@@ -483,6 +483,9 @@ impl AdvancedAi {
         /// Opt-in gene `every-shooter-at-the-walls`; see
         /// `advanced/siege_at_the_walls_dies_first.rs`.
         every_shooter_at_the_walls => enable_every_shooter_at_the_walls, disable_every_shooter_at_the_walls;
+        /// Opt-in gene `warships-at-the-walls-die-first`; see
+        /// `advanced/siege_at_the_walls_dies_first.rs`.
+        warships_at_the_walls_die_first => enable_warships_at_the_walls_die_first, disable_warships_at_the_walls_die_first;
         /// Opt-in `faith-war-on-a-small-world`; see
         /// `AdvancedAi::faith_war_on_a_small_world`.
         faith_war_on_a_small_world => enable_faith_war_on_a_small_world, disable_faith_war_on_a_small_world;
