@@ -40702,6 +40702,16 @@ local function tick()
 								seen.voted_turn = turn;
 								emit("wc_vote", { turn = turn, cast = 0, spent = 0,
 								                  why = "cast_at_popup", source = "blocker" });
+							elseif cfg.SoloSeat == true then
+								-- Single Player rival seats never load CivvisControlAutoClose,
+								-- so no popup callback will arrive; cast on the first cycle.
+								seen.voted_turn = turn;
+								local cast, spent, why, leader, leaderPoints, leaderScore, mode = voteWorldCongress(pid, turn);
+								emit("wc_vote", { turn = turn, cast = cast, spent = spent,
+								                  why = why, leader = leader,
+								                  leader_points = leaderPoints,
+								                  leader_score = leaderScore, source = "solo_blocker",
+								                  mode = mode });
 							elseif seen.forfeits >= 2 then
 								seen.voted_turn = turn;
 								local cast, spent, why, leader, leaderPoints, leaderScore, mode = voteWorldCongress(pid, turn);
