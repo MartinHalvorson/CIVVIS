@@ -3104,6 +3104,18 @@ assert.equal(spyPosts([7, 9, 8, 5].map(city => ({city}))).join("|").replace(/<[^
 // Whom you are at war with, and the letters that tell two leaders apart.
 assert.equal(enemiesInWords([{civ: "Mapuche"}, {civ: "Granada", is_minor: true}, {civ: "Nan Madol", is_minor: true}]), "Mapuche and 2 city-states");
 assert.equal(enemiesInWords([{civ: "Granada", is_minor: true}]), "Granada");
+// Who is on a team, in a team game and in a free-for-all.
+{
+  const seats = ["Khmer", "Russia", "Japan", "America", "Portugal"].map((civ, id) => ({id, civ, team: id < 4 ? 0 : 1}));
+  const before = state.players;
+  state.players = seats;
+  assert.equal(listInWords(teamOf(seats[0])), "Russia, Japan and America");
+  assert.equal(listInWords(teamOf(seats[4])), "");
+  assert.equal(trackLabel({id: "score", label: "Score"}, seats[1]), "Team score");
+  assert.equal(trackLabel({id: "culture", label: "Culture"}, seats[1]), "Culture");
+  assert.equal(trackLabel({id: "score", label: "Score"}, {id: 1, team: null}), "Score");
+  state.players = before;
+}
 const civs = ["Korea", "Kongo", "Rome", "Austria", "Australia"];
 assert.deepEqual(civs.map(civ => ribbonTag(civ, civs)), ["KOR", "KON", "RO", "AUSTRI", "AUSTRA"]);
 // The last phase has no next one.
@@ -3169,7 +3181,7 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([cut("const ERA_NAMES = ", ";\n"), cut("function titleCase(", "\n")] + [
             cut("function " + name + "(", "\n}\n") for name in (
                 "repairedThing", "itemName", "itemPlainName", "formationName", "itemNote", "yieldWords",
-                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "enemiesInWords",
+                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "listInWords", "onTeam", "teamOf", "trackLabel", "enemiesInWords",
                 "fdMonogram", "ribbonTag", "empireClimate", "dealWords", "empireHistory")])
         done = subprocess.run([NODE, "-e", LATE_SCREEN_SCENARIOS.replace("__CODE__", code)],
                               capture_output=True, text=True, timeout=60)
@@ -3403,6 +3415,15 @@ eq(victoryMeterFill("domination", {capitals:1, target:6, cities:0, city_total:0,
 eq(victoryMeterFill("domination", {capitals:3, target:6, progress:50}), 50, "an older frame");
 eq(victoryDescription("domination", {capitals:3, target:6}),
    "3 of 6 original capitals controlled, their own counted", "an older frame's hover");
+// A team wins together, and these three figures are the whole team's.
+eq(victoryDescription("domination", metric, true),
+   "9 of 36 cities on the map · 2 of 6 original capitals held by its team, its own included", "a team's capitals");
+eq(victoryDescription("religious", religion, true),
+   "8 of 36 cities follow its religion · 1 of 4 rival civilizations converted by its team", "a team's conversions");
+eq(victoryDescription("score", {points:1700}, true).split(" wins")[0],
+   "1.7k points for its whole team · the highest team score at the turn limit", "a team's score");
+eq(victoryDescription("score", {points:571}).split(" wins")[0],
+   "571 points · the highest score at the turn limit", "and one civilization's");
 // Every other path's meter is its progress, as before.
 eq(victoryMeterFill("religious", religion), 25, "religious meter still tracks converted civilizations");
 eq(victoryMeterFill("score", {points:400, progress:61.5}), 61.5, "score");

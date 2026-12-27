@@ -1049,12 +1049,30 @@ function spyPosts(assign) {
         .map(([name, action]) => empireAct(action, escapeAttr(name), "", `Post this Spy to ${name}`))]);
 }
 
+// "Japan, America and Khmer".
+function listInWords(names) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+// A team wins together, and the server counts three of the six victories for
+// the whole of it: the rivals it has converted, the capitals and the score.
+function onTeam(player) {
+  return Number.isInteger(player?.team);
+}
+function teamOf(player) {
+  return onTeam(player) ? state.players
+    .filter(other => other.id !== player.id && other.team === player.team && other.met !== false)
+    .map(other => other.civ) : [];
+}
+function trackLabel(track, player) {
+  return track.id === "score" && onTeam(player) ? "Team score" : track.label;
+}
+
 // "Mapuche and 2 city-states": the city-states stand further down the screen.
 function enemiesInWords(enemies) {
   const minor = enemies.filter(player => player.is_minor);
   const said = enemies.filter(player => !player.is_minor).map(player => player.civ);
   if (minor.length) said.push(minor.length === 1 ? minor[0].civ : `${minor.length} city-states`);
-  return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0];
+  return listInWords(said);
 }
 
 // A leader's tag on the ribbon: the two letters of `fdMonogram`, or as many as

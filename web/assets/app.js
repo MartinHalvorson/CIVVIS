@@ -27585,7 +27585,7 @@ function victoryLead(road, metric) {
     : (+metric.tourists || 0) / Math.max(1, +metric.target || 0);
 }
 
-function victoryDescription(victory, metric) {
+function victoryDescription(victory, metric, team = false) {
   if (victory === "science") {
     const tree = `${metric.techs || 0} of ${metric.tech_total || 0} technologies researched`;
     const launches = `${metric.projects || 0} of ${metric.project_target || 4} space-race missions launched`;
@@ -27605,16 +27605,18 @@ function victoryDescription(victory, metric) {
   if (victory === "religious") {
     return (victoryReligionCityShare(metric)
       ? `${metric.cities_following} of ${metric.city_total} cities follow its religion · ` : "") +
-      `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+      `${metric.converted || 0} of ${metric.target || 0} ${team ? "rival " : ""}civilizations converted${team ? " by its team" : ""}`;
   }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
     const total = victoryCityTotal(metric), unmet = +metric.unmet || 0;
     return (total ? `${metric.cities || 0} of ${unmet ? "at least " : ""}${total} cities on the map` +
       `${unmet ? ` (one counted for each of the ${unmet} not met yet)` : ""} · ` : "") +
-      `${metric.capitals || 0} of ${metric.target || 0} original capitals controlled, their own counted`;
+      `${metric.capitals || 0} of ${metric.target || 0} original capitals ` +
+      (team ? "held by its team, its own included" : "controlled, their own counted");
   }
-  return `${compactStat(metric.points || 0)} points · the highest score at the turn limit wins; ` +
+  return `${compactStat(metric.points || 0)} points${team ? " for its whole team" : ""} · ` +
+    `the highest ${team ? "team " : ""}score at the turn limit wins; ` +
     `the bar fills as turns are played, less for those behind the leader`;
 }
 
@@ -28126,7 +28128,7 @@ function playerHudOverview() {
           || b.score - a.score || a.id - b.id;
       });
     return `<section class="victory-track" data-key="${track.id}" style="--track:${track.color}" aria-label="${track.label} victory leaders">` +
-      `<div class="victory-heading"><b>${track.label}</b>` +
+      `<div class="victory-heading"><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {
@@ -28139,7 +28141,7 @@ function playerHudOverview() {
           ? `View ${civPossessive(player.civ)} empire from its capital, ${capital.name}`
           : noCapitalTitle(player);
         return `<div class="victory-entry${isFocus ? " focus-player" : ""}" data-key="${player.id}" data-victory-focus="${isFocus}" ` +
-          `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric)}${known && ` ·${known.replace(",", "")}`}">` +
+          `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric, onTeam(player))}${known && ` ·${known.replace(",", "")}`}">` +
           `<div class="victory-line"><span class="victory-civ-dot"></span>` +
           `<button type="button" class="victory-civ" data-hud-action="capital" data-hud-civ="${player.id}" ` +
           `title="${escapeAttr(empireTitle)}" aria-label="${escapeAttr(empireTitle)}"${capital ? "" : " disabled"}>` +
@@ -28373,6 +28375,7 @@ function oddsTitle(player) {
       ? ` · the difficulty setting is worth ${handicap > 0 ? "+" : ""}${handicap} Elo to it` : ""}` +
     `${Number.isFinite(standing) && standing !== 0
       ? ` · its position is worth ${standing > 0 ? "+" : ""}${standing} Elo against its rivals` : ""}` +
+    `${onTeam(player) ? " · a team wins together, so all its members have the same odds" : ""}` +
     `${oddsValue(player.odds_now) === 0
       ? gameFinished() ? " · the game is over"
         : anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
@@ -28652,7 +28655,8 @@ function drawPlayerHud() {
         : atWar ? "At war"
         : p.id === acting ? "Acting civilization"
         : !whom || p.id === state.view_player ? "At peace"
-        : alliance ? `${titleCase(alliance.kind)} Alliance · Level ${alliance.level}`
+        : alliance ? `${p.teammate ? "Teammate · " : ""}${titleCase(alliance.kind)} Alliance · Level ${alliance.level}`
+        : p.teammate ? "Teammate"
         : p.friend ? "Declared Friend"
         : "Neutral standing";
       relationById.set(p.id, relation);
@@ -28670,14 +28674,16 @@ function drawPlayerHud() {
       const shownStance = !whom || p.id === (SPEC ? state.view_player : acting) ? "" : stance;
       // The glyph rides in the CIV cell before its name, and the empty span
       // holds that gutter open on the rows that have nothing to say.
+      const teamWord = whom && p.teammate ? `On ${whom === "you" ? "your" : civPossessive(whom)} team` : "";
       const agendaGlyph =
-        shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of ${whom}">▲</span>`
+        teamWord ? `<span class="agenda-mark team" title="${escapeAttr(teamWord)}">★</span>`
+        : shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of ${whom}">▲</span>`
         : shownStance === "disapproves" ? `<span class="agenda-mark down" title="Disapproves of ${whom}">▼</span>`
         : `<span class="agenda-mark" aria-hidden="true"></span>`;
       const agendaText = p.agenda
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
+      const civTitle = `${empireTitle}${teamWord && ` · ${teamWord}`}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -29479,6 +29485,7 @@ function civDossier(p, rank, relation) {
   const ratedPrior = playerHudEloValue(p) !== null &&
     Math.round(+p.odds_prior_elo - (Number.isFinite(dossierHandicap) ? dossierHandicap : 0)) ===
       Math.round(playerHudEloValue(p));
+  const teamOdds = onTeam(p) ? ". A team wins together, so all its members have the same odds" : "";
   const oddsRows = startOdds === null ? "" :
     row("Win odds at start", `${startOdds}%`,
         noVictoryPath
@@ -29490,9 +29497,11 @@ function civDossier(p, rank, relation) {
             "Nothing that happens in the game changes it" +
             (Number.isFinite(dossierHandicap) && dossierHandicap !== 0
               ? `. The difficulty setting is worth ${dossierHandicap > 0 ? "+" : ""}${dossierHandicap} Elo to this player`
-              : "")) +
+              : "") +
+            teamOdds) +
     row("Win odds now", `${nowOdds ?? "—"}%`,
-        oddsValue(p.odds_now) === 0
+        gameFinished() ? `The game is over, and ${(state.winners || [state.winner]).includes(p.id) ? "this player won" : "this player did not win"}`
+          : oddsValue(p.odds_now) === 0
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
@@ -29502,7 +29511,7 @@ function civDossier(p, rank, relation) {
             "counts for more as the turn limit nears" +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
-              : ""));
+              : "") + teamOdds);
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
@@ -29544,7 +29553,7 @@ function civDossier(p, rank, relation) {
       row("Reassessed", planAge === 0 ? "This turn" : `Turn ${plan.assessed_turn} · ${planAge} ago`)
     : `<div class="dossier-empty">${isPerson ? "You decide what this civilization is after."
       : SPEC ? "No plan yet. A Civ AI reports one from its first turn."
-      : "A rival's plan is hidden while you play. Watch the game to see it."}</div>`);
+      : "Others' plans are hidden while you play. Watch the game to see them."}</div>`);
 
   // --- the victory tracker, at the width the topbar cannot spare
   const tracks = VICTORY_TRACKS
@@ -29552,8 +29561,8 @@ function civDossier(p, rank, relation) {
     .map(track => {
       const metric = victoryMetric(p, track.id);
       const progress = Math.max(0, Math.min(100, victoryMeterFill(track.id, metric)));
-      return `<div class="dossier-track" style="--track:${track.color}" title="${track.label}: ${victoryDescription(track.id, metric)}">` +
-        `<div class="dossier-track-line"><span>${track.icon} ${track.label}</span><b>${victoryValue(track.id, metric)}</b></div>` +
+      return `<div class="dossier-track" style="--track:${track.color}" title="${trackLabel(track, p)}: ${victoryDescription(track.id, metric, onTeam(p))}">` +
+        `<div class="dossier-track-line"><span>${track.icon} ${trackLabel(track, p)}</span><b>${victoryValue(track.id, metric)}</b></div>` +
         `<div class="victory-meter"><b style="width:${progress}%"></b></div></div>`;
     }).join("");
 
@@ -29567,7 +29576,9 @@ function civDossier(p, rank, relation) {
   // The figure of the Diplomacy screen. The agenda's part alone stood here under
   // the same name: -3 of somebody at war, and -100 there.
   const agendaOpinion = +p.opinion_of_me || 0, opinion = +(p.relationship_opinion_of_me ?? agendaOpinion) || 0;
+  const team = teamOf(p);
   const diplomacy =
+    (team.length ? row("Team", `With ${listInWords(team)}`, "Teams last the whole game, and a team wins together") : "") +
     row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
@@ -29599,7 +29610,7 @@ function civDossier(p, rank, relation) {
     row("Tourism", `${compactStat(p.foreign_tourists)} visiting · ${compactStat(p.domestic_tourists)} domestic`,
       "Foreign tourists attracted, against the domestic tourists other civilizations must out-attract") +
     row("Space race", projects
-      ? `${projects} projects${p.exoplanet_distance > 0 ? ` · ${compactStat(p.exoplanet_distance)}ly` : ""}`
+      ? `${projects} project${projects === 1 ? "" : "s"}${p.exoplanet_distance > 0 ? ` · ${compactStat(p.exoplanet_distance)}ly` : ""}`
       : "Not launched");
 
   const tags = [
@@ -32271,7 +32282,7 @@ function unitPlaque(u, {linked, escortName}) {
     ? `<span class="ubar-health" title="${escapeAttr(`${u.hp} of 100 health`)}">` +
       `<i style="width:${Math.max(0, Math.min(100, u.hp))}%"></i></span>` +
       `<span class="ubar-stat ubar-hp" title="${escapeAttr(`${u.hp} of 100 health`)}">♥<b>${u.hp}</b></span>`
-    : u.person ? "" : `<span class="ubar-stat ubar-warn" title="A civilian this side of a defender is taken, not killed">⚑<b>capturable</b></span>`;
+    : u.person ? "" : `<span class="ubar-stat ubar-warn" title="An enemy soldier that reaches it takes it instead of killing it">⚑<b>capturable</b></span>`;
   const notes = [
     u.person ? titleCase(u.type) : "",
     u.fortified ? "⛨ Fortified" : "",
@@ -32293,7 +32304,7 @@ function unitPlaque(u, {linked, escortName}) {
       (bombard ? chip("➹", Math.round(bombard), `Bombard strength ${Math.round(bombard)}` +
         (spec.range ? `, range ${spec.range}` : "")) : "") +
       chip("➤", `${Math.round(u.moves_left * 10) / 10}${moves ? `/${Math.round(moves)}` : ""}`,
-        `Movement left this turn${moves ? ` of ${Math.round(moves)}` : ""}`) +
+        `Movement left this turn${moves ? `, out of ${Math.round(moves)}` : ""}`) +
     `</span>` +
     `<button class="ubar-next" type="button" title="Next unit needing orders — full stop (.)" ` +
       `aria-label="Next unit needing orders" onclick="advanceToNextActionUnit(true)">⇥</button>` +
