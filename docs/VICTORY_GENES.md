@@ -1664,7 +1664,7 @@ At Prince and below, with exactly three players and every victory open, a Domina
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
 instead of Culture (`congress_among_three` in `stalled_conquest_takes_science.rs`).
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
-Culture.
+Culture. ProdMaxxer names Diplomacy there on turn 75 (`docs/PRODUCTION_FIRST.md`).
 
 An earlier test of this found nothing (see "Tried with three and four players" below).
 It was played before the leader of the World Congress bid all the Favor it can spare
@@ -1678,7 +1678,7 @@ civilizations, main `08c984880`):
 | Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
 | Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
 | Culture, unless it makes most (not in this rule) | 300 | 97 | 120 | 48 : 25 | +2.7 |
-| ProdMaxxer from turn 75 (not in this rule yet) | 300 | 78 | **145** | 99 : 32 | +5.9 |
+| ProdMaxxer from turn 75, beside its industry | 300 | 78 | **145** | 99 : 32 | +5.9 |
 
 **A second seat in the same race takes much of it away.** The same games by how many
 of the other two seats were assigned Diplomacy:

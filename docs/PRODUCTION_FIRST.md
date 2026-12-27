@@ -25,8 +25,9 @@ about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 **Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
 `industry_first` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
-Culture, Diplomacy or Score. At Prince and below, with four
-civilizations or three with Diplomacy open, it plays for Culture from turn 75, beside its industry: see "At Prince it plays for Culture". `jack` is unchanged. Tournament seats are dealt the
+Culture, Diplomacy or Score. At Prince and below it names one on turn 75 and plays for
+it beside its industry: Culture with four civilizations, Diplomacy with three and every
+victory open. See "At Prince it plays for Culture or Diplomacy". `jack` is unchanged. Tournament seats are dealt the
 plan as often as each lane, one in eight (`production` in `--target-mix`), and
 `docs/ELO.md`, "The watched table", says how it gets its seat there. Everywhere below, `jack` is the
 deployment genome as it was before, without the gene.
@@ -42,11 +43,11 @@ deployment genome as it was before, without the gene.
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
-| ProdMaxxer's victory at Prince and below | Culture, named on turn 75 beside the industry, which goes on to the end, among four civilizations or three with Diplomacy open | 30% of the clock |
+| ProdMaxxer's victory at Prince and below | Culture among four civilizations, Diplomacy among three with every victory open; named on turn 75 beside the industry, which goes on to the end | 30% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.
-ProdMaxxer on Culture keeps both its queues and its citizens' lean.
+On a victory it named on turn 75 ProdMaxxer keeps both its queues and its citizens' lean.
 
 A seat assigned Diplomacy does not play any of this; see "At Deity" below.
 
@@ -136,28 +137,47 @@ made, the share that went into a build was 99.8% by turn 50, 99.3% by turn 120
 **What it costs.** About 4% more processor time a game than without the
 Builders' rule.
 
-## At Prince it plays for Culture (2026-12-25)
+## At Prince it plays for Culture or Diplomacy (2026-12-26)
 
 Science finishes too late there: in 7,355 seats of the tournament batch
 `20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. At Prince and
-below, with four civilizations, or three while Diplomacy is open, ProdMaxxer now names Culture
-on turn 75 and plays for it beside its industry. Queues go by payback and citizens lean
-on Production to the end; Builders and research go back to the shared controller on
-turn 120.
+below ProdMaxxer now names a victory on turn 75 and plays for it beside its industry:
 
-One ProdMaxxer a game at Prince, both ways on the same maps (random civilizations, Online
+- with four civilizations, Culture;
+- with three and every victory open, Diplomacy.
+
+Queues go by payback and citizens lean on Production to the end; Builders and research
+go back to the shared controller on turn 120.
+
+**Three civilizations: Diplomacy.** One ProdMaxxer a game at Prince, both ways on the same
+maps with every victory open (52x32, four city-states, random civilizations, main
+`08c984880`). Games it won:
+
+| The other two seats | Games | The other way | Won that way | Diplomacy from turn 75 | Maps only one way won | z |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| play as on main | 300 | Culture from turn 75 | 78 | **145** | 99 to 32 | +5.9 |
+| play as on main | 300 | Science at turn 120 | 41 | **133** | 103 to 11 | +8.6 |
+| leave for Diplomacy too | 300 | Science at turn 120 | 17 | **122** | 113 to 8 | +9.5 |
+
+A second seat in that race costs it some: with one assigned Diplomacy seat among the
+others it won 28 of 88 in the first row, against 14 by Culture. The Congress is won first
+since its leader bids all the Favor it can spare (#10525); before that Diplomacy won it
+19 of 96 and Science 12 of 88. `docs/VICTORY_GENES.md`, "With three players a race given up
+goes to Diplomacy", has the same for the other strategies.
+
+**Four civilizations: Culture**, and what Culture did elsewhere. One ProdMaxxer a game at Prince, both ways on the same maps (random civilizations, Online
 speed), on two builds of 2026-12-26: `ba68ab4ad`, and `ac1bc6720` with the bigger World
 Leader bid of #10525. Games it won, both builds together:
 
 | Players | Diplomacy | Games | Science at turn 120 | Culture from turn 75 | Maps only one way won | z |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3 | open | 300 | 44 | **86** | 62 to 20 | +4.6 |
+| 3 | open | 300 | 44 | 86 | 62 to 20 | +4.6 |
 | 3 | closed | 300 | **75** | 82 | 47 to 40 | +0.8 |
 | 4 | open | 300 | 30 | **48** | 35 to 17 | +2.5 |
 | 4 | closed | 300 | 36 | **62** | 50 to 24 | +3.0 |
 | 6 | both (`ba68ab4ad` only) | 250 | **45** | 35 | 19 to 29 | -1.4 |
 
-Bold is the rule. With three players the first column has the rule of #10507, by which a
+Bold is the rule; with three and Diplomacy open it is Diplomacy, above. With three players the first column has the rule of #10507, by which a
 seat on Science fights the leader of the Culture race; before it ProdMaxxer won 42 of the
 first 300 maps there and with it 57. With Diplomacy closed that is as good as Culture, so
 there, and with more than four civilizations, the plan still turns to Science on turn 120.
@@ -182,7 +202,7 @@ players (`adffb0139`; turn 155 counts only games still going then):
 | A seat | Production, turn 119 | Science | Culture | Production, turn 155 | Science | Culture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | ProdMaxxer, Science at turn 120 | 242 | 110 | 77 | 432 | 331 | 142 |
-| ProdMaxxer, this rule | 223 | 91 | 140 | 320 | 148 | 280 |
+| ProdMaxxer, Culture from turn 75 | 223 | 91 | 140 | 320 | 148 | 280 |
 | Assigned Culture (`tourist`) | 207 | 89 | 155 | 289 | 143 | 296 |
 
 **How the rule was chosen.** Its seats were first dealt four ways. These games include
