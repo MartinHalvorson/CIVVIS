@@ -11519,8 +11519,9 @@ the Aztec Eagle Warrior (28):
 | Another one trained | 1 | 476 |
 
 That is 48 games. A Capital reads 13 with a Warrior's 20 and 21 with an Eagle Warrior's 28,
-less 10 and with 3 for the Palace; districts add to both. CIVVIS took every new unit, so an Aztec Capital stood at 21 from the
-first turn, 8 too strong. 🟡 That a prisoner arms no city is from the library alone.
+less 10 and with 3 for the Palace; districts add to both. CIVVIS took every new unit, so
+an Aztec Capital stood at 21 from the first turn, 8 too strong. Armies set out for a
+Tactics battle still arm theirs. 🟡 That a prisoner arms no city is from the library alone.
 
 ## A unit upgraded at sea (2026-12-26)
 
