@@ -688,62 +688,44 @@ class Function:
         """A byte, or a half word in one piece, taken out of its word."""
         size = 1 << bits
         t = self.within(a, offset)
-        if t is not None:
-            w = f"m[{self.index_of(self.address(a, offset - t))}]"
-            if t == 0:
-                return Value(I32, f"({w}%{size})", deps=a.deps, mem=True, top=size - 1)
-            low = 1 << 8 * t
-            self.temps = True
-            out = self.result_slot(I32)
-            self.emit(f"y={w}")
-            self.emit(f"{out.lo}=({'y' if low * size == W else f'y%{low * size}'}-y%{low})/{low}")
-        else:
-            self.temps = True
-            out = self.result_slot(I32)
-            q = self.address(a, offset)
-            if not simple(q):
-                self.emit(f"x={q}")
-                q = "x"
-            self.emit(f"z={q}%4")
-            self.emit(f"y=m[({q}-z)/4]")
-            if bits == 16:
-                # A naturally aligned half word starts at byte zero or two.
-                # Lua treats zero as true, so even a zero low half wins here.
-                self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
-            else:
-                self.emit("z=W[z]")
-                self.emit(f"{out.lo}=(y-y%z)/z%{size}")
+        if t is None:
+            # A runtime byte position used to expand into four or five Lua
+            # statements at every call site. Like a full word, a read can
+            # stay in its expression until a write or a dependency forces it.
+            return Value(I32, f"M.load{bits}(m,{self.address(a, offset)})",
+                         deps=a.deps, mem=True, top=size - 1)
+        w = f"m[{self.index_of(self.address(a, offset - t))}]"
+        if t == 0:
+            return Value(I32, f"({w}%{size})", deps=a.deps, mem=True, top=size - 1)
+        low = 1 << 8 * t
+        self.temps = True
+        out = self.result_slot(I32)
+        self.emit(f"y={w}")
+        self.emit(f"{out.lo}=({'y' if low * size == W else f'y%{low * size}'}-y%{low})/{low}")
         out.top = size - 1
         return out
 
     def store_narrow(self, a: Value, offset: int, bits: int, v: Value) -> None:
         """Puts a byte, or a half word in one piece, into its word."""
+        t = self.within(a, offset)
+        if t is None:
+            # Both helpers reduce the value to its low byte or half word.
+            self.emit(f"M.store{bits}(m,{self.address(a, offset)},{v.lo})")
+            return
         size = 1 << bits
         value = v.lo if not v.wide and v.top < size else f"{v.lo}%{size}"
-        t = self.within(a, offset)
         self.temps = True
-        if t is not None:
-            i = self.index_of(self.address(a, offset - t))
-            if not i.isdigit():
-                self.emit(f"z={i}")
-                i = "z"
-            low, high = 1 << 8 * t, (1 << 8 * t) * size
-            more = "" if value == "0" else f"+{value}" if t == 0 else f"+{value}*{low}"
-            if high == W:
-                self.emit(f"m[{i}]=m[{i}]%{low}{more}")
-                return
-            self.emit(f"y=m[{i}]")
-            self.emit(f"m[{i}]=y-y%{high}{more}" + (f"+y%{low}" if t else ""))
+        i = self.index_of(self.address(a, offset - t))
+        if not i.isdigit():
+            self.emit(f"z={i}")
+            i = "z"
+        low, high = 1 << 8 * t, (1 << 8 * t) * size
+        more = "" if value == "0" else f"+{value}" if t == 0 else f"+{value}*{low}"
+        if high == W:
+            self.emit(f"m[{i}]=m[{i}]%{low}{more}")
             return
-        q = self.address(a, offset)
-        if not simple(q):
-            self.emit(f"x={q}")
-            q = "x"
-        self.emit(f"z={q}%4")
-        self.emit(f"x=({q}-z)/4")
-        self.emit("z=W[z]")
-        self.emit("y=m[x]")
-        self.emit(f"m[x]=y-y%(z*{size})" + ("" if value == "0" else f"+{value}*z") + "+y%z")
+        self.emit(f"y=m[{i}]")
+        self.emit(f"m[{i}]=y-y%{high}{more}" + (f"+y%{low}" if t else ""))
 
     def store(self, name: str, hint: int, offset: int) -> None:
         ty = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}[name[:3]]

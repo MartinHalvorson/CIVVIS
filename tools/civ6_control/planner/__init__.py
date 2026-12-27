@@ -28,10 +28,11 @@ local floor=math.floor
 # with a number.
 _HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
-N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap""".split()
+N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap
+M.load8 M.store8 M.load16 M.store16""".split()
 # Keep one letter on the four most common helpers. A register like v7 is
 # used many more times than most helper calls in the complete engine.
-_ALIASES = "A B hC hE G hH hI hK hQ hR hS hT hU hV hX hY hZ ha hb hc hd he hf hg h".split()
+_ALIASES = "A B hC hE G hH hI hK hQ hR hS hT hU hV hX hY hZ ha hb hc hd he hf hg h hJ hL hD hF".split()
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
 # Give the registers that take up most of the text the remaining single
 # letters. Do this after lowering and spilling so the compiler can still
