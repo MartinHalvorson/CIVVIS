@@ -2459,6 +2459,27 @@ A worse road on land that joined the empire later was better on the next turn in
 212, and 108 never were. So it happens once, with the first technology or civic of the era.
 Here nothing did it, and old roads stayed as they were until a Trader came by.
 
+**A Military Engineer lays roads for a charge (2026-12-27).** `Route_ValidBuildUnits` names
+the Engineer for all five routes, and `Routes_XP2.BuildWithUnitChargeCost` is 1 for each but
+the Railroad's 0. The order (`fbe248`) lays the best route its owner knows for the tile and
+nothing worse, on anybody's land, and takes all the Engineer's Movement. So it lays Railroads
+alone once Steam Power is known, even without Iron and Coal, and no road over a pillaged one
+as good. CIVVIS had only the Railroad, and laid a new one over a pillaged Railroad.
+
+**Persia's better roads go by the land.** `ac95d4`, which chooses the route for Traders,
+Engineers and new cities alike, asks the tile's owner for `IMPROVED_ROUTE_LEVEL` and not the
+one who lays it, as the text has it: "Roads built in your territory". CIVVIS had asked the
+Trader's owner. New roads in 42 games our seat played as Persia, by its own era:
+
+| Persia's era | On its own land | On nobody's |
+|---|---|---|
+| Ancient | 184 Medieval, 3 Industrial, 1 Ancient | 72 Ancient, 9 Medieval |
+| Classical | 241 Industrial, 1 Medieval | 160 Medieval |
+| Medieval | 222 Industrial, 1 Modern | 88 Medieval, 7 Industrial, 8 Modern |
+
+Others were an era ahead or behind where a kind is out of line. 🟡 No log shows an Engineer's
+road: none of ours had the order.
+
 Rome's new cities have their road to the Capital by the same way, if a Trade Route
 reaches it.
 
@@ -12116,7 +12137,7 @@ The logged games are the 60 live ones of 2026-12-22.
 | `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100 | a city the Ottomans conquer keeps its Citizens | no |
 | `SULEIMAN_GOVERNOR_POINTS` 1 | a Governor title with Gunpowder | yes |
 | `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE` | Persia has one more Trade Route with Political Philosophy | yes |
-| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | Persia's Traders lay roads one level better | no |
+| `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1 | a road laid on Persia's land, whoever lays it, is one level better | yes, see "A Military Engineer lays roads for a charge" |
 
 **Toqui**, `civvis-t11-20261222T130308Z`: Magnus was assigned to the capital on
 t32 and established on t36. On t32, not t36, the capital went from 20 to 32 (8

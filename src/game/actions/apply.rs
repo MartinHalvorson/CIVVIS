@@ -53,6 +53,7 @@ impl Action {
                 | Action::TradeRoute { .. }
                 | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
+                | Action::BuildRoad { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
                 | Action::CondemnHeretic { .. }
@@ -474,6 +475,7 @@ impl Game {
             Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
+            Action::BuildRoad { unit } => self.do_build_road(pid, *unit),
             Action::EncampmentStrike { city, target } => {
                 self.do_encampment_strike(pid, *city, *target)
             }

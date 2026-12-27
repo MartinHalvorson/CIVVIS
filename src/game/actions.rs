@@ -1937,7 +1937,7 @@ impl Game {
                 .techs
                 .contains(&crate::name!("steam_power"))
             && !self.rules.is_water(tile)
-            && tile.road < 5
+            && tile.road.max(tile.pillaged_road) < 5
             && self.strategic_stockpile(pid, crate::name!("iron")) >= 1.0
             && self.strategic_stockpile(pid, crate::name!("coal")) >= 1.0
     }
@@ -1993,6 +1993,40 @@ impl Game {
                 Some("MOMENT_ROUTE_CREATED_RAILROAD_CONNECTS_TWO_CITIES"),
                 Some("MOMENT_ROUTE_CREATED_RAILROAD_CONNECTS_TWO_CITIES_FIRST_IN_WORLD"),
             );
+        }
+        Ok(())
+    }
+
+    /// `UNITOPERATION_BUILD_ROUTE` (`fbe248`) lays the best route there is and nothing
+    /// worse, so an Engineer whose empire knows Steam Power lays Railroads alone. A road
+    /// as good that is only pillaged stays as it is, to be repaired.
+    pub(crate) fn can_build_road(&self, pid: usize, uid: u32) -> bool {
+        let steam_power = crate::name!("steam_power");
+        self.units.get(&uid).is_some_and(|unit| {
+            let tile = &self.map.tiles[&unit.pos];
+            unit.owner == pid
+                && unit.kind == "military_engineer"
+                && unit.charges > 0
+                && unit.moves_left > 0.0
+                && !self.players[pid].techs.contains(&steam_power)
+                && !self.rules.is_water(tile)
+                && tile.road.max(tile.pillaged_road) < self.road_level_at(pid, unit.pos)
+        })
+    }
+
+    /// Lays the road for a charge (`Routes_XP2.BuildWithUnitChargeCost` 1) and all the
+    /// Movement the Engineer has left.
+    pub(super) fn do_build_road(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        if !self.can_build_road(pid, uid) {
+            return Err("cannot lay a road here".to_string());
+        }
+        let engineer = self.units.get_mut(&uid).unwrap();
+        engineer.charges -= 1;
+        engineer.moves_left = 0.0;
+        let (pos, spent) = (engineer.pos, engineer.charges <= 0);
+        self.lay_road(pos, self.road_level_at(pid, pos));
+        if spent {
+            self.remove_unit(uid);
         }
         Ok(())
     }

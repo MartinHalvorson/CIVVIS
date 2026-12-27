@@ -1154,6 +1154,9 @@ impl Game {
             if self.can_build_railroad(pid, uid) {
                 acts.push(Action::BuildRailroad { unit: uid });
             }
+            if self.can_build_road(pid, uid) {
+                acts.push(Action::BuildRoad { unit: uid });
+            }
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }

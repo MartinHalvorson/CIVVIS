@@ -10279,6 +10279,11 @@ pub enum Action {
     BuildRailroad {
         unit: u32,
     },
+    /// A Military Engineer spends a build charge on the best road there is for its
+    /// tile. With Steam Power that is the Railroad, and this order is gone.
+    BuildRoad {
+        unit: u32,
+    },
     EncampmentStrike {
         city: u32,
         target: Pos,

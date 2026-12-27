@@ -413,11 +413,16 @@ fn persia_has_a_route_more_with_political_philosophy_and_better_roads() {
         g.players[0]
             .civics
             .insert(crate::name!("political_philosophy"));
-        (g.trade_capacity(0) - before, g.road_level_for(0))
+        // What each of the two lays on the first one's land, on the second's and on nobody's.
+        let lands = [(8, 12), (20, 12), (30, 12)];
+        let laid = |pid: usize| lands.map(|pos| g.road_level_at(pid, pos));
+        (g.trade_capacity(0) - before, laid(0), laid(1))
     };
     let (persia, rome) = (gained("Persia"), gained("Rome"));
     assert_eq!((persia.0, rome.0), (1, 0));
-    assert_eq!(persia.1, rome.1 + 1);
+    // Whoever lays a road on Persia's land lays a better one, and Persia none elsewhere.
+    assert_eq!((persia.1, persia.2), ([2, 1, 1], [2, 1, 1]));
+    assert_eq!((rome.1, rome.2), ([1; 3], [1; 3]));
 }
 
 #[test]

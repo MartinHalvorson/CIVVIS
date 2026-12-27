@@ -194,7 +194,7 @@ impl Game {
                 let (others, own) = self.blow_stamps(pid);
                 Watch::Blow { others, own }
             }
-            Action::BuildRailroad { .. } => self.watch_land(pid, None),
+            Action::BuildRailroad { .. } | Action::BuildRoad { .. } => self.watch_land(pid, None),
             Action::Improve { unit, .. } | Action::RepairImprovement { unit }
                 if self
                     .units

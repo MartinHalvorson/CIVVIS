@@ -107,5 +107,6 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::PriorityTarget { .. } => "priority_target",
         Action::Upgrade { .. } => "upgrade",
         Action::BuildRailroad { .. } => "build_railroad",
+        Action::BuildRoad { .. } => "build_road",
     }
 }

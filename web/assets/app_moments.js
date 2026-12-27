@@ -990,6 +990,7 @@ const ORDER_TIPS = {
   air_patrol: "Guard the sky here against enemy aircraft that come near. Ends this unit's turn",
   swap: "The two units change places",
   build_railroad: "The fastest way over land. Takes 1 Iron and 1 Coal",
+  build_road: "Units walk faster along roads. Uses 1 charge",
   contribute_district: "Puts 20% of its cost into what is being built here, or 15% into a wonder. Uses 1 charge",
   contribute_project: "Puts Production into the project this city runs. Uses up the Builder, and counts each charge it has left",
   disband_unit: "Removes this unit for good. You get nothing for it",
