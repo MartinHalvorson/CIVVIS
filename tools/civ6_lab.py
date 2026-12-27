@@ -116,6 +116,7 @@ MENU = r"""
 		GameConfiguration.SetParticipatingPlayerCount(players + GameConfiguration.GetHiddenPlayerCount());
 		GameConfiguration.SetHandicapType(cfg.Difficulty);
 		GameConfiguration.SetGameSpeedType(cfg.GameSpeed);
+		if cfg.StartEra then GameConfiguration.SetStartEra(cfg.StartEra); end
 		if cfg.MapSeed then MapConfiguration.SetValue("RANDOM_SEED", cfg.MapSeed); end
 		if cfg.GameSeed then GameConfiguration.SetValue("GAME_SYNC_RANDOM_SEED", cfg.GameSeed); end
 		if cfg.MaxTurns then

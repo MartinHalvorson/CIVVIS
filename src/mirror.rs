@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+mod air_deployment;
 mod air_fog_targets;
 mod band_closed_hosts;
 mod band_concert_history;
@@ -82,8 +83,10 @@ mod native_city_rules;
 mod odd_rows;
 mod plot_index;
 mod previewed_cards;
+mod products;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
+pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -1005,6 +1008,7 @@ struct EventsRead {
     deaths: host_deaths::Kept,
     people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
+    previews: previewed_cards::Kept,
     prizes: Option<competition_prizes::Kept>,
     dedications: dedication_history::Kept,
     /// The tile reader must validate the selected state even though it only
@@ -1111,6 +1115,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
+                previews: Default::default(),
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
@@ -1237,6 +1242,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
+            previews: Default::default(),
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
@@ -1848,6 +1854,7 @@ struct NativeBaseKey {
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 }
 
 thread_local! {
@@ -1869,7 +1876,8 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    native_base_game_with_rules(players, width, height, seed, city_states, BaseRuleset::Civ6)
+    let civ6 = BaseRuleset::Civ6;
+    native_base_game_with_rules(players, width, height, seed, city_states, civ6, false)
 }
 
 fn native_base_game_with_rules(
@@ -1879,6 +1887,7 @@ fn native_base_game_with_rules(
     seed: u64,
     city_states: usize,
     base_ruleset: BaseRuleset,
+    walled: bool,
 ) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
@@ -1887,6 +1896,7 @@ fn native_base_game_with_rules(
         seed,
         city_states,
         base_ruleset,
+        walled,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1924,6 +1934,9 @@ fn native_base_game_with_rules(
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
+        if key.walled {
+            game.map = game.map.walled();
+        }
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1965,17 +1978,7 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    rebuild_game_with_rules(snapshot, players, seed, city_states, BaseRuleset::Civ6)
-}
-
-fn rebuild_game_with_rules(
-    snapshot: &Snapshot,
-    players: usize,
-    seed: u64,
-    city_states: usize,
-    base_ruleset: BaseRuleset,
-) -> crate::game::Game {
-    let mut game = rebuild_ground(snapshot, players, seed, city_states, base_ruleset);
+    let mut game = rebuild_ground(snapshot, players, seed, city_states, &Seat::default());
     apply_tile_memory(&mut game, snapshot);
     game
 }
@@ -1986,7 +1989,7 @@ fn rebuild_ground(
     players: usize,
     seed: u64,
     city_states: usize,
-    base_ruleset: BaseRuleset,
+    seat: &Seat,
 ) -> crate::game::Game {
     let mut game = native_base_game_with_rules(
         players,
@@ -1994,7 +1997,8 @@ fn rebuild_ground(
         snapshot.height,
         seed,
         city_states,
-        base_ruleset,
+        seat.base_ruleset(),
+        seat.walled,
     );
     // The embedded template is blank, see `Game::empty_mirror`.
     let blank = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
@@ -2864,8 +2868,17 @@ pub struct Seat {
     pub computer: bool,
     #[serde(default)]
     pub speed: String,
+    /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
+    /// (`step_start_era`). An older mod names none, which reads as the Ancient era.
+    #[serde(default)]
+    pub start_era: Option<String>,
     #[serde(default)]
     pub map: String,
+    /// The map ends in the east and in the west (`Map.IsWrapX`), as on Inland Sea,
+    /// Tilted Axis and the maps of Europe, East Asia and the Mediterranean. Every
+    /// other one closes on itself, and so does one whose export does not say.
+    #[serde(default)]
+    pub walled: bool,
     #[serde(default)]
     pub size: String,
     /// Optional game modes the running host reports as enabled. Older
@@ -2920,6 +2933,18 @@ pub struct Seat {
     pub plot_swap: bool,
 }
 
+impl Seat {
+    /// The width at which the way east comes round again, for [`crate::hex::wdistance`]
+    /// over the host's own plots: the map's, or never on a map that ends there.
+    pub fn lap(&self, width: i32) -> i32 {
+        if self.walled {
+            i32::MAX
+        } else {
+            width
+        }
+    }
+}
+
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
 /// refused `IsVictoryEnabled` read cannot switch the other five off.
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -2965,11 +2990,22 @@ fn civvis_game_speed(civ6: &str) -> Option<GameSpeed> {
 ///
 /// ★ `civvis play --mirror` used to rebuild every board with a literal 250, which
 /// is Online's limit alone, so a Standard game's page read TURN n/250.
+///
+/// A game can go on after its last turn, and one without a limit has none. A
+/// player who takes it for over builds nothing that has to pay for itself: a
+/// recorded game set to end on turn 40 and played to 130 had no Holy Sites, no
+/// Theater Squares and no Commercial Hubs, thirteen of those with the limit
+/// ahead. So there is always a fifth of the speed's turns to go once the limit
+/// has passed, and at least that where the host reports no limit.
 pub fn host_turn_limit(state: &StateSnapshot) -> Option<u32> {
-    u32::try_from(state.seat.max_turns)
+    let stock = civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit);
+    let set = u32::try_from(state.seat.max_turns)
         .ok()
-        .filter(|turns| *turns > 0)
-        .or_else(|| civvis_game_speed(&state.seat.speed).map(GameSpeed::turn_limit))
+        .filter(|turns| *turns > 0);
+    let limit = set.or(stock)?;
+    let more = state.turn.saturating_add(stock.unwrap_or(limit) / 5);
+    let ended = set.is_none_or(|limit| state.turn > limit);
+    Some(if ended { limit.max(more) } else { limit })
 }
 
 /// Civilization VI emits `DIFFICULTY_SETTLER`; CIVVIS uses the rules key `settler`.
@@ -2980,6 +3016,12 @@ fn civvis_difficulty(civ6: &str) -> Option<String> {
         .unwrap_or(civ6.trim())
         .to_ascii_lowercase();
     (!id.is_empty()).then_some(id)
+}
+
+/// Civilization VI emits `ERA_INFORMATION`; CIVVIS's setup names it `information`.
+fn civvis_start_era(civ6: &str) -> Option<usize> {
+    let id = civ6.trim().strip_prefix("ERA_").unwrap_or(civ6.trim());
+    crate::setup::start_era_from_id(&id.to_ascii_lowercase())
 }
 
 /// Civilization VI exports its selected map file, for example `Continents.lua`.
@@ -3332,6 +3374,7 @@ const UNIT_KEYS: &[&str] = &[
     "levy",
     "player",
     "moves",
+    "trader_held",
     "xp",
     "level",
     "rock_band_level",
@@ -3370,6 +3413,7 @@ const UNIT_KEYS: &[&str] = &[
     "spy_mission_targets",
     "spy_city",
     "concert_plots",
+    "patrol_plots",
 ];
 
 const PUBLIC_STATS_KEYS: &[&str] = &[
@@ -3552,7 +3596,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "luxury_counts",
         "strategic_resource_income",
         "foreign_tourists", "domestic_tourists",
-        "culture_turns_to_victory",
+        "culture_turns_to_victory", "culture_tourists_required",
         "tourism_per_turn",
         "cities_following_religion",
         "military",
@@ -3572,7 +3616,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // (`CivvisLedger.momentCensus`, 2026-11-13). Read by the analysis
         // tools; the mirror does not consume it.
         "historic_moments",
-        "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
+        "golden_age_threshold", "world_era", "played_on", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
         "attitude_rules",
         "congress_turns_left",
@@ -3686,6 +3730,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "temperature",
         "co2_total",
         "co2_ours",
+        "co2_surcharge_pct",
         "sea_level_turns",
         "tiles_flooded",
         "storm_pct",
@@ -4413,7 +4458,8 @@ pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
 /// `UNIT_MAPUCHE_MALON_RAIDER` sitting two tiles from the final city, dropped as
 /// untranslatable — the army that took the empire was invisible on the board.
 /// An approximation understates a unique's strength and says so in
-/// `dropped_units`; absence said nothing at all.
+/// `dropped_units`; absence said nothing at all. When the export tells the unit's
+/// strength, `stand_ins::of_class` comes first and finds the nearest one.
 ///
 /// Candidates are ordered and the first one the LOADED ruleset has wins, so a
 /// trimmed ruleset cannot make this invent a unit kind it does not model.
@@ -5513,15 +5559,17 @@ fn host_queue_tail(
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (center_work_is_a_repair(item), row.f) {
-                (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
-                    crate::game::Item::Formation {
-                        unit,
-                        formation: tier,
+            Some(
+                match (pillaged_work_is_a_repair(rules, city, item), row.f) {
+                    (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
+                        crate::game::Item::Formation {
+                            unit,
+                            formation: tier,
+                        }
                     }
-                }
-                (item, _) => item,
-            })
+                    (item, _) => item,
+                },
+            )
         })
         .filter(|item| queued_on_the_board(map, item))
         .collect()
@@ -5654,6 +5702,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
     }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
+        || unit.patrol_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
         || unit.upgrade_to.is_some()
         || unit.upgrade_cost.is_some()
@@ -5771,10 +5820,12 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 live.kind,
             )
         });
+    let fighter_deployment = air_deployment::observe(game, uid, unit);
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
             civ6_id: Some(unit.id),
+            fighter_deployment,
             concert_plots: unit.concert_plots.as_ref().map(|plots| {
                 plots
                     .iter()
@@ -6752,6 +6803,10 @@ fn civvis_production_item(
             pos: centre.unwrap_or((0, 0)),
         });
     }
+    if let Some(resource) = civ6.strip_prefix("PROJECT_CREATE_CORPORATION_PRODUCT_") {
+        let product = products::luxury(rules, resource)?;
+        return Some(crate::game::Item::Product { product });
+    }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
     // translates these aliases; mirror the same vocabulary inbound so a
@@ -6801,7 +6856,8 @@ fn civvis_production_item(
     if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
-            .find(|d| d.kind.eq_ignore_ascii_case(civ6))
+            .find(|d| d.kind.eq_ignore_ascii_case(civ6) && (!d.complete || d.pillaged))
+            .or_else(|| districts.iter().find(|d| d.kind.eq_ignore_ascii_case(civ6)))
             .map(|d| crate::hex::offset_to_axial(d.x, d.y))?;
         return Some(crate::game::Item::District {
             district: crate::name::Name::new(&name),
@@ -7762,6 +7818,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
     (
         HostPhase::Board,
         &[
+            // After every city is planted, which would else be given what a city
+            // founded now brings, and before the steps that compare the board
+            // with the host's own numbers.
+            ("start_era", REBUILD, step_start_era),
             // ⚠ The trade routes are restored BEFORE the terrain passes on the
             // sync and after `city_memory` on the rebuild. Kept where each pass
             // had them.
@@ -7887,6 +7947,15 @@ fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
         // mathematical one depending on which path reads it first.
         ctx.game.speed = speed.id().to_string();
         ctx.game.game_speed = speed;
+    }
+}
+
+/// What a later start gives a civilization lasts all game long: housing, Amenities and
+/// growth, cheaper districts, and buildings with every city it founds.
+fn step_start_era(ctx: &mut HostStepCtx<'_>) {
+    let named = ctx.state.seat.start_era.as_deref();
+    if let Some(era) = named.and_then(civvis_start_era) {
+        ctx.game.start_era = era;
     }
 }
 
@@ -8028,6 +8097,20 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
     //
     // The sync never rewrites it: the horizon is the reconstruction's answer.
     ctx.game.max_turns = ctx.max_turns;
+    // "One more turn" has no end at all. The winner of a Domination victory still
+    // holds every original Capital, so the first unit lost on this board would crown
+    // it again and refuse the rest of the turn's orders ("game over"). Nobody asks
+    // the board who won: `Indefinite` refuses every crown.
+    if ctx.state.played_on == Some(true) {
+        ctx.game.decided = Some(crate::game::Decided {
+            winner: 0,
+            victory_type: String::new(),
+            mercy_lanes: Vec::new(),
+            turn: ctx.state.turn,
+            mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
+        });
+    }
 }
 
 fn step_host_gold(ctx: &mut HostStepCtx<'_>) {
@@ -8460,7 +8543,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
-        state.seat.base_ruleset(),
+        &state.seat,
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -8791,7 +8874,7 @@ pub fn rebuild_from_state(
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&game_rules, city, item))
                 .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
@@ -8965,7 +9048,9 @@ pub fn rebuild_from_state(
             // instead of leaving an invisible army at the gates.
             if !game.rules.units.contains_key(&name) {
                 if let Some(class) = u.class.as_ref().filter(|c| !c.is_empty()) {
-                    if let Some(rep) = class_representative(class, &game.rules) {
+                    let rep = stand_ins::of_class(&game.rules, class, u.combat, u.ranged)
+                        .or_else(|| class_representative(class, &game.rules));
+                    if let Some(rep) = rep {
                         let label = class
                             .strip_prefix("PROMOTION_CLASS_")
                             .unwrap_or(class)
@@ -10425,7 +10510,11 @@ impl LiveMirror {
                     if water {
                         continue;
                     }
+                    // The host pays for its own quests, and its next reading of them
+                    // is applied below.
+                    let asked = std::mem::take(&mut self.game.players[0].quests);
                     let uid = self.game.spawn_unit(&name, 0, pos);
+                    self.game.players[0].quests = asked;
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
@@ -10566,7 +10655,7 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&self.game.rules, city, item))
                 .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
@@ -11128,6 +11217,9 @@ mod improvement_owner_tests;
 
 #[cfg(test)]
 mod native_base_game_tests;
+
+#[cfg(test)]
+mod walled_map_tests;
 
 #[cfg(test)]
 mod native_strike_scan_tests;

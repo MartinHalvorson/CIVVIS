@@ -129,7 +129,8 @@ marker for compatibility with older clients, but a future version is refused
 before an action or save is decoded.
 
 Durable saves use the envelope
-`{format: "civvis.save", save_format_version: 1, game: {...}}`. The loader
+`{format: "civvis.save", save_format_version: 1, game: {...}}`, with `rivals`
+beside the game where a person chose which agent to play against. The loader
 accepts that envelope and the raw `Game` JSON written by older builds, making
 the migration one-way and explicit. Save files are written atomically, and
 the same decoder is used by named saves, autosaves, uploads, and the browser

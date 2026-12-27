@@ -331,13 +331,13 @@ impl AdvancedAi {
         claimed: &[(u32, Item)],
         defense_claim: Option<&(u32, Item)>,
     ) {
-        if !plan
+        let war_active = plan
             .target_city
             .and_then(|id| g.cities.get(&id))
             .is_some_and(|target| {
                 Some(target.owner) == plan.target_player && g.is_at_war(pid, target.owner)
-            })
-        {
+            });
+        if !war_active && !(self.plays_planning_rules() && self.domination_breaker_active(g)) {
             return;
         }
         let recovery_due = g.players[pid].gold_per_turn < -0.5
@@ -346,13 +346,19 @@ impl AdvancedAi {
             let Some(city) = g.cities.get(cid) else {
                 continue;
             };
+            if !war_active && !self.domination_breaker_claim_holds(g, pid, *cid, plan, item) {
+                continue;
+            }
             if city.owner != pid
                 || plan.threatened_city == Some(*cid)
                 || defense_claim.is_some_and(|(protected, _)| protected == cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                 || city.queue.first().is_some_and(|current| {
-                    matches!(current, Item::Unit { unit }
-                        if g.rules.units.get(unit).is_some_and(|spec| spec.siege))
+                    current == item
+                        || (!war_active
+                            && matches!(current, Item::Building { building } if g.rules.is_wall(*building)))
+                        || matches!(current, Item::Unit { unit }
+                            if g.rules.units.get(unit).is_some_and(|spec| spec.siege))
                 })
                 || !g.can_produce(pid, *cid, item)
             {

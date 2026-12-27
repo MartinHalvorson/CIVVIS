@@ -419,7 +419,10 @@ impl Game {
                 let mut converted = 0;
                 let mut total = 0;
                 for &other in &living_majors {
-                    if player.team.is_some() && self.same_team(pid, other) {
+                    // A team wins once every rival is converted. `same_team`
+                    // is false of a seat and itself, so without the first
+                    // test a team of four with four rivals was "of 5".
+                    if player.team.is_some() && (other == pid || self.same_team(pid, other)) {
                         continue;
                     }
                     total += 1;
@@ -446,29 +449,19 @@ impl Game {
         for city in self.cities.values().filter(|city| city.is_capital) {
             first_capitals.entry(city.original_owner).or_insert(city);
         }
-        let controlled_capitals = if player.team.is_some() {
-            all_majors
-                .iter()
-                .filter(|original_owner| {
-                    let capital = first_capitals.get(*original_owner).copied();
-                    if **original_owner == pid || self.same_team(pid, **original_owner) {
-                        capital.is_some_and(|capital| capital.owner == **original_owner)
-                    } else {
-                        capital.is_none_or(|capital| capital.owner != **original_owner)
-                    }
-                })
-                .count()
-        } else {
-            all_majors
-                .iter()
-                .filter(|original_owner| {
-                    first_capitals.get(*original_owner).copied().map_or(
-                        **original_owner == pid || !self.players[**original_owner].alive,
-                        |capital| capital.owner == pid,
-                    )
-                })
-                .count()
-        };
+        // Counted as `holds_every_original_capital` reads them: a Capital held
+        // by anyone of the team counts, and one a rival took from another
+        // rival does not.
+        let ours = |seat: usize| seat == pid || self.same_team(pid, seat);
+        let controlled_capitals = all_majors
+            .iter()
+            .filter(|original_owner| {
+                first_capitals.get(*original_owner).copied().map_or(
+                    **original_owner == pid || !self.players[**original_owner].alive,
+                    |capital| ours(capital.owner),
+                )
+            })
+            .count();
         let domination = if capital_target > 0 {
             100.0 * controlled_capitals as f64 / capital_target as f64
         } else {
@@ -840,11 +833,13 @@ impl Game {
         for other in (0..self.players.len()).filter(|other| *other != pid) {
             self.void_agreements(pid, other);
         }
-        for city in self.cities.values_mut() {
-            if city.occupied_from == Some(pid) {
-                city.occupied_from = None;
-                city.occupation_grievance = None;
-            }
+        // A civilization's fall leaves its cities with their takers for good (`af0ba0`).
+        let occupied = |city: &&City| city.occupied_from == Some(pid);
+        let ceded: Vec<u32> = (self.cities.values().filter(occupied))
+            .map(|city| city.id)
+            .collect();
+        for cid in ceded {
+            self.cede_occupied_city(cid);
         }
         if self.players[pid].is_minor {
             for player in self.players.iter_mut() {
@@ -993,10 +988,10 @@ impl Game {
     /// Carry on past the result this game already reached.
     ///
     /// The verdict is kept in `decided` and the world becomes live again with
-    /// no turn limit. `UntilNextVictory` suppresses only that exact winner and
-    /// path, so an already-satisfied Culture or Domination condition cannot
-    /// instantly re-declare the same result; every genuinely later result can
-    /// still land. `Indefinite` suppresses every later result.
+    /// no turn limit. `UntilNextVictory` suppresses that exact winner and path,
+    /// and those of every result played past before it, so an
+    /// already-satisfied Culture or Domination condition cannot instantly
+    /// re-declare the same result; every genuinely later result can still land. `Indefinite` suppresses every later result.
     /// `LastCivStanding` suppresses them too and sets every civilization left
     /// against every other, so the one result still open is the one that owns
     /// every city.
@@ -1013,9 +1008,13 @@ impl Game {
         // Read before `decided` is set: a played-on world has no turn limit
         // left to date a final-round result against.
         let decided_on = self.reported_turn();
-        // Replace rather than retain an older verdict: a world can reach a new
-        // victory after `UntilNextVictory`, and another press must continue
-        // past the result currently on its finish screen.
+        // The verdict on the finish screen is the one played past; those before
+        // it are kept beside it, because what won them is still true.
+        let mut earlier = Vec::new();
+        if let Some(before) = self.decided.take() {
+            earlier = before.earlier;
+            earlier.push((before.winner, before.victory_type));
+        }
         self.decided = Some(Decided {
             winner,
             victory_type: victory_type.clone(),
@@ -1025,6 +1024,7 @@ impl Game {
             mercy_lanes: std::mem::take(&mut self.mercy_lanes),
             turn: decided_on,
             mode,
+            earlier,
         });
         self.winner = None;
         self.victory_type = None;
@@ -1068,9 +1068,12 @@ impl Game {
             .is_some_and(|decided| match decided.mode {
                 PlayOnMode::Indefinite => true,
                 PlayOnMode::LastCivStanding => vtype != LAST_CIV_VICTORY,
-                PlayOnMode::UntilNextVictory => {
-                    decided.winner == pid && decided.victory_type == vtype
-                }
+                // A team is announced as one winner, whichever member met the
+                // condition, so its other members would only repeat it.
+                PlayOnMode::UntilNextVictory => self
+                    .team_members(pid)
+                    .into_iter()
+                    .any(|member| decided.already_given(member, vtype)),
             })
     }
 

@@ -40,7 +40,7 @@ const drawTurnLoop = () => { did.push("loop"); wakeSleepers(); };
 const nothing = () => {}, no = () => false;
 const drawQuickDeals = nothing, drawCaptureChoice = nothing, refreshTileTip = nothing, modeline = nothing, playSound = nothing;
 const syncMapSearchCivilizations = nothing, syncMapSearchStatus = nothing, syncMapLensControls = nothing, refreshSaves = nothing;
-const captureTurnNotices = nothing, restoreCityQueues = nothing, resumeAllTravel = nothing, resumeCityQueues = nothing, endSitePick = nothing;
+const captureTurnNotices = nothing, announceMoments = nothing, freshEvents = nothing, tellLosses = () => [], restoreCityQueues = nothing, resumeAllTravel = nothing, resumeCityQueues = nothing, endSitePick = nothing;
 const followStudyPlan = nothing, clearCameraInertia = nothing, mobiusCameraCut = nothing, skyReturnHome = nothing;
 const tetraNetCenterOn = no, planetMap = no, mobiusMainIsStrip = no, planetReady = no, debuggerView = () => settlerView;
 const drawUbar = () => { syncSettlerLens(); did.push("unit bar"); };

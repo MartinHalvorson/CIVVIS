@@ -1,8 +1,8 @@
 //! City-state and Special Session restrictions for a simultaneous BBG team game.
 //!
 //! The CPL Premier League lets each player keep one conquered city-state
-//! for the entire match. Extra conquests must be razed, which the native
-//! rules forbid for city-states. The planner therefore leaves those cities
+//! for the entire match. Extra conquests must be razed, which angers every
+//! civilization it knows. The planner therefore leaves those cities
 //! alone and sends its army after major civilizations. Human orders and the
 //! ordinary combat and capture rules stay unchanged.
 

@@ -25,6 +25,36 @@ fn plains() -> (Game, Pos) {
     (g, (6, 8))
 }
 
+/// What a search without a road came to is kept, so the next one ends before it begins: on a
+/// board that lists closed borders, as every seat's view does, and with a friend beside the
+/// unit, whose tile the search came to another way.
+#[test]
+fn ground_without_a_road_is_searched_once() {
+    let (mut g, start) = plains();
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let city = g.found_city_for(1, (18, 3), None);
+    // A free tile behind a ring of closed land.
+    let (kept, to) = (UNREACHABLE_COMPONENT_CACHE.with(RefCell::take), (14, 10));
+    assert!(kept.is_empty());
+    for pos in g.nbrs(to) {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    }
+    g.closed_borders.insert((18, 4));
+    let one = g.spawn_test_unit("warrior", 0, start);
+    let friend = g.nbrs(start)[0];
+    g.spawn_test_unit("warrior", 0, friend);
+    let known = || UNREACHABLE_COMPONENT_CACHE.with(|kept| kept.borrow().len());
+    assert_eq!(g.route_step(one, to, 0), None);
+    assert_eq!(known(), 1, "what was found is kept");
+    let other = g.spawn_test_unit("warrior", 0, (start.0, start.1 + 3));
+    assert_eq!(g.route_step(other, to, 0), None);
+    assert_eq!(known(), 1, "and answers for the next unit too");
+    // A road once the ring opens.
+    let gap = g.nbrs(to)[0];
+    g.map.tiles.get_mut(&gap).unwrap().owner_city = None;
+    assert!(g.route_step(one, to, 0).is_some());
+}
+
 /// `uid` with all of its movement.
 fn rest(g: &mut Game, uid: u32) {
     let whole = g.unit_max_moves(uid);
@@ -173,6 +203,27 @@ fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
 }
 
 #[test]
+fn a_road_over_water_says_the_turn_it_arrives() {
+    let (mut g, start) = plains();
+    // Two tiles of land, then nothing but sea to the island at the end.
+    let to = (start.0 + 11, start.1);
+    let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in tiles
+        .into_iter()
+        .filter(|&pos| pos.0 > start.0 + 1 && pos != to)
+    {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let uid = g.spawn_test_unit("scout", 0, start);
+    rest(&mut g, uid);
+    let aboard = g.unit_base_max_moves_at(uid, (start.0 + 4, start.1));
+    assert!(aboard < g.unit_max_moves(uid), "slower at sea than ashore");
+    let road = g.route_preview(uid, to).unwrap();
+    assert_eq!(march(&mut g, uid, to), Some(road.last().unwrap().1 + 1));
+}
+
+#[test]
 fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
     let (mut g, start) = plains();
     // It stands on a hill and the first water tile says nothing of open ground.
@@ -193,7 +244,7 @@ fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
 #[test]
 fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     let mut rng = crate::rng::Rng::new(77);
-    let (mut trips, mut slower) = (0, Vec::new());
+    let (mut trips, mut slower, mut misdrawn) = (0, Vec::new(), Vec::new());
     for (seed, script) in [(1, MapScript::Pangaea), (2, MapScript::Continents)] {
         let mut options = GameOptions::new(6, 74, 46, seed, 250, 9);
         options.map_script = script;
@@ -230,9 +281,13 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
                     quickest.is_some(),
                     "{kind} {from:?} {to:?} {road:?}"
                 );
-                if let Some(quickest) = quickest {
+                if let (Some(quickest), Some(road)) = (quickest, road) {
                     trips += 1;
+                    let drawn = road.last().unwrap().1 + 1;
                     let marched = march(&mut g, uid, to).expect("it arrives");
+                    if marched != drawn {
+                        misdrawn.push((kind, from, to, drawn, marched));
+                    }
                     if marched > quickest {
                         slower.push((kind, from, to, marched, quickest));
                     }
@@ -245,4 +300,22 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     // A turn is planned with the movement of the tile it starts on, land or water, and the
     // game settles that as the turn before it ends.
     assert!(slower.len() * 50 <= trips, "{slower:?}");
+    // The page draws the turn it arrives, over water too.
+    assert!(misdrawn.is_empty(), "{misdrawn:?}");
+}
+
+/// [`nearest_whole`] is `f64::round`, at the halves and right beside them too.
+#[test]
+fn the_cheap_rounding_is_the_librarys() {
+    let powers = (8..53).flat_map(|power| [-1, 0, 1].map(|beside| (1i64 << power) + beside));
+    for whole in (0..200).chain(powers) {
+        for half in [0.0, 0.5] {
+            let bits = (whole as f64 + half).to_bits();
+            for x in (bits.saturating_sub(3)..=bits + 3).map(f64::from_bits) {
+                assert_eq!(nearest_whole(x), x.round(), "{x:?}");
+                assert_eq!(nearest_whole(-x), (-x).round(), "-{x:?}");
+            }
+        }
+    }
+    assert!(nearest_whole(f64::NAN).is_nan());
 }

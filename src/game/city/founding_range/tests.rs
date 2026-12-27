@@ -39,6 +39,34 @@ fn a_separate_island_is_legal_at_three_but_a_host_refusal_still_applies() {
     assert!(game.city_at(ISLAND).is_some());
 }
 
+/// The island is in the first city's third ring, so a District or a Wonder of that city can
+/// stand there or be under way there. No second city is founded on it.
+#[test]
+fn no_city_is_founded_on_a_district_or_a_wonder() {
+    let mut game = channel();
+    let first = game.place_city(0, HOME, None);
+    let unit = game.spawn_unit("settler", 0, ISLAND);
+    game.map.tiles.get_mut(&ISLAND).unwrap().owner_city = Some(first);
+    assert!(game.can_found_city(unit));
+    let build: [fn(&mut Tile); 4] = [
+        |tile| tile.district = Some(crate::name!("entertainment_complex")),
+        |tile| tile.wonder = Some(crate::name!("pyramids")),
+        |tile| tile.wonder_foundation = Some(crate::name!("pyramids")),
+        |tile| {
+            tile.district_foundation = Some(crate::world::DistrictFoundation {
+                district: crate::name!("campus"),
+                cost: 54.0,
+            })
+        },
+    ];
+    for build in build {
+        let mut built = game.clone();
+        build(built.map.tiles.get_mut(&ISLAND).unwrap());
+        assert!(!built.can_found_city(unit));
+        assert!(built.apply(0, &Action::FoundCity { unit }).is_err());
+    }
+}
+
 #[test]
 fn a_nearer_city_or_a_connected_city_still_blocks_the_site() {
     let mut game = channel();

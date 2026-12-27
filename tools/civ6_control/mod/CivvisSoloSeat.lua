@@ -56,7 +56,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
 	end
+	-- A game that starts in a later era does not begin at turn 1: at Online speed one of
+	-- the Information era opens on turn 208, and its 250 turns count from there. The engine
+	-- counts from 1, and so does this copy of the agent (`TopPanel.lua:390` takes the start
+	-- off as well). `counted` is for a turn that the game itself names. What CivvisSolo
+	-- keeps for the other scripts stays in the game's own turns.
+	function CivvisSolo.counted(turn)
+		local known, start = pcall(CivvisSolo.shipped.GameConfiguration.GetStartTurn);
+		start = known and tonumber(start) or 1;
+		if start <= 1 or type(turn) ~= "number" or turn < 0 then return turn; end
+		return math.max(0, turn - start + 1);
+	end
 	Game = CivvisSolo.over(Game, {
+		GetCurrentGameTurn = function()
+			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
 			-- CivvisSeat.mine admits the matching local player. The person's
@@ -432,7 +446,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			-- A shot at a garrison, or a late receipt from this unit's
 			-- last turn, does not settle a blow against a city center.
 			if shot.player == fight.player and shot.unit == fight.unit
-					and (shot.city_blow_at == nil or (shot.turn == fight.turn and shot.city_owner == fight.victim
+					and (shot.city_blow_at == nil or (shot.turn == CivvisSolo.counted(fight.turn) and shot.city_owner == fight.victim
 						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;

@@ -579,10 +579,21 @@ fn isolationism_closes_the_frontier_and_pays_at_home() {
         unit: crate::name!("settler"),
     };
     assert!(game.can_produce(0, city, &settler));
+    let center = game.cities[&city].pos;
+    let site = (game.map.tiles.values())
+        .find(|tile| game.wdist(tile.pos, center) >= 6 && game.terrain_allows_founding(tile))
+        .unwrap()
+        .pos;
+    let found = Action::FoundCity {
+        unit: game.spawn_unit("settler", 0, site),
+    };
+    assert!(game.legal_actions(0).contains(&found));
 
     game.players[0]
         .policies
         .insert(crate::name!("isolationism"));
+    assert!(!game.legal_actions(0).contains(&found));
+    assert!(game.apply(0, &found).is_err());
     assert!(
         !game.can_produce(0, city, &settler),
         "Isolationism forbids training Settlers"
@@ -1165,6 +1176,10 @@ fn a_granted_prophet_is_the_one_on_offer() {
     assert!(game.players[0].prophet_pending);
     assert!(game.retired_great_people.contains(&first));
     assert_ne!(offered(&game), Some(first));
+    // The next one has a price at once, as in a game saved now and loaded.
+    let priced = game.great_person_offer_costs.clone();
+    game.refresh_great_person_offers();
+    assert_eq!(game.great_person_offer_costs, priced);
     let old = "historic_moment_awards:MOMENT_GREAT_PERSON_CREATED_PAST_ERA";
     assert_eq!(game.players[0].counters.get(old), Some(&1));
 }

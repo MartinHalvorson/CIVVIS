@@ -709,18 +709,18 @@ fn league_founder_beliefs_pay_for_theology_and_for_followers_abroad() {
         ("tithe", true, &[("gold", 6.0)], &[("gold", 6.0)]),
         ("pilgrimage", false, &[("faith", 4.0)], &[("faith", 4.0)]),
         ("pilgrimage", true, &[("faith", 4.0)], &[("faith", 6.0)]),
-        // 5 followers here and 7 there: 12 in fours, or 7 in threes.
+        // 5 followers here and 7 there: a quarter of 12, or a third of 7.
         (
             "world_church",
             false,
             &[("culture", 3.0)],
-            &[("culture", 2.0)],
+            &[("culture", 7.0 / 3.0)],
         ),
         (
             "cross_cultural_dialogue",
             false,
             &[("science", 3.0)],
-            &[("science", 2.0)],
+            &[("science", 7.0 / 3.0)],
         ),
     ];
     for (belief, theology, stock, league) in cases {

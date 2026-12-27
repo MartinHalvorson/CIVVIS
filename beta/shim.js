@@ -104,7 +104,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
@@ -1755,6 +1755,12 @@
   // word of it (2026-12-27). So a played game that has moved on is saved once
   // its turns stop coming, and every so often while they come. Looking back
   // at a turn already played is not moving on: the save stays at the furthest.
+  //
+  // So are the orders of a turn under way. The save due at its top holds none
+  // of them, and a phone that dropped the page, or a pull down that reloaded
+  // it, took back all that was ordered since (2026-12-27). Those of turn 1 are
+  // not: a game nobody has gone on with does not take the last one's place.
+  const ORDERS = new Set(["/action", "/travel", "/city-focus", "/city-citizen"]);
   const SAVE_QUIET_MS = 1500;
   const SAVE_AT_LEAST_MS = 20000;
   const LOOKS_BACK = new Set(["back", "forward", "jump", "walk", "restart", "undo", "goto_save"]);
@@ -1770,11 +1776,18 @@
 
   // `before` is the world as the page last heard of it, ahead of this answer.
   function saveWhenQuiet(path, asked, before, answer) {
-    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (path !== "/debug" && path !== "/autoplay") ||
+    const ordered = ORDERS.has(path);
+    if (!GOES_ON || halvesHeld || forks.length || !onTable || !onTable.played || (!ordered && path !== "/debug" && path !== "/autoplay") ||
         !answer || answer.error || answer.turn === undefined) return;
-    const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
     const furthest = lastSave ? lastSave.turn : 1;
-    if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    if (ordered) {
+      // A turn that has just opened is saved as it is, with what was owed.
+      if (answer.autosave_due != null) { unsavedSince = null; clearTimeout(saveTimer); return; }
+      if (answer.turn <= 1 || answer.turn < furthest) return;
+    } else {
+      const onward = answer.turn > (before && before.seed === answer.seed ? before.turn : 1);
+      if (answer.turn <= furthest && !(onward && !LOOKS_BACK.has(asked.op))) return;
+    }
     const now = Date.now();
     if (unsavedSince === null) unsavedSince = now;
     clearTimeout(saveTimer);

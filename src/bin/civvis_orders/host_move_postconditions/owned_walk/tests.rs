@@ -58,6 +58,15 @@ fn steps() -> Vec<Value> {
 }
 
 fn first_leg(pending: &PendingOrders, next: &StateSnapshot, rows: &[Value]) -> Verdict {
+    judge_walk(pending, next, &board(80, 0, (19, 11)), rows)[0].clone()
+}
+
+fn judge_walk(
+    pending: &PendingOrders,
+    next: &StateSnapshot,
+    after: &StateSnapshot,
+    rows: &[Value],
+) -> Vec<Verdict> {
     let mut arrivals = ArrivalLog::default();
     let seat = json!({"ctx":"agent","run":"game"});
     arrivals.note_seat(&seat);
@@ -70,15 +79,16 @@ fn first_leg(pending: &PendingOrders, next: &StateSnapshot, rows: &[Value]) -> V
         }
     }
     let answer = HostAnswer {
-        after: &board(80, 0, (19, 11)),
+        after,
         tiles: &Snapshot::from_chunks(&[]),
         states: std::slice::from_ref(next),
         arrivals: &arrivals,
         evidence: &[],
     };
-    judge_turn(std::slice::from_ref(pending), &answer)[0][0]
-        .verdict
-        .clone()
+    judge_turn(std::slice::from_ref(pending), &answer)[0]
+        .iter()
+        .map(|row| row.verdict.clone())
+        .collect()
 }
 
 #[test]
@@ -148,4 +158,131 @@ fn no_credit_for_another_players_unit_or_an_incomplete_walk() {
     let mut person = march();
     person.before.seat.computer = false;
     assert_eq!(first_leg(&person, &next, &steps()), missing);
+}
+
+fn charge() -> (PendingOrders, StateSnapshot, StateSnapshot, Vec<Value>) {
+    // Turn 62. A Knight crossed both ordered tiles, struck from the
+    // second and advanced. It had died by the opening of turn 63.
+    let knight = |turn, frame, y| {
+        let mut state = board(turn, frame, (15, y));
+        state.units[0].kind = "UNIT_KNIGHT".into();
+        state
+    };
+    let pending = PendingOrders {
+        turn: 62,
+        frame: 1,
+        before: knight(62, 1, 16),
+        orders: [("MOVE_TO", 15), ("MOVE_TO", 14), ("ATTACK", 13)]
+            .map(|(verb, y)| IssuedOrder {
+                kind: "unit".into(),
+                subject: Some(ID),
+                verb: Some(verb.into()),
+                pos: Some((15, y)),
+            })
+            .to_vec(),
+    };
+    let mut after = knight(63, 0, 13);
+    after.units.clear();
+    let step = |y: i32| {
+        json!({"kind":"host_move","turn":62,"ctx":"agent","run":"game",
+        "from_x":15,"from_y":y+1,"x":15,"y":y,"unit_kind":"UNIT_KNIGHT","unit":ID,
+        "locally_visible":false,"state_change":false})
+    };
+    let rows = vec![
+        json!({"kind":"state","turn":62,"frame":1,"ctx":"agent","run":"game"}),
+        step(15),
+        step(14),
+        json!({"kind":"strike","turn":62,"ctx":"agent","run":"game","verb":"ATTACK",
+            "unit":ID,"unit_kind":"UNIT_KNIGHT","unit_x":15,"unit_y":14,"x":15,"y":13}),
+        step(13),
+        json!({"kind":"state","turn":62,"frame":2,"ctx":"agent","run":"game"}),
+    ];
+    (pending, knight(62, 2, 13), after, rows)
+}
+
+#[test]
+fn an_advance_after_a_melee_strike_preserves_the_actual_approach_only() {
+    let (mut orders, mut next, after, mut rows) = charge();
+    let failed = Verdict::Failed("unit_gone".into());
+    let no_steps = judge_walk(&orders, &next, &after, &[]);
+    assert_eq!(&no_steps[..2], &[failed.clone(), failed]);
+    let check = |orders: &PendingOrders, next: &StateSnapshot, rows: &[Value]| {
+        let seen = judge_walk(orders, next, &after, rows);
+        assert!(
+            seen[..seen.len() - 1]
+                .iter()
+                .all(|v| *v == Verdict::Verified),
+            "{seen:?}"
+        );
+        assert_eq!(seen.last(), no_steps.last(), "only grade the approach");
+    };
+    check(&orders, &next, &rows);
+    // One ordered step, then the advance.
+    orders.before.units[0].y = 15;
+    orders.orders.remove(0);
+    rows.remove(1);
+    check(&orders, &next, &rows);
+    // The next frame can also precede the advance.
+    let (orders, _, _, mut rows) = charge();
+    rows.remove(4);
+    next.units[0].y = 14;
+    check(&orders, &next, &rows);
+}
+
+#[test]
+fn the_same_knight_must_reach_the_observed_origin_of_the_exact_melee_order() {
+    let (mut orders, next, after, rows) = charge();
+    let miss = |orders: &PendingOrders, rows: &[Value]| {
+        assert_eq!(
+            judge_walk(orders, &next, &after, rows)[0],
+            Verdict::Failed("unit_gone".into())
+        );
+    };
+    for (k, v) in [
+        ("unit", json!(5)),
+        ("unit_kind", json!("UNIT_HEAVY_CHARIOT")),
+        ("run", json!("other")),
+        ("unit_y", json!(15)),
+        ("x", json!(14)),
+        ("verb", json!("RANGE_ATTACK")),
+        ("turn", json!(61)),
+    ] {
+        let mut wrong = rows.clone();
+        wrong[3][k] = v;
+        miss(&orders, &wrong);
+    }
+    for i in 1..=4 {
+        let mut missing = rows.clone();
+        missing.remove(i);
+        miss(&orders, &missing);
+        let mut twice = rows.clone();
+        twice.insert(i, rows[i].clone());
+        miss(&orders, &twice);
+    }
+    for i in 1..=3 {
+        let mut reversed = rows.clone();
+        reversed.swap(i, i + 1);
+        miss(&orders, &reversed);
+    }
+    for stop in [
+        json!({"kind":"seat"}),
+        json!({"kind":"order_refused","turn":62,"run":"game","ctx":"agent","unit":ID,
+            "x":15,"y":15,"verb":"MOVE_TO"}),
+    ] {
+        let mut refused = rows.clone();
+        refused.insert(2, stop);
+        miss(&orders, &refused);
+    }
+    let mut later = rows.clone();
+    later[5]["turn"] = json!(63);
+    later[5]["frame"] = json!(0);
+    let mut next_turn = next.clone();
+    next_turn.turn = 63;
+    next_turn.frame = 0;
+    assert_eq!(
+        judge_walk(&orders, &next_turn, &after, &later)[0],
+        Verdict::Failed("unit_gone".into())
+    );
+    orders.orders.push(orders.orders[0].clone());
+    miss(&orders, &rows);
 }

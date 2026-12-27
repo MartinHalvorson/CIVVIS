@@ -2506,7 +2506,7 @@ impl Game {
         let grid = &self.map.tiles;
         let tiles = grid.values().as_slice();
         let tiles_len = tiles.len();
-        let owner_epoch = self.units.owner_sight_epoch(pid);
+        let owner_epoch = self.kept_sight_epoch(pid);
         self.units.with_owner_ids(pid, |owner_uids| {
             if owner_uids.is_empty() {
                 return;

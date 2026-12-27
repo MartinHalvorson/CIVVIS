@@ -264,6 +264,12 @@ class RivalsBuild(unittest.TestCase):
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
+            # The tutorial and the scenarios show the same setup rows. Their opponents are not ours.
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId FROM Parameters WHERE ParameterId GLOB 'Civvis*' AND ParameterId NOT IN (
+                    SELECT ParameterId FROM ParameterDependencies
+                    WHERE ConfigurationId='RULESET' AND Operator='Exists'
+                      AND ConfigurationValue='RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2')""")), [])
 
     def test_bonus_check_reads_the_actual_package_before_replaying_sql(self):
         payload = rivals.bonuses()

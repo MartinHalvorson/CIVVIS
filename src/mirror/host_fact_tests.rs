@@ -766,6 +766,7 @@ fn physical_great_people_without_activation_plots_reach_production_planning() {
             id: 77,
             kind: "UNIT_GREAT_SCIENTIST".to_string(),
             great_person: Some(StateGreatPerson {
+                corporation_site: None,
                 individual: Some("GREAT_PERSON_INDIVIDUAL_HILDEGARD_OF_BINGEN".to_string()),
                 class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                 required_district: Some("DISTRICT_HOLY_SITE".to_string()),
@@ -820,6 +821,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 78,
                 kind: "UNIT_GREAT_SCIENTIST".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string()),
                     class: Some("GREAT_PERSON_CLASS_SCIENTIST".to_string()),
                     required_district: Some("DISTRICT_THEATER".to_string()),
@@ -836,6 +838,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
                 id: 79,
                 kind: "UNIT_GREAT_ENGINEER".to_string(),
                 great_person: Some(StateGreatPerson {
+                    corporation_site: None,
                     individual: Some("GREAT_PERSON_INDIVIDUAL_JAMES_OF_ST_GEORGE".to_string()),
                     class: Some("GREAT_PERSON_CLASS_ENGINEER".to_string()),
                     required_district: Some("DISTRICT_CITY_CENTER".to_string()),
@@ -886,6 +889,7 @@ fn physical_named_great_person_prerequisites_cross_into_activation_needs() {
 fn a_slot_starved_person_with_highlighted_plots_is_still_a_need() {
     let mut game = crate::game::Game::new_full(1, 20, 14, 95_104, 80, 0, false);
     let person = |empty_slots: Option<u32>, can_activate: bool| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_MARK_TWAIN".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
@@ -969,6 +973,7 @@ fn every_offered_plot_full_is_a_need_however_many_slots_the_empire_owns() {
         slot_open: Some(false),
     };
     let writer = |empty_slots: Option<u32>| StateGreatPerson {
+        corporation_site: None,
         individual: Some("GREAT_PERSON_INDIVIDUAL_HG_WELLS".to_string()),
         class: Some("GREAT_PERSON_CLASS_WRITER".to_string()),
         required_district: None,
@@ -1174,6 +1179,7 @@ fn live_offer_district_blocker_prevents_an_unusable_scientist_race() {
             required_district: Some("DISTRICT_HOLY_SITE".to_string()),
             required_missing_building: None,
             required_great_work: None,
+            ..Default::default()
         },
     );
     let campus_only = StateSnapshot {
@@ -1310,6 +1316,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
             required_district: Some("DISTRICT_THEATER".to_string()),
             required_missing_building: None,
             required_great_work: Some("GREATWORKOBJECT_ARTIFACT".to_string()),
+            ..Default::default()
         },
     );
     let theater_only = StateSnapshot {
@@ -1357,6 +1364,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
         required_district: Some("DISTRICT_CITY_CENTER".to_string()),
         required_missing_building: Some("BUILDING_CASTLE".to_string()),
         required_great_work: None,
+        ..Default::default()
     };
     let mut james_offers = BTreeMap::new();
     james_offers.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), james_offer);
@@ -2919,4 +2927,115 @@ fn explicit_native_spaceport_parent_prevents_a_duplicate_spy_post() {
     snap.revealed.get_mut(&pad).unwrap().dc = Some(false);
     let (g, _, _, posts) = decide(&snap);
     assert!(g.observed_foreign_spaceport_parents.is_empty() && posts.is_empty());
+}
+
+/// A civilization from another mod has no rules here. Its seat must not be handed
+/// another one's: the menus of such a seat never offer a Legion or a Bath.
+#[test]
+fn a_civilization_from_another_mod_plays_as_nobody_else() {
+    let board = |own: &str, rival: &str| {
+        let state = StateSnapshot {
+            turn: 20,
+            seat: Seat {
+                civ: own.into(),
+                ..Seat::default()
+            },
+            rivals: vec![StateRival {
+                player: 3,
+                civ: rival.into(),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let plots = (0..12)
+            .flat_map(|y| (0..12).map(move |x| host_grass(x, y)))
+            .collect();
+        let snap = Snapshot::from_chunks(&[TilesChunk {
+            turn: 20,
+            width: 12,
+            height: 12,
+            chunk: 1,
+            plots,
+        }]);
+        rebuild_from_state(&snap, &state, 4, 1, 500, 0)
+    };
+    let rome = board("CIVILIZATION_ROME", "CIVILIZATION_EGYPT").game;
+    let ours = board("CIVILIZATION_FOO", "CIVILIZATION_BAR");
+    let g = &ours.game;
+    assert!(rome.uses_civ6_content(0));
+    assert_eq!(g.players[0].civ, "CIVILIZATION_FOO");
+    assert!(!g.uses_civ6_content(0));
+    let rival = (1..g.players.len()).find(|&seat| g.players[seat].civ == "CIVILIZATION_BAR");
+    assert!(!g.uses_civ6_content(rival.expect("the rival keeps its own name")));
+    for name in ["CIVILIZATION_FOO", "CIVILIZATION_BAR"] {
+        assert!(ours.unmapped.iter().any(|gap| gap == name), "{name}");
+    }
+}
+
+/// The agent hands the planner a seat's own units, districts and buildings by the name
+/// of what they replace, but for those the rules know. A name missing here costs a
+/// civilization of the game its own kinds; one too many leaves a kind nobody can build.
+/// The agent's `CivvisK.FIRAXIS_KINDS` is the same list: `modded_civilization_test.lua`
+/// compares the two, so that no Rust test has to read the agent (`tools/ci_scope.py`).
+const FIRAXIS_KINDS: &str = "\
+    UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR \
+    UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA \
+    UNIT_COLOMBIAN_LLANERO UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER \
+    UNIT_ENGLISH_REDCOAT UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY \
+    UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT \
+    UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ \
+    UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER \
+    UNIT_KOREAN_HWACHA UNIT_MACEDONIAN_HETAIROI UNIT_MACEDONIAN_HYPASPIST \
+    UNIT_MALI_MANDEKALU_CAVALRY UNIT_MAORI_TOA UNIT_MAYAN_HULCHE UNIT_NORWEGIAN_BERSERKER \
+    UNIT_NORWEGIAN_LONGSHIP UNIT_NUBIAN_PITATI UNIT_OTTOMAN_BARBARY_CORSAIR \
+    UNIT_PERSIAN_IMMORTAL UNIT_PHOENICIA_BIREME UNIT_POLISH_HUSSAR UNIT_PORTUGUESE_NAU \
+    UNIT_ROMAN_LEGION UNIT_RUSSIAN_COSSACK UNIT_SCOTTISH_HIGHLANDER UNIT_SPANISH_CONQUISTADOR \
+    UNIT_SULEIMAN_JANISSARY UNIT_SWEDEN_CAROLEAN UNIT_VIETNAMESE_VOI_CHIEN UNIT_ZULU_IMPI \
+    DISTRICT_ACROPOLIS DISTRICT_BATH DISTRICT_COTHON DISTRICT_HANSA DISTRICT_HIPPODROME \
+    DISTRICT_IKANDA DISTRICT_LAVRA DISTRICT_MBANZA DISTRICT_OBSERVATORY DISTRICT_OPPIDUM \
+    DISTRICT_ROYAL_NAVY_DOCKYARD DISTRICT_SEOWON DISTRICT_STREET_CARNIVAL DISTRICT_SUGUBA \
+    DISTRICT_THANH DISTRICT_WATER_STREET_CARNIVAL BUILDING_BASILIKOI_PAIDES \
+    BUILDING_ELECTRONICS_FACTORY BUILDING_FILM_STUDIO BUILDING_GRAND_BAZAAR BUILDING_MADRASA \
+    BUILDING_MARAE BUILDING_NAVIGATION_SCHOOL BUILDING_ORDU BUILDING_PALGUM BUILDING_PRASAT \
+    BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH BUILDING_TLACHTLI \
+    BUILDING_TSIKHE";
+
+#[test]
+fn the_agent_keeps_the_names_of_the_uniques_the_rules_know() {
+    let rules = crate::rules::Rules::embedded();
+    let mut found = BTreeSet::new();
+    for host in FIRAXIS_KINDS.split_whitespace() {
+        let replaces = if host.starts_with("UNIT_") {
+            resolved_civvis_unit_name(&rules, host)
+                .and_then(|name| Some((rules.units.get(name.as_str())?.replaces?, name)))
+        } else if host.starts_with("DISTRICT_") {
+            civvis_node_name(&rules.districts, host, "DISTRICT_")
+                .and_then(|name| Some((rules.districts.get(name.as_str())?.replaces?, name)))
+        } else {
+            civvis_node_name(&rules.buildings, host, "BUILDING_")
+                .and_then(|name| Some((rules.buildings.get(name.as_str())?.replaces?, name)))
+        };
+        let (_, name) = replaces.unwrap_or_else(|| panic!("{host} is no unique of the rules"));
+        assert!(found.insert(name), "{host} twice");
+    }
+    let units = rules
+        .units
+        .iter()
+        .filter(|(_, unit)| unit.replaces.is_some());
+    let districts = rules.districts.iter().filter(|(_, d)| d.replaces.is_some());
+    // The buildings of the Secret Societies replace others too, for no civilization.
+    let buildings = rules
+        .buildings
+        .iter()
+        .filter(|(_, b)| b.replaces.is_some() && b.unique_to.is_some());
+    let modeled: BTreeSet<String> = units
+        .map(|(name, _)| name.to_string())
+        .chain(districts.map(|(name, _)| name.to_string()))
+        .chain(buildings.map(|(name, _)| name.to_string()))
+        .collect();
+    let missing: Vec<_> = modeled.difference(&found).collect();
+    assert!(
+        missing.is_empty(),
+        "missing here and in the agent: {missing:?}"
+    );
 }

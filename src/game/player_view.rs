@@ -533,7 +533,10 @@ struct CachedObservedLoyalty {
     values: Arc<BTreeMap<u32, f64>>,
 }
 
-type PerCityYieldRecord = (u32, u64, i64, crate::rules::Yields);
+/// A city, its signature, the luxuries it had and its yields. `None` is "not
+/// known", which no later share matches: written as 0 it matched a city that
+/// had just lost its last one.
+type PerCityYieldRecord = (u32, u64, Option<i64>, crate::rules::Yields);
 type PartialCitySlot = (u32, u64, i64, Option<crate::rules::Yields>);
 
 struct CachedViewRivalModeled {
@@ -1014,6 +1017,19 @@ impl ViewRatesContext {
                 bh.usize(r.owner);
                 bh.u64(u64::from(r.ends));
                 bh.u64(game.route_share(r.origin, r.dest).into());
+                // A concert or a turn's Tourism is enough to tip it, and it
+                // pays Gold on every route to that empire at once.
+                bh.bool(
+                    dest_owner
+                        .is_some_and(|host| host < n && game.culturally_dominates(r.owner, host)),
+                );
+                // Every technology counts for Peter's, those that pay nothing
+                // of their own too.
+                if let Some(host) = dest_owner.filter(|&host| host < n) {
+                    let (science, culture) = game.grand_embassy_lead(r.owner, host);
+                    bh.usize(science);
+                    bh.usize(culture);
+                }
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
                     *self.gov_policy_hash[r.owner].get_or_insert_with(|| {
@@ -1851,6 +1867,15 @@ impl Game {
         }
     }
 
+    /// A city-state sees the resources its Suzerain does, and is paid for them
+    /// ([`Game::resource_visible_to`]).
+    fn hash_a_suzerains_sight(&self, h: &mut StampMix, suzerain: usize) {
+        let seat = &self.players[suzerain];
+        h.usize(seat.techs.len());
+        h.usize(seat.civics.len());
+        h.bool(self.shown_by_a_great_person(suzerain, crate::name!("oil")));
+    }
+
     #[inline]
     pub(crate) fn unit_kind_is_military(&self, kind: Name) -> bool {
         TerrainFlagsTable::get(&self.rules)
@@ -2147,7 +2172,6 @@ impl Game {
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let reg_bldg = &tf_table.building_is_regional_candidate;
         let reg_power = &tf_table.building_is_regional_power;
-        let unit_is_military = &tf_table.unit_is_military;
         let has_any_routes = !ctx.city_routes_stamp.is_empty();
         let owner_player = &self.players[other];
         let has_directives = !owner_player.city_directives.is_empty();
@@ -2178,6 +2202,9 @@ impl Game {
                 // from `luxury_amenity_allocations` on partial hits).
                 shared_h.u64(u64::from(c.id));
                 shared_h.pos(c.pos);
+                // Sweden's museums pay by the kinds of ground its cities stand on, and
+                // Snow turns to Tundra as the world warms.
+                shared_h.u64(u64::from(self.map.tiles[&c.pos].terrain.id()));
                 shared_h.bool(c.is_capital);
                 shared_h.u64(c.palace_key());
                 shared_h.usize(c.original_owner);
@@ -2293,6 +2320,7 @@ impl Game {
                 ch.u64(u64::from(c.reactor_age));
                 ch.u64(c.great_person_foreign_route_gold.to_bits());
                 ch.u64(c.keepsakes.stamp());
+                c.sunk_land.stamp(|count| ch.usize(count));
                 ch.usize(c.building_eras.len());
                 for (&b, &era) in &c.building_eras {
                     ch.u64(u64::from(b.id()));
@@ -2343,21 +2371,7 @@ impl Game {
                     }
                 }
                 if need_garrison {
-                    let occupants = self
-                        .map
-                        .tiles
-                        .index_of(c.pos)
-                        .map(|idx| self.occ.get_index(idx))
-                        .unwrap_or(&[]);
-                    let has_garrison = occupants.iter().any(|id| {
-                        let u = &self.units[id];
-                        u.owner == other
-                            && unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    });
-                    ch.bool(has_garrison);
+                    ch.bool(self.garrison_formation(c).is_some());
                 }
                 if has_any_routes {
                     if let Some(rs) = ctx.city_routes_stamp.get(&cid) {
@@ -2475,6 +2489,7 @@ impl Game {
         h.u64(ctx.at_war_stamp[other].finish());
         if let Some(s) = suzerain {
             h.u64(ctx.at_war_stamp[s].finish());
+            self.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(ctx.suzerained_stamp[other].finish());
         h.u64(ctx.deals_stamp[other].finish());
@@ -2547,6 +2562,9 @@ impl Game {
         cgk.u64(owner_tile_epoch);
         cgk.u64(per_city_player_stamp);
         cgk.u64(ctx.routes_stamp[other].finish());
+        // A project's price rises with every technology and civic, and it turns no more
+        // Production into its yield than it costs.
+        cgk.u64(self.game_progress_percent(other).to_bits());
         let temple = self.cities.temple_of_artemis();
         cgk.bool(temple.is_some());
         cgk.pos(temple.unwrap_or_default());
@@ -2746,7 +2764,7 @@ impl Game {
                     for (i, &(cid, csig)) in city_sigs.iter().enumerate() {
                         let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
                         let prev = entry.per_city[i];
-                        if prev.0 == cid && prev.1 == csig && prev.2 == cur_lux {
+                        if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
                             out_y.push((cid, prev.3));
                             if let Some(locals) = prev_locals {
                                 if let Some(&(lcid, lam)) = locals.get(i) {
@@ -2801,7 +2819,7 @@ impl Game {
                     .get(i)
                     .filter(|&&(id, _)| id == cid)
                     .map_or(0, |&(_, s)| s);
-                let lux = lux_ref.and_then(|m| m.get(&cid).copied()).unwrap_or(0);
+                let lux = lux_ref.map(|m| m.get(&cid).copied().unwrap_or(0));
                 (cid, csig, lux, y)
             })
             .collect();
@@ -2911,7 +2929,7 @@ impl Game {
                                 .map(|(i, &(cid, csig))| {
                                     let cur_lux = lux_alloc.get(&cid).copied().unwrap_or(0);
                                     let prev = entry.per_city[i];
-                                    if prev.0 == cid && prev.1 == csig && prev.2 == cur_lux {
+                                    if prev.0 == cid && prev.1 == csig && prev.2 == Some(cur_lux) {
                                         if let Some(locals) = prev_locals {
                                             if let Some(&(lcid, lam)) = locals.get(i) {
                                                 if lcid == cid {
@@ -2940,7 +2958,7 @@ impl Game {
                             (
                                 cid,
                                 csig,
-                                cur_lux,
+                                Some(cur_lux),
                                 cached_y.unwrap_or_else(|| self.city_yields(cid)),
                             )
                         })
@@ -3026,7 +3044,7 @@ impl Game {
                     .get(i)
                     .filter(|&&(id, _)| id == cid)
                     .map_or(0, |&(_, s)| s);
-                let lux = lux_ref.and_then(|m| m.get(&cid).copied()).unwrap_or(0);
+                let lux = lux_ref.map(|m| m.get(&cid).copied().unwrap_or(0));
                 (cid, csig, lux, y)
             })
             .collect();
@@ -3326,6 +3344,7 @@ impl Game {
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
             ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
+            city.sunk_land.stamp(|count| ch.usize(count));
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
                 || player.is_city_state()
@@ -4775,7 +4794,6 @@ impl Game {
         view_suzerains_stamp: u64,
         own_rates_stamp: Option<u64>,
         rctx: &ViewRivalStampCtx,
-        unit_is_military: &[bool],
         need_follower_counts: bool,
     ) -> u64 {
         let mut h = StampMix::new(global_stamp);
@@ -4858,6 +4876,7 @@ impl Game {
         h.u64(rctx.at_war_stamp[other].finish());
         if let Some(s) = suzerain {
             h.u64(rctx.at_war_stamp[s].finish());
+            view.hash_a_suzerains_sight(&mut h, s);
         }
         h.u64(rctx.deals_stamp[other].finish());
         h.u64(rctx.routes_stamp[other].finish());
@@ -4873,21 +4892,7 @@ impl Game {
             for &cid in cids {
                 let c = &view.cities[&cid];
                 Self::hash_view_public_city(view, &mut h, c, need_follower_counts);
-                let occupants = view
-                    .map
-                    .tiles
-                    .index_of(c.pos)
-                    .map(|idx| view.occ.get_index(idx))
-                    .unwrap_or(&[]);
-                let has_garrison = occupants.iter().any(|id| {
-                    let u = &view.units[id];
-                    u.owner == other
-                        && unit_is_military
-                            .get(u.kind.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                });
-                h.bool(has_garrison);
+                h.bool(view.garrison_formation(c).is_some());
             }
         });
         h.finish()
@@ -4972,7 +4977,6 @@ impl Game {
         self.audit_own_yields(view, pid, &modeled_own, carry_yields);
 
         // 2. Rival modeled yields on `view`
-        let unit_is_military = &TerrainFlagsTable::get(&view.rules).unit_is_military;
         let own_player_stamp = own_resolved_stamps.map(|s| s.player_stamp);
         let mut modeled_others: Vec<(usize, (f64, f64))> = Vec::with_capacity(met_others.len());
         let mut missed_rivals: Vec<(usize, usize, u64)> = Vec::new();
@@ -4995,7 +4999,6 @@ impl Game {
                 view_suzerains_stamp,
                 own_player_stamp,
                 &rctx,
-                unit_is_military,
                 ctx.need_follower_counts(view, other),
             );
             let r_hit = {
@@ -5877,6 +5880,9 @@ mod strategic_income_tests;
 mod public_yield_tests;
 
 #[cfg(test)]
+mod kept_rates_tests;
+
+#[cfg(test)]
 mod public_city_rates_cache_tests {
     use super::*;
 
@@ -5886,6 +5892,72 @@ mod public_city_rates_cache_tests {
         let adj = view.observed_yield_adjustments[&other];
         assert_eq!(adj.science.to_bits(), (direct.0 - modeled.0).to_bits());
         assert_eq!(adj.culture.to_bits(), (direct.1 - modeled.1).to_bits());
+    }
+
+    /// A project pays for the work that goes into it, up to its price. The price rises with
+    /// technologies that pay no yield themselves.
+    #[test]
+    fn a_running_projects_yield_follows_the_price_a_technology_raises() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        for pid in 0..2 {
+            let settler = (g.player_unit_ids(pid).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .unwrap();
+            g.found_city_for(pid, g.units[&settler].pos, None);
+        }
+        g.record_contact(0, 1);
+        let city = g.player_city_ids(1)[0];
+        crate::game::install_test_district(&mut g, city, "campus");
+        let project = crate::name!("campus_research_grants");
+        let running = g.cities.get_mut(&city).unwrap();
+        running.queue = vec![Item::Project { project }];
+        running.leftover_production = 10_000.0;
+        running.production = 10_000.0;
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let science = g.public_science_and_culture(1).0;
+        let paying = &TerrainFlagsTable::get(&g.rules).tech_affects_yields;
+        let pays = |tech: Name| paying.get(tech.id() as usize) == Some(&true);
+        let ancient = g.rules.techs.iter().filter(|(_, spec)| spec.era == 0);
+        let paying_nothing: Vec<Name> = (ancient.map(|(&tech, _)| tech))
+            .filter(|&tech| !pays(tech))
+            .collect();
+        assert!(paying_nothing.contains(&crate::name!("mining")));
+        g.players[1].techs.extend(paying_nothing);
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).0 > science);
+        assert_view_matches_direct(&g, &after, 1);
+    }
+
+    /// An Open-Air Museum pays by the kinds of ground under Sweden's cities. The Snow under
+    /// another city can turn to Tundra.
+    #[test]
+    fn a_museums_yield_follows_the_ground_under_the_other_cities() {
+        let mut g = Game::new_full(2, 40, 26, 42, 250, 0, false);
+        g.players[1].civ = "Sweden".to_string();
+        let settler = g.player_unit_ids(1)[0];
+        let home = g.units[&settler].pos;
+        let near = g.found_city_for(1, home, None);
+        let far = (g.wdisk(home, 8).into_iter())
+            .find(|&pos| g.wdist(home, pos) >= 6 && g.terrain_allows_founding(&g.map.tiles[&pos]))
+            .unwrap();
+        g.found_city_for(1, far, None);
+        g.record_contact(0, 1);
+        let museum = g.cities[&near].owned_tiles[1];
+        let tile = g.map.tiles.get_mut(&museum).unwrap();
+        *tile = crate::world::Tile::new(museum);
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("open_air_museum"));
+        tile.owner_city = Some(near);
+        g.map.tiles.get_mut(&home).unwrap().terrain = crate::name!("tundra");
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("snow");
+        let before = g.player_decision_view(0);
+        assert_view_matches_direct(&g, &before, 1);
+        let culture = g.public_science_and_culture(1).1;
+        g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("tundra");
+        let after = g.player_decision_view(0);
+        assert!(g.public_science_and_culture(1).1 < culture);
+        assert_view_matches_direct(&g, &after, 1);
     }
 
     #[test]

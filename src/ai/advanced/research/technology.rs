@@ -1005,6 +1005,23 @@ impl AdvancedAi {
         self.admit_offered_seasteads(g, pid, Some(goal), available);
     }
 
+    /// Whether a wartime upgrade that needs Steel anyway takes its Steel
+    /// branch first. Steel puts 400 walls round every city for no Production,
+    /// and the upgrade costs the same in either order. `rhai5-ffa-20261227T061532Z`
+    /// seat 5, turn 222: Rifling known, Replaceable Parts and Steel both 670
+    /// toward Advanced Ballistics. Replaceable Parts went first, Steel came at
+    /// 237, and five cities, the capital among them, fell from 230 to 235.
+    fn steel_leads_the_modernization(&self, g: &Game, pid: usize, goal: &str) -> bool {
+        self.plays_planning_rules()
+            && !g.players[pid].techs.contains(&crate::name!("steel"))
+            && self.tech_leads_to(g, "steel", goal)
+            && g.player_city_ids(pid).iter().any(|cid| {
+                !g.cities[cid]
+                    .buildings
+                    .contains(&crate::name!("renaissance_walls"))
+            })
+    }
+
     /// The step to take now toward `goal`, which owns the slot; `None` when
     /// nothing on offer leads there.
     fn step_toward(
@@ -1036,11 +1053,18 @@ impl AdvancedAi {
                     .filter(|tech| Self::host_offers_research(g, pid, *tech))
             });
         let step = direct.or_else(|| {
-            let steps = available
+            let mut steps: Vec<Name> = available
                 .iter()
                 .copied()
-                .filter(|tech| self.tech_leads_to(g, tech, goal));
-            self.next_step(g, pid, plan.strategy, steps.collect(), true)
+                .filter(|tech| self.tech_leads_to(g, tech, goal))
+                .collect();
+            if owns(goals.modernization) && self.steel_leads_the_modernization(g, pid, goal) {
+                let to_steel = |tech: &Name| self.tech_leads_to(g, tech, "steel");
+                if steps.iter().any(to_steel) {
+                    steps.retain(to_steel);
+                }
+            }
+            self.next_step(g, pid, plan.strategy, steps, true)
         });
         // `hidden-goal-opens-the-future-tree`: a future-era goal the live
         // game has not revealed is reached by opening the hidden tree,

@@ -7,6 +7,7 @@ fn fixture() -> (Game, u32, Item) {
     }
     let city = g.found_city_for(0, (8, 12), None);
     g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].techs.insert(crate::name!("writing"));
     g.at_war.insert((0, 1));
     g.current = 0;
     g.turn = 80;

@@ -147,6 +147,7 @@ fn philips_inquisitors_have_a_fourth_charge_and_leave_no_heresy() {
         g.units.get_mut(&inquisitor).unwrap().religion = Some("Ours".to_string());
         g.do_remove_heresy(0, inquisitor).unwrap();
         assert_eq!(g.cities[&home].pressure["Rival"], left, "{civ}");
+        assert_eq!(g.cities[&home].pressure["Ours"], 150.0, "{civ}");
     }
 }
 

@@ -31,7 +31,6 @@ impl Game {
         let rebels = (self.players[new_owner].is_free_city).then(|| Box::new(self.rebels_of(cid)));
         let estate = self.estate_for(cid, new_owner, conquest);
         let taken_from = self.cities[&cid].occupied_from;
-        self.settle_lost_occupation(cid, new_owner, conquest);
 
         self.pass_to(cid, new_owner);
         // Who takes a city they once refused has thought better of it.
@@ -66,6 +65,7 @@ impl Game {
             self.pay_caesar_for_a_city(new_owner, cid);
         }
         self.recall_governors_and_routes(cid);
+        self.spies_leave(cid, None);
         // The Alhambra, the Big Ben, the Potala Palace and the Forbidden City
         // each hold a policy slot, and the card in it goes with the city.
         if !self.cities[&cid].wonders.is_empty() {
@@ -74,6 +74,14 @@ impl Game {
             for wonder in held {
                 self.note_wonder_slots(new_owner, wonder);
             }
+        }
+        // Its districts are new ones to the game, set complete in the new owner's
+        // hands (`321830` in the installed library).
+        let families: BTreeSet<Name> = (self.cities[&cid].districts.keys())
+            .map(|district| self.district_family(*district))
+            .collect();
+        for family in families {
+            self.quest_is_met(new_owner, "zone_district_type", family.as_str());
         }
         if !conquest {
             self.players[new_owner].alive = true;
@@ -121,18 +129,6 @@ impl Game {
         }
     }
 
-    /// A city handed back to whom it was taken from settles its charge in the deal; lost any
-    /// other way, it does at the peace.
-    fn settle_lost_occupation(&mut self, cid: u32, new_owner: usize, conquest: bool) {
-        let city = &self.cities[&cid];
-        let holder = city.owner;
-        if let Some((former, amount)) = city.occupied_from.zip(city.occupation_grievance) {
-            if conquest || former != new_owner {
-                self.owe_capture_refund(former, holder, amount);
-            }
-        }
-    }
-
     /// The city is `owner`'s, and nothing is left of how its last owner came by it or of what
     /// they were doing with it.
     pub(super) fn pass_to(&mut self, cid: u32, owner: usize) {
@@ -148,6 +144,8 @@ impl Game {
             missed,
             ..Default::default()
         };
+        city.sunk_land = Default::default();
+        city.tourist_districts.clear();
         city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();
@@ -169,7 +167,7 @@ impl Game {
         city.held_before = None;
         city.occupied_from = None;
         // A later peace cannot cede a war that is already resolved.
-        city.occupation_grievance = None;
+        city.occupation_charges.clear();
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
@@ -206,12 +204,17 @@ impl Game {
         } else {
             50.0
         };
-        // Nobody is there to claim back a city taken from the Free Cities (`c5d644`).
-        let occupied = !self.players[old].is_free_city;
+        let holder = taken_from.unwrap_or(old);
+        // Nobody is there to claim back a city taken from the Free Cities (`c5d644`), or
+        // one its own holder has taken back, or one of a third party the new owner is not
+        // at war with (`2c27e4`, `377fdc`).
+        let occupied = !self.players[old].is_free_city
+            && holder != city.owner
+            && (holder == old || self.is_at_war(holder, city.owner));
         let city = self.cities.get_mut(&cid).unwrap();
         city.captured_from = Some(old);
-        city.held_before = taken_from.or(Some(old));
-        city.occupied_from = occupied.then_some(old);
+        city.held_before = Some(holder);
+        city.occupied_from = occupied.then_some(holder);
         city.won_in_war = true;
         city.pop = people_left;
         city.hp = 100;
@@ -254,6 +257,9 @@ impl Game {
             if !families.contains(&district) {
                 continue;
             }
+            // The game renames a building first and then copies the marks by name, so a
+            // University that turns into a Madrasa loses its own.
+            let marked = inherited == *building && city.pillaged_buildings.contains(building);
             // A Flood Barrier "will not be pillaged if the city is captured".
             let stormed = conquest && district == "city_center" && !spec.not_pillaged();
             let era = city.building_eras.get(building);
@@ -261,7 +267,7 @@ impl Game {
                 inherited,
                 InheritedBuilding {
                     era: era.copied().unwrap_or(self.world_era),
-                    pillaged: stormed || city.pillaged_buildings.contains(building),
+                    pillaged: stormed || marked,
                 },
             );
         }
@@ -397,6 +403,7 @@ impl Game {
 
     /// Nobody's Governor stays in the city, and no Trader goes on to or from it.
     fn recall_governors_and_routes(&mut self, cid: u32) {
+        self.no_governor_knows(cid);
         for player in self.players.iter_mut() {
             player.governors.retain(|city| *city != cid);
             for governor in player.governor_roster.values_mut() {

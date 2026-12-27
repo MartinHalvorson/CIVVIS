@@ -696,7 +696,7 @@ impl Game {
 
     /// A teammate's tourists count like anybody's: only whom a side has to beat
     /// leaves its own members out (`COLLECTION_MAJOR_OPPOSING_PLAYERS`).
-    fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
+    pub(super) fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
         if source == target
             || !self.players[source].alive
             || !self.players[target].alive
@@ -923,12 +923,8 @@ impl Game {
             return player
                 .pre_contact_tourism_pressure
                 .get(&target)
+                .or_else(|| player.targeted_tourism.get(&target))
                 .copied()
-                .or_else(|| {
-                    player.targeted_tourism.get(&target).map(|raw| {
-                        raw * self.international_tourism_multiplier(source, target, false)
-                    })
-                })
                 .unwrap_or(0.0);
         }
         player
@@ -939,6 +935,12 @@ impl Game {
     }
 
     pub fn foreign_tourists(&self, pid: usize) -> i64 {
+        self.memo
+            .foreign_tourists
+            .remembered(pid, || self.foreign_tourists_uncached(pid))
+    }
+
+    fn foreign_tourists_uncached(&self, pid: usize) -> i64 {
         // A live mirror cannot reconstruct tourism from culture history, but
         // the host's World Rankings screen publishes both tourist counters
         // for every major and the mirror records them. Prefer the observation
@@ -1001,6 +1003,17 @@ impl Game {
         multiplier
     }
 
+    /// `sig` with the slots Giovanni de' Medici left in a city's Bank.
+    #[inline]
+    fn sign_bank_works(&self, sig: u64, city: &City) -> u64 {
+        if city.keepsakes.bank_works <= 0 {
+            return sig;
+        }
+        let works = city.keepsakes.bank_works as u64;
+        let open = u64::from(self.bank_holds_works(city));
+        (sig ^ (3u64 << 48) ^ (works << 1) ^ open).key_mix()
+    }
+
     #[inline]
     fn gw_slots_board_key(&self, pid: usize) -> Option<GwSlotsBoardKey> {
         if !self.observed_leader_types.is_empty() || !self.observed_city_palaces.is_empty() {
@@ -1021,11 +1034,7 @@ impl Game {
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
                     sig = (sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
-                    if city.keepsakes.bank_works > 0 {
-                        let works = city.keepsakes.bank_works as u64;
-                        let open = u64::from(self.bank_holds_works(city));
-                        sig = (sig ^ (3u64 << 48) ^ (works << 1) ^ open).key_mix();
-                    }
+                    sig = self.sign_bank_works(sig, city);
                     if !city.buildings.is_empty() {
                         let mut has_gw_building = false;
                         let mut has_non_cc_gw_building = false;
@@ -1163,6 +1172,7 @@ impl Game {
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
                     slots_sig = (slots_sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
+                    slots_sig = self.sign_bank_works(slots_sig, city);
                     let mut city_has_gw_slot =
                         cid == palace_cid || (palace_cid == u32::MAX && city.is_capital);
                     let mut has_modern = false;
@@ -2048,7 +2058,7 @@ impl Game {
         }
         // The cards that double an adjacency double this as well. Each yield is
         // a whole number before the percentage and after it (0x4e50cc).
-        let beside = self.district_yields_for_city(city, district, pos, None);
+        let beside = self.district_adjacency_for_city(city, district, pos);
         [
             (beside.science, 1.0),
             (beside.culture, 1.0),
