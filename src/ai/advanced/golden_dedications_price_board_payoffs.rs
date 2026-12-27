@@ -139,8 +139,8 @@ impl AdvancedAi {
                     .map(|&cid| {
                         g.cities[&cid]
                             .districts
-                            .values()
-                            .filter(|&&pos| {
+                            .iter()
+                            .filter(|(_, &pos)| {
                                 g.map.get(pos).is_some_and(|t| !t.pillaged && !t.submerged)
                             })
                             .count()
