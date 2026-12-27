@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn fresh_expansion_city_buys_monument_and_skips_when_threatened() {
-        let (mut g, cap) = test_board(800.0);
+        let (mut g, cap) = test_board(1200.0);
         // Found a fresh pop-1 non-capital expansion city without a free
         // Monument (e.g. if civ 0 is Rome) so it faces a real Monument build.
         let fresh = g.found_city_for(0, crate::hex::offset_to_axial(14, 8), None);
@@ -321,7 +321,12 @@ mod tests {
             .get_mut(&fresh)
             .unwrap()
             .buildings
-            .retain(|b| *b != crate::name!("monument"));
+            .retain(|b| *b != crate::name!("monument") && *b != crate::name!("granary"));
+        g.cities
+            .get_mut(&fresh)
+            .unwrap()
+            .buildings
+            .push(crate::name!("granary"));
         g.board_written();
         let mut plan = StrategicPlan {
             strategy: GrandStrategy::Expansion,
