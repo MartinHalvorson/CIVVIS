@@ -5244,6 +5244,39 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("::notice::edits collide with PR #80 on the same lines of docs/X.md", said)
 
+    def test_a_draft_in_a_crowd_reads_none_of_its_neighbours(self):
+        """Ten checks of a new rule's draft, at 98 requests each, spent what
+        every check of the repository shares for an hour."""
+        crowd = {number: self.other(self.LINES_10_TO_12) for number in range(80, 180)}
+        crowd[300] = self.other(self.LINES_10_TO_12, "docs/Y.md")
+        code, said, asked = self.check(crowd, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                 for key in ("files", "commits")])
+        self.assertEqual(said.count("::notice::"), 1)
+        self.assertIn("::notice::100 open pull requests change a file this draft changes: "
+                      "#179, #178, #177, #176, #175 and 95 more.", said)
+        # Marked ready it is compared with every one of them, and refused.
+        code, said, asked = self.check(crowd)
+        self.assertEqual(code, 1, said)
+        self.assertEqual(said.count("::error::edits collide with PR #"), 100)
+        self.assertEqual(len([path for path in asked if "/files?" in path]), 101)
+
+    def test_a_draft_with_a_few_neighbours_is_still_told_of_the_lines(self):
+        few = {80 + n: self.other(self.LINES_10_TO_12) for n in range(collab.DRAFT_NEIGHBOURS_READ)}
+        code, said, _ = self.check(few, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.count("::notice::edits collide with PR #"), len(few))
+
+    def test_a_draft_reads_nobody_when_the_one_question_gets_no_answer(self):
+        def refused(*_):
+            raise collab.CommandError("GitHub GraphQL failed: limited")
+        code, said, asked = self.check(
+            {n: self.other(self.LINES_10_TO_12) for n in range(80, 90)}, draft=True, graphql=refused)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(asked), 2)
+        self.assertIn("::notice::could not ask which open pull requests change the same files", said)
+
     def test_one_on_other_lines_of_the_file_is_still_only_mentioned(self):
         code, said, _ = self.check({80: self.other(self.LINES_90_TO_92)})
         self.assertEqual(code, 0, said)

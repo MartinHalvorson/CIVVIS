@@ -52,18 +52,68 @@ class ArchiveParity(unittest.TestCase):
         for asset in gate.REQUIRED_ARCHIVE_ASSETS:
             self.bundle(asset, self.reference)
 
-    def bundle(self, asset, report):
+    def bundle(self, asset, report, *, change=None, alias="../Resources/deploy", stale_manifest=False):
         path = self.folder / asset
         worker, manifest = archive.members(asset)
         binary = asset.encode()
         sha = archive.digest(binary)
+        deploy = {file.relative_to(gate.pack.REPO).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
+                  for file in [*gate.pack.deploy_files(), *gate.pack.lane_files()]}
+        if asset != gate.MACOS_ASSET:
+            deploy = {name: body.replace(b"\n", b"\r\n") for name, body in deploy.items()}
+        if change:
+            change(deploy)
+        lists = {"deploy": {}, "lanes": {}}
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as target:
             target.writestr(worker, binary)
+            if asset == gate.MACOS_ASSET and alias:
+                link = zipfile.ZipInfo("CIVVIS.app/Contents/Frameworks/deploy")
+                link.external_attr = 0o120755 << 16
+                target.writestr(link, alias)
+            for name, body in deploy.items():
+                target.writestr(manifest.removesuffix("bundle.json") + name, body)
+                group = "lanes" if name.startswith("deploy/lane-force-on/") else "deploy"
+                lists[group][Path(name).name] = archive.digest(body)
+            if stale_manifest:
+                lists["lanes"]["domination.txt"] = "0" * 64
             target.writestr(manifest, json.dumps(dict(platform=path.stem.removeprefix("civvis-hotseat-"),
-                revision=REVISION, civvis_orders=dict(packaged_sha256=sha))))
+                revision=REVISION, civvis_orders=dict(packaged_sha256=sha), **lists)))
         receipt = dict(report, worker=sha, archive=archive.sha256_file(path))
         path.with_suffix(".json").write_text(json.dumps(receipt))
         return path
+
+    def test_downloads_must_supply_the_replayed_profiles_to_the_frozen_app(self):
+        # Keep the same worker and receipts. Even a fresh manifest and ZIP
+        # checksum do not prove the frozen app loads the checkout's inputs.
+        lane = "deploy/lane-force-on/domination.txt"
+        for asset in gate.KNOWN_ARCHIVE_ASSETS:
+            for label, change in (
+                    ("missing lane", lambda files: files.pop(lane)),
+                    ("extra lane", lambda files: files.update({"deploy/lane-force-on/other.txt": b"tag\n"})),
+                    ("reordered tactics", lambda files: files.update(
+                        {lane: b"".join(reversed(files[lane].splitlines(keepends=True)))})),
+                    ("duplicate lane", lambda files: files.update({lane.replace("domination", "Domination"): files[lane]})),
+                    ("missing switches", lambda files: files.pop("deploy/live-mod-arms.txt")),
+                    ("extra settings", lambda files: files.update({"deploy/other.txt": b"tag\n"})),
+                    ("stale seat overrides", lambda files: files.update({"deploy/hotseat-force-on.txt": b""})),
+                    ("stale live list", lambda files: files.update({"deploy/live-force-on.txt": b""}))):
+                with self.subTest(asset=asset, change=label):
+                    self.bundle(asset, self.reference, change=change)
+                    with self.assertRaisesRegex(ValueError, "deploy"):
+                        archive.compare(self.folder, REVISION, self.reference)
+            self.bundle(asset, self.reference, stale_manifest=True)
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                archive.compare(self.folder, REVISION, self.reference)
+            self.bundle(asset, self.reference)
+            self.assertTrue(archive.compare(self.folder, REVISION, self.reference))
+        for link in (None, "../Resources/old"):
+            self.bundle(gate.MACOS_ASSET, self.reference, alias=link)
+            with self.assertRaisesRegex(ValueError, "deploy"):
+                archive.compare(self.folder, REVISION, self.reference)
+
+    def test_comparison_checks_out_the_deployment_files(self):
+        job = FLOW.read_text().split("\n  archive-parity:", 1)[1].split("\n  hotseat-release:", 1)[0]
+        self.assertIn("/deploy/", job.split("sparse-checkout: |", 1)[1].split("- uses:", 1)[0])
 
     def test_reference_checks_genome_and_replans_even_when_settings_and_counts_match(self):
         binary = self.root / "worker.py"

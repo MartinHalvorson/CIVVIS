@@ -2033,6 +2033,44 @@ def edits_of_other_prs(
     return other_ranges, other_coordination
 
 
+#: The most neighbours a draft is compared with line by line. The median pull
+#: request shares a file with one other, and is told of the same lines early.
+DRAFT_NEIGHBOURS_READ = 5
+
+
+def crowd_around_a_draft(repository: str, number: int, files: Sequence[str], token: str) -> Optional[str]:
+    """The notice a draft gets in place of a comparison with every open pull
+    request that changes one of its files, or None when they are few enough
+    to compare. It costs a GraphQL point or two and no REST request.
+
+    ★ A DRAFT PAID FOR AN ANSWER THAT COULD NOT REFUSE IT. Whose lines it
+    shares is a notice while a pull request is a draft (`validate_pr`), and
+    finding out takes one request for each neighbour. On 2026-12-27, 95 of 150
+    open pull requests, nearly all of them drafts, each added a rule to the
+    same four files, so a check of any of them read about 98 others. From 05Z
+    to 06Z that was at least 2,688 requests. The repository's hourly allowance
+    ran out before the end of that hour and of the two before it, and this
+    required check then went red on 56 runs with nothing wrong.
+
+    The lines are compared when the pull request is marked ready, which
+    starts this check again, and `ship` asks before that (`what_github_knows`).
+    """
+    if not files:
+        return None
+    try:
+        paths = open_pr_paths(repository, token)
+    except CommandError as exc:
+        return (f"could not ask which open pull requests change the same files ({exc}); "
+                "the check asks again when this one is marked ready")
+    mine = set(files)
+    others = sorted((other for other, theirs in paths.items() if other != number and theirs & mine), reverse=True)
+    if len(others) <= DRAFT_NEIGHBOURS_READ:
+        return None
+    named = ", ".join(f"#{other}" for other in others[:5])
+    return (f"{len(others)} open pull requests change a file this draft changes: {named} and {len(others) - 5} more. "
+            "Whether they are the same lines is compared when it is marked ready, and `ship` asks before that")
+
+
 def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     # A sibling in tools/, which is sys.path[0] whenever this script runs from
     # the repository. Not at module level: see the note below the imports.
@@ -2074,8 +2112,13 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     files = sorted(ranges)
     if commits is None:
         commits = pr_commits(repository, number, token)
-    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
+    crowd = crowd_around_a_draft(repository, number, files, token) if current["isDraft"] else None
+    if crowd is None:
+        other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
+    else:
+        advisories.append(crowd)
+        other_ranges, other_coordination = {}, {}
     errors = validate_pr(
         current,
         files=files,
