@@ -81,13 +81,6 @@ impl AdvancedAi {
         let cadence_open =
             nobel_peace_alliance_pays || research_first || g.turn % 12 == pid as u32 % 12;
         let science_threats = self.science_threat_seats(g, pid);
-        let pending_with = |partner: usize| {
-            g.pending_deals.iter().any(|deal| {
-                deal.expires >= g.turn
-                    && ((deal.from == pid && deal.to == partner)
-                        || (deal.from == partner && deal.to == pid))
-            })
-        };
 
         let kinds = Self::alliance_kind_order(plan.strategy, research_first);
         for kind in kinds {
@@ -112,7 +105,11 @@ impl AdvancedAi {
                         && g.can_ally(pid, other.id)
                         && g.alliance_with(pid, other.id).is_none()
                         && (cadence_open || g.are_friends(pid, other.id))
-                        && !pending_with(other.id)
+                        && !g.pending_deals.iter().any(|deal| {
+                            deal.expires >= g.turn
+                                && ((deal.from == pid && deal.to == other.id)
+                                    || (deal.from == other.id && deal.to == pid))
+                        })
                         && !g.alliance_kind_taken(pid, other.id, kind)
                         && g.players[pid]
                             .grievances
