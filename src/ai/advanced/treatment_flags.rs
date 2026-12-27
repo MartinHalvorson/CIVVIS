@@ -205,6 +205,10 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `all-lanes-fill-alliance-slots`: fill remaining open
+        /// Alliance types with eligible friends/rivals after the primary slot
+        /// is held. See `advanced/all_lanes_fill_alliance_slots.rs`.
+        all_lanes_fill_alliance_slots => enable_all_lanes_fill_alliance_slots, disable_all_lanes_fill_alliance_slots;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

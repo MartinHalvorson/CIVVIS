@@ -3696,6 +3696,12 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `all-lanes-fill-alliance-slots`: propose secondary Alliances in open
+    // Alliance types (research/economic/cultural/military/religious) to
+    // eligible declared friends and friendly rivals once the primary slot is
+    // filled, generating +1..+3 Favor/turn per Alliance, 30-turn peace, and
+    // trade route yields. See `advanced/all_lanes_fill_alliance_slots.rs`.
+    Gene { tag: "all-lanes-fill-alliance-slots", field: "all_lanes_fill_alliance_slots", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_fill_alliance_slots, disable: AdvancedAi::disable_all_lanes_fill_alliance_slots },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

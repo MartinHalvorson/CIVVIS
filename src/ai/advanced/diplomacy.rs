@@ -670,6 +670,7 @@ impl AdvancedAi {
                 .civics
                 .contains(&crate::name!("civil_service"))
         {
+            self.fill_secondary_alliance_slots(g, pid, plan, denied_partner);
             return;
         }
         let kind = if research_first {
@@ -691,6 +692,7 @@ impl AdvancedAi {
             .values()
             .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
         {
+            self.fill_secondary_alliance_slots(g, pid, plan, denied_partner);
             return;
         }
         let pending_with = |partner: usize| {
@@ -848,8 +850,10 @@ impl AdvancedAi {
                            "their science is worth allying for, and the handicap does not \
                             touch a shared tech boost or the level-three science share");
                 }
+                return;
             }
         }
+        self.fill_secondary_alliance_slots(g, pid, plan, denied_partner);
     }
 
     /// The empire a targeted congress penalty is actually pointed at.

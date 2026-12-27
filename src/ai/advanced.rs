@@ -4824,6 +4824,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `all-lanes-fill-alliance-slots`: once the primary Alliance slot is
+    /// filled or unavailable, fill remaining open Alliance types with eligible
+    /// declared friends and friendly rivals. See
+    /// `advanced/all_lanes_fill_alliance_slots.rs`. Opt-in.
+    all_lanes_fill_alliance_slots: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -9656,6 +9661,9 @@ mod surge_arm_yields_to_the_capture;
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
 
+/// `all-lanes-fill-alliance-slots`: see
+/// `advanced/all_lanes_fill_alliance_slots.rs`.
+mod all_lanes_fill_alliance_slots;
 /// `alliance-remembers-the-refusal`: see
 /// `advanced/alliance_remembers_the_refusal.rs`.
 mod alliance_remembers_the_refusal;
@@ -11813,6 +11821,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            all_lanes_fill_alliance_slots: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
