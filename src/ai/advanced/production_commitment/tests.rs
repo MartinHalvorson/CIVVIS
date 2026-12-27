@@ -385,7 +385,8 @@ fn live_paid_strategic_unit_survives_when_host_drops_it_from_buildable() {
     // Reproduce live Civ VI after queuing a strategic-resource unit: the host
     // deducts upfront Niter (leaving 3 < cost) and drops the unit from
     // `host_buildable`, while still actively building it at `queue[0]`.
-    std::sync::Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    let pos = g.cities[&city].pos;
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(pos);
     std::sync::Arc::make_mut(&mut g.host_buildable)
         .get_mut(&city)
         .unwrap()
@@ -401,7 +402,8 @@ fn live_paid_strategic_unit_survives_when_host_drops_it_from_buildable() {
 #[test]
 fn live_paid_strategic_unit_still_yields_to_refusal_and_obsolescence() {
     let (mut g, ai, city, bombard, plan) = host_bombard_queue();
-    std::sync::Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    let pos = g.cities[&city].pos;
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(pos);
     std::sync::Arc::make_mut(&mut g.host_buildable)
         .get_mut(&city)
         .unwrap()
