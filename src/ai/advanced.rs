@@ -4835,7 +4835,6 @@ pub struct AdvancedAi {
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
-||||||| a8eb99f9a5
     /// `diplomatic-league-doubles-the-envoys`: seats `Diplomatic League` before
     /// placing Envoys on free policy-swap turns and briefly banks Envoys when a
     /// free swap is 1-3 turns away. See
@@ -11845,7 +11844,6 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             congress_results: BTreeMap::new(),
-||||||| a8eb99f9a5
             diplomatic_league_doubles_the_envoys: false,
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
