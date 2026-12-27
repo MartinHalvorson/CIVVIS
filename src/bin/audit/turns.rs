@@ -45,7 +45,8 @@ pub(super) struct Before {
     suzerains: BTreeMap<usize, Option<usize>>,
     /// Orders given so far, to tell this turn's from the rest.
     orders: usize,
-    stockpile: BTreeMap<Name, f64>,
+    /// The strategic resources every player holds.
+    stockpiles: Vec<BTreeMap<Name, f64>>,
     techs: NameSet,
     civics: NameSet,
     /// Specialty Districts in each of the player's cities.
@@ -122,7 +123,9 @@ impl Before {
                 .collect(),
             suzerains: suzerains(g),
             orders: g.log.len(),
-            stockpile: g.players[pid].strategic_resources.clone(),
+            stockpiles: (g.players.iter())
+                .map(|player| player.strategic_resources.clone())
+                .collect(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
             specialty: g
@@ -414,20 +417,28 @@ fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mu
             );
         }
     }
-    if !player.is_minor {
-        let cap = g.strategic_stockpile_capacity(pid);
-        for (resource, held) in &player.strategic_resources {
-            // Losing an Encampment lowers the cap under what is already held.
-            let had = before.stockpile.get(resource).copied().unwrap_or(0.0);
-            if *held < -1e-6 || (*held > cap + 1e-6 && *held > had + 1e-6) {
+    // A deal, a village and a refund may fill a stockpile past its cap, and the
+    // player's next income cuts it. That of the player whose turn begins has run.
+    let next = &g.players[g.current];
+    if !next.is_minor && !next.is_barbarian {
+        let cap = g.strategic_stockpile_capacity(next.id);
+        for (resource, held) in &next.strategic_resources {
+            let had = before.stockpiles[next.id].get(resource);
+            let had = had.copied().unwrap_or(0.0);
+            if *held < -1e-6 || held.min(had) > cap + 1e-6 {
                 reported.violation(
                     found,
                     "strategic stockpile out of range",
-                    format!("{pid} {resource}"),
-                    format!("t{turn} {civ}: {held} {resource}, capacity {cap}, had {had}"),
+                    format!("{} {resource}", next.id),
+                    format!(
+                        "t{turn} {}: {held} {resource}, capacity {cap}, had {had}",
+                        next.civ
+                    ),
                 );
             }
         }
+    }
+    if !player.is_minor {
         let slots = g.gov_slots(pid);
         let room = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
         if player.policies.len() as i64 > room {
@@ -854,6 +865,26 @@ mod tests {
             let ours = g.player_unit_ids(0)[0];
             g.units.get_mut(&ours).unwrap().pos = inside;
             assert_eq!(violations(&g, &before).contains(&crossed), !sent);
+        }
+    }
+
+    #[test]
+    fn the_income_cuts_a_stockpile_to_its_cap() {
+        let fault = "strategic stockpile out of range".to_string();
+        let iron = civvis::name!("iron");
+        let (mut g, _) = board();
+        let cap = g.strategic_stockpile_capacity(1);
+        for (had, held, wrong) in [
+            (cap, cap + 9.0, false),
+            (cap + 9.0, cap, false),
+            (cap + 9.0, cap + 9.0, true),
+            (0.0, -1.0, true),
+        ] {
+            g.players[1].strategic_resources.insert(iron, had);
+            let before = Before::read(&g, 0);
+            g.players[1].strategic_resources.insert(iron, held);
+            g.current = 1;
+            assert_eq!(violations(&g, &before).contains(&fault), wrong);
         }
     }
 
