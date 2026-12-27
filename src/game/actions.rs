@@ -1502,15 +1502,9 @@ impl Game {
         operation: &str,
     ) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
-        if unit.kind != "builder"
-            || unit.charges <= 0
-            || unit.moves_left <= 0.0
-            || !self
-                .builder_operations(pid, unit.pos)
-                .iter()
-                .any(|candidate| candidate == operation)
-        {
-            return Err("builder cannot perform that operation".into());
+        let offered = self.land_operations(pid, &unit);
+        if !offered.iter().any(|candidate| candidate == operation) {
+            return Err("the unit cannot perform that operation".into());
         }
         let cid = self.map.tiles[&unit.pos].owner_city.unwrap();
         let removed_feature = self.map.tiles[&unit.pos].feature;
@@ -1558,7 +1552,7 @@ impl Game {
         builder.charges -= 1;
         builder.moves_left = 0.0;
         builder.acted = true;
-        if builder.charges <= 0 {
+        if builder.charges <= 0 && self.rules.units[&unit.kind].class != "military" {
             self.remove_unit(uid);
         }
         Ok(())
@@ -2939,18 +2933,43 @@ impl Game {
             || (self.what_a_drought_plunders()).is_none_or(|names| !names.contains(&improvement))
     }
 
+    /// The units whose charges build. Those of a Missionary or a Medic do other things.
+    fn has_a_build_charge(unit: &Unit) -> bool {
+        let builds = matches!(
+            unit.kind.as_str(),
+            "builder" | "military_engineer" | "legion" | "toa" | "nau"
+        );
+        builds && unit.charges > 0
+    }
+
+    /// What `unit` may do to the land under it. To clear a feature the game asks for a
+    /// build charge and not for a kind of unit (`bd6c74`), so a Legion or a Military
+    /// Engineer cuts Woods too. A harvest and planting are for civilians (`bccd04`,
+    /// `bd3dc4`).
+    pub(super) fn land_operations(&self, pid: usize, unit: &Unit) -> Vec<String> {
+        if !Self::has_a_build_charge(unit) || unit.moves_left <= 0.0 {
+            return Vec::new();
+        }
+        let mut operations = self.builder_operations(pid, unit.pos);
+        if unit.kind != "builder" {
+            let clears = |operation: &String| {
+                matches!(
+                    operation.as_str(),
+                    "chop_woods" | "chop_rainforest" | "clear_marsh"
+                )
+            };
+            operations.retain(clears);
+        }
+        operations
+    }
+
     /// Whatever still has a build charge repairs any improvement, whoever may build it,
     /// and keeps the charge (`fc0880`: `ValidRepairOnly` is 0 in every row): a Legion or
     /// a Military Engineer as well as a Builder, and on nobody's land too.
     pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
-            let builds = matches!(
-                unit.kind.as_str(),
-                "builder" | "military_engineer" | "legion" | "toa" | "nau"
-            );
             unit.owner == pid
-                && builds
-                && unit.charges > 0
+                && Self::has_a_build_charge(unit)
                 && unit.moves_left > 0.0
                 && self.improvement_is_repairable(unit.pos)
                 && (self.territory_owner_at(unit.pos))

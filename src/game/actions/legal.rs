@@ -1119,13 +1119,11 @@ impl Game {
                         pos,
                     });
                 }
-                if u.kind == "builder" {
-                    for operation in self.builder_operations(pid, u.pos) {
-                        acts.push(Action::Improve {
-                            unit: uid,
-                            improvement: Name::new(&operation),
-                        });
-                    }
+                for operation in self.land_operations(pid, u) {
+                    acts.push(Action::Improve {
+                        unit: uid,
+                        improvement: Name::new(&operation),
+                    });
                 }
             }
             if u.kind == "builder" && u.charges > 0 && u.moves_left > 0.0 {

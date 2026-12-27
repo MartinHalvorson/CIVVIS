@@ -286,3 +286,42 @@ fn whatever_has_a_build_charge_repairs_and_keeps_it() {
         assert_eq!(game.units[&unit].charges, charges);
     }
 }
+
+/// `bd6c74` asks for a build charge, `bccd04` and `bd3dc4` for a civilian as well.
+#[test]
+fn whatever_has_a_build_charge_clears_woods_and_a_builder_alone_harvests() {
+    for (kind, clears, harvests, stays) in [
+        ("builder", true, true, false),
+        ("military_engineer", true, false, false),
+        ("legion", true, false, true),
+        ("swordsman", false, false, true),
+    ] {
+        let (mut game, center, ring) = controlled_game(41_017);
+        let city = game.found_city_for(0, center, None);
+        for tech in ["mining", "pottery", "irrigation"] {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+        let (woods, field) = (ring[0], ring[1]);
+        let tile = game.map.tiles.get_mut(&woods).unwrap();
+        (tile.feature, tile.owner_city) = (Some(crate::name!("forest")), Some(city));
+        let tile = game.map.tiles.get_mut(&field).unwrap();
+        (tile.resource, tile.owner_city) = (Some(crate::name!("wheat")), Some(city));
+        for (at, operation, may) in [
+            (field, "harvest_resource", harvests),
+            (woods, "chop_woods", clears),
+        ] {
+            let mut game = game.clone();
+            let unit = game.spawn_test_unit(kind, 0, at);
+            let charges = i32::from(kind != "swordsman");
+            game.units.get_mut(&unit).unwrap().charges = charges;
+            let order = Action::Improve {
+                unit,
+                improvement: Name::new(operation),
+            };
+            let offered = game.legal_actions(0).contains(&order);
+            assert_eq!(offered, may, "{kind}: {operation}");
+            assert_eq!(game.apply(0, &order).is_ok(), may, "{kind}: {operation}");
+            assert_eq!(game.units.contains_key(&unit), stays || !may, "{kind}");
+        }
+    }
+}
