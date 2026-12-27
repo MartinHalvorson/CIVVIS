@@ -86,7 +86,8 @@ def played(job: tuple[Path, Path, str, bool]) -> tuple[str, Counter, list, str]:
                         continue
                     count["at the edge"] += unit["x"] < 3
                     count["off the map"] += not 0 <= pos[0] < width
-                    if pos[0] > width * 6 // 10:
+                    # Half the world in one order: over the seam, or over the edge.
+                    if abs(pos[0] - unit["x"]) > width // 2:
                         across.append((row["turn"], unit["kind"], (unit["x"], unit["y"]), order["verb"], pos))
             engine.stdin.close()
         said.seek(0)
