@@ -309,8 +309,8 @@ impl AdvancedAi {
                 .city_at(step)
                 .is_some_and(|cid| g.cities[&cid].owner != pid)
                 || g.unit_ids_at(step)
-                    .into_iter()
-                    .any(|other| g.units.get(&other).is_some_and(|u| u.owner != pid));
+                    .iter()
+                    .any(|other| g.units.get(other).is_some_and(|u| u.owner != pid));
             if blocked_by_hostile {
                 continue;
             }
