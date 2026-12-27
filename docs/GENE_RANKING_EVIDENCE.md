@@ -151,14 +151,14 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `all-lanes-power-the-grid` | off (unmeasured) | Opt-in gene `all-lanes-power-the-grid`; see `advanced/all_lanes_power_the_grid.rs`. | 1 \| 1 |
-| `coastal-garrison-holds-against-fleet` | off (unmeasured) | Opt-in gene `coastal-garrison-holds-against-fleet`; see `advanced/coastal_garrison_holds_against_fleet.rs`. | 1 \| 1 |
 | `all-lanes-slot-builder-charge-cards` | off (unmeasured) | Opt-in gene `all-lanes-slot-builder-charge-cards`; see `advanced/all_lanes_slot_builder_charge_cards.rs`. | 1 \| 1 |
+| `coastal-garrison-holds-against-fleet` | off (unmeasured) | Opt-in gene `coastal-garrison-holds-against-fleet`; see `advanced/coastal_garrison_holds_against_fleet.rs`. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `obsolete-army-holds-its-upgrade-gold` | off (unmeasured) | Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold purchases while a standing land combat unit has a legal, resource-ready upgrade within four turns of income; see `advanced/obsolete_army_holds_its_upgrade_gold.rs`. | 1 \| 1 |
-| `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `patronize-empire-multiplier-great-people` | off (unmeasured) | Opt-in gene `patronize-empire-multiplier-great-people`; see `advanced/patronize_empire_multiplier_great_people.rs`. | 1 \| 1 |
+| `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `settler-turns-home-at-once` | off (unmeasured) | Opt-in gene `settler-turns-home-at-once`: the walk to a site near home starts on the Settler's first turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 
