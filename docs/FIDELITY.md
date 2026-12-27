@@ -10365,6 +10365,20 @@ and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 
 became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
 own hit points stay as they were, except in a conquest.
 
+**A Free City keeps the Urban Defenses of whoever lost it.** The Free Cities study
+nothing, so the game notes for each city what its owner had as it turned free (`5600b8`
+writes it, `2c1490` reads it before the Walls that stand). Of the cities that went from
+us to the Free Cities without a rival in between, in 420 logged games:
+
+| The owner had | Outer defenses as a Free City |
+|---|---|
+| Steel (24) | 400, all 24, five of them without any Walls |
+| no Steel (67) | those of the Walls it had, 66; one without Walls stood at 100 🟡 |
+
+CIVVIS asked whether the Free Cities themselves had Steel, so every such city fell back
+to its old Walls and a Battering Ram worked on it again. Who takes the city in goes by
+their own Steel, as before.
+
 **The city asks.** The game puts "Keep or Free City" to its new owner
 (`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
 the answer. CIVVIS never asked. A refused city "will remain a Free City. This city

@@ -1751,10 +1751,21 @@ impl Game {
             return (*max).max(0);
         }
         let built = self.city_built_wall_hp(city);
-        if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
+        if self.has_urban_defenses(city) {
             built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
+        }
+    }
+
+    /// Whether `city` stands behind the Urban Defenses of Steel. The Free Cities study
+    /// nothing: each keeps what its owner had as it left (`5600b8` and `2c1490` in the
+    /// installed library).
+    pub(in crate::game) fn has_urban_defenses(&self, city: &City) -> bool {
+        if self.players[city.owner].is_free_city {
+            city.free_urban_defenses
+        } else {
+            self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0
         }
     }
 

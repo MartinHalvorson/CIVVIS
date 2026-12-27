@@ -812,7 +812,7 @@ impl Game {
     /// Shared by combat and AI equipment selection, including unique walls.
     pub(crate) fn city_allows_siege_support(&self, cid: u32, kind: &str) -> bool {
         let city = &self.cities[&cid];
-        if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
+        if self.has_urban_defenses(city) {
             return false;
         }
         let immunity = match kind {

@@ -28,6 +28,7 @@ impl Game {
         let works = self.housed_great_works(old).get(&cid).cloned();
         let garrisoned = self.garrisoned_plots(cid);
         let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
+        let had_urban_defenses = self.has_urban_defenses(&self.cities[&cid]);
         let estate = self.estate_for(cid, new_owner, conquest);
         let taken_from = self.cities[&cid].occupied_from;
         self.settle_lost_occupation(cid, new_owner, conquest);
@@ -36,6 +37,7 @@ impl Game {
         // Who takes a city they once refused has thought better of it.
         let city = self.cities.get_mut(&cid).unwrap();
         city.refused_by.remove(&new_owner);
+        city.free_urban_defenses = had_urban_defenses && self.players[new_owner].is_free_city;
         if conquest {
             self.occupy(cid, old, taken_from);
         }

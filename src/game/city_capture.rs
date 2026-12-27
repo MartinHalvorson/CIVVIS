@@ -46,7 +46,7 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let max = self.city_max_wall_hp(city);
-        let steel = self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0;
+        let steel = self.has_urban_defenses(city);
         let handed_over = |wall_hp: i32| {
             if steel {
                 (max - (old_max - wall_hp).max(0)).max(0)
