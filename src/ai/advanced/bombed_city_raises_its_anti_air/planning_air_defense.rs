@@ -67,7 +67,7 @@ impl AdvancedAi {
     /// the threat is urgent (`Some(true)` for a bomber in reach or unseen air
     /// strike; `Some(false)` for the original capital or a Spaceport city at
     /// war with a major).
-    pub(super) fn planning_air_defense_covered(
+    pub(in crate::ai::advanced) fn planning_air_defense_covered(
         &self,
         g: &Game,
         pid: usize,
@@ -92,7 +92,7 @@ impl AdvancedAi {
 
     /// Best zero-strategic-resource ground anti-air unit `cid` can build for
     /// planning air defense, or `None` if already covered or too slow.
-    pub(super) fn planning_air_defense_item(
+    pub(in crate::ai::advanced) fn planning_air_defense_item(
         &self,
         g: &Game,
         pid: usize,
@@ -144,7 +144,7 @@ impl AdvancedAi {
 
     /// Whether an in-progress ground anti-air unit in `cid` should be kept
     /// against upkeep/siege overrides under planning rules.
-    pub(super) fn planning_air_defense_holds(
+    pub(in crate::ai::advanced) fn planning_air_defense_holds(
         &self,
         g: &Game,
         pid: usize,
@@ -160,7 +160,7 @@ impl AdvancedAi {
 
     /// Siege-switch override: when `cid` is urgently exposed to bombers, its
     /// defensive unit pick is ground anti-air until covered.
-    pub(super) fn planning_air_defense_siege_item(
+    pub(in crate::ai::advanced) fn planning_air_defense_siege_item(
         &self,
         g: &Game,
         pid: usize,
@@ -175,7 +175,7 @@ impl AdvancedAi {
 
     /// Claim one uncovered planning air-defense city per turn (urgent bombed or
     /// bomber-reached cities first, then original capital / Spaceport hubs).
-    pub(super) fn claim_planning_air_defense(
+    pub(in crate::ai::advanced) fn claim_planning_air_defense(
         &self,
         g: &mut Game,
         pid: usize,
@@ -241,7 +241,11 @@ impl AdvancedAi {
 
     /// Ground anti-air support units currently guarding a covered planning city
     /// stay posted instead of marching off with generic unit assignments.
-    pub(super) fn planning_air_defense_posts(&self, g: &Game, pid: usize) -> Vec<u32> {
+    pub(in crate::ai::advanced) fn planning_air_defense_posts(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Vec<u32> {
         if !self.plays_planning_rules() || !g.at_war_with_a_major(pid) {
             return Vec::new();
         }
