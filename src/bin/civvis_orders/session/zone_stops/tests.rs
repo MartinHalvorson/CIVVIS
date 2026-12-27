@@ -338,3 +338,26 @@ fn hold_only_while_the_actor_and_controller_are_still_there() {
         pos: Some((13, 13))
     })));
 }
+
+#[test]
+fn compacting_an_older_turn_cannot_supply_or_erase_this_steps_only_witness() {
+    let walk = Walk::recorded("UNIT_TREBUCHET");
+    // The Workshop removes older host_move rows and shrinks their boards.
+    // Give the old row even the same turn number to catch a stale scan.
+    let whole = format!("{{\"kind\":\"state\",\"turn\":61,\"units\":[]}}\n{MOVE}");
+    for history in [whole.as_str(), r#"{"kind":"state","turn":61}"#] {
+        for step in ["", MOVE] {
+            let raw = format!(
+                r#"{{"kind":"seat","ctx":"agent","run":"embedded-p3","local_player":3}}
+{history}
+{{"kind":"state","turn":62,"frame":0}}
+{step}
+{{"kind":"state","turn":62,"frame":1}}
+"#
+            );
+            let mut proofs = candidates(&walk.previous, &walk.now, &BTreeMap::new());
+            check_receipts(&raw, &walk.now, &mut proofs).unwrap();
+            assert_eq!(matches!(proofs[&ACTOR].0, Proof::Arrived), !step.is_empty());
+        }
+    }
+}
