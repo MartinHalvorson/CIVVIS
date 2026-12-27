@@ -276,3 +276,106 @@ fn every_named_lane_reserves_only_a_safe_repayable_idle_investment() {
         "a launch city's project priority is preserved"
     );
 }
+
+#[test]
+fn production_foundation_includes_harbor_and_water_mill_is_opt_in() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "production-foundation-includes-harbor-and-water-mill",
+        |ai| ai.production_foundation_includes_harbor_and_water_mill,
+    );
+}
+
+#[test]
+fn expanded_production_foundation_reserves_water_mill_and_shipyard() {
+    let mut game = Game::new(2, 32, 24, 5_419, 250, 0);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[0].civ = "Rome".to_string();
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = game.player_city_ids(0)[0];
+    let center = game.cities[&cid].pos;
+    game.players[0].techs.insert(crate::name!("wheel"));
+    game.map.tiles.get_mut(&center).unwrap().river_edges = [true; 6];
+    game.cities.get_mut(&cid).unwrap().pop = 5;
+    game.turn = 40;
+    game.board_written();
+
+    let water_mill = Item::Building {
+        building: crate::name!("water_mill"),
+    };
+    assert!(game.can_produce(0, cid, &water_mill));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+
+    let off = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(
+        off.profitable_industrial_foundation(&game, 0, cid, &plan)
+            .is_none(),
+        "off: Water Mill is not reserved by profitable_industrial_foundation"
+    );
+    let mut on = AdvancedAi::targeting(VictoryTarget::Culture);
+    on.enable_production_foundation_includes_harbor_and_water_mill();
+    assert_eq!(
+        on.profitable_industrial_foundation(&game, 0, cid, &plan),
+        Some(water_mill.clone()),
+        "on: repayable Water Mill is reserved on an idle river city"
+    );
+
+    // Complete Water Mill and install a Harbor + Lighthouse on adjacent coast for Shipyard.
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("water_mill"));
+    game.players[0].techs.extend([
+        crate::name!("celestial_navigation"),
+        crate::name!("mass_production"),
+    ]);
+    let ring1: Vec<crate::Pos> = game.nbrs(center).to_vec();
+    let harbor_pos = ring1[0];
+    let coast_pos = ring1[1];
+    for pos in [harbor_pos, coast_pos] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        tile.district = None;
+        tile.owner_city = Some(cid);
+        let city = game.cities.get_mut(&cid).unwrap();
+        if !city.owned_tiles.contains(&pos) {
+            city.owned_tiles.push(pos);
+        }
+    }
+    game.map.tiles.get_mut(&harbor_pos).unwrap().district = Some(crate::name!("harbor"));
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.districts.insert(crate::name!("harbor"), harbor_pos);
+    city.buildings.push(crate::name!("lighthouse"));
+    game.turn = 90;
+    game.board_written();
+
+    let shipyard = Item::Building {
+        building: crate::name!("shipyard"),
+    };
+    assert!(game.can_produce(0, cid, &shipyard));
+    assert!(
+        off.profitable_industrial_foundation(&game, 0, cid, &plan)
+            .is_none(),
+        "off: Shipyard is ignored because printed spec.yields.production is 0"
+    );
+    assert_eq!(
+        on.profitable_industrial_foundation(&game, 0, cid, &plan),
+        Some(shipyard),
+        "on: Shipyard prices Harbor adjacency + coast Production and is reserved"
+    );
+}

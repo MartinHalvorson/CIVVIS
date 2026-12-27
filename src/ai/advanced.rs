@@ -7522,6 +7522,12 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `production-foundation-includes-harbor-and-water-mill`: extend
+    /// `profitable_industrial_foundation` and `research_or_industrial_foundation`
+    /// to Shipyards (pricing Harbor adjacency and unimproved coast Production),
+    /// Water Mills, Encampment production buildings, and all named victory
+    /// lanes. See `advanced/production_compounding.rs`. Off by default.
+    production_foundation_includes_harbor_and_water_mill: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11893,6 +11899,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            production_foundation_includes_harbor_and_water_mill: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,

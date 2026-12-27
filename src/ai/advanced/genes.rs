@@ -4780,6 +4780,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `production-foundation-includes-harbor-and-water-mill`: extend
+    // `profitable_industrial_foundation` and `research_or_industrial_foundation`
+    // to Shipyards (pricing Harbor adjacency and unimproved coast Production),
+    // Water Mills, Encampment production buildings, and all named victory
+    // lanes. See `advanced/production_compounding.rs`.
+    Gene { tag: "production-foundation-includes-harbor-and-water-mill", field: "production_foundation_includes_harbor_and_water_mill", kind: Kind::OptIn, enable: AdvancedAi::enable_production_foundation_includes_harbor_and_water_mill, disable: AdvancedAi::disable_production_foundation_includes_harbor_and_water_mill },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
