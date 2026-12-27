@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `foreign-ministry-fuels-the-congress`: when Diplomatic Victory is on,
+    // non-Sweden Government Plaza lanes choose Foreign Ministry (+3 Diplomatic
+    // Favor/turn, -50% levy cost, +4 levied strength) as Tier-2 unless a
+    // wartime Faith bank urgently needs Grand Master's Chapel. Opt-in; see
+    // `advanced/foreign_ministry_fuels_the_congress.rs`.
+    Gene { tag: "foreign-ministry-fuels-the-congress", field: "foreign_ministry_fuels_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_foreign_ministry_fuels_the_congress, disable: AdvancedAi::disable_foreign_ministry_fuels_the_congress },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

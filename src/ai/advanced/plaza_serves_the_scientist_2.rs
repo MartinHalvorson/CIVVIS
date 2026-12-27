@@ -171,7 +171,7 @@ impl AdvancedAi {
         let skip_new_district = is_district
             && (g.at_war_with_a_major(pid)
                 || g.player_city_ids(pid).len() < NEW_LANE_PLAZA_MIN_CITIES);
-        match target {
+        let mut lane_plan = match target {
             Some(VictoryTarget::Science) => Some(PlazaLanePlan {
                 lane: "Science",
                 tiers: SCIENCE_PLAZA_TIERS,
@@ -237,7 +237,14 @@ impl AdvancedAi {
                 })
             }
             Some(VictoryTarget::Domination) => None,
+        };
+        if let Some(ref mut plan) = lane_plan {
+            if self.foreign_ministry_plaza_active(g, pid) {
+                plan.tiers = DIPLOMAT_PLAZA_TIERS;
+                plan.second_tier_desc = "Foreign Ministry (3 Diplomatic Favor a turn)";
+            }
         }
+        lane_plan
     }
 
     fn plaza_protected_lane_head(g: &Game, item: &Item, lane: PlazaLanePlan) -> bool {

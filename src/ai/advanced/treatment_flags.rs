@@ -459,6 +459,12 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `foreign-ministry-fuels-the-congress`: when Diplomatic
+        /// Victory is on, non-Sweden Government Plaza lanes choose Foreign
+        /// Ministry (+3 Favor/turn) as Tier-2 unless a wartime Faith bank
+        /// needs Grand Master's Chapel; see
+        /// `advanced/foreign_ministry_fuels_the_congress.rs`.
+        foreign_ministry_fuels_the_congress => enable_foreign_ministry_fuels_the_congress, disable_foreign_ministry_fuels_the_congress;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
