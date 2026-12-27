@@ -1,11 +1,11 @@
 use super::*;
 
 fn wonder_board() -> (Game, u32) {
-    let mut g = Game::new_with_players(18, 12, 2, 9311);
+    let mut g = Game::new_full(2, 24, 16, 9311, 200, 0, false);
     g.players[0].civ = "Rome".into();
-    let c1 = g.found_city(0, Pos(5, 5), "Rome").unwrap();
-    let _c2 = g.found_city(0, Pos(9, 5), "Antium").unwrap();
-    let _c3 = g.found_city(0, Pos(5, 9), "Cumae").unwrap();
+    let c1 = g.found_city_for(0, (5, 5), Some("Rome"));
+    let _c2 = g.found_city_for(0, (9, 5), Some("Antium"));
+    let _c3 = g.found_city_for(0, (5, 9), Some("Cumae"));
     g.cities.get_mut(&c1).unwrap().pop = 8;
     (g, c1)
 }
@@ -42,7 +42,7 @@ fn etemenanki_scales_strongly_with_owned_marshes() {
     let etem = &g.rules.wonders["etemenanki"];
     let no_marsh = ai.regional_and_terrain_wonder_bonus(&g, 0, c1, etem, GrandStrategy::Science);
 
-    for p in [Pos(6, 5), Pos(4, 5), Pos(5, 6), Pos(6, 4)] {
+    for p in [(6, 5), (4, 5), (5, 6), (6, 4)] {
         if !g.cities[&c1].owned_tiles.contains(&p) {
             g.cities.get_mut(&c1).unwrap().owned_tiles.push(p);
         }
