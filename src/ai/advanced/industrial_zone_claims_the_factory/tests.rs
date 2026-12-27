@@ -350,7 +350,9 @@ fn plant_new_power_counts_dark_research_labs_and_claims_oil_plant_without_coal()
 #[test]
 fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     let (mut game, ranked) = industrial_empire(94_101);
-    all_queue(&mut game, &ranked, &unit("knight"));
+    game.players[0].techs.insert(crate::name!("archery"));
+    let archer = unit("archer");
+    all_queue(&mut game, &ranked, &archer);
     game.barb_camps.clear();
     let mut ai = armed();
     ai.enable_paused_district_finishes();
@@ -401,15 +403,14 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
         },
     )
     .expect("fixture: place Commercial Hub foundation");
-    let knight = unit("knight");
     game.apply(
         0,
         &Action::Produce {
             city: first,
-            item: knight.clone(),
+            item: archer.clone(),
         },
     )
-    .expect("fixture: switch back to Knight");
+    .expect("fixture: switch back to Archer");
     let factory = building("factory");
     let max_wall = game.city_max_wall_hp(&game.cities[&first]);
     let city = game.cities.get_mut(&first).unwrap();
@@ -438,9 +439,9 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
                 },
             ),
             (
-                Game::production_block_key(&knight),
+                Game::production_block_key(&archer),
                 crate::game::HostMenuEntry {
-                    cost: Some(150.0),
+                    cost: Some(60.0),
                     turns: Some(5.0),
                 },
             ),
@@ -458,7 +459,7 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     let live_factories = factory_heads(&live, &ranked);
     assert_eq!(
         head(&live, first),
-        Some(knight),
+        Some(archer),
         "city finishing a paused district keeps its queue instead of wasting the 1/turn Factory claim"
     );
     assert_eq!(
