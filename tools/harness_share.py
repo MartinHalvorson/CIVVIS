@@ -59,6 +59,7 @@ ignore), and the small test modules beside each of them:
     the module's directory      src/game/city/
     its tests by name           src/game/city_tests.rs
     its directory's tests       src/game/tests.rs and src/game/tests/
+    a struct field changed      sibling *_tests.rs files constructing it
 
 (the last two not at the crate's root, where `src/tests.rs` is the whole
 games.) A hundred is where it stops because beside `src/ai/advanced.rs` is
@@ -387,9 +388,11 @@ def git(root: Path, *arguments: str) -> str:
     return done.stdout
 
 
-def what_changed(root: Path) -> tuple[str, list[Path]]:
-    """Where this branch left main, and the library's files that differ from
-    it now: committed or not, and new files that git does not ignore."""
+def what_changed(root: Path) -> tuple[str, list[Path], list[str]]:
+    """Read the library and outside changes in the same two Git passes.
+    Count both sides of a rename across the src boundary. Deleted files
+    outside src still matter to their readers inside the library.
+    """
     for main in MAINS:
         try:
             base = git(root, "merge-base", main, "HEAD").strip()
@@ -399,10 +402,12 @@ def what_changed(root: Path) -> tuple[str, list[Path]]:
     else:
         raise Refused(f"--changed needs a git checkout with {' or '.join(MAINS)} in it, to "
                       "know what this branch changed; name the files with --only")
-    names = set(git(root, "diff", "--name-only", "-z", base, "--", "src").split("\0"))
-    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", "src").split("\0"))
+    names = set(git(root, "diff", "--name-only", "--no-renames", "-z", base).split("\0"))
+    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
     library = set(library_sources(root))
-    return base, sorted(root / name for name in names if name and root / name in library)
+    inside = sorted(root / name for name in names if name and root / name in library)
+    outside = sorted(name for name in names if name and not name.startswith("src/"))
+    return base, inside, outside
 
 
 #: What is between two double quotes on one line of Rust.
@@ -424,14 +429,6 @@ def workspace_crates(root: Path) -> list[tuple[str, Path]]:
         if matched:
             found.append((matched.group(1), manifest.parent))
     return found
-
-
-def changed_outside(root: Path, base: str) -> list[str]:
-    """The files that differ from `base` and are not under `src/`, by their
-    paths from the root: changed, new (and not ignored), or gone."""
-    names = set(git(root, "diff", "--name-only", "-z", base).split("\0"))
-    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
-    return sorted(name for name in names if name and not name.startswith("src/"))
 
 
 def _files_reading(root: Path, paths: Sequence[Path], outside: Sequence[str],
@@ -514,6 +511,32 @@ def tests_in(path: Path) -> int:
     """How many tests a file holds, or every file under a directory."""
     files = sorted(path.rglob("*.rs")) if path.is_dir() else [path] if path.is_file() else []
     return sum(sum(is_test(line) for line in file.read_bytes().split(b"\n")) for file in files)
+
+
+def constructor_tests(root: Path, base: str, changed: Sequence[Path]) -> list[Path]:
+    """A new field can break a fixture without changing any code under test.
+    For example, host_fact_tests.rs builds StateGreatPerson from state.rs.
+    Use the enclosing struct in Git's hunk header as a hint. The full suite
+    in CI still covers cases without that hint and more distant callers.
+    """
+    files = [p for p in changed if p.parent != root / "src" and b"struct " in p.read_bytes()]
+    if not files:
+        return []
+    patch = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0",
+                "--diff-filter=M", base, "--", *(str(p.relative_to(root)) for p in files))
+    names = set()
+    for hunk in re.split(r"(?m)^@@ [^@\n]* @@[ \t]*", patch)[1:]:
+        head, _, body = hunk.partition("\n")
+        struct = re.match(r"(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)", head)
+        if struct and re.search(r"(?m)^[+-][ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?\w+\s*:(?!:)", body):
+            names.add(struct[1])
+    if not names:
+        return []
+    literal = re.compile(rb"\b(?:" + "|".join(sorted(names)).encode() + rb")\s*\{")
+    return [p for folder in sorted({p.parent for p in files})
+            for p in sorted(folder.glob("*_tests.rs"))
+            if p not in changed and p.is_file() and literal.search(p.read_bytes())
+            and 0 < tests_in(p) <= NEARBY_MOST]
 
 
 def beside(root: Path, changed: Sequence[Path]) -> list[Path]:
@@ -769,8 +792,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     try:
         if by_change:
             what = "changed"
-            base, changed_files = what_changed(root)
-            outside = changed_outside(root, base)
+            base, changed_files, outside = what_changed(root)
             readers = reading(root, outside, but=changed_files)
             ws_crates = changed_workspace_crates(root, outside)
             if not changed_files and not readers and not ws_crates:
@@ -782,6 +804,8 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
             if not changed_files and not readers:
                 return ws_status
             near = beside(root, changed_files)
+            near.extend(p for p in constructor_tests(root, base, changed_files)
+                        if p not in near and not any(parent in p.parents for parent in near))
             here = changed_files + near  # built already, or under a directory that is
             also = [path for path in with_their_tests(list(readers))
                     if not any(other == path or other in path.parents for other in here)]
