@@ -589,6 +589,11 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `gold-buys-early-settlers`: buy early/mid-game expansion
+        /// Settlers with surplus peacetime Gold above `science_library_gold_floor`,
+        /// preferring Magnus Provision and populous safe cities; see
+        /// `advanced/gold_buys_early_settlers.rs`.
+        gold_buys_early_settlers => enable_gold_buys_early_settlers, disable_gold_buys_early_settlers;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has

@@ -6808,6 +6808,11 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `gold-buys-early-settlers`: buy early/mid-game expansion Settlers with
+    /// surplus peacetime Gold above `science_library_gold_floor`, preferring
+    /// Magnus Provision and populous safe cities. See
+    /// `advanced/gold_buys_early_settlers.rs`. Off by default.
+    gold_buys_early_settlers: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -9979,14 +9984,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10563,6 +10568,10 @@ mod fresh_water_site;
 /// `generals-lead-the-army`: the live bridge keeps a General with each front
 /// instead of retiring it. See `advanced/generals_lead_the_army.rs`.
 mod generals_lead_the_army;
+/// `gold-buys-early-settlers`: buy early/mid-game expansion Settlers with
+/// surplus peacetime Gold above defense/upgrade reserves. See
+/// `advanced/gold_buys_early_settlers.rs`.
+mod gold_buys_early_settlers;
 /// `gold-buys-the-backlog-builder`: see `advanced/gold_buys_the_backlog_builder.rs`.
 mod gold_buys_the_backlog_builder;
 /// `gold-buys-the-opening-builder`: a builderless opening buys its Builder
@@ -11837,6 +11846,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            gold_buys_early_settlers: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,

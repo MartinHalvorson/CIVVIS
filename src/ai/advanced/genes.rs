@@ -4504,6 +4504,14 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // Series 3 + tournament opening fundamentals: at Turn 50 Quick CIVVIS trails
+    // Emperor rivals ~3.3 vs 5.5 cities yet zero Gold Settler purchases exist in
+    // the codebase (only Monumentality Faith purchases). Under the gene, surplus
+    // peacetime Gold above `science_library_gold_floor` buys an early expansion
+    // Settler (<8 cities, before standard t180, military >= cities, safe city
+    // preferring Magnus Provision & populous/housing-capped cities). Opt-in; see
+    // `advanced/gold_buys_early_settlers.rs`.
+    Gene { tag: "gold-buys-early-settlers", field: "gold_buys_early_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_early_settlers, disable: AdvancedAi::disable_gold_buys_early_settlers },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
