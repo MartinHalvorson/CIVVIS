@@ -419,6 +419,52 @@ CivvisHotseatTeammate = function(pid, other)
 	return mine and theirs;
 end;
 
+-- ★★ HOTSEAT: THE FIRST PEACE ASK OF A WAR ASKS FOR OUR TOWN BACK.
+-- 177 filmed seats against RHAI v5 to 2026-12-27: 31 wars with a rival that
+-- had taken a town of ours ended in peace. The town came home in 11, each
+-- time because the rival's own package held it (`peace_ai_offer`
+-- `gifts_left`), and 7 of the 11 were still ours at the end. None of our 454
+-- asks named the town, and the offer below cedes it. In
+-- rhai5-ffa-20261227T140851Z Scythia took Jiaodong on turn 36 and gave it back
+-- with the peace of turn 45.
+-- So the first ask of a war to a Firaxis AI adds every town of ours it
+-- occupies, the way a person adds one on the shipped screen
+-- (DiplomacyDealView.lua PopulateAvailableCities :1911, OnClickAvailableCity
+-- :1593), and then carries nothing from us. The AI's own package is taken as
+-- before, on the same turn, with or without the town; a refusal costs one
+-- retry window, and the retry is the offer below.
+-- SubType 1 (CEDE_OCCUPIED) is a town WE hold of theirs, never asked for here.
+-- Returns the list of {id, name, sub}. Off with `PeaceAsksTownBack = false`.
+-- Exported globally to stay below the chunk-local limit.
+CivvisPeaceTownBack = function(deal, pid, subject)
+	local back = {};
+	local possible = DealManager.GetPossibleDealItems(subject, pid, DealItemTypes.CITIES, deal);
+	if type(possible) ~= "table" then return back; end
+	local missing = DealValidationResult and DealValidationResult.MISSING_DEPENDENCY;
+	for _, entry in ipairs(possible) do
+		local id, sub = tonumber(entry.ForType), tonumber(entry.SubType);
+		local usable = entry.IsValid == true
+			or (missing ~= nil and entry.ValidationResult == missing);
+		if usable and id ~= nil and sub ~= nil and sub ~= 1 then
+			local city = Players[subject]:GetCities():FindID(id);
+			if city ~= nil and city:GetOwner() == subject and city:GetOriginalOwner() == pid
+					and city:IsOccupied() == true then
+				local item = deal:AddItemOfType(DealItemTypes.CITIES, subject, pid, sub, id);
+				if item ~= nil then
+					item:SetSubType(sub);
+					item:SetValueType(id);
+					if item:IsValid(deal) then
+						back[#back + 1] = { id = id, name = city:GetName(), sub = sub };
+					else
+						deal:RemoveItemByID(item:GetID());
+					end
+				end
+			end
+		end
+	end
+	return back;
+end;
+
 -- ★★ HOTSEAT: A PEACE OFFER CEDES THE TOWNS THE RIVAL ALREADY HOLDS.
 -- Hotseat rhai5-match-20261217T013828Z (three CIVVIS seats against three RHAI
 -- v5 rivals at Prince): Cree took Scythia's Kul Oba on turn 39 and India took
@@ -21104,9 +21150,36 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		deal:Validate();
 		if not deal:IsValid() then return false, 0, "invalid_deal"; end
 
+		-- See `CivvisPeaceTownBack` (hotseat, a Firaxis AI, the first ask of a
+		-- war). A failure marks the rival, so its next ask goes out without it.
+		local askBack = false;
+		if cfg.Hotseat == true and cfg.PeaceAsksTownBack ~= false
+				and (asked == nil or turn - asked > 2 * (cfg.PeaceRetryTurns or 5))
+				and CivvisTrade.seatKind(subject) == "ai"
+				and not (CivvisK.peaceBackFailed and CivvisK.peaceBackFailed[subject]) then
+			local okBack, back = pcall(CivvisPeaceTownBack, deal, pid, subject);
+			deal:Validate();
+			if not okBack or not deal:IsValid() then
+				CivvisK.peaceBackFailed = CivvisK.peaceBackFailed or {};
+				CivvisK.peaceBackFailed[subject] = turn;
+				emit("peace_town_back", { turn = turn, target = subject, failed = true,
+					error = okBack and "invalid_deal" or tostring(back):sub(1, 160) });
+				return false, 0, "town_back_failed";
+			end
+			if #back > 0 then
+				askBack = true;
+				local ids, names, subs = {}, {}, {};
+				for i, city in ipairs(back) do
+					ids[i], names[i], subs[i] = city.id, city.name, city.sub;
+				end
+				emit("peace_town_back", { turn = turn, target = subject,
+					cities = ids, names = names, subs = subs });
+			end
+		end
+
 		-- See `CivvisPeaceCityAsk`. A failed ask marks the rival, so the next
 		-- attempt goes out as the white peace rather than failing again.
-		if askCity then
+		if askCity and not askBack then
 			local okAsk, city = pcall(CivvisPeaceCityAsk, deal, pid, subject);
 			deal:Validate();
 			if not okAsk or not deal:IsValid() then
@@ -21126,7 +21199,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 
 		-- See `CivvisPeaceCedeOccupied` (hotseat, never with a city ask). A
 		-- failure marks the rival, so its next ask goes out as before.
-		if cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
+		if cfg.Hotseat == true and not askCity and not askBack and cfg.PeaceCedesOccupied ~= false
 				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject])
 				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okCede, ceded = pcall(CivvisPeaceCedeOccupied, deal, pid, subject);
@@ -21158,7 +21231,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- VI prices a gift at nothing.  A rejected deal transfers nothing.
 		cap = math.max(0, math.floor(tonumber(cap) or 0));
 		if cfg.Hotseat == true and CivvisHotseatPeaceUnpaid(pid, subject, turn) then cap = 0; end
-		if asked ~= nil and cap > 0 then
+		if asked ~= nil and cap > 0 and not askBack then
 			local tribute = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 			if tribute ~= nil then
 				tribute:SetDuration(0);
@@ -21182,7 +21255,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- See `CivvisPeaceSweetener` (hotseat, never with a city ask). A
 		-- payment the finished deal will not take is withdrawn; a throw marks
 		-- the rival, so its next ask goes out without one.
-		if cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
+		if cfg.Hotseat == true and not askCity and not askBack and cfg.HotseatPeaceSweetener ~= false
 				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject])
 				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okSweet, rate, sweetId = pcall(CivvisPeaceSweetener, deal, pid, player, concession);
