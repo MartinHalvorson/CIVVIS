@@ -4426,6 +4426,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `governor-titles-buy-high-value-posts`: take core Governor promotions
+    // and appoint high-value governors (Liang, Amani, Pingala, Magnus, Reyna)
+    // before dumping titles into late filler promotions (Victor air/nuke
+    // defense, Magnus black marketeer, off-lane Pingala space initiative).
+    // See `advanced/governor_titles_buy_high_value_posts.rs`.
+    Gene { tag: "governor-titles-buy-high-value-posts", field: "governor_titles_buy_high_value_posts", kind: Kind::OptIn, enable: AdvancedAi::enable_governor_titles_buy_high_value_posts, disable: AdvancedAi::disable_governor_titles_buy_high_value_posts },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

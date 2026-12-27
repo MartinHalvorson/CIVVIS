@@ -889,7 +889,12 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
+            let primary_promo = if self.governor_titles_buy_high_value_posts {
+                self.core_governor_promotion_for_board(g, pid, strategy, primary)
+            } else {
+                self.governor_promotion_for_board(g, pid, strategy, primary)
+            };
+            if let Some(promotion) = primary_promo {
                 if g.apply(
                     pid,
                     &Action::PromoteGovernor {
@@ -930,8 +935,12 @@ impl AdvancedAi {
             }
 
             let next_promotion = priority.iter().find_map(|governor| {
-                self.governor_promotion_for_board(g, pid, strategy, governor)
-                    .map(|promotion| ((*governor).to_string(), promotion))
+                let promo = if self.governor_titles_buy_high_value_posts {
+                    self.core_governor_promotion_for_board(g, pid, strategy, governor)
+                } else {
+                    self.governor_promotion_for_board(g, pid, strategy, governor)
+                };
+                promo.map(|promotion| ((*governor).to_string(), promotion))
             });
             if let Some((governor, promotion)) = next_promotion {
                 if g.apply(
@@ -955,27 +964,46 @@ impl AdvancedAi {
                     })
                     .flatten()
             });
-            let Some((governor, city)) = appointment else {
-                break;
-            };
-            let where_ = g
-                .cities
-                .get(&city)
-                .map(|city| city.name.clone())
-                .unwrap_or_else(|| format!("city {city}"));
-            if g.apply(
-                pid,
-                &Action::AppointGovernor {
-                    governor: Name::new(&governor),
-                    city,
-                },
-            )
-            .is_err()
-            {
-                break;
+            if let Some((governor, city)) = appointment {
+                let where_ = g
+                    .cities
+                    .get(&city)
+                    .map(|city| city.name.clone())
+                    .unwrap_or_else(|| format!("city {city}"));
+                if g.apply(
+                    pid,
+                    &Action::AppointGovernor {
+                        governor: Name::new(&governor),
+                        city,
+                    },
+                )
+                .is_ok()
+                {
+                    think!(self.journal(), Government, Decision, "Posting {} to {where_}", plain(&governor);
+                           "the city the {} plan gets most from", plan.strategy.as_str());
+                    continue;
+                }
             }
-            think!(self.journal(), Government, Decision, "Posting {} to {where_}", plain(&governor);
-                   "the city the {} plan gets most from", plan.strategy.as_str());
+            if self.governor_titles_buy_high_value_posts {
+                let fallback_promotion = priority.iter().find_map(|governor| {
+                    self.governor_promotion_for_board(g, pid, strategy, governor)
+                        .map(|promotion| ((*governor).to_string(), promotion))
+                });
+                if let Some((governor, promotion)) = fallback_promotion {
+                    if g.apply(
+                        pid,
+                        &Action::PromoteGovernor {
+                            governor: Name::new(&governor),
+                            promotion: Name::new(&promotion),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+            break;
         }
 
         self.relocate_governors_for_payoff(g, pid, plan);
