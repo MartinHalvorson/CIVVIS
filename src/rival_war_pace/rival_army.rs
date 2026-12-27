@@ -33,6 +33,20 @@
 //! **A duel has its own army (2026-12-26).** With two civilizations the chair
 //! keeps [`DUEL_ARMY`]: read off the six-player tables it had 40% more than the
 //! live rival at King to turn 100.
+//!
+//! **A soldier our seat kills is missed for ten turns (2026-12-26).** A chair
+//! under the live army turned every city's build into a soldier and bought more,
+//! so it was back within the decade. `tools/rhai_refill.py` reads a rival's army
+//! over the live curve before a decade, at its end and ten turns on, by the
+//! soldiers our seat killed in it. Over 96 Deity games a chair that lost six or
+//! more (8.5 on average) stood 2% under the chairs that lost none at the decade's
+//! end and 5% over them ten turns on. A live RHAI v5 rival (46 six-player Deity
+//! games) stood 18% and 8% under after six or more (7.0, 12 decades), and 7% and
+//! 9% under after three to five (3.7, 31 decades). So a chair now stays short of
+//! the live army by the soldiers the measured seats killed, and [`LIVE_REFILL`]
+//! of what it is short comes back a turn. See [`Losses`].
+use std::collections::BTreeMap;
+
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -204,9 +218,69 @@ pub fn army(g: &Game, pid: usize) -> f64 {
     g.military_power(pid) - g.players[pid].gold.max(0.0) * GOLD_IN_POWER
 }
 
+/// The share of what a chair is short of the live army, for soldiers the
+/// measured seats killed, that comes back in a turn. Kills spread over a decade
+/// leave 71% of themselves at its end and 31% ten turns on. Live, seven kills
+/// of a rival's 25 soldiers left 18% and 8% of its army missing; at this rate
+/// that is 19% and 8%.
+pub const LIVE_REFILL: f64 = 0.08;
+
+/// The least of the live army a chair's losses leave it wanting. The live
+/// rivals our seat killed six or more soldiers of in a decade ended it at 66%
+/// of the live curve.
+const LEAST_OF_LIVE: f64 = 0.4;
+
+/// What a chair is short of the live army for the soldiers the measured seats
+/// killed. See the module.
+#[derive(Clone, Debug, Default)]
+pub struct Losses {
+    /// The chair's soldiers lost to majors, at its last turn.
+    lost: u32,
+    /// Each measured seat's kills, at the chair's last turn.
+    killed: BTreeMap<usize, u32>,
+    /// The strength it is short.
+    owed: f64,
+}
+
+impl Losses {
+    /// The strength the chair is short of the live army.
+    pub fn owed(&self) -> f64 {
+        self.owed
+    }
+
+    /// Take this turn's share back and add the soldiers the measured seats
+    /// killed since the chair's last turn, each at `a_soldier`.
+    ///
+    /// The engine counts a seat's kills and a seat's losses to majors, not who
+    /// killed whom. The chair's losses count while it is at war with a measured
+    /// seat, as far as those seats killed that many of anyone's soldiers.
+    fn settle(&mut self, g: &Game, pid: usize, targets: &[usize], a_soldier: f64) {
+        let lost_now = g.combat_ledger(pid).units_lost_to_majors;
+        let lost = lost_now.saturating_sub(self.lost);
+        self.lost = lost_now;
+        let mut killed = 0;
+        for &target in targets {
+            if target == pid || target >= g.players.len() {
+                continue;
+            }
+            let now = g.combat_ledger(target).units_killed;
+            let before = self.killed.insert(target, now).unwrap_or(now);
+            if g.is_at_war(pid, target) {
+                killed += now.saturating_sub(before);
+            }
+        }
+        self.owed = self.owed * (1.0 - LIVE_REFILL) + f64::from(lost.min(killed)) * a_soldier;
+    }
+}
+
+/// The army a chair that is `owed` short for its losses wants of the `live` one.
+fn wanted(live: f64, owed: f64) -> f64 {
+    (live - owed).max(live * LEAST_OF_LIVE)
+}
+
 /// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
-/// the module.
-pub fn keep(g: &mut Game, pid: usize, seed: u64) {
+/// the module. `targets` are the measured seats.
+pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &[usize]) {
     let order = g.difficulty_spec().order;
     let (want, most) = if is_a_duel(g) {
         let most = in_a_duel(&DUEL_SOLDIERS, order, g.turn);
@@ -218,6 +292,14 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) {
         (live_army(order, g.turn), live_soldiers(order, g.turn))
     };
     let mix = super::rival_cities::follows(g);
+    // The live refill was read where the live curves were: elsewhere a chair
+    // is back at once, as before.
+    let want = if mix {
+        losses.settle(g, pid, targets, want / most.max(1) as f64);
+        wanted(want, losses.owed)
+    } else {
+        want
+    };
     if hold_to(g, pid, most, mix) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
@@ -513,7 +595,7 @@ mod tests {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
         let before = (army(&g, 1), g.player_unit_ids(1).len());
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(army(&g, 1) > before.0, "{} -> {}", before.0, army(&g, 1));
         assert!(g.player_unit_ids(1).len() > before.1);
         assert!(g.players[1].gold < 1_000.0);
@@ -541,7 +623,7 @@ mod tests {
                 .filter(|unit| unit.owner == 1 && unit.kind == kind)
                 .count()
         };
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert_eq!(count(&g, "scout"), 3, "Scouts go last");
         assert_eq!(count(&g, "swordsman"), 3);
         assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
@@ -651,13 +733,19 @@ mod tests {
         assert!(army(&g, 1) < live_army(7, 50));
         g.players[1].gold = 0.0;
         let mut strong = g.clone();
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(trains(&g), "the number is there, the strength is not");
 
         for _ in 0..live_soldiers(7, 50) {
             strong.spawn_unit("knight", 1, home);
         }
-        keep(&mut strong, 1, front_line_seed());
+        keep(
+            &mut strong,
+            1,
+            front_line_seed(),
+            &mut Losses::default(),
+            &[0],
+        );
         assert!(!trains(&strong), "it has both");
     }
 
@@ -670,7 +758,145 @@ mod tests {
         raise_to(&mut g, 1, 7, has, false);
         assert_eq!(g.player_unit_ids(1).len(), before);
         assert_eq!(g.players[1].gold, 1_000.0);
-        keep(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed(), &mut Losses::default(), &[0]);
         assert!(g.players[1].gold < 1_000.0, "short of the live army");
+    }
+
+    /// Chair 1 with a city on turn `turn` of a game of the live curves, at war
+    /// with the measured seat 0.
+    fn a_war_on_the_live_curves(turn: u32) -> Game {
+        let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        assert!(super::super::rival_cities::follows(&g));
+        g.current = 1;
+        let settler = g
+            .player_unit_ids(1)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("fixture: a settler");
+        g.apply(1, &Action::FoundCity { unit: settler })
+            .expect("fixture: a city");
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for unit in g.player_unit_ids(1) {
+            let _ = crate::hex::neighbors(home)
+                .into_iter()
+                .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
+        }
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("fixture: a war on the measured seat");
+        g.turn = turn;
+        g
+    }
+
+    #[test]
+    fn a_chair_owes_the_soldiers_the_seat_killed_and_a_share_comes_back_a_turn() {
+        let mut g = a_war_on_the_live_curves(50);
+        let mut losses = Losses::default();
+        losses.settle(&g, 1, &[0], 25.0);
+        assert_eq!(losses.owed(), 0.0, "nothing lost yet");
+        g.players[1].combat_ledger.units_lost_to_majors = 3;
+        g.players[0].combat_ledger.units_killed = 3;
+        losses.settle(&g, 1, &[0], 25.0);
+        assert_eq!(losses.owed(), 75.0);
+        losses.settle(&g, 1, &[0], 25.0);
+        assert!((losses.owed() - 75.0 * (1.0 - LIVE_REFILL)).abs() < 1e-9);
+        // Ten turns on over two fifths is still missing.
+        for _ in 0..9 {
+            losses.settle(&g, 1, &[0], 25.0);
+        }
+        let left = losses.owed() / 75.0;
+        assert!((0.40..0.47).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn only_the_soldiers_the_seat_killed_in_a_war_with_it_are_owed() {
+        let mut g = a_war_on_the_live_curves(50);
+        let mut losses = Losses::default();
+        losses.settle(&g, 1, &[0], 25.0);
+        // Lost to another chair: the seat killed no one.
+        g.players[1].combat_ledger.units_lost_to_majors = 2;
+        losses.settle(&g, 1, &[0], 25.0);
+        assert_eq!(losses.owed(), 0.0);
+        // The seat killed five of anyone's soldiers and the chair lost one more.
+        g.players[1].combat_ledger.units_lost_to_majors = 3;
+        g.players[0].combat_ledger.units_killed = 5;
+        losses.settle(&g, 1, &[0], 25.0);
+        assert_eq!(losses.owed(), 25.0);
+        // At peace the seat's kills are not this chair's soldiers.
+        let mut peace = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        let mut losses = Losses::default();
+        losses.settle(&peace, 1, &[0], 25.0);
+        peace.players[1].combat_ledger.units_lost_to_majors = 2;
+        peace.players[0].combat_ledger.units_killed = 2;
+        losses.settle(&peace, 1, &[0], 25.0);
+        assert_eq!(losses.owed(), 0.0);
+    }
+
+    #[test]
+    fn a_chair_wants_the_live_army_less_what_it_owes_and_never_under_its_floor() {
+        assert_eq!(wanted(600.0, 0.0), 600.0);
+        assert_eq!(wanted(600.0, 150.0), 450.0);
+        assert_eq!(wanted(600.0, 5_000.0), 600.0 * LEAST_OF_LIVE);
+    }
+
+    #[test]
+    fn a_chair_that_owes_its_shortfall_trains_no_soldier_for_it() {
+        // Fifteen Swordsmen on turn 50: over four fifths of the live army.
+        let fixture = || {
+            let mut g = a_war_on_the_live_curves(50);
+            g.players[1].gold = 1_000.0;
+            let home = g.cities[&g.player_city_ids(1)[0]].pos;
+            for _ in 0..15 {
+                g.spawn_unit("swordsman", 1, home);
+            }
+            g
+        };
+        let live = live_army(7, 50);
+        let held = army(&fixture(), 1);
+        assert!(held > 0.7 * live && held < 0.95 * live, "{held} of {live}");
+        let arming = |g: &Game| {
+            let city = g.player_city_ids(1)[0];
+            matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
+                if g.rules.units[*unit].class == "military")
+        };
+
+        let mut short = fixture();
+        let units = short.player_unit_ids(1).len();
+        keep(
+            &mut short,
+            1,
+            front_line_seed(),
+            &mut Losses::default(),
+            &[0],
+        );
+        assert!(
+            short.player_unit_ids(1).len() > units || arming(&short),
+            "a chair under the live army arms"
+        );
+
+        let mut owing = fixture();
+        let mut losses = Losses {
+            owed: 0.4 * live,
+            ..Losses::default()
+        };
+        keep(&mut owing, 1, front_line_seed(), &mut losses, &[0]);
+        assert_eq!(owing.player_unit_ids(1).len(), units, "it buys no soldier");
+        assert!(!arming(&owing), "and trains none");
+        assert!((losses.owed() - 0.4 * live * (1.0 - LIVE_REFILL)).abs() < 1e-9);
+
+        // Outside the live curves the chair is back at once, as before.
+        let mut duel = chair_with_a_city(50);
+        duel.players[1].gold = 1_000.0;
+        let before = duel.player_unit_ids(1).len();
+        let mut losses = Losses {
+            owed: 5_000.0,
+            ..Losses::default()
+        };
+        keep(&mut duel, 1, front_line_seed(), &mut losses, &[0]);
+        assert!(duel.player_unit_ids(1).len() > before);
+        assert_eq!(losses.owed(), 5_000.0, "the debt is not read there");
     }
 }
