@@ -5484,11 +5484,27 @@ fn host_menus_from(
     out
 }
 
+/// Whether the board has the plot that queued work is to stand on. Work without one
+/// is left out: whoever reads the queue takes the tile for granted.
+fn queued_on_the_board(map: &crate::world::WorldMap, item: &crate::game::Item) -> bool {
+    use crate::game::Item;
+    match item {
+        Item::District { pos, .. } | Item::Wonder { pos, .. } | Item::Repair { pos, .. } => {
+            map.tiles.contains_key(pos)
+        }
+        _ => true,
+    }
+}
+
 /// The queue behind the head, translated. A district row has no plot until it
 /// is the head (`ProductionHelper.lua`: "invalid coordinates for everything
 /// but the head node"), so it needs one of the city's placed districts to name
 /// it and is otherwise dropped rather than planted on invented ground.
-fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::game::Item> {
+fn host_queue_tail(
+    rules: &crate::rules::Rules,
+    map: &crate::world::WorldMap,
+    city: &StateCity,
+) -> Vec<crate::game::Item> {
     let centre = Some(crate::hex::offset_to_axial(city.x, city.y));
     city.queue
         .as_deref()
@@ -5506,6 +5522,7 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
                 (item, _) => item,
             })
         })
+        .filter(|item| queued_on_the_board(map, item))
         .collect()
 }
 
@@ -8773,6 +8790,7 @@ pub fn rebuild_from_state(
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
                 .map(center_work_is_a_repair)
+                .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
                         built.queue.push(item);
@@ -8780,7 +8798,7 @@ pub fn rebuild_from_state(
                 }
                 // The queue behind the head, so a Settler two places back reads
                 // as coming rather than as absent.
-                for queued in host_queue_tail(&game.rules, city) {
+                for queued in host_queue_tail(&game.rules, &game.map, city) {
                     if !built.queue.contains(&queued) {
                         built.queue.push(queued);
                     }
@@ -10536,7 +10554,8 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair);
+                .map(center_work_is_a_repair)
+                .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
                 apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
@@ -10565,7 +10584,7 @@ impl LiveMirror {
                     if let Some(item) = queued {
                         live.queue.push(item);
                     }
-                    for queued in host_queue_tail(&self.game.rules, city) {
+                    for queued in host_queue_tail(&self.game.rules, &self.game.map, city) {
                         if !live.queue.contains(&queued) {
                             live.queue.push(queued);
                         }
