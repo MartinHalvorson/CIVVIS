@@ -2010,7 +2010,7 @@ fn barbarian_scout_takes_the_settler_beside_it() {
 
 #[test]
 fn barbarian_scouts_report_only_cities_they_can_really_see() {
-    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true).with_opening_camps();
+    let mut game = Game::new_full(1, 26, 16, 88_103, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();

@@ -266,7 +266,7 @@ def build(target: Path) -> Path:
                                   base + install.installed_lua(src.read_text(encoding="utf-8")))
         else:
             shutil.copy2(src, target / src.name)
-    agent = install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8"))
+    agent = install.agent_body()
     context = (install.MOD_SOURCE / "CivvisControlAgent.xml").read_text(encoding="utf-8")
     for seat in CONTEXT_SEATS:
         name = install.HOTSEAT_AGENT.format(seat=seat)

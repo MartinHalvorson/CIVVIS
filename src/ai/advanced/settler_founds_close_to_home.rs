@@ -33,6 +33,23 @@
 //!
 //! With the gene off nothing changes.
 //!
+//! ## `near-home-walk-keeps-out-of-reach`
+//!
+//! The walk stops for a soldier *beside* the next tile, and a raider takes a
+//! Settler from two tiles off or more. Paired on 77 whole Deity games against
+//! the RHAI v5 field (2026-12-26, the first block of the rule's screen) the
+//! seat lost 0.44 Settlers a game to barbarians with the rule and 0.22
+//! without it (z 2.6), where the rule halved the Settlers a rival took (0.25
+//! against 0.49) and founded as many cities.
+//!
+//! Under this second gene the walk takes no step onto a tile a raider in
+//! sight could take next turn ([`AdvancedAi::barbarian_reach`], the reach the
+//! cautious routine reads). Two things are left open: a tile a city or the
+//! Settler's own guard holds, and the site itself when the Settler arrives
+//! with movement left and so founds before the raider moves. A walk with no
+//! open tile nearer to the site goes to the cautious routine, which calls a
+//! guard or steps back. Off, the walk is as it merged.
+//!
 //! ## `near-home-walk-brings-its-guard`
 //!
 //! **The finding.** The walk moves the Settler and nothing else, and a
@@ -53,9 +70,18 @@
 //! the walk is as it merged.
 //!
 //! With the gene off nothing changes.
+//!
+//! **The two together.** The out-of-reach test runs before the guard has
+//! moved, so on its own reading a tile a raider could take is closed even
+//! when the guard is about to stand on it. With both genes on, a tile the
+//! guard at hand steps to first counts as open when that guard would hold
+//! it: healthy, and not outmatched by a hostile in sight, the measure the
+//! cautious routine holds a stacked guard to. If the guard's step then
+//! fails, the Settler does not take a step that was open only for it.
 
+use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
-use super::{AdvancedAi, SiteForecast};
+use super::{AdvancedAi, SiteForecast, STACKED_GUARD_MIN_HP};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::world::TileBits;
@@ -139,18 +165,98 @@ impl AdvancedAi {
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
     }
 
+    /// `near-home-walk-keeps-out-of-reach`: whether the walk may step from
+    /// `at` to `to`. No raider in sight can take the tile next turn, or a city
+    /// or the Settler's guard holds it, or it is the site and the Settler
+    /// arrives with the movement to found. Under
+    /// `near-home-walk-brings-its-guard` as well, a tile the guard steps to
+    /// first and can hold is open too.
+    fn close_to_home_step_keeps_out_of_reach(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        (at, to, site): (Pos, Pos, Pos),
+        reach: &BarbarianReach,
+    ) -> bool {
+        self.close_to_home_step_is_open_alone(g, pid, uid, (at, to, site), reach)
+            || self.close_to_home_guard_holds_the_step(g, pid, uid, (at, to))
+    }
+
+    /// The part of the test above that asks nothing of the guard's step.
+    fn close_to_home_step_is_open_alone(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        (at, to, site): (Pos, Pos, Pos),
+        reach: &BarbarianReach,
+    ) -> bool {
+        self.civilian_safe_at(g, pid, uid, to, reach)
+            || (to == site && g.units[&uid].moves_left - g.step_cost_for(uid, at, to) > 1e-9)
+    }
+
+    /// `near-home-walk-brings-its-guard`: the guard bound to this Settler,
+    /// when it stands on the Settler's tile `at` and can step to `to`.
+    fn close_to_home_guard_at_hand(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        (at, to): (Pos, Pos),
+    ) -> Option<u32> {
+        if !self.near_home_walk_brings_its_guard {
+            return None;
+        }
+        let guard = self.settler_guards.get(&uid).copied()?;
+        let stands_here = g
+            .units
+            .get(&guard)
+            .is_some_and(|unit| unit.owner == pid && unit.pos == at && unit.moves_left > 0.0);
+        (stands_here && g.can_move(guard, to)).then_some(guard)
+    }
+
+    /// The two walk genes together: the guard at hand would hold `to` for the
+    /// Settler, by the measure the cautious routine holds a stacked guard to
+    /// (healthy, and not outmatched by a hostile in sight).
+    fn close_to_home_guard_holds_the_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        (at, to): (Pos, Pos),
+    ) -> bool {
+        self.close_to_home_guard_at_hand(g, pid, uid, (at, to))
+            .and_then(|guard| g.units.get(&guard))
+            .is_some_and(|unit| {
+                !self.settler_guard_holds_on()
+                    || (unit.hp >= STACKED_GUARD_MIN_HP
+                        && !self.guard_outmatched_at(
+                            g,
+                            pid,
+                            unit,
+                            to,
+                            &self.battlefront_visibility(g, pid),
+                        ))
+            })
+    }
+
     /// The next tile of the walk: the route's, or another one nearer to the
-    /// site when a hostile soldier stands beside that one.
+    /// site when a hostile soldier stands beside that one or `allowed`
+    /// refuses it.
     fn close_to_home_next_tile(
         g: &Game,
         pid: usize,
         uid: u32,
         site: Pos,
         visible: &TileBits,
+        allowed: impl Fn(Pos) -> bool,
     ) -> Option<Pos> {
         let at = g.units[&uid].pos;
         let open = |pos: &Pos| {
-            g.can_move(uid, *pos) && !Self::raider_in_sight_beside(g, pid, *pos, visible)
+            g.can_move(uid, *pos)
+                && !Self::raider_in_sight_beside(g, pid, *pos, visible)
+                && allowed(*pos)
         };
         g.route_step(uid, site, 0).filter(open).or_else(|| {
             let left = g.wdist(at, site);
@@ -216,10 +322,34 @@ impl AdvancedAi {
                 return (self.founds_close_to_home(g, pid, uid, site) || walked).then_some(true);
             }
             let visible = self.battlefront_visibility(g, pid);
-            let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible) else {
+            let reach = self
+                .near_home_walk_keeps_out_of_reach
+                .then(|| self.barbarian_reach(g, pid, at, REACH_SCAN_RADIUS));
+            let allowed = |to: Pos| {
+                reach.as_ref().is_none_or(|reach| {
+                    self.close_to_home_step_keeps_out_of_reach(g, pid, uid, (at, to, site), reach)
+                })
+            };
+            let Some(to) = Self::close_to_home_next_tile(g, pid, uid, site, &visible, allowed)
+            else {
+                let in_reach = reach.is_some()
+                    && Self::close_to_home_next_tile(g, pid, uid, site, &visible, |_| true)
+                        .is_some();
+                if in_reach {
+                    think!(self.journal(), Expansion, Detail,
+                           "Settler stops its walk home short of a raider's reach";
+                           "near-home-walk-keeps-out-of-reach: every tile nearer to {site:?} \
+                            could be taken next turn"; at);
+                }
                 break;
             };
-            self.close_to_home_guard_steps_first(g, pid, uid, (at, to));
+            let needs_its_guard = reach.as_ref().is_some_and(|reach| {
+                !self.close_to_home_step_is_open_alone(g, pid, uid, (at, to, site), reach)
+            });
+            let guarded = self.close_to_home_guard_steps_first(g, pid, uid, (at, to));
+            if needs_its_guard && !guarded {
+                break;
+            }
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 break;
             }
@@ -237,19 +367,9 @@ impl AdvancedAi {
         uid: u32,
         (at, to): (Pos, Pos),
     ) -> bool {
-        if !self.near_home_walk_brings_its_guard {
-            return false;
-        }
-        let Some(guard) = self.settler_guards.get(&uid).copied() else {
+        let Some(guard) = self.close_to_home_guard_at_hand(g, pid, uid, (at, to)) else {
             return false;
         };
-        let stands_here = g
-            .units
-            .get(&guard)
-            .is_some_and(|unit| unit.owner == pid && unit.pos == at && unit.moves_left > 0.0);
-        if !stands_here || !g.can_move(guard, to) {
-            return false;
-        }
         if g.apply(pid, &Action::Move { unit: guard, to }).is_err() {
             return false;
         }
