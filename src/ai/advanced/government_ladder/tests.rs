@@ -350,7 +350,7 @@ fn religious_target_in_recovery_upgrades_out_of_theocracy_while_peaceful_religio
     ]);
     g.players[0].government = Some("theocracy".to_string());
     g.players[0].faith = 1_200.0;
-    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Religious);
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
 
     // At peace with Religious Victory enabled and an active religion, stay in Theocracy.
     let mut peaceful = g.clone();
