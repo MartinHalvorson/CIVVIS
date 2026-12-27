@@ -79,6 +79,11 @@ impl Game {
         if losers.is_empty() || !self.led_by_default(owner, "Poland", "LEADER_JADWIGA") {
             return;
         }
+        // The faith is the one most of Poland's cities follow, but the game first asks
+        // that Jadwiga has founded one of her own (`0xae0158`).
+        if self.players[owner].religion.is_none() {
+            return;
+        }
         let Some(religion) = self.majority_religion_of(owner).map(str::to_string) else {
             return;
         };

@@ -63,6 +63,15 @@ fn a_culture_bomb_takes_a_rivals_land_and_what_was_started_there() {
         });
     g.cities.get_mut(&theirs).unwrap().queue = vec![work];
     g.map.tiles.get_mut(&open[1]).unwrap().district = Some(campus);
+    let mut park = g.clone();
+    let tile = park.map.tiles.get_mut(&open[2]).unwrap();
+    tile.improvement = Some(crate::name!("national_park"));
+    park.culture_bomb(ours, center, true);
+    assert_eq!(
+        park.map.tiles[&open[2]].owner_city,
+        Some(theirs),
+        "a National Park stays whole"
+    );
 
     g.culture_bomb(ours, center, true);
 

@@ -243,6 +243,9 @@ pub(super) const RELIGIOUS_COMBAT_RADIUS: i32 = 6;
 /// it evangelizes a belief or launches the Inquisition. A Lavra's or an
 /// Orator's extra charges are above it.
 pub(super) const APOSTLE_UNSPENT_CHARGES: i32 = 3;
+/// `RELIGION_SPREAD_STRENGTH_PERCENTAGE` over 100: what a point of Religious Strength
+/// spreads.
+const SPREAD_PER_STRENGTH: f64 = 2.0;
 
 impl Game {
     /// What the host's banner showed of `religion` in city `cid`: its lifetime
@@ -878,10 +881,11 @@ impl Game {
             }
         }
         let sacred_places = yield_per_wonder_city * wonder_cities;
-        // `PerXItems`: one for each full group.
+        // `PerXItems` is a share, not a full group: World Church went up a quarter
+        // of a Culture with each follower in the logs (`0x9fe268` divides in 256ths).
         let groups = |size: f64| {
             if size > 0.0 {
-                (foreign_followers / size).floor()
+                foreign_followers / size
             } else {
                 0.0
             }
@@ -903,15 +907,15 @@ impl Game {
             // game's forms belong to `mods/standard-rules` and
             // `mods/rise-and-fall`, which set them.
             gold: gold_per_city * following
-                + (gold_per_followers * followers).floor()
+                + gold_per_followers * followers
                 + gold_per_commercial_hub * commercial_hubs
                 + sacred_places,
-            culture: (culture_per_followers * followers).floor()
-                + (culture_per_foreign_followers * foreign_followers).floor()
+            culture: culture_per_followers * followers
+                + culture_per_foreign_followers * foreign_followers
                 + groups(foreign_followers_per_culture)
                 + culture_per_theater_square * theater_squares
                 + sacred_places,
-            science: (science_per_followers * followers).floor()
+            science: science_per_followers * followers
                 + groups(foreign_followers_per_science)
                 + science_per_campus * campuses
                 + sacred_places,
@@ -1673,17 +1677,18 @@ impl Game {
         self.enter_tile(uid, target);
     }
 
-    /// The wounded a Guru can heal from where it stands: its owner's religious units of its
-    /// own religion, itself among them.
+    /// The wounded a Guru can heal from where it stands: every religious unit of its
+    /// own religion within a tile, whoever owns it (`0xbd6850`), itself among them.
     pub(super) fn patients_of(&self, guru: &Unit) -> Vec<u32> {
-        self.player_unit_ids(guru.owner)
+        self.wdisk(guru.pos, 1)
             .into_iter()
+            .flat_map(|tile| self.unit_ids_at(tile).iter().copied())
             .filter(|id| {
-                let other = &self.units[id];
-                other.hp < 100
-                    && other.religion == guru.religion
-                    && self.rules.units[other.kind].class == "religious"
-                    && self.wdist(guru.pos, other.pos) <= 1
+                self.units.get(id).is_some_and(|other| {
+                    other.hp < 100
+                        && other.religion == guru.religion
+                        && self.rules.units[other.kind].class == "religious"
+                })
             })
             .collect()
     }
@@ -1731,17 +1736,45 @@ impl Game {
             && owner.counters.get("inquisition").copied().unwrap_or(0) == 0
     }
 
-    /// Where `pid`'s Apostle may launch the Inquisition: at the Holy City or
-    /// one tile from it, or on its Holy Site however far out that lies.
-    pub(super) fn is_an_inquisition_seat(&self, pid: usize, pos: Pos) -> bool {
-        let holy = self.players[pid].holy_city;
-        holy.and_then(|cid| self.cities.get(&cid))
-            .is_some_and(|city| {
-                let site = |(kind, sites): &(Name, Vec<Pos>)| {
-                    sites.contains(&pos) && self.district_family(*kind) == crate::name!("holy_site")
-                };
-                self.wdist(pos, city.pos) <= 1 || city.districts.0.iter().any(site)
-            })
+    /// Whether `unit` stands on a tile its owner holds, which is all the game asks
+    /// of the ground under an Apostle that launches the Inquisition or evangelizes
+    /// a belief (`0xbcdac0`, `0xbca8a8`).
+    pub(super) fn stands_on_own_land(&self, unit: &Unit) -> bool {
+        (self.city_with_land(unit.pos)).is_some_and(|city| city.owner == unit.owner)
+    }
+
+    /// The city an Inquisitor of `pid` on `ground` would clear of heresy: one of
+    /// theirs, under it or on one of the six tiles around (`0xbdaa20`).
+    pub(super) fn heresy_city(&self, pid: usize, ground: Pos) -> Option<u32> {
+        self.city_at(ground)
+            .into_iter()
+            .chain(
+                self.nbrs(ground)
+                    .into_iter()
+                    .filter_map(|tile| self.city_at(tile)),
+            )
+            .find(|city| self.cities[city].owner == pid)
+    }
+
+    /// Remove Heresy takes the other religions' pressure away and then adds
+    /// `inquisitor`'s own, as a Missionary's spread does: both are one function
+    /// (`0xbda3a4`), twice the Religious Strength less a point for each it has lost.
+    pub(super) fn remove_heresy_from(&mut self, cid: u32, inquisitor: &Unit, religion: &str) {
+        let left = self.heresy_left(inquisitor.owner);
+        let lost = f64::from(100 - inquisitor.hp.clamp(0, 100));
+        let strength = self.rules.units[inquisitor.kind].religious_strength;
+        let added = (strength * SPREAD_PER_STRENGTH - lost).max(0.0);
+        // Pressure read off a host's banner is a marker, not a sum (`do_spread`).
+        let counted = !self.observed_city_religion_markers.contains(&cid);
+        let rows = &mut self.cities.get_mut(&cid).unwrap().pressure;
+        for (name, pressure) in rows.iter_mut() {
+            if name != religion {
+                *pressure *= left;
+            }
+        }
+        if counted {
+            *rows.entry(religion.to_string()).or_insert(0.0) += added;
+        }
     }
 
     pub(super) fn inquisition_costs_one_charge(&self, pid: usize) -> bool {
@@ -1762,6 +1795,9 @@ impl Game {
             || self.religion_belief_count(pid) >= 4
         {
             return Err("Apostle cannot evangelize another belief".into());
+        }
+        if !self.stands_on_own_land(&apostle) {
+            return Err("Apostle must stand in its owner's territory".into());
         }
         if !self.belief_class_open(&self.players[pid].religion_beliefs, belief) {
             return Err("no open belief class for that belief".into());

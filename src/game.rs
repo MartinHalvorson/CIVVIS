@@ -14348,15 +14348,9 @@ impl Game {
             .clone()
             .ok_or_else(|| "Inquisitor has no religion".to_string())?;
         let cid = self
-            .city_at(inquisitor.pos)
-            .filter(|cid| self.cities[cid].owner == pid)
-            .ok_or_else(|| "Remove Heresy requires a friendly City Center".to_string())?;
-        let left = self.heresy_left(pid);
-        for (name, pressure) in self.cities.get_mut(&cid).unwrap().pressure.iter_mut() {
-            if *name != religion {
-                *pressure *= left;
-            }
-        }
+            .heresy_city(pid, inquisitor.pos)
+            .ok_or_else(|| "Remove Heresy requires one of our cities within a tile".to_string())?;
+        self.remove_heresy_from(cid, &inquisitor, &religion);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.charges -= 1;
         unit.moves_left = 0.0;
@@ -14373,8 +14367,8 @@ impl Game {
         if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
-        if !self.is_an_inquisition_seat(pid, apostle.pos) {
-            return Err("Apostle must be at its Holy City or its Holy Site".into());
+        if !self.stands_on_own_land(&apostle) {
+            return Err("Apostle must stand in its owner's territory".into());
         }
         // "These uses consume the Apostle", except under the Dark Age card,
         // where the launch is one charge and the Apostle stays, spent for the
@@ -14394,126 +14388,6 @@ impl Game {
             Some("MOMENT_INQUISITION_LAUNCHED_FIRST_IN_WORLD"),
         );
         Ok(())
-    }
-
-    /// Passive spread: cities pressure other cities within ten tiles, while
-    /// active Trade Routes exchange additional pressure per turn — 1 to the
-    /// route's destination and 0.5 back to its origin.
-    #[inline(never)]
-    fn process_pressure(&mut self, pid: usize) {
-        if !self.cities.values().any(|c| !c.pressure.is_empty()) {
-            return;
-        }
-        let sources: Vec<(Pos, String, f64, i32, usize)> = self
-            .cities
-            .values()
-            .filter_map(|c| {
-                self.city_religion(c).map(|r| {
-                    let strength = self.passive_pressure_base(c, r)
-                        * (1.0 + self.belief_pressure_pct(c, r) / 100.0)
-                        * (1.0
-                            + (self.governor_effect(
-                                c.owner,
-                                c.id,
-                                crate::name!("religious_pressure_pct"),
-                            ) + self.city_active_project_effect(c, "religious_pressure_pct"))
-                                / 100.0);
-                    let range = self.pressure_range(c, r);
-                    (c.pos, r.to_string(), strength, range, c.owner)
-                })
-            })
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let targets: Vec<u32> = self.player_city_ids(pid);
-        // Exodus of the Evangelists pays for the first time each city takes
-        // the founder's religion; only `targets` receive pressure below.
-        let before = self.religions_of(&targets);
-        let mut route_religions: Vec<(String, f64)> = Vec::new();
-        for cid in targets {
-            let cpos = self.cities[&cid].pos;
-            let mut passive_hits: Vec<(usize, f64)> = Vec::new();
-            for (sidx, (spos, r, amt, range, presser)) in sources.iter().enumerate() {
-                if *spos != cpos
-                    && self.wdist(*spos, cpos) <= *range
-                    && !self.city_ignores_foreign_religion(&self.cities[&cid], r)
-                    && !self.religious_alliance_blocks_pressure(&self.cities[&cid], r)
-                {
-                    let allied = self.allied_pressure(*presser, &self.cities[&cid]);
-                    passive_hits.push((sidx, *amt * allied));
-                }
-            }
-            if !passive_hits.is_empty() {
-                let city = self.cities.get_mut(&cid).unwrap();
-                for (sidx, amt) in passive_hits {
-                    let r = &sources[sidx].1;
-                    if let Some(v) = city.pressure.get_mut(r.as_str()) {
-                        *v += amt;
-                    } else {
-                        city.pressure.insert(r.clone(), amt);
-                    }
-                }
-            }
-            if !self.routes.is_empty() {
-                let to_origin = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_origin;
-                let to_destination = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_destination;
-                route_religions.clear();
-                for route in &self.routes {
-                    // A route is directional: the shipped
-                    // RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_DESTINATION is
-                    // 1.0 and _FOR_ORIGIN is 0.5, so the city the trader
-                    // travels *to* takes twice the pressure the origin does.
-                    let (other, share) = if route.origin == cid {
-                        (route.dest, to_origin)
-                    } else if route.dest == cid {
-                        (route.origin, to_destination)
-                    } else {
-                        continue;
-                    };
-                    if let Some(city) = self.cities.get(&other) {
-                        if let Some(religion) = self.city_religion(city) {
-                            let amt = share
-                                * self.leader_route_pressure(route.owner)
-                                * self.allied_pressure(city.owner, &self.cities[&cid]);
-                            route_religions.push((religion.to_string(), amt));
-                        }
-                    }
-                }
-                if !route_religions.is_empty() {
-                    let mut accepted: Vec<(usize, f64)> = Vec::new();
-                    for (ridx, (religion, amount)) in route_religions.iter().enumerate() {
-                        if self.city_ignores_foreign_religion(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        if self.religious_alliance_blocks_pressure(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        accepted.push((ridx, *amount));
-                    }
-                    if !accepted.is_empty() {
-                        let city = self.cities.get_mut(&cid).unwrap();
-                        for (ridx, amount) in accepted {
-                            let religion = &route_religions[ridx].0;
-                            if let Some(v) = city.pressure.get_mut(religion.as_str()) {
-                                *v += amount;
-                            } else {
-                                city.pressure.insert(religion.clone(), amount);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        self.award_conversion_era_score(&before);
-        self.answer_for_turned_holy_cities(&before);
-        self.check_religious_victory();
     }
 
     /// Religious victory: "make your Religion the predominant Religion for

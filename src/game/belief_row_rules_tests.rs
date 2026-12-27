@@ -73,10 +73,12 @@ fn cross_cultural_dialogue_counts_followers_at_home() {
     game.cities.get_mut(&home).unwrap().pop = 8;
     let followers = game.religious_followers_in_city(&game.cities[&home], "Taoism");
     assert!(followers >= 4.0);
-    assert_eq!(
-        game.founder_belief_yields(0).science,
-        (followers / 4.0).floor()
-    );
+    assert_eq!(game.founder_belief_yields(0).science, followers / 4.0);
+    // A fifth follower is a quarter of a Science, as a logged World Church went
+    // 1, 1.25, 1.5, 1.75.
+    game.cities.get_mut(&home).unwrap().pop = 5;
+    let five = game.religious_followers_in_city(&game.cities[&home], "Taoism");
+    assert_eq!((five, game.founder_belief_yields(0).science), (5.0, 1.25));
 }
 
 #[test]
@@ -346,10 +348,10 @@ fn a_religion_is_founded_where_the_prophet_stands() {
     assert!(!game.cities[&third].pressure.contains_key(&faith));
 }
 
-/// An Apostle of December 16, 2026 launched it from the Holy Site of its Holy
-/// City, two tiles from the centre.
+/// An Apostle of December 16, 2026 launched it two tiles from the centre of its
+/// Holy City. The game asks for no more than its owner's land.
 #[test]
-fn an_inquisition_starts_at_the_holy_city_or_on_its_holy_site() {
+fn an_inquisition_starts_and_a_belief_is_evangelized_anywhere_on_own_land() {
     let (mut game, home, _) = two_cities(88_121);
     found_faith(&mut game, home, &["work_ethic", "tithe"]);
     let centre = game.cities[&home].pos;
@@ -359,8 +361,16 @@ fn an_inquisition_starts_at_the_holy_city_or_on_its_holy_site() {
         tiles
     };
     let (beside, out) = (ring(&game, 1)[0], ring(&game, 2));
-    let districts = &mut game.cities.get_mut(&home).unwrap().districts;
-    districts.insert(crate::name!("holy_site"), out[0]);
+    for pos in [out[0], out[1]] {
+        if let Some(cid) = game.map.tiles[&pos].owner_city {
+            let city = game.cities.get_mut(&cid).unwrap();
+            city.owned_tiles.retain(|tile| *tile != pos);
+        }
+        game.map.tiles.get_mut(&pos).unwrap().owner_city = None;
+    }
+    game.map.tiles.get_mut(&out[0]).unwrap().owner_city = Some(home);
+    let city = game.cities.get_mut(&home).unwrap();
+    city.owned_tiles.push(out[0]);
     for (pos, allowed) in [
         (centre, true),
         (beside, true),
@@ -371,7 +381,15 @@ fn an_inquisition_starts_at_the_holy_city_or_on_its_holy_site() {
         let apostle = faithful(&mut game, "apostle", 0, pos);
         game.units.get_mut(&apostle).unwrap().charges = 3;
         let launch = Action::LaunchInquisition { unit: apostle };
-        assert_eq!(game.legal_actions(0).contains(&launch), allowed, "{pos:?}");
-        assert_eq!(game.apply(0, &launch).is_ok(), allowed, "{pos:?}");
+        let evangelize = Action::EvangelizeBelief {
+            unit: apostle,
+            belief: crate::name!("mosque"),
+        };
+        for order in [launch, evangelize] {
+            let mut game = game.clone();
+            let legal = game.legal_actions(0).contains(&order);
+            assert_eq!(legal, allowed, "{order:?} at {pos:?}");
+            assert_eq!(game.apply(0, &order).is_ok(), allowed, "{pos:?}");
+        }
     }
 }
