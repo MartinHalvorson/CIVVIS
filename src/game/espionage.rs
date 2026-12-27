@@ -1145,8 +1145,8 @@ impl Game {
                     .filter(|state| state.city == Some(city.id))
                 {
                     state.disabled_until = state.disabled_until.max(until);
-                    state.city = None;
                 }
+                self.governors_leave(defender, city.id);
                 self.sync_governor_cities(defender);
             }
             // "Pillaging of the enemy Spaceport district", and nothing else: a

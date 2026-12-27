@@ -820,3 +820,51 @@ fn a_city_state_works_what_its_suzerain_has_discovered() {
     assert!(rate(&game) > 0.0);
     assert!(!game.resource_visible_to(1, coal), "a rival learns nothing");
 }
+
+/// The rate asked alone and asked with another kind, which is a batch.
+fn rate_both_ways(game: &Game, resource: &str) -> f64 {
+    let alone = game.strategic_resource_rate(0, resource);
+    let asked = [Name::new(resource), crate::name!("horses")];
+    let batch = game.modeled_strategic_resource_rates_batch(0, &asked);
+    assert_eq!(batch[0].1, alone, "{resource} asked with another");
+    alone
+}
+
+/// `a11900` in the installed library adds up all that one source brings and
+/// doubles the sum for Canada's cold ground.
+#[test]
+fn a_cold_source_doubles_a_cards_unit_too() {
+    let mut game = strategic_game();
+    let at = resource_tile(&game, 0);
+    set_resource_tile(&mut game, at, "iron", "mine", false);
+    let card = crate::name!("equestrian_orders");
+    game.players[0].policies.insert(card);
+    for (civ, terrain, rate) in [
+        ("Rome", "tundra", 3.0),
+        ("Canada", "plains", 3.0),
+        ("Canada", "tundra", 6.0),
+        ("Canada", "snow", 6.0),
+    ] {
+        game.players[0].civ = civ.to_string();
+        game.map.tiles.get_mut(&at).unwrap().terrain = Name::new(terrain);
+        assert_eq!(rate_both_ways(&game, "iron"), rate, "{civ} on {terrain}");
+    }
+}
+
+/// The same function counts a source under a district as it does an improved
+/// one, for the source itself and for all that is paid by the source.
+#[test]
+fn a_source_under_a_district_brings_what_an_improved_one_does() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    let site = install_test_district(&mut game, city, "holy_site");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("iron"));
+    tile.improvement = None;
+    assert_eq!(rate_both_ways(&game, "iron"), 2.0);
+    let card = crate::name!("equestrian_orders");
+    game.players[0].policies.insert(card);
+    assert_eq!(rate_both_ways(&game, "iron"), 3.0);
+    game.players[0].government = Some("corporate_libertarianism".to_string());
+    assert_eq!(rate_both_ways(&game, "iron"), 4.0);
+}

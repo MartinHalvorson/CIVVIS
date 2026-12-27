@@ -10505,7 +10505,11 @@ impl LiveMirror {
                     if water {
                         continue;
                     }
+                    // The host pays for its own quests, and its next reading of them
+                    // is applied below.
+                    let asked = std::mem::take(&mut self.game.players[0].quests);
                     let uid = self.game.spawn_unit(&name, 0, pos);
+                    self.game.players[0].quests = asked;
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);

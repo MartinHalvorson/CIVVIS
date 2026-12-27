@@ -2013,6 +2013,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.quest_is_met(pid, "recruit_great_person_class", kind);
         self.award_nobel_favor(pid);
         if self.takes_the_field(pid, kind) {
             self.field_commander(pid, &id, &spec);

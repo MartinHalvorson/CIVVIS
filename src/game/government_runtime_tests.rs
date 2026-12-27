@@ -1006,10 +1006,14 @@ fn plaza_buildings_wait_for_their_government_tier() {
 
     finish(&mut game, "foreign_ministry");
     assert!(!offered(&game, "royal_society"));
-    // A tier once reached stays reached.
     adopt(&mut game, "democracy");
-    adopt(&mut game, "autocracy");
     assert!(offered(&game, "royal_society"));
+    // It is the government of the moment that counts, and Anarchy is none.
+    adopt(&mut game, "monarchy");
+    assert!(!offered(&game, "royal_society"));
+    game.players[0].government = None;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!offered(&game, "royal_society"));
 }
 
 /// Every building of the Plaza names its tier, and nothing else does.
