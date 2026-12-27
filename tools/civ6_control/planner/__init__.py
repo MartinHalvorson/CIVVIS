@@ -240,10 +240,20 @@ def _chunks(m: Module):
     yield from _links(m)
 
 
+def _compact(code: str) -> str:
+    """Drop redundant spaces after choosing which functions share a body."""
+    if '"' in code or "'" in code or "[[" in code or "--" in code:
+        return code
+    # These delimiters already separate tokens. Keep line breaks and
+    # leave spaces between names and numerals alone (e.g. 0 then).
+    return code.replace(" (", "(").replace(") ", ")").replace("] ", "]").replace(" \n", "\n")
+
+
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
     for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
+        chunk = _compact(chunk)
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
