@@ -99,7 +99,9 @@ mod tests {
             g.found_city_for(0, crate::hex::offset_to_axial(x, 6), None);
         }
         g.found_city_for(1, crate::hex::offset_to_axial(32, 16), None);
-        g.players[0].governor_titles_earned = titles;
+        g.players[0]
+            .counters
+            .insert("district_governor_titles".to_string(), titles);
         g.board_written();
         let plan = StrategicPlan {
             strategy: GrandStrategy::Conquest,
