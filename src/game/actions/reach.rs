@@ -125,6 +125,20 @@ impl Game {
         let watch = self.watch(pid, action);
         self.query_memo.action_begins(watch.meanwhile());
         let result = self.take(pid, action);
+        if let Err(why) = &result {
+            let kind = format!("{action:?}");
+            let kind = kind.split([' ', '{', '(']).next().unwrap_or_default();
+            let why: String = why
+                .chars()
+                .map(|c| if c.is_ascii_digit() { '#' } else { c })
+                .collect();
+            let major = if self.players[pid].is_major() {
+                ""
+            } else {
+                " (minor)"
+            };
+            crate::specmap::note(format!("REFUSED{major} {kind}: {why}"));
+        }
         self.stop_watching(pid, watch, result.is_ok());
         if self.query_memo.audits_rival_yields.get() {
             self.audit_kept_after(action);
