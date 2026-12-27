@@ -266,8 +266,13 @@ mod tests {
         let (mut g, cid, minors) = orszaghaz_fixture();
         let plan = wonder_plan(GrandStrategy::Science, g.turn);
 
+        // Clear any starting first-meet envoys so counts are exact.
+        for p in &mut g.players {
+            p.envoys.clear();
+        }
         // One Suzerainty is below the threshold.
-        g.players[0].envoys.push((minors[0], 3));
+        g.players[0].envoys.retain(|(cs, _)| *cs != minors[0]);
+        g.players[0].envoys.push((minors[0], 5));
         g.board_written();
         let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
         seat.enable_orszaghaz_doubles_the_favor();
@@ -276,7 +281,8 @@ mod tests {
         assert!(one_suz.cities[&cid].queue.is_empty());
 
         // Two Suzerainties unlock the claim when enabled, while off/legacy stay inert.
-        g.players[0].envoys.push((minors[1], 3));
+        g.players[0].envoys.retain(|(cs, _)| *cs != minors[1]);
+        g.players[0].envoys.push((minors[1], 5));
         g.board_written();
         assert_eq!(
             AdvancedAi::active_suzerainty_count(&g, 0),
