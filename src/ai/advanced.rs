@@ -7502,6 +7502,14 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `price-unique-suzerain-bonuses`: price all 24 engine-implemented
+    /// City-State unique Suzerain bonuses (Auckland, Antananarivo, Nan Madol,
+    /// Bologna, Johannesburg, Taruga, Kumasi, Chinguetti, Zanzibar, Buenos
+    /// Aires, Muscat, Hong Kong, Brussels, Hattusa, Cardiff, Mexico City,
+    /// Mitla, Mohenjo-Daro, Singapore, Anshan, Akkad, Kabul, Yerevan, Hunza,
+    /// Bandar Brunei) from the live empire board inside `advanced_envoys`.
+    /// See `advanced/price_unique_suzerain_bonuses.rs`. Off by default.
+    price_unique_suzerain_bonuses: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -9739,6 +9747,9 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// `price-unique-suzerain-bonuses`: see
+/// `advanced/price_unique_suzerain_bonuses.rs`.
+mod price_unique_suzerain_bonuses;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
@@ -9979,14 +9990,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -11844,6 +11855,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            price_unique_suzerain_bonuses: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
