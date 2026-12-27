@@ -46,11 +46,13 @@ fn valletta_buys_flood_barrier_with_faith_when_coastal_tiles_threatened() {
     g.climate_phase = 2;
     g.turn = 140;
     let lowland_pos = g.nbrs(g.cities[&home].pos)[0];
-    g.cities
-        .get_mut(&home)
-        .unwrap()
-        .owned_tiles
-        .insert(lowland_pos);
+    if !g.cities[&home].owned_tiles.contains(&lowland_pos) {
+        g.cities
+            .get_mut(&home)
+            .unwrap()
+            .owned_tiles
+            .push(lowland_pos);
+    }
     if let Some(tile) = g.map.tiles.get_mut(&lowland_pos) {
         tile.owner_city = Some(home);
         tile.coastal_lowland = 1;
@@ -84,7 +86,9 @@ fn moksha_divine_architect_buys_spaceport_with_faith() {
     g.cities.get_mut(&home).unwrap().pop = 10;
     // Give city enough base tiles / production so Spaceport is desirable.
     for pos in g.nbrs(g.cities[&home].pos) {
-        g.cities.get_mut(&home).unwrap().owned_tiles.insert(pos);
+        if !g.cities[&home].owned_tiles.contains(&pos) {
+            g.cities.get_mut(&home).unwrap().owned_tiles.push(pos);
+        }
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
             tile.owner_city = Some(home);
             tile.hills = false;
