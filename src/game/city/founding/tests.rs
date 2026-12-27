@@ -178,3 +178,60 @@ fn the_forecast_stands_the_city_that_is_founded() {
     let saved = |g: &Game, city: u32| serde_json::to_value(&g.cities[&city]).unwrap();
     assert_eq!(saved(&forecast, expected), saved(&g, city));
 }
+
+/// What the estimate made without standing the city says, and what standing it gives.
+fn assert_estimate_is_exact(g: &Game, site: Pos, case: &str) {
+    let ctx = g.loyalty_empire_ctx(0);
+    let planned = g.speculative_settlement_loyalty_per_turn(0, site, Some(&ctx));
+    let mut founded = g.speculative_clone();
+    let cid = founded.stand_city(0, site);
+    let city = &founded.cities[&cid];
+    let real = founded.settlement_loyalty_per_turn(city);
+    assert_eq!(
+        planned.to_bits(),
+        real.to_bits(),
+        "{case}: {planned} for {real}"
+    );
+    if let SpeculativeLoyaltyBounds::Range { base } =
+        g.speculative_settlement_loyalty_bounds(0, site, &ctx)
+    {
+        let range = base - 10.0..=base + 6.0;
+        assert!(range.contains(&real), "{case}: {real} outside {range:?}");
+    }
+}
+
+/// The same board where the two have met, so that each one's cities press on the other's.
+fn neighbours() -> Game {
+    let mut g = board();
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g
+}
+
+/// Later starts open a city with more Citizens. A rival's capital stands four tiles off, so
+/// that each Citizen of the new city counts.
+#[test]
+fn a_site_is_judged_with_the_citizens_of_the_starting_era() {
+    for era in 0..=8 {
+        let mut g = neighbours();
+        g.start_era = era;
+        g.place_city(0, (12, 12), None);
+        g.place_city(1, (24, 12), None);
+        assert_estimate_is_exact(&g, (20, 12), &format!("era {era}"));
+    }
+}
+
+#[test]
+fn a_site_overseas_is_judged_with_the_citizens_of_hic_sunt_dracones() {
+    let mut g = neighbours();
+    g.place_city(0, (8, 12), None);
+    let rival = g.place_city(1, (30, 12), None);
+    g.cities.get_mut(&rival).unwrap().pop = 5;
+    for pos in g.wdisk((24, 12), 3) {
+        g.map.tiles.get_mut(&pos).unwrap().continent = Some(2);
+    }
+    g.players[0].age = "golden".to_string();
+    g.players[0].dedications = BTreeSet::from(["hic_sunt_dracones".to_string()]);
+    assert!(g.dedication_active(0, "hic_sunt_dracones"));
+    assert_estimate_is_exact(&g, (24, 12), "four Citizens overseas");
+}

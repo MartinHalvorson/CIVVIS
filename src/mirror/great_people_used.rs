@@ -56,6 +56,10 @@ const GIVE_BUILDINGS: [&str; 5] = [
     "leonardo_da_vinci",
 ];
 
+/// He gives to the districts of one city that are finished as he acts, and to
+/// none that is finished later.
+const GIVES_DISTRICTS: &str = "kenzo_tange";
+
 /// Our cities at one time: the host's id for each, and its name. A city that
 /// changes hands gets another id.
 type Held = BTreeMap<i64, String>;
@@ -68,6 +72,8 @@ struct Used {
     at: Option<(i32, i32)>,
     /// For [`GIVE_BUILDINGS`], what we held then.
     held: Option<Arc<Held>>,
+    /// For [`GIVES_DISTRICTS`], where our finished districts were then, AXIAL.
+    finished: Option<Arc<BTreeSet<crate::Pos>>>,
     /// The charges they had before, if they were seen.
     charges: Option<i64>,
     /// The last state row read since shows them with as many: not used.
@@ -93,6 +99,7 @@ fn used(line: &str) -> Option<Used> {
         name: name.to_ascii_lowercase(),
         at: row.x.zip(row.y),
         held: None,
+        finished: None,
         charges: None,
         stands: false,
         open: true,
@@ -104,6 +111,8 @@ fn used(line: &str) -> Option<Used> {
 struct Seen {
     turn: u32,
     held: Arc<Held>,
+    /// Where our finished districts are, AXIAL.
+    finished: Arc<BTreeSet<crate::Pos>>,
     /// The charges each of ours has left.
     people: BTreeMap<String, i64>,
 }
@@ -111,9 +120,18 @@ struct Seen {
 /// `None` for a row that is no state.
 fn seen(line: &str) -> Option<Seen> {
     #[derive(Deserialize)]
+    struct District {
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        complete: bool,
+    }
+    #[derive(Deserialize)]
     struct City {
         id: i64,
         name: String,
+        #[serde(default)]
+        districts: Vec<District>,
     }
     #[derive(Deserialize)]
     struct Person {
@@ -136,6 +154,11 @@ fn seen(line: &str) -> Option<Seen> {
     if state.kind != "state" {
         return None;
     }
+    let finished = (state.cities.iter())
+        .flat_map(|city| &city.districts)
+        .filter(|district| district.complete)
+        .map(|district| crate::hex::offset_to_axial(district.x, district.y));
+    let finished = Arc::new(finished.collect());
     let cities = state.cities.into_iter();
     let people = state.units.into_iter().filter_map(|unit| {
         let person = unit.great_person?;
@@ -146,6 +169,7 @@ fn seen(line: &str) -> Option<Seen> {
     Some(Seen {
         turn: state.turn,
         held: Arc::new(cities.map(|city| (city.id, city.name)).collect()),
+        finished,
         people: people.collect(),
     })
 }
@@ -218,6 +242,21 @@ fn places(all: &[Used]) -> Vec<(String, crate::Pos)> {
         .collect();
     once.into_iter()
         .map(|(_, name, (x, y))| (name.to_string(), crate::hex::offset_to_axial(x, y)))
+        .collect()
+}
+
+/// Where [`GIVES_DISTRICTS`] acted, AXIAL, once for each of his charges, with the
+/// districts that were finished then.
+fn tourist_districts(all: &[Used]) -> Vec<(crate::Pos, BTreeSet<crate::Pos>)> {
+    let mut once = BTreeMap::new();
+    for used in all.iter().filter(|used| used.name == GIVES_DISTRICTS) {
+        if let (Some(turn), Some(at)) = (used.turn, used.at) {
+            let stood = used.finished.as_deref().cloned().unwrap_or_default();
+            once.entry((turn, at)).or_insert(stood);
+        }
+    }
+    once.into_iter()
+        .map(|((_, (x, y)), stood)| (crate::hex::offset_to_axial(x, y), stood))
         .collect()
 }
 
@@ -318,6 +357,9 @@ impl UsedGreatPeople {
                 if GIVE_BUILDINGS.contains(&used.name.as_str()) {
                     used.held = Some(seen.held.clone());
                 }
+                if used.name == GIVES_DISTRICTS {
+                    used.finished = Some(seen.finished.clone());
+                }
             }
             self.used.push(used);
         } else if line.contains(CITY) {
@@ -366,6 +408,7 @@ impl UsedGreatPeople {
             .collect();
         state.great_people_used = names(&used);
         state.great_people_used_at = places(&used);
+        state.tourist_districts = tourist_districts(&used);
         state.great_people_missed = missed(&used, state);
     }
 }
@@ -477,6 +520,8 @@ pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {
         .set_used_great_people(0, &ctx.state.great_people_used);
     ctx.game
         .set_city_keepsakes(0, &ctx.state.great_people_used_at);
+    ctx.game
+        .set_tourist_districts(0, &ctx.state.tourist_districts);
     ctx.game
         .set_missed_great_people(0, &ctx.state.great_people_missed);
 }
