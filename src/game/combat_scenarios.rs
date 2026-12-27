@@ -992,7 +992,10 @@ fn pillage_rewards_scale_and_stack_with_norway_raid_and_the_chapel() {
     game.players[0].policies.insert(crate::name!("raid"));
     game.world_era = 2;
     game.game_speed = GameSpeed::Online;
-    assert_eq!(game.scaled_pillage_amount(0, "gold", 50.0), 112.5);
+    let progress = game.game_progress_percent(0);
+    let grown = (50.0 * (100.0 + 9.0 * progress) / 100.0_f64).floor();
+    let raided = ((grown / 2.0).floor() * 1.5).floor();
+    assert_eq!(game.scaled_pillage_amount(0, "gold", 50.0), raided);
     game.game_speed = GameSpeed::Standard;
 
     let home_center = game
@@ -1031,10 +1034,16 @@ fn pillage_rewards_scale_and_stack_with_norway_raid_and_the_chapel() {
         game.players[0].faith,
     );
 
+    let raid = |kind: &str, base: f64| game.scaled_pillage_amount(0, kind, base);
+    let (mine_gold, raid_science, raid_faith) = (
+        raid("gold", 50.0),
+        raid("science", 15.0),
+        raid("faith", 15.0),
+    );
     game.apply(0, &Action::Pillage { unit: raider }).unwrap();
-    assert_eq!(game.players[0].gold - gold, 225.0);
-    assert_eq!(game.players[0].research_overflow - science, 67.5);
-    assert_eq!(game.players[0].faith - faith, 67.5);
+    assert_eq!(game.players[0].gold - gold, mine_gold);
+    assert_eq!(game.players[0].research_overflow - science, raid_science);
+    assert_eq!(game.players[0].faith - faith, raid_faith);
 }
 
 #[test]

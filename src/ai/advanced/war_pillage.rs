@@ -505,7 +505,7 @@ impl AdvancedAi {
             && g.pillageable_at(pid, pos)
     }
 
-    /// Price the instant era-scaled plunder and tactical denial of pillaging
+    /// Price the instant plunder and tactical denial of pillaging
     /// `pos` without cloning the board.
     fn score_war_pillage_tile(&self, g: &Game, pid: usize, uid: u32, pos: Pos) -> PillageScore {
         let Some(tile) = g.map.get(pos) else {
@@ -520,8 +520,6 @@ impl AdvancedAi {
                 heal: 0,
             };
         };
-        let era_scale = (g.world_era as f64 + 1.0)
-            * (1.0 + g.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0);
         let faith_weight = match self.active_victory_target(g) {
             Some(VictoryTarget::Religion | VictoryTarget::Culture) => WEIGHT_FAITH_LANE,
             _ => WEIGHT_FAITH,
@@ -542,7 +540,7 @@ impl AdvancedAi {
                 }
                 return;
             }
-            let amount = g.game_speed.scale(base).floor() * era_scale;
+            let amount = g.scaled_pillage_amount(pid, kind, base);
             value += match kind {
                 "science" => amount * WEIGHT_SCIENCE,
                 "culture" => amount * WEIGHT_CULTURE,

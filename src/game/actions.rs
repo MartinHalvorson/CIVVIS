@@ -2686,13 +2686,17 @@ impl Game {
             })
     }
 
-    pub(super) fn scaled_pillage_amount(&self, pid: usize, yield_type: &str, base: f64) -> f64 {
+    /// What a raid pays `pid` where the row says `base`: more the further the raider has
+    /// come in the technologies or the civics, whichever is further (`adbec8`, `adbd68` and
+    /// `adc028` in the library; 36 of 36 logged raids).
+    pub(crate) fn scaled_pillage_amount(&self, pid: usize, yield_type: &str, base: f64) -> f64 {
         if yield_type == "heal" {
             return base;
         }
-        self.game_speed.scale(base).floor()
-            * (self.world_era as f64 + 1.0)
-            * (1.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0)
+        // `GAME_COST_ESCALATION` 1000: ten times the base with either tree finished.
+        let grown = (base * (100.0 + 9.0 * self.game_progress_percent(pid)) / 100.0).floor();
+        let card = 100.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct"));
+        (self.game_speed.scale(grown).floor() * card / 100.0).floor()
     }
 
     pub(super) fn grant_pillage_yield(
@@ -5683,55 +5687,63 @@ impl Game {
     }
 
     /// Apply the recurring budget after city income and maintenance have been
-    /// calculated. Civ VI never stores a negative treasury, and the two
-    /// bankruptcy penalties start on different lines: the shipped
-    /// `GOLD_NEGATIVE_BALANCE_AMENITY_LOSS_LINE` is **0**, so an empire in the
-    /// red loses an Amenity everywhere the moment its balance goes negative,
-    /// while `GOLD_NEGATIVE_BALANCE_DISBAND_UNIT_LINE` is **-10** and no unit
-    /// is disbanded until then. Both step every -10 from their own line
-    /// (`GOLD_NEGATIVE_BALANCE_SUBSEQUENT_AMENITY_LOSS` /
-    /// `..._SUBSEQUENT_DISBAND_UNIT`), so the Amenity is always one ahead.
+    /// calculated. Civ VI never stores a negative treasury: what the treasury
+    /// cannot pay is the shortfall, a whole number, and the two penalties start
+    /// on different lines of it. `GOLD_NEGATIVE_BALANCE_AMENITY_LOSS_LINE` is
+    /// **0**, so an empire in the red loses an Amenity everywhere at once and
+    /// one more every -10 (`..._SUBSEQUENT_AMENITY_LOSS`), while
+    /// `GOLD_NEGATIVE_BALANCE_DISBAND_UNIT_LINE` is **-10** and no unit is
+    /// disbanded until then (docs/FIDELITY.md, "An empty treasury").
     pub(super) fn settle_gold_budget(&mut self, pid: usize, local_gold: f64) {
         let budget = local_gold + self.contracted_gold_per_turn(pid);
-        let treasury = (self.players[pid].gold + local_gold).max(0.0);
-        let deficit = if !self.players[pid].is_barbarian && treasury <= f64::EPSILON && budget < 0.0
-        {
-            -budget
-        } else {
+        // The treasury pays what it can first; only what it cannot counts.
+        let balance = self.players[pid].gold + local_gold;
+        let treasury = balance.max(0.0);
+        let deficit = if self.players[pid].is_barbarian {
             0.0
+        } else {
+            (-balance.floor()).max(0.0)
         };
-        let disbands = (deficit / 10.0).floor() as i64;
-        let penalty = if deficit > 0.0 { 1 + disbands } else { 0 };
+        let penalty = if deficit > 0.0 {
+            1 + (deficit / 10.0).floor() as i64
+        } else {
+            0
+        };
         {
             let player = &mut self.players[pid];
             player.gold = treasury;
             player.gold_per_turn = budget;
             player.bankruptcy_amenity_penalty = penalty;
         }
-        if disbands <= 0 {
-            return;
+        // One unit a turn, however deep the debt: the game counts one for every -10 and
+        // picks the same one each time.
+        if deficit >= 10.0 {
+            if let Some(unit) = self.unit_the_treasury_drops(pid) {
+                self.remove_unit(unit);
+            }
         }
+    }
 
-        // The commercial game does not expose a player choice here. Pick the
-        // costliest maintained units first, then by ID, so saves and replays
-        // remain deterministic while each disband materially relieves upkeep.
-        let mut candidates: Vec<(u32, f64)> = self
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let maintenance = self.unit_gold_maintenance_cost(pid, &self.units[&uid]);
-                (maintenance > 0.0).then_some((uid, maintenance))
-            })
-            .collect();
-        candidates.sort_by_shared(|left, right| {
-            right
-                .1
-                .total_cmp(&left.1)
-                .then_with(|| left.0.cmp(&right.0))
-        });
-        for (unit, _) in candidates.into_iter().take(disbands as usize) {
-            self.remove_unit(unit);
+    /// The unit `pid` loses to an empty treasury (`a54224` in the library): of those that
+    /// cost Gold to keep, whatever they cost, the last in the order they were made to have
+    /// fewer promotions, or fewer units under escort, than every one before it. It names
+    /// 188 of 253 logged losses, the dearest unit 24.
+    fn unit_the_treasury_drops(&self, pid: usize) -> Option<u32> {
+        let mut dropped = None;
+        let (mut fewest_escorted, mut fewest_promotions) = (usize::MAX, usize::MAX);
+        for uid in self.player_unit_ids(pid) {
+            let unit = &self.units[&uid];
+            if self.unit_gold_maintenance_cost(pid, unit) <= 0.0 {
+                continue;
+            }
+            let escorted = usize::from(unit.linked_to.is_some());
+            if escorted < fewest_escorted || unit.promotions.len() < fewest_promotions {
+                dropped = Some(uid);
+            }
+            fewest_escorted = fewest_escorted.min(escorted);
+            fewest_promotions = fewest_promotions.min(unit.promotions.len());
         }
+        dropped
     }
 
     pub(super) fn primary_resource_value(&self, pid: usize, resource: &str) -> f64 {
