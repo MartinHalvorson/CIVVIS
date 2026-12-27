@@ -5287,6 +5287,65 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertNotIn("#80", said)
 
+    @staticmethod
+    def index_node(number, **changes):
+        return {"number": number, "isDraft": False, "isCrossRepository": False,
+                "title": "One change", "body": "", "files": {
+                    "totalCount": 1, "nodes": [{"path": "docs/X.md"}]}, **changes}
+
+    @staticmethod
+    def index_page(nodes, total, more=None):
+        return {"repository": {"pullRequests": {
+            "totalCount": total, "nodes": nodes,
+            "pageInfo": {"hasNextPage": bool(more), "endCursor": more}}}}
+
+    def test_the_open_list_also_gives_the_paths_and_the_coordination(self):
+        for draft in (True, False):
+            with self.subTest(draft):
+                graphql = mock.Mock(side_effect=[
+                    self.index_page([self.index_node(self.MINE), self.index_node(80, isCrossRepository=True),
+                                     self.index_node(81, title="Experiment A", isDraft=True)], 5, "next"),
+                    self.index_page([self.index_node(82, body="- Coordinated with: #77"),
+                                     self.index_node(83, title="Experiment B")], 5)])
+                with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
+                    code, said, asked = self.check(
+                        {n: self.other(self.LINES_10_TO_12) for n in range(80, 84)},
+                        graphql=graphql, draft=draft)
+                self.assertEqual(code, 0 if draft else 1, said)
+                self.assertIn("edits collide with PR #83", said)
+                self.assertEqual(sorted(self.files_asked(asked)), [82, 83])
+                self.assertEqual(validated.call_args.kwargs["other_coordination"], {82: {77}, 83: set()})
+                self.assertFalse(any("/pulls?state=open" in path for path in asked))
+                self.assertEqual([c.args[1]["after"] for c in graphql.call_args_list], [None, "next"])
+
+    def test_unreliable_open_list_still_asks_rest_and_finds_the_conflict(self):
+        mine = self.index_node(self.MINE)
+        for page in (
+            self.index_page([mine], 2),
+            self.index_page([mine, mine], 2),
+            self.index_page([mine], 1, "next"),
+            self.index_page([mine, self.index_node(80, body=None)], 2),
+            self.index_page([mine, self.index_node(80, isCrossRepository="false")], 2),
+            self.index_page([mine, self.index_node(80, isDraft=None)], 2),
+        ):
+            with self.subTest(page=page):
+                code, said, asked = self.check({80: self.other(self.LINES_10_TO_12)},
+                                                graphql=mock.Mock(return_value=page))
+                self.assertEqual(code, 1, said)
+                self.assertIn("edits collide with PR #80", said)
+                self.assertTrue(any("/pulls?state=open" in path for path in asked))
+
+    def test_one_incomplete_path_list_does_not_make_the_open_list_incomplete(self):
+        for files in (None, {"totalCount": 101, "nodes": [{"path": "docs/Y.md"}]},
+                      {"totalCount": 1, "nodes": [{"path": None}]}):
+            with self.subTest(files=files):
+                page = self.index_page([self.index_node(self.MINE), self.index_node(80, files=files)], 2)
+                code, said, asked = self.check({80: self.other(self.LINES_10_TO_12)},
+                                                graphql=mock.Mock(return_value=page))
+                self.assertEqual(code, 1, said)
+                self.assertIn("edits collide with PR #80", said)
+                self.assertFalse(any("/pulls?state=open" in path for path in asked))
+
     def test_only_the_ones_that_share_a_path_are_compared_line_by_line(self):
         with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
             self.check({80: self.other(self.LINES_90_TO_92),
@@ -5953,7 +6012,7 @@ class APullRequestFromOutside(unittest.TestCase):
         ours, theirs = self.pull("o/r", 8), self.pull("stranger/r", 9)
         rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
         with mock.patch.object(collab, "github_pages", return_value=[ours, theirs]), \
-                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "open_pr_index", return_value=(None, {})), \
                 mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
             ranges, _ = collab.edits_of_other_prs("o/r", 1, ["docs/X.md"], "token")
         self.assertEqual(list(ranges), [8])
@@ -5981,7 +6040,7 @@ class AnExperimentIsNotForMerge(unittest.TestCase):
     def compared_with(self, number, *pulls):
         rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
         with mock.patch.object(collab, "github_pages", return_value=list(pulls)), \
-                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "open_pr_index", return_value=(None, {})), \
                 mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
             ranges, _ = collab.edits_of_other_prs("o/r", number, ["docs/X.md"], "token")
         return sorted(ranges)

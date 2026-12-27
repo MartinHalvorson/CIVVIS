@@ -42,6 +42,15 @@ class EmbeddedController(unittest.TestCase):
 
         deployed = genes.deployment_genome()
         live = app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
+        shared = set(live) | set(app.hotseat.hotseat_treatments()) | set(app.ROSTER_GENES) | deployed
+        lanes = {name: [tag for tag in app.play.lane_force.read(name) if tag not in shared]
+                 for name in app.play.lane_force.lane_files()}
+        # Replaying the Rust worker cannot see Lua-only effects of a new lane tag.
+        keys = {(lane, tag) for lane, tags in lanes.items() for tag in tags if tag in app.play.MOD_KEY_GENES}
+        handled = {("science", "science-seat-races-the-congress"),
+                   ("culture", "culture-and-religion-race-the-congress"),
+                   ("religious", "culture-and-religion-race-the-congress")}
+        self.assertFalse(keys - handled, f"unhandled Single Player lane switches: {keys - handled}")
 
         def forced(_binary, tags, _directory):
             add = [key for key in tags if key not in deployed]
@@ -53,7 +62,7 @@ class EmbeddedController(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
              patch.object(app.hotseat, "live_treatments", return_value=(live, "test")), \
              patch.object(app.hotseat, "armed_treatments", side_effect=forced), \
-             patch.object(app.hotseat, "lane_genome", return_value={}), \
+             patch.object(app.hotseat, "lane_genome", return_value=lanes), \
              patch.object(app.play.lane_force, "shipped", side_effect=shipped), \
              patch.object(app, "supports_roster", return_value=True):
             root = Path(folder)
@@ -64,6 +73,9 @@ class EmbeddedController(unittest.TestCase):
                 root / "decider", root / "runtime", lambda _: None)
             desktop = solo.seat_sets(app.persons_own(settings), {})
         base = solo._embedded_settings()
+        self.assertEqual(base["SoloCongressLanes"], {lane: True for lane, _ in keys})
+        self.assertEqual(desktop[1]["SoloCongressLanes"], base["SoloCongressLanes"])
+        solo.workshop.rows_for(desktop[1], 1)  # the app's settings transport only accepts flat tables
         transport = {"OrdersDb", "RequireHarness", "SoloDiag", "SoloEmbedded", "SoloLoadCheck"}
         for seat in solo.SEATS:
             embedded = install.solo_seat_config(base, seat, {})
@@ -71,7 +83,8 @@ class EmbeddedController(unittest.TestCase):
                 self.assertEqual(embedded.get(key), desktop[seat].get(key), key)
 
     def test_build_ignores_local_deployment_overrides(self):
-        with patch.dict("os.environ", {"CIVVIS_WITH": "test-only", "CIVVIS_WITHOUT": "test-only"}):
+        with patch.dict("os.environ", {"CIVVIS_WITH": "test-only", "CIVVIS_WITHOUT": "test-only",
+                                      "CIVVIS_LANE_FORCE": "0"}):
             self.assertEqual(solo.payload(embedded=True), self.files)
 
     def test_partial_source_copy_cannot_drop_tactics_from_the_mod(self):
@@ -107,6 +120,10 @@ class EmbeddedController(unittest.TestCase):
         lua = LuaRuntime()
         lua.globals().extra = enabled
         lua.globals().files = lua.table_from(self.files)
+        base = solo._embedded_settings()
+        lua.globals().science = base["ScienceCongressRacer"]
+        lua.globals().other = base["LaneCongressRacer"]
+        lua.globals().race = enabled and base["SoloCongressLanes"].get("religious", False)
         lua.execute(r"""
             local X, loaded, opened = {}, 0, 0
             local quiet = function() end
@@ -177,6 +194,8 @@ class EmbeddedController(unittest.TestCase):
             assert(cfg.OrderQueue and cfg.HotseatSeat == 1 and not cfg.RequireHarness)
             assert(not cfg.OrdersDb and not cfg.HarnessRun and not cfg.MaxTurns)
             assert(cfg.VictoryLane == "production" and b.CivvisControlConfig.VictoryLane == "religious")
+            assert(cfg.LaneCongressRacer == other and cfg.ScienceCongressRacer == science)
+            assert(b.CivvisCongressRacer(b.CivvisControlConfig) == (other or race))
             X.CivvisSoloOpen = {seat=1,turn=4}
             a.CivvisSolo.channel.emit("state",{turn=4},"{}")
             mark.CivvisEmbedded.advance(X.CivvisSoloOpen,0.01)
@@ -378,6 +397,8 @@ class EmbeddedController(unittest.TestCase):
                     local config = {
                         RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p1",
                         SoloSeat=true, Hotseat=true, HotseatSeat=1, SoloRoster=true,
+                        SoloCongressLanes=options.lanes or {science=true,religious=true,culture=true},
+                        ScienceCongressRacer=options.shared or false, LaneCongressRacer=false,
                         SoloNamed=not options.old, VictoryLane=options.lane or "civvis"
                     }
                     local env = {
@@ -387,7 +408,10 @@ class EmbeddedController(unittest.TestCase):
                         DB={Query=function() return {{age=1}} end},
                         GameConfiguration={
                             IsAnyMultiplayer=function() return false end,
-                            GetValue=function() return mode end
+                            GetValue=function(key)
+                                if key=="CIVVIS_LIVE_RULES" then return options.extra end
+                                return mode
+                            end
                         },
                         PlayerConfigurations={[1]={IsParticipant=function() return true end,
                             GetCivilizationLevelTypeID=function() return 3 end}},
@@ -414,7 +438,24 @@ class EmbeddedController(unittest.TestCase):
                 X.CivvisRivalsAgent = function(id) assert(id==1) return name end
                 X.CivvisSoloPlans = options.saved
                 activated(1)
-                assert(a.CivvisControlConfig.VictoryLane == expected, mode.."/"..name)
+                local cfg = a.CivvisControlConfig
+                assert(cfg.VictoryLane == expected, mode.."/"..name)
+                assert(cfg.ScienceCongressRacer == (options.shared or options.race == "science"), mode.."/"..name)
+                assert(cfg.LaneCongressRacer == (options.race == "culture" or options.race == "religious"))
+                if options.race then
+                    -- A reload or a missing confirmation returns to the named defaults.
+                    local rules = options.extra
+                    options.extra = false
+                    activated(1)
+                    assert(not cfg.ScienceCongressRacer and not cfg.LaneCongressRacer)
+                    options.extra = rules
+                    activated(1)
+                    assert(cfg.ScienceCongressRacer or cfg.LaneCongressRacer)
+                    -- A later confirmation in the same context replaces the earlier specialty.
+                    X.CivvisSoloPlans = {[1]="siege"}
+                    activated(1)
+                    assert(cfg.VictoryLane=="domination" and not cfg.ScienceCongressRacer and not cfg.LaneCongressRacer)
+                end
             end
             for name, goal in pairs({
                 jack="civvis",forward="civvis",foundry="production",moonshot="science",
@@ -429,7 +470,15 @@ class EmbeddedController(unittest.TestCase):
                 check(verified,mode,"holy","science",{saved={[1]="moonshot"}})
                 check(verified,mode,"holy","civvis",{saved={[2]="moonshot"}})
                 check(verified,mode,"holy","civvis",{saved={[1]="moonshot"},old=true})
+                check(verified,mode,"holy","science",{saved={[1]="moonshot"},extra=1,race="science"})
             end
+            check(verified,"holy","holy","religious",{extra=true,race="religious"})
+            check(verified,"site","tourist","culture",{extra=true,race="culture"})
+            check(verified,"tourist","tourist","culture",{extra=true,lanes={religious=true}})
+            check(verified,"moonshot","moonshot","science",{extra=0})
+            check(verified,"moonshot","moonshot","science",{extra=true,lanes={}})
+            check(verified,"moonshot","moonshot","science",{extra=false,shared=true})
+            check(verified,"holy","holy","science",{extra=true,lane="science"})
             check(ordinary,"split","holy","civvis") -- app-only helper keeps its direct load
             check(verified,"holy","jack","civvis") -- excluded founder
             check(verified,"holy","holy","science",{lane="science"}) -- manual override

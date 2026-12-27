@@ -745,6 +745,85 @@ do
 	host.units[26] = nil
 end
 
+-- A raze can clear the occupation flag while the old city is still
+-- present. Use the roster that feeds the board, even if lookup disagrees.
+do
+	local other = { GetID = function() return 8 end }
+	local roster = { city, other }
+	local accepted, throws = true, false
+	CityManager = {
+		GetCity = function(_, id) return id == 7 and city or other end,
+		CanStartCommand = function() return accepted end,
+		RequestCommand = function() if throws then error("refused") end end,
+	}
+	CityDestroyDirectives = { KEEP = 1, RAZE = 2, LIBERATE_FOUNDER = 3, LIBERATE_PREVIOUS_OWNER = 4 }
+	CityCommandTypes = { DESTROY = 10 }
+	UnitOperationTypes.PARAM_FLAGS = "flags"
+	player.GetCities = function() return { Members = members(roster) } end
+	local function decide(verb, id)
+		return CivvisApplyOrder(player, PID, { kind = "city", subject = id or 7, verb = verb }, 12)
+	end
+	frames.reset()
+	assert(decide("RAZE"))
+	check("standard controller keeps its timing", frames.departures, nil)
+	CivvisControlConfig.SoloEmbedded = true
+	assert(decide("KEEP"))
+	check("kept cities can be managed immediately", frames.departures, nil)
+	accepted = false
+	check("the host vetoes a raze", decide("RAZE"), false)
+	check("a veto never delays a board", frames.departures, nil)
+	accepted, throws = true, true
+	check("a thrown request fails", decide("RAZE"), false)
+	check("a thrown request never delays a board", frames.departures, nil)
+	throws = false
+	assert(decide("RAZE"))
+	check("a raze alone requests no frame", frames.wanted(), false)
+	frames.noteStrike()
+	beginFrame(12)
+	check("a departing city holds a strike frame", frames.current, 0)
+	check("the strike is retained", frames.why(), "strike")
+	roster = { other }
+	beginFrame(12)
+	check("remaining cities do not hold the frame", frames.current, 1)
+	check("settled departures are forgotten", frames.departures, nil)
+	frames.reset()
+	roster = { city, other }
+	assert(decide("LIBERATE"))
+	assert(decide("RESTORE", 8))
+	roster = { city }
+	beginFrame(12)
+	check("both transfers have to settle", frames.current, 0)
+	roster = {}
+	beginFrame(12)
+	check("last transfer settled", frames.current, 1)
+	frames.reset()
+	roster = { city }
+	assert(decide("RAZE"))
+	clock = 10
+	CivvisClock.now = function() return clock end
+	frames.requested = true
+	beginFrame(12)
+	check("an observation keeps its reason", frames.heldFrameReason, "air_assault")
+	clock = 10.81
+	beginFrame(12)
+	check("the wall clock can release a lost request first", frames.current, 1)
+	check("a timed-out observation resumes once", frames.heldFrameReason, nil)
+	CivvisClock.now = realNow
+	frames.reset()
+	roster = { city }
+	CivvisControlConfig.SoloEmbedded = nil
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = {} }
+	assert(decide("RAZE"))
+	for _ = 1, 16 do beginFrame(12) end
+	check("the named app observes the same wait", frames.current, 0)
+	beginFrame(12)
+	check("dropped commands cannot block the turn", frames.current, 1)
+	assert(decide("RAZE"))
+	frames.reset()
+	check("a new turn clears a pending departure", frames.departures, nil)
+end
+
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
 	os.exit(1)

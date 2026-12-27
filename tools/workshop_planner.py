@@ -34,7 +34,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault")}
+                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -68,6 +68,8 @@ def source_id() -> str:
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
                   ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  # The native reference resolves lane overrides and their switch in Python.
+                  ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))

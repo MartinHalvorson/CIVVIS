@@ -103,6 +103,7 @@ impl<'g> EmpireAmenities<'g> {
             self.tables.free_amenities,
             self.paid_by_palace(city),
             f64::from(city.keepsakes.amenities),
+            game.start_amenities(city) as f64,
             game.leader_amenities(city),
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
             game.city_active_project_effect(city, "amenity_while_active"),
@@ -116,6 +117,8 @@ impl<'g> EmpireAmenities<'g> {
             self.paid_by_beliefs(city, specialties),
             self.paid_by_government(specialties),
             self.paid_by_cards(city, specialties),
+            // Amani's Promoter, in Rise and Fall.
+            game.governor_effect(self.pid, city.id, self.names.city_amenities),
         ];
         sources.iter().sum::<f64>().round() as i64
     }

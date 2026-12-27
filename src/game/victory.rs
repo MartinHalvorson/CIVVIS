@@ -357,13 +357,8 @@ impl Game {
             .filter(|candidate| self.players[*candidate].alive)
             .collect();
 
-        let science_projects = [
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ];
-        let completed_projects = science_projects
+        let launches = self.rules.space_race();
+        let completed_projects = launches
             .iter()
             .filter(|project| player.science_projects.contains(**project))
             .count();
@@ -377,7 +372,9 @@ impl Game {
                 0 => 0.0,
                 1 => 25.0,
                 2 => 45.0,
-                _ => 65.0,
+                3 => 65.0,
+                // Two parts of a colony on Mars that wins with the third.
+                _ => 80.0,
             }
         }
         .clamp(0.0, 100.0);
@@ -500,7 +497,7 @@ impl Game {
         VictoryRaces {
             science,
             science_projects: completed_projects,
-            science_project_target: science_projects.len(),
+            science_project_target: launches.len(),
             exoplanet_distance,
             exoplanet_distance_target,
             exoplanet_speed,
@@ -768,7 +765,7 @@ impl Game {
     fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
-        // civilization, so it must pass through ordinary elimination here.
+        // civilization and its last unit has fallen.
         if !self.players[pid].alive || self.barb_pid == Some(pid) {
             return;
         }
@@ -811,6 +808,13 @@ impl Game {
             return;
         }
         if self.cities.values().any(|c| c.owner == pid) {
+            return;
+        }
+        // What a Free City trained itself outlives it, but holds no world open.
+        if self.players[pid].is_free_city
+            && !self.plays_to_the_last_civ()
+            && self.units.values().any(|u| u.owner == pid)
+        {
             return;
         }
         // A world played to its last civilization is past founding. One Settler

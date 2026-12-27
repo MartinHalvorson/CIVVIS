@@ -67,6 +67,7 @@ impl<'g> CityHousing<'g> {
             civics: self.by_cards() + self.by_government(),
             great_people: f64::from(city.keepsakes.housing),
             other: game.city_resource_industry_effects(city).housing
+                + game.start_housing(city)
                 + self.government.wall_level_housing * buildings.wall_levels as f64,
             ..HousingSources::default()
         };

@@ -9,6 +9,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::emissions::Burner;
 use super::*;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
@@ -262,6 +263,7 @@ struct CityYieldNames {
     city_production_pct: Name,
     city_faith_pct: Name,
     unimproved_feature_gold: Name,
+    strategic_resource_production: Name,
     city_park: Name,
     amani: Name,
     archaeological_museum: Name,
@@ -388,6 +390,7 @@ impl CityYieldNames {
             city_production_pct: Name::new("city_production_pct"),
             city_faith_pct: Name::new("city_faith_pct"),
             unimproved_feature_gold: Name::new("unimproved_feature_gold"),
+            strategic_resource_production: Name::new("strategic_resource_production"),
             city_park: Name::new("city_park"),
             amani: Name::new("amani"),
             archaeological_museum: Name::new("archaeological_museum"),
@@ -777,8 +780,11 @@ pub(crate) struct WorkedYieldTables {
     /// Indexed by `belief.id()`: slot into `belief_city_yield_entries`.
     belief_city_yield_slot: Vec<u16>,
     /// Dense `[holy_building_culture, shrine_food, temple_food, wonder_faith, work_ethic,
-    /// shrine_production, temple_production, shrine_gold, temple_gold]`.
-    belief_city_yield_entries: Vec<[f64; 9]>,
+    /// shrine_production, temple_production, shrine_gold, temple_gold,
+    /// follower_production_pct]`.
+    belief_city_yield_entries: Vec<[f64; 10]>,
+    /// Whether a belief pays a city for its followers alone, whatever stands in it.
+    belief_pays_by_follower: bool,
     /// Indexed by `rules.beliefs.pantheon` position.
     pantheon_tile_yields: Vec<Option<PantheonTileYields>>,
     /// Indexed by `rules.civs` position ([`Game::civ6_place`]).
@@ -1178,7 +1184,8 @@ impl WorkedYieldTables {
             .collect();
 
         let mut belief_city_yield_slot: Vec<u16> = Vec::new();
-        let mut belief_city_yield_entries: Vec<[f64; 9]> = Vec::new();
+        let mut belief_city_yield_entries: Vec<[f64; 10]> = Vec::new();
+        let mut belief_pays_by_follower = false;
         for belief_map in [
             &rules.beliefs.founder,
             &rules.beliefs.follower,
@@ -1211,7 +1218,11 @@ impl WorkedYieldTables {
                         .unwrap_or(0.0),
                     spec.effects.get_name(names.shrine_gold).unwrap_or(0.0),
                     spec.effects.get_name(names.temple_gold).unwrap_or(0.0),
+                    spec.effects
+                        .get_name(crate::name!("follower_production_pct"))
+                        .unwrap_or(0.0),
                 ];
+                belief_pays_by_follower |= row[9] != 0.0;
                 if row.iter().any(|&v| v != 0.0) {
                     if let Ok(slot) = u16::try_from(belief_city_yield_entries.len()) {
                         if slot < u16::MAX {
@@ -1361,6 +1372,7 @@ impl WorkedYieldTables {
             policy_district_yields,
             belief_city_yield_slot,
             belief_city_yield_entries,
+            belief_pays_by_follower,
             pantheon_tile_yields,
             civ_city_yields,
             governor_yield_slot,
@@ -1452,7 +1464,7 @@ impl WorkedYieldTables {
     }
 
     #[inline]
-    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 9]> {
+    fn belief_city_yield(&self, belief: Name) -> Option<&[f64; 10]> {
         let slot = *self.belief_city_yield_slot.get(belief.id() as usize)?;
         (slot != u16::MAX).then(|| &self.belief_city_yield_entries[slot as usize])
     }
@@ -1479,6 +1491,14 @@ impl WorkedYieldTables {
     fn imp_appeal(&self, imp: Name) -> Option<(f64, f64, f64, f64)> {
         let slot = *self.imp_appeal_slot.get(imp.id() as usize)?;
         (slot != u16::MAX).then(|| self.imp_appeal_entries[slot as usize])
+    }
+
+    /// The class of a resource as in `resource_class`, 0 for none.
+    #[inline]
+    fn class_of(&self, resource: Option<Name>) -> u8 {
+        resource
+            .and_then(|resource| self.resource_class.get(resource.id() as usize).copied())
+            .unwrap_or(0)
     }
 
     #[inline]
@@ -1737,11 +1757,9 @@ impl Game {
             .and_then(|oc| self.cities.get(&oc))
             .map(|city| city.owner)
         {
-            if owner != u.owner {
-                return false;
-            }
+            return owner == u.owner;
         }
-        true
+        !self.is_seen_to_be_anothers(u.owner, u.pos)
     }
 
     /// Gathering Storm grants 100 HP of Outer Defenses per wall level.
@@ -1750,10 +1768,21 @@ impl Game {
             return (*max).max(0);
         }
         let built = self.city_built_wall_hp(city);
-        if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
+        if self.has_urban_defenses(city) {
             built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
+        }
+    }
+
+    /// Whether `city` stands behind the Urban Defenses of Steel. The Free Cities study
+    /// nothing: each keeps what its owner had as it left (`5600b8` and `2c1490` in the
+    /// installed library).
+    pub(in crate::game) fn has_urban_defenses(&self, city: &City) -> bool {
+        if self.players[city.owner].is_free_city {
+            (city.rebels.as_ref()).is_some_and(|rebels| rebels.urban_defenses)
+        } else {
+            self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0
         }
     }
 
@@ -1790,28 +1819,53 @@ impl Game {
         }
     }
 
+    /// What part of its wounds `owner`'s unit feels: half under National Identity.
+    fn share_of_wounds_felt(&self, owner: usize) -> f64 {
+        let spared = self.policy_effect(owner, crate::name!("wounded_penalty_reduction_pct"));
+        1.0 - spared / 100.0
+    }
+
+    /// What part of a district's wounds count against it. The unit that holds it lends
+    /// it National Identity, for its walls as for its health (`ad8bcc`, `ada5a8` and
+    /// `4e5ad4` in the installed library). A Samurai's own rule is another and is not
+    /// lent.
+    pub(in crate::game) fn share_of_district_wounds_felt(&self, owner: usize, pos: Pos) -> f64 {
+        let held = self.unit_ids_at(pos).iter().any(|id| {
+            let unit = &self.units[id];
+            let spec = &self.rules.units[unit.kind];
+            unit.owner == owner && spec.class == "military" && spec.domain.as_deref() != Some("air")
+        });
+        if held {
+            self.share_of_wounds_felt(owner)
+        } else {
+            1.0
+        }
+    }
+
     /// The strength a city strikes with (`docs/FIDELITY.md`, "The strength a city
     /// strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
         let city = &self.cities[&cid];
-        self.strike_from_behind_walls(cid, city.wall_hp, self.city_max_wall_hp(city))
+        self.strike_from_behind_walls(cid, city.pos, city.wall_hp, self.city_max_wall_hp(city))
     }
 
-    /// The strike of a city or its Encampment behind walls with `wall_hp` left of `max`:
+    /// The strike of a city or its Encampment at `pos` behind walls with `wall_hp` left of `max`:
     /// up to ten less as the walls go, whatever its own health.
     pub(in crate::game) fn strike_from_behind_walls(
         &self,
         cid: u32,
+        pos: Pos,
         wall_hp: i32,
         max: i32,
     ) -> f64 {
+        let owner = self.cities[&cid].owner;
         let breached = if max > 0 {
-            district_wounds(wall_hp, max)
+            district_wounds(wall_hp, max) * self.share_of_district_wounds_felt(owner, pos)
         } else {
             0.0
         };
         // Bastions is in the printed figure, and the game adds it once more to the blow.
-        let cards = self.policy_effect(self.cities[&cid].owner, crate::name!("city_ranged"));
+        let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         (self.city_printed_ranged_strength(cid) + cards - breached).max(0.0)
     }
 
@@ -1837,6 +1891,7 @@ impl Game {
             .get("strongest_ranged_built")
             .map(|v| *v as f64)
             .unwrap_or(current)
+            .max(self.start_strengths(owner).1)
             .max(3.0);
         base + cards
     }
@@ -1850,7 +1905,8 @@ impl Game {
         (self.city_banner_strength(cid)
             + self.tile_defense_bonus(city.pos)
             + self.handicap_combat_strength(city.owner)
-            - district_wounds(city.hp, 200))
+            - district_wounds(city.hp, 200)
+                * self.share_of_district_wounds_felt(city.owner, city.pos))
         .max(0.0)
     }
 
@@ -1921,7 +1977,8 @@ impl Game {
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
-            });
+            })
+            .max(self.start_strengths(trained_by).0);
         let garrison = self
             .unit_ids_at(pos)
             .iter()
@@ -1931,7 +1988,10 @@ impl Game {
                 (u.owner == owner
                     && spec.class == "military"
                     && spec.domain.as_deref() != Some("air"))
-                .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+                .then(|| {
+                    spec.strength + self.unit_formation_bonus(u)
+                        - wounded_penalty(u.hp) * self.share_of_wounds_felt(owner)
+                })
             })
             .fold(0.0, f64::max);
         (strongest_built - 10.0).max(garrison).max(10.0)
@@ -4575,7 +4635,7 @@ impl Game {
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
-                    "writing" => ys.culture += 2.0 * count,
+                    "writing" => ys.culture += self.rules.parameters.great_work_of_writing * count,
                     "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
                     "music" | "any" => ys.culture += 4.0 * count,
                     "relic" => {
@@ -4953,6 +5013,14 @@ impl Game {
             .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes))
     }
 
+    /// Whether a belief of these rules pays a city by its followers alone, as the
+    /// Work Ethic of the two older rule sets does.
+    pub(super) fn a_belief_pays_by_follower(&self) -> bool {
+        worked_yield_tables(&self.rules).belief_pays_by_follower
+    }
+
+    /// Adds what the city's religion pays to `ys`, and returns the percentage of
+    /// Production it adds.
     #[inline(never)]
     fn add_religion_belief_city_yields(
         &self,
@@ -4960,14 +5028,14 @@ impl Game {
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
         ys: &mut Yields,
-    ) {
-        let beliefs = self
-            .city_religion(city)
+    ) -> f64 {
+        let majority = self.city_religion(city);
+        let beliefs = majority
             .and_then(|religion| self.religion_founder(religion))
             .map_or(&[][..], |founder| &self.players[founder].religion_beliefs);
         let dharma = self.gains_every_follower_belief(city.owner);
         if beliefs.is_empty() && !dharma {
-            return;
+            return 0.0;
         }
         let need_buildings = !city.buildings.is_empty();
         let need_wonders = !city.wonders.is_empty();
@@ -4977,8 +5045,12 @@ impl Game {
         let mut temple = Yields::default();
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
-        let mut add = |belief: Name| {
+        let mut follower_production_pct = 0.0;
+        let mut add = |religion: &str, belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
+                if row[9] != 0.0 {
+                    follower_production_pct += row[9] * self.followers_shown_in(city, religion);
+                }
                 if need_buildings {
                     choral_music += row[0];
                     shrine.food += row[1];
@@ -4997,10 +5069,10 @@ impl Game {
             }
         };
         for &belief in beliefs {
-            add(belief);
+            add(majority.unwrap_or_default(), belief);
         }
         if dharma {
-            self.each_minority_follower_belief(city, |belief, _| add(belief));
+            self.each_minority_follower_belief(city, |religion, belief, _| add(religion, belief));
         }
         let pays = |building: &Yields| *building != Yields::default();
         if need_buildings && (choral_music != 0.0 || pays(&shrine) || pays(&temple)) {
@@ -5043,6 +5115,7 @@ impl Game {
             }
             ys.production += faith_sum * work_ethic;
         }
+        follower_production_pct
     }
 
     #[cold]
@@ -5615,12 +5688,15 @@ impl Game {
         if !player.is_minor {
             ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));
         }
+        let mut follower_production_pct = 0.0;
         if !city.pressure.is_empty()
             && (!city.buildings.is_empty()
                 || !city.wonders.is_empty()
-                || !city.districts.is_empty())
+                || !city.districts.is_empty()
+                || tables.belief_pays_by_follower)
         {
-            self.add_religion_belief_city_yields(city, tables, names, &mut ys);
+            follower_production_pct =
+                self.add_religion_belief_city_yields(city, tables, names, &mut ys);
         }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
@@ -5681,7 +5757,7 @@ impl Game {
             };
         // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN.
         let mut pct = Yields::default();
-        pct.production += eff.production_pct + district_production_pct;
+        pct.production += eff.production_pct + district_production_pct + follower_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
         if by_holdings {
@@ -6941,14 +7017,20 @@ impl Game {
             // (`project_resource_ready`).
             return matches!(item, Item::Project { .. }) && self.host_buildable.contains_key(&cid);
         }
-        self.players[pid]
-            .strategic_resources
-            .insert(Name::new(&resource), stock - cost);
+        if self.rules.parameters.strategic_resources_are_sources {
+            return true;
+        }
+        self.spend_strategic_resource(pid, resource, cost);
         self.cities
             .get_mut(&cid)
             .unwrap()
             .strategic_resource_commitments
             .insert(Self::item_progress_key(item), cost);
+        let by = match item {
+            Item::Project { .. } => Burner::Project,
+            _ => Burner::Unit,
+        };
+        self.give_off_carbon(pid, resource, cost, by);
         true
     }
 
@@ -7015,8 +7097,12 @@ impl Game {
         &mut self,
         buildable: BTreeMap<u32, BTreeMap<String, HostMenuEntry>>,
         purchasable: BTreeMap<u32, BTreeMap<String, HostPurchaseEntry>>,
-        district_plots: BTreeMap<u32, BTreeMap<Name, BTreeSet<Pos>>>,
+        mut district_plots: BTreeMap<u32, BTreeMap<Name, BTreeSet<Pos>>>,
     ) {
+        // A site the board has no tile for cannot be weighed, let alone built on.
+        for sites in district_plots.values_mut().flat_map(BTreeMap::values_mut) {
+            sites.retain(|pos| self.map.tiles.contains_key(pos));
+        }
         self.host_buildable = Arc::new(buildable);
         self.host_purchasable = Arc::new(purchasable);
         self.host_district_plots = Arc::new(district_plots);
