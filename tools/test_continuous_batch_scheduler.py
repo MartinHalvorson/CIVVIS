@@ -2420,6 +2420,35 @@ class PrebuiltSource(unittest.TestCase):
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
 
+    def test_a_prebuild_that_left_nothing_ready_is_tried_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clock = {"now": 100.0}
+            held = {"lock": False}
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None, spawn=mock.Mock())
+            near = self.playing(800, 1_000, 60)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: held["lock"]), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: clock["now"]), \
+                    mock.patch("builtins.print"):
+                self.assertNotIn("again", builder.poll(root, near))
+                # Not at once: it may still be on its way to the lock.
+                clock["now"] += scheduler.PREBUILD_RETRY_SECONDS - 1
+                self.assertIsNone(builder.poll(root, near))
+                # Not while it runs, either.
+                clock["now"] += 1
+                held["lock"] = True
+                self.assertIsNone(builder.poll(root, near))
+                held["lock"] = False
+                self.assertIn("prebuild_started again", builder.poll(root, near))
+                self.assertEqual(builder.spawn.call_count, 2)
+                # A source that stands ready is the end of it.
+                scheduler.atomic_json(root / scheduler.PREBUILT_SOURCE_NAME,
+                                      {"prepared_at": scheduler.utc_now()})
+                clock["now"] += scheduler.PREBUILD_RETRY_SECONDS
+                self.assertIsNone(builder.poll(root, near))
+                self.assertEqual(builder.spawn.call_count, 2)
+
     def test_a_prebuild_still_running_near_its_boundary_is_lifted_while_the_games_play(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2445,7 +2474,8 @@ class PrebuiltSource(unittest.TestCase):
                 self.assertEqual(lift.call_count, 2)
                 # Finished: there is nothing left to lift.
                 held["lock"] = False
-                builder.started_for = near["current"]["id"]
+                scheduler.atomic_json(root / scheduler.PREBUILT_SOURCE_NAME,
+                                      {"prepared_at": scheduler.utc_now()})
                 clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
                 builder.poll(root, near)
                 self.assertEqual(lift.call_count, 2)
