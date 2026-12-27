@@ -283,7 +283,7 @@ mod tests {
             .insert(crate::name!("coal"), 20.0);
         g.board_written();
 
-        let mut on = AdvancedAi::targeting(VictoryTarget::Conquest);
+        let mut on = AdvancedAi::targeting(VictoryTarget::Domination);
         on.enable_military_engineers_rush_dams_barriers_and_rails();
         let plan = on.assess(&g, 0);
         let counts = on.counts(&g, 0);
