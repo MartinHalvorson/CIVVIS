@@ -30522,7 +30522,7 @@ function empireCities() {
       const current = (city.queue || [])[0], turns = current ? buildTurns(city) : Infinity;
       const left = turns === Infinity ? null : turns;
       const trouble = [];
-      if (city.hp !== undefined && city.hp < 200) trouble.push("under attack");
+      if (city.hp !== undefined && city.hp < 200) trouble.push(`damaged, ${Math.round(city.hp)} of 200 health`);
       if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
       if (city.housing !== undefined && city.pop >= city.housing) trouble.push("out of housing");
       if (city.loyalty_state && city.loyalty_state !== "loyal") trouble.push(titleCase(city.loyalty_state));
@@ -30644,7 +30644,9 @@ function empireGovernment() {
     .filter(([id, spec]) => id !== me.government && spec.civic && known.has(spec.civic)).length;
   const inHand = (me.available_policies || []).filter(id => !(me.policies || []).includes(id)).length;
   return empireGroup("Government", current, empireGrid(govs, over ||
-      (others ? "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
+      (others ? me.government_change_cost > 0
+        ? `Changing government costs ${Math.round(me.government_change_cost)} Gold now, more than you have. It is free on a turn you finish a civic.`
+        : "You can change government on a turn you finish a civic." : "No other government is unlocked yet."))) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
           ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "none right now"}` : "") + deckNote,
@@ -30655,6 +30657,8 @@ function empireGovernment() {
         : "Every unlocked card is already slotted.")));
 }
 
+// `Game::pantheon_faith_cost`: 25, at the game speed's price.
+const pantheonFaith = () => Math.floor(25 * ({online: 50, quick: 67, epic: 150, marathon: 300}[state.game_speed] || 100) / 100);
 function empireReligion() {
   const me = state.me;
   const beliefs = RULES.beliefs || {};
@@ -30698,10 +30702,10 @@ function empireReligion() {
       note: noteFor(me.pantheon), cls: "filled"})] : [])
       .concat(me.religion ? [empireCard({title: me.religion, kind: "Religion founded", cls: "filled",
         note: "Your faith spreads from every city that follows it."})] : []),
-    "No pantheon yet. Accumulate Faith and one becomes available."));
+    `No pantheon yet. You may choose one at ${pantheonFaith()} Faith.`));
   if (pantheons.length) out += empireGroup("Choose a pantheon", "one only, and forever", empireGrid(pantheons, ""));
   if (found.length) out += empireGroup("Found a religion", "a Great Prophet is waiting", empireGrid(found, ""));
-  if (evangelise.length) out += empireGroup("Evangelise a belief", "an Apostle's promotion", empireGrid(evangelise, ""));
+  if (evangelise.length) out += empireGroup("Evangelise a belief", "It uses up an Apostle who has not preached yet", empireGrid(evangelise, ""));
   if (held.length) out += empireGroup("Beliefs", `${held.length} of 4`, empireGrid(held, ""));
   if (shared.length) out += empireGroup("Shared beliefs",
     "They pay you as a founder while most of your cities follow one religion", empireGrid(shared, ""));
@@ -30934,7 +30938,7 @@ function empireSpies() {
       .concat(missions.filter(a => a.spy === spy.id)
         .map(spyMissionRow))
       .concat(promote.filter(a => a.spy === spy.id)
-        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}`)));
+        .map(a => empireAct(a, `⬆ ${titleCase(a.promotion)}<small>${escapeAttr((RULES.promotions?.[a.promotion] || {}).note || "")}</small>`, "worded")));
     return empireCard({
       title: `Agent #${spy.id}`,
       kind: `${spyRank(spy)}${(spy.promotions || []).length
@@ -38426,8 +38430,8 @@ function standingNotices() {
   for (const city of state.cities) {
     if (city.owner !== 0) continue;
     if (city.hp !== undefined && city.hp < 200)
-      out.push({kind: `siege:${city.id}`, icon: "⚔", tone: "bad", label: `${city.name} is under attack`,
-        detail: `${Math.round(city.hp)} / 200 health.`, pos: city.pos,
+      out.push({kind: `siege:${city.id}`, icon: "⚔", tone: "bad", label: `${city.name} is damaged`,
+        detail: `${Math.round(city.hp)} of 200 health.`, pos: city.pos,
         act: () => { selCity = city; centerOn(city.pos); draw(); drawSide(); }});
   }
   return out;
