@@ -126,12 +126,13 @@ fn permanent_multiplier_and_wonder_engineer_follow_tier_a_rules() {
 
     let (mut g_wonder, cid) = gp_board("engineer", "gustave_eiffel", 0.30, 20_000.0);
     let wonder = *g_wonder.rules.wonders.keys().next().expect("a wonder rule");
+    let pos = g_wonder.cities[&cid].pos;
     g_wonder
         .cities
         .get_mut(&cid)
         .unwrap()
         .queue
-        .push(Item::Wonder { wonder });
+        .push(Item::Wonder { wonder, pos });
     diplo_ai.advanced_great_people(&mut g_wonder, 0, GrandStrategy::Diplomacy);
     assert_eq!(
         g_wonder.players[0].gp_claimed.get("engineer").copied(),
