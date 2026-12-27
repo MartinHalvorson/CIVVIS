@@ -785,6 +785,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `production-first-prices-housing-and-dams`; see
+        /// `advanced/production_first_prices_housing_and_dams.rs`.
+        production_first_prices_housing_and_dams => enable_production_first_prices_housing_and_dams, disable_production_first_prices_housing_and_dams;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

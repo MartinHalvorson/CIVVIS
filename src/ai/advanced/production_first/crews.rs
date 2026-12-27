@@ -38,7 +38,12 @@ pub(in crate::ai::advanced) struct Job {
 /// Every job in our land that adds something: what the improvement yields a
 /// citizen who works the tile, or would move to it once it is laid, and what
 /// a resource it opens brings the empire.
+#[cfg(test)]
 pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
+    jobs_with_options(g, pid, false)
+}
+
+pub(super) fn jobs_with_options(g: &Game, pid: usize, housing_and_dams: bool) -> Vec<Job> {
     let _memo = g.query_memo();
     let price = |yields| returns::worth(yields, returns::LEARNING);
     let cities = g.player_city_ids(pid);
@@ -62,6 +67,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     let mut found = Vec::new();
     for cid in &cities {
         let city = &g.cities[cid];
+        let tight_housing = housing_and_dams && g.city_housing_headroom(city) < 2.0;
         let plan = OnceCell::new();
         let worked = || &plan.get_or_init(|| g.city_citizen_plan(*cid)).worked_tiles;
         let poorest = OnceCell::new();
@@ -105,11 +111,28 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                         .max(0.0)
                         .min(adds)
                     };
-                    let housing = 0.5 * g.rules.improvements[&lay].housing;
+                    let h = g.rules.improvements[&lay].housing;
+                    let housing = if tight_housing && h > 0.0 {
+                        2.4 * h
+                    } else {
+                        0.5 * h
+                    };
+                    let iz_adj = if housing_and_dams {
+                        let raw = match lay.as_str() {
+                            "quarry" => 1.0,
+                            "mine" => 0.5,
+                            _ => 0.0,
+                        };
+                        super::super::production_first_prices_housing_and_dams::adjacent_iz_production_gain(
+                            g, pid, *pos, raw,
+                        )
+                    } else {
+                        0.0
+                    };
                     Job {
                         at: *pos,
                         lay,
-                        gain: collected + housing + opens(lay),
+                        gain: collected + housing + iz_adj + opens(lay),
                     }
                 })
                 .max_by(|a, b| a.gain.total_cmp(&b.gain).then(b.lay.cmp(&a.lay)));
@@ -222,7 +245,7 @@ impl AdvancedAi {
     pub(super) fn production_first_job(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
         let listed = match self.production_first_jobs.take() {
             Some((turn, listed)) if turn == g.turn => listed,
-            _ => jobs(g, pid),
+            _ => jobs_with_options(g, pid, self.production_first_housing_and_dams_on()),
         };
         let job = self.production_first_pick(g, pid, uid, &listed);
         self.production_first_jobs = Some((g.turn, listed));

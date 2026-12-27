@@ -150,9 +150,36 @@ impl AdvancedAi {
         if !self.grows_industry_first() {
             return;
         }
+        let open = self.production_first_open(g);
+        let adaptive = self.production_first_housing_and_dams_on();
         let mut lean = crate::game::CityDirective::default();
         lean.emphasis.production = CITIZENS_LEAN;
-        let want: std::collections::BTreeMap<_, _> = if self.production_first_open(g) {
+        let mut capped_lean = crate::game::CityDirective::default();
+        capped_lean.emphasis.production =
+            super::production_first_prices_housing_and_dams::CAPPED_CITIZENS_LEAN;
+        let want: std::collections::BTreeMap<_, _> = if adaptive {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter_map(|cid| {
+                    let city = &g.cities[&cid];
+                    let headroom = g.city_housing_headroom(city);
+                    if headroom
+                        <= super::production_first_prices_housing_and_dams::CAPPED_HEADROOM_THRESHOLD
+                    {
+                        Some((cid, capped_lean))
+                    } else if open
+                        && !(city.pop
+                            <= super::production_first_prices_housing_and_dams::SMALL_GROWING_MAX_POP
+                            && headroom
+                                >= super::production_first_prices_housing_and_dams::SMALL_GROWING_MIN_HEADROOM)
+                    {
+                        Some((cid, lean))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        } else if open {
             g.player_city_ids(pid)
                 .into_iter()
                 .map(|cid| (cid, lean))
@@ -246,11 +273,15 @@ impl AdvancedAi {
             // The charges in hand and in training take the best tiles.
             let covered = BasicAi::builder_charge_cover(g, pid).max(0) as usize;
             let charges = g.builder_charges(pid).max(1) as usize;
-            let gain: f64 = returns::builder_jobs(g, pid)
-                .into_iter()
-                .skip(covered)
-                .take(charges)
-                .sum();
+            let gain: f64 = returns::builder_jobs_with_options(
+                g,
+                pid,
+                self.production_first_housing_and_dams_on(),
+            )
+            .into_iter()
+            .skip(covered)
+            .take(charges)
+            .sum();
             let limit = g.game_speed.scale(BUILDER_PAYBACK);
             g.player_city_ids(pid)
                 .into_iter()
@@ -289,13 +320,38 @@ impl AdvancedAi {
             if !Self::production_first_city_free(g, city, plan) {
                 continue;
             }
-            if let Some(item) = Self::production_first_choice(g, pid, city, learning) {
+            if let Some(item) = self.production_first_choice_for(g, pid, city, learning) {
                 let _ = g.apply(pid, &Action::Produce { city, item });
             }
         }
     }
 
     /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    fn production_first_choice_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        learning: f64,
+    ) -> Option<Item> {
+        let _memo = g.query_memo();
+        let mut works = Works::read(g, pid, learning);
+        works.housing_and_dams = self.production_first_housing_and_dams_on();
+        let made = g.city_yields(cid).production;
+        let limit = g.game_speed.scale(QUEUE_PAYBACK);
+        g.producible_items(pid, cid)
+            .into_iter()
+            .filter_map(|item| {
+                let payback = returns::item_return(g, pid, cid, &item, &works)?.payback(made);
+                (payback <= limit).then_some((payback, item))
+            })
+            // The list's own order breaks a tie.
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, item)| item)
+    }
+
+    /// The build in `cid` with the shortest payback inside [`QUEUE_PAYBACK`].
+    #[cfg(test)]
     fn production_first_choice(g: &Game, pid: usize, cid: u32, learning: f64) -> Option<Item> {
         let _memo = g.query_memo();
         let works = Works::read(g, pid, learning);
