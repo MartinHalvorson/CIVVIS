@@ -1016,27 +1016,23 @@ fn culture_keeps_faith_for_bands_and_parks_stops_religious_drain_and_keeps_envir
         .civics
         .insert(crate::name!("cultural_heritage"));
     g.players[0].government = Some("democracy".into());
+    g.players[0].techs.insert(crate::name!("astrology"));
     g.players[0].religion = Some("Buddhism".into());
     g.players[1].religion = Some("Islam".into());
     g.players[0].faith = 2_500.0;
     let c0 = g.player_city_ids(0)[0];
     crate::game::install_test_district(&mut g, c0, "holy_site");
-    g.cities
-        .get_mut(&c0)
-        .unwrap()
-        .buildings
-        .push(crate::name!("shrine"));
-    g.cities
-        .get_mut(&c0)
-        .unwrap()
-        .pressure
-        .insert("Buddhism".into(), 300.0);
-    g.cities
-        .get_mut(&c0)
-        .unwrap()
-        .pressure
-        .insert("Islam".into(), 200.0);
+    {
+        let city = g.cities.get_mut(&c0).unwrap();
+        city.pop = 4;
+        city.atheist_pressure = 0.0;
+        city.buildings.push(crate::name!("shrine"));
+        city.pressure.clear();
+        city.pressure.insert("Buddhism".into(), 600.0);
+        city.pressure.insert("Islam".into(), 350.0);
+    }
     g.board_written();
+    assert_eq!(g.city_religion(&g.cities[&c0]), Some("Buddhism"));
 
     let mut cult_off = AdvancedAi::targeting(VictoryTarget::Culture);
     cult_off.enable_culture_cold_war_window();
