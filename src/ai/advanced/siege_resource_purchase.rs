@@ -7,37 +7,22 @@ use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
 impl AdvancedAi {
-    pub(super) fn siege_resource_purchase(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        if !self.surge_plays_domination(g)
-            || plan.threatened_city.is_some()
-            || self.threatened_city(g, pid).is_some()
-        {
-            return false;
+    /// Revealed strategic resources that any planning seat currently lacks
+    /// (zero income and low stockpile): either required to upgrade an existing
+    /// military unit with a researched tech, or a modern/atomic/information
+    /// strategic material (`coal`, `oil`, `aluminum`, `uranium`) that late-game
+    /// power, air, naval, and siege lines depend on.
+    fn planning_strategic_resource_need(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
+        if !self.plays_planning_rules() {
+            return BTreeSet::new();
         }
-        // Buy only what an existing unit can use through a researched upgrade.
-        // Melee units need their first resource while the Domination empire
-        // is still expanding: waiting for Conquest leaves its capture army
-        // obsolete before it can assemble. Siege keeps its campaign gate.
         let mut needed: BTreeSet<Name> = g
             .units
             .values()
             .filter(|u| u.owner == pid)
             .filter_map(|u| {
-                if !matches!(
-                    plan.strategy,
-                    GrandStrategy::Conquest | GrandStrategy::Expansion
-                ) {
-                    return None;
-                }
                 let held = &g.rules.units[u.kind];
-                if held.promotion_class != "melee"
-                    && (held.promotion_class != "siege" || plan.strategy != GrandStrategy::Conquest)
-                {
+                if held.class != "military" {
                     return None;
                 }
                 let next = &g.rules.units[g.player_unit_replacement(pid, held.upgrade_to?)];
@@ -50,20 +35,94 @@ impl AdvancedAi {
                 }
                 let resource = next.requires_resource?;
                 (g.resource_visible_to(pid, resource.as_str())
-                    && g.strategic_stockpile(pid, resource) <= 0.0
+                    && g.strategic_stockpile(pid, resource) <= 10.0
                     && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
                     .then_some(resource)
             })
             .collect();
-        let air_resource = self.air_resource_shortfall(g, pid);
+        for res_name in ["coal", "oil", "aluminum", "uranium"] {
+            let resource = Name::new(res_name);
+            if g.rules.resources.contains_key(&resource)
+                && g.resource_visible_to(pid, res_name)
+                && g.strategic_stockpile(pid, resource) <= 10.0
+                && g.strategic_resource_rate(pid, res_name) <= 0.0
+            {
+                needed.insert(resource);
+            }
+        }
+        needed
+    }
+
+    pub(super) fn siege_resource_purchase(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let domination = self.surge_plays_domination(g);
+        if (!domination && !self.plays_planning_rules())
+            || plan.threatened_city.is_some()
+            || self.threatened_city(g, pid).is_some()
+        {
+            return false;
+        }
+        // Buy only what an existing unit can use through a researched upgrade.
+        // Melee units need their first resource while the Domination empire
+        // is still expanding: waiting for Conquest leaves its capture army
+        // obsolete before it can assemble. Siege keeps its campaign gate.
+        let mut needed: BTreeSet<Name> = if domination {
+            g.units
+                .values()
+                .filter(|u| u.owner == pid)
+                .filter_map(|u| {
+                    if !matches!(
+                        plan.strategy,
+                        GrandStrategy::Conquest | GrandStrategy::Expansion
+                    ) {
+                        return None;
+                    }
+                    let held = &g.rules.units[u.kind];
+                    if held.promotion_class != "melee"
+                        && (held.promotion_class != "siege"
+                            || plan.strategy != GrandStrategy::Conquest)
+                    {
+                        return None;
+                    }
+                    let next = &g.rules.units[g.player_unit_replacement(pid, held.upgrade_to?)];
+                    if !next.buildable
+                        || next
+                            .tech
+                            .is_some_and(|t| !g.players[pid].techs.contains(&t))
+                    {
+                        return None;
+                    }
+                    let resource = next.requires_resource?;
+                    (g.resource_visible_to(pid, resource.as_str())
+                        && g.strategic_stockpile(pid, resource) <= 0.0
+                        && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
+                        .then_some(resource)
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        let air_resource = if domination {
+            self.air_resource_shortfall(g, pid)
+        } else {
+            None
+        };
         needed.extend(air_resource);
+        if !domination {
+            needed.extend(self.planning_strategic_resource_need(g, pid));
+        }
         if needed.is_empty() {
             return false;
         }
         // Keep a small cash buffer and six turns of any current deficit.
         // Emergency defence already runs before this pass, and a threatened
         // home city vetoes the exception entirely.
-        let floor = 40.0 + 6.0 * (-g.players[pid].gold_per_turn).max(0.0);
+        let base_floor = if domination { 40.0 } else { 60.0 };
+        let floor = base_floor + 6.0 * (-g.players[pid].gold_per_turn).max(0.0);
         let mut options = g
             .legal_plot_purchases(pid)
             .into_iter()
@@ -118,18 +177,24 @@ impl AdvancedAi {
                 continue;
             }
             let visible = after.player_vision_frame(pid);
+            let builder_reach = if domination { 4 } else { 6 };
             let can_connect = after.units.values().any(|u| {
                 u.owner == pid
                     && u.kind == "builder"
                     && u.charges > 0
-                    && after.wdist(u.pos, pos) <= 4
+                    && after.wdist(u.pos, pos) <= builder_reach
                     && after
                         .route_distance(u.id, pos, 0)
-                        .is_some_and(|steps| steps <= 4)
+                        .is_some_and(|steps| steps <= builder_reach)
                     && self.settlement_tile_risk(&after, pid, Some(u.id), pos, &visible)
                         < super::SETTLER_STEP_RISK_LIMIT
             });
-            if can_connect && g.apply(pid, &action).is_ok() {
+            let late_strategic_preclaim = !domination
+                && matches!(resource.as_str(), "coal" | "oil" | "aluminum" | "uranium")
+                && matches!(action, Action::BuyPlot { cost, .. } if g.players[pid].gold >= cost + floor + 120.0)
+                && self.settlement_tile_risk(&after, pid, None, pos, &visible)
+                    < super::SETTLER_STEP_RISK_LIMIT;
+            if (can_connect || late_strategic_preclaim) && g.apply(pid, &action).is_ok() {
                 return true;
             }
         }
@@ -201,5 +266,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod all_lane_supply_tests;
 #[cfg(test)]
 mod tests;

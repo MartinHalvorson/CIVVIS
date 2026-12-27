@@ -57,7 +57,7 @@ fn buys_the_siege_supply_before_surplus_shopping() {
 
 #[test]
 fn refuses_without_a_builder_researched_upgrade_or_safe_treasury() {
-    for case in ["builder", "tech", "treasury", "home", "lane"] {
+    for case in ["builder", "tech", "treasury", "home", "frozen"] {
         let (mut g, mut ai, mut plan, _) = fixture();
         match case {
             "builder" => {
@@ -70,7 +70,10 @@ fn refuses_without_a_builder_researched_upgrade_or_safe_treasury() {
             }
             "treasury" => g.players[0].gold = 40.0,
             "home" => plan.threatened_city = Some(g.player_city_ids(0)[0]),
-            "lane" => ai = AdvancedAi::targeting(VictoryTarget::Science),
+            "frozen" => {
+                ai = AdvancedAi::targeting(VictoryTarget::Science);
+                ai.rival_rules_frozen = true;
+            }
             _ => unreachable!(),
         }
         assert!(!ai.siege_resource_purchase(&mut g, 0, &plan), "{case}");

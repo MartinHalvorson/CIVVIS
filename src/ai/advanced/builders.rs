@@ -936,6 +936,9 @@ impl AdvancedAi {
         if let Some(acted) = self.native_war_strategic_repair_step(g, pid, uid) {
             return acted;
         }
+        if let Some(acted) = self.planning_strategic_repair_step(g, pid, uid) {
+            return acted;
+        }
         if g.repairable_improvement_owner(current) == Some(pid) {
             self.builder_targets.remove(&uid);
             return g
