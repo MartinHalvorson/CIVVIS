@@ -2019,6 +2019,7 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
     ai.enable_settler_guard_holds();
+    ai.disable_settler_turns_home_at_once();
     ai.settler_targets.insert(unguarded, target);
     ai.settler_targets.insert(guarded, target);
     ai.settler_guards.insert(guarded, guard);
@@ -2147,6 +2148,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         ai.enable_live_bridge();
         ai.disable_frontier_loyalty();
         ai.disable_settler_never_idles();
+        ai.disable_settler_turns_home_at_once();
         {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still

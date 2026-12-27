@@ -477,6 +477,7 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     // The full settle-site Loyalty forecast is the Science seat's.
     live.victory_target = Some(VictoryTarget::Science);
     live.settler_targets.insert(settler, target);
