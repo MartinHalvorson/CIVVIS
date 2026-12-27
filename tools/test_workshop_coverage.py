@@ -145,6 +145,25 @@ class TrialCoverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dispatcher"):
             self.check(games)
 
+    def test_impossible_counts_fail_even_when_totals_balance(self):
+        bad = [
+            {"refused": -1}, {"seen": 10}, {"reported_applied": True},
+            {"queue_applied": -1, "queue_released": 3}, {"queued": 0, "queue_released": 0, "queue_applied": 0},
+        ]
+        for change in bad:
+            games = examples()
+            games[-1].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.check(games)
+        games = examples()
+        games[1]["replay"]["by_kind"] = dict(unit=19, produce=-1)
+        with self.assertRaises(ValueError):
+            self.check(games)
+        games = examples()
+        games[1]["replay"]["dispatch"].update(rows=19, government_held=-1)
+        with self.assertRaises(ValueError):
+            self.check(games)
+
     def test_joint_mode_game_cannot_stand_in_for_individual_modes(self):
         games = examples() + [sample("siege", modes=trial.MODES)]
         self.assertTrue(self.check(games)["complete"])

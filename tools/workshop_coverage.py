@@ -21,6 +21,11 @@ from civ6_control.rivals.verify import START_ERAS
 from workshop_live_replay import expected_plans
 
 
+def counts(*values: int) -> bool:
+    """JSON booleans also compare equal to zero and one in Python."""
+    return all(type(v) is int and v >= 0 for v in values)
+
+
 def check_run(run: dict, module: str, traced: bool) -> set[str]:
     """Validate the parts counted below. The trial itself compared each request and response."""
     first, last, seats = run["first"], run["last"], run["seats"]
@@ -32,9 +37,13 @@ def check_run(run: dict, module: str, traced: bool) -> set[str]:
             or not isinstance(board["walled"], bool) or not isinstance(run["live_rules"], bool)
             or not set(run["modes"]).issubset(trial.MODES)):
         raise ValueError("different planner, seats or setup")
-    if (first < 1 or last < first or run["turns"] != (last - first + 1) * len(seats)
-            or run["decisions"] != run["turns"] + run["replans"] or run["replans"] < 0
+    if (not counts(first, last, board["origin"], run["turns"], run["decisions"], run["replans"],
+                   run["seen"], run["reported_applied"], run["refused"], run["queued"], run["queue_applied"],
+                   run["queue_refused"], run["queue_released"])
+            or first < 1 or last < first or run["turns"] != (last - first + 1) * len(seats)
+            or run["decisions"] != run["turns"] + run["replans"]
             or not 0 < run["reported_applied"] <= run["seen"] - run["refused"]
+            or run["queued"] < run["seen"] - run["reported_applied"] - run["refused"]
             or run["queued"] != run["queue_applied"] + run["queue_refused"] + run["queue_released"]):
         raise ValueError("incomplete game receipts")
     if traced != ("replay" in run):
@@ -44,7 +53,9 @@ def check_run(run: dict, module: str, traced: bool) -> set[str]:
     replay = run["replay"]
     dispatch = replay["dispatch"]
     plans = set(expected_plans(run.get("draw"), run).values())
-    if (replay["instrumented_lab_copy"] is not True or replay["strategies"] != len(plans)
+    if (not counts(replay["strategies"], replay["frames"], replay["replans"], replay["rows"],
+                   dispatch["frames"], dispatch["rows"], dispatch["government_held"], *replay["by_kind"].values())
+            or replay["instrumented_lab_copy"] is not True or replay["strategies"] != len(plans)
             or not dispatch["frames"] == replay["frames"] == run["decisions"]
             or replay["replans"] != run["replans"] or dispatch["rows"] <= 0
             or dispatch["rows"] + dispatch["government_held"] != replay["rows"]
