@@ -781,6 +781,10 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `queue-production-cards`: use free policy changes to
+        /// shorten Settler and land unit builds after the final queue choices.
+        /// See `advanced/queue_production_cards.rs`.
+        queue_production_cards => enable_queue_production_cards, disable_queue_production_cards;
         /// Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the
         /// Congress points spends its Favor on every resolution and repeats
         /// the vote that won one before; see `CivvisRacerIdleVotes` in
