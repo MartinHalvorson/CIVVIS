@@ -1476,7 +1476,14 @@ impl AdvancedAi {
         let ground_air_cover = self.native_capital_ground_post(g, pid);
         // `bombed-city-raises-its-anti-air`: the covering anti-air units hold
         // their posts through the turn. Empty with the gene off.
-        let anti_air_posts = self.bombed_city_anti_air_posts(g, pid);
+        // `anti-air-shields-spaceports-and-hubs`: also marches idle ground AA
+        // onto uncovered Spaceports/hubs and holds them on post.
+        let mut anti_air_posts = self.bombed_city_anti_air_posts(g, pid);
+        for uid in self.march_and_hold_hub_anti_air_posts(g, pid) {
+            if !anti_air_posts.contains(&uid) {
+                anti_air_posts.push(uid);
+            }
+        }
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
         // Hide our reserved interceptors and the fixed garrison from early

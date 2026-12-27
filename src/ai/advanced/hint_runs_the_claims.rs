@@ -57,6 +57,10 @@ impl AdvancedAi {
         // too (it is the war's defence). Exact no-op while the gene is off.
         // See `advanced/bombed_city_raises_its_anti_air.rs`.
         self.claim_bombed_city_anti_air(g, pid, plan);
+        // `anti-air-shields-spaceports-and-hubs`: proactive fuel-free ground AA
+        // for uncovered Spaceports, capital, and top-Production hub in the air
+        // and nuclear era. Exact no-op while off.
+        self.claim_hub_anti_air(g, pid, plan);
         self.claim_forward_airfield_stage_in_flight(g, pid, plan);
         // `score-seat-builds-the-bath`: the seat's unique Aqueduct in every
         // city that can hold one. Exact no-op while the gene is off. See
