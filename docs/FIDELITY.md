@@ -10765,6 +10765,8 @@ the counts are of logged games:
 | `UNIT_HIGH_LEVEL` | a unit's fourth promotion, level 5 (`626ab8`) | 13 of 13; at level 4, 0 of 69 | the third |
 | `CITY_BUILT_NEW_CONTINENT` | a city where none of the player's others is on its continent (`60f0c8`) | | once for each continent |
 | `GREAT_PERSON_CREATED_*` | by the era of the person, a Prophet of Stonehenge too; Gold or Faith from half of the points up | 25 of 28 such Prophets were the one on offer, and the next was offered after | the Prophet on offer stayed, and always counted as of the present era |
+| `GOODY_HUT_TRIGGERED` | for a village the borders take too (`60be24`) | 13 of 13 in the Ancient era, and 208 of 7,276 turns without one | only for one a unit entered |
+| `GOVERNOR_ALL_APPOINTED_FIRST`, `GOVERNOR_FULLY_PROMOTED_FIRST` | a governor with `AssignToMajor`, Ibrahim, counts for neither (`614124`, `613bcc`) | nobody logged had him; the one seat with all seven was paid, and 106 of 106 full promotions | for both |
 | `ARTIFACT_EXTRACTED_SHIPWRECK_FIRST` | in place of the plain one (`60d650`) | | both |
 | `EMERGENCY_WON_AS_MEMBER` | for every member (`612f84`) | | for those who scored |
 
@@ -11882,8 +11884,8 @@ Two things were wrong before:
 - The list of actions held a player's own cities alone, so on the page she could
   not be sent to a city-state at all. It now holds every city the rule allows.
 
-"All Governors appointed" counts those a player may have: seven, and eight for
-Suleiman.
+"All Governors appointed" counts the seven everybody may have, for Suleiman too: the
+library passes over a governor with `AssignToMajor` (`614124`).
 
 🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
 with his host (he stays, as Amani does, and may not be sent there anew); whether

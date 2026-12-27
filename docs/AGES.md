@@ -126,7 +126,7 @@ completed every other family the engine can emit, at its exact
 | `CITY_BUILT_NEW_CONTINENT` | +2 | a settlement on a continent without another city of one's own |
 | `PLAYER_MET_MAJOR` | +1 | per rival |
 | `PLAYER_MET_ALL_MAJORS` / `_FIRST_IN_WORLD` | +3 / +5 | for the last rival met, in place of the row above |
-| `GOODY_HUT_TRIGGERED` | +1 | per village |
+| `GOODY_HUT_TRIGGERED` | +1 | per village, one the borders take too |
 | `CITY_SIZE_{SMALL,MEDIUM,LARGE,EXTRA_LARGE}_FIRST` / `_IN_WORLD` | +1 / +2 | at pop 10/15/20/25 |
 | `GOVERNMENT_ENACTED_TIER_N_FIRST` / `_IN_WORLD` | +2 / +3 | four tiers |
 

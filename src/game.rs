@@ -15926,11 +15926,12 @@ impl Game {
         );
         self.players[pid].governor_titles_spent += 1;
         self.sync_governor_cities(pid);
-        // "You have appointed all available Governors."
-        let available = (self.rules.governors.keys())
-            .filter(|&&governor| self.may_have_governor(pid, governor))
-            .count();
-        if self.players[pid].governor_roster.len() == available {
+        // "You have appointed all available Governors." A governor for the courts of others,
+        // Ibrahim, is not asked for (`614124`).
+        let everyone = (self.rules.governors.iter())
+            .filter(|(_, spec)| spec.unique_to.is_none())
+            .all(|(name, _)| (self.players[pid].governor_roster).contains_key(name.as_str()));
+        if everyone {
             self.first_historic_moment(
                 pid,
                 "all_governors_appointed",
@@ -16014,7 +16015,8 @@ impl Game {
                     .keys()
                     .all(|promotion| state.promotions.contains(promotion))
             });
-        if fully_promoted {
+        // Nor does Ibrahim's last promotion pay (`613bcc`).
+        if fully_promoted && self.rules.governors[governor].unique_to.is_none() {
             self.first_historic_moment(
                 pid,
                 "governor_fully_promoted",
