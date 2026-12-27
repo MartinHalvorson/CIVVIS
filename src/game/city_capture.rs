@@ -106,8 +106,12 @@ impl Game {
                 if unit.owner == owner || !leaves(uid) || self.may_stay_put(uid) {
                     continue;
                 }
-                if unit.linked_to.is_some_and(|peer| !leaves(peer)) {
-                    self.unlink(uid);
+                if unit.linked_to.is_some() {
+                    for member in self.formation_of(uid) {
+                        if !leaves(member) {
+                            self.unlink(member);
+                        }
+                    }
                 }
                 match self.turned_out_destination(uid) {
                     Some(outside) => {

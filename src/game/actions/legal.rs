@@ -871,14 +871,16 @@ impl Game {
                     acts.push(Action::UnlinkUnits { unit: uid });
                 }
             }
+            // Its leader stands for a whole formation.
+            let led = |unit: &Unit| unit.linked_to.is_some() && !self.is_linked_leader(unit.id);
             for (index, &uid) in owned_units.iter().enumerate() {
                 let u1 = &self.units[&uid];
-                if u1.linked_to.is_some() {
+                if led(u1) {
                     continue;
                 }
                 for &other in &owned_units[index + 1..] {
                     let u2 = &self.units[&other];
-                    if u2.linked_to.is_some() {
+                    if led(u2) {
                         continue;
                     }
                     // Either may give the order, and the one that does needs Movement.
@@ -889,14 +891,16 @@ impl Game {
                     if let Some((unit, with)) = pairs.into_iter().find(ordered) {
                         acts.push(Action::CombineUnits { unit, with });
                     }
-                    if u1.pos == u2.pos && self.can_link_units(pid, uid, other) {
+                    if u1.pos == u2.pos {
                         let uid_military = self.rules.units[u1.kind].class == "military";
                         let (unit, with) = if uid_military {
                             (uid, other)
                         } else {
                             (other, uid)
                         };
-                        acts.push(Action::LinkUnits { unit, with });
+                        if self.can_link_units(pid, unit, with) {
+                            acts.push(Action::LinkUnits { unit, with });
+                        }
                     }
                 }
             }

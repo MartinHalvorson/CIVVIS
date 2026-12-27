@@ -616,10 +616,10 @@ impl Game {
             self.resolve_entered_units(uid, to);
             self.unit_step_cost(uid, from, to)
         };
-        let linked = if linked_to.is_some() && self.is_linked_leader(uid) {
-            linked_to
+        let passengers = if linked_to.is_some() && self.is_linked_leader(uid) {
+            self.formation_of(uid).split_off(1)
         } else {
-            None
+            Vec::new()
         };
         let carrier_aircraft: Vec<u32> = if kind == crate::name!("aircraft_carrier") {
             self.unit_ids_at(from)
@@ -635,7 +635,10 @@ impl Game {
             Vec::new()
         };
         let was_embarked = self.is_embarked(&self.units[&uid]);
-        let peer_was_embarked = linked.map(|peer| self.is_embarked(&self.units[&peer]));
+        let passengers: Vec<(u32, bool)> = passengers
+            .into_iter()
+            .map(|peer| (peer, self.is_embarked(&self.units[&peer])))
+            .collect();
         let old_unit_sight = (pid == super::MIRRORED_SEAT
             && self.observed_by == Some(pid)
             && !self.host_observed.is_empty())
@@ -650,7 +653,7 @@ impl Game {
         for aircraft in carrier_aircraft {
             self.relocate(aircraft, to);
         }
-        if let Some(peer) = linked {
+        for &(peer, peer_was_embarked) in &passengers {
             self.units.update_in_place(&peer, |passenger| {
                 passenger.fortified = false;
                 passenger.fortify_turns = 0;
@@ -663,7 +666,7 @@ impl Game {
                 self.unit_step_cost(peer, from, to)
             };
             let peer_now_embarked = self.is_embarked(&self.units[&peer]);
-            let peer_preclamp = peer_was_embarked.is_some_and(|was| was != peer_now_embarked)
+            let peer_preclamp = peer_was_embarked != peer_now_embarked
                 && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
             let peer_moves = if peer_preclamp {
                 let dest_max = self.unit_max_moves(peer);
@@ -751,11 +754,11 @@ impl Game {
             mu.moves_left = new_moves;
         });
         if self.formation_enters_enemy_zoc(uid, to) {
-            // A linked formation stops when either member is affected. Apply
-            // class-specific movement loss to both occupants so a passenger
+            // A linked formation stops when any member is affected. Apply
+            // class-specific movement loss to all of them so a passenger
             // cannot unlink and act after being dragged into ZOC.
             self.stop_unit_by_zoc(uid);
-            if let Some(peer) = linked {
+            for &(peer, _) in &passengers {
                 self.stop_unit_by_zoc(peer);
             }
         }
@@ -1129,16 +1132,6 @@ impl Game {
             unit.fortify_turns = 0;
         });
         true
-    }
-
-    /// End the link between `uid` and its partner, if it has one.
-    pub(super) fn unlink(&mut self, uid: u32) {
-        if let Some(peer) = self.units[&uid].linked_to {
-            for unit in [uid, peer] {
-                self.units
-                    .update_in_place(&unit, |unit| unit.linked_to = None);
-            }
-        }
     }
 
     /// `UnitCaptures` names two units: a Settler and a Builder change sides.
@@ -4271,65 +4264,25 @@ impl Game {
     }
 
     pub(super) fn can_link_units(&self, pid: usize, a: u32, b: u32) -> bool {
-        let (Some(a), Some(b)) = (self.units.get(&a), self.units.get(&b)) else {
-            return false;
-        };
-        if a.owner != pid
-            || b.owner != pid
-            || a.id == b.id
-            || a.pos != b.pos
-            || a.linked_to.is_some()
-            || b.linked_to.is_some()
-            || self.noncombat_action_blocked_by_zoc(a.id)
-            || self.noncombat_action_blocked_by_zoc(b.id)
-        {
-            return false;
-        }
-        let (aspec, bspec) = (&self.rules.units[a.kind], &self.rules.units[b.kind]);
-        // Aircraft share a basing plot with land support, not a movement
-        // layer. Native Bomber/Balloon and Jet Bomber/Convoy link commands
-        // are refused even when both units stand on that same plot.
-        if [aspec, bspec]
-            .iter()
-            .any(|unit| unit.domain.as_deref() == Some("air"))
-        {
-            return false;
-        }
-        // A formation takes one unit of a class, and nobody of `CLASS_RELIGIOUS_ALL`, no
-        // Trader and no Spy (`b80d10`, `54f828`).
-        let escorted = |unit: &Unit, class: &str| {
-            matches!(class, "civilian" | "support")
-                && !matches!(unit.kind.as_str(), "trader" | "spy")
-        };
-        let ordinary = (aspec.class == "military" && escorted(b, &bspec.class))
-            || (bspec.class == "military" && escorted(a, &aspec.class));
-        let naval_escort = (aspec.domain.as_deref() == Some("sea")
-            && bspec.class == "military"
-            && self.is_embarked(b))
-            || (bspec.domain.as_deref() == Some("sea")
-                && aspec.class == "military"
-                && self.is_embarked(a));
-        ordinary || naval_escort
+        self.formation_with(pid, a, b).is_some()
     }
 
     pub(super) fn do_link_units(&mut self, pid: usize, a: u32, b: u32) -> Result<(), String> {
-        if !self.can_link_units(pid, a, b) {
+        let Some(party) = self.formation_with(pid, a, b) else {
             return Err("units cannot form a linked formation".into());
+        };
+        if party.last() == Some(&a) {
+            self.unlink(a);
         }
-        self.units.get_mut(&a).unwrap().linked_to = Some(b);
-        self.units.get_mut(&b).unwrap().linked_to = Some(a);
+        self.bind_formation(&party);
         Ok(())
     }
 
     pub(super) fn do_unlink_units(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let unit = self.own_unit(pid, uid)?;
-        let peer = unit
-            .linked_to
-            .ok_or_else(|| "unit is not linked".to_string())?;
-        self.units.get_mut(&uid).unwrap().linked_to = None;
-        if let Some(other) = self.units.get_mut(&peer) {
-            other.linked_to = None;
+        if self.own_unit_ref(pid, uid)?.linked_to.is_none() {
+            return Err("unit is not linked".to_string());
         }
+        self.unlink(uid);
         Ok(())
     }
 
@@ -5812,7 +5765,7 @@ impl Game {
             if self.unit_gold_maintenance_cost(pid, unit) <= 0.0 {
                 continue;
             }
-            let escorted = usize::from(unit.linked_to.is_some());
+            let escorted = self.formation_of(uid).len() - 1;
             if escorted < fewest_escorted || unit.promotions.len() < fewest_promotions {
                 dropped = Some(uid);
             }

@@ -31724,8 +31724,10 @@ function drawUbar() {
   }
   const u = sel;
   const linked = u.linked_to !== null && u.linked_to !== undefined;
-  const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
-  const escortName = escortPeer ? titleCase(escortPeer.type) : null;
+  // A leader's link names the first of those it leads, and theirs name the leader.
+  const escortPeers = linked ? state.units.filter(candidate => candidate.id !== u.id &&
+    [candidate.id, candidate.linked_to].includes(u.linked_to) || candidate.linked_to === u.id) : [];
+  const escortName = escortPeers.map(peer => titleCase(peer.type)).join(" and ") || null;
   const noCity = noCityHereWords(u);
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.

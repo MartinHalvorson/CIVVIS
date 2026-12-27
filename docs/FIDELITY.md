@@ -9587,8 +9587,15 @@ readings, all of 10 and none of 5.
 
 A seat plays as a person here when it has none of the computer's difficulty bonuses.
 
-🟡 A formation can hold one land unit, one support unit, one civilian and one ship at once,
-so a Warrior leads a Battering Ram and a Settler together. CIVVIS links two.
+**More than two may go together.** A formation holds one land unit, one support unit, one
+civilian and one ship at once (`54f828`), so a Warrior leads a Battering Ram and a Settler
+together. A lone unit joins the formation of the one that gives the order, and one that is in
+a formation leaves it for another (`b81140`). A civilian and a support unit cannot start one,
+but may meet in one. All go as fast as the slowest (`550374`), and when one leaves or dies the
+others stay together. CIVVIS linked two. The rule is in `src/game/formations.rs`; 250 games of
+ours hold no formation of three, because no order of ours asks for one.
+
+🟡 A civilian and a support unit whose soldier is gone go on together there. Here they part.
 
 🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
 be declared, and asks to declare it first. Here the war has to be declared before.
