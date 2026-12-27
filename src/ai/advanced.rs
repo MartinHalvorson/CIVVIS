@@ -10487,6 +10487,8 @@ mod marginal_usefulness;
 mod production_arms;
 mod production_commitment;
 mod production_compounding;
+#[cfg(test)]
+mod production_hint_yields;
 
 /// `opening-warrior-recon-2` gives the Settler's escorting Warrior the first
 /// move before the capital is founded. One opt-in gene; see
@@ -19790,7 +19792,11 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
-        preview.advanced_production(&mut board, pid, &plan);
+        if after_end_turn {
+            preview.forecast_production(&mut board, pid, &plan);
+        } else {
+            preview.advanced_production(&mut board, pid, &plan);
+        }
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
         // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
@@ -19898,6 +19904,18 @@ impl AdvancedAi {
             Item::Project { project } => crate::reasoning::plain(project.as_str()),
             Item::Product { product } => crate::reasoning::plain(product.as_str()),
         }
+    }
+
+    fn forecast_production(&mut self, board: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // This clone starts with no retained city values. Its finishing
+        // queue is already cleared. As on the main turn, every Produce
+        // invalidates our cities before the next one is priced.
+        board.keep_rival_yields(true);
+        board.keep_own_yields(true);
+        self.advanced_production(board, pid, plan);
+        // Later writers can edit a queue directly on this throwaway board.
+        board.keep_own_yields(false);
+        board.keep_rival_yields(false);
     }
 
     /// Score the production shortlist under one memo scope, retaining item
