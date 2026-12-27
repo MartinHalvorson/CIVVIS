@@ -37861,16 +37861,19 @@ function hideForecast() {
   const card = document.getElementById("combat-forecast");
   if (card) card.hidden = true;
 }
-function forecastSide(name, strength, hp, damage, low, high, maximum) {
+// One bar and its numbers: `what` is "health", or a city's "walls".
+function forecastBar(what, hp, damage, low, high, maximum) {
   const left = Math.max(0, hp - damage);
   const pct = value => Math.max(0, Math.min(100, 100 * value / maximum));
-  return `<div class="cf-side"><div class="cf-name">${escapeAttr(titleCase(name))}</div>` +
-    `<div class="cf-strength">${Math.round(strength)}</div>` +
-    `<div class="cf-bar" role="img" aria-label="${left} of ${maximum} health after the blow">` +
+  return `<div class="cf-bar" role="img" aria-label="${left} of ${maximum} ${what} after the blow">` +
       `<i class="cf-left" style="width:${pct(left)}%"></i>` +
       `<i class="cf-lost" style="width:${pct(hp) - pct(left)}%"></i></div>` +
-    `<div class="cf-hp">${damage > 0 ? `${hp} → ${left}` : `${hp}`}` +
-      (damage > 0 ? ` <small>${low === high ? low : `${low}–${high}`}</small>` : "") + `</div></div>`;
+    `<div class="cf-hp">${what === "walls" ? "Walls " : ""}${damage > 0 ? `${hp} → ${left}` : `${hp}`}` +
+      (damage > 0 ? ` <small>${low === high ? low : `${low}–${high}`}</small>` : "") + `</div>`;
+}
+function forecastSide(name, strength, bars) {
+  return `<div class="cf-side"><div class="cf-name">${escapeAttr(titleCase(name))}</div>` +
+    `<div class="cf-strength">${Math.round(strength)}</div>${bars}</div>`;
 }
 function paintForecast(answer) {
   const card = document.getElementById("combat-forecast");
@@ -37881,23 +37884,34 @@ function paintForecast(answer) {
   const deadly = !forecast.defender_is_city && forecast.dealt_low >= forecast.defender_hp;
   const lethal = !forecast.defender_is_city && forecast.dealt_high >= forecast.defender_hp;
   const fatal = forecast.taken_low >= sel.hp, risky = forecast.taken_high >= sel.hp;
+  // A city's walls lose their own share of the blow, and hold back most of the
+  // rest. A sword that takes the last of its health takes the city.
+  const walls = forecast.defender_walls > 0;
+  const storms = forecast.defender_is_city && !forecast.ranged;
   const verdict = fatal ? ["bad", "This would cost you the unit"]
     : deadly ? ["good", "This kills it"]
     : risky ? ["warn", "Your unit could die here"]
     : lethal ? ["good", "This could kill it"]
-    : forecast.defender_is_city && forecast.defender_walls > 0
-      ? ["warn", `Walls stand: ${forecast.defender_walls} to break first`]
+    : storms && forecast.dealt_low >= forecast.defender_hp ? ["good", "This takes the city"]
+    : storms && forecast.dealt_high >= forecast.defender_hp ? ["good", "This could take the city"]
+    : walls && forecast.walls_low >= forecast.defender_walls ? ["good", "This brings the walls down"]
+    : walls && forecast.walls_high >= forecast.defender_walls ? ["good", "This could bring the walls down"]
+    : walls && forecast.walls_high === 0 ? ["warn", "Too weak to dent the walls"]
+    : walls ? ["warn", `Walls stand: ${forecast.defender_walls} to break first`]
       : forecast.ranged ? ["good", "Nothing can answer a shot"]
       : dealt > taken ? ["good", "You should win this exchange"]
       : dealt < taken ? ["warn", "You should lose this exchange"]
       : ["warn", "An even exchange"];
   card.innerHTML = `<div class="cf-head">${forecast.ranged ? "Ranged attack" : "Attack"}</div>` +
     `<div class="cf-sides">` +
-    forecastSide(sel.type, forecast.attacker_strength, sel.hp, taken,
-      forecast.taken_low, forecast.taken_high, 100) +
+    forecastSide(sel.type, forecast.attacker_strength,
+      forecastBar("health", sel.hp, taken, forecast.taken_low, forecast.taken_high, 100)) +
     `<div class="cf-versus" aria-hidden="true">⚔</div>` +
-    forecastSide(forecast.defender_name, forecast.defender_strength, forecast.defender_hp, dealt,
-      forecast.dealt_low, forecast.dealt_high, defenderMax) +
+    forecastSide(forecast.defender_name, forecast.defender_strength,
+      (walls ? forecastBar("walls", forecast.defender_walls, forecast.walls_lost,
+        forecast.walls_low, forecast.walls_high, forecast.defender_walls_max) : "") +
+      forecastBar("health", forecast.defender_hp, dealt,
+        forecast.dealt_low, forecast.dealt_high, defenderMax)) +
     `</div><div class="cf-verdict tone-${verdict[0]}">${escapeAttr(verdict[1])}</div>`;
   card.hidden = false;
 }
