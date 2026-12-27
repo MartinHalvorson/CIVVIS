@@ -277,7 +277,8 @@ HELD_UNLESS_RED_ON_MAIN = {
 HELD_WHERE_STARTED = {
     "site-rehearsal": "site-rehearsal / publish",
     # The targeted planner and release PRs must pass the real native,
-    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it,
+    # and a draft gets it when it is marked ready.
     "wasm-qualify": "wasm-qualify",
     "archive-parity": "archive-parity",
 }
@@ -285,8 +286,16 @@ HELD_WHERE_STARTED = {
 
 def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The checks this pull request has to pass: the required ones, and those
-    of `HELD_WHERE_STARTED` that were started for it."""
-    names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    of `HELD_WHERE_STARTED` that were started for it.
+
+    A draft's job that waits for the pull request to be ready is skipped under
+    a name that says so (`wasm-qualify waits until the pull request is ready`,
+    inside the expression GitHub shows for it). The check it stands for is
+    owed from then on, also in the seconds before the run that marking it
+    ready starts is on the list."""
+    shown = [str(row.get("name") or row.get("context") or "") for row in rows]
+    names = {name.split(" / ")[0] for name in shown}
+    names |= {job for job in HELD_WHERE_STARTED if any(f"{job} waits until " in name for name in shown)}
     # GitHub adds the comparison only after the platform matrix finishes.
     # A faster Rust gate must not let a packaging PR merge in that interval.
     if any(name.startswith("hotseat-bundle (") for name in names):

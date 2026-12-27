@@ -635,17 +635,53 @@ for _, fail in ipairs({false, true}) do
 	h.ending = nil
 	h.frame(0.1)
 	if fail then
-		assert(open.close=="planner" and h.hooks.plays[1](1) and not h.agent.CivvisSolo.open())
+		assert(open.close=="planner" and h.hooks.plays[1](1) and not h.agent.CivvisSolo.open() and not port.live())
+		setting.response = open.turn.."\t0\t0\n"
 	else
 		assert(port.ready(open.turn, 0) == 0)
 		h.agent.UI.RequestAction("end")
 	end
 	frames(h, 30)
-	assert(h.over and #h.sent == 2 and h.slot[2] == (fail and 1 or 3))
+	assert(h.over and #h.sent == 2 and h.slot[2] == 3)
 	h.close(1)
 	h.open(2)
 	assert(h.slot[1] == 1 and h.localPlayer == 0)
-	if fail then assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2)) end
+	if fail then
+		-- The next rival has its engine. This one waits for its next turn.
+		local X, plays = h.X, h.hooks.plays[1]
+		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1) and X.CivvisRivalsEngine == "missed turn")
+		h.ports[2].emit("state", {turn=7}, "{}")
+		h.frame(0.1)
+		assert(h.ports[2].ready(7, 0) == 0 and h.ports[2].live())
+		for seat = 2, 5 do
+			assert(X.CivvisSoloOpen.seat == seat)
+			X.CivvisSoloClose(seat, "agent")
+			frames(h, 30)
+			h.close(seat)
+			if seat < 5 then h.open(seat + 1) end
+		end
+		h.turn = 8
+		h.toFirst()
+		assert(X.CivvisSoloOpen.seat == 1 and plays(1) and port.live() and port.whole() and h.agent.CivvisSolo.open())
+		setting.response = "8\t0\t0\n"
+		port.emit("state", {turn=8}, "{}")
+		h.frame(0.1)
+		assert(port.ready(8, 0) == 0 and not port.whole())
+		-- It fails again. Its next turn is an ordinary computer player's, and
+		-- the turn after that is an engine's as ever.
+		setting.response = "broken"
+		port.emit("state", {turn=8, frame=1}, "{}")
+		h.frame(0.1)
+		assert(X.CivvisSoloOpen.close == "planner" and not port.live())
+		frames(h, 30)
+		h.close(1)
+		h.turn = 9
+		h.toFirst()
+		assert(not X.CivvisSoloOpen and h.slot[1] == 1 and not plays(1) and h.localPlayer == 0)
+		assert(X.CivvisAiFixRest == ",1," and h.slot[2] == 3 and X.CivvisRivalsEngine == "missed turn")
+		h.close(1); h.open(2)
+		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1))
+	end
 	h.shutdown()
 	assert(not h.X.CivvisSoloPlanner)
 end
@@ -735,20 +771,27 @@ for _, mode in ipairs({"split", "mixed"}) do
 end
 
 -- A real-time watchdog can run out before the frame clock catches up.
--- Release this seat through the normal handshake and do not reserve more.
+-- Release this seat through the normal handshake. The next has its engine.
 do
 	local h = game(0, {embedded=true, lineup="site"})
 	fire(h.hooks.loaded)
 	h.toFirst()
-	h.now = 0; h.frame(0.01); h.now = 46; h.frame(0.01)
-	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "time limit")
-	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == nil)
+	h.now = 0; h.frame(0.01)
+	-- A night asleep counts for five seconds of it.
+	h.now = 30000; h.frame(0.01)
+	for t = 5, 40, 5 do
+		assert(h.X.CivvisSoloOpen.close == nil and h.ports[1].live(), t)
+		h.now = 30000 + t; h.frame(0.01)
+	end
+	h.now = 30041; h.frame(0.01)
+	assert(h.X.CivvisSoloOpen.close == "timeout" and h.X.CivvisRivalsEngine == "missed turn")
+	assert(not h.ports[1].live() and not h.agent.CivvisSolo.open() and h.X.CivvisAiFixRest == ",1,")
 	frames(h, 8)
-	assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[2] == 1)
-	assert(h.hooks.plays[1](1) and not h.hooks.plays[1](2), "no second pass while closing")
+	assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[2] == 3)
+	assert(h.hooks.plays[1](1) and h.hooks.plays[1](2), "no second pass while closing")
 	h.close(1); h.open(2)
-	assert(not h.X.CivvisSoloOpen and not h.hooks.plays[1](1) and not h.hooks.plays[1](2) and h.localPlayer == 0)
-	assert(h.X.CivvisRivalsEngine == "time limit" and h.X.CivvisAiFixRest == nil)
+	assert(h.X.CivvisSoloOpen.seat == 2 and not h.hooks.plays[1](1) and h.hooks.plays[1](2) and h.localPlayer == 0)
+	assert(h.X.CivvisRivalsEngine == "missed turn" and h.ports[2].live() and not h.ports[2].whole())
 end
 
 -- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
@@ -1166,6 +1209,68 @@ g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
 assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
+-- A busy diplomacy screen stopped a legal declaration on the Cree at
+-- t90 (single-20261225T040308Z). Exercise the complete order path, including
+-- the Solo adapter and the game core's handler, while the session stays open.
+do
+	local function busyWar(target, verb, setup)
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.shared.WarTypes.FORMAL_WAR = "formal"
+		local key = target .. ">1"
+		h.sessions[key] = 42
+		local function stub()
+			return setmetatable({}, {
+				__index = function() return stub() end, __call = function() return stub() end,
+				__newindex = function() end,
+			})
+		end
+		local agent = setmetatable({
+			CivvisControlConfig = { Play = false, Hotseat = true, SoloSeat = true,
+				HotseatSeat = 1, HotseatSeats = {1, 2}, HotseatSeatsNeverWar = false },
+			CivvisSolo = h.agent.CivvisSolo, Players = h.shared.Players,
+			DiplomacyManager = h.agent.DiplomacyManager,
+			PlayerOperations = { PARAM_PLAYER_ONE = "one", PARAM_PLAYER_TWO = "two" },
+			Game = { GetCurrentGameTurn = function() return 90 end },
+			Automation = { Log = function() end }, print = function() end,
+		}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end; return stub() end })
+		run("CivvisControlAgent.lua", agent)
+		if setup then setup(h, agent) end
+		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
+			kind = "war", subject = target, verb = verb,
+		}, 90)
+		assert(h.sessions[key] == 42 or h.yielded == "yield_to_war")
+		assert(#h.closed == 0 and #h.talks == 0)
+		return ok, why, h.war
+	end
+	local ok, why, war = busyWar(2, "DECLARE_FORMAL_WAR")
+	assert(ok and war == "1>2 formal true", tostring(why))
+	ok, why, war = busyWar(3, "DECLARE")
+	assert(ok and war == "1>3 surprise true", tostring(why))
+	ok, why, war = busyWar(0, "DECLARE")
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(5, "DECLARE")
+	assert(not ok and why == "cannot_declare" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(_, a) a.CivvisControlConfig.HotseatSeatsNeverWar = true end)
+	assert(not ok and why == "hotseat_teammate" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h) h.agent.CivvisSolo.played = false end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(_, a) a.CivvisControlConfig.SoloSeat = false end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h) h.agent.CivvisSolo.person = function() return -1 end end)
+	assert(not ok and why == "session_open" and not war)
+	ok, why, war = busyWar(2, "DECLARE", function(h, a)
+		a.CivvisTrade.sessions[2] = {}
+		a.CivvisTrade.close = function(from, to, reason)
+			assert(from == 1 and to == 2)
+			h.yielded = reason
+			h.sessions["2>1"] = nil
+		end
+	end)
+	assert(not ok and why == "session_open" and not war)
+end
+
+
 -- War is made at once, on the gameplay side, and announced last.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 local ask = g.agent.DiplomacyManager.RequestSession
@@ -1291,8 +1396,11 @@ end
 assert(#g.closed == 1 and g.closed[1] == 44 and #g.sent > 0)
 
 -- A seat nobody plays is closed for it, so the person's game goes on.
-g = game(); g.toFirst(); g.now = 0; g.frame(0.01); g.now = 44; g.frame(0.01)
-assert(g.X.CivvisSoloOpen.close == nil)
+g = game(); g.toFirst()
+for t = 0, 45 do
+	g.now = t; g.frame(0.01)
+	assert(g.X.CivvisSoloOpen.close == nil, t)
+end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
 
@@ -1305,6 +1413,22 @@ g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn 
 fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
+-- A final adjacent city blow has one district as its target. A delayed
+-- shot from the same attacker, even on that plot, is not that receipt.
+done, killed = nil, nil
+g.agent.CivvisFrames.pendingStrikes[9] = { player = 1, unit = 70, turn = 7, x = 3, y = 4,
+	city_blow_at = 1, city_owner = 4, city_district = 327682 }
+g.turn = 6
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+g.turn = 7
+fire(g.hooks.fought, 1, 70, 4, 5)
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327683)
+fire(g.hooks.fought, 1, 70, 3, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(not done and not killed, "unrelated combat released the city attack")
+fire(g.hooks.fought, 1, 70, 4, -1, -1, 327682)
+for _ = 1, 5 do g.frame(0.02) end
+assert(done == 9 and not killed, "a district fight settles its own attack only")
 
 -- Use exactly the assignments chosen by the Workshop item. An older
 -- companion, missing gameplay hook or incomplete table keeps every rival

@@ -667,6 +667,27 @@ fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
 }
 
 #[test]
+fn an_encampment_takes_the_share_of_the_roll_its_walls_have_lost() {
+    let (mut g, centre, ring) = controlled_game(4_164);
+    let cid = g.found_city_for(1, centre, None);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(crate::name!("walls"));
+    city.districts.insert(crate::name!("encampment"), ring[0]);
+    let tile = g.map.tiles.get_mut(&ring[0]).unwrap();
+    tile.district = Some(crate::name!("encampment"));
+    tile.owner_city = Some(cid);
+    let hp_lost = |wall: i32| {
+        let mut probe = g.clone();
+        let mut state = probe.defending_district_state(cid, ring[0]).unwrap();
+        (state.hp, state.wall_hp) = (100, wall);
+        probe.set_defending_district_state(cid, state);
+        probe.defending_district_take_damage(cid, ring[0], 40, 0.15, false);
+        100 - probe.defending_district_state(cid, ring[0]).unwrap().hp
+    };
+    assert_eq!([100, 85, 50, 30, 0].map(hp_lost), [1, 6, 20, 28, 40]);
+}
+
+#[test]
 fn a_walled_city_takes_the_share_of_the_roll_its_walls_have_lost() {
     // The live host's rule (12-17, 178 live Deity games): behind walls at
     // `w` of full, the city takes the roll times `1 - w`, at least 1, and
@@ -3360,7 +3381,7 @@ fn air_pillage_uses_exact_health_floor_layer_order_and_no_spoils() {
 }
 
 #[test]
-fn fighter_interception_diverts_fighter_strikes_from_ground_targets() {
+fn a_patrol_over_weaker_troops_takes_a_fighters_strike() {
     let (mut game, target, ring) = controlled_game(31_441);
     let victim = game.spawn_unit("warrior", 1, target);
     let attacker = game.spawn_unit("fighter", 0, ring[0]);
@@ -3552,9 +3573,11 @@ fn aircraft_heal_only_at_bases_and_interception_counts_as_combat() {
     game.spawn_unit("warrior", 1, ring[0]);
     game.do_air_strike(0, bomber, ring[0]).unwrap();
     assert!(game.units[&interceptor].acted);
+    let after = game.units[&interceptor].hp;
+    assert!(after < 50, "a bomber hits back");
     game.begin_turn(1);
     assert_eq!(
-        game.units[&interceptor].hp, 50,
+        game.units[&interceptor].hp, after,
         "defensive combat prevents ordinary aircraft healing"
     );
 
@@ -3566,7 +3589,7 @@ fn aircraft_heal_only_at_bases_and_interception_counts_as_combat() {
         unit.promotions.insert(crate::name!("ground_crews"));
     }
     game.begin_turn(1);
-    assert!(game.units[&interceptor].hp > 50);
+    assert!(game.units[&interceptor].hp > after);
 }
 
 #[test]
@@ -5750,6 +5773,21 @@ fn a_winged_hussar_pushes_a_linked_pair_back_together() {
         }
         assert!(g.unit_ids_at(support.pos).contains(&tower));
     }
+}
+
+/// "In any battle where they score more damage": one that is hurt more than it
+/// hurts moves nobody.
+#[test]
+fn a_winged_hussar_that_loses_the_exchange_pushes_nobody() {
+    let (mut g, target, ring) = controlled_game(5101);
+    let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+    let defender = g.spawn_unit("infantry", 1, target);
+
+    g.do_attack(0, hussar, target).expect("the attack resolves");
+
+    let (lost, gave) = (100 - g.units[&defender].hp, 100 - g.units[&hussar].hp);
+    assert!(lost < gave, "{lost} {gave}");
+    assert_eq!(g.units[&defender].pos, target);
 }
 
 /// The same attack by the unit the Hussar replaces must not move anything, so
