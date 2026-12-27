@@ -289,3 +289,55 @@ fn the_first_city_keeps_its_settler_even_with_a_short_native_seowon_quote() {
     ai.claim_free_slot_campus(&mut game, 0, &plan);
     assert_eq!(head(&game, cid), Some(unit("settler")));
 }
+
+#[test]
+fn free_slot_campus_skips_near_done_head_and_keeps_frozen_parity() {
+    let (mut game, ranked) = campus_less_empire(95_130, 1);
+    game.players[0].techs.insert(Name::new("ballistics"));
+    let cannon = unit("field_cannon");
+    all_queue(&mut game, &ranked, &cannon);
+    let fastest = ranked[0];
+    let second = ranked[1];
+    let cost = game.item_cost_for_city(0, fastest, &cannon);
+    let prod = game.city_yields(fastest).production.max(1.0);
+    // ~1.5 turns remaining: >1 turn so `capped_aqueduct_may_defer` admits it,
+    // <=2.0 turns with invested production so `near-done-work-finishes` would
+    // immediately restore it and waste the 1/turn free-slot Campus claim.
+    game.cities.get_mut(&fastest).unwrap().production = (cost - 1.5 * prod).max(1.0);
+    game.board_written();
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, fastest, &plan, &cannon),
+        "fixture: fastest city holds a near-done Field Cannon"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_free_slot_campus(&mut live_g, 0, &plan);
+    assert_eq!(
+        head(&live_g, fastest),
+        Some(cannon.clone()),
+        "free-slot Campus skips the near-done head instead of ping-ponging with near-done-work-finishes"
+    );
+    assert!(
+        matches!(
+            head(&live_g, second),
+            Some(Item::District { district, .. }) if live_g.district_family(district) == "campus"
+        ),
+        "empire's 1/turn free-slot Campus routes cleanly to the second-fastest city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_free_slot_campus(&mut frozen_g, 0, &plan);
+    assert!(
+        matches!(
+            head(&frozen_g, fastest),
+            Some(Item::District { district, .. }) if frozen_g.district_family(district) == "campus"
+        ),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
