@@ -949,6 +949,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `peace-hub-and-market-serve-every-lane`: opens
+        /// `commercial-hub-claims-a-peace-queue` to every victory lane while
+        /// protecting lane-core buildings; see
+        /// `advanced/commercial_hub_claims_a_peace_queue.rs`.
+        peace_hub_and_market_serve_every_lane => enable_peace_hub_and_market_serve_every_lane, disable_peace_hub_and_market_serve_every_lane;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

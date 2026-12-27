@@ -118,14 +118,38 @@ impl AdvancedAi {
 
     /// Whether `item` may be claimed in `cid`: not already queued, the city
     /// can produce it, and its head is empty or may wait.
-    fn peace_hub_claimable(g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
+    fn peace_hub_claimable(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
         let city = &g.cities[&cid];
         !city.queue.contains(item)
             && g.can_produce(pid, cid, item)
-            && city
-                .queue
-                .first()
-                .is_none_or(|head| Self::peace_hub_may_displace(g, pid, cid, head))
+            && city.queue.first().is_none_or(|head| {
+                if !Self::peace_hub_may_displace(g, pid, cid, head) {
+                    return false;
+                }
+                if !self.peace_hub_and_market_serve_every_lane {
+                    return true;
+                }
+                if let Item::Building { building } = head {
+                    if let Some(spec) = g.rules.buildings.get(building) {
+                        let family = spec.district.map(|d| g.district_family(d));
+                        if spec.yields.culture > 0.0
+                            || spec.yields.faith > 0.0
+                            || matches!(
+                                family.map(|f| f.as_str()),
+                                Some(
+                                    "theater_square"
+                                        | "holy_site"
+                                        | "government"
+                                        | "diplomatic_quarter"
+                                )
+                            )
+                        {
+                            return false;
+                        }
+                    }
+                }
+                true
+            })
     }
 
     /// The claim this turn, if any: a standing Hub's Market first, else the
@@ -165,7 +189,7 @@ impl AdvancedAi {
             .filter(|cid| calm(*cid))
             .find_map(|cid| {
                 BasicAi::commercial_market_item(g, pid, cid)
-                    .filter(|item| Self::peace_hub_claimable(g, pid, cid, item))
+                    .filter(|item| self.peace_hub_claimable(g, pid, cid, item))
                     .map(|item| (cid, item, true))
             });
         if market.is_some() {
@@ -186,7 +210,7 @@ impl AdvancedAi {
             .find_map(|cid| {
                 self.base
                     .commercial_hub_item(g, pid, cid, n_cities)
-                    .filter(|item| Self::peace_hub_claimable(g, pid, cid, item))
+                    .filter(|item| self.peace_hub_claimable(g, pid, cid, item))
                     .map(|item| (cid, item, false))
             })
     }
@@ -203,7 +227,7 @@ impl AdvancedAi {
         if !self.commercial_hub_claims_a_peace_queue
             || !self.commercial_hub_in_the_strategic_queue
             // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
-            || !self.conquest_or_score_seat(g)
+            || (!self.conquest_or_score_seat(g) && !self.peace_hub_and_market_serve_every_lane)
             || !self.base.commercial_hub_window_open(g)
             || (at_major_war && g.players[pid].gold_per_turn >= 10.0)
         {
