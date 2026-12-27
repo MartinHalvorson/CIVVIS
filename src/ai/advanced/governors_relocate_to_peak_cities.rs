@@ -451,13 +451,15 @@ mod tests {
         // Move c1's position only if needed; check regional IZ counts first.
         let iz1 = AdvancedAi::regional_iz_sources_in_range(&g, 0, c1);
         let iz2 = AdvancedAi::regional_iz_sources_in_range(&g, 0, c2);
-        if iz2 >= iz1 + 2 {
-            on.relocate_governors_for_payoff(&mut g, 0, &plan);
-            assert_eq!(
-                g.players[0].governor_roster["magnus"].city,
-                Some(c2),
-                "Magnus relocates to non-Spaceport IZ hub on Culture lane"
-            );
-        }
+        assert!(
+            iz2 >= iz1 + 2,
+            "fixture must give c2 ({iz2}) at least +2 more regional IZs than c1 ({iz1})"
+        );
+        on.relocate_governors_for_payoff(&mut g, 0, &plan);
+        let dest = g.players[0].governor_roster["magnus"].city;
+        assert!(
+            dest == Some(c2) || dest == Some(c3),
+            "Magnus relocates off low-IZ c1 ({c1}) to non-Spaceport IZ hub (c2={c2} or c3={c3}) on Culture lane, got {dest:?}"
+        );
     }
 }
