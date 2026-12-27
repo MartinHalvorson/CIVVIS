@@ -5863,10 +5863,6 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
-    /// A person is at the table and one computer seat was dealt Religion, so
-    /// the others leave it to that one. See
-    /// `advanced/one_faith_at_the_table.rs`.
-    table_has_one_faith: bool,
     /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
     /// city it still owes spends a charge there first. See
     /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
@@ -8978,6 +8974,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// A person is at the table and one computer seat was dealt Religion, so
+    /// the others leave it to that one. See
+    /// `advanced/one_faith_at_the_table.rs`.
+    table_has_one_faith: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
