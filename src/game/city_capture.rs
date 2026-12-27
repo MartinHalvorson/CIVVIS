@@ -92,23 +92,23 @@ impl Game {
     /// new owner without the technology loses the district, not the aircraft.
     fn turn_out_the_garrison(&mut self, cid: u32, positions: &BTreeSet<Pos>) {
         let owner = self.cities[&cid].owner;
+        let leaves = |game: &Self, uid: u32| {
+            let spec = &game.rules.units[game.units[&uid].kind];
+            matches!(spec.class.as_str(), "military" | "support")
+                && spec.domain.as_deref() != Some("air")
+        };
         for position in positions {
             for uid in self.units_at(*position) {
-                let leaves = |uid: u32| {
-                    let spec = &self.rules.units[self.units[&uid].kind];
-                    matches!(spec.class.as_str(), "military" | "support")
-                        && spec.domain.as_deref() != Some("air")
-                };
                 // Gone with its Carrier.
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
                 };
-                if unit.owner == owner || !leaves(uid) || self.may_stay_put(uid) {
+                if unit.owner == owner || !leaves(self, uid) || self.may_stay_put(uid) {
                     continue;
                 }
                 if unit.linked_to.is_some() {
                     for member in self.formation_of(uid) {
-                        if !leaves(member) {
+                        if !leaves(self, member) {
                             self.unlink(member);
                         }
                     }
