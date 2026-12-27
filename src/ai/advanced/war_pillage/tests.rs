@@ -271,7 +271,7 @@ fn never_pillages_barbarian_camp_or_peaceful_neighbor() {
     g.map.tiles.get_mut(&mine_pos).unwrap().improvement = Some(crate::name!("mine"));
     let _unit2 = g.spawn_unit("knight", 0, mine_pos);
     g.turn = 75;
-    g.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+    g.sign_test_peace(0, 1);
     ai.plan_war_pillaging(&mut g, 0, &plan(), &BTreeSet::new());
     assert!(!g.map.get(mine_pos).unwrap().pillaged);
 }

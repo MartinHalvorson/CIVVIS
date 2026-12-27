@@ -462,6 +462,10 @@ impl AdvancedAi {
         /// `advanced/coal_plants_price_zone_adjacency.rs`.
         coal_plants_price_zone_adjacency => enable_coal_plants_price_zone_adjacency, disable_coal_plants_price_zone_adjacency;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
+        /// is the second Plaza building on every lane while the Diplomatic
+        /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
+        every_plaza_seats_the_ministry => enable_every_plaza_seats_the_ministry, disable_every_plaza_seats_the_ministry;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

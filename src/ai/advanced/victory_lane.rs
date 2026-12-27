@@ -338,7 +338,9 @@ impl AdvancedAi {
         // the board; `raced_lane` walks every lane's progress and is asked
         // last, only for a project that is actually a scored competition's
         // and that this seat could actually take first place in.
-        if !self.competition_victory_points {
+        if !self.competition_victory_points
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return 0.0;
         }
         let points = Game::competition_victory_points(kind);

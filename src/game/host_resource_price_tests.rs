@@ -144,6 +144,7 @@ fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
         3.0 * game.game_speed.scale(game.rules.units["bombard"].cost)
     );
     game.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
+    game.pillage_buildings(city, [crate::name!("seaport")]);
     assert_eq!(game.unit_resource_cost(city, &naval(2)), 30.0);
     assert_eq!(game.item_cost_for_city(0, city, &naval(2)), 420.0);
 }

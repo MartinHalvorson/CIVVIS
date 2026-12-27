@@ -46,10 +46,15 @@ impl Game {
     /// rolls it: a kind of reward, then a weighted reward of that kind among
     /// the ones currently eligible (`roll_goody_reward`).
     pub(super) fn maybe_goody_hut(&mut self, uid: u32) {
-        let (pos, owner) = match self.units.get(&uid) {
-            Some(u) => (u.pos, u.owner),
-            None => return,
-        };
+        if let Some(pos) = self.units.get(&uid).map(|unit| unit.pos) {
+            self.claim_village(uid, pos);
+        }
+    }
+
+    /// `uid` takes the village or the meteor at `pos`: where it stands, or where a ship
+    /// has gone ashore on a Coastal Raid.
+    pub(super) fn claim_village(&mut self, uid: u32, pos: Pos) {
+        let owner = self.units[&uid].owner;
         if self.players[owner].is_barbarian {
             return;
         }
@@ -341,12 +346,11 @@ impl Game {
                         .map(|(name, _)| name);
                     if let Some(resource) = best {
                         let amount = self.one_time_yield(*amount);
-                        let capacity = self.strategic_stockpile_capacity(owner);
-                        let stock = self.players[owner]
+                        // Over the cap it lasts until the turn's income.
+                        *self.players[owner]
                             .strategic_resources
                             .entry(resource)
-                            .or_insert(0.0);
-                        *stock = (*stock + amount).min(capacity);
+                            .or_insert(0.0) += amount;
                     }
                 }
                 "advanced_heavy_cavalry" => {

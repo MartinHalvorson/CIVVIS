@@ -604,11 +604,13 @@ def run(
     check: bool = True,
     capture: bool = True,
     timeout: Optional[float] = None,
+    env: Optional[Dict[str, str]] = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             list(args),
             cwd=str(cwd) if cwd else None,
+            env=env,
             text=True,
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
@@ -2710,21 +2712,19 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
 def branch_file_rows(repo: Path) -> List[Dict[str, Any]]:
     """What this branch changes, as GitHub lists a pull request's files: a
     name, and the patch from its first `@@` (none for a binary file)."""
+    # We discard the index lines. Let Git print the full object names there
+    # instead of searching the object store for unique abbreviations.
     text = git(repo, "-c", "core.quotepath=off", "-c", "diff.noprefix=false",
                "-c", "diff.mnemonicPrefix=false", "diff", "-M", "--no-color", "--no-ext-diff",
-               "--unified=3", "origin/main...HEAD")
+               "--full-index", "--unified=3", "origin/main...HEAD")
     rows: List[Dict[str, Any]] = []
-    in_patch = False
-    for line in text.split("\n"):
-        if line.startswith("diff --git a/"):
-            # Until a line below says better: a new mode or a binary has none.
-            rows.append({"filename": line.rsplit(" b/", 1)[-1], "patch": None})
-            in_patch = False
-        elif not rows:
-            continue
-        elif in_patch or line.startswith("@@ "):
-            in_patch = True
-            rows[-1]["patch"] = line if rows[-1]["patch"] is None else rows[-1]["patch"] + "\n" + line
+    # A line inside a hunk always has a prefix, even if its contents look
+    # like a file header. Slice each patch once, including all later hunks.
+    for section in ("\n" + text).split("\ndiff --git a/")[1:]:
+        header = section.split("\n", 1)[0]
+        start = section.find("\n@@ ")
+        rows.append({"filename": header.rsplit(" b/", 1)[-1],
+                     "patch": section[start + 1:] if start >= 0 else None})
     return rows
 
 
@@ -6487,6 +6487,15 @@ def index_commits(common: Path) -> Dict[str, Any]:
     once). Every `log`, `merge-base`, `status -sb` and push on the computer
     reads the same history. A later write adds a layer for the commits since,
     in about a second.
+
+    Nothing is downloaded for it. Every now and then a write merges the older
+    layers, and git looks up each commit they name. Those of a branch that was
+    squash merged and deleted here are pruned by then. The ledger's remote
+    makes any clone a partial one, which fetches what it lacks, so git fetched
+    them one by one, each with its whole history: 1.9 GB a commit, 84 GB in 11
+    minutes on 2026-12-27. Offline, git leaves out what is gone. It cannot when
+    a commit is still here and its parent is not: then the graph is written
+    anew from what the branches reach, which takes no older layer in.
     """
     info = common / "objects" / "info"
     chain = info / "commit-graphs" / "commit-graph-chain"
@@ -6499,10 +6508,24 @@ def index_commits(common: Path) -> Dict[str, Any]:
             lock.unlink()
     except OSError as error:
         return {"error": str(error)}
-    try:
-        run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", "--split", "--no-progress"))
-    except CommandError as error:
-        return {"error": str(error)}
+    report: Dict[str, Any] = {}
+    for layers in ("--split", "--split=replace"):
+        try:
+            run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", layers, "--no-progress"),
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+        except CommandError as error:
+            report["error"] = str(error)
+            if "File exists" in str(error):
+                return report  # another writer holds the lock
+            try:
+                lock.unlink(missing_ok=True)  # the aborted write left its own
+            except OSError:
+                return report
+        else:
+            report.pop("error", None)
+            break
+    if report:
+        return report
     try:
         if chain.is_file():
             # Nothing new to add leaves the file alone: ask again in an hour.

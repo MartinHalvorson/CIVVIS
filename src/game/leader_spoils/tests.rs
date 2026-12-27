@@ -232,3 +232,28 @@ fn a_royal_navy_dockyard_launches_the_strongest_ship() {
     assert!(ships(None, "harbor").is_empty());
     assert!(ships(Some("LEADER_ELIZABETH"), "royal_navy_dockyard").is_empty());
 }
+
+/// Two Envoys came every 7 or 8 turns to him under Theocracy with five Stave
+/// Churches, which 5 Influence a turn toward 75 would have brought in 15.
+#[test]
+fn a_stave_church_pays_the_varangian_influence() {
+    let paid = |leader: Option<&str>, pillaged: bool| {
+        let (mut g, home, _) = three_continents("Norway", leader);
+        g.players[0].government = Some("theocracy".to_string());
+        let stave = crate::name!("stave_church");
+        crate::game::install_test_district(&mut g, home, "holy_site");
+        let city = g.cities.get_mut(&home).unwrap();
+        city.buildings.push(stave);
+        if pillaged {
+            city.pillaged_buildings.insert(stave);
+        }
+        g.board_written();
+        let before = g.players[0].influence;
+        g.process_influence(0);
+        g.players[0].influence - before
+    };
+    let varangian = Some("LEADER_HARALD_ALT");
+    assert_eq!(paid(None, false), 5.0);
+    assert_eq!(paid(varangian, false), 6.0);
+    assert_eq!(paid(varangian, true), 5.0);
+}

@@ -61,7 +61,7 @@
     "note": "Great Turkish Bombard: +50% Production toward siege units, which have +3 Combat Strength against districts. Conquered cities lose no citizens. A city the Ottomans did not found has +1 Amenity and +4 Loyalty a turn.\nGrand Vizier: A Governor nobody else has, Ibrahim. One more Governor title with Gunpowder."
   },
   "Persia": {
-    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads are one level better than usual.\nFall of Babylon: +3 Combat Strength for units that attack. A Surprise War causes no more Grievances or war weariness than a Formal War. A garrison in an occupied city gives 5 more Loyalty."
+    "note": "Satrapies: Trade Routes between Persia's own cities earn +2 Gold and +1 Culture. One more Trade Route with Political Philosophy. Roads are one level better than usual.\nFall of Babylon: +3 Combat Strength for units that attack. Declaring a Surprise War causes no more Grievances, and fighting it no more war weariness, than a Formal War. A garrison in an occupied city gives 5 more Loyalty."
   },
   "Scythia": {
     "note": "People of the Steppe: Training a light cavalry unit or a Saka Horse Archer brings a second one.\nKiller of Cyrus: +3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era. A unit that kills another heals 30 HP."

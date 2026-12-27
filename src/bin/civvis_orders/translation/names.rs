@@ -187,6 +187,10 @@ pub(crate) fn civ6_build_name(item: &Item) -> Option<String> {
         Item::District { district, .. } => Some(civ6_district_type(district)),
         Item::Wonder { wonder, .. } => Some(civ6_building_type(wonder)),
         Item::Project { project } => Some(civ6_project_type(project)),
+        Item::Product { product } => Some(format!(
+            "PROJECT_CREATE_CORPORATION_PRODUCT_{}",
+            product.as_str().to_ascii_uppercase()
+        )),
         _ => None,
     }
 }

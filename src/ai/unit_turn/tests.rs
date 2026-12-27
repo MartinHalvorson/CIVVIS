@@ -242,3 +242,42 @@ fn shelter_nearby_is_the_shelter_the_whole_world_would_give() {
         assert!(nearby > 10, "{map_topology:?}: {nearby} left enemies out");
     }
 }
+
+/// A road can begin with a step the unit takes today or waits a night for, and not when every
+/// tile beside it is refused.
+#[test]
+fn a_patrol_looks_for_roads_only_while_some_first_step_will_do() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.wonder = None;
+        tile.cliff_edges = [false; 6];
+    }
+    g.current = 0;
+    let here = (8, 7);
+    let uid = g.spawn_test_unit("archer", 0, here);
+    let mut ai = BasicAi::new();
+    assert!(ai.some_first_step_will_do(&g, uid));
+    // One blow would destroy it on every tile beside it.
+    let mut deadly: Vec<Pos> = g.nbrs(here).to_vec();
+    ai.gun_lethal_tiles
+        .insert(uid, deadly.iter().map(|&pos| (pos, 200.0)).collect());
+    assert!(!ai.some_first_step_will_do(&g, uid));
+    assert!(!ai.patrol_step(&mut g, 0, uid));
+    assert_eq!(g.units[&uid].pos, here);
+    // All but one, and that one costs more than the unit has left: it can wait for it.
+    let open = deadly.pop().unwrap();
+    ai.gun_lethal_tiles
+        .insert(uid, deadly.iter().map(|&pos| (pos, 200.0)).collect());
+    assert!(ai.some_first_step_will_do(&g, uid));
+    g.map.tiles.get_mut(&open).unwrap().hills = true;
+    g.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    assert!(!g.can_move(uid, open));
+    assert!(ai.some_first_step_will_do(&g, uid));
+}

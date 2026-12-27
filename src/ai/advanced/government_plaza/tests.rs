@@ -21,9 +21,7 @@ fn board() -> (Game, u32, StrategicPlan) {
     let cid = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
     // Its buildings wait for a government of their tier.
-    g.players[0]
-        .past_governments
-        .insert("democracy".to_string());
+    g.players[0].government = Some("democracy".to_string());
     g.players[0].gold = 500.0;
     g.players[0].gold_per_turn = 5.0;
     let city = g.cities.get_mut(&cid).unwrap();
