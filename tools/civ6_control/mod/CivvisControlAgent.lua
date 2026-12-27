@@ -30614,12 +30614,59 @@ CivvisQueue.cityApproach = function(player, pid, unit, row)
 	return { x = step.x, y = step.y, fromX = start.x, fromY = start.y, city = owner };
 end;
 
-CivvisQueue.cityDepartureWait = function(player, pid, row)
-	if row.verb ~= "ATTACK" or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
+-- India T52. A Knight stopped to fight on the first step of a wounded
+-- Man-at-Arms and ram. The host dropped both legs just before the Knight
+-- advanced. Require two explicit steps and refresh each at dispatch.
+CivvisQueue.escortStep = function(pid, unit, row, crossing, first, dispatch)
+	return try(function()
+		local x = first and crossing.fromX or crossing.x;
+		local y = first and crossing.fromY or crossing.y;
+		local person = CivvisSolo.person();
+		if crossing.pid ~= pid or CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+				or type(person) ~= "number" or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false
+				or Game.GetCurrentGameTurn() ~= crossing.turn or unit:GetX() ~= x or unit:GetY() ~= y
+				or unit:GetMovesRemaining() <= 0 or unit:IsEmbarked() ~= false or unit:GetFormationUnitCount() ~= 2
+				or GameInfo.Units[unit:GetUnitType()].FormationClass ~= "FORMATION_CLASS_LAND_COMBAT"
+				or PlayersVisibility[pid]:IsVisible(row.x, row.y) ~= true then return nil; end
+		local partner = liveUnit(pid, crossing.partner);
+		if partner == nil or partner:GetMovesRemaining() <= 0 then return nil; end
+		local kind = unitTypeName(partner);
+		if (kind ~= "UNIT_BATTERING_RAM" and kind ~= "UNIT_SIEGE_TOWER") or partner:GetFormationUnitCount() ~= 2
+				or partner:GetX() ~= x or partner:GetY() ~= y then return nil; end
+		local transit = { Map.GetPlotIndex(x, y), Map.GetPlotIndex(row.x, row.y) };
+		if not CivvisQueue.pathLandsThisTurn(unit, row.x, row.y, transit) then return nil; end
+		for _, occupant in ipairs(Units.GetUnitsInPlotLayerID(row.x, row.y, MapLayers.ANY)) do
+			if occupant:GetOwner() == pid or PlayersVisibility[pid]:IsUnitVisible(occupant) ~= false then return nil; end
+		end
+		if dispatch then row._civvis_stationary_exact, row._civvis_transit = true, transit; end
+		return true;
+	end, nil);
+end;
+
+CivvisQueue.approachWait = function(player, pid, row, rows, index, ordered, turn)
+	local walk = row.verb == "MOVE_TO";
+	if (not walk and row.verb ~= "ATTACK") or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
 			or row._civvis_strike_group ~= nil or next(CivvisQueue.departing) == nil then return nil; end
+	local tail = rows[index + 1];
+	if walk and (cfg.CapMovesToReach == false or not tail or tail.kind ~= "unit" or tail.verb ~= "MOVE_TO"
+			or tonumber(tail.subject) ~= tonumber(row.subject) or ordered[index + 1]
+			or row._civvis_escort_shadow or tail._civvis_escort_shadow or CivvisBoard.civilianHoldReason(tail)) then return nil; end
 	return try(function()
 		local unit = liveUnit(pid, tonumber(row.subject));
-		local wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		local wait;
+		if walk then
+			if not unit or unit:GetDamage() <= 0 or unit:GetFormationUnitCount() ~= 2
+					or Map.GetPlotDistance(unit:GetX(), unit:GetY(), row.x, row.y) ~= 1
+					or Map.GetPlotDistance(row.x, row.y, tail.x, tail.y) ~= 1
+					or (unit:GetX() == tail.x and unit:GetY() == tail.y) then return nil; end
+			local fromX, fromY = unit:GetX(), unit:GetY();
+			local stack = CivvisQueue.holdersAt(player, fromX, fromY);
+			if not stack or #stack ~= 2 then return nil; end
+			local partner = stack[1].id == unit:GetID() and stack[2].id or stack[1].id;
+			wait = { x = row.x, y = row.y, fromX = fromX, fromY = fromY, pid = pid, turn = turn, partner = partner };
+		else
+			wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		end
 		if wait == nil then return nil; end
 		for _, id in ipairs(CivvisQueue.order) do
 			local peer = CivvisQueue.pending[id];
@@ -30634,6 +30681,23 @@ CivvisQueue.cityDepartureWait = function(player, pid, row)
 				local other = liveUnit(pid, id);
 				if other and other:IsEmbarked() == false
 						and GameInfo.Units[other:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then
+					if walk then
+						if #peer.rows ~= 1 or peer.approach_order or PlayersVisibility[pid]:IsVisible(tail.x, tail.y) ~= true
+								or PlayersVisibility[pid]:IsVisible(strike.x, strike.y) ~= true
+								or other:GetAttacksRemaining() <= 0
+								or not CivvisQueue.escortStep(pid, unit, row, wait, true, false)
+								or CivvisQueue.warPending(player, pid, row, turn)
+								or CivvisQueue.warPending(player, pid, tail, turn) then return nil; end
+						-- No third claimant, reserved endpoint or intervening order.
+						for i, plan in ipairs(rows) do
+							if plan.kind == "unit" and i ~= index and i ~= index + 1 then
+								local actor = tonumber(plan.subject);
+								if actor == wait.partner or actor == tonumber(row.subject) or (actor == id and i > index)
+										or (actor ~= id and plan.x == row.x and plan.y == row.y)
+										or (plan.x == tail.x and plan.y == tail.y) then return nil; end
+							end
+						end
+					end
 					wait.id, wait.peer, wait.strike = id, peer, strike;
 					peer.approach_order = strike;
 					return wait;
@@ -30647,7 +30711,7 @@ end;
 -- attack proves departure. Observe it on the far side and read the live
 -- visible stack (WorldInput.lua:1039-1042). The normal applyOrder still
 -- checks the attack itself, including war, survival and CanStartOperation.
-CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
+CivvisQueue.approachState = function(player, pid, unit, row, wait)
 	if wait.peer.approach_sent ~= true then
 		if CivvisQueue.pending[wait.id] == wait.peer and wait.peer.rows[wait.peer.next] == wait.strike then return "wait"; end
 		return "refused";
@@ -30656,6 +30720,7 @@ CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
 		local other = liveUnit(pid, wait.id);
 		if other == nil then return "missing"; end
 		if other:GetX() ~= wait.strike.x or other:GetY() ~= wait.strike.y then return "wait"; end
+		if wait.partner then return "clear"; end -- escortStep checks the live stack at dispatch.
 		local route = CivvisQueue.cityApproach(player, pid, unit, row);
 		if not route or route.city ~= wait.city or route.fromX ~= wait.fromX or route.fromY ~= wait.fromY
 				or route.x ~= wait.x or route.y ~= wait.y then return "changed"; end
@@ -31074,13 +31139,14 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					end
 				end
-				if ready and entry.departure_wait ~= nil and entry.departure_wait.city ~= nil then
-					local status = CivvisQueue.cityDepartureState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
+				if ready and entry.departure_wait ~= nil and entry.departure_wait.strike then
+					local status = CivvisQueue.approachState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
 					if status == "clear" then
 						entry.departure_wait = nil;
 					else
 						if status ~= "wait" or entry.wait >= grace then
-							CivvisQueue.refuseRest(subject, entry, "queue_city_approach_" .. (status == "wait" and "timeout" or status));
+							local name = entry.crossing and "queue_escort_approach_" or "queue_city_approach_";
+							CivvisQueue.refuseRest(subject, entry, name .. (status == "wait" and "timeout" or status));
 						end
 						ready = false;
 					end
@@ -31232,6 +31298,10 @@ CivvisQueue.drain = function(player, pid, turn)
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
 						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
 							-- `--watch`: a later tick (the camera first, one action at a time).
+						elseif entry.crossing and (turn ~= entry.crossing.turn
+								or not CivvisQueue.escortStep(pid, unit, row, entry.crossing, entry.next == 1, true)) then
+							-- Validate before even cancelling a stale operation on this seat.
+							CivvisQueue.refuseRest(subject, entry, "queue_escort_approach_changed");
 						else
 							-- See `CivvisQueue.firstOrder`: a first order goes out as
 							-- `applyOrders` sends one, behind a cancel of its unit's
@@ -35104,7 +35174,7 @@ local function applyOrders(player, pid, turn, rows)
 				if exchange == nil then
 					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index)
-						or CivvisQueue.cityDepartureWait(player, pid, row);
+						or CivvisQueue.approachWait(player, pid, row, rows, index, ordered, turn);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
 					elseif row.verb == "ENTER_FORMATION" then
@@ -35177,9 +35247,10 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				if departureWait ~= nil then
-					if departureWait.city ~= nil then
+					if departureWait.strike then
 						CivvisQueue.pending[subject].paced_first = true;
-						emit("queue_city_approach_wait", { turn = turn, unit = subject,
+						if departureWait.partner then CivvisQueue.pending[subject].crossing = departureWait; end
+						emit(departureWait.partner and "queue_escort_approach_wait" or "queue_city_approach_wait", { turn = turn, unit = subject,
 							at = { departureWait.x, departureWait.y }, ahead = departureWait.id });
 					else
 						emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
