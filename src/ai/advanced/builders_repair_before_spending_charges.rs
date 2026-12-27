@@ -160,9 +160,11 @@ mod tests {
 
     fn pillaged_mine_fixture() -> (Game, Pos, Pos, u32) {
         let mut g = Game::new_full(2, 24, 16, 42_939, 200, 0, false);
+        g.units.clear();
         g.turn = 45;
-        let cap = g.player_city_ids(0)[0];
-        let cap_pos = g.cities[&cap].pos;
+        let cap_pos = crate::hex::offset_to_axial(8, 8);
+        let cap = g.found_city_for(0, cap_pos, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(18, 8), None);
         g.players[0].techs.insert(crate::name!("mining"));
 
         let ring1: Vec<Pos> = g.nbrs(cap_pos).into_iter().collect();
