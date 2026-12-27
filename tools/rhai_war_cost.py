@@ -30,16 +30,31 @@ What is counted, live:
 - **A siege.** The blows on one city no more than `SIEGE_GAP` turns apart, and
   whether a `city_lost` event for that city fell inside it or within that many
   turns of its last blow.
+- **Mending.** A city that begins a turn short of full health regains 20, unless
+  it is under siege. Each such city-turn, and whether the city regained nothing:
+  its damage at the first frame of the turn before, plus every blow logged on
+  its centre since, against its damage at the first frame of this turn.
 
-Simulated rows give less. A row has the turn each war opened (`war_starts`),
-the seat's cities and `units_lost_to_majors` at the marks of `--trace` (every
-ten turns to turn 100), `cities_lost_100`, and the chairs' strikes on its cities
-through turns 60 and 100 (`chair_tactics`, with `--rival-host-tactics`). So the
-first-war lines are read at marks: the cities at the last mark on or before the
-war against the first mark on or after war + N. That span is longer than N, by
-nine turns at each end at most, which gives the simulated seat more time to lose
-a city and more time to found one. No row holds the damage of one blow or which
-blows made one siege, so those two tables are live only.
+Simulated rows. A row has the turn each war opened (`war_starts`), the seat's
+cities and `units_lost_to_majors` at the marks of `--trace` (every ten turns to
+turn 100), and `cities_lost_100`. So the first-war lines are read at marks: the
+cities at the last mark on or before the war against the first mark on or after
+war + N. That span is longer than N, by nine turns at each end at most, which
+gives the simulated seat more time to lose a city and more time to found one.
+
+A row written since 2026-12-26 also has the city ledger (`city_blows`,
+`src/game/city_blow_ledger.rs`), which the engine counts on these definitions:
+majors' blows on the seat's City Centers by turn band, the health and walls
+they took, the sieges opened, the cities lost to a major and the turns a
+damaged city could not mend. With it every table has a simulated side. Two
+lines differ in kind. A row knows how many sieges opened and how many cities
+fell in a band, not which siege took which city, so both sides print cities
+lost over sieges begun; the live side prints the siege-by-siege count as well.
+Both sides print how many blows land together: blows over the city-turns struck.
+And the engine keeps one "last struck" turn a city, whoever struck, where the
+live sieges are majors' blows alone. A row from before the ledger gives the
+chairs' strikes (`chair_tactics`) for the blows and nothing for one blow, a
+siege or mending. The ships' share comes from `chair_tactics` either way.
 
 ⚠ It reads and prints. It starts no game and changes nothing.
 
@@ -106,7 +121,9 @@ def games(root: Path, since: str | None = None) -> list[dict]:
         majors: set[int] = set()
         centres: dict[tuple[int, int], int] = {}
         blows, killed, lost = [], [], []
-        dead, over = None, False
+        opening: dict[int, tuple[int, dict]] = {}
+        struck: dict[tuple, list[tuple[int, int]]] = defaultdict(list)
+        dead, over, order = None, False, 0
         for _, run, summary in sorted(segments[stem], key=lambda part: part[0]):
             over = isinstance(summary.get("outcome"), dict)
             with live_ledger.open_events(live_ledger.events_path(run)) as handle:
@@ -121,6 +138,7 @@ def games(root: Path, since: str | None = None) -> list[dict]:
                     kind, turn = event.get("kind"), event.get("turn")
                     if not isinstance(turn, int):
                         continue
+                    order += 1
                     if kind == "state" and isinstance(event.get("rivals"), list):
                         rivals = [r for r in event["rivals"] if isinstance(r, dict)]
                         majors.update(r["player"] for r in rivals
@@ -132,12 +150,20 @@ def games(root: Path, since: str | None = None) -> list[dict]:
                         frames[turn] = {
                             "cities": len(cities), "military": event.get("military") or 0,
                             "wars": [r.get("military") or 0 for r in rivals if r.get("at_war")]}
+                        if turn not in opening:
+                            opening[turn] = (order, {
+                                city.get("id"): (city["damage"], (city.get("x"), city.get("y")))
+                                for city in cities
+                                if isinstance(city.get("damage"), (int, float))})
                     elif kind == "combat" and event.get("against_us"):
                         attacker = event.get("attacker") or {}
                         defender = event.get("defender") or {}
+                        spot = (defender.get("x"), defender.get("y"))
+                        taken = _lost(defender.get("hp"), event.get("defender_hp_end"))
+                        if defender.get("type") in ("city", "district") and taken:
+                            struck[spot].append((order, taken))
                         if attacker.get("type") != "unit":
                             continue
-                        spot = (defender.get("x"), defender.get("y"))
                         if defender.get("type") in ("city", "district") and spot in centres:
                             blows.append({
                                 "turn": turn, "by": attacker.get("player"),
@@ -159,7 +185,26 @@ def games(root: Path, since: str | None = None) -> list[dict]:
             "tag": stem, "frames": frames, "last": max(frames), "dead": dead, "over": over,
             "blows": [blow for blow in blows if blow["by"] in majors],
             "killed": [turn for turn, by in killed if by in majors],
-            "lost": lost})
+            "lost": lost, "mending": mending(opening, struck)})
+    return out
+
+
+def mending(opening: dict[int, tuple[int, dict]], struck: dict) -> list[tuple[int, bool]]:
+    """Each turn a city began short of full health, and whether it regained anything:
+    `opening` is the first frame of each turn (its place in the log and each city's
+    damage and plot), `struck` every blow on a plot (its place and the health it took)."""
+    out = []
+    turns = sorted(opening)
+    for before, turn in zip(turns, turns[1:]):
+        if turn != before + 1:
+            continue
+        (start, was), (end, now) = opening[before], opening[turn]
+        for city, (damage, spot) in was.items():
+            if city not in now:
+                continue
+            short = damage + sum(taken for at, taken in struck.get(spot, ()) if start < at < end)
+            if short > 0:
+                out.append((turn, now[city][0] < short))
     return out
 
 
@@ -316,8 +361,21 @@ def live_report(played: list[dict]) -> dict:
         siege[(low, high)] = {
             "sieges": len(part), "blows": _mean([s["blows"] for s in part]),
             "taken": sum(1 for s in part if s["taken"]),
-            "long": len(long), "long_taken": sum(1 for s in long if s["taken"])}
-    return {"games": len(played), "war": lines, "blows": blows, "one": one, "siege": siege}
+            "long": len(long), "long_taken": sum(1 for s in long if s["taken"]),
+            "band_blows": sum(1 for game in played for blow in game["blows"]
+                              if low <= blow["turn"] <= high),
+            "struck_turns": len({(index, blow["city"], blow["turn"])
+                                 for index, game in enumerate(played) for blow in game["blows"]
+                                 if low <= blow["turn"] <= high}),
+            "cities_lost": sum(1 for game in played for at, _, at_war in game["lost"]
+                               if at_war and low <= at <= high)}
+    mend = {}
+    for low, high in ((1, 60), (61, 100)):
+        part = [mended for game in played for turn, mended in game["mending"]
+                if low <= turn <= high]
+        mend[(low, high)] = (sum(1 for mended in part if not mended), len(part))
+    return {"games": len(played), "war": lines, "blows": blows, "one": one, "siege": siege,
+            "mend": mend}
 
 
 def simulated_report(rows: list[dict]) -> dict:
@@ -337,9 +395,39 @@ def simulated_report(rows: list[dict]) -> dict:
             struck += total
             ships += naval
         blows[turn] = {"games": len(counted), "blows": struck, "ships": ships,
+                       "strikes": struck,
                        "cities_lost": sum(row.get("cities_lost_100") or 0 for row in counted)
                        if turn == 100 else None}
-    return {"games": len(rows), "war": lines, "blows": blows}
+    report = {"games": len(rows), "war": lines, "blows": blows}
+    ledgers = [row["city_blows"] for row in rows if isinstance(row.get("city_blows"), dict)]
+    if not ledgers:
+        return report
+
+    def total(name: str, band: int, column: int | None = None) -> int:
+        cells = (ledger.get(name) or [[0] * 3] * 3 for ledger in ledgers)
+        return sum(cell[band] if column is None else cell[band][column] for cell in cells)
+
+    for turn, bands in ((60, (0,)), (100, (0, 1))):
+        blows[turn].update(
+            games=len(ledgers),
+            blows=sum(total("open", band, 0) + total("walled", band, 0) for band in bands),
+            cities_lost=sum(total("cities_lost", band) for band in bands))
+    one, siege, mend = {}, {}, {}
+    for band, span in enumerate(((1, 60), (61, 100))):
+        for walled, name in ((False, "open"), (True, "walled")):
+            count = total(name, band, 0)
+            one[(*span, walled)] = {
+                "blows": count,
+                "health": total(name, band, 1) / count if count else None,
+                "walls": total(name, band, 2) / count if walled and count else None}
+        opened = total("sieges", band)
+        siege[span] = {"sieges": opened,
+                       "band_blows": total("open", band, 0) + total("walled", band, 0),
+                       "struck_turns": total("struck_turns", band),
+                       "cities_lost": total("cities_lost", band)}
+        mend[span] = (total("mending", band, 1), total("mending", band, 0))
+    report.update(ledgers=len(ledgers), one=one, siege=siege, mend=mend)
+    return report
 
 
 def read_rows(paths: list[Path]) -> list[dict]:
@@ -401,7 +489,7 @@ def _blow_table(live: dict, chairs: dict | None) -> None:
                 each = theirs["blows"] / max(1, theirs["cities_lost"])
                 line += (f", {theirs['cities_lost'] / theirs['games']:4.2f} cities lost, "
                          f"{each:5.1f} blows a city lost")
-            line += f", ships {100 * theirs['ships'] / max(1.0, theirs['blows']):3.0f}%"
+            line += f", ships {100 * theirs['ships'] / max(1.0, theirs['strikes']):3.0f}%"
         print(line)
 
 
@@ -418,21 +506,56 @@ def report(root: Path, rows: list[Path] | None = None, since: str | None = None)
           + (f"; {chairs['games']} simulated rows" if chairs else "") + "\n")
     _war_table(live["war"], chairs["war"] if chairs else None)
     _blow_table(live["blows"], chairs["blows"] if chairs else None)
-    print("\nOne live blow on a city centre (no row holds this for the chairs):")
-    for (low, high, walled), cell in live["one"].items():
-        if cell["blows"]:
-            walls = "walls standing" if walled else "no walls standing"
-            print(f"  turns {low:3d}-{high:3d}, {walls}:"
-                  f" {cell['blows']:4d} blows, {cell['health']:5.1f} health"
-                  + (f" and {cell['walls']:4.1f} of the walls" if walled else "") + " a blow")
-    print(f"\nA live siege (blows on one city no more than {SIEGE_GAP} turns apart):")
-    for (low, high), cell in live["siege"].items():
-        if cell["sieges"]:
-            print(f"  begun turns {low:3d}-{high:3d}: {cell['sieges'] / live['games']:.1f} a game, "
-                  f"{cell['blows']:.1f} blows each, the city taken in "
-                  f"{_share(cell['taken'], cell['sieges']).strip()}; with four blows or more "
-                  f"{_share(cell['long_taken'], cell['long']).strip()}")
+    ledger = chairs is not None and "one" in chairs
+    print("\nOne blow on a city centre"
+          + ("" if ledger else " (live: no row here holds the city ledger for the chairs)") + ":")
+    for key, cell in live["one"].items():
+        low, high, walled = key
+        if not cell["blows"]:
+            continue
+        line = (f"  turns {low:3d}-{high:3d}, "
+                f"{'walls standing' if walled else 'no walls standing'}: live {_one(cell, walled)}")
+        if ledger and chairs["one"][key]["blows"]:
+            line += f" | chairs {_one(chairs['one'][key], walled)}"
+        print(line)
+    print(f"\nA siege (blows on one city no more than {SIEGE_GAP} turns apart):")
+    for key, cell in live["siege"].items():
+        low, high = key
+        if not cell["sieges"]:
+            continue
+        line = f"  begun turns {low:3d}-{high:3d}: live {_siege(cell, live['games'])}"
+        if ledger and chairs["siege"][key]["sieges"]:
+            line += f" | chairs {_siege(chairs['siege'][key], chairs['ledgers'])}"
+        print(line)
+        print(f"      live, siege by siege: {cell['blows']:.1f} blows each, the city taken in "
+              f"{_share(cell['taken'], cell['sieges']).strip()}; with four blows or more "
+              f"{_share(cell['long_taken'], cell['long']).strip()}")
+    print("\nA city short of full health that regained none at its turn (it was under siege):")
+    for key, (stuck, turns) in live["mend"].items():
+        low, high = key
+        if not turns:
+            continue
+        line = f"  turns {low:3d}-{high:3d}: live {_share(stuck, turns).strip()}"
+        if ledger and chairs["mend"][key][1]:
+            line += f" | chairs {_share(*chairs['mend'][key]).strip()}"
+        print(line)
     return {"live": _plain(live), "chairs": _plain(chairs) if chairs else None}
+
+
+def _one(cell: dict, walled: bool) -> str:
+    """One blow of a side: how many there were and what each took."""
+    text = f"{cell['blows']:5d} blows, {cell['health']:5.1f} health"
+    return text + (f" and {cell['walls']:4.1f} of the walls" if walled else "") + " a blow"
+
+
+def _siege(cell: dict, games_: int) -> str:
+    """The sieges of a side by what a row can count: how many began, the blows of the
+    band over them, and the cities lost in the band over them."""
+    opened = cell["sieges"]
+    together = cell["band_blows"] / max(1, cell["struck_turns"])
+    return (f"{opened / max(1, games_):.1f} a game, {cell['band_blows'] / opened:.1f} blows a "
+            f"siege, {together:.2f} a turn struck, cities lost over sieges "
+            f"{_share(cell['cities_lost'], opened).strip()}")
 
 
 def _plain(value):
