@@ -719,7 +719,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
 | `StartingBuildings` (1 gated row) | city-states get Ancient Walls from Immortal | **was the gap; now `starting_buildings`** |
-| `TypeProperties` (24 rows) | `DARK_AGE_CITIES_LOST_PLAYER`, `DARK_AGE_CITIES_LOST_AI`, `FREE_CITY_INFLUENCE` | **not carried** |
+| `TypeProperties` (24 rows) | `DARK_AGE_CITIES_LOST_PLAYER`, `DARK_AGE_CITIES_LOST_AI`, `FREE_CITY_INFLUENCE` | rows of the Dramatic Ages mode, not of the game |
 | `{LOW,HIGH}_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 / −3 Martial Law Loyalty | `human_garrison_loyalty` 7/7 below Warlord; −3 from Emperor up ✅ logged |
 | `STANDARD_DIPLOMACY_RANDOM` | `DifficultyOffset` −1/rung | **not carried** |
 | `AiLists`, `TreeData` (2 rows) | one AI list from Warlord, one behaviour-tree node from Immortal | **not carried**, and both are DLL-side AI plumbing |
@@ -766,8 +766,9 @@ does not carry.
 
 ### What the ladder does not carry
 
-Three shipped difficulty values have no counterpart in CIVVIS, all of them
-Rise & Fall Loyalty:
+Three shipped difficulty values have no counterpart in CIVVIS. All three are rows of
+the Dramatic Ages mode (`Byzantium_Gaul_DramaticAges_MODE.xml`), so a game without that
+mode, and any tournament game, has none of them:
 
 | rule | Settler → Deity |
 |---|---|
@@ -793,13 +794,10 @@ changes are of 0, because a city its old owner has ceded is no longer occupied.
 No logged game below Prince holds a captured city, so +7 follows the row alone,
 and Warlord is read as the row says it, outside the gate (see below).
 
-CIVVIS has the machinery the other three would attach to — `free_city_pressure`
-decides which empire a Free City joins — so these are wiring, not mechanisms.
-`FREE_CITY_INFLUENCE` is the one worth pricing first: it is monotone across the
-whole ladder rather than a
-three-band split, and a Deity Free City pulls five times as hard on a
-neighbour's Loyalty as a Settler one. None are invented here; the numbers above
-are the shipped cells and the work is to attach them.
+This section used to ask for them to be wired in, `FREE_CITY_INFLUENCE` first. That would
+have been a wrong rule: the library multiplies a Free City's pressure on a major's city by
+that row (`2d8340`), and where there is no row, by 0. See "Who gets a city whose Loyalty is
+gone".
 
 A fourth, `STANDARD_DIPLOMACY_RANDOM`'s `DifficultyOffset` of −1 per rung, is AI
 diplomacy jitter and is listed for completeness rather than as a target.
@@ -1726,6 +1724,19 @@ its last hit point dies and the other stands on 1. All 12 such previews say so;
 after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
+
+**A blow on a walled city is two rolls** (2026-12-26): one for the city, one for its walls,
+after the one for the attacker (`370efc`). CIVVIS dealt both from one. Of 420 logged blows
+of siege guns, whose walls' loss is the roll itself, 330 could not have been one roll.
+
+| | The library | CIVVIS had |
+|---|---|---|
+| the city | its roll less what the walls hold back: the share of them still standing in 256ths, times the roll, cut; at least 1 | the roll times the share that is gone, rounded |
+| the walls | 15%, 50% or all of their roll, cut, and nothing when that is below 1 | rounded, at least 1 |
+
+At full walls the city lost exactly 1 in 1,701 of 1,764 logged blows. The walls lost
+nothing in 19 of 6,664 blows of units that are no siege guns. An Encampment takes its
+blows the same way.
 
 ## A ruined City Center (2026-12-23)
 
@@ -9298,8 +9309,14 @@ in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
 and nothing for a unit that moved. "City ground" is the City Center alone, see "Rest on a
 district, growth under occupation, a dominated partner's Gold, and clearings".
 
-Not measured: whether Kabul's double award joins the other bonuses or multiplies
-them, and how a rival's difficulty bonus rounds.
+**Kabul's +100% joins the other bonuses** (2026-12-26, library `b8ccfc`): with a Barracks
+and Kabul a fight pays 1 + 0.25 + 1 times its award. CIVVIS multiplied the two.
+
+**The Free Cities teach little** (`ad5480`). From its first promotion a unit gets 1 for a
+fight with one of their units, as with a Barbarian, and 1 before its bonuses for attacking
+their city or even taking it. CIVVIS paid 3 and 10, and the full award for a unit.
+
+Not measured: how a rival's difficulty bonus rounds.
 
 ## Combat rules taken from their own rows (2026-12-24)
 
@@ -9535,6 +9552,38 @@ and won", and the other kinds are in "The three other Emergencies".
 
 
 
+
+### How a vote is decided (2026-12-26)
+
+Read in the library (`c28d78`) and held against 4,957 votes of 420 logged games.
+
+**Who says nothing has voted.** A living civilization without a vote has one for option A,
+on the first target it could have named. CIVVIS left it out. No log shows one.
+
+**The option with more votes carries** (4,934 of 4,934). Level, it is the one whose best
+target has more votes, and level again, the one that the first voter in the order of play
+chose. In all 20 such votes of the logs that was the option of player 0: B in 16, A in 4.
+
+**The target with the most votes among those of its option carries.** Of level ones:
+
+1. the one whose voters gave the greater share of their Favor to it,
+2. the one that cost more,
+3. the one whose voters hold less in all,
+4. the first on the list.
+
+So where nobody bought a vote, **the poorest backers win**. In 25 such ties our own seat's
+target won all 12 it was in with no Favor, and with some it won 5 (25 to 75 Favor) and lost
+3 (32, 61 and 196). What the others held is not in the logs. CIVVIS
+took the greatest share of any single voter, for options as for targets, and then the
+order of the alphabet.
+
+**For option B the library adds up the voters of option A**, by the targets those named.
+It looks like a slip. In all four such ties of the logs the target nobody named under A won,
+or the first on the list where that was true of both, so CIVVIS does the same.
+
+Every vote of a session is decided before any Favor is paid back
+(`src/game/congress/decision.rs`). 🟡 The order of the list is known for civilizations
+alone.
 
 ## Promises and refusals (2026-12-24)
 
@@ -10731,6 +10780,19 @@ turn alone, are more for her than for anyone else. Her Great Works did not count
 
 A city they set free, or that they did not take when it asked to join, feels neither
 their Citizens nor their Governors. For the Mapuche's Governors CIVVIS forgot that.
+
+**Free Cities hold each other up** (`2d7e84`, 2026-12-26). The Citizens of one weigh for the
+next as those of any empire do for its other cities; so do a city-state's for a city it
+took. CIVVIS had each stand alone. On anybody else's cities a Free City presses only in the
+Dramatic Ages mode (`FREE_CITY_INFLUENCE`, missing without it, and then the factor is 0).
+
+**Neither hunger nor Amenities move a Free City's Loyalty** (`2cfb38`, `2cfbd0`). Both did
+here.
+
+**A Free City defends itself with its founder's best unit** (`4e5a84`): 10 less than the
+strongest its original owner ever trained. CIVVIS asked what the Free Cities themselves had.
+🟡 It also keeps the Urban Defenses of the civilization it left, whatever that one learns
+later (`2c1490`). Here the Free Cities share what all their cities brought along.
 
 **Great Works reach ten tiles.** The text says nine.
 `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF` is 10 and ten tiles are within it, as for a
