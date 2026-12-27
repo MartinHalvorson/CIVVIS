@@ -5080,6 +5080,11 @@ pub const GENES: &[Gene] = &[
     // follow high-impact Civ VI combat promotion trees while keeping defensive
     // choices in Recovery. Opt-in; see `advanced/promotions_follow_combat_tree.rs`.
     Gene { tag: "promotions-follow-combat-tree", field: "promotions_follow_combat_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_promotions_follow_combat_tree, disable: AdvancedAi::disable_promotions_follow_combat_tree },
+    // `research-prices-board-yields`: ruleset-driven pricing of empire-wide
+    // improvement yield spikes (Apprenticeship/Industrialization/Feudalism/Steel),
+    // Governor Titles, Urban Defenses, Diplomatic Visibility, and Corps/Armies.
+    // Opt-in; see `advanced/research_prices_board_yields.rs`.
+    Gene { tag: "research-prices-board-yields", field: "research_prices_board_yields", kind: Kind::OptIn, enable: AdvancedAi::enable_research_prices_board_yields, disable: AdvancedAi::disable_research_prices_board_yields },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

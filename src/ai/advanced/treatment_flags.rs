@@ -955,6 +955,11 @@ impl AdvancedAi {
         /// Depredation, Urban Warfare, Close Air Support/Tactical Maintenance);
         /// see `advanced/promotions_follow_combat_tree.rs`.
         promotions_follow_combat_tree => enable_promotions_follow_combat_tree, disable_promotions_follow_combat_tree;
+        /// Opt-in gene `research-prices-board-yields`: ruleset-driven pricing
+        /// of empire-wide tile-improvement yield spikes, Governor Titles,
+        /// Urban Defenses, Diplomatic Visibility, and Corps/Armies; see
+        /// `advanced/research_prices_board_yields.rs`.
+        research_prices_board_yields => enable_research_prices_board_yields, disable_research_prices_board_yields;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
