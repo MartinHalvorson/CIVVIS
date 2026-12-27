@@ -112,7 +112,7 @@ fn districts_follow_the_leader_the_river_and_the_city_center() {
     assert_eq!(district(&mut g, "Phoenicia"), 50.0);
     assert_eq!(district(&mut g, "Nubia"), 0.0);
     assert_eq!(rate(&mut g, cid, "Phoenicia", None, &campus), 1.0);
-    g.cities.get_mut(&cid).unwrap().districts.remove(&plaza.0);
+    g.cities.get_mut(&cid).unwrap().districts.remove(plaza.0);
     assert_eq!(district(&mut g, "Phoenicia"), 0.0, "no Plaza here");
     g.cities
         .get_mut(&cid)
