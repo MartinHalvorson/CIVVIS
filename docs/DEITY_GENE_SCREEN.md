@@ -305,24 +305,28 @@ files; it is in the description of #10636.
 
 ## Usage
 
-**Build the program with `--profile ci`, not `--release`, for a test of under about 2,000 games:**
+**Build the program with `--profile games`, not `--release`, for a test of under about 2,000 games:**
 
 ```sh
-nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4
+nice -n 10 cargo build --profile games --features developer-tools --bin gene_screen --jobs 4
 ```
 
-It plays the same games. On 2026-12-25 every row of 45 whole `rhai-5-live-whole` games was
-identical, apart from the times. Both builds were made at `c414e0298b` with 8 jobs on an
-18-core Mac under load:
+It plays the same games as the other two builds. `games` is the gate's `ci` build without its
+debug assertions, and those are most of what `ci` lost to `--release`: against `ci` at one
+commit, twelve whole `rhai-5-live-whole` games took 8.8% fewer instructions and 7 to 13% less
+processor time (2026-12-26). The first two columns were timed on 2026-12-25 at `c414e0298b`, with
+8 jobs on an 18-core Mac under load:
 
-| | `--release` | `--profile ci` |
-| --- | ---: | ---: |
-| First build | 10 min 35 s | 2 min 54 s |
-| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s |
-| Processor time for a game | 10.3 s | 11.7 s |
+| | `--release` | `--profile ci` | `--profile games` |
+| --- | ---: | ---: | ---: |
+| First build | 10 min 35 s | 2 min 54 s | as `ci` |
+| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s | as `ci` |
+| Processor time for a game | 10.3 s | 11.7 s | about a tenth under `ci` |
 
-`--profile ci` also keeps the debug assertions on, so a rule that breaks one stops the test
-instead of playing on. Hosted games have a quick build of their own.
+Build with `--profile ci` to play a rule for the first time, to prove that a change plays the same
+games (`tools/compare_games.py`), or to replay a game that went wrong: a rule that breaks a debug
+assertion then stops the game instead of playing on. The gate's own tests always run with them.
+Hosted games have a quick build of their own.
 
 ```sh
 # List profiles and exact gene_screen flags
