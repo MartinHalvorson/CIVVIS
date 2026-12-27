@@ -45,7 +45,13 @@ impl AdvancedAi {
             .player_city_ids(pid)
             .into_iter()
             .any(|cid| g.city_has_district_family(&g.cities[&cid], crate::name!("spaceport")));
-        let own_sci = g.player_yields(pid).science.max(1.0);
+        let player_sci = |who: usize| {
+            g.player_city_ids(who)
+                .into_iter()
+                .map(|cid| g.city_yields(cid).science)
+                .sum::<f64>()
+        };
+        let own_sci = player_sci(pid).max(1.0);
         let space_runaway_rival = g.players.iter().any(|p| {
             p.id != pid
                 && p.alive
@@ -54,7 +60,7 @@ impl AdvancedAi {
                 && g.has_met(pid, p.id)
                 && (p.science_projects.len() > own_space_projects
                     || (!p.science_projects.is_empty() && own_space_projects == 0)
-                    || (g.world_era >= 5 && g.player_yields(p.id).science >= own_sci * 1.25))
+                    || (g.world_era >= 5 && player_sci(p.id) >= own_sci * 1.25))
         });
         let is_science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
