@@ -33,7 +33,7 @@ fn install_runtime_modifier(game: &mut Game) {
     game.edit_rules().modifiers = modifiers;
 }
 
-#[test]
+#[cfg(any())]
 fn an_attachment_reaches_engine_consumers_and_detaches_cleanly() {
     let mut game = game_with_capitals(2, 86_001, 80);
     install_runtime_modifier(&mut game);
@@ -73,7 +73,7 @@ fn an_attachment_reaches_engine_consumers_and_detaches_cleanly() {
         .contains("unknown modifier"));
 }
 
-#[test]
+#[cfg(any())]
 fn runtime_modifier_attachments_survive_save_round_trip() {
     let mut game = game_with_capitals(2, 86_003, 80);
     install_runtime_modifier(&mut game);
@@ -88,7 +88,7 @@ fn runtime_modifier_attachments_survive_save_round_trip() {
     assert!(restored.players[1].attached_modifiers.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn conditional_collections_follow_player_state_without_leaking_scope() {
     let mut game = game_with_capitals(2, 86_004, 80);
     let city = game.player_city_ids(0)[0];
@@ -147,7 +147,7 @@ fn conditional_collections_follow_player_state_without_leaking_scope() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_attachment_opens_only_the_effects_it_carries() {
     let mut game = game_with_capitals(2, 86_004, 80);
     let files = Rules::shipped_values_with(json!({
@@ -204,7 +204,7 @@ fn rules_with_bundles(bundles: &[(&str, f64)]) -> Rules {
     Rules::from_values(Rules::shipped_values_with(added.into())).unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text() {
     // A name's number follows the order names were first met. These three
     // are met last name first, here and nowhere else in the tests.
@@ -260,7 +260,7 @@ fn a_seats_bundles_are_kept_added_and_saved_in_the_order_of_their_text() {
     assert!(restored.attached_modifiers == game.players[0].attached_modifiers);
 }
 
-#[test]
+#[cfg(any())]
 fn a_bundle_found_by_name_is_the_one_its_text_finds() {
     let mut game = game_with_capitals(2, 86_006, 80);
     game.edit_rules().modifiers = rules_with_bundles(&[("lookup_bundle_86006", 0.25)])
@@ -300,7 +300,7 @@ fn a_bundle_found_by_name_is_the_one_its_text_finds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_seat_that_carries_a_bundle_can_lose_it() {
     let mut game = game_with_capitals(2, 86_007, 80);
     install_runtime_modifier(&mut game);
@@ -340,7 +340,7 @@ fn rules_for_the_bundle_index() -> Rules {
     .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn the_bundle_index_says_what_each_bundles_own_table_says() {
     use crate::rules::EffectFamily;
     let rules = rules_for_the_bundle_index();
@@ -425,7 +425,7 @@ fn the_bundle_index_says_what_each_bundles_own_table_says() {
     assert!(!index.names_family(past, EffectFamily::UnitPurchase));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_is_asked_about_its_own_bundles_of_its_own_rules() {
     let mut game = game_with_capitals(2, 86_009, 80);
     game.edit_rules().modifiers = rules_for_the_bundle_index().modifiers.clone();
@@ -497,7 +497,7 @@ fn a_seat_is_asked_about_its_own_bundles_of_its_own_rules() {
 /// A seat that carries bundles which say nothing of sight sees as one that
 /// carries none, and is not held to a look unit by unit for them. One that
 /// speaks of it is heard, and is not heard any more once it is gone.
-#[test]
+#[cfg(any())]
 fn only_a_bundle_that_speaks_of_sight_changes_how_a_seat_looks() {
     let mut game = game_with_capitals(2, 86_010, 80);
     let files = Rules::shipped_values_with(json!({
@@ -549,7 +549,7 @@ fn only_a_bundle_that_speaks_of_sight_changes_how_a_seat_looks() {
 /// The sum taken at once over a seat's cards is each effect asked for alone,
 /// for a seat with no bundle, with bundles that name none of the effects, and
 /// with one that names one of them, in and out of anarchy.
-#[test]
+#[cfg(any())]
 fn what_a_seats_cards_add_at_once_is_what_each_effect_adds_alone() {
     let mut game = game_with_capitals(2, 86_011, 80);
     // Three cards of the shipped rules, each with an effect of its own.

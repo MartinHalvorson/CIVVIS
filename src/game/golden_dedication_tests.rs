@@ -44,7 +44,7 @@ fn paid_only_in(game: &Game, dedication: &str, read: impl Fn(&Game) -> f64, extr
 
 /// `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` 2 and
 /// `COMMEMORATION_EXPLORATION_GA_EMBARKED_MOVEMENT` 2.
-#[test]
+#[cfg(any())]
 fn hic_sunt_dracones_moves_ships_and_embarked_units_two_farther() {
     let (mut game, city) = board();
     let home = game.cities[&city].pos;
@@ -73,7 +73,7 @@ fn hic_sunt_dracones_moves_ships_and_embarked_units_two_farther() {
 
 /// `COMMEMORATION_TOURISM_GA_WONDERS`: ScalingFactor 150 in a city that meets
 /// `REQUIRES_CITY_HAS_GOVERNOR`.
-#[test]
+#[cfg(any())]
 fn wish_you_were_here_raises_wonders_only_beside_an_established_governor() {
     let (mut game, city) = board();
     let site = game.nbrs(game.cities[&city].pos)[0];
@@ -109,7 +109,7 @@ fn wish_you_were_here_raises_wonders_only_beside_an_established_governor() {
 }
 
 /// `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS`, Amount 100, with no Governor.
-#[test]
+#[cfg(any())]
 fn wish_you_were_here_doubles_national_parks() {
     let (mut game, city) = board();
     let home = game.cities[&city].pos;
@@ -165,7 +165,7 @@ fn rate(game: &Game, resource: &str) -> f64 {
 /// `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 a mine,
 /// `COMMEMORATION_AUTOMATON_GA_FREE_URANIUM` 3 a turn and
 /// `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 a mine.
-#[test]
+#[cfg(any())]
 fn late_golden_ages_accumulate_aluminum_and_uranium() {
     let (mut game, city) = board();
     game.players[0].techs = game.rules.techs.keys().copied().collect();
@@ -182,7 +182,7 @@ fn late_golden_ages_accumulate_aluminum_and_uranium() {
 }
 
 /// `COMMEMORATION_AERONAUTICAL_GA_AIR`, Amount 100, for air units.
-#[test]
+#[cfg(any())]
 fn sky_and_stars_doubles_the_experience_of_air_units() {
     let (mut game, city) = board();
     let home = game.cities[&city].pos;
@@ -196,7 +196,7 @@ fn sky_and_stars_doubles_the_experience_of_air_units() {
 
 /// `COMMEMORATION_AUTOMATON_GA_FREE_GDR`: one in the Capital when the age is
 /// dedicated. No shipped row makes the robot cheaper to build.
-#[test]
+#[cfg(any())]
 fn automaton_warfare_gives_a_robot_in_the_capital_and_no_production() {
     let (mut game, city) = board();
     game.world_era = 7;

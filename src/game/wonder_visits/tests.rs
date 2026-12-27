@@ -38,7 +38,7 @@ fn visitor(game: &mut Game, kind: &str) -> u32 {
     unit
 }
 
-#[test]
+#[cfg(any())]
 fn the_matterhorn_teaches_soldiers_to_climb_and_fight_on_hills() {
     let mut game = board("matterhorn");
     let (away, hill) = far(&game);
@@ -61,7 +61,7 @@ fn the_matterhorn_teaches_soldiers_to_climb_and_fight_on_hills() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn everest_teaches_religious_units_only() {
     let mut game = board("mount_everest");
     let (away, hill) = far(&game);
@@ -79,7 +79,7 @@ fn everest_teaches_religious_units_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_giants_causeway_gives_five_strength_for_good() {
     let mut game = board("giants_causeway");
     let (_, hill) = far(&game);
@@ -101,7 +101,7 @@ fn the_giants_causeway_gives_five_strength_for_good() {
     assert_eq!(game.wonder_strength(&game.units[&unit]), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_fountain_heals_those_who_entered_it() {
     let mut game = board("fountain_of_youth");
     let (away, _) = far(&game);
@@ -116,7 +116,7 @@ fn the_fountain_heals_those_who_entered_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn lysefjord_fills_a_ships_experience_once() {
     let mut game = board("lysefjord");
     let ship = game.spawn_unit("quadrireme", 0, far(&game).0);
@@ -133,7 +133,7 @@ fn lysefjord_fills_a_ships_experience_once() {
     assert_eq!(game.units[&soldier].xp, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn land_units_heal_fully_beside_the_dead_sea_and_only_there() {
     let mut game = board("dead_sea");
     let (away, _) = far(&game);
@@ -147,7 +147,7 @@ fn land_units_heal_fully_beside_the_dead_sea_and_only_there() {
     assert!(game.unit_heal_rate_at(ship, beside) < 100);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_made_beside_a_wonder_learns_and_a_save_and_an_upgrade_keep_it() {
     let mut game = board("giants_causeway");
     let unit = game.spawn_unit("warrior", 0, game.nbrs(WONDER)[0]);

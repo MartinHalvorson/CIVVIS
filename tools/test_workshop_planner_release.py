@@ -36,7 +36,7 @@ class Package(unittest.TestCase):
         extra = self.folder / "live_mirror_next_events.jsonl"
         extra.touch()
         self.assertIn(extra, release.recordings(opening))
-        for case in ("war", "assault"):
+        for case in ("war", "assault", "rise_and_fall", "standard_rules"):
             board = self.folder / f"live_mirror_{case}_events.jsonl"
             board.unlink()
             with self.assertRaisesRegex(FileNotFoundError, board.name):

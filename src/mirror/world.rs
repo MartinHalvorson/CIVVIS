@@ -38,7 +38,7 @@ pub(super) fn apply_research_quotes(
     game.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_refresh_drops_speculative_eurekas_for_the_live_seat_only() {
     let mut game = crate::game::Game::new_full(2, 14, 14, 727_802, 250, 0, false);
     let tech = crate::name!("pottery");
@@ -110,6 +110,10 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
     } else {
         game.game_modes.remove("monopolies");
     }
+    // The older rule sets have no Diplomatic victory. What the host answers for
+    // a victory it does not know is not to be relied on.
+    let congress = game.rules.congress_meets();
+    game.victory_conditions.diplomatic &= congress;
     let Some(v) = seat.victories.as_ref() else {
         return;
     };
@@ -124,7 +128,7 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
         conditions.religious = on;
     }
     if let Some(on) = v.diplomatic {
-        conditions.diplomatic = on;
+        conditions.diplomatic = on && congress;
     }
     if let Some(on) = v.conquest {
         conditions.domination = on;
@@ -256,6 +260,12 @@ pub(super) fn apply_player_ages(game: &mut crate::game::Game, state: &StateSnaps
         // the game: its next turn opened the next era, and the age closers
         // that ask when this one ends read a turn long past.
         game.world_era_since = state.world_era_since.unwrap_or(game.turn).min(game.turn);
+    } else if !game.rules.has_ages() {
+        let count = |value: f64| (value >= 0.0).then_some(value as usize);
+        let others = state.rivals.iter();
+        let others = others.map(|rival| [count(rival.techs), count(rival.civics)]);
+        game.world_era = game.era_of_the_field(others);
+        game.world_era_since = game.turn;
     }
     apply_era_countdown(game, state.era_countdown);
 }

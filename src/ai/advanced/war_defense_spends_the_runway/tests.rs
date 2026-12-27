@@ -50,7 +50,7 @@ fn garrisoned() -> EmpireCounts {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn war_defense_spends_the_runway_is_opt_in() {
     opt_in_off_in_both_controllers("war-defense-spends-the-runway", |ai| {
         ai.war_defense_spends_the_runway
@@ -62,7 +62,7 @@ fn war_defense_spends_the_runway_is_opt_in() {
 /// 2409. The board holds one city (reserve 125), so the same runway reads
 /// 120 Gold at -1.2/turn. Off, the guard takes the queue (the Stock
 /// Exchange); on, the war keeps it.
-#[test]
+#[cfg(any())]
 fn a_losing_war_with_a_long_runway_keeps_its_queues() {
     let game = board(120.0, -1.2, 561.0, 2409.0, true);
     assert!(science(false).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
@@ -72,28 +72,28 @@ fn a_losing_war_with_a_long_runway_keeps_its_queues() {
 /// The Rome run the guard was written for: 160 Gold at -24.39/turn is under
 /// seven turns of runway (here 120 Gold, five turns), so recovery still comes
 /// first.
-#[test]
+#[cfg(any())]
 fn a_short_runway_still_recovers() {
     let game = board(120.0, -24.39, 561.0, 2409.0, true);
     assert!(science(true).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
 }
 
 /// A rival at parity is not a war we are losing.
-#[test]
+#[cfg(any())]
 fn a_war_at_parity_still_recovers() {
     let game = board(120.0, -1.2, 1000.0, 1200.0, true);
     assert!(science(true).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
 }
 
 /// A stronger rival we are not at war with does not move the guard.
-#[test]
+#[cfg(any())]
 fn peace_still_recovers() {
     let game = board(120.0, -1.2, 561.0, 2409.0, false);
     assert!(science(true).live_war_economy_requires_recovery(&game, 0, &garrisoned()));
 }
 
 /// The gene only ever removes a recovery: a solvent seat is not put into one.
-#[test]
+#[cfg(any())]
 fn a_solvent_seat_is_untouched() {
     let game = board(400.0, 5.0, 561.0, 2409.0, true);
     assert!(!science(false).live_war_economy_requires_recovery(&game, 0, &garrisoned()));

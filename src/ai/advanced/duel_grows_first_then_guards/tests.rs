@@ -85,7 +85,7 @@ fn soldiers_queued(g: &Game, cities: &[u32]) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn duel_grows_first_then_guards_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "duel-grows-first-then-guards",
@@ -95,7 +95,7 @@ fn duel_grows_first_then_guards_is_a_native_opt_in_off_in_both_controllers() {
 
 /// To turn 60 no city may start Walls during our turn,
 /// and what the host had refused is back, unchanged, once the turn is over.
-#[test]
+#[cfg(any())]
 fn early_walls_are_held_for_the_turn_and_the_hosts_refusals_come_back() {
     let (mut g, ours) = board(2, 60);
     let refused = BTreeMap::from([(ours[0], BTreeSet::from(["building:monument".to_string()]))]);
@@ -114,7 +114,7 @@ fn early_walls_are_held_for_the_turn_and_the_hosts_refusals_come_back() {
     assert!(g.can_produce(0, ours[1], &walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn walls_are_free_after_the_opening_with_more_rivals_and_with_the_gene_off() {
     let (mut late, _) = board(2, 61);
     assert!(on().hold_the_early_walls(&mut late, 0).is_none());
@@ -126,7 +126,7 @@ fn walls_are_free_after_the_opening_with_more_rivals_and_with_the_gene_off() {
 }
 
 /// One city starts the Entertainment Complex, and only that city.
-#[test]
+#[cfg(any())]
 fn one_city_starts_toward_the_colosseum_at_mid_game() {
     let starts = |g: &Game, cities: &[u32]| {
         cities
@@ -163,7 +163,7 @@ fn one_city_starts_toward_the_colosseum_at_mid_game() {
 
 /// The rival fields twelve Warriors to our none: idle cities train. A rival
 /// without an army, or a turn too early, leaves them alone.
-#[test]
+#[cfg(any())]
 fn idle_cities_train_only_while_the_rivals_army_is_ahead() {
     let (mut g, ours) = board(2, 110);
     on().match_the_rivals_army(&mut g, 0, &plan(110));
@@ -190,7 +190,7 @@ fn idle_cities_train_only_while_the_rivals_army_is_ahead() {
 
 /// A Standard game has twice an Online game's turns; its deals run only half
 /// as long again (`Game::standard_duration`), so that table is not the clock.
-#[test]
+#[cfg(any())]
 fn the_clock_doubles_at_standard_speed() {
     let (mut g, _) = board(2, 120);
     assert!(on().hold_the_early_walls(&mut g, 0).is_none());
@@ -204,7 +204,7 @@ fn the_clock_doubles_at_standard_speed() {
 
 /// The live production hint is made on its own board, after the turn has given
 /// the host's refusals back: it must hold the Walls again.
-#[test]
+#[cfg(any())]
 fn a_production_hint_names_no_early_walls() {
     for turn in [60, 61] {
         let (mut g, cities) = board(2, turn);

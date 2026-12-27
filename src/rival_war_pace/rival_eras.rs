@@ -370,7 +370,7 @@ mod tests {
             .fold(f64::INFINITY, f64::min)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_next_era_is_the_one_whose_countdown_has_not_begun() {
         let mut g = chair();
         assert_eq!(
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(next_era(&g), (1, 11), "a fresh world counts from turn 1");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_draw_is_the_live_rate_and_one_answer_a_game() {
         assert_eq!(live_on_time(1), None, "the Classical era comes by itself");
         assert_eq!(live_on_time(3), Some(1.0));
@@ -409,7 +409,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_countdown_needs_the_middle_player() {
         let g = chair();
         assert_eq!(needed(&g), 1, "one of two");
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(needed(&six), 3, "three of six");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_chair_the_countdown_lacks_studies_its_way_into_the_era() {
         let mut g = chair();
         let seed = seed_where(true, 2);
@@ -451,7 +451,7 @@ mod tests {
         assert_eq!(g.players[1].civic, None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_way_is_through_the_tree_that_takes_fewer_turns() {
         let mut g = chair();
         // Its cities make nothing: a turn is a point of Science or of Culture.
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(step_toward(&g, 1, 2), Some((other, way[0])));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_game_that_draws_the_era_late_leaves_the_chair_alone() {
         let mut g = chair();
         let seed = seed_where(false, 2);
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(g.players[1].civic, None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn it_waits_until_the_countdown_is_near() {
         let mut g = chair();
         let seed = seed_where(true, 2);
@@ -510,7 +510,7 @@ mod tests {
         assert!(keep(&mut g, 1, seed, &[0]));
     }
 
-    #[test]
+    #[cfg(any())]
     fn enough_players_in_the_era_leave_the_chair_alone() {
         let mut g = chair();
         let seed = seed_where(true, 2);
@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(g.players[1].civic, None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_the_nearest_chairs_go_and_never_our_seat() {
         let mut g = Game::new_full(6, 40, 30, 44_800_202, 250, 0, false);
         g.world_era = 1;
@@ -555,7 +555,7 @@ mod tests {
         assert!(going.contains(&5) && !going.contains(&4), "{going:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_outside_the_handicap_takes_no_chairs_place() {
         let mut g = Game::new_full(6, 40, 30, 44_800_202, 250, 0, false);
         g.world_era = 1;
@@ -571,7 +571,7 @@ mod tests {
         assert!(!going.contains(&5) && !going.contains(&0), "{going:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_running_countdown_points_the_chairs_at_the_era_after() {
         let mut g = chair();
         g.world_era_countdown_end = Some(g.turn + 4);

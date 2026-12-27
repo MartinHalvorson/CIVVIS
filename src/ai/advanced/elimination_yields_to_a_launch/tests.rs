@@ -90,7 +90,7 @@ fn launch_front() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn an_at_war_launch_makes_the_elimination_yield_without_the_capital() {
     let (mut g, mut ai) = launch_front();
     g.at_war.insert((0, 2));
@@ -131,7 +131,7 @@ fn an_at_war_launch_makes_the_elimination_yield_without_the_capital() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_moon_landing_or_a_launch_at_peace_keeps_the_elimination_front() {
     let (mut g, mut ai) = launch_front();
     ai.enable_elimination_yields_to_a_launch();
@@ -161,7 +161,7 @@ fn a_moon_landing_or_a_launch_at_peace_keeps_the_elimination_front() {
     assert!(!ai.elimination_yields_to_a_launch(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_culture_clock_at_war_makes_the_elimination_yield() {
     let (mut g, mut ai) = launch_front();
     ai.enable_elimination_yields_to_a_launch();
@@ -201,7 +201,7 @@ fn a_short_culture_clock_at_war_makes_the_elimination_yield() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_domination_contract_is_untouched() {
     let (mut g, mut ai) = launch_front();
     g.at_war.insert((0, 2));

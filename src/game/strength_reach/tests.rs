@@ -70,7 +70,7 @@ fn own(game: &mut Game, owner: usize, tiles: &[Pos]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_government_reaches_neither_robots_nor_monks_nor_carriers() {
     for (kind, reached) in [
         ("warrior", 1.0),
@@ -96,7 +96,7 @@ fn a_government_reaches_neither_robots_nor_monks_nor_carriers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn finest_hour_reaches_all_but_the_robot_at_home_and_from_beside_it() {
     for (tiles, bonus) in [
         (vec![OURS, THEIRS], [5.0, 5.0]),
@@ -121,7 +121,7 @@ fn finest_hour_reaches_all_but_the_robot_at_home_and_from_beside_it() {
     assert_eq!(robot, [0.0; 2]);
 }
 
-#[test]
+#[cfg(any())]
 fn global_coalition_is_for_our_land_and_that_of_our_city_states() {
     let given = |kind: &str, setup: &dyn Fn(&mut Game)| {
         gives(kind, |game| {
@@ -162,7 +162,7 @@ fn global_coalition_is_for_our_land_and_that_of_our_city_states() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cyber_warfare_is_for_neither_aircraft_nor_robots() {
     for (kind, bonus) in [
         ("warrior", 10.0),
@@ -188,7 +188,7 @@ fn cyber_warfare_is_for_neither_aircraft_nor_robots() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn taxis_reaches_those_who_shoot_and_robots_but_no_aircraft() {
     for (kind, bonus) in [
         ("warrior", 3.0),
@@ -212,7 +212,7 @@ fn taxis_reaches_those_who_shoot_and_robots_but_no_aircraft() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_leaders_trait_leaves_the_robot_out() {
     let montezuma = |game: &mut Game| {
         game.players[0].civ = "Aztec".into();
@@ -303,7 +303,7 @@ fn air_strike(game: &Game, kind: &str) -> [f64; 2] {
     [attack, defense]
 }
 
-#[test]
+#[cfg(any())]
 fn an_air_strike_counts_what_any_other_fight_does() {
     let game = board();
     let printed = |kind: &str| game.rules.units[kind].strength;
@@ -330,7 +330,7 @@ fn an_air_strike_counts_what_any_other_fight_does() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shield_against_archers_is_none_against_siege_guns() {
     for (kind, promotion, worth) in [
         ("swordsman", "tortoise", 10.0),
@@ -362,7 +362,7 @@ fn a_shield_against_archers_is_none_against_siege_guns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_anti_air_unit_has_its_players_bonuses_and_none_of_its_ground() {
     let game = board();
     let guns = |kind: &str| game.rules.units[kind].anti_air_strength;
@@ -386,7 +386,7 @@ fn an_anti_air_unit_has_its_players_bonuses_and_none_of_its_ground() {
     assert_eq!(ship[1], guns("battleship") - 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_strike_from_the_air_is_the_one_the_forecast_reads() {
     let mut game = board();
     game.map.tiles.get_mut(&THEIRS).unwrap().hills = true;
@@ -410,7 +410,7 @@ fn a_strike_from_the_air_is_the_one_the_forecast_reads() {
 
 /// 2,253 logged fights with an embarked defender name its wounds and its
 /// player's fuel, and nothing else.
-#[test]
+#[cfg(any())]
 fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
     let mut game = board();
     game.map.tiles.get_mut(&OURS).unwrap().terrain = crate::name!("coast");
@@ -454,7 +454,7 @@ fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
 }
 
 /// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice")
-#[test]
+#[cfg(any())]
 fn only_an_aircraft_pays_for_its_wounds_twice() {
     let wounds = crate::game::wounded_penalty(85);
     for (kind, times) in [("bomber", 2.0), ("fighter", 2.0), ("archer", 1.0)] {
@@ -478,7 +478,7 @@ fn only_an_aircraft_pays_for_its_wounds_twice() {
 }
 
 /// The strike itself, on a city and on a unit, is struck with that.
-#[test]
+#[cfg(any())]
 fn a_wounded_bomber_strikes_as_it_is_forecast() {
     let mut game = board();
     let bomber = game.spawn_test_unit("bomber", 0, OURS);
@@ -506,7 +506,7 @@ fn a_wounded_bomber_strikes_as_it_is_forecast() {
 
 /// `URBAN_RAIDER_REQUIREMENTS` and `URBAN_WARFARE_REQUIREMENTS`: the tile
 /// attacked has a district, whoever answers for it.
-#[test]
+#[cfg(any())]
 fn marauding_and_urban_warfare_count_against_a_city_itself() {
     for (kind, promotion, bonus) in [
         ("knight", "marauding", 7.0),

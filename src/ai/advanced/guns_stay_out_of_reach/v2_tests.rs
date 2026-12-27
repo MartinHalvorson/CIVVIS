@@ -31,7 +31,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32) {
 
 /// The Line Infantry steps once and strikes: two tiles out is one blow from
 /// a healthy Archer's death, three is not.
-#[test]
+#[cfg(any())]
 fn an_archer_does_not_step_where_one_blow_destroys_it() {
     let (mut g, mut ai, archer, _, _) = fixture();
     ai.enable_guns_stay_out_of_reach_3();

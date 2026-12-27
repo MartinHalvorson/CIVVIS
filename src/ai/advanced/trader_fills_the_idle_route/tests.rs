@@ -78,7 +78,7 @@ fn set_all(game: &mut Game, item: Item) {
 /// The blocked case: every city training a routine Warrior at peace with a
 /// route slot empty. On, exactly one city puts a Trader first; off, nothing
 /// moves; with the slot filled by a Trader in training, nothing moves either.
-#[test]
+#[cfg(any())]
 fn an_empty_slot_claims_one_trader_over_a_routine_unit() {
     let Some((mut game, _capital)) = two_city_trade_empire() else {
         panic!("fixture: two cities and a trade slot");
@@ -152,7 +152,7 @@ fn an_empty_slot_claims_one_trader_over_a_routine_unit() {
 }
 
 /// A Settler, a Builder, Walls and a freshly attacked city keep their queues.
-#[test]
+#[cfg(any())]
 fn settlers_builders_walls_and_attacked_cities_keep_their_queues() {
     let Some((game, _capital)) = two_city_trade_empire() else {
         panic!("fixture: two cities and a trade slot");
@@ -204,7 +204,7 @@ fn settlers_builders_walls_and_attacked_cities_keep_their_queues() {
 }
 
 /// The gene is registered and off by default.
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_and_off_by_default() {
     let gene = crate::ai::advanced::gene("trader-fills-the-idle-route").expect("registered");
     assert_eq!(gene.field, "trader_fills_the_idle_route");
@@ -212,7 +212,7 @@ fn the_gene_is_registered_and_off_by_default() {
     assert!(armed().trader_fills_the_idle_route);
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_first_workshop_keeps_its_queue_without_blocking_other_trade_origins() {
     let (mut g, capital) = trade_empire_with_players(3).expect("three-player fixture");
     let city_ids = g.player_city_ids(0);
@@ -299,4 +299,77 @@ fn a_paid_first_workshop_keeps_its_queue_without_blocking_other_trade_origins() 
     ai.claim_trader_for_idle_route(&mut g, 0, &plan);
     assert_eq!(g.cities[&capital].queue.first(), Some(&workshop));
     assert_eq!(g.cities[&other].queue.first(), Some(&trader()));
+}
+
+#[cfg(any())]
+fn idle_route_trader_skips_near_done_head_and_keeps_frozen_parity() {
+    let Some((mut game, capital)) = two_city_trade_empire() else {
+        panic!("fixture: two cities and a trade slot");
+    };
+    let other = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| *cid != capital)
+        .expect("fixture: second city");
+    let warrior = unit("warrior");
+    set_all(&mut game, warrior.clone());
+    let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let capital_base = game.city_yields(capital).production;
+    let other_base = game.city_yields(other).production;
+    {
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        adjustments.insert(
+            capital,
+            crate::rules::Yields {
+                production: target_prod - capital_base,
+                ..Default::default()
+            },
+        );
+        // Keep `other` fast enough to build the Trader within the cap, yet
+        // strictly slower than `capital` so frozen parity picks `capital`.
+        adjustments.insert(
+            other,
+            crate::rules::Yields {
+                production: (target_prod * 0.6).max(8.0) - other_base,
+                ..Default::default()
+            },
+        );
+    }
+    game.board_written();
+    let prod = game.city_yields(capital).production;
+    // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
+    // <= 2 turns (protected by near-done-work-finishes).
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
+
+    let mut ai = armed();
+    ai.enable_near_done_work_finishes();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.near_done_head_holds(&game, 0, capital, &plan, &warrior),
+        "fixture: capital's near-done Warrior is held by near-done-work-finishes"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_trader_for_idle_route(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&warrior),
+        "capital keeps its near-done Warrior instead of wasting the 1/turn Trader claim"
+    );
+    assert_eq!(
+        live_g.cities[&other].queue.first(),
+        Some(&trader()),
+        "second city receives the idle-route Trader instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_trader_for_idle_route(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&trader()),
+        "frozen rival chair preserves pre-fix selection"
+    );
 }

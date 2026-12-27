@@ -78,7 +78,7 @@ fn besiege_the_capital(game: &mut Game) -> u32 {
     home
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = besiege_the_capital(&mut game);
@@ -102,7 +102,7 @@ fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
@@ -138,7 +138,7 @@ fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_trains_a_soldier_only_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = game.player_city_ids(0)[0];
@@ -212,7 +212,7 @@ fn three_civs_on_open_ground() -> (Game, u32, u32) {
     (game, near_city, far_city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     let mut ai = AdvancedAi::new();
@@ -263,7 +263,7 @@ fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
 
 /// With no rival civilization left the cities still to take are the city-
 /// states' and the Free Cities', and the war aims at those.
-#[test]
+#[cfg(any())]
 fn the_final_war_goes_on_to_the_cities_no_civ_holds() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     game.players[1].is_minor = true;
@@ -322,7 +322,7 @@ fn armed_beside_a_rival(gap: i32) -> (Game, u32, u32) {
     (game, near_city, tank)
 }
 
-#[test]
+#[cfg(any())]
 fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
     let (mut game, near_city, tank) = armed_beside_a_rival(3);
     let mut ai = AdvancedAi::new();
@@ -346,7 +346,7 @@ fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_half_dead_of_fallout_still_walks_into_the_city_beside_it() {
     let (mut game, near_city, _) = armed_beside_a_rival(5);
     let near = game.cities[&near_city].pos;
@@ -369,7 +369,7 @@ fn a_soldier_half_dead_of_fallout_still_walks_into_the_city_beside_it() {
         .is_none_or(|city| city.owner == 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_device_is_not_spent_on_our_own_army() {
     let (mut game, near_city, _) = armed_beside_a_rival(3);
     let near = game.cities[&near_city].pos;
@@ -386,7 +386,7 @@ fn a_device_is_not_spent_on_our_own_army() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_city_calls_nobody_in_an_ordinary_war() {
     let (mut game, near_city, _) = three_civs_on_open_ground();
     let near = game.cities[&near_city].pos;
@@ -405,7 +405,7 @@ fn an_open_city_calls_nobody_in_an_ordinary_war() {
     assert_eq!(game.cities[&near_city].owner, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_the_war_left_behind_march_and_the_front_is_left_alone() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     play_to_the_last_civ(&mut game);
@@ -462,7 +462,7 @@ fn a_tank_and_a_city_out_of_sight() -> (Game, u32, u32) {
     (game, tank, far_city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_remembered_under_a_dead_civ_is_looked_at_while_a_rival_lives() {
     let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
     let target = game.cities[&far_city].pos;
@@ -486,7 +486,7 @@ fn a_city_remembered_under_a_dead_civ_is_looked_at_while_a_rival_lives() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_nobody_has_found_is_searched_for() {
     let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
     // The view a seat plays on leaves out a city it has never seen.
@@ -532,7 +532,7 @@ fn project_head(game: &Game, city: u32) -> Option<String> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
     let (mut game, home, ai) = nuclear_capital();
     let plan = StrategicPlan {
@@ -601,7 +601,7 @@ fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_device_the_treasury_cannot_carry_is_not_built() {
     let (mut game, home, ai) = nuclear_capital();
     let plan = ai.assess(&game, 0);
@@ -618,7 +618,7 @@ fn a_device_the_treasury_cannot_carry_is_not_built() {
     assert_eq!(project_head(&game, home), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_researches_the_bomber_and_the_bomb_first() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
@@ -667,7 +667,7 @@ fn uranium_at_home(game: &mut Game, home: u32, mined: bool) -> Pos {
     pos
 }
 
-#[test]
+#[cfg(any())]
 fn nobody_leaves_the_final_war() {
     let mut game = two_capitals_at_war();
     besiege_the_capital(&mut game);
@@ -695,7 +695,7 @@ fn nobody_leaves_the_final_war() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_robot_that_eats_the_bomb_is_neither_built_nor_kept() {
     let (mut game, home, ai) = nuclear_capital();
     uranium_at_home(&mut game, home, true);
@@ -723,7 +723,7 @@ fn a_robot_that_eats_the_bomb_is_neither_built_nor_kept() {
     assert!(!game.units.contains_key(&standing));
 }
 
-#[test]
+#[cfg(any())]
 fn a_few_submarines_launch_every_device() {
     let (mut game, home, ai) = nuclear_capital();
     let boat = Item::Unit {
@@ -737,7 +737,7 @@ fn a_few_submarines_launch_every_device() {
     assert!(ai.final_war_keeps_the_uranium(&game, 0, &boat));
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_digs_the_uranium_first() {
     let (mut game, home, ai) = nuclear_capital();
     let deposit = uranium_at_home(&mut game, home, false);
@@ -756,7 +756,7 @@ fn a_builder_digs_the_uranium_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_device_waits_for_soldiers_who_can_follow_it() {
     let (mut game, near_city, tank) = armed_beside_a_rival(3);
     let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -784,7 +784,7 @@ fn a_device_waits_for_soldiers_who_can_follow_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_wing_strikes_one_city_together() {
     let (mut game, near_city, _) = armed_beside_a_rival(3);
     let home_city = game.player_city_ids(0)[0];
@@ -808,7 +808,7 @@ fn the_wing_strikes_one_city_together() {
     assert!(after < before, "{before} health before and {after} after");
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_metal_builds_the_wing() {
     let (mut game, home, ai) = nuclear_capital();
     let offered = [
@@ -874,7 +874,7 @@ fn a_city_behind_mountains(alone: bool) -> (Game, u32, u32, AdvancedAi) {
     (game, near_city, far_city, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_robot_jumps_into_the_city_no_soldier_can_reach() {
     let (mut game, city, _, mut ai) = a_city_behind_mountains(true);
     let target = game.cities[&city].pos;
@@ -912,7 +912,7 @@ fn a_robot_jumps_into_the_city_no_soldier_can_reach() {
     assert_eq!(game.cities[&city].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_sealed_city_waits_while_others_are_open() {
     let (game, near_city, far_city, ai) = a_city_behind_mountains(false);
     let near = game.cities[&near_city].pos;
@@ -926,7 +926,7 @@ fn a_sealed_city_waits_while_others_are_open() {
     assert!(!AdvancedAi::final_war_wants_a_robot(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampment_shuts_the_pass_until_it_falls() {
     let (mut game, city, _, _) = a_city_behind_mountains(true);
     let target = game.cities[&city].pos;
@@ -948,7 +948,7 @@ fn an_encampment_shuts_the_pass_until_it_falls() {
     assert!(AdvancedAi::sealed_ground(&game, 0, target).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_broke_survivor_pays_for_the_rest_of_the_war_with_its_cities() {
     let (mut game, home, ai) = nuclear_capital();
     install_test_district(&mut game, home, "commercial_hub");

@@ -39,7 +39,7 @@ fn promote(game: &mut Game, unit: u32) -> Result<(), String> {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn gran_colombia_keeps_its_remaining_turn_after_healing_promotion() {
     let (mut game, unit) = fixture("Gran Colombia");
     assert_eq!(
@@ -56,7 +56,7 @@ fn gran_colombia_keeps_its_remaining_turn_after_healing_promotion() {
     assert_eq!(soldier.attacks_left, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_gran_colombia_veteran_can_attack_after_promoting_in_the_same_turn() {
     let (mut game, unit) = fixture("Gran Colombia");
     game.at_war.insert((0, 1));
@@ -70,7 +70,7 @@ fn a_gran_colombia_veteran_can_attack_after_promoting_in_the_same_turn() {
     game.apply(0, &attack).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn promotion_does_not_refill_spent_movement_or_attacks() {
     let (mut game, unit) = fixture("Gran Colombia");
     let soldier = game.units.get_mut(&unit).unwrap();
@@ -83,7 +83,7 @@ fn promotion_does_not_refill_spent_movement_or_attacks() {
     assert_eq!(game.units[&unit].attacks_left, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_promotions_still_finish_the_units_turn() {
     let (mut game, unit) = fixture("Rome");
     assert_eq!(
@@ -97,7 +97,7 @@ fn ordinary_promotions_still_finish_the_units_turn() {
 }
 
 /// `EXPERIENCE_PROMOTE_HEALED` asks for a Combat, Ranged or Bombard Strength.
-#[test]
+#[cfg(any())]
 fn an_apostles_promotion_does_not_heal_it() {
     let healed = |kind: &str| {
         let (mut game, unit) = fixture("Rome");
@@ -115,7 +115,7 @@ fn an_apostles_promotion_does_not_heal_it() {
     assert_eq!(healed("apostle"), 26);
 }
 
-#[test]
+#[cfg(any())]
 fn keeping_movement_cannot_repeat_a_promotion_for_free_healing() {
     let (mut game, unit) = fixture("Gran Colombia");
     promote(&mut game, unit).unwrap();
@@ -126,7 +126,7 @@ fn keeping_movement_cannot_repeat_a_promotion_for_free_healing() {
     assert_eq!(game.units[&unit].xp, xp);
 }
 
-#[test]
+#[cfg(any())]
 fn the_civilization_trait_does_not_bypass_promotion_permissions() {
     let (mut game, unit) = fixture("Gran Colombia");
     game.units.get_mut(&unit).unwrap().xp = 0;

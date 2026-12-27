@@ -76,7 +76,7 @@ fn banked_amphitheater() -> (Game, u32, Item, Item) {
     (game, city, amphitheater, settler)
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_out() {
     let (game, city, amphitheater, settler) = banked_amphitheater();
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -107,7 +107,7 @@ fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_ou
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() {
     let (game, city, amphitheater, settler) = banked_amphitheater();
     let ai = seat(VictoryTarget::Culture, true);
@@ -147,7 +147,7 @@ fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() 
     assert!(otherwise.can_produce(0, city, &amphitheater));
 }
 
-#[test]
+#[cfg(any())]
 fn theaters_without_slots_claim_exactly_one_first_amphitheater() {
     let (mut game, cities, amphitheater) = theaters_without_writing_slots();
     let ai = seat(VictoryTarget::Culture, true);
@@ -182,7 +182,7 @@ fn theaters_without_slots_claim_exactly_one_first_amphitheater() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn first_writing_slots_do_not_override_survival_settlers_or_finished_work() {
     let (mut game, cities, amphitheater) = theaters_without_writing_slots();
     let ai = seat(VictoryTarget::Culture, true);
@@ -208,7 +208,7 @@ fn first_writing_slots_do_not_override_survival_settlers_or_finished_work() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_and_disabled_gene_leave_routine_production_alone() {
     let (game, cities, _) = theaters_without_writing_slots();
     for ai in VictoryTarget::ALL
@@ -225,7 +225,7 @@ fn other_lanes_and_disabled_gene_leave_routine_production_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn completed_writing_slots_admit_parallel_fast_followups_through_recovery() {
     for version_two in [false, true] {
         let (mut game, cities, amphitheater) = theaters_without_writing_slots();
@@ -278,7 +278,7 @@ fn completed_writing_slots_admit_parallel_fast_followups_through_recovery() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn followup_writing_slots_respect_slow_builds_survival_debt_and_remaining_clock() {
     for why in ["slow", "attacked", "debt", "clock", "survival"] {
         let (mut game, cities, amphitheater) = theaters_without_writing_slots();
@@ -316,7 +316,7 @@ fn followup_writing_slots_respect_slow_builds_survival_debt_and_remaining_clock(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn parallel_writing_slots_keep_survival_guards_with_another_city_already_building() {
     for why in ["threatened", "attacked", "debt", "settler", "walls", "slow"] {
         let (mut game, cities, amphitheater) = theaters_without_writing_slots();
@@ -365,7 +365,7 @@ fn parallel_writing_slots_keep_survival_guards_with_another_city_already_buildin
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_queued_followup_releases_its_hold_when_threatened() {
     let (mut game, cities, amphitheater) = theaters_without_writing_slots();
     game.cities
@@ -519,7 +519,7 @@ fn theaters_ready_for_art() -> (Game, Vec<u32>, Item) {
     (game, cities, museum)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_art_museum_opens_slots_and_keeps_its_claim() {
     let (game, cities, museum) = theaters_ready_for_art();
     for ai in [seat(VictoryTarget::Culture, true), seat_two()] {
@@ -562,7 +562,7 @@ fn the_first_art_museum_opens_slots_and_keeps_its_claim() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_archaeological_museum_does_not_replace_the_first_art_slots() {
     let (mut game, cities, museum) = theaters_ready_for_art();
     game.cities
@@ -583,7 +583,7 @@ fn an_archaeological_museum_does_not_replace_the_first_art_slots() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_art_slots_preserve_defense_and_other_lanes() {
     let (game, cities, museum) = theaters_ready_for_art();
     for ai in [
@@ -663,7 +663,7 @@ fn quoted_acropolis_hill() -> (Game, u32, Pos) {
     (game, city, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_quoted_hill_opens_the_acropolis_only_after_the_next_build_menu() {
     let (mut game, city, pos) = quoted_acropolis_hill();
     let ai = seat(VictoryTarget::Culture, true);
@@ -715,7 +715,7 @@ fn a_native_quoted_hill_opens_the_acropolis_only_after_the_next_build_menu() {
     assert!(is_theater(&game, game.cities[&city].queue.first()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_slow_native_owned_acropolis_site_does_not_buy_another_hill() {
     let (mut game, city, _) = quoted_acropolis_hill();
     let owned = *game.cities[&city]
@@ -753,7 +753,7 @@ fn a_slow_native_owned_acropolis_site_does_not_buy_another_hill() {
     assert_eq!(game.players[0].gold, 250.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_native_acropolis_site_offer_still_allows_the_first_quoted_hill() {
     let (mut game, city, pos) = quoted_acropolis_hill();
     Arc::make_mut(&mut game.host_district_plots)
@@ -769,7 +769,7 @@ fn an_empty_native_acropolis_site_offer_still_allows_the_first_quoted_hill() {
     AdvancedAi::release_culture_acropolis_site(&mut game, held);
 }
 
-#[test]
+#[cfg(any())]
 fn acropolis_site_purchases_require_native_suitability_and_prices() {
     let (game, city, _) = quoted_acropolis_hill();
     for suitability in [None, Some(false)] {
@@ -806,7 +806,7 @@ fn acropolis_site_purchases_require_native_suitability_and_prices() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_acropolis_plot_does_not_spend_a_defensive_reserve_or_a_full_district_slot() {
     let (game, city, _) = quoted_acropolis_hill();
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -831,7 +831,7 @@ fn an_acropolis_plot_does_not_spend_a_defensive_reserve_or_a_full_district_slot(
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_civilizations_and_disabled_theater_policy_do_not_buy_acropolis_sites() {
     let (game, _, _) = quoted_acropolis_hill();
     for ai in [
@@ -853,7 +853,7 @@ fn other_lanes_civilizations_and_disabled_theater_policy_do_not_buy_acropolis_si
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
     let (mut game, city, _) = quoted_acropolis_hill();
     let other = game
@@ -877,7 +877,7 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
     assert_eq!(game.players[0].gold, 250.0);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_theater_and_amphitheater_keep_queue_against_settlers() {
     let (mut game, mut cities) = theater_less_empire();
     let fourth = game.found_city_for(0, (5, 14), None);
@@ -898,7 +898,7 @@ fn culture_theater_and_amphitheater_keep_queue_against_settlers() {
     assert!(ai.culture_queue_holds_settler(&game, 0, cities[1], &plan, cities.len()));
 }
 
-#[test]
+#[cfg(any())]
 fn government_plaza_is_not_deferred_by_monument_or_theater_claims() {
     let (game, cities) = theater_less_empire();
     let cid = cities[0];

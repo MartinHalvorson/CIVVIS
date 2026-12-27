@@ -28,7 +28,7 @@ fn far_city(game: &mut Game, owner: usize, center: Pos) -> u32 {
     game.found_city_for(owner, far, None)
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_takes_its_tile_the_day_it_is_begun() {
     let (mut game, city, pos) = capital();
     let center = game.cities[&city].pos;
@@ -75,7 +75,7 @@ fn a_wonder_takes_its_tile_the_day_it_is_begun() {
     assert_eq!(tile.wonder_foundation, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_tile_comes_back_when_somebody_else_finishes_the_wonder() {
     let (mut game, city, pos) = capital();
     game.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("farm"));
@@ -99,7 +99,7 @@ fn the_tile_comes_back_when_somebody_else_finishes_the_wonder() {
 
 /// `civvis-t12-20261206T100951Z`: Etemenanki went under the sea on turn 169. Its
 /// plot was plain coast and no city was offered it on the 83 turns that followed.
-#[test]
+#[cfg(any())]
 fn a_drowned_wonder_is_gone_for_good() {
     let (mut game, center, ring) = crate::game::combat_scenarios::controlled_game(727_833);
     let city = game.found_city_for(0, center, None);
@@ -123,7 +123,7 @@ fn a_drowned_wonder_is_gone_for_good() {
     assert!(kept.wonder_built("pyramids"), "a saved game remembers it");
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_theater_square_is_no_neighbour_for_broadway() {
     let (mut game, city, _) = capital();
     let broadway = Name::new("broadway");

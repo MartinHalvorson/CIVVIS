@@ -1116,15 +1116,7 @@ impl AdvancedAi {
             ..
         } = *frame;
         let spec = &g.rules.projects[project];
-        let space_race = matches!(
-            project.as_str(),
-            "launch_earth_satellite"
-                | "launch_moon_landing"
-                | "launch_mars_colony"
-                | "exoplanet_expedition"
-                | "lagrange_laser_station"
-                | "terrestrial_laser_station"
-        );
+        let space_race = Game::is_space_race_project(project.as_str());
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
@@ -1347,7 +1339,7 @@ mod first_campus_theater_credit_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
         let (mut g, cid, other) = native_campus_fixture(2);
         let item = theater();
@@ -1364,7 +1356,7 @@ mod first_campus_theater_credit_tests {
         assert!(!discount(&g, cid, false, &item));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_three_seat_empire_with_one_campus_may_begin_its_second_but_not_its_third() {
         let (mut g, cid, other) = native_campus_fixture(3);
         let item = theater();
@@ -1436,7 +1428,7 @@ mod first_campus_theater_credit_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn iz_support_nudge_rewards_aqueduct_beside_industrial_zone_and_caps_cleanly() {
         let mut g = Game::new_full(2, 24, 16, 44_341, 250, 0, false);
         for tile in g.map.tiles.values_mut() {

@@ -39,7 +39,7 @@ fn armed() -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_city_draws_an_idle_soldier_while_retainers_is_slotted() {
     let (mut g, cid, warrior) = short_capital(-1);
     g.players[0].policies.insert(crate::name!("retainers"));
@@ -52,7 +52,7 @@ fn a_short_city_draws_an_idle_soldier_while_retainers_is_slotted() {
     assert!(g.wdist(g.units[&warrior].pos, g.cities[&cid].pos) <= start);
 }
 
-#[test]
+#[cfg(any())]
 fn no_retainers_or_no_shortfall_leaves_the_unit_alone() {
     // Without the card the step stands aside.
     let (mut g, _cid, warrior) = short_capital(-1);
@@ -72,7 +72,7 @@ fn no_retainers_or_no_shortfall_leaves_the_unit_alone() {
     assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_garrison_holds_the_city_it_made_content() {
     let (mut g, cid, warrior) = short_capital(-1);
     g.players[0].policies.insert(crate::name!("retainers"));

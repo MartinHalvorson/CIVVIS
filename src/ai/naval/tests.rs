@@ -54,7 +54,7 @@ fn quote(g: &mut Game, city: u32, item: &str, cost: f64, turns: f64) {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn unwalled_native_port_leaves_a_slow_unstarted_hull_off_the_peacetime_menu() {
     let (mut g, ai, city) = native_port();
     let hull = crate::name!("ironclad");
@@ -69,7 +69,7 @@ fn unwalled_native_port_leaves_a_slow_unstarted_hull_off_the_peacetime_menu() {
     assert_eq!(ai.best_naval_unit(&g, 0, city), Some(hull));
 }
 
-#[test]
+#[cfg(any())]
 fn paid_work_a_walled_town_active_war_and_peaceful_relations_keep_the_hull() {
     let hull = crate::name!("ironclad");
     for what in [

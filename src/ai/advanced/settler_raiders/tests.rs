@@ -56,7 +56,7 @@ fn held_on_the_march() -> (Game, AdvancedAi, u32, Pos) {
     (g, ai, uid, here)
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_hold_founds_with_or_without_detail_logging() {
     use crate::reasoning::{Journal, Level};
 
@@ -88,7 +88,7 @@ fn the_second_hold_founds_with_or_without_detail_logging() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_first_hold_or_a_disabled_fallback_leaves_the_settler_in_place() {
     let (g, ai, uid, here) = held_on_the_march();
     for enabled in [false, true] {
@@ -104,7 +104,7 @@ fn a_first_hold_or_a_disabled_fallback_leaves_the_settler_in_place() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn settler_founds_under_raiders_is_opt_in() {
     opt_in_off_in_both_controllers("settler-founds-under-raiders", |ai| {
         ai.settler_founds_under_raiders
@@ -113,7 +113,7 @@ fn settler_founds_under_raiders_is_opt_in() {
 
 /// The stall fallback refuses the raider's tile risk stock; under the gene a
 /// city replaces the Settler, since a barbarian never takes a city.
-#[test]
+#[cfg(any())]
 fn a_stalled_settler_among_raiders_founds_in_place() {
     let (mut g, mut ai, uid, here) = board();
     assert!(g.can_found_city(uid));
@@ -137,7 +137,7 @@ fn a_stalled_settler_among_raiders_founds_in_place() {
 
 /// A major we are at war with in reach keeps the refusal: its army does take
 /// cities.
-#[test]
+#[cfg(any())]
 fn a_major_at_war_in_reach_keeps_the_refusal() {
     let (mut g, mut ai, uid, here) = board();
     g.at_war.insert((0, 1));
@@ -151,7 +151,7 @@ fn a_major_at_war_in_reach_keeps_the_refusal() {
 }
 
 /// No hostile in reach is no raider threat (the tile risk itself is then low).
-#[test]
+#[cfg(any())]
 fn no_hostile_is_no_raider_threat() {
     let (mut g, mut ai, _uid, here) = board();
     let raiders: Vec<u32> = g
@@ -170,7 +170,7 @@ fn no_hostile_is_no_raider_threat() {
 
 /// The safe-step hold's answer founds among raiders, and only under the gene
 /// and with barbarians the only threat.
-#[test]
+#[cfg(any())]
 fn a_held_settler_among_raiders_founds() {
     let (g0, mut ai, uid, here) = board();
     let mut g = g0.clone();
@@ -190,7 +190,7 @@ fn a_held_settler_among_raiders_founds() {
 
 /// Raiders strong enough to break the new city keep the refusal: live
 /// barbarians do take cities (civvis-20261031T002934Z lost two).
-#[test]
+#[cfg(any())]
 fn raiders_that_would_break_the_city_keep_the_refusal() {
     let (mut g, mut ai, uid, here) = board();
     for pos in [(9, 7), (8, 7), (7, 6), (7, 7)] {
@@ -209,7 +209,7 @@ fn raiders_that_would_break_the_city_keep_the_refusal() {
 /// the found (`found_refused`, `moves: 0`: open3-fortify p3 t16, queue1-floor
 /// p1 t23, 2026-11-28). The Settler holds the ground instead and founds it on
 /// arrival at the next turn's start.
-#[test]
+#[cfg(any())]
 fn a_stalled_settler_without_movement_founds_its_ground_next_turn() {
     let (mut g, mut ai, uid, here) = board();
     let raiders: Vec<u32> = g

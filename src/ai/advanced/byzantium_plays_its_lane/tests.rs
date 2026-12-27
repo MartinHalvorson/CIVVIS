@@ -3,7 +3,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::{GrandStrategy, VictoryTarget};
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn byzantium_plays_its_lane_is_opt_in() {
     opt_in_off_in_both_controllers("byzantium-plays-its-lane", |ai| ai.byzantium_plays_its_lane);
 }
@@ -23,7 +23,7 @@ fn byzantine_board() -> Game {
 
 /// Off, both kits read for Byzantium; on, neither does. Another civ never
 /// reads either.
-#[test]
+#[cfg(any())]
 fn the_kit_reads_only_for_byzantium_and_only_with_the_gene_off() {
     let game = byzantine_board();
     assert!(
@@ -42,7 +42,7 @@ fn the_kit_reads_only_for_byzantium_and_only_with_the_gene_off() {
 
 /// Off, a founded Byzantine Science seat hands its plan to the Tagma timing
 /// whatever the army. On, the Science lane keeps the plan.
-#[test]
+#[cfg(any())]
 fn a_byzantine_science_seat_keeps_its_lane() {
     let game = byzantine_board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);

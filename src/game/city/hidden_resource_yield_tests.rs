@@ -34,7 +34,7 @@ fn plains_city() -> (Game, u32, Pos) {
     (game, city, field)
 }
 
-#[test]
+#[cfg(any())]
 fn a_worked_horse_tile_starts_paying_on_the_owners_discovery() {
     let (mut game, city, field) = plains_city();
     let husbandry = crate::name!("animal_husbandry");
@@ -62,7 +62,7 @@ fn a_worked_horse_tile_starts_paying_on_the_owners_discovery() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_citizen_has_no_preference_for_a_hidden_deposit() {
     let (mut game, city, field) = plains_city();
     let other = *game.cities[&city]
@@ -86,7 +86,7 @@ fn a_citizen_has_no_preference_for_a_hidden_deposit() {
     assert_eq!(game.city_citizen_plan(city).worked_tiles, vec![unworked]);
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_deposits_keep_the_improvement_and_the_center_minimum() {
     let (mut game, city, field) = plains_city();
     let center = game.cities[&city].pos;

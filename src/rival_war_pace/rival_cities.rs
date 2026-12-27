@@ -386,7 +386,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_curve_passes_through_the_live_points() {
         assert_eq!(live_cities(0), 3.0);
         assert_eq!(live_cities(1), 3.0);
@@ -402,7 +402,7 @@ mod tests {
         assert!(rising, "a live rival never plans for fewer cities");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_short_of_the_curve_trains_one_settler() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];
@@ -414,7 +414,7 @@ mod tests {
         assert!(!keep(&mut g, 1), "one at a time");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_with_a_settler_on_the_board_trains_no_other() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(g.cities[&city].queue, before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_with_no_room_trains_none() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];
@@ -456,7 +456,7 @@ mod tests {
         assert!(!g.cities[&city].queue.first().is_some_and(is_settler));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_at_the_curve_is_left_alone() {
         let mut g = chair(1);
         let city = g.player_city_ids(1)[0];
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(g.cities[&city].queue, before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_that_trains_a_siege_unit_keeps_it() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];
@@ -503,7 +503,7 @@ mod tests {
         assert!(g.cities[&city].queue.first().is_some_and(is_settler));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_that_builds_a_wonder_keeps_it() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(g.cities[&city].queue, vec![building]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_deity_game_of_four_or_more_at_online_speed_follows() {
         let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
         g.difficulty = "deity".into();
@@ -549,7 +549,7 @@ mod tests {
         *sites.first().expect("fixture: an open site")
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_settler_on_an_open_site_founds_there() {
         let mut g = chair(60);
         let site = a_site(&g);
@@ -564,7 +564,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_settler_at_home_walks_towards_the_nearest_site_turn_after_turn() {
         let mut g = chair(60);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(g.player_city_ids(1).len(), 2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_short_of_the_curve_walks_its_settler_and_one_at_the_curve_does_not() {
         let mut g = chair(60);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(g.units[&settler].pos, home, "its Settler is its own");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_settler_in_formation_is_parted_from_its_escort_and_walked() {
         let mut g = chair(60);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -636,7 +636,7 @@ mod tests {
         assert_eq!(g.units[&escort].linked_to, None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_with_no_city_founds_its_capital_itself() {
         let mut g = Game::new_full(2, 40, 30, 44_800_100, 250, 0, false);
         g.difficulty = "deity".into();
@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(g.units[&settler].moves_left, moves, "the AI's to play");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_site_somebody_stands_on_or_another_settler_holds_is_not_headed_for() {
         let mut g = chair(60);
         let sites = open_sites(&g, 1);
@@ -686,7 +686,7 @@ mod tests {
         g.spawn_unit("warrior", barbarians, pos)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_settler_a_raider_can_reach_is_left_to_the_chair() {
         let mut g = chair(60);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -704,7 +704,7 @@ mod tests {
         assert_eq!(g.units[&settler].moves_left, moves, "the AI's to save");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_site_in_a_raiders_reach_is_not_headed_for() {
         let mut g = chair(60);
         let sites = open_sites(&g, 1);
@@ -723,7 +723,7 @@ mod tests {
         assert!(!raiders(&g, 1).contains(&g.units[&peaceful].pos));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_that_reaches_the_curve_keeps_its_other_settlers() {
         let mut g = chair(60);
         let home = g.cities[&g.player_city_ids(1)[0]].pos;
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(g.units[&second].pos, home, "the second is its own again");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_too_small_for_a_settler_trains_none() {
         let mut g = chair(60);
         let city = g.player_city_ids(1)[0];

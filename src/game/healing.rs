@@ -16,6 +16,7 @@ struct HealingNames {
     holy_site_heal: Name,
     holy_waters_heal: Name,
     unit_heal_full: Name,
+    religious_unit_heal_full: Name,
     monastery: Name,
     adjacent_heal: Name,
     heal_enemy_territory: Name,
@@ -31,6 +32,7 @@ impl HealingNames {
             holy_site_heal: crate::name!("holy_site_heal"),
             holy_waters_heal: crate::name!("holy_waters_heal"),
             unit_heal_full: crate::name!("unit_heal_full"),
+            religious_unit_heal_full: crate::name!("religious_unit_heal_full"),
             monastery: crate::name!("monastery"),
             adjacent_heal: crate::name!("adjacent_heal"),
             heal_enemy_territory: crate::name!("heal_enemy_territory"),
@@ -195,6 +197,29 @@ impl Game {
         }
     }
 
+    /// The Gathering Storm host restored a resting Knight and Man-at-Arms
+    /// on one shared Iron at zero income. Removing it stopped recovery until
+    /// the turn after the first mine delivery. An absent live reading or
+    /// another player's private stock cannot establish a shortage.
+    pub(super) fn lacks_iron_for_healing(&self, pid: usize) -> bool {
+        self.base_ruleset == BaseRuleset::Civ6
+            && !self.is_arena()
+            && self.observed_by.is_none_or(|seat| seat == pid)
+            && self.players[pid]
+                .strategic_resources
+                .get(&crate::name!("iron"))
+                .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING)
+    }
+
+    pub(super) fn needs_iron_for_healing(&self, unit: &Unit) -> bool {
+        let spec = &self.rules.units[unit.kind];
+        spec.requires_resource == Some(crate::name!("iron"))
+            && spec.resource_cost > 0.0
+            && spec.resource_maintenance <= 0.0
+            && !unit.free_upkeep
+            && !self.units_need_no_resource(unit.owner)
+    }
+
     /// Whether a shortage of the required strategic resource prevents
     /// passive recovery. This check never charges the resource.
     ///
@@ -209,25 +234,14 @@ impl Game {
     /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
+        let spec = &self.rules.units[unit.kind];
+        if spec.resource_maintenance <= 0.0
+            && !self.rules.parameters.strategic_resources_are_sources
+        {
+            return self.needs_iron_for_healing(unit) && self.lacks_iron_for_healing(unit.owner);
+        }
         if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
             return false;
-        }
-        let spec = &self.rules.units[unit.kind];
-        if spec.resource_maintenance <= 0.0 {
-            // In a Gathering Storm siege, a Knight and a Man-at-Arms
-            // rested without recovering at zero Iron. Granting one Iron
-            // with zero income restored healing. Only a known stockpile
-            // can establish a shortage on the player's decision board.
-            let iron = crate::name!("iron");
-            return spec.requires_resource == Some(iron)
-                && spec.resource_cost > 0.0
-                && self.base_ruleset == BaseRuleset::Civ6
-                && !self.is_arena()
-                && self.observed_by.is_none_or(|seat| seat == unit.owner)
-                && self.players[unit.owner]
-                    .strategic_resources
-                    .get(&iron)
-                    .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING);
         }
         spec.requires_resource.is_some_and(|resource| {
             self.strategic_stockpile(unit.owner, resource) < MIN_STOCKPILE_FOR_UNIT_HEALING
@@ -300,11 +314,15 @@ impl Game {
         {
             return 0;
         }
-        if !player.governor_roster.is_empty()
-            && owner_city.is_some_and(|city| {
-                city.owner == owner
-                    && self.governor_effect(owner, city.id, names.unit_heal_full) > 0.0
+        // Laying on of Hands; Rise and Fall's was for religious units alone.
+        let heals_fully = |effect: Name| {
+            owner_city.is_some_and(|city| {
+                city.owner == owner && self.governor_effect(owner, city.id, effect) > 0.0
             })
+        };
+        if !player.governor_roster.is_empty()
+            && (heals_fully(names.unit_heal_full)
+                || (spec.class == "religious" && heals_fully(names.religious_unit_heal_full)))
         {
             return 100;
         }

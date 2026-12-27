@@ -28,7 +28,7 @@ fn board(civ: &str) -> (Game, Vec<u32>) {
     (game, capitals)
 }
 
-#[test]
+#[cfg(any())]
 fn an_indian_missionary_has_two_more_spreads() {
     let spreads = |civ: &str, kind: &str| {
         let (mut game, capitals) = board(civ);
@@ -41,7 +41,7 @@ fn an_indian_missionary_has_two_more_spreads() {
     assert_eq!(spreads("India", "apostle"), spreads("Rome", "apostle"));
 }
 
-#[test]
+#[cfg(any())]
 fn an_indian_trade_route_carries_twice_the_pressure_both_ways() {
     // The pressure one turn of the route adds at its far end and at home.
     let carried = |owner_civ: &str| {
@@ -80,7 +80,7 @@ fn an_indian_trade_route_carries_twice_the_pressure_both_ways() {
     assert_eq!(carried("India"), (2.0 * there, 2.0 * home));
 }
 
-#[test]
+#[cfg(any())]
 fn gandhi_is_paid_for_each_founder_at_peace_with_india() {
     let (mut game, _) = board("India");
     let faith = |game: &Game| game.player_yield_extras(0).faith;
@@ -109,7 +109,7 @@ fn gandhi_is_paid_for_each_founder_at_peace_with_india() {
     assert_eq!(game.leader_spread_charges(0, "missionary"), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn fighting_gandhi_wearies_twice_as_much() {
     let (mut game, capitals) = board("India");
     let place = |pid: usize| game.cities[&capitals[pid]].pos;

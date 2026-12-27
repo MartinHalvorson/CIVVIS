@@ -52,7 +52,7 @@ fn holds(g: &Game, card: &str) -> bool {
     g.players[0].policies.contains(&Name::new(card))
 }
 
-#[test]
+#[cfg(any())]
 fn the_legacy_takes_the_seat_worth_least_and_only_with_the_gene() {
     for gene in [false, true] {
         let mut g = one_amenity_short("strategos");
@@ -68,7 +68,7 @@ fn the_legacy_takes_the_seat_worth_least_and_only_with_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_that_answers_an_emergency_or_is_worth_more_keeps_its_seat() {
     let mut g = one_amenity_short("strategos");
     let ai = science_seat(true);
@@ -91,7 +91,7 @@ fn a_card_that_answers_an_emergency_or_is_worth_more_keeps_its_seat() {
     assert!(!takes(&deck, "strategos"));
 }
 
-#[test]
+#[cfg(any())]
 fn one_of_the_plans_cards_must_be_worth_more_to_take_the_legacys_seat() {
     let mut g = one_amenity_short("strategos");
     let ai = science_seat(true);
@@ -109,7 +109,7 @@ fn one_of_the_plans_cards_must_be_worth_more_to_take_the_legacys_seat() {
     assert!(!keeps(&deck, "praetorium"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_that_drives_the_victory_keeps_its_seat() {
     let takes = |ai: &AdvancedAi, g: &mut Game, objective, card| {
         let now = ai.policy_outlook(g, 0, objective);

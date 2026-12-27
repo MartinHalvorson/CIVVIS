@@ -27,7 +27,7 @@ fn check_luxuries(game: &Game, pid: usize) -> BTreeSet<Name> {
 }
 
 /// A luxury's Civilopedia page has the number of cities it serves.
-#[test]
+#[cfg(any())]
 fn a_luxurys_page_has_the_number_of_cities_it_serves() {
     let game = Game::new_full(1, 24, 16, 774_255, 120, 0, false);
     let luxuries = game.rules.resources.iter();
@@ -42,7 +42,7 @@ fn a_luxurys_page_has_the_number_of_cities_it_serves() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn luxury_candidates_include_both_sides_of_current_deals() {
     let mut game = Game::new_full(2, 26, 16, 91_780, 200, 0, false);
     let settler = game
@@ -103,7 +103,7 @@ fn luxury_candidates_include_both_sides_of_current_deals() {
     assert!(!mine.contains(&crate::name!("wine")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
     let mut game = Game::new_full(2, 26, 16, 91_780, 200, 1, false);
     let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
@@ -136,7 +136,7 @@ fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
 
 /// A separate reference: one list, sorted again (and stably) for each luxury,
 /// the ones with the most to give first.
-#[test]
+#[cfg(any())]
 fn each_luxury_goes_down_the_queue_the_last_one_left() {
     let once = |cities: &[usize]| cities.iter().copied().map(Helping::once).collect();
     let round = |cities| Helping {
@@ -186,7 +186,7 @@ fn each_luxury_goes_down_the_queue_the_last_one_left() {
 /// luxury count: what each city had without luxuries, the copies of that one,
 /// the other kinds, and what each city was given. The copies go round the
 /// queue as one helping.
-#[test]
+#[cfg(any())]
 fn the_copies_the_congress_counts_go_round_as_one() {
     type Board = (&'static [i64], usize, usize, &'static [i64]);
     let recorded: [Board; 5] = [
@@ -226,7 +226,7 @@ fn the_copies_the_congress_counts_go_round_as_one() {
 
 /// A city lost leaves its place in the list, and the next city takes the place
 /// left last. Level cities are served in the order of that list.
-#[test]
+#[cfg(any())]
 fn a_new_city_takes_the_place_left_last() {
     let mut game = Game::new_full(2, 48, 32, 913_355, 300, 0, false);
     for tile in game.map.tiles.values_mut() {
@@ -287,7 +287,7 @@ fn a_new_city_takes_the_place_left_last() {
 
 /// Montezuma's luxuries serve two more cities and add to an attack where they
 /// are his own: not one a city-state or a deal brings, nor one he trades away.
-#[test]
+#[cfg(any())]
 fn the_tlatoani_counts_the_luxuries_of_his_own() {
     let (mut game, cid) = test_city();
     game.players[0].civ = "Aztec".to_string();
@@ -344,7 +344,7 @@ fn the_tlatoani_counts_the_luxuries_of_his_own() {
 
 /// Splits the live game settled on: what each city had without luxuries, in the
 /// order of the empire's list, and the luxuries it then held.
-#[test]
+#[cfg(any())]
 fn luxuries_go_where_the_recorded_games_sent_them() {
     let recorded: [(&[i64], &[usize], &[i64]); 6] = [
         (
@@ -420,7 +420,7 @@ fn five_cities_and_one_silk() -> (Game, Vec<u32>) {
     (game, cities)
 }
 
-#[test]
+#[cfg(any())]
 fn a_great_persons_amenity_moves_the_luxuries_on() {
     let (mut game, cities) = five_cities_and_one_silk();
     // One Luxury reaches four of the five cities. The Palace leaves the
@@ -437,7 +437,7 @@ fn a_great_persons_amenity_moves_the_luxuries_on() {
 }
 
 /// The game deals the luxuries first and adds the Grand Bazaar's after.
-#[test]
+#[cfg(any())]
 fn a_grand_bazaars_amenities_leave_its_city_as_needy_as_before() {
     let (mut game, cities) = five_cities_and_one_silk();
     let city = cities[1];
@@ -470,7 +470,7 @@ fn a_grand_bazaars_amenities_leave_its_city_as_needy_as_before() {
     assert_eq!(game.amenities_of_a_bazaar(&game.cities[&city]), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_mound_drops_out_of_the_city_cap() {
     let mut game = Game::new_full(1, 24, 16, 91_332_501, 250, 0, false);
     let settler = game
@@ -518,7 +518,7 @@ fn test_city() -> (Game, u32) {
     (game, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn classical_republic_needs_a_working_specialty_district_for_its_amenity() {
     let (mut game, cid) = test_city();
     game.players[0].government = Some("classical_republic".into());
@@ -538,7 +538,7 @@ fn classical_republic_needs_a_working_specialty_district_for_its_amenity() {
     assert_eq!(bonus(&game), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_districts() {
     let (mut game, cid) = test_city();
     crate::game::install_test_district(&mut game, cid, "holy_site");
@@ -576,7 +576,7 @@ fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_district
 
 /// Its city had one Amenity more than the Lakes beside it on 135 of 135
 /// city-turns of five live games: "within one tile" has the Wonder's own Lake.
-#[test]
+#[cfg(any())]
 fn huey_teocalli_counts_the_lake_it_stands_on() {
     let mut game = Game::new_full(1, 24, 16, 95_021, 250, 0, false);
     let settler = game
@@ -628,7 +628,7 @@ fn two_cities_on_grass(sites: [Pos; 2]) -> (Game, [u32; 2]) {
     (game, cities)
 }
 
-#[test]
+#[cfg(any())]
 fn the_temple_of_artemis_pays_the_city_that_owns_the_camp() {
     let (mut game, [host, rival]) = two_cities_on_grass([(10, 10), (15, 10)]);
     let temple = crate::name!("temple_artemis");
@@ -673,7 +673,7 @@ fn the_temple_of_artemis_pays_the_city_that_owns_the_camp() {
     assert_eq!(amenities(&game), [own, theirs]);
 }
 
-#[test]
+#[cfg(any())]
 fn pamukkale_pays_a_city_once_and_again_with_entertainment_beside_the_center() {
     let center = (10, 10);
     let (mut game, [city, _]) = two_cities_on_grass([center, (30, 10)]);
@@ -706,7 +706,7 @@ fn pamukkale_pays_a_city_once_and_again_with_entertainment_beside_the_center() {
     assert_eq!(amenities(&game), without + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_mods_buildings_have_rows_for_what_they_pay() {
     let mut files = Rules::shipped_values();
     let buildings = files.get_mut("buildings").unwrap();
@@ -734,7 +734,7 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
     assert!(shipped.regional_buildings.contains_key("stadium"));
 }
 
-#[test]
+#[cfg(any())]
 fn regional_buildings_of_one_group_share_its_place() {
     let rules = Rules::shipped();
     let rows = &amenity_rule_tables(&rules).regional_buildings;

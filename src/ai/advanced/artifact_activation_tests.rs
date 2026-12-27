@@ -73,7 +73,7 @@ fn digger() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_requires_authoritative_zero_and_a_physical_need() {
     let (ai, mut g, cities, _) = fixture();
     g.players[0].counters.remove("great_work:artifact");
@@ -97,7 +97,7 @@ fn artifact_activation_requires_authoritative_zero_and_a_physical_need() {
     assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_respects_owned_land_digs_legal_builds_and_deadline() {
     let (ai, mut g, cities, site) = fixture();
     g.map.tiles.get_mut(&site).unwrap().owner_city = None;

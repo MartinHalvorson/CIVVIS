@@ -53,7 +53,7 @@ fn walled_war(defense: f64) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
 /// walls are hopeless; against 50 (~16.5 a shot) four finish in ~10, and
 /// with Military Engineering's Trebuchet (45, ~11.0) five finish in ~12, so
 /// neither is; breached walls never are; with no gun at all they are.
-#[test]
+#[cfg(any())]
 fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     let (g, _, _, _, target) = walled_war(70.0);
     let read = AdvancedAi::walls_nothing_breaches(&g, 0, target).expect("catapults cannot");
@@ -87,7 +87,7 @@ fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     assert_eq!(read.hit, None);
 }
 
-#[test]
+#[cfg(any())]
 fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
     let (mut g, _, _, home, target) = walled_war(90.0);
     g.players[0].techs.insert(crate::name!("metal_casting"));

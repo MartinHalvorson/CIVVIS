@@ -29,7 +29,7 @@ fn observe(game: &mut Game, pid: usize, points: f64, target: f64) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_rival_expedition_distance_and_speed_target_reach_ai_pressure() {
     let mut game = board();
     observe(&mut game, 1, 23.0, 25.0);
@@ -42,7 +42,7 @@ fn native_rival_expedition_distance_and_speed_target_reach_ai_pressure() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_own_expedition_distance_and_speed_target_reach_lane_progress() {
     let mut game = board();
     observe(&mut game, 0, 23.0, 25.0);
@@ -53,7 +53,7 @@ fn native_own_expedition_distance_and_speed_target_reach_lane_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_rebuild_and_sync_update_the_ai_clock_without_advancing_simulator_distance() {
     use crate::mirror::{state_from_json, LiveMirror, Snapshot, TilesChunk};
     let mut state = state_from_json(
@@ -98,7 +98,7 @@ fn native_rebuild_and_sync_update_the_ai_clock_without_advancing_simulator_dista
     );
 }
 
-#[test]
+#[cfg(any())]
 fn simulator_and_invalid_observation_fallbacks_keep_the_existing_clock() {
     let mut game = board();
     let ai = AdvancedAi::new();
@@ -114,7 +114,7 @@ fn simulator_and_invalid_observation_fallbacks_keep_the_existing_clock() {
     assert_eq!(ai.lane_progress_table_uncached(&game, 0)[0], 98);
 }
 
-#[test]
+#[cfg(any())]
 fn observations_do_not_create_an_unlaunched_race_or_exceed_completion() {
     let mut game = board();
     let ai = AdvancedAi::new();

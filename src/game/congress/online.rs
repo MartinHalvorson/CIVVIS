@@ -18,6 +18,9 @@ impl Game {
         if self.next_regular_congress.is_some() || self.world_era < 2 {
             return;
         }
+        if !self.rules.congress_meets() {
+            return;
+        }
         let period = self.standard_duration(30);
         // Older saves have no scheduled date. Respect an open regular
         // session or the expiry already attached to a law. With no such

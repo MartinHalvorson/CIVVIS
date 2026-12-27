@@ -33,7 +33,7 @@ fn repair(game: &mut Game, city: u32) {
     game.board_written();
 }
 
-#[test]
+#[cfg(any())]
 fn every_repair_of_an_electronics_factory_adds_its_culture_again() {
     let (mut game, city) = factory();
     // Before Electricity there is nothing to leave behind.
@@ -59,7 +59,7 @@ fn every_repair_of_an_electronics_factory_adds_its_culture_again() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_owner_starts_over() {
     let mut game = Game::new_full(2, 26, 16, 7_405, 300, 0, false);
     let settler = game

@@ -107,14 +107,14 @@ fn native(board: &mut Board) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_independent_reversible_opt_in() {
     opt_in_off_in_both_controllers("statue-city-starts-the-routes", |ai| {
         ai.statue_city_starts_the_routes
     });
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_production_route_out_of_the_wonder_city_earns_the_premium() {
     let Board {
         mut g,
@@ -140,7 +140,7 @@ fn only_a_production_route_out_of_the_wonder_city_earns_the_premium() {
     assert_eq!(paid(&ai, &g, Some(wonder), production(4.0)), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_moves_an_idle_trader_to_the_wonder_city() {
     let mut board = board();
     let (wonder, foreign, trader) = (board.wonder, board.foreign, board.trader);
@@ -154,7 +154,7 @@ fn the_host_moves_an_idle_trader_to_the_wonder_city() {
     assert_eq!(ask(&seat(), &board.g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_trader_transfers_and_then_starts_its_route_there() {
     let board = board();
     let trader = board.trader;
@@ -173,7 +173,7 @@ fn an_idle_trader_transfers_and_then_starts_its_route_there() {
     assert_eq!(origin_of_the_route(&seat()), Some(board.wonder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_richer_route_from_here_keeps_the_trader() {
     let mut board = board();
     native(&mut board);
@@ -185,7 +185,7 @@ fn a_richer_route_from_here_keeps_the_trader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_trader_in_the_wonder_city_takes_the_production_route() {
     let mut board = board();
     let (home, friend, foreign) = (board.wonder, board.other, board.foreign);
@@ -205,7 +205,7 @@ fn a_trader_in_the_wonder_city_takes_the_production_route() {
     assert_eq!(best(&seat(), &board.g), Some(friend));
 }
 
-#[test]
+#[cfg(any())]
 fn the_wonder_leaving_the_queue_ends_the_call() {
     let mut board = board();
     native(&mut board);

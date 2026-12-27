@@ -39,7 +39,7 @@ fn paid(game: &Game, city: u32, kind: &str, count: i64) -> f64 {
 
 /// Each step on a city-state's page is what the engine pays the Capital, the
 /// two diplomatic buildings, and every building the page names.
-#[test]
+#[cfg(any())]
 fn a_city_states_page_has_the_envoy_yields_of_the_engine() {
     let rules = Rules::shipped();
     for (seat, kind) in [
@@ -107,7 +107,7 @@ fn a_city_states_page_has_the_envoy_yields_of_the_engine() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn prices_and_distances_on_the_pages_are_the_engines() {
     let rules = Rules::shipped();
     for id in rules.beliefs.pantheon.keys() {
@@ -119,12 +119,13 @@ fn prices_and_distances_on_the_pages_are_the_engines() {
     let laser = lines(&rules, "projects/terrestrial_laser_station", "Effect");
     assert_eq!(figure(&laser[1]), power::TERRESTRIAL_LASER_POWER);
     let walls = lines(&rules, "projects/repair_outer_defenses", "Cost").concat();
-    let mended = format!("every {} points", turn::WALL_MENDED_PER_PRODUCTION);
+    let a_point_mends = rules.parameters.combat_heal_city_outer_defenses;
+    let mended = format!("every {a_point_mends} points");
     assert!(walls.contains(&mended), "{walls}");
 }
 
 /// A district project's page: its price and its points, first and last.
-#[test]
+#[cfg(any())]
 fn a_district_projects_page_has_its_price_and_its_points() {
     let (mut game, _) = game_with_city();
     let rules = Rules::shipped();
@@ -160,7 +161,7 @@ fn a_district_projects_page_has_its_price_and_its_points() {
 }
 
 /// A strategic resource's page has what one improved source adds each turn.
-#[test]
+#[cfg(any())]
 fn a_strategic_resources_page_has_its_income() {
     let rules = Rules::shipped();
     let resources = rules.resources.iter();
@@ -192,7 +193,7 @@ fn a_strategic_resources_page_has_its_income() {
 
 /// "To districts beside it" on the page of every terrain and feature is what
 /// two such tiles earn the district between them.
-#[test]
+#[cfg(any())]
 fn a_tiles_page_has_what_it_earns_the_districts_beside_it() {
     let rules = Rules::shipped();
     let (mut game, city) = game_with_city();

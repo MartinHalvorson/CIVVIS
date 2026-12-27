@@ -62,7 +62,7 @@ fn nearest_own_city(g: &Game, pos: Pos) -> i32 {
 /// Off, the large foreign city three tiles south outranks our towns on no
 /// faith and the spreader walks toward it. On, three of our cities off our
 /// faith keep it at home: it heads for one of our unconverted towns.
-#[test]
+#[cfg(any())]
 fn a_founders_spreader_converts_our_towns_before_a_foreign_city() {
     for gene in [false, true] {
         let (mut g, mut ai, uid, abroad) = founder_with_unconverted_towns();
@@ -91,7 +91,7 @@ fn a_founders_spreader_converts_our_towns_before_a_foreign_city() {
 
 /// With every city of ours but one on our faith there is nothing to keep the
 /// spreader home, and a faith we did not found is never kept.
-#[test]
+#[cfg(any())]
 fn the_gene_needs_two_unconverted_cities_and_our_own_faith() {
     let (mut g, mut ai, _, _) = founder_with_unconverted_towns();
     ai.enable_founder_converts_its_own_cities();

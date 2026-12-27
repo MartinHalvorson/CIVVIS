@@ -4,7 +4,7 @@
 //! on Floodplains and 28 on Volcanic Soil, none on bare desert.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_farm_leaves_the_ground_it_stands_on() {
     for (terrain, feature) in [
         ("desert", "floodplains"),

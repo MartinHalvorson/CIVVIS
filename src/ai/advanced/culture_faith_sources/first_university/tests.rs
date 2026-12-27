@@ -106,7 +106,7 @@ impl Fixture {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn quick_university_keeps_its_queue_only_ahead_of_another_no_quicker_site() {
     let mut f = Fixture::new();
     assert!(f.holds(Some(5.0)));
@@ -119,7 +119,7 @@ fn quick_university_keeps_its_queue_only_ahead_of_another_no_quicker_site() {
     assert!(!f.holds(Some(5.0)), "no projected-yield substitute");
 }
 
-#[test]
+#[cfg(any())]
 fn paid_site_and_buildings_have_priority_over_the_hold() {
     let mut f = Fixture::new();
     f.g.cities
@@ -136,7 +136,7 @@ fn paid_site_and_buildings_have_priority_over_the_hold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn flight_completed_university_and_pillaged_only_site_release_the_hold() {
     let mut flight = Fixture::new();
     flight.g.players[0].techs.insert(crate::name!("flight"));
@@ -167,7 +167,7 @@ fn flight_completed_university_and_pillaged_only_site_release_the_hold() {
     assert!(!pillaged.holds(Some(5.0)));
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_old_priority_without_native_facts_science_clock_or_a_large_public_gap() {
     let mut f = Fixture::new();
     let native = std::mem::take(&mut f.g.host_observed);

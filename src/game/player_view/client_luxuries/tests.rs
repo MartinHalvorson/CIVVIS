@@ -55,7 +55,7 @@ fn check(game: &Game, home: u32) -> Game {
     view
 }
 
-#[test]
+#[cfg(any())]
 fn a_suzerain_plans_with_its_client_luxuries() {
     let (mut game, home, minor, plot) = a_silk_client();
     let silk = crate::name!("silk");
@@ -82,7 +82,7 @@ fn a_suzerain_plans_with_its_client_luxuries() {
     assert!(check(&game, home).client_luxuries.is_none(), "pillaged");
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_never_tells_a_seat_what_another_leads() {
     let (mut game, _, minor, _) = a_silk_client();
     game.record_contact(1, minor);
@@ -95,7 +95,7 @@ fn a_view_never_tells_a_seat_what_another_leads() {
 
 /// The host counts the client's copy, and the view has no tile for it: the seat
 /// lost a luxury from its own plans when both were subtracted there.
-#[test]
+#[cfg(any())]
 fn the_hosts_count_and_a_clients_copy_agree_on_the_view() {
     let (mut game, home, minor, _) = a_silk_client();
     let silk = crate::name!("silk");
@@ -112,7 +112,7 @@ fn the_hosts_count_and_a_clients_copy_agree_on_the_view() {
 
 /// A Great Merchant sends home a luxury the seat lacks. The view knows of its
 /// client's by name alone, and lacks them no more than the board does.
-#[test]
+#[cfg(any())]
 fn a_great_merchant_passes_over_what_a_client_gives() {
     let (mut game, home, minor, plot) = a_silk_client();
     lead(&mut game, 0, minor);

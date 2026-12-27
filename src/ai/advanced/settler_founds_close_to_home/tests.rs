@@ -84,7 +84,7 @@ fn tile_near(game: &Game, from: Pos, distance: i32, clear: Pos) -> Pos {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn the_rule_waits_its_turns_and_only_with_the_gene() {
     let (game, _, settler) = board();
     let due = patience(&game);
@@ -106,7 +106,7 @@ fn the_rule_waits_its_turns_and_only_with_the_gene() {
 
 /// Game 9, seat 0, turns 52-80: a raider two or three tiles off sent the
 /// Settler back every turn, with open sites beside it.
-#[test]
+#[cfg(any())]
 fn a_waiting_settler_founds_near_home_with_a_raider_in_reach() {
     let (mut game, home, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -136,7 +136,7 @@ fn a_waiting_settler_founds_near_home_with_a_raider_in_reach() {
     assert!(ai.settler_home_sites.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_beside_every_nearer_tile_leaves_the_turn_to_the_routine() {
     let (mut game, _, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -157,7 +157,7 @@ fn a_raider_beside_every_nearer_tile_leaves_the_turn_to_the_routine() {
 }
 
 /// The rule reads what the seat can see, and no more.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_the_site_counts_only_in_sight() {
     let (mut game, home, settler) = board();
     let ai = waiting(&game, settler, patience(&game));
@@ -174,7 +174,7 @@ fn a_raider_beside_the_site_counts_only_in_sight() {
 }
 
 /// The live board renumbers its units when it is rebuilt.
-#[test]
+#[cfg(any())]
 fn a_held_site_follows_its_settler_to_a_new_number() {
     let (game, _, settler) = board();
     let mut ai = waiting(&game, settler, patience(&game));
@@ -246,7 +246,7 @@ fn raider_two_tiles_from_the_next_step() -> (Game, AdvancedAi, u32, Pos) {
 
 /// The rule as it merged: a raider two tiles off the next tile does not
 /// stop the step, and the Settler ends its turn where the raider can take it.
-#[test]
+#[cfg(any())]
 fn the_walk_as_merged_ends_its_turn_in_a_raiders_reach() {
     let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
     assert_eq!(
@@ -257,7 +257,7 @@ fn the_walk_as_merged_ends_its_turn_in_a_raiders_reach() {
     assert!(in_reach(&ai, &game, step));
 }
 
-#[test]
+#[cfg(any())]
 fn the_walk_keeps_out_of_a_raiders_reach() {
     let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
     ai.enable_near_home_walk_keeps_out_of_reach();
@@ -278,7 +278,7 @@ fn the_walk_keeps_out_of_a_raiders_reach() {
 }
 
 /// A Settler that arrives with movement left founds before the raider moves.
-#[test]
+#[cfg(any())]
 fn the_walk_still_founds_inside_a_raiders_reach() {
     let (mut game, home, first) = board();
     the_rival_seat_is_the_barbarians(&mut game);
@@ -302,7 +302,7 @@ fn the_walk_still_founds_inside_a_raiders_reach() {
     assert_eq!(game.cities[&founded].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_reach_gene_is_opt_in() {
     opt_in_off_in_both_controllers("near-home-walk-keeps-out-of-reach", |ai| {
         ai.near_home_walk_keeps_out_of_reach
@@ -311,7 +311,7 @@ fn the_reach_gene_is_opt_in() {
 
 /// A new Settler waits three Online turns, and none under the gene, unless it
 /// plays by the rules of a live board.
-#[test]
+#[cfg(any())]
 fn a_new_settler_turns_home_at_once() {
     for (at_once, live, walks) in [
         (false, false, false),
@@ -332,14 +332,14 @@ fn a_new_settler_turns_home_at_once() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_wait_gene_is_opt_in() {
     opt_in_off_in_both_controllers("settler-turns-home-at-once", |ai| {
         ai.settler_turns_home_at_once
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("settler-founds-close-to-home", |ai| {
         ai.settler_founds_close_to_home

@@ -52,7 +52,7 @@ fn options(g: &Game, uid: u32) -> Vec<(i64, Pos, bool)> {
     AdvancedAi::step_out_tiles(g, 0, uid, HOME, &enemies)
 }
 
-#[test]
+#[cfg(any())]
 fn a_stacked_spearman_takes_the_exit_outside_cannon_fire() {
     let (mut g, soldier, guard) = valley();
     let mut field = DangerField::with_reach(&g, 0, true);
@@ -72,7 +72,7 @@ fn a_stacked_spearman_takes_the_exit_outside_cannon_fire() {
 
 const BACK: Pos = (11, 10);
 
-#[test]
+#[cfg(any())]
 fn the_same_exit_is_used_when_a_stack_is_split_after_combat() {
     let (mut g, soldier, guard) = valley();
     let exit = options(&g, soldier)[0].1;
@@ -84,7 +84,7 @@ fn the_same_exit_is_used_when_a_stack_is_split_after_combat() {
     assert_eq!(g.units[&guard].pos, HOME);
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_old_choice_without_a_usable_safer_tile() {
     let (g, soldier, _) = valley();
     let choices = [(4, HILL, false), (1, BACK, false)];

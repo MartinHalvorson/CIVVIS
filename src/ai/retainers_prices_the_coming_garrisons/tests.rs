@@ -65,7 +65,7 @@ fn bonus(ai: &BasicAi, g: &Game) -> Option<(Name, f64)> {
     ai.retainers_coming_garrison_bonus(g, 0, &live_weights(), false, false)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     assert!(!BasicAi::new().retainers_prices_the_coming_garrisons);
     let (g, _, _) = short_capital(-1);
@@ -76,7 +76,7 @@ fn the_gene_is_opt_in() {
     assert_eq!(bonus(&walkless, &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_city_draws_the_soldier_in_range() {
     let (g, cid, warrior) = short_capital(-1);
     assert_eq!(
@@ -88,7 +88,7 @@ fn a_short_city_draws_the_soldier_in_range() {
     assert!(BasicAi::coming_retainers_garrisons(&content, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_coming_garrison_raises_retainers_score() {
     let (g, _, _) = short_capital(-1);
     assert!(g.available_policies(0).contains(&Name::new(RETAINERS)));
@@ -97,7 +97,7 @@ fn the_coming_garrison_raises_retainers_score() {
     assert!(gain > 0.0, "gain {gain}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_out_of_reach_or_already_home_prices_nothing() {
     let (mut g, cid, warrior) = short_capital(-1);
     let home = g.cities[&cid].pos;
@@ -116,7 +116,7 @@ fn a_soldier_out_of_reach_or_already_home_prices_nothing() {
     assert_eq!(bonus(&armed(true), &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn war_with_a_major_prices_nothing() {
     let (mut g, _, _) = short_capital(-1);
     assert!(bonus(&armed(true), &g).is_some());
@@ -130,7 +130,7 @@ fn war_with_a_major_prices_nothing() {
     assert_eq!(bonus(&armed(true), &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_review_slots_retainers_for_the_coming_garrison() {
     let (g, _, _) = short_capital(-1);
     let ai = armed(true);

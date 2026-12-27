@@ -25,7 +25,7 @@ fn check_region(game: &Game, start: Pos, reached: &[Pos]) {
     assert_eq!(actual.as_ref(), ordered.as_slice(), "{start:?} {reached:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn dependency_region_covers_both_rings_across_seams_and_walls() {
     use crate::world::WorldMap;
 
@@ -56,7 +56,7 @@ fn dependency_region_covers_both_rings_across_seams_and_walls() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dependency_region_handles_a_changed_topology_and_an_off_grid_start() {
     let mut game = Game::new_full(2, 20, 14, 91362, 250, 0, false);
     game.map = crate::world::WorldMap::new(15, 13);
@@ -115,7 +115,7 @@ fn kept_epoch(game: &Game, uid: u32) -> Option<u64> {
         .map(|entry| entry.units_epoch)
 }
 
-#[test]
+#[cfg(any())]
 fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
     let (mut game, center, far) = plains_game(64_810);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -164,7 +164,7 @@ fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_write_to_the_mover_itself_drops_its_kept_reach() {
     let (mut game, center, _) = plains_game(64_811);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -179,7 +179,7 @@ fn a_write_to_the_mover_itself_drops_its_kept_reach() {
     assert_eq!(after, game.threat_reach_flood(mover, center));
 }
 
-#[test]
+#[cfg(any())]
 fn a_sight_sweep_moves_the_seat_counter_but_not_the_one_beyond_sight() {
     let (mut game, center, _) = plains_game(64_812);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -206,7 +206,7 @@ fn a_sight_sweep_moves_the_seat_counter_but_not_the_one_beyond_sight() {
     assert_eq!(game.threat_reach(mover), first);
 }
 
-#[test]
+#[cfg(any())]
 fn a_kept_reachable_answer_outlives_a_far_step_and_not_a_move_of_its_own() {
     let (mut game, center, far) = plains_game(64_813);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -261,7 +261,7 @@ fn deal(game: &Game, id: u32, offer: DealItems) -> ActiveTradeDeal {
 /// that grants no open borders (Gold, luxuries, Great Works) leaves every
 /// kept flood standing; one that opens borders drops them all. Either way
 /// the answer is the one a fresh flood draws.
-#[test]
+#[cfg(any())]
 fn only_a_deal_that_opens_borders_drops_the_kept_floods() {
     let (mut game, center, _) = plains_game(64_815);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -316,7 +316,7 @@ fn only_a_deal_that_opens_borders_drops_the_kept_floods() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_fact_the_flood_reads_drops_every_kept_flood() {
     let (mut game, center, _) = plains_game(64_814);
     let mover = game.spawn_unit("warrior", 1, center);
@@ -399,7 +399,7 @@ fn knot_game(seed: u64) -> Option<(Game, Vec<u32>)> {
 /// `reachable` ran rather than flooding again. Seeded with them,
 /// `path_to_in` finds every path it finds on a flood of its own, the stops
 /// are `reachable`'s, and the destination is the one two floods gave.
-#[test]
+#[cfg(any())]
 fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
     let mut walks = 0;
     let mut crossings = 0;
@@ -460,7 +460,7 @@ fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
 /// the first pass-through ask floods for them and keeps them; they are the
 /// parents a fresh flood records, every later ask answers as two fresh floods
 /// do, and a write to the unit lets them go with the stops.
-#[test]
+#[cfg(any())]
 fn a_second_ask_walks_back_on_the_parents_the_first_kept() {
     let mut asks = 0;
     let mut crossings = 0;

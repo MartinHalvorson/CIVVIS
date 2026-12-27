@@ -185,8 +185,9 @@ def _database_files(manifest: Path, ruleset: str, modes: tuple[str, ...] = ()) -
     return found
 
 
-def rules(assets: Path, ruleset: str, content: Path, dlc: bool = True, modes: tuple[str, ...] = ()) -> Rules:
-    """`ruleset` and `modes` with the build in `content`, and with every civilization pack or none."""
+def rules(assets: Path, ruleset: str, content: Path | None, dlc: bool = True, modes: tuple[str, ...] = ()) -> Rules:
+    """`ruleset` and `modes` with the build in `content`, and with every civilization pack or none.
+    Without a build they are the game's own."""
     result = Rules()
     base = assets / "Base/Assets/Gameplay/Data"
     for path in [*sorted((base / "Schema").iterdir()), *sorted(base.glob("*.xml"))]:
@@ -205,6 +206,8 @@ def rules(assets: Path, ruleset: str, content: Path, dlc: bool = True, modes: tu
     for _, _, _, files in sorted(actions, key=lambda a: a[:3]):
         for path in files:
             result.load(path)
+    if content is None:
+        return result
     before = result.dangling()
     for _, files in sorted(_database_files(next(content.glob("*.modinfo")), ruleset, modes), key=lambda a: a[0]):
         for path in files:

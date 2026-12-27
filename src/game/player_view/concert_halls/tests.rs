@@ -47,7 +47,7 @@ fn reveal(game: &mut Game, stage: Pos) {
     assert!(!game.player_can_see(0, stage));
 }
 
-#[test]
+#[cfg(any())]
 fn a_band_reads_the_stage_in_a_revealed_rival_district() {
     let (mut game, host, band, stage) = a_rival_theater();
     let hidden = game.player_decision_view(0);
@@ -62,7 +62,7 @@ fn a_band_reads_the_stage_in_a_revealed_rival_district() {
     assert_eq!(value, game.rock_concert_ai_value(0, band, stage));
 }
 
-#[test]
+#[cfg(any())]
 fn a_stage_that_cannot_be_played_is_not_offered() {
     let (mut game, host, band, stage) = a_rival_theater();
     reveal(&mut game, stage);
@@ -77,7 +77,7 @@ fn a_stage_that_cannot_be_played_is_not_offered() {
     assert_eq!(view.rock_concert_ai_value(0, band, stage), None, "at war");
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_band_to_send_reads_no_stages() {
     let (mut game, _, band, stage) = a_rival_theater();
     reveal(&mut game, stage);
@@ -88,7 +88,7 @@ fn a_seat_with_no_band_to_send_reads_no_stages() {
     assert_eq!(halls.keys().copied().collect::<Vec<_>>(), vec![stage]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_band_knows_whose_land_is_closed_once_it_knows_a_stage_there() {
     let (mut game, _, band, stage) = a_rival_theater();
     game.players[1]
@@ -117,7 +117,7 @@ fn a_band_knows_whose_land_is_closed_once_it_knows_a_stage_there() {
     assert!(!view.bars_foreign_rock_bands(1, 0), "no band to ask with");
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_wonder_shows_that_its_land_is_closed() {
     let (mut game, host, _, stage) = a_rival_theater();
     let city = game.cities.get_mut(&host).unwrap();

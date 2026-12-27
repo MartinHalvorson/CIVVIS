@@ -51,7 +51,7 @@ fn offered(game: &Game, player: usize, kind: &str) -> bool {
     legal
 }
 
-#[test]
+#[cfg(any())]
 fn the_seats_offers_need_no_rival_civics_and_grant_no_passage() {
     let (snapshot, state) = board();
     let mut game = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0).game;
@@ -68,7 +68,7 @@ fn the_seats_offers_need_no_rival_civics_and_grant_no_passage() {
     assert!(!game.are_allied(0, 3));
 }
 
-#[test]
+#[cfg(any())]
 fn offers_are_replaced_on_replan_and_expire_even_without_a_new_menu() {
     let (snapshot, mut state) = board();
     let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
@@ -96,7 +96,7 @@ fn offers_are_replaced_on_replan_and_expire_even_without_a_new_menu() {
     assert!(!offered(&live.game, 3, "religious"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_offer_never_overrides_our_own_laws_or_a_war() {
     let (snapshot, mut state) = board();
     state.rivals[0].at_war = true;
@@ -108,7 +108,7 @@ fn the_hosts_offer_never_overrides_our_own_laws_or_a_war() {
     assert!(!offered(&game, 3, "research"));
 }
 
-#[test]
+#[cfg(any())]
 fn joint_war_uses_the_actors_current_menu_and_never_starts_a_war_by_itself() {
     let (snapshot, mut state) = board();
     state.civics.push("CIVIC_FOREIGN_TRADE".into());

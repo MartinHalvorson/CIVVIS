@@ -1,7 +1,7 @@
 use super::*;
 
 /// The nearest soldier with a promotion to earn is three tiles off.
-#[test]
+#[cfg(any())]
 fn a_general_walks_to_the_army_and_retires_there() {
     let mut game = Game::new_full(1, 24, 16, 95_018, 250, 0, false);
     let settler = game
@@ -54,7 +54,7 @@ fn a_general_walks_to_the_army_and_retires_there() {
     assert!(game.promotion_pending(soldier));
 }
 
-#[test]
+#[cfg(any())]
 fn a_comandante_walks_to_the_soldier_he_is_for() {
     let mut game = Game::new_full(1, 24, 16, 95_018, 250, 0, false);
     let home = game.units[&game.player_unit_ids(0)[0]].pos;

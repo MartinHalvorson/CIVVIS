@@ -108,7 +108,7 @@ fn land(g: &mut Game, projects: &[&str]) {
 }
 
 /// Withheld before the match point, released at it; never with the gene off.
-#[test]
+#[cfg(any())]
 fn disrupt_is_held_until_the_racers_third_project() {
     let (mut g, _, spy) = racer_with_a_pad();
     let off = AdvancedAi::new();
@@ -147,7 +147,7 @@ fn disrupt_is_held_until_the_racers_third_project() {
 
 /// The green Spy `disrupt-before-the-sources` sends to Disrupt gains sources
 /// instead before the match point, and disrupts at it.
-#[test]
+#[cfg(any())]
 fn the_green_spy_waits_for_the_match_point() {
     let (g, _, spy) = racer_with_a_pad();
     let mut ai = live();

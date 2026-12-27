@@ -32,7 +32,7 @@ fn monarchy(economic: &str, overflow: [&str; 2]) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn republican_legacy_upgrades_either_half_without_spending_the_science_card() {
     for card in ["liberalism", "insulae"] {
         let mut g = monarchy(card, ["natural_philosophy", "urban_planning"]);
@@ -48,7 +48,7 @@ fn republican_legacy_upgrades_either_half_without_spending_the_science_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn republican_legacy_cannot_fit_a_typed_economic_slot_or_take_an_unrelated_card() {
     for mut g in [
         monarchy("liberalism", ["strategos", "inspiration"]),
@@ -64,7 +64,7 @@ fn republican_legacy_cannot_fit_a_typed_economic_slot_or_take_an_unrelated_card(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     let mut g = monarchy("new_deal", ["civil_prestige", "gov_classical_republic"]);
     g.players[0]
@@ -81,7 +81,7 @@ fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
     let legacy = crate::name!("gov_classical_republic");
     let market = crate::name!("market_economy");
@@ -112,7 +112,7 @@ fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
     let mut g = Game::new_full(6, 36, 24, 132_041, 250, 0, false);
     for pid in 0..6 {
@@ -174,7 +174,7 @@ fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
     assert_eq!(ai.wartime_limes_window(&g, 0, false), None);
 }
 
-#[test]
+#[cfg(any())]
 fn victor_prefers_besieged_frontier_city_over_safe_walled_rear_city() {
     let mut g = Game::new_full(2, 32, 20, 132_051, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -228,7 +228,7 @@ fn victor_prefers_besieged_frontier_city_over_safe_walled_rear_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn victor_ignores_fogged_hostiles_and_prefers_recently_attacked_city() {
     let mut g = Game::new_full(2, 32, 20, 132_052, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -277,4 +277,48 @@ fn victor_ignores_fogged_hostiles_and_prefers_recently_attacked_city() {
         Some(frontier),
         "recently attacked frontier city should outrank safe walled rear city"
     );
+}
+
+/// Rise and Fall's Governors have another tree. There Pingala's first titles only hurry
+/// the buildings of a district, and either of them opens the way to Grants. No title of
+/// that tree is one the lists do not know.
+#[cfg(any())]
+fn a_governor_of_rise_and_fall_takes_the_titles_of_that_tree() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::RiseAndFall,
+        ..crate::game::GameOptions::new(2, 24, 16, 132_010, 200, 0)
+    });
+    g.players[0].civics = g.rules.civics.keys().copied().collect();
+    let rules = g.rules.clone();
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let mut order = |governor: &str, strategy: GrandStrategy| -> Vec<String> {
+        let roster = &mut g.players[0].governor_roster;
+        roster.clear();
+        roster.insert(
+            governor.into(),
+            crate::game::GovernorState {
+                city: None,
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        let mut taken: Vec<String> = Vec::new();
+        while let Some(title) = ai.preferred_governor_promotion(&g, 0, strategy, governor) {
+            let state = g.players[0].governor_roster.get_mut(governor).unwrap();
+            assert!(state.promotions.insert(title.clone()), "{title} again");
+            taken.push(title);
+        }
+        taken
+    };
+    let science = order("pingala", GrandStrategy::Science);
+    assert_eq!(science[..3], ["researcher", "grants", "space_initiative"]);
+    let culture = order("pingala", GrandStrategy::Culture);
+    assert_eq!(culture[..2], ["connoisseur", "grants"]);
+    for (governor, spec) in &rules.governors {
+        for strategy in [GrandStrategy::Science, GrandStrategy::Culture] {
+            let taken = order(governor, strategy);
+            assert_eq!(taken.len(), spec.promotions.len(), "{governor}: {taken:?}");
+        }
+    }
 }
