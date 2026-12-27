@@ -1970,6 +1970,10 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("power_supply", power_supply);
     out.put("powered", powered);
     out.put("growth_need", g.growth_cost(city.pop));
+    // What is left to grow on once the Citizens have eaten, below 0 where they
+    // go hungry. The page divided by all the Food the city makes instead.
+    let surplus = g.city_growth_surplus(city.owner, city.id, yields.food, housing, amenity_surplus);
+    out.put("food_surplus", (surplus * 100.0).round() / 100.0);
     out.put("queue_cost", queue_cost);
     out.put("loyalty", round1(city.loyalty));
     out.put("loyalty_per_turn", round1(loyalty_per_turn));

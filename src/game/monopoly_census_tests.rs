@@ -140,7 +140,8 @@ fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
 /// Monopolies and city-states find Suzerains.
 #[test]
 fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
-    let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_002, 400, 4));
+    let seed = crate::rng::fixture_seed("MONOPOLYCENSUS", 90_003);
+    let mut game = Game::new_with(GameOptions::new(4, 32, 22, seed, 400, 4));
     game.game_modes.insert("monopolies".to_owned());
     let mut ais = AdvancedAi::fleet(&game);
     let (mut held, mut patrons) = (0, 0);
