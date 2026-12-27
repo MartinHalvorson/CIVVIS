@@ -89,6 +89,9 @@ impl AdvancedAi {
     }
 
     fn planning_formation_focus(&self, g: &Game, pid: usize) -> Option<Pos> {
+        if self.victory_target.is_none() && self.plan.is_none() {
+            return None;
+        }
         if let Some(plan) = &self.plan {
             if let Some(pos) = plan
                 .threatened_city
@@ -102,6 +105,7 @@ impl AdvancedAi {
             }
         }
         let visible = g.player_vision_frame(pid);
+        let host_sees = |pos: Pos| g.host_observed.is_empty() || g.host_observed.contains(&pos);
         g.units
             .values()
             .filter(|u| {
@@ -110,6 +114,7 @@ impl AdvancedAi {
                     && g.is_at_war(pid, u.owner)
                     && g.rules.units[u.kind].class == "military"
                     && g.sees(&visible, u.pos)
+                    && host_sees(u.pos)
                     && g.unit_visible_to(u.id, pid)
             })
             .map(|u| u.pos)
@@ -121,6 +126,7 @@ impl AdvancedAi {
                         c.owner != pid
                             && g.is_at_war(pid, c.owner)
                             && g.players[pid].explored.contains(&c.pos)
+                            && host_sees(c.pos)
                     })
                     .map(|c| c.pos)
                     .min()
