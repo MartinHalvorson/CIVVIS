@@ -80,6 +80,8 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `all-lanes-earn-production-eurekas`: Extend universal production/economy Eureka builder premiums and 1-short peacetime Workshop/Water Mill claims to all lanes. See `advanced/all_lanes_earn_production_eurekas.rs`.
+        all_lanes_earn_production_eurekas => enable_all_lanes_earn_production_eurekas, disable_all_lanes_earn_production_eurekas;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
