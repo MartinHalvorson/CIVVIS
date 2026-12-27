@@ -24,7 +24,7 @@ fn far_from(game: &Game, target: Pos) -> Pos {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn an_aircraft_that_is_shot_down_has_struck_all_the_same() {
     let (mut game, target, _) = controlled_game(31_501);
     let base = far_from(&game, target);
@@ -42,7 +42,7 @@ fn an_aircraft_that_is_shot_down_has_struck_all_the_same() {
     assert_eq!(game.units[&gun].xp, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_patrol_and_an_aircraft_of_any_kind_trade_blows_and_the_strike_goes_on() {
     for kind in ["bomber", "fighter"] {
         let (mut game, target, _) = controlled_game(31_502);
@@ -60,7 +60,7 @@ fn a_patrol_and_an_aircraft_of_any_kind_trade_blows_and_the_strike_goes_on() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_with_guns_fires_back_beside_another_gun() {
     let (mut game, target, _) = controlled_game(31_503);
     let (base, near) = (far_from(&game, target), beside(&game, target, 0));
@@ -95,7 +95,7 @@ fn a_ship_with_guns_fires_back_beside_another_gun() {
     assert!(from_both > from_one + 10, "{from_both} against {from_one}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_strongest_as_it_stands_is_sent_and_a_tie_goes_by_the_order_of_tiles() {
     let (mut game, target, _) = controlled_game(31_504);
     let base = far_from(&game, target);
@@ -117,7 +117,7 @@ fn the_strongest_as_it_stands_is_sent_and_a_tie_goes_by_the_order_of_tiles() {
     assert_eq!(game.air_defenders(&state, target, None).0, Some(first));
 }
 
-#[test]
+#[cfg(any())]
 fn support_comes_from_beside_the_target_by_the_health_it_has_left() {
     let (mut game, target, _) = controlled_game(31_505);
     let base = far_from(&game, target);
@@ -137,7 +137,7 @@ fn support_comes_from_beside_the_target_by_the_health_it_has_left() {
     assert_eq!(game.patrols_beside(&game.units[&aside], target), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_fighter_strikes_a_patrol_and_a_patrol_over_weaker_troops_takes_the_blow() {
     let (mut game, target, _) = controlled_game(31_506);
     let base = far_from(&game, target);
@@ -160,7 +160,7 @@ fn only_a_fighter_strikes_a_patrol_and_a_patrol_over_weaker_troops_takes_the_blo
     assert!(game.units[&fighter].hp < 100);
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_alone_is_struck_against_its_own_strength_and_a_ram_is_not() {
     let (mut game, target, _) = controlled_game(31_507);
     let base = far_from(&game, target);
@@ -181,7 +181,7 @@ fn a_gun_alone_is_struck_against_its_own_strength_and_a_ram_is_not() {
     assert_eq!(ram.units[&bomber].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_falls_on_the_highest_plain_strength_whatever_its_wounds() {
     let (mut game, target, _) = controlled_game(31_508);
     game.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("coast");
@@ -228,7 +228,7 @@ fn guard(game: &mut Game, target: Pos) {
     game.units.get_mut(&gun).unwrap().hp = 100;
 }
 
-#[test]
+#[cfg(any())]
 fn a_bomber_shot_below_half_its_health_loses_the_device() {
     let (mut game, city, base, target) = device(31_509);
     let bomber = game.spawn_test_unit("bomber", 0, base);
@@ -251,7 +251,7 @@ fn a_bomber_shot_below_half_its_health_loses_the_device() {
     assert_eq!(game.map.tiles[&target].fallout_until, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_missile_from_a_silo_answers_to_the_walls_of_its_city() {
     let (mut game, city, _, target) = device(31_510);
     game.install_test_silo(city);

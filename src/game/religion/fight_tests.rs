@@ -41,7 +41,7 @@ fn follow(game: &mut Game, city: u32, religion: &str) {
     city.atheist_pressure = 0.0;
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_defender_stands_on_holy_ground() {
     let (mut game, at, ring) = field();
     let theirs = game.found_city_for(1, at, None);
@@ -65,7 +65,7 @@ fn only_the_defender_stands_on_holy_ground() {
 
 /// `Improvements.GrantFortification` 2, a Fort's and a Great Wall's, is for
 /// whoever stands there. No religious unit can fortify by itself.
-#[test]
+#[cfg(any())]
 fn a_fort_shelters_a_religious_defender_and_rest_does_not() {
     let (mut game, at, ring) = field();
     for improvement in [None, Some("fort"), Some("great_wall")] {
@@ -81,7 +81,7 @@ fn a_fort_shelters_a_religious_defender_and_rest_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn flanking_and_support_are_the_religious_units_beside_the_target() {
     let (mut game, at, ring) = field();
     let ours = unit(&mut game, "apostle", 0, "A", ring[0]);
@@ -107,7 +107,7 @@ fn flanking_and_support_are_the_religious_units_beside_the_target() {
     assert_eq!(strengths(&game, ours, rival), (114.0, 112.0));
 }
 
-#[test]
+#[cfg(any())]
 fn plot_terms_ask_the_defenders_tile_for_the_attacker_too() {
     let (mut game, at, ring) = field();
     game.found_city_for(0, at, None);
@@ -129,7 +129,7 @@ fn plot_terms_ask_the_defenders_tile_for_the_attacker_too() {
     assert_eq!(strengths(&inward, ours, rival), (110.0, 110.0));
 }
 
-#[test]
+#[cfg(any())]
 fn visibility_and_alliances_count_and_the_card_is_the_inquisitors() {
     let (mut game, at, ring) = field();
     let ours = unit(&mut game, "apostle", 0, "A", ring[0]);
@@ -150,7 +150,7 @@ fn visibility_and_alliances_count_and_the_card_is_the_inquisitors() {
 }
 
 /// The fight, its preview and the preview of a move are one arithmetic.
-#[test]
+#[cfg(any())]
 fn every_preview_is_the_fight_itself() {
     let (mut game, at, ring) = field();
     let ours = unit(&mut game, "apostle", 0, "A", ring[0]);

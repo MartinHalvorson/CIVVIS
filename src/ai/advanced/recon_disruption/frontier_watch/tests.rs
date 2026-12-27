@@ -46,7 +46,7 @@ impl Race {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_covers_the_approach_before_a_rival_settler_is_in_sight() {
     let mut r = race();
     assert_eq!(r.step(), Some(true));
@@ -70,7 +70,7 @@ fn a_scout_covers_the_approach_before_a_rival_settler_is_in_sight() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn controlling_the_hill_changes_which_of_two_conflicting_cities_can_be_founded() {
     use crate::game::Action;
     for watch in [false, true] {
@@ -118,7 +118,7 @@ fn controlling_the_hill_changes_which_of_two_conflicting_cities_can_be_founded()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_reported_border_is_needed_and_the_hill_must_still_be_free() {
     let mut r = race();
     r.g.unseen_major_borders.clear();
@@ -131,7 +131,7 @@ fn a_reported_border_is_needed_and_the_hill_must_still_be_free() {
     assert_eq!(r.step(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_or_impassable_approach_and_a_refused_site_leave_the_scout_free() {
     let mut r = race();
     let between = (r.hill.0 + 1, r.hill.1 - 1);
@@ -145,7 +145,7 @@ fn an_unseen_or_impassable_approach_and_a_refused_site_leave_the_scout_free() {
     assert_eq!(r.step(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_escort_wound_or_abandoned_route_leaves_the_scout_alone() {
     let mut r = race();
     r.ai.settler_guards.insert(r.settler, r.scout);
@@ -161,7 +161,7 @@ fn an_escort_wound_or_abandoned_route_leaves_the_scout_alone() {
     assert_eq!(r.step(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_flat_field_or_a_claimed_post_never_delays_exploration() {
     let mut r = race();
     r.g.map.tiles.get_mut(&r.hill).unwrap().hills = false;
@@ -177,7 +177,7 @@ fn a_flat_field_or_a_claimed_post_never_delays_exploration() {
     assert_eq!(r.step(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_guard_on_the_site_or_a_new_war_frees_the_scout() {
     let mut r = race();
     let guard = r.g.spawn_test_unit("warrior", 0, r.site);

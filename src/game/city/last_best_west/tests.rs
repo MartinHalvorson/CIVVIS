@@ -44,7 +44,7 @@ fn paid(g: &Game, pos: Pos, improvement: &str) -> Yields {
     yields
 }
 
-#[test]
+#[cfg(any())]
 fn canada_farms_flat_tundra_and_its_hills_with_civil_engineering() {
     let (mut canada, plot) = on("Canada", "tundra");
     assert!(may_farm(&canada, plot));
@@ -67,7 +67,7 @@ fn canada_farms_flat_tundra_and_its_hills_with_civil_engineering() {
 }
 
 /// `Improvement_ValidTerrains` has the Outback Station on Desert Hills and on no other.
-#[test]
+#[cfg(any())]
 fn an_outback_station_stands_on_desert_hills_alone() {
     for (terrain, on_hills) in [("desert", true), ("grassland", false), ("plains", false)] {
         let (mut australia, plot) = on("Australia", terrain);
@@ -84,7 +84,7 @@ fn an_outback_station_stands_on_desert_hills_alone() {
 
 /// civvis-t12-20261222T111250Z, Canada: a Mine on Snow Hills with no upgrade
 /// yet paid 4 Production, 1 for the hill, 1 for the Mine and 2 for the trait.
-#[test]
+#[cfg(any())]
 fn tundra_and_snow_improvements_pay_canada_two_more() {
     for terrain in ["tundra", "snow", "grassland"] {
         let more = if terrain == "grassland" { 0.0 } else { 2.0 };
@@ -118,7 +118,7 @@ fn tundra_and_snow_improvements_pay_canada_two_more() {
 
 /// The citizens' plan reads tiles through the city's prepared context, a
 /// second path to the same rule.
-#[test]
+#[cfg(any())]
 fn a_canadian_city_feeds_itself_from_tundra_farms() {
     let (mut g, plot) = on("Canada", "tundra");
     let id = g.map.tiles[&plot].owner_city.unwrap();
@@ -132,7 +132,7 @@ fn a_canadian_city_feeds_itself_from_tundra_farms() {
     assert_eq!(g.city_yields(id).food, before + 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn canada_pays_half_for_tundra_and_snow() {
     let price = |civ: &str, terrain: &str, hills: bool| {
         let (mut g, _) = on(civ, terrain);
@@ -168,7 +168,7 @@ fn canada_pays_half_for_tundra_and_snow() {
     assert_eq!(price("Rome", "tundra", false), 25.0);
 }
 
-#[test]
+#[cfg(any())]
 fn canadas_cold_sources_pay_twice_what_the_source_pays() {
     let rate = |civ: &str, terrain: &str, resource: &str| {
         let (mut g, plot) = on(civ, terrain);

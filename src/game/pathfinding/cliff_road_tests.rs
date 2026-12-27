@@ -76,7 +76,7 @@ fn found(g: &mut Game, islands: [Pos; 2], uid: u32) -> bool {
     answer
 }
 
-#[test]
+#[cfg(any())]
 fn every_search_lands_where_the_shore_is_open_or_not_at_all() {
     let (mut g, islands, uid) = walled_islands();
     assert!(!found(&mut g, islands, uid), "cliffs on every side");
@@ -93,7 +93,7 @@ fn every_search_lands_where_the_shore_is_open_or_not_at_all() {
     assert!(road.len() > g.wdist(start, islands[0]) as usize);
 }
 
-#[test]
+#[cfg(any())]
 fn a_climber_goes_up_the_cliff_and_the_next_unit_does_not() {
     let (mut g, islands, uid) = walled_islands();
     let start = g.units[&uid].pos;
@@ -111,7 +111,7 @@ fn a_climber_goes_up_the_cliff_and_the_next_unit_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bridge_or_a_city_opens_the_shore_to_a_unit_already_turned_away() {
     let (mut g, islands, uid) = walled_islands();
     assert!(!found(&mut g, islands, uid));

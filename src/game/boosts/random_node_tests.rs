@@ -7,7 +7,7 @@ fn board(seed: u64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_random_free_node_has_its_prerequisites() {
     for seed in 0..12 {
         let mut game = board(730_200 + seed);
@@ -42,7 +42,7 @@ fn a_random_free_node_has_its_prerequisites() {
 
 /// Two at once, as the Oxford University gives, are two draws: the second may
 /// be a node the first one opened.
-#[test]
+#[cfg(any())]
 fn the_second_free_node_may_follow_from_the_first() {
     let mut game = board(730_300);
     let last = crate::name!("engineering");

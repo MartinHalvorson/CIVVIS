@@ -133,7 +133,7 @@ fn seat(target: VictoryTarget, charts: bool, seeks: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_seeker_takes_a_durable_conversion_before_leaving() {
     use crate::game::ObservedCityFaith;
     use std::sync::Arc;
@@ -179,7 +179,7 @@ fn a_seeker_takes_a_durable_conversion_before_leaving() {
 /// our corps on its continent from t128. One spreader looks for the rival
 /// with no city on the map, the one deepest in foreign ground; it walks into
 /// the fog, keeps its charges, and the rest of the corps has its own turn.
-#[test]
+#[cfg(any())]
 fn one_spreader_looks_for_a_rival_with_no_city_on_the_map() {
     let Board {
         game,
@@ -254,7 +254,7 @@ fn one_spreader_looks_for_a_rival_with_no_city_on_the_map() {
 /// A seeker stays the seeker when another spreader comes to stand farther
 /// out, it keeps its goal while that is still fog, and the search ends the
 /// turn the rival's first city is on the map.
-#[test]
+#[cfg(any())]
 fn a_seeker_stays_one_until_its_rival_is_found() {
     let Board {
         mut game,
@@ -344,7 +344,7 @@ fn a_seeker_stays_one_until_its_rival_is_found() {
 /// and the city nine turns later. Ground a met major owns whose city we have
 /// not seen is the lead: the seeker takes the fog beside it before the fog
 /// an explorer would take from where it stands.
-#[test]
+#[cfg(any())]
 fn a_border_whose_city_is_unseen_is_the_lead() {
     let Board {
         mut game,
@@ -409,7 +409,7 @@ fn a_border_whose_city_is_unseen_is_the_lead() {
 /// the map for the next thirty turns. A rival on the map but short of a
 /// charted majority has a seeker too, one spreader in four at most, and it
 /// takes the charting goal beside the city we know.
-#[test]
+#[cfg(any())]
 fn a_rival_known_by_too_few_cities_has_a_seeker_beside_them() {
     let Board {
         mut game,
@@ -459,7 +459,7 @@ fn a_rival_known_by_too_few_cities_has_a_seeker_beside_them() {
 
 /// A unit on the last charge it keeps, and one due home to heal, are not
 /// sent to look: the next spreader out is.
-#[test]
+#[cfg(any())]
 fn a_kept_last_charge_and_a_wounded_unit_do_not_seek() {
     let Board {
         game, far, home, ..

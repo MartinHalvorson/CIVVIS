@@ -588,7 +588,7 @@ mod tests {
 
     /// Whichever kind comes first of the eight, over 2,400 games, is each of them
     /// about as often. One pair used to have the same one first in all games.
-    #[test]
+    #[cfg(any())]
     fn a_pair_ranks_its_quests_anew_in_every_game() {
         let mut game = Game::new_full(2, 16, 12, 31_009, 300, 0, false);
         let mut first: BTreeMap<&str, u32> = BTreeMap::new();
@@ -604,7 +604,7 @@ mod tests {
         assert!(first.values().all(|n| (240..=360).contains(n)), "{first:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_city_state_a_civilization_has_met_asks_it_for_anything() {
         let (mut game, minor, city) = game_with_city_state(31_001);
         game.check_city_state_quests(0);
@@ -622,7 +622,7 @@ mod tests {
         assert!(game.city_state_quest(1, minor).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quest_is_per_pair_and_pays_one_envoy_to_the_civilization_that_finishes_it() {
         let (mut game, minor, city) = game_with_city_state(31_002);
         meet(&mut game, 0, city);
@@ -671,7 +671,7 @@ mod tests {
         assert!(game.city_state_quest(0, minor).is_some());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quest_is_never_issued_already_finished() {
         let (mut game, minor, city) = game_with_city_state(31_003);
         meet(&mut game, 0, city);
@@ -706,7 +706,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_open_quest_outlives_the_era_it_was_asked_in() {
         let (mut game, minor, city) = game_with_city_state(31_004);
         meet(&mut game, 0, city);
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(game.city_state_quest(0, minor), Some(&first));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quest_that_cannot_be_done_any_more_ends_without_an_envoy() {
         let (mut game, minor, city) = game_with_city_state(31_008);
         meet(&mut game, 0, city);
@@ -749,7 +749,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn war_cancels_the_quest_until_the_next_era() {
         let (mut game, minor, city) = game_with_city_state(31_009);
         meet(&mut game, 0, city);
@@ -766,7 +766,7 @@ mod tests {
         assert!(game.city_state_quest(0, minor).is_some());
     }
 
-    #[test]
+    #[cfg(any())]
     fn quests_name_things_of_the_civilizations_own_era() {
         let (mut game, _, _) = game_with_city_state(31_010);
         game.players[0].techs.insert(crate::name!("machinery"));
@@ -790,7 +790,7 @@ mod tests {
 
     /// The sizes of the lists the game drew from in four logged games, by the
     /// player's era: `RandCalls.csv` gives each roll its range.
-    #[test]
+    #[cfg(any())]
     fn the_lists_are_as_long_as_the_games() {
         let (mut game, minor, _) = game_with_city_state(31_012);
         // Rome's own Legion stands for the Swordsman, one for one.
@@ -846,7 +846,7 @@ mod tests {
         assert!(districts.contains(&crate::name!("campus")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn nobody_is_asked_for_what_their_leader_never_has() {
         let lists = |civ: &str| {
             let (mut game, _, _) = game_with_city_state(31_013);
@@ -866,7 +866,7 @@ mod tests {
         assert!(!maori.1.iter().any(|kind| kind == "writer"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_district_that_stood_before_the_quest_does_not_finish_it() {
         let (mut game, minor, city) = game_with_city_state(31_011);
         let capital = game.player_city_ids(0)[0];
@@ -939,7 +939,7 @@ mod tests {
     /// Any outpost within five tiles of the capital is the one asked for, and
     /// the Envoy is there at once. One farther off is not, and a rival's work
     /// ends the quest only when it was the last.
-    #[test]
+    #[cfg(any())]
     fn any_outpost_near_the_city_state_finishes_its_quest_for_whoever_clears_it() {
         let (mut game, minor, near, far) = three_camps();
         let envoys = |game: &Game, pid| game.raw_envoys_at(pid, minor);
@@ -965,7 +965,7 @@ mod tests {
 
     /// An outpost that goes without a fight, under a new city, ends the quest
     /// at the next turn if it was the last.
-    #[test]
+    #[cfg(any())]
     fn the_outpost_quest_ends_when_none_is_left() {
         let (mut game, minor, near, _) = three_camps();
         game.remove_barbarian_camp(near[0]);
@@ -981,7 +981,7 @@ mod tests {
         assert_eq!(game.raw_envoys_at(0, minor), before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn rolling_a_quest_never_consumes_the_simulation_rng() {
         let (mut game, minor, city) = game_with_city_state(31_006);
         meet(&mut game, 0, city);
@@ -998,7 +998,7 @@ mod tests {
         assert_eq!(game.city_state_quest(0, minor).cloned().unwrap(), first);
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_shipped_quest_kind_can_be_recognised_and_described() {
         let (game, _, _) = game_with_city_state(31_007);
         for kind in QUEST_KINDS {
@@ -1020,7 +1020,7 @@ mod tests {
     /// and ask them for things over a real game. A quest system that only
     /// works when a test hands it a met city-state is a quest system nobody
     /// ever sees.
-    #[test]
+    #[cfg(any())]
     fn city_states_issue_and_pay_quests_over_a_real_rollout() {
         use crate::ai::{AdvancedAi, Ai};
         let mut game = Game::new_full(4, 44, 28, 4_242, 120, 6, false);

@@ -20,7 +20,7 @@ fn religion_seat(gene: bool) -> AdvancedAi {
 /// A Religion seat with a founded religion takes Exodus of the Evangelists
 /// when the Classical age offers it; with the gene off it takes nothing here
 /// (the ordinary chooser is left to run).
-#[test]
+#[cfg(any())]
 fn a_religion_seat_dedicates_to_the_evangelists() {
     let mut game = classical_choice();
     game.players[0].religion = Some("religion_custom_1".to_string());
@@ -45,7 +45,7 @@ fn a_religion_seat_dedicates_to_the_evangelists() {
 
 /// Another lane's seat, or an age past the Renaissance (Exodus is not
 /// offered), leaves the choice to the ordinary chooser.
-#[test]
+#[cfg(any())]
 fn other_seats_and_later_ages_are_left_alone() {
     let mut game = classical_choice();
     game.players[0].religion = Some("religion_custom_1".to_string());

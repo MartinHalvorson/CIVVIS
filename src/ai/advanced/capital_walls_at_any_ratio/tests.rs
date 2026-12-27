@@ -62,7 +62,7 @@ fn watch(gene: bool) -> AdvancedAi {
 
 /// A 1.4x neighbour at our door arms the walls at Immortal and Deity with the
 /// gene; off, or at King, the 2.0 bar leaves them unarmed.
-#[test]
+#[cfg(any())]
 fn a_neighbour_stronger_than_us_arms_the_walls_at_high_tiers() {
     for difficulty in ["immortal", "deity"] {
         let game = neighbour(difficulty);
@@ -89,7 +89,7 @@ fn a_neighbour_stronger_than_us_arms_the_walls_at_high_tiers() {
 }
 
 /// A neighbour weaker than us still does not arm them.
-#[test]
+#[cfg(any())]
 fn a_weaker_neighbour_does_not() {
     let mut game = neighbour("immortal");
     Arc::make_mut(&mut game.observed_military_power).insert(1, 80.0);

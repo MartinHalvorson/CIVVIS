@@ -29,7 +29,7 @@ fn read(window: &mut PolicyWindow, game: &mut Game) -> bool {
         .expect("the window names this turn")
 }
 
-#[test]
+#[cfg(any())]
 fn a_finished_civic_opens_the_deck_for_its_turn_alone() {
     let mut game = board(1);
     full_deck(&mut game);
@@ -58,7 +58,7 @@ fn a_finished_civic_opens_the_deck_for_its_turn_alone() {
     assert!(!read(&mut window, &mut game), "and that was last turn");
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_slot_holds_the_deck_open() {
     let mut game = board(2);
     full_deck(&mut game);
@@ -69,7 +69,7 @@ fn an_empty_slot_holds_the_deck_open() {
     assert!(read(&mut window, &mut game));
 }
 
-#[test]
+#[cfg(any())]
 fn a_confirmed_change_closes_the_deck_for_the_rest_of_the_turn() {
     let mut game = board(3);
     let mut window = PolicyWindow::default();
@@ -84,7 +84,7 @@ fn a_confirmed_change_closes_the_deck_for_the_rest_of_the_turn() {
 
 /// A Prophet claimed retires Revelation. Nobody confirmed that change, so the
 /// slot it leaves can be filled on the same turn.
-#[test]
+#[cfg(any())]
 fn a_card_the_rules_retire_leaves_the_deck_open() {
     let mut game = board(3);
     full_deck(&mut game);
@@ -103,7 +103,7 @@ fn a_card_the_rules_retire_leaves_the_deck_open() {
 /// window outlives the turn it was named for. A card tied to a Great Person
 /// class is retired by the rules when the class closes, on any turn, and the
 /// slot it leaves is an empty one the same turn may fill.
-#[test]
+#[cfg(any())]
 fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),

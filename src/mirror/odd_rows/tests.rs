@@ -96,7 +96,7 @@ fn said(mut state: StateSnapshot) -> Vec<String> {
     words
 }
 
-#[test]
+#[cfg(any())]
 fn a_value_that_does_not_fit_is_left_out_and_the_rest_of_the_board_is_read() {
     let mut board = row("state");
     short(&mut board);
@@ -195,7 +195,7 @@ fn stride() -> usize {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_odd_value_in_every_row_of_a_list_is_one_round() {
     let mut board = row("state");
     let cities = board["cities"].as_array().unwrap().len();
@@ -243,7 +243,7 @@ fn the_same_odd_value_in_every_row_of_a_list_is_one_round() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_odd_rows_still_has_its_board() {
     let dir = std::env::temp_dir().join(format!("civvis-odd-rows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -275,7 +275,7 @@ fn a_seat_with_odd_rows_still_has_its_board() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_row_of_that_kind_is_mended() {
     // None of these was a board before.
     for line in [

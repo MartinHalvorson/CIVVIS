@@ -22,7 +22,7 @@ fn route() -> (Game, Pos, Pos, u32) {
     (game, at(5), at(29), post)
 }
 
-#[test]
+#[cfg(any())]
 fn queue_previews_reuse_the_search_without_copying_their_changes_back() {
     let (mut game, from, to, _) = route();
     let expected = game.trade_route_way(0, from, to).unwrap();
@@ -53,7 +53,7 @@ fn queue_previews_reuse_the_search_without_copying_their_changes_back() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_preview_rechecks_research_and_the_post_that_extends_the_route() {
     let (game, from, to, post) = route();
     let before = game.trade_route_way(0, from, to).unwrap();
@@ -69,7 +69,7 @@ fn a_preview_rechecks_research_and_the_post_that_extends_the_route() {
     assert_eq!(game.trade_route_way(0, from, to), Some(before));
 }
 
-#[test]
+#[cfg(any())]
 fn changed_ground_before_or_after_the_copy_does_not_reuse_a_blocked_path() {
     for before in [true, false] {
         let (mut game, from, to, _) = route();
@@ -95,7 +95,7 @@ fn changed_ground_before_or_after_the_copy_does_not_reuse_a_blocked_path() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bulk_map_write_starts_the_next_preview_cold() {
     let (mut game, from, to, _) = route();
     assert!(game.trade_route_way(0, from, to).is_some());

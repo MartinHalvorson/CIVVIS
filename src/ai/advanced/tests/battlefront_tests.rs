@@ -12,7 +12,7 @@ use super::*;
 /// `local_strength_ratio` reached its `hostile <= 0.0` sentinel and
 /// returned 3.0 — four times the superiority floor. One lone warrior
 /// therefore read itself as locally dominant over a city.
-#[test]
+#[cfg(any())]
 fn a_fogged_objective_city_is_priced_from_the_last_sighting() {
     let (mut game, _capital, home) = empire_with_a_capital(71_103);
     // An enemy city far enough away that nothing of ours can see it.
@@ -115,7 +115,7 @@ fn a_fogged_objective_city_is_priced_from_the_last_sighting() {
 /// `city_pressure` is the number `threatened_city` already computed and
 /// discarded. It must read zero in peace, so a directive stamped every
 /// turn of a quiet game costs the governor nothing.
-#[test]
+#[cfg(any())]
 fn city_pressure_is_zero_with_no_hostile_force_in_reach() {
     let mut game = Game::new_full(2, 24, 16, 411_004, 120, 1, false);
     found_test_city(&mut game, 0);

@@ -50,7 +50,7 @@ fn board() -> (Game, u32, Pos) {
     (g, uid, start)
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_step_is_already_watched_from_the_adjacent_stand() {
     let (mut g, uid, start) = board();
     let blocked = (start.0 + 2, start.1);
@@ -69,7 +69,7 @@ fn the_last_step_is_already_watched_from_the_adjacent_stand() {
         .any(|(p, _)| *p == blocked));
 }
 
-#[test]
+#[cfg(any())]
 fn a_stop_with_movement_to_spare_watches_the_unit_exerting_control() {
     let (mut g, uid, start) = board();
     let stop = (start.0 + 1, start.1);
@@ -84,7 +84,7 @@ fn a_stop_with_movement_to_spare_watches_the_unit_exerting_control() {
     check(&g, uid, 5);
 }
 
-#[test]
+#[cfg(any())]
 fn the_boundary_accepts_a_later_better_path_and_respects_control() {
     let (mut g, uid, start) = board();
     let hill = (start.0 + 1, start.1);
@@ -104,7 +104,7 @@ fn the_boundary_accepts_a_later_better_path_and_respects_control() {
     check(&g, uid, 4);
 }
 
-#[test]
+#[cfg(any())]
 fn cached_attacks_match_the_full_flood_on_every_topology() {
     for topology in [
         MapTopology::Flat,

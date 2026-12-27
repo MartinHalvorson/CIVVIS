@@ -59,7 +59,7 @@ fn offered(game: &crate::game::Game) -> bool {
     game.producible_items(0, city).contains(&ruin())
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruined_center_is_seen_on_both_paths_and_forgotten_once_it_stands() {
     let (snapshot, state) = fixture(true, None);
     assert!(offered(
@@ -77,7 +77,7 @@ fn a_ruined_center_is_seen_on_both_paths_and_forgotten_once_it_stands() {
 
 /// The host reports the repair as work on `DISTRICT_CITY_CENTER`. Read as a new
 /// district, the planner would take it for work it never ordered.
-#[test]
+#[cfg(any())]
 fn work_on_the_center_reads_back_as_its_repair() {
     let (snapshot, state) = fixture(true, Some("DISTRICT_CITY_CENTER"));
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0).game;

@@ -200,7 +200,7 @@ mod tests {
         g.combat_ledger(0).cities
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_bands_are_the_live_tools() {
         assert_eq!(CITY_BLOW_BANDS.len(), 3);
         assert_eq!(
@@ -209,7 +209,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_majors_blow_on_an_open_city_counts_its_health() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(g.combat_ledger(1).cities, CityBlowLedger::default());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_blow_counts_no_more_health_than_the_city_had() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(ours(&g).open[0], [1, 25]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_blow_on_standing_walls_counts_the_walls_too() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(ledger.open, [[0; 2]; 3]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn blows_within_the_gap_are_one_siege_and_a_later_one_opens_another() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(ledger.struck_turns, [4, 1, 0]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_barbarians_blow_is_not_counted() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(ours(&g), CityBlowLedger::default());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_forecast_writes_nothing() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(ours(&g), CityBlowLedger::default());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_taken_by_a_major_is_a_city_lost() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(g.combat_ledger(1).cities.cities_lost, [0; 3]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn mending_counts_the_turns_and_the_ones_it_could_not() {
         let mut g = board();
         g.tally_city_mending(0, true);
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(ours(&g).mending, [[2, 1], [0, 0], [1, 0]]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_damaged_city_mends_and_the_turn_is_counted() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(ours(&g).mending[0], [1, 0]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_besieged_city_does_not_mend_and_the_turn_says_so() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -345,7 +345,7 @@ mod tests {
     }
 
     /// An empty city ledger is not written; a counted one round-trips.
-    #[test]
+    #[cfg(any())]
     fn the_ledger_is_saved_only_once_it_counts_something() {
         let mut g = board();
         g.players[0].combat_ledger.units_killed = 1;

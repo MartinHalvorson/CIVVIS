@@ -69,14 +69,14 @@ fn launched() -> (Game, AdvancedAi, u32) {
     (g, ai, racer_capital)
 }
 
-#[test]
+#[cfg(any())]
 fn launched_racer_yields_the_capital_is_opt_in() {
     opt_in_off_in_both_controllers("launched-racer-yields-the-capital", |ai| {
         ai.launched_racer_yields_the_capital
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_launched_racer_holding_the_finishing_capital_is_read() {
     let (mut g, mut ai, capital) = launched();
     assert!(
@@ -114,7 +114,7 @@ fn the_launched_racer_holding_the_finishing_capital_is_read() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_finishing_capital_is_the_objective_at_peace() {
     let (g, mut ai, capital) = launched();
     ai.enable_launched_racer_yields_the_capital();

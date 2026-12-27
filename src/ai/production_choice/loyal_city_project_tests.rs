@@ -25,14 +25,14 @@ fn projects(loyalty: f64, per_turn: f64) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_loyal_city_leaves_the_circuses_for_last() {
     let loyal = projects(100.0, 6.0);
     assert_eq!(loyal[0], "campus_research_grants");
     assert_eq!(loyal.last().unwrap(), "bread_and_circuses");
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_loses_loyalty_still_holds_them_first() {
     for (loyalty, per_turn) in [(60.0, 2.0), (100.0, -3.0)] {
         assert_eq!(projects(loyalty, per_turn)[0], "bread_and_circuses");

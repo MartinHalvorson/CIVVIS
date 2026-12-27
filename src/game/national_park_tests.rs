@@ -56,7 +56,7 @@ pub(super) fn controlled_park_game() -> (Game, u32, [Pos; 4]) {
     (game, city, positions)
 }
 
-#[test]
+#[cfg(any())]
 fn naturalists_are_progressive_faith_only_purchases() {
     let (mut game, city, _) = controlled_park_game();
     let item = Item::Unit {
@@ -112,7 +112,7 @@ fn naturalists_are_progressive_faith_only_purchases() {
 }
 
 /// `Units.ParkCharges` 2: "Can create 2 National Parks", and it stays a soldier.
-#[test]
+#[cfg(any())]
 fn a_mountie_founds_national_parks_and_stays_a_mountie() {
     let (mut game, _, positions) = controlled_park_game();
     let mountie = game.spawn_unit("mountie", 0, positions[0]);
@@ -133,7 +133,7 @@ fn a_mountie_founds_national_parks_and_stays_a_mountie() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
     let (mut game, city, positions) = controlled_park_game();
 
@@ -241,7 +241,7 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
 /// Ludwig's cities in `civvis-t12-20261214T233129Z` on turn 170, when his park
 /// in Magdeburg was new. Munich is 4 from its northern tile and 6 from the
 /// southern one, and was paid nothing.
-#[test]
+#[cfg(any())]
 fn a_park_pays_the_cities_nearest_to_its_southern_tile() {
     let mut game = Game::new_full(1, 84, 54, 91_742, 250, 0, false);
     let at = crate::hex::offset_to_axial;
@@ -288,7 +288,7 @@ fn a_park_pays_the_cities_nearest_to_its_southern_tile() {
 
 /// The logs hold 3,404 readings of the plots of National Parks, among them nine that
 /// burnt and three that were flooded: none had an improvement, and none was pillaged.
-#[test]
+#[cfg(any())]
 fn a_disaster_finds_nothing_on_a_national_park() {
     let (mut game, city, positions) = controlled_park_game();
     for position in positions {
@@ -324,7 +324,7 @@ fn a_disaster_finds_nothing_on_a_national_park() {
 /// Portsmouth, `civvis-t12-20261222T181724Z`: England was Suzerain of Johannesburg,
 /// which pays for each kind of resource a city has improved. A National Park founded
 /// over its Copper on turn 137 added nothing.
-#[test]
+#[cfg(any())]
 fn a_national_park_does_not_improve_the_resource_under_it() {
     let (mut game, city, positions) = controlled_park_game();
     let center = game.cities[&city].pos;

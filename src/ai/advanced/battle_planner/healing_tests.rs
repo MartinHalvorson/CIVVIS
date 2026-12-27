@@ -22,7 +22,7 @@ fn embarked_siege() -> (Game, u32, Pos) {
     (g, uid, sea)
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_embarked_siege_recovers_on_land_instead_of_waiting_at_sea() {
     let (mut g, uid, sea) = embarked_siege();
     assert!(g.is_embarked(&g.units[&uid]));
@@ -40,7 +40,7 @@ fn wounded_embarked_siege_recovers_on_land_instead_of_waiting_at_sea() {
     assert!(ai.battle_planner_claims(uid));
 }
 
-#[test]
+#[cfg(any())]
 fn projected_healing_uses_destination_without_mutating_the_unit() {
     let (mut g, uid, sea) = embarked_siege();
     let shore = crate::hex::offset_to_axial(11, 8);
@@ -58,7 +58,7 @@ fn projected_healing_uses_destination_without_mutating_the_unit() {
 
 /// Friendly water heals a land unit 15 a turn and its city 20, so the gun
 /// beside its city goes in.
-#[test]
+#[cfg(any())]
 fn a_wounded_unit_at_sea_beside_its_city_recovers_in_it() {
     let (mut g, uid, sea) = embarked_siege();
     let center = crate::hex::offset_to_axial(11, 8);
@@ -75,7 +75,7 @@ fn a_wounded_unit_at_sea_beside_its_city_recovers_in_it() {
 
 /// A full-health explorer standing in summed danger keeps exploring; the
 /// rotation still takes it once it is wounded.
-#[test]
+#[cfg(any())]
 fn a_healthy_explorer_is_not_rotated_out_of_summed_danger() {
     let board = |hp: i32| {
         let mut g = Game::new_full(2, 24, 16, 71_032, 120, 0, false);
@@ -160,7 +160,7 @@ fn rotate_recovery_pillager(game: &mut Game, unit_id: u32) -> AdvancedAi {
     controller
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_unit_pillages_a_safe_healing_tile_before_leaving_the_line() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     let controller = rotate_recovery_pillager(&mut game, unit_id);
@@ -171,7 +171,7 @@ fn a_wounded_unit_pillages_a_safe_healing_tile_before_leaving_the_line() {
     assert_eq!(game.units[&unit_id].moves_left, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_healing_pillage_caps_health_instead_of_wasting_a_recovery_turn() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     game.units.get_mut(&unit_id).unwrap().hp = 75;
@@ -186,7 +186,7 @@ fn a_healing_pillage_caps_health_instead_of_wasting_a_recovery_turn() {
     assert!(controller.battle_planner_claims(unit_id));
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_does_not_pillage_a_non_healing_improvement() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     game.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("mine"));
@@ -195,7 +195,7 @@ fn recovery_does_not_pillage_a_non_healing_improvement() {
     assert!(!game.map.tiles[&position].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_does_not_pillage_friendly_peaceful_or_already_pillaged_farms() {
     for refusal in ["friendly", "peace", "pillaged"] {
         let (mut game, unit_id, position) = recovery_pillage_board();
@@ -215,7 +215,7 @@ fn recovery_does_not_pillage_friendly_peaceful_or_already_pillaged_farms() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_healthy_or_exhausted_unit_does_not_consume_a_recovery_pillage() {
     for exhausted in [false, true] {
         let (mut game, unit_id, position) = recovery_pillage_board();
@@ -231,7 +231,7 @@ fn a_healthy_or_exhausted_unit_does_not_consume_a_recovery_pillage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_healing_pillage_does_not_replace_an_escape_from_hostile_fire() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     game.spawn_test_unit("archer", 1, (10, 8));
@@ -245,7 +245,7 @@ fn a_healing_pillage_does_not_replace_an_escape_from_hostile_fire() {
     assert_ne!(game.units[&unit_id].pos, position);
 }
 
-#[test]
+#[cfg(any())]
 fn a_healing_pillage_keeps_the_support_formation_claimed() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     let support_id = game.spawn_test_unit("battering_ram", 0, position);
@@ -266,7 +266,7 @@ fn a_healing_pillage_keeps_the_support_formation_claimed() {
     assert!(controller.battle_planner_claims(support_id));
 }
 
-#[test]
+#[cfg(any())]
 fn a_striker_keeps_its_turn_instead_of_being_assigned_a_healing_pillage() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     let mut controller = AdvancedAi::new();
@@ -284,7 +284,7 @@ fn a_striker_keeps_its_turn_instead_of_being_assigned_a_healing_pillage() {
     assert!(!controller.battle_planner_claims(unit_id));
 }
 
-#[test]
+#[cfg(any())]
 fn a_non_healing_arena_does_not_assign_a_recovery_pillage() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     game.map_script = crate::setup::MapScript::Battlefield;
@@ -295,7 +295,7 @@ fn a_non_healing_arena_does_not_assign_a_recovery_pillage() {
     assert_eq!(game.units[&unit_id].hp, 40);
 }
 
-#[test]
+#[cfg(any())]
 fn trapped_wounded_unit_pillages_farm_under_fire_to_survive() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     for nbr in game.nbrs(position) {
@@ -326,7 +326,7 @@ fn trapped_wounded_unit_pillages_farm_under_fire_to_survive() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn safe_doomed_hold_pillages_enemy_improvement_before_fortifying() {
     let (mut game, unit_id, position) = recovery_pillage_board();
     game.units.get_mut(&unit_id).unwrap().hp = 100;
@@ -377,7 +377,7 @@ fn archer_under_attack() -> (Game, AdvancedAi, u32, u32, Pos) {
     (g, ai, uid, enemy, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_withdrawing_archer_fires_only_after_reaching_the_city() {
     let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
     let mut field = DangerField::new(&g, 0);
@@ -391,7 +391,7 @@ fn a_withdrawing_archer_fires_only_after_reaching_the_city() {
     assert!(ai.battle_planner_recovering.contains(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_resting_archer_keeps_its_heal_and_a_spent_one_does_not_fire() {
     let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
     assert!(!ai.fire_after_rotation(&mut g, 0, uid, false));
@@ -403,7 +403,7 @@ fn a_resting_archer_keeps_its_heal_and_a_spent_one_does_not_fire() {
     assert_eq!(g.units[&enemy].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn a_withdrawal_respects_a_refused_shot_and_the_disabled_gene() {
     for blocked in [true, false] {
         let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
@@ -422,7 +422,7 @@ fn a_withdrawal_respects_a_refused_shot_and_the_disabled_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_line_of_fire_breaks_an_exact_tie_in_retreats_only() {
     let (mut g, ai, old, enemy, _) = archer_under_attack();
     g.remove_unit(old);

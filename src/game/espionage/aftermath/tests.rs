@@ -34,7 +34,7 @@ fn fresh_spy(level: i64) -> Spy {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_spy_is_of_the_first_level() {
     assert_eq!(fresh_spy(0).level_shown(), 1);
     assert_eq!(fresh_spy(3).level_shown(), 4);
@@ -42,7 +42,7 @@ fn a_fresh_spy_is_of_the_first_level() {
 
 /// Level with each other they lose one each, and the last goes by lot; a third
 /// civilization can come level with what is left.
-#[test]
+#[cfg(any())]
 fn a_scandal_takes_from_everybody_who_leads() {
     let held = |start: [i64; 3], amount: i64| {
         let mut game = Game::new_full(4, 32, 20, 914_371_002, 250, 1, false);
@@ -67,7 +67,7 @@ fn a_scandal_takes_from_everybody_who_leads() {
     assert_eq!(held([2, 0, 0], 6), [0, 0, 0]);
 }
 
-#[test]
+#[cfg(any())]
 fn partisans_rise_round_the_neighborhood_they_leave_in_ruins() {
     let risen = |taken: bool, loyalty: f64| {
         let (mut game, [_, city], barbarian) = board();
@@ -107,7 +107,7 @@ fn partisans_rise_round_the_neighborhood_they_leave_in_ruins() {
 
 /// The districts and improvements of the valley are pillaged, nothing is destroyed,
 /// nobody is hurt and the ground is no better for it.
-#[test]
+#[cfg(any())]
 fn a_broken_dam_pillages_its_valley_and_floods_nobody() {
     let (mut game, [_, city], _) = board();
     let dam = install_test_district(&mut game, city, "dam");

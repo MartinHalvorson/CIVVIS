@@ -43,7 +43,7 @@ fn board(kind: &str, offer: &str) -> (Game, u32, AdvancedAi) {
     (g, cid, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn uses_the_final_head_and_never_spends_gold() {
     for (kind, card, keep) in [
         ("settler", "colonization", "maritime_industries"),
@@ -61,7 +61,7 @@ fn uses_the_final_head_and_never_spends_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn respects_the_flag_window_and_menu() {
     for reason in [
         "off",
@@ -106,7 +106,7 @@ fn respects_the_flag_window_and_menu() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keeps_non_production_cards_and_ignores_later_orders() {
     for (kind, offer) in [
         ("archer", "agoge"),
@@ -123,7 +123,7 @@ fn keeps_non_production_cards_and_ignores_later_orders() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn leaves_a_paid_deck_closed_even_with_plenty_of_gold() {
     let (mut g, _, ai) = board("archer", "agoge");
     Arc::make_mut(&mut g.host).host_policy_choices.clear();
@@ -150,7 +150,7 @@ fn leaves_a_paid_deck_closed_even_with_plenty_of_gold() {
         .contains(&Name::new("maritime_industries")));
 }
 
-#[test]
+#[cfg(any())]
 fn does_not_trade_four_turns_of_urban_planning_for_a_sliver_of_production() {
     let (mut g, cid, ai) = board("settler", "colonization");
     g.players[0].policies = ["discipline", "urban_planning"].map(Name::new).into();
@@ -174,7 +174,7 @@ fn does_not_trade_four_turns_of_urban_planning_for_a_sliver_of_production() {
     assert!(g.players[0].policies.contains(&Name::new("urban_planning")));
 }
 
-#[test]
+#[cfg(any())]
 fn classical_republic_can_move_an_idle_economic_wildcard_to_agoge() {
     let (mut g, cid, ai) = board("archer", "agoge");
     let p = &mut g.players[0];

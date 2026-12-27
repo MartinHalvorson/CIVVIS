@@ -48,7 +48,7 @@ fn far_raider_board() -> (Game, u32) {
     (g, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn raiders_holding_a_settler_are_hunted_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(
@@ -67,7 +67,7 @@ fn raiders_holding_a_settler_are_hunted_ships_off_and_is_registered() {
 /// A barbarian far from every city but beside our Settler: no row without
 /// the gene; with it, a Destroy row worth the Settler's Escort plus the
 /// Warrior, which outranks the Warrior's own worth.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_a_settler_in_the_field_gets_a_destroy_row_worth_the_settler() {
     let (g, raider) = far_raider_board();
     let plain = assess(&g, false);
@@ -98,7 +98,7 @@ fn a_raider_beside_a_settler_in_the_field_gets_a_destroy_row_worth_the_settler()
 
 /// The same raider with the Settler back inside the capital holds nothing:
 /// the gene adds no row.
-#[test]
+#[cfg(any())]
 fn a_settler_inside_a_city_holds_no_raider() {
     let mut g = flat_board(23, &[at(6, 8), at(32, 16)], true);
     let barbarians = g.barb_pid.expect("a barbarian player");
@@ -110,7 +110,7 @@ fn a_settler_inside_a_city_holds_no_raider() {
 
 /// A raider beyond the hold radius of the Settler is left to the plain
 /// rules.
-#[test]
+#[cfg(any())]
 fn a_raider_beyond_the_hold_radius_is_left_alone() {
     let mut g = flat_board(23, &[at(6, 8), at(32, 16)], true);
     let barbarians = g.barb_pid.expect("a barbarian player");

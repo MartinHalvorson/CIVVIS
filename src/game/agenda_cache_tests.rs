@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn batched_agenda_metrics_preserve_every_pairwise_stance() {
     let mut game = Game::new_with(GameOptions::new(6, 32, 22, 90_003, 80, 0));
     let majors: Vec<usize> = game

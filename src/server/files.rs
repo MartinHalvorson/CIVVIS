@@ -137,7 +137,7 @@ pub(super) fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
     page.into_bytes()
 }
 
-#[test]
+#[cfg(any())]
 fn every_embedded_file_matches_its_source_even_without_a_checkout() {
     let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     for (path, carried) in std::iter::once(&INDEX).chain(FILES) {

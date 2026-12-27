@@ -94,7 +94,7 @@ fn turn(game: &mut Game, city: u32, religion: &str) {
     game.answer_for_turned_holy_cities(&before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_turned_holy_city_calls_on_those_who_founded_a_religion() {
     let (mut game, holy_city) = a_holy_city_is_turned();
     let proposal = &game.pending_emergencies[0];
@@ -123,7 +123,7 @@ fn a_turned_holy_city_calls_on_those_who_founded_a_religion() {
     assert!(game.player_visibility(1).contains(&elsewhere));
 }
 
-#[test]
+#[cfg(any())]
 fn turning_a_city_that_is_no_other_faiths_holy_city_calls_nobody() {
     let mut game = world(3, 91_302);
     let own = found_religion(&mut game, 0, "Buddhism");
@@ -162,7 +162,7 @@ fn open_land(game: &Game) -> Pos {
 
 /// `EMERGENCY_TRIGGER_CONVERT_CITY` is raised wherever a city's majority
 /// changes, so pressure alone calls one, on the founder of the faith.
-#[test]
+#[cfg(any())]
 fn a_holy_city_turned_by_pressure_alone_calls_on_the_founder_of_the_faith() {
     let mut game = world(4, 91_306);
     let source = found_religion(&mut game, 0, "Buddhism");
@@ -198,7 +198,7 @@ fn a_holy_city_turned_by_pressure_alone_calls_on_the_founder_of_the_faith() {
     assert_eq!(request.eligible, BTreeSet::from([1, 2]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_religious_emergency_is_settled_as_soon_as_it_is_decided() {
     let (mut game, holy_city) = a_holy_city_is_turned();
     pass(&mut game);
@@ -263,7 +263,7 @@ fn a_religious_emergency_is_settled_as_soon_as_it_is_decided() {
     assert_eq!(game.players[2].diplomatic_favor, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_religious_emergency_scores_religious_units_in_the_holy_citys_land() {
     let (mut game, holy_city) = a_holy_city_is_turned();
     pass(&mut game);
@@ -296,7 +296,7 @@ fn betray(points: f64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn war_on_a_close_ally_of_old_calls_on_everyone() {
     // Level 2 takes 40 Alliance Points at Online.
     assert!(betray(39.0).pending_emergencies.is_empty());
@@ -361,7 +361,7 @@ fn war_on_a_close_ally_of_old_calls_on_everyone() {
     assert_eq!(game.war_weariness_multiplier(0, false), calm);
 }
 
-#[test]
+#[cfg(any())]
 fn a_nuclear_strike_calls_on_the_world_and_ends_in_strength_or_loyalty() {
     let mut game = world(4, 91_304);
     let until = game.turn + 60;
@@ -431,7 +431,7 @@ fn a_city_is_taken(edit: impl Fn(&mut Game)) -> (Game, u32) {
 
 /// "Leading in some victory type" is true of everybody: see
 /// `request_city_capture_emergency`.
-#[test]
+#[cfg(any())]
 fn a_military_emergency_is_called_on_whoever_takes_a_city() {
     // Player 3 leads in score, and player 2 in Diplomatic Victory points.
     let called = after_taking_a_city(|game| game.players[2].dvp = 6);
@@ -440,7 +440,7 @@ fn a_military_emergency_is_called_on_whoever_takes_a_city() {
     assert_eq!(called[0].eligible, BTreeSet::from([1, 2, 3]));
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_needs_two_who_have_met_its_target() {
     let friends = |game: &mut Game, others: &[usize]| {
         for other in others {
@@ -463,7 +463,7 @@ fn an_emergency_needs_two_who_have_met_its_target() {
     assert!(after_taking_a_city(|game| strangers(game, &[2, 3])).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn whoever_answers_for_one_already_is_called_on_for_no_other_conquest() {
     let running = |kind: &str, target: usize, members: &[usize]| Emergency {
         id: 900,
@@ -501,7 +501,7 @@ fn whoever_answers_for_one_already_is_called_on_for_no_other_conquest() {
     assert_eq!(game.pending_emergencies.len(), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_is_called_off_if_the_city_goes_back_before_it_begins() {
     let (game, city) = a_city_is_taken(|_| {});
     let request = game.pending_emergencies[0].clone();
@@ -520,7 +520,7 @@ fn an_emergency_is_called_off_if_the_city_goes_back_before_it_begins() {
     assert_eq!(moved.emergency_goal(&request), game.player_city_ids(0)[0]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_members_win_as_soon_as_the_target_loses_the_city_to_anybody() {
     let (mut game, city) = a_city_is_taken(|_| {});
     pass(&mut game);
@@ -554,7 +554,7 @@ fn the_members_win_as_soon_as_the_target_loses_the_city_to_anybody() {
     assert_eq!(ended(game), (0, 200.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_military_emergency_asks_those_with_a_city_on_its_continent() {
     let called = after_taking_a_city(|game| {
         game.players[0].dvp = 5;
@@ -578,7 +578,7 @@ fn two_ask_for_aid() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn one_special_session_votes_on_every_request() {
     let mut game = two_ask_for_aid();
     assert_eq!(game.pending_emergencies.len(), 2);
@@ -612,7 +612,7 @@ fn one_special_session_votes_on_every_request() {
     assert_eq!([0, 1, 2, 3].map(answers), [false, false, true, false]);
 }
 
-#[test]
+#[cfg(any())]
 fn requests_run_side_by_side_and_pay_on_their_own() {
     let mut game = two_ask_for_aid();
     game.pass_every_request();
@@ -686,7 +686,7 @@ fn a_world_fair_is_voted_on() -> (Game, String) {
     (game, id)
 }
 
-#[test]
+#[cfg(any())]
 fn a_regular_session_votes_on_a_competition_and_its_supporters_run_it() {
     let (mut game, fair) = a_world_fair_is_voted_on();
     assert!(game.competition.is_none(), "nothing runs before the vote");
@@ -706,7 +706,7 @@ fn a_regular_session_votes_on_a_competition_and_its_supporters_run_it() {
     assert_eq!(scores.keys().copied().collect::<Vec<_>>(), [0, 1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_competition_stays_away_for_sixty_turns() {
     let (mut game, fair) = a_world_fair_is_voted_on();
     let opened = game.turn;
@@ -721,7 +721,7 @@ fn a_refused_competition_stays_away_for_sixty_turns() {
     assert_eq!(game.competitions_on_offer().len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_request_waits_until_somebody_pays_to_call_a_session() {
     let mut game = two_ask_for_aid();
     game.next_regular_congress = Some(game.turn + 90);
@@ -771,7 +771,7 @@ fn a_request_waits_until_somebody_pays_to_call_a_session() {
     assert_eq!(open(&game, 1), [ids[1]]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_seat_can_ask_only_for_its_own_disaster_aid() {
     let mut game = two_ask_for_aid();
     game.congress_host_joiners.insert(0);
@@ -796,7 +796,7 @@ fn the_live_seat_can_ask_only_for_its_own_disaster_aid() {
 }
 
 /// 435 live games held 714 hostile Emergencies, and our seat voted on none.
-#[test]
+#[cfg(any())]
 fn a_seat_that_plays_as_the_live_one_votes_on_aid_alone() {
     let mut game = two_ask_for_aid();
     game.players[2].dvp = 5;

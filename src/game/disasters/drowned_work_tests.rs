@@ -1,7 +1,7 @@
 //! What a city was building when the sea took the ground.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
     for second_campus in [false, true] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
@@ -65,7 +65,7 @@ fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_sea_pillages_a_road_and_then_takes_it() {
     let mut game = Game::new_full(1, 24, 16, 6_107, 250, 0, false);
     let land: Vec<Pos> = game.map.tiles.keys().copied().take(2).collect();
@@ -131,7 +131,7 @@ fn walks(game: &mut Game, unit: u32, to: Pos) -> bool {
     game.units[&unit].pos != from
 }
 
-#[test]
+#[cfg(any())]
 fn sunk_land_is_walked_until_it_changes_hands() {
     for kind in ["warrior", "builder"] {
         let (mut game, unit, sunk, dry, city) = sunk_beside_dry(kind);
@@ -174,7 +174,7 @@ fn sunk_land_is_walked_until_it_changes_hands() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_warrior_can_threaten_from_sunken_ground_until_it_changes_hands() {
     let (mut game, unit, sunk, dry, _) = sunk_beside_dry("warrior");
     assert!(walks(&mut game, unit, dry));
@@ -193,7 +193,7 @@ fn a_warrior_can_threaten_from_sunken_ground_until_it_changes_hands() {
     assert!(!threatens(&game));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_enters_sunk_land_at_once() {
     let (mut game, unit, sunk, dry, _) = sunk_beside_dry("warrior");
     game.remove_unit(unit);

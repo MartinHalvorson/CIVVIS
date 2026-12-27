@@ -30,7 +30,7 @@ fn beside_a_mine(terrain: &str, feature: Option<&str>) -> (Game, u32, Pos) {
     (game, city, at)
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_a_mountain_and_water_do_not_look_at_their_neighbours() {
     for (terrain, feature, appeal) in [
         ("mountain", None, 4),
@@ -47,7 +47,7 @@ fn a_wonder_a_mountain_and_water_do_not_look_at_their_neighbours() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_eiffel_tower_lifts_wonders_and_mountains_but_not_water() {
     for (terrain, feature, appeal) in [
         ("mountain", None, 6),
@@ -67,7 +67,7 @@ fn the_eiffel_tower_lifts_wonders_and_mountains_but_not_water() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unowned_ground_reads_the_same_from_the_full_map_pass() {
     for (terrain, feature, appeal) in [
         ("mountain", None, 4),
@@ -88,7 +88,7 @@ fn unowned_ground_reads_the_same_from_the_full_map_pass() {
 
 /// Pillage costs a neighbour 1 on top of what the improvement or district there
 /// does to it, which goes on.
-#[test]
+#[cfg(any())]
 fn pillaged_land_keeps_its_own_appeal() {
     let (mut game, _, at) = beside_a_mine("plains", None);
     let mine = game

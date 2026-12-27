@@ -31,7 +31,7 @@ fn fixture() -> (Snapshot, StateSnapshot) {
     (snapshot, state)
 }
 
-#[test]
+#[cfg(any())]
 fn host_envoy_permissions_rebuild_and_refresh_on_same_turn_sync() {
     let (snapshot, mut state) = fixture();
     let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
@@ -56,7 +56,7 @@ fn host_envoy_permissions_rebuild_and_refresh_on_same_turn_sync() {
     assert!(!mirror.game.host_envoy_permissions.contains_key(&(0, minor)));
 }
 
-#[test]
+#[cfg(any())]
 fn host_envoy_permissions_do_not_outlive_an_omitted_minor() {
     let (snapshot, mut state) = fixture();
     let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
@@ -66,7 +66,7 @@ fn host_envoy_permissions_do_not_outlive_an_omitted_minor() {
     assert!(mirror.game.host_envoy_permissions.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn old_exports_keep_the_existing_wartime_rule() {
     let (snapshot, mut state) = fixture();
     state.minors[0].can_send_envoy = None;

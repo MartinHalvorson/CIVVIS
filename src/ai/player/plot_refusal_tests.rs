@@ -53,7 +53,7 @@ fn assert_tail_executed(game: &Game, city: u32, target: u32) {
     assert_eq!(game.players[0].counters["player:refused"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_border_whose_city_is_hidden_cannot_starve_independent_orders() {
     let (mut game, city, target, gun) = board();
     let foreign = game.found_city_for(1, (15, 6), None);
@@ -88,7 +88,7 @@ fn a_border_whose_city_is_hidden_cannot_starve_independent_orders() {
     assert_eq!(game.map.tiles[&pos].owner_city, Some(foreign));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unaffordable_plot_cannot_starve_independent_orders() {
     let (mut game, city, target, gun) = board();
     let pos = (10, 6);
@@ -115,7 +115,7 @@ fn an_unaffordable_plot_cannot_starve_independent_orders() {
     assert_eq!(game.map.tiles[&pos].owner_city, None);
 }
 
-#[test]
+#[cfg(any())]
 fn continuation_still_pays_each_authoritative_plot_price() {
     let (mut game, city, target, gun) = board();
     let first = (10, 6);

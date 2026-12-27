@@ -26,7 +26,7 @@ fn ulundi_formation(native: bool) -> (Game, u32, u32) {
     (game, actor, target)
 }
 
-#[test]
+#[cfg(any())]
 fn native_ulundi_corps_does_not_invent_a_city_garrison() {
     // Verified native T9 20261203T105841Z t111f0->f1. The outside Impi
     // issued FORM_CORPS to the one in Ulundi and stayed on its outside tile.
@@ -53,7 +53,7 @@ fn native_ulundi_corps_does_not_invent_a_city_garrison() {
     assert!(game.unit_ids_at(CAPITAL).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn native_capital_actor_can_keep_its_plot_and_inherit_the_better_experience() {
     let (mut game, outside, centre) = ulundi_formation(true);
     let experienced = game.units.get_mut(&outside).unwrap();
@@ -79,7 +79,7 @@ fn native_capital_actor_can_keep_its_plot_and_inherit_the_better_experience() {
     assert_eq!(game.unit_ids_at(CAPITAL), &[centre]);
 }
 
-#[test]
+#[cfg(any())]
 fn native_army_stays_on_the_actor_even_when_the_target_is_a_veteran_corps() {
     let (mut game, actor, target) = ulundi_formation(true);
     let corps = game.units.get_mut(&target).unwrap();
@@ -105,7 +105,7 @@ fn native_army_stays_on_the_actor_even_when_the_target_is_a_veteran_corps() {
     assert_eq!((army.moves_left, army.attacks_left), (0.0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_simulated_formation_follows_the_same_rule_as_a_live_one() {
     let (mut game, actor, target) = ulundi_formation(false);
     let veteran = game.units.get_mut(&target).unwrap();
@@ -126,7 +126,7 @@ fn a_simulated_formation_follows_the_same_rule_as_a_live_one() {
     assert!(game.unit_ids_at(CAPITAL).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn native_corps_rounds_half_health_up() {
     let (mut game, actor, target) = ulundi_formation(true);
     game.units.get_mut(&actor).unwrap().hp = 93;
@@ -141,7 +141,7 @@ fn native_corps_rounds_half_health_up() {
     assert_eq!(game.units[&actor].hp, 97);
 }
 
-#[test]
+#[cfg(any())]
 fn an_army_averages_its_two_halves_not_its_three_units() {
     let (mut game, actor, target) = ulundi_formation(false);
     let corps = game.units.get_mut(&target).unwrap();

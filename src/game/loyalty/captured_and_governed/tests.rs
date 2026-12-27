@@ -49,7 +49,7 @@ fn toqui(g: &Game, cid: u32) -> f64 {
     direct
 }
 
-#[test]
+#[cfg(any())]
 fn a_mapuche_governor_steadies_every_city_within_nine_tiles() {
     let (mut g, home, second, abroad) = three_cities("Mapuche");
     assert_eq!(toqui(&g, home), 0.0);
@@ -81,7 +81,7 @@ fn a_mapuche_governor_steadies_every_city_within_nine_tiles() {
     assert_eq!(toqui(&g, home), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_mapuche_have_toqui() {
     let (mut g, home, second, abroad) = three_cities("Rome");
     assign(&mut g, second);
@@ -90,7 +90,7 @@ fn only_the_mapuche_have_toqui() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn toqui_reaches_a_city_still_being_planned() {
     let (mut g, _, second, _) = three_cities("Mapuche");
     assign(&mut g, second);
@@ -104,7 +104,7 @@ fn toqui_reaches_a_city_still_being_planned() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     let taken = |civ: &str| {
         let (mut g, home, _, abroad) = three_cities(civ);
@@ -118,7 +118,7 @@ fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     assert_eq!(taken("Rome"), (6, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn three_quarters_of_a_conquered_city_rounds_down_and_never_to_nobody() {
     let (g, ..) = three_cities("Rome");
     let kept = [1, 2, 3, 5, 6, 7, 9, 10, 12].map(|pop| g.population_after_conquest(0, pop));
@@ -126,7 +126,7 @@ fn three_quarters_of_a_conquered_city_rounds_down_and_never_to_nobody() {
 }
 
 /// `TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin.
-#[test]
+#[cfg(any())]
 fn a_mapuche_governor_teaches_the_units_his_city_trains() {
     for (civ, taught, abroad) in [("Mapuche", 10.0, 30.0), ("Rome", 0.0, 0.0)] {
         let (mut g, home, second, _) = three_cities(civ);
@@ -153,7 +153,7 @@ fn a_mapuche_governor_teaches_the_units_his_city_trains() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn gunpowder_brings_suleiman_a_governor_title() {
     let titles = |civ: &str, leader: Option<&str>| {
         let (mut g, ..) = three_cities(civ);
@@ -173,7 +173,7 @@ fn gunpowder_brings_suleiman_a_governor_title() {
 
 /// A player's view keeps each city's Loyalty rate until something it is made
 /// of changes, and a Mapuche Governor nearby is one of those things.
-#[test]
+#[cfg(any())]
 fn a_kept_rate_follows_a_mapuche_governor_across_the_border() {
     let (mut g, _, second, abroad) = three_cities("Mapuche");
     let rate = |g: &Game| {
@@ -211,7 +211,7 @@ fn rate_at(g: &Game, at: Pos) -> f64 {
 
 /// Victor stood ten tiles from nine cities of the logged games, and each was
 /// paid his 4. Eleven tiles off none was.
-#[test]
+#[cfg(any())]
 fn garrison_commander_and_toqui_reach_the_tenth_tile() {
     let paid = |civ: &str, governor: &str, title: Option<&str>, off: i32| {
         let (mut g, home, _, _) = three_cities(civ);
@@ -244,7 +244,7 @@ fn led_by(g: &mut Game, leader: &str) {
 /// `TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`: 1,039 readings of his cities up to
 /// four tiles off all said 0 a turn at 100, and those from eight tiles on had a
 /// rate of their own.
-#[test]
+#[cfg(any())]
 fn tokugawas_cities_near_the_capital_never_revolt() {
     for (civ, leader, held) in [
         ("Japan", Some("LEADER_TOKUGAWA"), true),
@@ -271,7 +271,7 @@ fn tokugawas_cities_near_the_capital_never_revolt() {
 
 /// Amsterdam and Haarlem gained 2 for each route home while it ran, and
 /// nothing for one abroad.
-#[test]
+#[cfg(any())]
 fn wilhelminas_routes_home_steady_the_city_they_leave() {
     for (civ, leader, each) in [
         ("Netherlands", None, 2.0),

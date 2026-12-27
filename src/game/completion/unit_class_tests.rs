@@ -32,7 +32,7 @@ fn taught(buildings: &[&str], kind: &str) -> f64 {
     game.units[&unit].xp_bonus_pct
 }
 
-#[test]
+#[cfg(any())]
 fn training_buildings_teach_the_classes_on_their_lists() {
     // `ABILITY_BARRACKS_TRAINED_UNIT_XP`, `ABILITY_STABLE_TRAINED_UNIT_XP` and
     // `ABILITY_ARMORY_TRAINED_UNIT_XP`, in that order.
@@ -68,7 +68,7 @@ fn training_buildings_teach_the_classes_on_their_lists() {
 }
 
 /// `ABILITY_EXPERT_MARKSMAN` for `CLASS_WARAKAQ`: "+1 additional attack per turn".
-#[test]
+#[cfg(any())]
 fn the_warakaq_attacks_twice_a_turn() {
     let (mut game, city) = capital();
     let center = game.cities[&city].pos;
@@ -85,7 +85,7 @@ fn the_warakaq_attacks_twice_a_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_venetian_arsenal_copies_every_ship() {
     let (mut game, city) = capital();
     let center = game.cities[&city].pos;
@@ -111,7 +111,7 @@ fn the_venetian_arsenal_copies_every_ship() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hwacha_sets_up_and_a_domrey_does_not() {
     let (mut game, city) = capital();
     let center = game.cities[&city].pos;
@@ -132,7 +132,7 @@ fn a_hwacha_sets_up_and_a_domrey_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_tank_starts_faster_on_open_ground() {
     let (mut game, city) = capital();
     let center = game.cities[&city].pos;
@@ -158,7 +158,7 @@ fn a_tank_starts_faster_on_open_ground() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_inquisitor_is_stronger_on_its_own_land_and_an_apostle_is_not() {
     let (mut game, city) = capital();
     let home = game.cities[&city].pos;

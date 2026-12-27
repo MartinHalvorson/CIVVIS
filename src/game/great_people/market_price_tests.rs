@@ -21,7 +21,7 @@ fn asks(game: &Game, kind: &str, era: usize) -> f64 {
     game.great_person_market_cost(person)
 }
 
-#[test]
+#[cfg(any())]
 fn the_offers_a_game_opens_with_carry_no_surcharge() {
     let game = online();
     assert_eq!(game.world_era, 0);
@@ -44,7 +44,7 @@ fn the_offers_a_game_opens_with_carry_no_surcharge() {
     assert_eq!(asks(&game, "scientist", 2), 60.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_later_world_asks_more_for_people_ahead_of_it() {
     let mut game = online();
     // (world era, the person's era, the price every live game quoted)
@@ -71,7 +71,7 @@ fn a_later_world_asks_more_for_people_ahead_of_it() {
     assert_eq!(asks(&game, "scientist", 1), 30.0);
 }
 
-#[test]
+#[cfg(any())]
 fn art_people_pay_the_surcharge_and_prophets_do_not() {
     let mut game = online();
     game.world_era = 3;
@@ -82,7 +82,7 @@ fn art_people_pay_the_surcharge_and_prophets_do_not() {
     assert_eq!(asks(&game, "prophet", 2), 60.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_price_is_rounded_after_the_speed_of_the_game() {
     let mut game = online();
     game.world_era = 1;

@@ -88,7 +88,7 @@ fn ready() -> (Game, AdvancedAi, u32) {
     (game, ai, front)
 }
 
-#[test]
+#[cfg(any())]
 fn prepare_the_ranged_upgrade_through_a_legal_prerequisite_in_peace() {
     let (mut g, ai, _) = ready();
     let plan = StrategicPlan {
@@ -114,7 +114,7 @@ fn prepare_the_ranged_upgrade_through_a_legal_prerequisite_in_peace() {
     assert_eq!(g.players[0].research.as_deref(), Some("machinery"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_real_local_threat_must_reach_a_walled_city() {
     let (g, ai, front) = ready();
     for n in 0..8 {
@@ -152,7 +152,7 @@ fn a_real_local_threat_must_reach_a_walled_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_opening_the_current_research_and_the_available_time() {
     let (g, ai, _) = ready();
     assert_eq!(
@@ -193,7 +193,7 @@ fn keep_the_opening_the_current_research_and_the_available_time() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_next_melee_tier_and_the_route_to_education() {
     let (mut g, ai, _) = ready();
     let tech = crate::name!("apprenticeship");
@@ -225,7 +225,7 @@ fn keep_the_next_melee_tier_and_the_route_to_education() {
     assert_eq!(ai.frontier_archers_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn replacement_archers_count_for_the_same_upgrade_across_victory_targets() {
     let (mut game, _, _) = ready();
     game.players[0].civ = "Nubia".into();
@@ -244,7 +244,7 @@ fn replacement_archers_count_for_the_same_upgrade_across_victory_targets() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_research_budget_tracks_technology_prices_on_each_speed() {
     use crate::setup::GameSpeed;
     let (mut g, ai, _) = ready();

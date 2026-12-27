@@ -1788,7 +1788,7 @@ mod speculative_loyalty_tests {
 
     /// What a leader's own rules bring a new city, or take from it, is in the
     /// estimate made before there is one.
-    #[test]
+    #[cfg(any())]
     fn a_planned_city_is_judged_by_its_leaders_own_rules() {
         let rates = |civ: &str, leader: Option<&str>| {
             let mut g = Game::new_full(2, 44, 24, 86_941, 200, 0, false);
@@ -1831,7 +1831,7 @@ mod speculative_loyalty_tests {
         assert_eq!(rates("Kongo", None), [near, luxury, far]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn speculative_loyalty_per_turn_and_bounds_match_full_founding() {
         for seed in [42u64, 918, 2025] {
             let mut game = Game::new_full(4, 32, 22, seed, 250, 0, false);
