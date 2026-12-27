@@ -32,7 +32,7 @@ impl AdvancedAi {
         let at_major_war = g
             .players
             .iter()
-            .any(|p| p.alive && !p.is_city_state() && p.id != pid && g.is_at_war(pid, p.id));
+            .any(|p| p.alive && p.is_major() && p.id != pid && g.is_at_war(pid, p.id));
         if at_major_war {
             return;
         }
