@@ -2020,7 +2020,8 @@ impl AdvancedAi {
                         (GrandStrategy::Expansion, "trade") => 8,
                         (_, "trade") => 4,
                         _ => 2,
-                    };
+                    } + self
+                        .envoy_industrial_and_league_alignment_bonus(g, pid, kind, strategy, mine);
                     let unique_alignment = match (strategy, minor.civ.as_str()) {
                         (GrandStrategy::Science, "Geneva") => 14,
                         (GrandStrategy::Science | GrandStrategy::Conquest, "Hattusa") => 11,
@@ -2091,12 +2092,24 @@ impl AdvancedAi {
                     // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
                     let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
+                    let board_suzerain_bonus = if !shared_from_partner {
+                        self.envoy_board_suzerain_payoff_bonus(g, pid, minor.id, strategy)
+                    } else {
+                        0.0
+                    };
                     let score = (alignment + unique_alignment) * 10
                         + type_bonus_value
                         + denial
                         + suzerain_prize
                         + nobel_peace_suzerain_prize
                         + coalition
+                        + if g.suzerain_of(minor.id) != Some(pid) {
+                            (board_suzerain_bonus / needed as f64).round() as i64
+                        } else if mine == rival + 1 {
+                            (board_suzerain_bonus * 0.5).round() as i64
+                        } else {
+                            0
+                        }
                         - needed * 7
                         - if overfunded_uncontested {
                             UNCONTESTED_POST_TIER_ENVOY_PENALTY
@@ -2108,6 +2121,7 @@ impl AdvancedAi {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
                         let suzerain_mult_bonus = if !shared_from_partner {
                             self.envoy_suzerain_multiplier_bonus(g, pid, minor.id, strategy)
+                                + board_suzerain_bonus
                         } else {
                             0.0
                         };
