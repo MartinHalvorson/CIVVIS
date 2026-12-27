@@ -280,6 +280,7 @@ mod tests {
         g.players[0].techs.insert(crate::name!("flight"));
         g.players[0].techs.insert(crate::name!("advanced_flight"));
         g.players[0].techs.insert(crate::name!("plastics"));
+        g.players[0].civics.insert(crate::name!("rapid_deployment"));
         // Place Airport Aerodromes in rear and front cities.
         for cid in [rear, front] {
             let aero_pos = g.nbrs(g.cities[&cid].pos).into_iter().next().unwrap();
