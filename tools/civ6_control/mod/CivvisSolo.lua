@@ -268,8 +268,12 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		-- in gameplay, so a rejected claim cannot reserve a future hire.
 		if open.corporations then
 			pcall(function()
+				-- Gameplay has GetType and GetIndividual. The interface's
+				-- GetUnitType and IsGreatPerson are absent here.
+				local info = GameInfo.Units[unit:GetType()];
+				if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end
 				local gp = unit:GetGreatPerson();
-				local job = gp and gp:IsGreatPerson() and open.corporations[gp:GetIndividual()];
+				local job = gp and open.corporations[gp:GetIndividual()];
 				if job then unit:SetProperty("CivvisCorporation1", job); end
 			end);
 		end
