@@ -551,6 +551,14 @@ impl AdvancedAi {
         if project == "bread_and_circuses" {
             value += Self::loyalty_project_worth(g, pid, city, spec, horizon);
         }
+        value += self.live_great_person_and_special_project_bonus(
+            g,
+            pid,
+            cid,
+            project,
+            plan.strategy,
+            horizon,
+        );
 
         // A project may exploit completed infrastructure, but should not
         // indefinitely postpone the first building in the district that
