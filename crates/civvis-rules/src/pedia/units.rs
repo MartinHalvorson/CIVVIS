@@ -41,6 +41,7 @@ const WORDS: &[(&str, &str)] = &[
     ("pillage_cost", "Pillages for 1 Movement, where others pay 3"),
     ("heal_after_action", "Heals every turn, even one it moved or attacked in"),
     ("attack_after_move", "Can attack on a turn it has moved, as other siege units cannot"),
+    ("extra_attacks", "Can attack {} more time each turn"),
     ("move_after_attack", "Can move after it attacks, with the Movement it has left"),
     ("advanced_coastal_raid", "Can raid the coast from the water, pillaging land beside it, at no cost in Movement"),
     ("needs_two_citizens", "Only a city with 2 or more Population can train it"),

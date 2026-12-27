@@ -27,10 +27,12 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
     string table tonumber tostring type unpack xpcall include]])
 -- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
-    ContextPtr Controls DB DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+    ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
+-- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
+local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqualizeWorkingDeal SetLeaderDialog ms_bIsDemand")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -72,9 +74,9 @@ local function names(source, label)
 end
 local function unknown(source, label)
     local reads, writes = names(source, label)
-    local found = {}
+    local found, screen = {}, label:match("^DiplomacyDealView_") and tradeScreen or {}
     for name, line in pairs(reads) do
-        if not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
+        if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
     end
     table.sort(found)
     return table.concat(found, ", ")

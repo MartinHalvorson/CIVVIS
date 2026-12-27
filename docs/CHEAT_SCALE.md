@@ -763,12 +763,31 @@ What it does not get right:
   count and a chair's own play builds on. The army's pace may still put a wonder
   aside for a soldier. A review's fix after these games keeps such a wonder its
   chair's: no other chair starts it and the chair goes back to it. That fix is
-  not in the table.
-- **Faith and Tourism.** A chair makes 44 Faith a turn at turn 100 where a
-  live rival makes 84, and 29 Tourism where a live one makes 79.
-- **Rivals' Science wins come at a mean turn 168.6** (77 games), and the
-  profile's pass mark is 169 to 179: a larger chair launches a little sooner.
-  `--rival-victory-pace` moves it by about five turns a hundred.
+  not in the table. With it, on the same 200 maps (#10786's games), a rival holds
+  1.0 / 4.0 / 8.0 wonders at turn 50 / 100 / 150 and the rival with the most 45%.
+- **Faith.** A chair makes 44 Faith a turn at turn 100 where a live rival makes
+  84. Its Tourism was a third of live (29 a turn at turn 100 against 79) until
+  #10744, and with `--rival-live-yields` is now 63 (`docs/GENE_SCREEN.md`,
+  "RHAI's Culture race").
+- **Larger chairs launch sooner, and the profile's price for a space project
+  rose with them.** With the Settler pace alone the rivals' Science wins came at
+  a mean turn 168.6, and with the walk and the wonder pace at 167, where the
+  profile's pass mark is 169 to 179 and live rivals win at 174.
+  `rhai-5-live-whole` therefore passes `--rival-victory-pace 700` since #10793
+  (480 before, and 620 for an hour in #10786). The same 200 maps at each price:
+
+  | 200 maps, whole games | Live | 480 | 620 | **700** |
+  | --- | ---: | ---: | ---: | ---: |
+  | Rivals' Science wins, mean turn | 174 (29 games) | 167.2 (107) | 170.5 (84) | **173.1 (75)** |
+  | Rivals' Diplomatic wins, of 200 games | | 14 | 15 | **16** |
+  | Our seat wins, of 200 | | 77 | 97 | **104** |
+
+  Our seat won only at 620 on 3 maps and only at 700 on 10. A hundred points
+  of price move the mean by about three turns here, where they moved it five
+  when the pace was first fitted: a launch that comes later is more often a game
+  our seat has won first, and then it leaves the mean. These games were
+  played before the rivals drew the live Tourism and before the profile's seat
+  played as a live seat (#10744).
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
