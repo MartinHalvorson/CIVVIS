@@ -4315,7 +4315,7 @@ impl Game {
         let ys =
             self.city_yields_before_districts_with_cs(cid, weights, Some(cs_mask), tables, names);
         let base = self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names);
-        self.city_yields_for_training_with_cs(
+        self.city_yields_for_order_with_cs(
             cid,
             base,
             apply_observation,
@@ -4790,7 +4790,7 @@ impl Game {
         ys: Yields,
         apply_observation: bool,
     ) -> Yields {
-        self.city_yields_for_training(cid, ys, apply_observation, None)
+        self.city_yields_for_order(cid, ys, apply_observation, None)
     }
 
     #[inline(never)]
@@ -4846,24 +4846,16 @@ impl Game {
         any.then_some(out)
     }
 
-    fn city_yields_for_training(
+    fn city_yields_for_order(
         &self,
         cid: u32,
         ys: Yields,
         apply_observation: bool,
-        training: Option<bool>,
+        order: Option<OrderKind>,
     ) -> Yields {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
-        self.city_yields_for_training_with_cs(
-            cid,
-            ys,
-            apply_observation,
-            training,
-            None,
-            tables,
-            names,
-        )
+        self.city_yields_for_order_with_cs(cid, ys, apply_observation, order, None, tables, names)
     }
 
     #[cold]
@@ -5517,12 +5509,12 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn city_yields_for_training_with_cs(
+    fn city_yields_for_order_with_cs(
         &self,
         cid: u32,
         mut ys: Yields,
         apply_observation: bool,
-        training: Option<bool>,
+        order: Option<OrderKind>,
         precomputed_cs_mask: Option<u16>,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
@@ -5903,22 +5895,8 @@ impl Game {
         // "+7 from Worked Tiles", total 7, while the model paid it **0**.
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
-        // TRAIT_LESS_UNIT_PRODUCTION is on the city's Production ledger.
-        // At t44 of civvis-t11-20261208T215049Z a Settler earned 11 base
-        // with -10% Amenities and -30% here, giving 6.6. Colonization
-        // then applied to that rate, for 10 progress. The building penalty
-        // instead belongs to item_prod_mult and leaves the ledger alone.
-        if is_major
-            && training.unwrap_or_else(|| {
-                matches!(
-                    city.queue.first(),
-                    Some(Item::Unit { .. } | Item::Formation { .. })
-                )
-            })
-            && self.owns_civ_unique(city.owner, "Mali")
-        {
-            pct.production -= 30.0;
-        }
+        let order = order.unwrap_or_else(|| OrderKind::of(city.queue.first()));
+        pct.production += self.order_production_pct(city, order);
         pct.gold += band;
         pct.science += band;
         pct.culture += band;
