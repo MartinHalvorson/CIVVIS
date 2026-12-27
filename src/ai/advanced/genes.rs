@@ -4426,6 +4426,17 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `governors-seek-chops-adjacencies-and-builders`: match Magnus, Liang,
+    // Reyna, and Moksha placement to chop density, Builder queues, Harbor/CH
+    // adjacency Gold, Forestry/Renewables, and Patron Saint/Divine Architect
+    // city targets. See `advanced/governors_seek_chops_adjacencies_and_builders.rs`.
+    Gene {
+        tag: "governors-seek-chops-adjacencies-and-builders",
+        field: "governors_seek_chops_adjacencies_and_builders",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_governors_seek_chops_adjacencies_and_builders,
+        disable: AdvancedAi::disable_governors_seek_chops_adjacencies_and_builders,
+    },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

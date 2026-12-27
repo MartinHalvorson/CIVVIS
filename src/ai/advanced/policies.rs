@@ -728,6 +728,14 @@ impl AdvancedAi {
                     0.0
                 };
                 base + self.conversion_hold_governor_bonus(g, pid, city_id, governor)
+                    + self.governor_board_placement_bonus(
+                        g,
+                        pid,
+                        city_id,
+                        governor,
+                        gov_promos,
+                        plan.strategy,
+                    )
                     + match governor {
                         "pingala" => {
                             city.pop as f64 * 14.0
