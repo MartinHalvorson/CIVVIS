@@ -56,6 +56,13 @@
 //! [`LEAST_IN_A_DUEL`] are read off the kills and armies of those 64 duels.
 //! [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are means over rivals that had lost
 //! soldiers, so a chair that has lost none keeps more: both over [`DUEL_KEPT`].
+//!
+//! **The filmed match has its own army too (2026-12-27).** Six players at
+//! Emperor and Quick speed ([`FILMED_ARMY`]) read the Online tables by raw turn,
+//! so a chair was armed too early and stopped growing where the tables end:
+//! 376, 810, 1362 and 1481 on turns 50, 100, 150 and 225, filmed 244, 553, 1294
+//! and 2409. It was also back at once after a lost battle, so beating it was
+//! worth nothing. It now misses its dead as a chair at Deity does.
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -128,6 +135,46 @@ const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
     (100, 15.8),
     (125, 17.7),
     (175, 18.5),
+];
+
+/// The mean army of a filmed RHAI v5 rival in a game of
+/// [`super::rival_cities::filmed`]'s kind, by raw turn, without the treasury:
+/// the games and rivals of its city curve. The tables above were read at Online
+/// speed: at Quick a chair on them had half again the filmed army on turns 50
+/// to 100, and three fifths of it on turn 225.
+const FILMED_ARMY: [(u32, f64); 16] = [
+    (1, 60.0),
+    (20, 109.0),
+    (30, 150.0),
+    (40, 176.0),
+    (50, 224.0),
+    (60, 300.0),
+    (80, 449.0),
+    (100, 552.0),
+    (110, 685.0),
+    (125, 849.0),
+    (140, 995.0),
+    (150, 1287.0),
+    (175, 1345.0),
+    (200, 1731.0),
+    (225, 2377.0),
+    (240, 2996.0),
+];
+
+/// How many soldiers [`FILMED_ARMY`] is, as [`LIVE_SOLDIERS`] is of
+/// [`LIVE_ARMY`]. Our own army's true number comes out 1% to 9% from it.
+const FILMED_SOLDIERS: [(u32, f64); 11] = [
+    (1, 4.0),
+    (20, 6.6),
+    (30, 10.2),
+    (50, 13.4),
+    (80, 15.4),
+    (100, 18.2),
+    (125, 23.2),
+    (150, 28.0),
+    (200, 29.5),
+    (225, 34.2),
+    (240, 39.9),
 ];
 
 /// The turns [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are read at.
@@ -250,7 +297,7 @@ fn at_level(order: usize, prince: &[(u32, f64)], deity: &[(u32, f64)], turn: u32
 }
 
 /// `points` on raw `turn`, straight between them and level outside.
-fn on_the_line(points: &[(u32, f64)], turn: u32) -> f64 {
+pub(super) fn on_the_line(points: &[(u32, f64)], turn: u32) -> f64 {
     let after = points.partition_point(|&(at, _)| at < turn);
     if after == 0 {
         return points[0].1;
@@ -341,6 +388,17 @@ fn duel_wanted(order: usize, turn: u32, short: f64) -> (f64, usize) {
     )
 }
 
+/// The army and the number of soldiers a chair of the filmed match wants: its
+/// own share of the filmed means, less its dead.
+fn filmed_wanted(g: &Game, pid: usize, losses: &Losses) -> (f64, usize) {
+    let share = super::rival_cities::filmed_share(g, pid);
+    wanted(
+        on_the_line(&FILMED_ARMY, g.turn) * share,
+        (on_the_line(&FILMED_SOLDIERS, g.turn) * share).round() as usize,
+        losses.short,
+    )
+}
+
 /// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
 /// the module. `targets` are the measured seats.
 pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &[usize]) {
@@ -351,6 +409,9 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &
     let (want, most) = if is_a_duel(g) {
         losses.settle(g, pid, targets, DUEL_REFILL);
         duel_wanted(order, g.turn, losses.short)
+    } else if super::rival_cities::filmed(g) {
+        losses.settle(g, pid, targets, LIVE_REFILL);
+        filmed_wanted(g, pid, losses)
     } else {
         let (want, most) = (live_army(order, g.turn), live_soldiers(order, g.turn));
         if mix {
@@ -773,6 +834,34 @@ mod tests {
         }
         assert_eq!(live_army(5, 100), (557.0 + 1265.0) / 2.0);
         assert_eq!((live_soldiers(3, 100), live_soldiers(7, 100)), (16, 27));
+    }
+
+    #[test]
+    fn a_filmed_games_chair_wants_the_filmed_army_and_misses_its_dead() {
+        assert_eq!(on_the_line(&FILMED_ARMY, 100), 552.0);
+        assert_eq!(on_the_line(&FILMED_ARMY, 330), 2996.0);
+        for table in [&FILMED_ARMY[..], &FILMED_SOLDIERS[..]] {
+            assert!(table
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 <= pair[1].1));
+        }
+        let mut g = Game::new_full(6, 60, 38, 44_800_102, 330, 0, false);
+        g.difficulty = "emperor".into();
+        g.speed = "quick".into();
+        g.turn = 100;
+        g.seed = 3;
+        g.handicap_exempt = [0, 2, 4].into_iter().collect();
+        // The second chair of this seed is the middling one: the mean itself.
+        let mut losses = Losses::default();
+        assert_eq!(filmed_wanted(&g, 3, &losses), (552.0, 18));
+        losses.short = 9.0;
+        assert_eq!(filmed_wanted(&g, 3, &losses), (276.0, 9));
+        let (strong, weak) = (
+            filmed_wanted(&g, 1, &Losses::default()),
+            filmed_wanted(&g, 5, &Losses::default()),
+        );
+        assert!((strong.0 / 552.0 - 1.4).abs() < 1e-9 && strong.1 == 25);
+        assert!((weak.0 / 552.0 - 0.6).abs() < 1e-9 && weak.1 == 11);
     }
 
     #[test]
