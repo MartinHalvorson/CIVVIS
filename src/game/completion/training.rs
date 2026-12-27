@@ -59,7 +59,7 @@ impl Game {
 
     /// Whether a new `kind` of `owner`'s may first stand on `pos`: ground it can stand on, or
     /// for a ship one of its own City Centers on the water, with nobody in its way.
-    fn may_start_at(&self, kind: Name, owner: usize, pos: Pos) -> bool {
+    pub(in crate::game) fn may_start_at(&self, kind: Name, owner: usize, pos: Pos) -> bool {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
