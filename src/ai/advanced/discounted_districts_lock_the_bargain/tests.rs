@@ -16,11 +16,20 @@ fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
         tile.wonder = None;
     }
     g.players[0].techs.insert(crate::name!("apprenticeship"));
-    g.players[0].underbuilt_districts = Some(vec![crate::name!("industrial_zone")]);
     let center = (6, 6);
     let cid = g.found_city_for(0, center, Some("Forge".to_string()));
     g.cities.get_mut(&cid).unwrap().pop = 4;
     g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    // Set underbuilt_districts AFTER founding the city so
+    // `compare_district_families_for_a_new_city` does not recompute it to empty.
+    g.players[0].underbuilt_districts = Some(vec![crate::name!("industrial_zone")]);
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            production: 15.0,
+            ..Default::default()
+        },
+    );
     let site = (7, 6);
     // Place two Mines adjacent to `site` so the Industrial Zone has +2 adjacency.
     let mut mines = 0;
