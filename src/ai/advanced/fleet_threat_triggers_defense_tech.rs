@@ -195,12 +195,12 @@ mod tests {
                 .get_mut(&cid)
                 .unwrap()
                 .buildings
-                .insert(crate::name!("library"));
+                .push(crate::name!("library"));
             g.cities
                 .get_mut(&cid)
                 .unwrap()
                 .buildings
-                .insert(crate::name!("university"));
+                .push(crate::name!("university"));
         }
         g.found_city_for(1, crate::hex::offset_to_axial(34, 18), None);
         for tech in [
@@ -249,19 +249,10 @@ mod tests {
         let plan = StrategicPlan {
             strategy: GrandStrategy::Science,
             target_player: None,
+            target_city: None,
             threatened_city: None,
-            war_readiness: 0.0,
-            need_settlers: 0,
-            need_military: 0,
-            need_builders: 0,
-            science_priority: 1.0,
-            culture_priority: 0.5,
-            faith_priority: 0.2,
-            gold_priority: 0.5,
-            economy_build_priority: 0.5,
-            district_claims: Vec::new(),
-            factory_claim_item: None,
-            district_claim_reason: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
         };
 
         let off = AdvancedAi::targeting(VictoryTarget::Science);
