@@ -4761,6 +4761,11 @@ pub const GENES: &[Gene] = &[
     // Builders (preferring Liang). See
     // `advanced/monumentality_faith_buys_civilians.rs`.
     Gene { tag: "monumentality-faith-buys-civilians", field: "monumentality_faith_buys_civilians", kind: Kind::OptIn, enable: AdvancedAi::enable_monumentality_faith_buys_civilians, disable: AdvancedAi::disable_monumentality_faith_buys_civilians },
+    // `naval-raiders-coastal-raid-coasts`: actively execute
+    // `Action::CoastalRaid` with Naval Raiders and `knarr` melee ships against
+    // visible coastal Camps, Spaceports, Districts, and Improvements. See
+    // `advanced/naval_raiders_coastal_raid_coasts.rs`.
+    Gene { tag: "naval-raiders-coastal-raid-coasts", field: "naval_raiders_coastal_raid_coasts", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_raiders_coastal_raid_coasts, disable: AdvancedAi::disable_naval_raiders_coastal_raid_coasts },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `monumentality-faith-buys-civilians` | off (unmeasured) | Opt-in gene `monumentality-faith-buys-civilians`; see `advanced/monumentality_faith_buys_civilians.rs`. | 1 \| 1 |
+| `naval-raiders-coastal-raid-coasts` | off (unmeasured) | Opt-in gene `naval-raiders-coastal-raid-coasts`; see `advanced/naval_raiders_coastal_raid_coasts.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `projects-snipe-multiplier-great-people` | off (unmeasured) | Opt-in gene `projects-snipe-multiplier-great-people`: boost repeatable District Projects when claiming or contesting an S-tier permanent empire multiplier Great Person; see `advanced/projects_snipe_multiplier_great_people.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |

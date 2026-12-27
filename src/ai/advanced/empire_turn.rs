@@ -1464,6 +1464,10 @@ impl AdvancedAi {
         // frontline units behind healthy reserves via `Action::Swap`. Exact
         // no-op while off. See `advanced/tactics_swap_frontline_units.rs`.
         self.rotate_frontline_units_with_swap(g, pid);
+        // `naval-raiders-coastal-raid-coasts`: raid visible coastal targets
+        // with Naval Raiders and `knarr` ships before generic movement. Exact
+        // no-op while off. See `advanced/naval_raiders_coastal_raid_coasts.rs`.
+        self.coastal_raid_with_naval_raiders(g, pid);
         self.advanced_units(g, pid, plan);
         // `commitment-owner-acts`: the owners the unit pass left standing with
         // movement and an open decision act on it now, or the decision is

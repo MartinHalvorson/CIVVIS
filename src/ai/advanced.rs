@@ -7506,6 +7506,10 @@ pub struct AdvancedAi {
     /// during a Monumentality Golden/Heroic Age. See
     /// `advanced/monumentality_faith_buys_civilians.rs`. Opt-in.
     monumentality_faith_buys_civilians: bool,
+    /// `naval-raiders-coastal-raid-coasts`: actively execute
+    /// `Action::CoastalRaid` with Naval Raiders and `knarr` melee ships. See
+    /// `advanced/naval_raiders_coastal_raid_coasts.rs`. Opt-in.
+    naval_raiders_coastal_raid_coasts: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -10437,6 +10441,10 @@ mod native_breach_garrison_upgrade;
 mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
+/// `naval-raiders-coastal-raid-coasts`: active `Action::CoastalRaid` for
+/// Naval Raiders and `knarr` Naval Melee ships. See
+/// `advanced/naval_raiders_coastal_raid_coasts.rs`.
+mod naval_raiders_coastal_raid_coasts;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
 mod near_done_work_finishes;
 /// `near-rival-deterrence`: a land unit a turn while a neighbour at peace

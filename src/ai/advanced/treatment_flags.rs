@@ -783,6 +783,9 @@ impl AdvancedAi {
         /// Opt-in gene `monumentality-faith-buys-civilians`; see
         /// `advanced/monumentality_faith_buys_civilians.rs`.
         monumentality_faith_buys_civilians => enable_monumentality_faith_buys_civilians, disable_monumentality_faith_buys_civilians;
+        /// Opt-in gene `naval-raiders-coastal-raid-coasts`; see
+        /// `advanced/naval_raiders_coastal_raid_coasts.rs`.
+        naval_raiders_coastal_raid_coasts => enable_naval_raiders_coastal_raid_coasts, disable_naval_raiders_coastal_raid_coasts;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
