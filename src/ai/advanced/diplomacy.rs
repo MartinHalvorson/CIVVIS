@@ -224,6 +224,9 @@ impl AdvancedAi {
         } else if denied_partner {
             return -1_000.0;
         }
+        if self.runaway_embargo_refuses_deal(g, pid, partner, deal, plan) {
+            return -1_000.0;
+        }
         if deal.open_borders {
             let seeking_culture = plan.strategy == GrandStrategy::Culture
                 || self.active_victory_target(g) == Some(VictoryTarget::Culture);

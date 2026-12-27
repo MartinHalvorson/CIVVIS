@@ -4764,6 +4764,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `runaway-denial-embargoes-leading-rivals`: Penalize international trade routes to non-allied runaway rivals and refuse deals giving them Open Borders, alliances, or strategic fuels. Opt-in; see `advanced/runaway_denial_embargoes_leading_rivals.rs`.
+    Gene { tag: "runaway-denial-embargoes-leading-rivals", field: "runaway_denial_embargoes_leading_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_runaway_denial_embargoes_leading_rivals, disable: AdvancedAi::disable_runaway_denial_embargoes_leading_rivals },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
