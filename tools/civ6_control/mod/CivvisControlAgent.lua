@@ -13687,9 +13687,23 @@ function CivvisTiles.pillageState(plot, pid, x, y)
 end
 
 
+-- How many tiles a finished district of this kind shoots, or 0. Not the city
+-- center, which has orders of its own. Expansion2_Schema.sql:180-188 puts
+-- AttackRange in Districts_XP2, keyed by DistrictType;
+-- Expansion2_Districts.xml:45-46 gives defending forts 2. The standard rules
+-- and Rise and Fall have no such table, and their forts shoot all the same
+-- (Base CityBannerManager.lua:1694): the districts with hit points of their
+-- own. Civ VI still says yes or no to each shot (`CanStartCommand`).
+function CivvisTiles.defenseRange(row)
+    if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER" then return 0; end
+    if GameInfo.Districts_XP2 ~= nil then
+        local fort = GameInfo.Districts_XP2[row.DistrictType];
+        return tonumber(fort and fort.AttackRange) or 0;
+    end
+    return (tonumber(row.HitPoints) or 0) > 0 and 2 or 0;
+end
+
 -- CityBannerManager.lua:715-718 reads these two independent defense pools.
--- Expansion2_Schema.sql:180-188 puts AttackRange in Districts_XP2, keyed
--- by DistrictType; Expansion2_Districts.xml:45-46 gives defending forts 2.
 -- City-center health uses the city record.
 -- Refresh only visible completed districts; fog retains the last observation.
 function CivvisTiles.healthState(plot, pid, x, y)
@@ -13703,13 +13717,7 @@ function CivvisTiles.healthState(plot, pid, x, y)
             CivvisTiles.districtHealth[key] = nil;
             cached = nil;
         end
-        local attackRange = row and row.AttackRange;
-        if row ~= nil and GameInfo.Districts_XP2 ~= nil then
-            local defenseRow = GameInfo.Districts_XP2[row.DistrictType];
-            attackRange = defenseRow and defenseRow.AttackRange or 0;
-        end
-        if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER"
-            or type(attackRange) ~= "number" or attackRange <= 0 then
+        if CivvisTiles.defenseRange(row) <= 0 then
             CivvisTiles.districtHealth[key] = nil;
             return nil;
         end
@@ -21149,11 +21157,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				or try(function() return district:IsPillaged(); end, true) ~= false then
 			return false, "district_strike_unavailable";
 		end
-		local base = try(function() return GameInfo.Districts[district:GetType()]; end, nil);
-		local name = base and base.DistrictType;
-		local rangeRow = name and try(function() return GameInfo.Districts_XP2[name]; end, nil);
-		local range = tonumber(rangeRow and rangeRow.AttackRange);
-		if name == "DISTRICT_CITY_CENTER" or range == nil or range <= 0 then
+		if try(function()
+			return CivvisTiles.defenseRange(GameInfo.Districts[district:GetType()]);
+		end, 0) <= 0 then
 			return false, "district_strike_not_defending";
 		end
 		local params = {};
