@@ -77,7 +77,7 @@ impl AdvancedAi {
             if let Some(res) = g.map.get(city.pos).and_then(|t| t.resource) {
                 if g.rules
                     .resources
-                    .get(&res)
+                    .get(res)
                     .is_some_and(|spec| spec.class == "luxury")
                 {
                     owned_luxuries.insert(res);
@@ -88,7 +88,7 @@ impl AdvancedAi {
                     if let Some(res) = ot.resource {
                         if g.rules
                             .resources
-                            .get(&res)
+                            .get(res)
                             .is_some_and(|spec| spec.class == "luxury")
                         {
                             owned_luxuries.insert(res);
@@ -109,7 +109,7 @@ impl AdvancedAi {
             if !owned_luxuries.contains(&res)
                 && g.rules
                     .resources
-                    .get(&res)
+                    .get(res)
                     .is_some_and(|spec| spec.class == "luxury")
                 && new_luxuries.insert(res)
             {
@@ -158,7 +158,7 @@ impl AdvancedAi {
                     if !owned_luxuries.contains(&res)
                         && g.rules
                             .resources
-                            .get(&res)
+                            .get(res)
                             .is_some_and(|spec| spec.class == "luxury")
                         && new_luxuries.insert(res)
                     {
