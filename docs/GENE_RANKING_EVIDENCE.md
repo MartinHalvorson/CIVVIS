@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `loyalty-governors-save-rebellious-frontier-cities` | off (unmeasured) | Opt-in gene `loyalty-governors-save-rebellious-frontier-cities`; see `advanced/loyalty_governors_save_rebellious_frontier_cities.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `tactical-veterans-retreat-and-promote-to-survive` | off (unmeasured) | Opt-in gene `tactical-veterans-retreat-and-promote-to-survive`; see `advanced/tactical_veterans_retreat_and_promote_to_survive.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

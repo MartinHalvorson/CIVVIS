@@ -5484,6 +5484,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
     // ---- append: t-z ------------------------------------------------
+    // `tactical-veterans-retreat-and-promote-to-survive`: Emergency-promote wounded frontline military units (<= 60 HP) for instant +50 HP combat heal before rotation, and rotate wounded multi-promotion veterans out of lethal fire. Opt-in; see `advanced/tactical_veterans_retreat_and_promote_to_survive.rs`.
+    Gene { tag: "tactical-veterans-retreat-and-promote-to-survive", field: "tactical_veterans_retreat_and_promote_to_survive", kind: Kind::OptIn, enable: AdvancedAi::enable_tactical_veterans_retreat_and_promote_to_survive, disable: AdvancedAi::disable_tactical_veterans_retreat_and_promote_to_survive },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a
