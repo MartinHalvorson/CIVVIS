@@ -7388,8 +7388,26 @@ its ordinary Coast went from 2 to 3: the Shipyard is the newer one, and pays.
 The same modifier carries the Seaport's Gold, the Shipyard's Production, the Stave
 Church's and the Aquarium's yields from sea resources, the Mausoleum's yields and
 St. Basil's tundra, so CIVVIS treats them alike. Each city keeps a list of the land it
-lost, what that was and what is older (`City::sunk_land`). A building, a Wonder or a
+lost, what that was and what is older (`LostLand::tiles`). A building, a Wonder or a
 Suzerainty that stops working comes off the list, and the tile does when it changes hands.
+
+**Nan Madol (2026-12-27).** Its Suzerain's districts on or beside the coast have 2
+Culture each, the City Center and Wonders included. Whether a district is by the sea is
+asked once too: when it is finished, or when the Suzerainty begins if that is later.
+Counted in 1,320 logged games, on districts whose only Coast is sunk land:
+
+| District | Readings | Districts | With the 2 Culture |
+|---|---:|---:|---|
+| finished before the flood, under a Suzerainty older than the flood | 760 | 45 | none |
+| finished after it, or the Suzerainty began after it | 397 | 44 | all |
+| beside Coast that was always there | 43,811 | 951 | all |
+| no Coast beside it | 64,168 | 1,315 | none |
+
+Placed before the flood and finished after it counts as after. Theodora's Holy Sites are
+left out, because their own Culture reads the same. CIVVIS asked every turn. A city now
+remembers which of its districts were there first (`LostLand::inland`), until the
+district falls, the Suzerainty ends or the city changes hands. Gitarja's Entertainment
+Complexes hang on the same question and are treated alike; no logged game shows one.
 
 🟡 Some tiles with an older Lighthouse do pay 2 Food. Those of the first sample had extra
 soil or had changed hands; those of the second were not looked at one by one. The other bonuses named here are in no logged game with a
@@ -7437,8 +7455,8 @@ when it gives the bonus. CIVVIS asked every turn.
 A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
 answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
 
-🟡 Whether a captured city is asked again is not in the logs. Neither are Nan Madol's
-districts and Gitarja's Entertainment Complexes, which CIVVIS still asks every turn. A live
+🟡 Whether a captured city is asked again is not in the logs. Nor is a City Park, a Moai
+or an Aquatics Center whose coast came late: CIVVIS still asks those every turn. A live
 board does not know which came first; there the host's own Housing corrects the sum.
 
 **The Power each city has (2026-12-22).** Per own city, `power = {free,

@@ -4587,11 +4587,12 @@ impl Game {
                     })
             }
         };
-        if coastal(city.pos) {
+        let pays = |pos: Pos| coastal(pos) && !city.sunk_land.is_inland_to_nan_madol(pos);
+        if pays(city.pos) {
             ys.culture += 2.0;
         }
         for wonder_pos in city.wonders.values() {
-            if coastal(*wonder_pos) {
+            if pays(*wonder_pos) {
                 ys.culture += 2.0;
             }
         }

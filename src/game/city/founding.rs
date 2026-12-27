@@ -65,7 +65,7 @@ impl City {
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
-            sunk_land: Vec::new(),
+            sunk_land: Default::default(),
             district_prices: Vec::new(),
             repaid_buildings: BTreeSet::new(),
         }

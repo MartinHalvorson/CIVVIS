@@ -136,7 +136,7 @@ impl Game {
             missed,
             ..Default::default()
         };
-        city.sunk_land.clear();
+        city.sunk_land = Default::default();
         city.great_person_foreign_route_gold = 0.0;
         for held in &city.owned_tiles {
             let tile = self.map.tiles.get_mut(held).unwrap();

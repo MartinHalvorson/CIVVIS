@@ -2317,9 +2317,7 @@ impl Game {
                 ch.u64(u64::from(c.reactor_age));
                 ch.u64(c.great_person_foreign_route_gold.to_bits());
                 ch.u64(c.keepsakes.stamp());
-                for land in &c.sunk_land {
-                    ch.usize(land.older.len());
-                }
+                c.sunk_land.stamp(|count| ch.usize(count));
                 ch.usize(c.building_eras.len());
                 for (&b, &era) in &c.building_eras {
                     ch.u64(u64::from(b.id()));
@@ -3340,9 +3338,7 @@ impl Game {
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
             ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
-            for land in &city.sunk_land {
-                ch.usize(land.older.len());
-            }
+            city.sunk_land.stamp(|count| ch.usize(count));
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
                 || player.is_city_state()

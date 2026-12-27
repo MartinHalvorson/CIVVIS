@@ -7332,10 +7332,10 @@ pub struct City {
     /// in this city left in it.
     #[serde(default, skip_serializing_if = "crate::rules::CityKeepsakes::is_empty")]
     pub keepsakes: crate::rules::CityKeepsakes,
-    /// The tiles the sea took from this city, and which of its bonuses still take them
-    /// for the land they were.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sunk_land: Vec<city::sunk_land::SunkLand>,
+    /// The tiles the sea took from this city and the districts it came near, and which
+    /// bonuses still take them for the land they were.
+    #[serde(default, skip_serializing_if = "city::sunk_land::LostLand::is_empty")]
+    pub sunk_land: city::sunk_land::LostLand,
 }
 
 /// Public city information frozen at the moment a player last had sight of
