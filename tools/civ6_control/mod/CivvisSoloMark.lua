@@ -975,6 +975,8 @@ local function announce(list, lineup, agents)
 	-- In brackets: a save from before the setting has no value at all for it, not nil,
 	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
+	local extra = GameConfiguration.GetValue("CIVVIS_LIVE_RULES");
+	if extra == true or extra == 1 then races = races .. ',"live_rules":true'; end;
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
 	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));

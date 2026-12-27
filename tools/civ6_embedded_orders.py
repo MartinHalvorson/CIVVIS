@@ -455,13 +455,27 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
 
 def replay_packaged(content: Path, native: Path, names: list[str]) -> dict:
     """Use the same full recordings and coverage rules as the build certificate."""
+    from civ6_control import solo
     from workshop_planner import EVENTS, validate_replay
+    # The named-only replay command also handles earlier standalone images.
+    # A package exposing the new option must exercise both routes through
+    # the supplied companion binary and the exact shipped Lua pages.
+    setup = content / "CivvisSetup.sql"
+    live = setup.is_file() and "CIVVIS_LIVE_RULES" in setup.read_text(encoding="utf-8")
     with PackagedPlanner(content) as instance:
         if not names or sorted(names) != sorted(instance.roster()):
             raise ValueError("release replay needs every deployed strategy exactly once")
         plans = ["workshop:" + name for name in names]
-        replay = {event.name: verify_worker(instance, native, event, plans, 0, "tsv") for event in EVENTS}
-    validate_replay({"replay": replay}, plans)
+        lanes = sorted(set(solo.planner_lanes().values())) if live else []
+        replay, experimental = {}, {}
+        for event in EVENTS:
+            rows = verify_worker(instance, native, event, plans + lanes, 0, "tsv")
+            if set(rows) != set(plans + lanes):
+                raise ValueError(f"incomplete packaged profiles for {event.name}")
+            replay[event.name] = {name: rows[name] for name in plans}
+            experimental[event.name] = {name: rows[name] for name in lanes}
+    validate_replay({"replay": replay, "live_replay": experimental}, plans, require_live=live)
+    # The browser report describes named strategies only.
     return replay
 
 
