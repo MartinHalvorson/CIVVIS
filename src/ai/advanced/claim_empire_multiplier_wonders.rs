@@ -390,8 +390,11 @@ mod tests {
         let c2 = g.found_city_for(0, crate::hex::offset_to_axial(16, 12), None);
         let c3 = g.found_city_for(0, crate::hex::offset_to_axial(22, 12), None);
         g.found_city_for(1, crate::hex::offset_to_axial(36, 20), None);
+        // Give the capital strong Industrial-era Production without an unrest
+        // amenity penalty (leaving flat tiles open beside the City Center for
+        // Forbidden City placement).
         for cid in [c1, c2, c3] {
-            g.cities.get_mut(&cid).unwrap().pop = 12;
+            g.cities.get_mut(&cid).unwrap().pop = 4;
             g.cities
                 .get_mut(&cid)
                 .unwrap()
@@ -403,48 +406,13 @@ mod tests {
                 .buildings
                 .push(crate::name!("granary"));
         }
-        // Give the capital strong Industrial-era Production (leaving northern
-        // flat tiles open beside the City Center for Forbidden City placement).
-        g.cities.get_mut(&c1).unwrap().pop = 14;
-        for (dx, dy) in [
-            (-2, 1),
-            (-1, 1),
-            (0, 1),
-            (1, 1),
-            (2, 1),
-            (-2, 2),
-            (-1, 2),
-            (0, 2),
-            (1, 2),
-            (2, 2),
-        ] {
-            let pos = crate::hex::offset_to_axial(10 + dx, 12 + dy);
-            if let Some(tile) = g.map.tiles.get_mut(&pos) {
-                tile.terrain = crate::name!("plains");
-                tile.hills = true;
-                tile.improvement = Some(crate::name!("mine"));
-                tile.owner_city = Some(c1);
-                if !g.cities[&c1].owned_tiles.contains(&pos) {
-                    g.cities.get_mut(&c1).unwrap().owned_tiles.push(pos);
-                }
-            }
-        }
-        crate::game::install_test_district(&mut g, c1, "industrial_zone");
-        g.cities
-            .get_mut(&c1)
-            .unwrap()
-            .buildings
-            .push(crate::name!("workshop"));
-        g.cities
-            .get_mut(&c1)
-            .unwrap()
-            .buildings
-            .push(crate::name!("factory"));
-        g.cities
-            .get_mut(&c1)
-            .unwrap()
-            .buildings
-            .push(crate::name!("coal_power_plant"));
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            c1,
+            crate::rules::Yields {
+                production: 65.0,
+                ..Default::default()
+            },
+        );
         for tech in ["mining", "apprenticeship", "industrialization", "printing"] {
             g.players[0].techs.insert(Name::new(tech));
         }
