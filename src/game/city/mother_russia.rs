@@ -72,11 +72,13 @@ impl Game {
         site: Pos,
         tells: impl Fn(&crate::world::Tile) -> bool,
     ) -> bool {
+        let Some(center) = self.map.tiles.index_of(site) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
         let mut opened = 0;
-        for at in self.nbrs(site) {
-            let Some(tile) = self.map.get(at) else {
-                continue;
-            };
+        for &at in self.map.neighbor_indices(center).as_slice() {
+            let tile = &tiles[at as usize];
             let Some(owner) = tile.owner_city else {
                 opened += 1;
                 continue;

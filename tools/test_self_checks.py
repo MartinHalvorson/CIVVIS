@@ -24,7 +24,8 @@ at = sys.argv.index
 if sys.argv[1] == "simulate":
     if sys.argv[at("--seed") + 1] == "71" and os.environ.get("CIVVIS_LENS_AUDIT"):
         sys.exit("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\nCIVVIS_LENS_AUDIT: turn 9")
-    print("[5.1s]\\nWinner: China (player 3) by score on turn 250" if sys.argv[at("--seed") + 1] != "73" else "")
+    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": ""}.get(
+        sys.argv[at("--seed") + 1], "[5.1s]\\nWinner: China (player 3) by score on turn 250"))
     sys.exit(0)
 if sys.argv[at("--replay-game") + 1] == "1" and os.environ.get("CIVVIS_LENS_AUDIT"):
     sys.stderr.write("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\n"

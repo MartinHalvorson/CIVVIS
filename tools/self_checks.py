@@ -50,6 +50,8 @@ from compare_games import THE_DEITY_FIELD
 
 ROOT = Path(__file__).resolve().parent.parent
 A_SWITCH = re.compile(r'"CIVVIS_([A-Z0-9_]+)_AUDIT"')
+#: The line `civvis simulate` ends with. Nobody has won by the last turn of a game without score.
+A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 #: A game takes under a minute with every check on. One still going after this is stuck.
 LONGEST = 1200
@@ -130,7 +132,7 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], s
         except subprocess.TimeoutExpired:
             return Ended(game, f"still playing after {LONGEST} s")
         rows = out.read_text(encoding="utf-8") if out.exists() else ""
-    if done.returncode == 0 and ("\nWinner: " in done.stdout if shapes else '"kind":"game"' in rows):
+    if done.returncode == 0 and (A_RESULT.search(done.stdout) if shapes else '"kind":"game"' in rows):
         return Ended(game, "")
     stop = A_STOP.search(done.stderr)
     said = f"{stop[1]}\n{stop[2].strip()}" if stop else done.stderr.strip()[-600:]

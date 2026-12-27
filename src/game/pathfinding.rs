@@ -4265,6 +4265,9 @@ impl Game {
             let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
             holds.then(|| {
                 entry.units_epoch = units_epoch;
+                if !Arc::ptr_eq(&entry.commanders, &self.great_commanders) {
+                    entry.commanders = Arc::clone(&self.great_commanders);
+                }
                 read(entry)
             })
         });
@@ -4456,6 +4459,7 @@ impl Game {
             region,
             occupants,
             commanded,
+            commanders: Arc::clone(&self.great_commanders),
             patrols: self.air_patrols(),
             parents: None,
         })
