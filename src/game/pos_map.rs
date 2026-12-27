@@ -81,6 +81,7 @@ impl CityIndex {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn clear(&mut self) {
         self.slots = std::sync::Arc::default();
         self.off_grid.clear();

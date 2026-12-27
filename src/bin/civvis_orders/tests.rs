@@ -7394,6 +7394,36 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
     let mut s = state.clone();
     s.deals.as_mut().unwrap()["outgoing"] = s.deals.as_ref().unwrap()["incoming"].clone();
     assert!(reply(&s).is_empty());
+
+    // An active Aid Request lump-Gold gift from a competing fellow CIVVIS rival is accepted,
+    // while non-emergency, non-member, or GPT gifts stay ignored.
+    let mut aid = state.clone();
+    aid.seat.local_player = 1;
+    aid.rivals[0].gold = 300.0;
+    aid.deals = Some(serde_json::json!({
+        "v": 1, "counterparts": [{"player": 2, "kind": "civvis"}], "outgoing": [],
+        "incoming": [{"from": 2, "from_kind": "civvis", "id": 88, "pending_turns": 1,
+            "give": [], "get": [{"type": "GOLD", "amount": 120, "duration": 0}]}]
+    }));
+    assert!(reply(&aid).is_empty(), "no active Aid Request emergency");
+    aid.emergencies = Some(vec![civvis::mirror::StateEmergency {
+        kind: "EMERGENCY_SEND_AID".into(),
+        target: 1,
+        turns_left: 5,
+        begun: true,
+        members: vec![2, 3],
+        ..Default::default()
+    }]);
+    assert_eq!(reply(&aid), ["ACCEPT"]);
+    let mut non_member = aid.clone();
+    non_member.emergencies.as_mut().unwrap()[0].members = vec![3];
+    assert!(reply(&non_member).is_empty(), "sender must be a member");
+    let mut gpt = aid.clone();
+    gpt.deals.as_mut().unwrap()["incoming"][0]["get"][0]["duration"] = serde_json::json!(30);
+    assert!(reply(&gpt).is_empty(), "aid gift must be lump Gold");
+    let mut ended = aid.clone();
+    ended.emergencies.as_mut().unwrap()[0].turns_left = -1;
+    assert!(reply(&ended).is_empty(), "completed emergency ignored");
 }
 
 #[test]
@@ -12755,6 +12785,29 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     );
     assert_eq!(tribute_amount(3.0, 11.0), 40, "3 x 11 = 33");
     assert_eq!(tribute_amount(2.5, 10.0), 30);
+
+    // Opinion tributes never target human players or fellow CIVVIS seats.
+    state.rivals[0].opinion_modifiers = Some(vec![reason(-1.0)]);
+    let mut fellow = state.clone();
+    fellow.rivals[0].fellow_seat = Some(true);
+    assert_eq!(
+        paid(&fellow, TRIBUTE_GOLD_PER_POINT),
+        (Some("tribute_hold:no_rival"), None)
+    );
+    assert_eq!(
+        paid_neighbour(&fellow, TRIBUTE_GOLD_PER_POINT),
+        (Some("neighbour_tribute_hold:no_neighbour"), None)
+    );
+    let mut person = state.clone();
+    person.rivals[0].person = Some(true);
+    assert_eq!(
+        paid(&person, TRIBUTE_GOLD_PER_POINT),
+        (Some("tribute_hold:no_rival"), None)
+    );
+    assert_eq!(
+        paid_neighbour(&person, TRIBUTE_GOLD_PER_POINT),
+        (Some("neighbour_tribute_hold:no_neighbour"), None)
+    );
 }
 
 fn contribution_board(unit: &str) -> (Snapshot, StateSnapshot) {

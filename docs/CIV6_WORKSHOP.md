@@ -38,13 +38,12 @@ away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
 scenario choose **Firaxis (original AI)**, and for the tutorial switch the mod
 off under **Additional Content → Mods**.
 
-To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
-tactics** under **Single Player → Advanced Setup**. The selected rivals keep
-their victory goals. A domination rival with a strong army can go to war
-earlier. The [experimental settings](CIV6_PLANNER.md) run inside the mod
-and can also affect economic decisions. Leave the box unchecked for the
-regular civvis.ai strategies. This setting is independent of **Faster
-CIVVIS turns**.
+New Single Player games use **CIVVIS competition tactics**. Rivals
+keep their victory goals and use the [competition settings](CIV6_PLANNER.md)
+for economic and military decisions. A domination rival with a strong
+army can go to war earlier. Uncheck **CIVVIS competition tactics**
+in **Single Player → Advanced Setup** for the civvis.ai settings.
+**Faster CIVVIS turns** works independently.
 
 In Single Player or Hot Seat, check **Show CIVVIS strategies** below
 **Choose AI** to identify opponents as you meet them. Hover over a leader
@@ -238,10 +237,15 @@ remove their specialists. A rival who cannot recruit a Prophet can swap
 with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
-same planner. On a normal six-player start, an adaptive player in the last
-computer slot opens for Diplomacy, one in the preceding slot can compete
-for a Prophet, and earlier slots favor Culture. Table size, later starts,
-short clocks and disabled victories can change that opening.
+same planner. In Single Player it hears which strategies the other rivals
+drew. It leaves Religion to HolyRoller and then plays for Culture, and no
+rival but HolyRoller founds a religion
+([details](#the-full-engine-in-single-player)). The priority scripts,
+which play in multiplayer and after a fault, go by the computer slot
+instead: on a normal six-player start the last one opens for Diplomacy, the
+preceding one can compete for a Prophet, and earlier slots favor Culture.
+Table size, later starts, short clocks and disabled victories can change
+that opening.
 
 The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
@@ -1264,6 +1268,70 @@ One makes the table no slower, two do. It rarely wins by conquest (3%) and chang
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
+
+**One rival runs the crusade.** JackOfAllTrades and ForwardSettle are assigned no victory, and
+an engine sees only what a player in its seat sees. At first it took the other rivals for
+strangers and opened on the race that a single seat wins most often. Above Prince that is
+Religion, which HolyRoller already plays for, and two crusades stand in each other's way. Set
+to JackOfAllTrades, all five rivals ran one. A game loaded after its first tenth lost even that
+plan. Now the mod and the app name the table to each engine, in seat order and with its own
+seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`). From that every engine
+works out the same deal (`src/ai/advanced/a_race_each.rs`):
+
+- An assigned victory stays. An adaptive rival opens as before, unless another plays for
+  Religion. Then it plays for Culture, beside one other at most, and otherwise for Science.
+  Diplomacy comes last, because Civilization VI casts every rival's votes in the World
+  Congress itself.
+- If a rival plays for Religion, the others found none and leave it the Great Prophets. They
+  answer the person's religion at once: no friendship with its founder and a soldier at home
+  for each city while its Missionaries are near. Once a first city or another civilization has
+  turned, a rival with those Missionaries at its cities goes to war against them.
+- A rival that is alone at the table plays as before. Only a civilization that can recruit a
+  Great Prophet plays for Religion.
+
+The list comes from the save, so a loaded game goes on with the same deal. What a person plays
+for is not in it.
+
+Simulated games chose this (2026-12-27): six players, Online, Continents and Pangaea, five
+rivals by the rules of the mod on the same maps and seats, 320 games a row. The sixth seat
+stood in for the person, in half the games with two bonus steps more than Deity's rivals (one
+more than Prince's), in half with none. The weak one never won. The turn is the mean of the
+rivals' victories against it.
+
+| JackOfAllTrades opens on | Founders | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---|---:|---:|---:|---:|
+| as before (Religion, on Prince Culture) | everybody | 40 of 80 | 113 | 32 of 80 | 123 |
+| Science | everybody | 22 | 96 | 31 | 127 |
+| Culture | everybody | 20 | 92 | 32 | 123 |
+| Science | one rival | 18 | 85 | 15 | 110 |
+| **Culture** | **one rival** | **16** | **84** | **18** | **109** |
+
+Another 1,280 games on 160 new maps a level confirmed it, 320 to a row. By then the simulator
+spread religions by the game's own functions (#11334):
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| as before | 34 of 80 | 112 | 26 of 80 | 120 |
+| Culture, one founder | 16 | 82 | 12 | 105 |
+| **and they answer the person's religion** | **3** | **81** | **2** | **106** |
+| the same by the rules of civvis.ai | 2 | 83 | 0 | 105 |
+
+A strong stand-in that played for Religion itself won 20 of its 32 games while nobody answered
+it, and 1 of 32 since. The last row also lets a strategy leave a lost race, as on civvis.ai. It
+was no stronger, so inside Civilization VI a rival keeps its strategy.
+
+The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
+126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
+fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
+50 and 19 to 39 at turn 75, against 13 to 27 and 21 to 45 in four of five simulated games by the
+old rule, and one of them ended that way on turn 100. For Prince there is no such game yet.
+
+The stand-in defends itself late. If it has a religion it keeps Inquisitors at home, but its
+soldiers meet a rival's Missionaries only once everybody else is converted. A person can begin
+sooner: a notice tells them when a rival's religion has reached a third of the civilizations
+(in half the games 42 turns or more before the end on Deity, 53 on Prince) and again at two
+thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
+Religious Victory can be switched off in Advanced Setup.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's

@@ -181,6 +181,7 @@ impl Layer {
             | Action::RequestPromise { .. }
             | Action::DemandGold { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::AcceptDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Trade { .. }

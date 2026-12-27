@@ -232,10 +232,14 @@ def read_events(run_dir):
             cache["tiles"] = True
             if isinstance(event.get("height"), int):
                 cache["height"] = event["height"]
-        # Only these records alter the reconstructed board.  Orders, refusals,
-        # and UI diagnostics remain in `lines` for the next rebuild, but do not
-        # by themselves justify launching another throwaway CIVVIS process.
-        if kind in ("state", "tiles", "victory"):
+        # The display report precedes its state, so that state publishes both.
+        # Older agents can supply rival Production only in the turn record,
+        # which can arrive after the board. Refresh once then, too.
+        if kind == "mirror_standings":
+            cache["has_standings"] = True
+        if kind in ("state", "tiles", "victory") or (
+            kind == "turn" and event.get("major_production") and not cache.get("has_standings")
+        ):
             cache["lines"].board_revision += 1
         if kind in ("state", "turn", "victory") and isinstance(event.get("turn"), int):
             cache["turn"] = event["turn"]

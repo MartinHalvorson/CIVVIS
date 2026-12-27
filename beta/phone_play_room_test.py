@@ -79,6 +79,16 @@ class RoomToPlay(unittest.TestCase):
         self.assertIn(".civtop-timeline::after { content: \"\"; position: absolute; inset: -9px -3px; }", PAGE)
         self.assertIn("html.dbg-folded #humanfooter { display: none !important; }", DEBUGGER)
 
+    def test_a_hint_speaks_of_a_tap_and_is_the_way_out(self):
+        done = subprocess.run(["node", "-"], input=cut(APP, "function wordsForATap(", "\n}\n") + """
+            console.log(JSON.stringify(["MOVE TO — click where this unit should go (Esc to cancel)", "Scout — 3 tiles (Esc clears)",
+              "MAP TACK — click a tile (Shift+A or Esc to stop)", "Clicks stay"].map(wordsForATap)));""",
+            text=True, capture_output=True)
+        self.assertEqual(json.loads(done.stdout), [
+            "MOVE TO — tap where this unit should go (tap here to cancel)", "Scout — 3 tiles (tap here to clear)",
+            "MAP TACK — tap a tile (tap here to stop)", "Clicks stay"])
+        self.assertIn("clearInterfaceMode()", cut(APP, 'document.getElementById("modeline").onclick', "\n};"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1658,7 +1658,15 @@ impl Game {
         observations: BTreeMap<Name, Vec<Name>>,
     ) -> Result<(), String> {
         if let Some(base) = self.host_research_base_rules.take() {
-            self.rules = base;
+            if self.host_civic_base_rules.is_some() {
+                let mut rules = Arc::clone(&self.rules);
+                let restored = Rules::edit(&mut rules);
+                restored.techs = base.techs.clone();
+                restored.index_tech_ancestors();
+                self.rules = rules;
+            } else {
+                self.rules = base;
+            }
         }
         self.host_revealed_research = Arc::new(BTreeSet::new());
         self.host_research_eligibility = Arc::new(BTreeMap::new());
@@ -1746,6 +1754,90 @@ impl Game {
             })
             .map(|(node, spec)| (*node, spec.requires.clone()))
             .collect()
+    }
+
+    /// Replace native civic-tree observations without modifying the shared
+    /// constructor rules, clobbering any active tech-tree overlay, or
+    /// retaining knowledge from a newer export after a rewind.
+    pub(crate) fn set_host_civic_prerequisites(
+        &mut self,
+        observations: BTreeMap<Name, Vec<Name>>,
+    ) -> Result<(), String> {
+        if let Some(base) = self.host_civic_base_rules.take() {
+            if self.host_research_base_rules.is_some() {
+                let mut rules = Arc::clone(&self.rules);
+                let restored = Rules::edit(&mut rules);
+                restored.civics = base.civics.clone();
+                restored.index_civic_ancestors();
+                self.rules = rules;
+            } else {
+                self.rules = base;
+            }
+        }
+        self.host_revealed_civics = Arc::new(BTreeSet::new());
+        self.host_civic_eligibility = Arc::new(BTreeMap::new());
+        let revealed: BTreeSet<_> = observations.keys().copied().collect();
+        let mut changes = BTreeMap::new();
+        for (node, mut parents) in observations {
+            let Some(spec) = self.rules.civics.get(node) else {
+                return Err(format!("unknown node {node}"));
+            };
+            if parents
+                .iter()
+                .any(|parent| !self.rules.civics.contains_key(parent))
+            {
+                return Err(format!("unknown prerequisite for {node}"));
+            }
+            parents.sort();
+            parents.dedup();
+            let mut generated = spec.requires.clone();
+            generated.sort();
+            generated.dedup();
+            if parents != generated {
+                changes.insert(node, parents);
+            }
+        }
+        if changes.is_empty() {
+            self.host_revealed_civics = Arc::new(revealed);
+            return Ok(());
+        }
+        let base = self
+            .host_research_base_rules
+            .as_ref()
+            .map(Arc::clone)
+            .unwrap_or_else(|| Arc::clone(&self.rules));
+        let mut rules = Arc::clone(&self.rules);
+        let observed = Rules::edit(&mut rules);
+        for (node, parents) in changes {
+            observed.civics.get_mut(node).unwrap().requires = parents;
+        }
+        observed.index_civic_ancestors();
+        let cyclic = |rules: &crate::rules::RuleSheet| {
+            rules
+                .civic_ancestors
+                .iter()
+                .any(|(node, ancestors)| ancestors.contains(node.as_str()))
+        };
+        if cyclic(observed) {
+            for (node, spec) in observed.civics.iter_mut() {
+                if !spec.random_prereqs || revealed.contains(node) {
+                    continue;
+                }
+                spec.requires.retain(|parent| {
+                    !(revealed.contains(parent)
+                        && base.civics[parent].random_prereqs
+                        && observed.civic_ancestors[parent].contains(node.as_str()))
+                });
+            }
+            observed.index_civic_ancestors();
+            if cyclic(observed) {
+                return Err("cyclic prerequisites".into());
+            }
+        }
+        self.host_civic_base_rules = Some(base);
+        self.host_revealed_civics = Arc::new(revealed);
+        self.rules = rules;
+        Ok(())
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
@@ -7710,7 +7802,8 @@ pub struct DiplomaticDeal {
     #[serde(default)]
     pub demand: bool,
     /// An `Action::Trade` with a person, who has yet to answer it, or a Delegation or an
-    /// Embassy to one. No other field of the proposal says anything then.
+    /// Embassy to one, or the goods that go with a `peace`. No other field of the proposal
+    /// says anything then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
@@ -10125,6 +10218,12 @@ pub enum Action {
         #[serde(default)]
         alliance: Option<String>,
     },
+    /// Offer peace for goods or cities: what each side gives besides the peace itself.
+    PeaceTerms {
+        player: usize,
+        offer: Box<DealItems>,
+        request: Box<DealItems>,
+    },
     AcceptDeal {
         deal: u32,
     },
@@ -10389,6 +10488,7 @@ impl Action {
                 | Action::RequestPromise { .. }
                 | Action::DemandGold { .. }
                 | Action::ProposeDeal { .. }
+                | Action::PeaceTerms { .. }
                 | Action::AcceptDeal { .. }
                 | Action::RejectDeal { .. }
                 | Action::Trade { .. }
@@ -11797,6 +11897,13 @@ pub struct HostMirror {
     /// Instantaneous native CanResearch readings, by mirrored player and node.
     /// Hypothetical prerequisite searches continue to use the rules graph.
     pub(crate) host_research_eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
+    /// Generated rules before the native mirror applied revealed civic-tree
+    /// prerequisite observations. Restored on every refresh.
+    pub(crate) host_civic_base_rules: Option<Arc<Rules>>,
+    /// Civic nodes whose complete prerequisite list was revealed in this frame.
+    pub(crate) host_revealed_civics: Arc<BTreeSet<Name>>,
+    /// Instantaneous native CanProgress readings, by mirrored player and civic.
+    pub(crate) host_civic_eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
     /// Native strategic-resource prices for units and formations in each city,
     /// from `BuildQueue:GetUnitResourceCost(index, formation)`. These already
     /// include the host's modifiers; absent prices use the ordinary rules.
@@ -12587,9 +12694,9 @@ impl Game {
         Rules::edit(&mut self.rules)
     }
 
-    /// Remove the generated settlements before a foreign authoritative board is
-    /// planted. Map generation seats city-states immediately; a mirror needs their
-    /// player slots but must not retain their invented cities or borders.
+    /// Clear the generated settlements and borders for a test fixture that
+    /// keeps the rest of a simulated game. The host mirror starts empty.
+    #[cfg(test)]
     pub(crate) fn clear_mirror_cities(&mut self) {
         self.invalidate_routing_paths();
         self.cities.clear();
