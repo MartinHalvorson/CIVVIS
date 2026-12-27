@@ -667,12 +667,15 @@ impl Bridge<'_> {
         self.city("wmd_strike", city, verb, Some(plot(target)))
     }
 
-    /// A sale for the rival's gold, with the least we take in `x`, or the purchase
-    /// of Open Borders, with the most we pay. A grant goes in the opposite
+    /// A sale for the rival's gold, with the least we take in `x`, or a purchase
+    /// of passage or one luxury, with the most we pay. A grant goes in the opposite
     /// direction from the passage we buy, even if both sides can already trade.
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let rival = || host_player_target(self.mirror, self.state, player);
+        if !request.resources.is_empty() {
+            return self.luxury_purchase(player, offer, request);
+        }
         if offer.open_borders {
             let target = mirror::host_rival_for_seat(
                 self.state,
@@ -706,6 +709,63 @@ impl Bridge<'_> {
         let worth = game.passage_gold_value(MIRRORED_SEAT);
         let ceiling = border_buy_ceiling(offer, request, worth)?;
         order("buy", rival(), "OPEN_BORDERS", Some((ceiling, 0)))
+    }
+
+    /// The engine has already chosen a seller, a copy and a price. A generic
+    /// luxury ask could substitute a different resource or commit future income.
+    fn luxury_purchase(
+        &self,
+        player: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Option<Order> {
+        let game = &self.mirror.game;
+        let (resource, &copies) = request.resources.first_key_value()?;
+        if copies != 1
+            || request.resources.len() != 1
+            || game.rules.resources.get(resource)?.class != "luxury"
+            || *request
+                != (DealItems {
+                    resources: request.resources.clone(),
+                    ..Default::default()
+                })
+        {
+            return None;
+        }
+        let target = mirror::host_rival_for_seat(
+            self.state,
+            player,
+            mirror::modeled_major_player_count(game),
+        )?;
+        let name = format!("RESOURCE_{}", resource.to_ascii_uppercase());
+        if target.at_war
+            || target.person == Some(true)
+            || target.luxury_asks_unpriced
+            || !target.tradeable_luxuries.as_ref()?.contains(&name)
+            || self
+                .state
+                .luxury_counts
+                .as_ref()?
+                .get(&name)
+                .copied()
+                .unwrap_or(0.0)
+                != 0.0
+        {
+            return None;
+        }
+        let (ceiling, cash, gpt) = super::luxury_bid(self.state, offer)?;
+        let gain = game
+            .trade_utilities(MIRRORED_SEAT, player, offer, request)
+            .0;
+        if !gain.is_finite() || gain <= 0.25 {
+            return None;
+        }
+        order(
+            "buy",
+            Some(target.player as i64),
+            format!("{name};GPT_CAP={gpt}"),
+            Some((ceiling, cash)),
+        )
     }
 }
 

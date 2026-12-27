@@ -1482,7 +1482,7 @@
       const box = el("div", "tour-bench-box"), pane = el("div", "tour-bench-pane");
       pane.append(table);
       box.append(el("p", "tour-latest-title", "Win rate by level"), pane,
-        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover a day for its record."
+        el("p", "tour-legend", "All games: win rate, record and 95% range. Then the last days that had games (UTC); hover over or tap a day for its record."
           + (b.mods ? " " + plural(b.mods, "game", "games") + " against AI mods " + (b.mods === 1 ? "is" : "are") + " left out." : "")));
       return box;
     };

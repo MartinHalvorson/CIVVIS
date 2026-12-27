@@ -285,6 +285,7 @@ class Lanes(unittest.TestCase):
         shutil.copy(BETA / "cache_bust.py", beta / "cache_bust.py")
         shutil.copy(BETA / "minify_html.py", beta / "minify_html.py")
         shutil.copy(BETA / "link_preview.py", beta / "link_preview.py")
+        shutil.copy(BETA / "touch_words.py", beta / "touch_words.py")
         shutil.copy(BETA / "bake_openings.mjs", beta / "bake_openings.mjs")
         shutil.copy(BETA / "held_versions.py", beta / "held_versions.py")
         # The serving shell, one per deployment.
@@ -880,6 +881,9 @@ class Script(unittest.TestCase):
                 # shared link is drawn from (beta/link_preview_test.py).
                 "beta/link_preview.py",
                 "beta/minify_html.py",
+                # Writes the lane's own app_touch.js into its pages, and does
+                # nothing in a lane from before it (beta/touch_words_test.py).
+                "beta/touch_words.py",
                 # Runs the engine's build, or names the engine a run kept of
                 # exactly that build; what it names was compiled from the
                 # lane's own revision (tools/test_engine_cache.py).

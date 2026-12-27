@@ -35,12 +35,16 @@ statue-claim-counts-to-twenty
 # Diplomatic opening founds none (0 of 16 live Deity games, 2026-12-08..26).
 # At Deity the seat plays the Religion opening until the Temple is settled
 # (below Deity the rule does nothing: unmeasured there). Whole Deity
-# games against the live RHAI field (2026-12-26), paired on the same maps:
-# - seeds 961000000..095: 32/96 (33.3%) -> 54/96 (56.2%), +32/-10 (z 3.6)
-# - seeds 962000000..095, played after the first: 40/96 (41.7%) -> 51/96 (53.1%),
-#   +16/-5 (z 2.5)
-# It founds in 93 of 100 games, takes points from a wonder in 62, and wins at the
-# turn-152 session where the lane alone waits for turn 172.
+# games against the live RHAI field, paired on the same maps:
+# - 2026-12-26, main 0e58cba799 (rivals with the live era clock, army and
+#   losses), seeds 965000000..149 and 965100000..149: 162/300 (54.0%) without
+#   -> 172/300 (57.3%) with, +49/-39 (z 1.07; the bar set first was z 1.0)
+# - main dc2a33eae8, seeds 961000000..095 and 962000000..095: 102/192 both ways
+# - against the milder rivals before that, 32/96 -> 54/96 and 40/96 -> 51/96:
+#   those gains no longer hold.
+# It takes a wonder's points in 144 of the 300 games (116 won, 98 without the
+# rule) and misses them in 156 (56 won, 64 without): the founding costs half a
+# city at turn 60.
 diplomat-founds-for-the-mahabodhi
 
 # Coordinated World Congress anti-religion voting.
