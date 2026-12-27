@@ -412,12 +412,11 @@ fn depredation_cavalry_strips_developed_district_in_one_turn_in_sim() {
 
     let city = &g.cities[&enemy_cid];
     assert!(
-        city.pillaged_buildings
-            .contains(&crate::name!("university")),
+        city.pillaged_buildings.contains(crate::name!("university")),
         "Depredation cavalry should strip the University"
     );
     assert!(
-        city.pillaged_buildings.contains(&crate::name!("library")),
+        city.pillaged_buildings.contains(crate::name!("library")),
         "Depredation cavalry should strip the Library in the same turn"
     );
     assert!(
