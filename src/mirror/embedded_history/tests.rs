@@ -394,6 +394,10 @@ fn look(turn: u32, frame: u32) -> String {
             "{\"civ\":\"CIVILIZATION_NUBIA\",\"kind\":\"seat\",\"local_player\":0,\"players\":4}\n";
     }
     let plot = |x: u32, y: u32| serde_json::json!({"x":x, "y":y, "t":"TERRAIN_GRASS", "o":0});
+    // The first look at a turn has just made the log shorter by two boards. This one
+    // is longer than that. A cursor that did not move with the log passes over the
+    // blow here and over the board before, with the highest sea of the game.
+    let long = frame == 1 && [20, 32].contains(&turn);
     rows += &row(
         serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1,
         "delta":turn > 1, "plots":(0..10).map(|n| plot(n, (turn + frame) % 10)).collect::<Vec<_>>()}),
@@ -410,10 +414,16 @@ fn look(turn: u32, frame: u32) -> String {
         "plots":[{"x":1, "y":(turn + frame) % 10, "loyalty":-3.5}]}),
     );
     rows += &row(
-        serde_json::json!({"kind":"combat", "defender_killed":turn % 3 == 0,
+        serde_json::json!({"kind":"combat", "defender_killed":turn % 3 == 0 || long,
         "attacker":{"type":"unit", "player":0, "id":9, "x":2, "y":2},
         "defender":{"type":"unit", "player":3, "id":turn * 4 + frame, "x":3, "y":3}}),
     );
+    if long {
+        rows += &row(
+            serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1, "delta":false,
+            "plots":(0..400).map(|n| plot(n % 20, n / 20)).collect::<Vec<_>>()}),
+        );
+    }
     if turn % 5 == 0 {
         rows += &row(
             serde_json::json!({"kind":"improved", "im":"IMPROVEMENT_FARM", "x":turn % 10, "y":2}),
@@ -455,7 +465,11 @@ fn look(turn: u32, frame: u32) -> String {
             "success":left < 0, "members":[0, 3],
             "scores":[{"player":0, "score":ours, "tier":0}, {"player":3, "score":40.0, "tier":1}]})
     };
-    let level = [0, 1, 3, 2, 4, 2, 5, 3][turn as usize / 5 % 8];
+    let level = if (turn, frame) == (20, 0) {
+        7
+    } else {
+        [0, 1, 3, 2, 4, 2, 5, 3][turn as usize / 5 % 8]
+    };
     rows += &row(
         serde_json::json!({"kind":"state", "unit_maintenance_discount":0, "gold":turn,
         "world_era":era, "dedication_choices":u32::from(turn % 9 == 0),
@@ -537,6 +551,9 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
             }
             drop(kept);
             compact_embedded_history(turn, &mut []);
+            // How the orders of this turn went is still to be read, and only that.
+            let moves = log().matches("\"host_move\"").count();
+            assert_eq!(moves, frame as usize + 1, "turn {turn}, look {frame}");
             cards.push(state.previewed_cards.len());
             activity.extend(state.observed_dedication_activity.clone());
             last = Some(state);
@@ -550,7 +567,7 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
         && said.contains_key("district")));
     assert_eq!(last.competition_results.len(), 2);
     assert_eq!(last.world_era_since, Some(36));
-    assert_eq!(last.climate.unwrap().peak_level, Some(5));
+    assert_eq!(last.climate.unwrap().peak_level, Some(7));
     assert!(last.great_people_used.contains("isaac_newton"));
     assert!(!last.great_people_missed.is_empty());
     assert!(last.confirmed_unit_deaths.len() > 12);
@@ -562,7 +579,6 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
         kept.matches("\"host_move\"").count(),
         kept.matches("\"order_verified\"").count()
     );
-    assert!(kept.matches("\"host_move\"").count() <= 4);
     // A barter ledger may not have come that far.
     assert_eq!(kept.matches("LUXURY_ANY;").count(), 2);
     append_embedded_events(seat, "", true);
