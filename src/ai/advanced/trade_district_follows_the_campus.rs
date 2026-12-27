@@ -732,6 +732,7 @@ impl AdvancedAi {
                         || (self.plays_planning_rules()
                             && (self.near_done_head_holds(g, pid, cid, plan, head)
                                 || self.capital_door_defender_holds(g, pid, cid, head)
+                                || self.post_peace_defender_holds(g, pid, head)
                                 || self.science_road_build_holds(g, pid, cid, plan, head)))
                         || (!opening && !self.trade_claim_may_pass(g, pid, cid, plan, head, kind))
                     {
