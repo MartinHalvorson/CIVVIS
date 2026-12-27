@@ -1,7 +1,7 @@
 //! `trade-policies-price-active-routes`:
 //!
 //! Evaluates three high-yield Trade Route policy cards directly against the
-//! empire's active trade network (`g.trade_routes`) across all victory lanes:
+//! empire's active trade network (`g.routes`) across all victory lanes:
 //!
 //! 1. **`wisselbanken`** (`allied_suzerain_trade_food: +2`,
 //!    `allied_suzerain_trade_production: +2`, Diplomatic slot, `diplomatic_service`):
@@ -36,7 +36,7 @@ impl AdvancedAi {
         let mut allied_or_suzerain = 0usize;
         let mut international = 0usize;
         let mut total = 0usize;
-        for route in &g.trade_routes {
+        for route in &g.routes {
             if route.owner != pid {
                 continue;
             }
@@ -48,10 +48,9 @@ impl AdvancedAi {
             if dest_owner != pid {
                 international += 1;
                 let allied = g.alliance_with(pid, dest_owner).is_some();
-                let suzerained_cs = g
-                    .players
-                    .get(dest_owner)
-                    .is_some_and(|p| p.is_city_state() && g.suzerain_of(dest_owner) == Some(pid));
+                let suzerained_cs = g.players.get(dest_owner).is_some_and(|p| {
+                    p.is_minor && !p.is_barbarian && g.suzerain_of(dest_owner) == Some(pid)
+                });
                 if allied || suzerained_cs {
                     allied_or_suzerain += 1;
                 }
@@ -139,7 +138,7 @@ mod tests {
         let (mut g, c0, c1) = trade_policy_fixture();
         g.players[0].civics.insert(crate::name!("mercenaries"));
         for _ in 0..3 {
-            g.trade_routes.push(crate::game::TradeRoute {
+            g.routes.push(crate::game::TradeRoute {
                 origin: c0,
                 dest: c1,
                 owner: 0,
@@ -172,7 +171,7 @@ mod tests {
             },
         );
         for _ in 0..3 {
-            g.trade_routes.push(crate::game::TradeRoute {
+            g.routes.push(crate::game::TradeRoute {
                 origin: c0,
                 dest: c1,
                 owner: 0,
@@ -204,7 +203,7 @@ mod tests {
             .insert(crate::name!("diplomatic_service"));
         g.players[0].civics.insert(crate::name!("mercenaries"));
         for _ in 0..3 {
-            g.trade_routes.push(crate::game::TradeRoute {
+            g.routes.push(crate::game::TradeRoute {
                 origin: c0,
                 dest: c0b,
                 owner: 0,
