@@ -12,11 +12,16 @@ fn quarters(moves: f64) -> u32 {
     (moves * 4.0).round() as u32
 }
 
-/// What the search takes each tile still to go to cost at least, in quarters. A step over
-/// open ground costs this. Industrial roads and later ones cost less, so among those the road
-/// found can be a little longer than the quickest; a smaller number would make the search
-/// look around it everywhere for the sake of those.
-const PER_TILE: u32 = 4;
+/// What the search takes each tile still to go to cost, in quarters. Open ground costs 4, but
+/// a day's end and rough ground make it about 6 on real maps, and an estimate as low as 4 has
+/// the search look at 250 tiles for a road of 14. On 1,890 journeys with 8, it looks at 150
+/// and the roads take 0.01% more turns (0.2% for ships). Over Modern roads and Railroads 8
+/// misses quicker ways round by them (0.5% and 2%), and 6 does not (0.1% and 0.7%).
+const PER_TILE: u32 = 8;
+const PER_TILE_WITH_MODERN_ROADS: u32 = 6;
+
+/// The least Movement any unit has on any ground.
+const ONE_MOVE: u32 = 4;
 
 /// No tile comes before the first.
 const NONE: u32 = u32::MAX;
@@ -182,7 +187,12 @@ impl Game {
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels no distance says how many steps are left.
         let furthest = if tunnels.is_some() { 1 } else { i32::MAX };
-        let ahead = |pos: Pos| (self.wdist(pos, to) - range).clamp(0, furthest) as u32 * PER_TILE;
+        let per_tile = if self.road_level_for(unit.owner) >= 4 {
+            PER_TILE_WITH_MODERN_ROADS
+        } else {
+            PER_TILE
+        };
+        let ahead = |pos: Pos| (self.wdist(pos, to) - range).clamp(0, furthest) as u32 * per_tile;
         let city_slots = self.city_by_pos.slots().as_slice();
         let adjacent = self.map.cached_neighbor_indices();
 
@@ -230,6 +240,9 @@ impl Game {
                 .iter()
                 .map(|&index| (index as usize, false));
             for (index, through) in beside.chain(ways) {
+                if at != start && !ground.open(self, index) {
+                    continue;
+                }
                 let there = roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
@@ -265,14 +278,17 @@ impl Game {
                 }
                 // No tile leaves a unit more than it would have there after a night, and one
                 // that goes aboard or ashore pays for that out of what it would have there.
-                let room = whole_on(position(tile)).min(day - 1);
                 let crosses_shore = position(from).embarked != position(tile).embarked
                     && terms.amphibious <= 0.0
                     && !terms.ignores_shores;
                 let left = if crosses_shore {
+                    let room = whole_on(position(tile)).min(day - 1);
                     left.min(room).saturating_sub(cost)
+                } else if left <= cost + ONE_MOVE {
+                    left.saturating_sub(cost)
                 } else {
-                    left.saturating_sub(cost).min(room)
+                    let room = whole_on(position(tile)).min(day - 1);
+                    (left - cost).min(room)
                 };
                 let after = night - left;
                 debug_assert!(after >= spent && (left > 0 || after > least));
@@ -286,7 +302,7 @@ impl Game {
                     roads.first_step_off_ground |= steps && !ground;
                     steps
                 } else {
-                    ground.open(self, index) && (through || !self.cliff_ends_road(uid, from, tile))
+                    through || !self.cliff_ends_road(uid, from, tile)
                 };
                 if !open {
                     continue;

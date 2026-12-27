@@ -1155,7 +1155,10 @@ impl AdvancedAi {
                 .units
                 .get(&uid)
                 .is_some_and(|unit| unit.moves_left > 0.0 && g.wdist(unit.pos, at) > 2);
-            if !walking || !self.base.step_toward_range(g, pid, uid, at, 2) {
+            if !walking
+                || !self.base.step_toward_range(g, pid, uid, at, 2)
+                || self.base.is_waiting(g, uid)
+            {
                 return;
             }
         }

@@ -2544,6 +2544,9 @@ pub struct BasicAi {
     /// the shipped reversal guard reads; the rest of the trail is what
     /// [`BasicAi::whole_turn_backtrack_guard`] reads.
     last_path_step_from: RefCell<HashMap<u32, (u32, Vec<Pos>)>>,
+    /// Per unit: the turn it last decided to go on tomorrow, and where it stood. See
+    /// [`BasicAi::waits_for_tomorrow`].
+    waited: RefCell<HashMap<u32, (u32, Pos)>>,
     /// Give up an exploration target the host will not move the unit toward.
     ///
     /// ★★★★ AN ACCEPTED MOVE THAT NEVER MOVES IS INVISIBLE TO EVERY DETECTOR.
@@ -3235,6 +3238,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
+    waited: Option<(u32, Pos)>,
     patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
@@ -4221,6 +4225,7 @@ impl BasicAi {
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
+            waited: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
             charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
@@ -4878,6 +4883,11 @@ impl BasicAi {
             .into_iter()
             .filter_map(|(uid, trail)| map.get(&uid).map(|new| (*new, trail)))
             .collect();
+        let waited = std::mem::take(self.waited.get_mut());
+        *self.waited.get_mut() = waited
+            .into_iter()
+            .filter_map(|(uid, wait)| map.get(&uid).map(|new| (*new, wait)))
+            .collect();
         let explore_last = std::mem::take(self.explore_last.get_mut());
         *self.explore_last.get_mut() = explore_last
             .into_iter()
@@ -4901,6 +4911,9 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        self.waited
+            .get_mut()
+            .retain(|_, (turn, _)| turn.saturating_add(1) >= g.turn);
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -5104,6 +5117,7 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
+            waited: self.waited.borrow().get(&uid).copied(),
             patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
         }
     }
@@ -5163,6 +5177,10 @@ impl BasicAi {
                 self.last_path_step_from.borrow_mut().remove(&uid);
             }
         }
+        match state.waited {
+            Some(wait) => self.waited.get_mut().insert(uid, wait),
+            None => self.waited.get_mut().remove(&uid),
+        };
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
         if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
@@ -6788,6 +6806,9 @@ impl BasicAi {
                     break;
                 }
                 took_a_turn = true;
+                if self.is_waiting(g, uid) {
+                    break;
+                }
             }
             if !took_a_turn {
                 self.hold_stood_down_unit(g, pid, uid);
@@ -7274,6 +7295,32 @@ impl BasicAi {
         true
     }
 
+    /// `next` on the unit's road costs more than it has left today, so it stays where it is and
+    /// goes on tomorrow: any other tile would only be nearer in a straight line. To whoever
+    /// sent it that is a step taken, and it keeps its errand. The loop over the unit's steps
+    /// ends there, by [`Self::is_waiting`].
+    ///
+    /// A rested unit can always pay for one step, so a night is enough. If it was not (a live
+    /// unit can have less Movement than we think it has), the unit does not wait there again.
+    pub(crate) fn waits_for_tomorrow(&self, g: &Game, uid: u32, next: Pos) -> bool {
+        let unit = &g.units[&uid];
+        if unit.moves_left <= 0.0 || g.step_movement_shortfall(uid, next).is_none() {
+            return false;
+        }
+        let mut waited = self.waited.borrow_mut();
+        if waited.get(&uid) == Some(&(g.turn.wrapping_sub(1), unit.pos)) {
+            return false;
+        }
+        waited.insert(uid, (g.turn, unit.pos));
+        true
+    }
+
+    /// Whether the unit has decided this turn to go on tomorrow from where it stands.
+    pub(crate) fn is_waiting(&self, g: &Game, uid: u32) -> bool {
+        let here = g.units.get(&uid).map(|unit| (g.turn, unit.pos));
+        here.is_some() && self.waited.borrow().get(&uid).copied() == here
+    }
+
     fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
         self.last_path_step_from
             .borrow()
@@ -7349,13 +7396,11 @@ impl BasicAi {
         let march = self.spreading_abroad(g, pid, uid, target, stop_range);
         let turn = g.turn;
         let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
-        // The road first: it is the one of fewest turns, over water or around it. Where its
-        // next step costs more than is left today, the unit waits for tomorrow: another tile
-        // would only be nearer in a straight line. What follows is for a road that is shut
-        // just now, or that there is not.
+        // The road first: it is the one of fewest turns, over water or around it. What
+        // follows is for a road that is shut just now, or that there is not.
         if let Some(next) = g.route_step(uid, target, stop_range) {
-            if g.step_movement_shortfall(uid, next).is_some() {
-                return false;
+            if self.waits_for_tomorrow(g, uid, next) {
+                return true;
             }
             if fresh(next) && g.can_move(uid, next) && self.path_move(g, pid, uid, next) {
                 return true;

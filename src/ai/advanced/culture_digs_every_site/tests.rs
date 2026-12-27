@@ -278,7 +278,9 @@ fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
     g.units.get_mut(&uid).unwrap().moves_left = 1.5;
     assert_eq!(g.route_step(uid, site, 0), Some(site), "a road exists");
     assert!(!g.can_move(uid, site), "this frame cannot pay for it");
-    assert!(!ai.dig_every_site_step(&mut g, 0, uid));
+    assert!(ai.dig_every_site_step(&mut g, 0, uid), "it waits");
+    assert!(ai.base.is_waiting(&g, uid));
+    assert_eq!(g.units[&uid].pos, origin);
     assert!(!ai.dig_dead_sites.contains_key(&site));
 
     g.turn += 1;

@@ -4100,11 +4100,13 @@ records a rules boundary and does not establish stronger play.
 
 A planned road was the one of fewest tiles, and the common march took the neighbour nearest its
 goal in a straight line. Now both take the road that arrives in the fewest turns, priced as the
-walk will be charged for it. Searches for the nearest of many places, dry roads and roads that
-avoid danger still count tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
+walk will be charged for it. A unit whose next step costs more than it has left today waits on
+its road and keeps its errand; that used to read as "no way there", and it was sent elsewhere.
+Searches for the nearest of many places, dry roads and roads that avoid danger still count
+tiles. The numbers are in `FIDELITY.md`, "The road of fewest turns".
 
 The engine before this change measures **17,518 decisions /
-`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **16,053 decisions /
-`0x00e1_f3f4_21aa_69c8`**. The legacy
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **15,985 decisions /
+`0x8a4e_2470_3329_9e4e`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

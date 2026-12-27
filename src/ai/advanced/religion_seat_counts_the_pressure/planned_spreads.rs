@@ -78,20 +78,25 @@ impl AdvancedAi {
         target: Pos,
         stop_range: i32,
     ) -> bool {
-        // The tile the march would open with: the closest legal neighbour that
-        // gains ground, dry land first, else the route's own first tile. Only
-        // read where a wasted turn is possible at all.
+        // The tile the march would open with: its road's, and where that is
+        // shut the closest legal neighbour that gains ground, dry land first.
+        // Only read where a wasted turn is possible at all.
         let next = self.spread_worth_taking_here(g, pid, uid).and_then(|_| {
             let here = g.units[&uid].pos;
-            g.nbrs(here)
-                .into_iter()
-                .filter(|to| g.wdist(*to, target) < g.wdist(here, target))
-                .filter(|to| g.can_move(uid, *to))
-                .min_by_key(|to| {
-                    let wet = g.map.get(*to).is_some_and(|tile| g.rules.is_water(tile));
-                    (wet, g.wdist(*to, target), *to)
-                })
-                .or_else(|| g.route_step(uid, target, stop_range))
+            let road = g.route_step(uid, target, stop_range);
+            if road.is_some_and(|to| g.step_movement_shortfall(uid, to).is_some()) {
+                return None;
+            }
+            road.filter(|to| g.can_move(uid, *to)).or_else(|| {
+                g.nbrs(here)
+                    .into_iter()
+                    .filter(|to| g.wdist(*to, target) < g.wdist(here, target))
+                    .filter(|to| g.can_move(uid, *to))
+                    .min_by_key(|to| {
+                        let wet = g.map.get(*to).is_some_and(|tile| g.rules.is_water(tile));
+                        (wet, g.wdist(*to, target), *to)
+                    })
+            })
         });
         next.is_some_and(|next| self.spreads_before_a_zone_ends_its_turn(g, pid, uid, next))
             || self.base.step_toward_range(g, pid, uid, target, stop_range)

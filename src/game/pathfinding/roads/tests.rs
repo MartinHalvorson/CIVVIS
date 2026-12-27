@@ -35,7 +35,10 @@ fn rest(g: &mut Game, uid: u32) {
 fn march(g: &mut Game, uid: u32, to: Pos) -> Option<u32> {
     let ai = BasicAi::new();
     for turn in 1..=60 {
-        while g.units[&uid].moves_left > 0.0 && ai.step_toward_range(g, 0, uid, to, 0) {}
+        while g.units[&uid].moves_left > 0.0
+            && ai.step_toward_range(g, 0, uid, to, 0)
+            && !ai.is_waiting(g, uid)
+        {}
         if g.units[&uid].pos == to {
             return Some(turn);
         }
@@ -155,11 +158,18 @@ fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
     g.units.get_mut(&uid).unwrap().moves_left = 1.0;
     let step = g.route_step(uid, to, 0).unwrap();
     assert!(g.map.tiles[&step].hills);
-    assert!(!BasicAi::new().step_toward_range(&mut g, 0, uid, to, 0));
+    let ai = BasicAi::new();
+    assert!(ai.step_toward_range(&mut g, 0, uid, to, 0));
+    assert!(ai.is_waiting(&g, uid));
     assert_eq!(g.units[&uid].pos, start, "it waits for tomorrow");
+    g.turn += 1;
+    let mut short = g.clone();
     rest(&mut g, uid);
-    assert!(BasicAi::new().step_toward_range(&mut g, 0, uid, to, 0));
+    assert!(ai.step_toward_range(&mut g, 0, uid, to, 0));
     assert_eq!(g.units[&uid].pos, step);
+    // A night that gave it no more Movement is no reason to wait for another.
+    assert!(!ai.step_toward_range(&mut short, 0, uid, to, 0));
+    assert!(!ai.is_waiting(&short, uid));
 }
 
 #[test]

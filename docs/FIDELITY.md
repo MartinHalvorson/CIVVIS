@@ -11705,7 +11705,7 @@ quickest road the rules allow:
 `Game::quickest_road` prices a step as `move` charges for it, and what a turn has left when the
 next step costs more is lost. Of two roads as quick it takes the one that leaves more Movement,
 then the one of fewer tiles. A unit whose next step costs more than it has left waits for the
-next turn. `route_distance` counts the tiles of that road, so it can be more than the fewest.
+next turn (`BasicAi::waits_for_tomorrow`), as a unit under a "move to" order does. `route_distance` counts the tiles of that road, so it can be more than the fewest.
 
 What still counts tiles: the nearest of many places (`route_step_to_any`, `first_route_step`),
 roads that keep dry or avoid danger, and `route_lengths`.

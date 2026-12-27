@@ -548,12 +548,15 @@ impl AdvancedAi {
         {
             return Some("the approach is temporarily deferred for a visible threat");
         }
-        // The route ignores what movement is left. Without a commitment, a step that cannot be
-        // taken now has to count as an objection, or the live game drops the target and picks
-        // it again. With one, the count of stalls decides.
+        // Without a commitment, a step that is shut now has to count as an objection, or the
+        // live game drops the target and picks it again. With one, the count of stalls
+        // decides. A step it has too little movement left for is taken tomorrow.
         let can_advance = target == current
-            || g.route_step(uid, target, 0)
-                .is_some_and(|next| !self.settler_target_hysteresis_on() || g.can_move(uid, next))
+            || g.route_step(uid, target, 0).is_some_and(|next| {
+                !self.settler_target_hysteresis_on()
+                    || g.can_move(uid, next)
+                    || g.step_movement_shortfall(uid, next).is_some()
+            })
             || self.settler_commit;
         if !can_advance {
             return Some("the route's next step is not legal this turn");
