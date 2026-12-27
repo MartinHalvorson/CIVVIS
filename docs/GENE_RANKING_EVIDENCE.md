@@ -150,9 +150,11 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `builders-repair-before-spending-charges` | off (unmeasured) | Opt-in gene `builders-repair-before-spending-charges`; see `advanced/builders_repair_before_spending_charges.rs`. | 1 \| 1 |
 | `military-engineers-rush-dams-barriers-and-rails` | off (unmeasured) | Opt-in gene `military-engineers-rush-dams-barriers-and-rails`: allow Armory cities to train Military Engineers for Flood Barrier / Dam / Aqueduct / Canal rushing and Steam Power Railroads; see `advanced/military_engineers_rush_dams_barriers_and_rails.rs`. | 1 \| 1 |
 | `near-home-walk-keeps-out-of-reach` | off (unmeasured) | Opt-in gene `near-home-walk-keeps-out-of-reach`: the walk to a site near home keeps off the tiles a raider in sight could take next turn; see `advanced/settler_founds_close_to_home.rs`. | 1 \| 1 |
 | `pop-fifteen-housing-lifts-the-multipliers` | off (unmeasured) | Opt-in gene `pop-fifteen-housing-lifts-the-multipliers`: price Sewer, Food Market, Shopping Mall, and high-Appeal Neighborhoods in core cities approaching Pop 10/13/15; see `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`. | 1 \| 1 |
+| `power-plants-preserve-war-oil` | off (unmeasured) | Opt-in gene `power-plants-preserve-war-oil`: preserve war Oil and high-adjacency Coal Industrial Zones when building or converting power plants; see `advanced/power_plants_preserve_war_oil.rs`. | 1 \| 1 |
 | `queue-production-cards` | off (unmeasured) | Opt-in gene `queue-production-cards`: use free policy changes to shorten Settler and land unit builds after the final queue choices. | 1 \| 1 |
 | `racer-names-the-likely-winner` | off (unmeasured) | Opt-in gene `racer-names-the-likely-winner`: a racing seat that cannot win World Leader casts its free vote for the likely winner; see `CivvisRacerLikelyWinner` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `racer-spends-its-idle-favor` | off (unmeasured) | Opt-in gene `racer-spends-its-idle-favor`: a seat racing for the Congress points spends its Favor on every resolution and repeats the vote that won one before; see `CivvisRacerIdleVotes` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
