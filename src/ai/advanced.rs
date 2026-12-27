@@ -60,6 +60,9 @@ mod defender_gold_outlasts_the_full_garrison;
 #[cfg(test)]
 mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
+/// `evangelize-picks-lane-and-housing-beliefs`: see
+/// `advanced/evangelize_picks_lane_and_housing_beliefs.rs`.
+mod evangelize_picks_lane_and_housing_beliefs;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
@@ -5869,6 +5872,11 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// Opt-in gene `evangelize-picks-lane-and-housing-beliefs`: upgrade
+    /// Apostle `EvangelizeBelief` scoring for Housing, Production, Amenities,
+    /// home defense, and Religion spread speed. See
+    /// `advanced/evangelize_picks_lane_and_housing_beliefs.rs`. Off by default.
+    evangelize_picks_lane_and_housing_beliefs: bool,
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -11842,6 +11850,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            evangelize_picks_lane_and_housing_beliefs: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,

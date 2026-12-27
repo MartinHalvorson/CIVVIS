@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `evangelize-picks-lane-and-housing-beliefs`; see
+        /// `advanced/evangelize_picks_lane_and_housing_beliefs.rs`.
+        evangelize_picks_lane_and_housing_beliefs => enable_evangelize_picks_lane_and_housing_beliefs, disable_evangelize_picks_lane_and_housing_beliefs;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.
