@@ -4505,6 +4505,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `lane-golden-dedications`: choose Golden and Heroic Age Dedications for
+    // the seat's actual victory lane (Wish You Were Here / Monumentality /
+    // Pen, Brush, and Voice for Culture; Heartbeat of Steam / Free Inquiry /
+    // Monumentality for Science; Reform the Coinage / Monumentality for
+    // Diplomacy) instead of Domination's To Arms! list. See
+    // `advanced/lane_golden_dedications.rs`.
+    Gene { tag: "lane-golden-dedications", field: "lane_golden_dedications", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_golden_dedications, disable: AdvancedAi::disable_lane_golden_dedications },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades
