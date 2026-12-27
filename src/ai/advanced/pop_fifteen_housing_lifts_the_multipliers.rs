@@ -322,7 +322,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-use crate::game::City;
+    use crate::game::City;
 
     fn core_campus_city_fixture(pop: i32) -> (Game, u32, Pos, Pos) {
         let mut g = Game::new_full(2, 24, 16, 42_964, 220, 0, false);
@@ -356,23 +356,21 @@ use crate::game::City;
                 g.cities.get_mut(&cap).unwrap().owned_tiles.push(p);
             }
         }
-        // Surround `breathtaking_site` with Mountains & Woods for Breathtaking Appeal (+4..+6).
+        // Surround `breathtaking_site` with Mountains for Breathtaking Appeal (+4..+6).
         for n in g.nbrs(breathtaking_site) {
-            if n != cap_pos
-                && n != campus_pos
-                && n != grim_site
-                && let Some(tile) = g.map.tiles.get_mut(&n)
-            {
+            if n == cap_pos || n == campus_pos || n == grim_site {
+                continue;
+            }
+            if let Some(tile) = g.map.tiles.get_mut(&n) {
                 tile.terrain = crate::name!("mountain");
             }
         }
-        // Surround `grim_site` with Marsh & Rainforest for Uninviting/Disgusting Appeal.
+        // Surround `grim_site` with Marsh for Uninviting/Disgusting Appeal.
         for n in g.nbrs(grim_site) {
-            if n != cap_pos
-                && n != campus_pos
-                && n != breathtaking_site
-                && let Some(tile) = g.map.tiles.get_mut(&n)
-            {
+            if n == cap_pos || n == campus_pos || n == breathtaking_site {
+                continue;
+            }
+            if let Some(tile) = g.map.tiles.get_mut(&n) {
                 tile.feature = Some(crate::name!("marsh"));
             }
         }
