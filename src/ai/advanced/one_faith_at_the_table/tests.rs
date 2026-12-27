@@ -46,13 +46,23 @@ fn one_computer_seat_plays_for_religion_beside_a_person() {
 }
 
 #[test]
+fn several_people_get_the_same_table() {
+    let mut g = table(6);
+    g.human_seats = [1, 4].into();
+    let (leave, stays) = split(&g);
+    assert_eq!((leave.len(), stays.len()), (3, 1));
+    let ai = opened(&g, stays[0]);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+}
+
+#[test]
 fn elsewhere_every_seat_may_found_one() {
     let every_seat = |g: &Game, why: &str| assert!(split(g).0.is_empty(), "{why}");
     let mut g = table(6);
     g.human_seats.clear();
     every_seat(&g, "nobody at the table");
-    g.human_seats = [0, 1].into();
-    every_seat(&g, "two people");
+    g.human_seats = [0, 1, 2].into();
+    every_seat(&g, "as many people as computers");
     let mut g = table(6);
     g.victory_conditions.religious = false;
     every_seat(&g, "Religion is closed");

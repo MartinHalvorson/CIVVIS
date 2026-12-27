@@ -282,7 +282,10 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         // A project below counts only for a running competition, so with none
         // there is no build list to read.
-        if !g.any_host_competition(pid) || !self.diplo_competition_claim_on(g) {
+        if !g.any_host_competition(pid)
+            || !self.diplo_competition_claim_on(g)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return None;
         }
         // One memo for the whole sweep; see `Game::query_memo`.
@@ -354,7 +357,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.diplo_competition_claim_on(g) || !competition_project(item) {
+        if !self.diplo_competition_claim_on(g)
+            || !competition_project(item)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return false;
         }
         g.cities
@@ -367,7 +373,9 @@ impl AdvancedAi {
     /// that finishes it soonest. Exact no-op with the gene off or for another
     /// target.
     pub(super) fn claim_diplo_competition(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.diplo_competition_claim_on(g) {
+        if !self.diplo_competition_claim_on(g)
+            || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);
