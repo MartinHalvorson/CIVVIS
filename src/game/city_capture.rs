@@ -15,6 +15,7 @@ use super::*;
 /// What passes to a city's new owner, and what does not. See `city_capture/handover.rs`.
 mod handover;
 mod league;
+mod shown_through_fog;
 
 impl Game {
     /// Begin a military conquest. Ownership changes immediately so the melee
@@ -416,6 +417,7 @@ impl Game {
         }
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.take_down_the_banner(cid);
         self.players[city.owner]
             .empty_roster_places
             .push(city.roster_place);
@@ -524,6 +526,7 @@ impl Game {
             state.wall_hp = 0;
         }
         self.palace_after_handover(cid, pid, had_palace);
+        self.show_the_new_owner(cid);
         self.invalidate_routing_paths();
         // The liberator's own soldiers go too.
         self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));
