@@ -182,7 +182,7 @@ fn magnus_provision_opens_pingala_spends_title_three_on_pingala() {
         2
     );
 
-    let mut on_g = two_city_board(3);
+    let mut on_g = two_city_board(2);
     let mut on = AdvancedAi::targeting(VictoryTarget::Science);
     on.enable_magnus_provision_opens_pingala();
     on.strategic_governors(&mut on_g, 0, &plan);
@@ -192,6 +192,11 @@ fn magnus_provision_opens_pingala_spends_title_three_on_pingala() {
             .contains("provision"),
         "Title 2 still unlocks Magnus Provision"
     );
+    // Title 3 arrives on a later turn once Magnus already holds Provision.
+    on_g.players[0]
+        .counters
+        .insert("district_governor_titles".into(), 3);
+    on.strategic_governors(&mut on_g, 0, &plan);
     assert!(
         on_g.players[0].governor_roster.contains_key("pingala"),
         "gene on appoints Pingala with Title 3 immediately after Magnus Provision"
@@ -201,12 +206,12 @@ fn magnus_provision_opens_pingala_spends_title_three_on_pingala() {
         "gene on protects Pingala from non-emergency Loyalty relocation"
     );
 
-    let mut five_g = two_city_board(5);
-    on.strategic_governors(&mut five_g, 0, &plan);
+    on_g.players[0]
+        .counters
+        .insert("district_governor_titles".into(), 5);
+    on.strategic_governors(&mut on_g, 0, &plan);
     assert_eq!(
-        five_g.players[0].governor_roster["pingala"]
-            .promotions
-            .len(),
+        on_g.players[0].governor_roster["pingala"].promotions.len(),
         2,
         "Titles 4-5 complete Pingala's Researcher and Connoisseur promotions"
     );
