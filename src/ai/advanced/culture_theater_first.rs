@@ -537,7 +537,7 @@ impl AdvancedAi {
             return;
         }
         let budget = BasicAi::FIRST_CAMPUS_MAX_TURNS;
-        let min_pop = super::campus_claims_the_free_slot::FREE_SLOT_CAMPUS_MIN_POP;
+        let min_pop = super::campus_claims_the_free_slot::FREE_SLOT_CAMPUS_MIN_POP();
         while campuses < 2 {
             let mut best: Option<(f64, u32, Item)> = None;
             for cid in g.player_city_ids(pid) {
@@ -713,7 +713,7 @@ impl AdvancedAi {
         if !self.theater_first_active()
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || plan.threatened_city.is_some()
-            || city.hp < CITY_MAX_HP
+            || city.hp < CITY_MAX_HP()
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || (player.gold_per_turn < 0.0
                 && player.gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64)

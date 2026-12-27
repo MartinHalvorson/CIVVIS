@@ -31,10 +31,14 @@
 use super::*;
 
 /// A displaced head that finishes within this many turns goes back.
-pub(crate) const NEAR_DONE_MAX_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NEAR_DONE_MAX_TURNS() -> f64 { crate::ai::knobs::f(1090, 2.0) }
 
 /// A city attacked within this many turns keeps its new head.
-const NEAR_DONE_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NEAR_DONE_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1089, 4) }
 
 impl AdvancedAi {
     /// The ordinary heads and Scythia's trained pairs before any writer runs.
@@ -99,7 +103,7 @@ impl AdvancedAi {
             return false;
         }
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY();
         let invested = g.item_invested_production(cid, head);
         if attacked || invested <= 0.0 || !g.can_produce(pid, cid, head) {
             return false;
@@ -108,7 +112,7 @@ impl AdvancedAi {
         if !turns.is_finite() {
             return false;
         }
-        let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS;
+        let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS();
         let finishing_pair = turns <= 3.0
             && Self::is_scythian_pair(g, pid, head)
             && g.players[pid].gold_per_turn >= 0.0
@@ -137,7 +141,7 @@ impl AdvancedAi {
                 continue;
             };
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY();
             let invested = g.item_invested_production(*cid, item);
             if current == *item
                 || attacked
@@ -149,7 +153,7 @@ impl AdvancedAi {
                 continue;
             }
             let turns = self.production_build_turns(g, pid, *cid, item);
-            let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS;
+            let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS();
             let finishing_pair = turns <= 3.0
                 && Self::is_scythian_pair(g, pid, item)
                 && g.players[pid].gold_per_turn >= 0.0

@@ -6,6 +6,8 @@
 //! Build time and projected production returned set the investment clock; the
 //! separately screened adaptive treatment retains its measured expression.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, ChainRung, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item};
 use crate::rules::{BuildingSpec, Yields};
@@ -142,7 +144,7 @@ impl AdvancedAi {
         if earning_turns <= 0.0 {
             return 0.0;
         }
-        (earning_turns * gain / cost.max(1.0)).clamp(0.0, 1.0)
+        (earning_turns * gain / cost.max(1.0)).kclamp(0.0, 1.0)
     }
 }
 

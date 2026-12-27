@@ -68,7 +68,7 @@ impl AdvancedAi {
         };
         let ours = g.military_power(pid);
         let theirs = self.steady_rival_power(g, rival).max(1.0);
-        if counter == GrandStrategy::Conquest && ours >= one_war::DECLARATION_EDGE_RATIO * theirs {
+        if counter == GrandStrategy::Conquest && ours >= one_war::DECLARATION_EDGE_RATIO() * theirs {
             return false;
         }
         think!(self.journal(), Strategy, Detail,
@@ -76,7 +76,7 @@ impl AdvancedAi {
             "diplomacy-lane-outlasts-the-denial: {points} Diplomatic Victory Points against the \
              next rival's {best_rival}; countering {} does not deny it (our {ours:.0} against \
              their {theirs:.0} steady, {:.1}x declares)",
-            g.players[rival].civ, one_war::DECLARATION_EDGE_RATIO);
+            g.players[rival].civ, one_war::DECLARATION_EDGE_RATIO());
         true
     }
 }

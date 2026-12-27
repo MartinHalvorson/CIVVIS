@@ -96,23 +96,33 @@ use crate::think;
 use crate::Pos;
 
 /// The staging ring: this far from the city while the train gathers.
-pub(super) const STAGING_NEAR: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STAGING_NEAR() -> i32 { crate::ai::knobs::i(1660, 3) }
 pub(super) const STAGING_FAR: i32 = 5;
 
 /// `declaration-waits-for-the-breaker`: the standard turns a staged
 /// declaration holds for a breaker on one objective before it goes ahead.
-pub(super) const DECLARATION_BREAKER_PATIENCE: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECLARATION_BREAKER_PATIENCE() -> u32 { crate::ai::knobs::u(411, 10) }
 /// `declaration-waits-for-the-breach`: a walled objective's budget must read
 /// its turns within this share of the force's endurance before the war opens
 /// — the margin the siege's own Stage -> Invest entry asks.
-pub(super) const DECLARATION_BREACH_SHARE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECLARATION_BREACH_SHARE() -> f64 { crate::ai::knobs::f(410, 0.8) }
 /// `unwalled-target-declares-into-the-strike`: the share of an unwalled
 /// objective's health the declaration turn's own blows must take.
-pub(super) const FIRST_STRIKE_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FIRST_STRIKE_SHARE() -> f64 { crate::ai::knobs::f(705, 0.5) }
 /// `unwalled-target-declares-into-the-strike`: standard turns a declaration
 /// holds on one unwalled objective for its first-turn strike before it goes
 /// ahead.
-pub(super) const FIRST_STRIKE_PATIENCE: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FIRST_STRIKE_PATIENCE() -> u32 { crate::ai::knobs::u(704, 10) }
 /// `declaration-waits-for-the-breach` and
 /// `unwalled-target-declares-into-the-strike`: standard turns in a row a
 /// declaration must go unheld before its hold's patience clock restarts. A
@@ -120,14 +130,22 @@ pub(super) const FIRST_STRIKE_PATIENCE: u32 = 10;
 /// civvis-20261006T065830Z (game 204) held on Eger from turn 137 to 148
 /// across a ten-turn patience, its budget dipping under the line on turns
 /// 143-144.
-pub(super) const DECLARATION_HOLD_RESET: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECLARATION_HOLD_RESET() -> u32 { crate::ai::knobs::u(413, 3) }
 /// A City Center strikes this far; nothing stands inside it before the
 /// train is staged.
-pub(super) const CITY_STRIKE_RANGE: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CITY_STRIKE_RANGE() -> i32 { crate::ai::knobs::i(301, 2) }
 /// A gun staging without a firing post must survive several enemy replies.
 /// One-turn lethal checks let a hostile city wear it down before it arrives.
-const STAGING_GUN_REPLY_TURNS: f64 = 3.0;
-const STAGING_GUN_HP_RESERVE: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STAGING_GUN_REPLY_TURNS() -> f64 { crate::ai::knobs::f(1659, 3.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STAGING_GUN_HP_RESERVE() -> f64 { crate::ai::knobs::f(1658, 20.0) }
 /// `staging-gun-trusts-its-escort`: a gun with at least this many of our
 /// land soldiers on or beside its next marching step budgets one reply turn
 /// of danger there, not [`STAGING_GUN_REPLY_TURNS`]. A raider that strikes
@@ -138,7 +156,9 @@ const STAGING_GUN_HP_RESERVE: f64 = 20.0;
 /// Babylon's catapults six to ten tiles out from turn 135 to 153 with
 /// "damage ready false"; civvis-20261004T040138Z (game 47) held Quebec
 /// City's at ten.
-pub(super) const STAGING_ESCORT_BODIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STAGING_ESCORT_BODIES() -> usize { crate::ai::knobs::z(1657, 2) }
 /// `staging-gun-trusts-its-escort-2`: the column a gun marches inside also
 /// escorts it. This many of our land soldiers within
 /// [`STAGING_COLUMN_REACH`] of the gun's next step earn the same one-reply
@@ -149,14 +169,20 @@ pub(super) const STAGING_ESCORT_BODIES: usize = 2;
 /// guns breaching its 200 walls in 3.0 turns; on 72% of those gun-turns at
 /// most one soldier stood beside the gun, and on 67% two or more stood within
 /// two tiles. The walls rose to 400 and the window closed.
-pub(super) const STAGING_COLUMN_BODIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STAGING_COLUMN_BODIES() -> usize { crate::ai::knobs::z(1655, 3) }
 /// See [`STAGING_COLUMN_BODIES`].
-pub(super) const STAGING_COLUMN_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STAGING_COLUMN_REACH() -> i32 { crate::ai::knobs::i(1656, 2) }
 /// `staging-gun-remembers-hostiles`: a sighting this many turns old or newer
 /// still prices a hostile on the Stage march. Older sightings scatter too
 /// widely to steer a gun by: a Cuirassier seen two turns ago reaches twelve
 /// tiles under the rule below.
-const REMEMBERED_STRIKER_TURNS: u32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REMEMBERED_STRIKER_TURNS() -> u32 { crate::ai::knobs::u(1368, 1) }
 
 /// `staging-gun-remembers-hostiles`: a hostile the seat saw this turn or last
 /// and can no longer see. It may stand anywhere within its movement for every
@@ -172,11 +198,17 @@ pub(super) struct RememberedStriker {
 }
 /// The bill is the defence within [`DEFENDER_RADIUS`] plus the city and its
 /// walls at [`WALL_STRENGTH_PER_100_HP`] a hundred, times this.
-pub(super) const BILL_MARGIN: f64 = 1.25;
-pub(super) const DEFENDER_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BILL_MARGIN() -> f64 { crate::ai::knobs::f(96, 1.25) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DEFENDER_RADIUS() -> i32 { crate::ai::knobs::i(423, 6) }
 pub(super) const WALL_STRENGTH_PER_100_HP: f64 = 10.0;
 /// Under this share of the bill the train falls back to the staging ring.
-pub(super) const ABORT_SHARE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ABORT_SHARE() -> f64 { crate::ai::knobs::f(1, 0.8) }
 /// `siege-holds-a-breach`: once the walls stand at or under this share of
 /// their full strength, the train falls back only under
 /// [`HELD_BREACH_ABORT_SHARE`] of the bill. Live King
@@ -184,10 +216,16 @@ pub(super) const ABORT_SHARE: f64 = 0.8;
 /// turn 162 with four engines at range; the train dropped to Stage, the
 /// engines walked back five to nine tiles, and the walls stood at 400 again
 /// by 170 (diagnosed by -60).
-pub(super) const HELD_BREACH_WALL_SHARE: f64 = 0.75;
-pub(super) const HELD_BREACH_ABORT_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HELD_BREACH_WALL_SHARE() -> f64 { crate::ai::knobs::f(808, 0.75) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HELD_BREACH_ABORT_SHARE() -> f64 { crate::ai::knobs::f(807, 0.5) }
 /// The health a spotter needs before it steps into sight of an unseen city.
-const SPOTTER_MIN_HP: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPOTTER_MIN_HP() -> i32 { crate::ai::knobs::i(1643, 60) }
 /// Consecutive short assessments before an invested train falls back. The
 /// bill counts every visible defender within [`DEFENDER_RADIUS`], so one unit
 /// walking into or out of sight swings it. Live King civvis-20261001T024402Z,
@@ -198,41 +236,65 @@ const SPOTTER_MIN_HP: i32 = 60;
 /// Tushpa (civvis-20261001T042554Z, turns 195-198) the force's endurance read
 /// 264, 10, 312 and 12 on consecutive turns, and every low reading dropped
 /// the train out of Invest.
-pub(super) const ABORT_PATIENCE: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ABORT_PATIENCE() -> u32 { crate::ai::knobs::u(0, 2) }
 /// Melee holds the ring rather than swinging at a wall above this fraction
 /// of its pool, unless a ram or tower stands beside the city.
 pub(super) const MELEE_WALL_FRACTION: f64 = 0.2;
 /// `breach-assault-closes-in`: how far off the ring a healthy melee unit is
 /// called in from.
-pub(super) const CLOSING_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CLOSING_REACH() -> i32 { crate::ai::knobs::i(316, 4) }
 /// `breach-assault`: a melee unit joins the assault only from this health.
-pub(super) const ASSAULT_MIN_HP: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ASSAULT_MIN_HP() -> i32 { crate::ai::knobs::i(69, 60) }
 /// ... and only when it keeps at least this much after the city's reply.
-pub(super) const ASSAULT_SURVIVOR_HP: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ASSAULT_SURVIVOR_HP() -> i32 { crate::ai::knobs::i(70, 25) }
 /// `breach-assault`: the assault opens when the force's blows can take the
 /// walls and the city within this many turns ...
-pub(super) const ASSAULT_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ASSAULT_TURNS() -> f64 { crate::ai::knobs::f(71, 2.0) }
 /// ... counting one turn of the city's heal.
-pub(super) const ASSAULT_HEAL: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ASSAULT_HEAL() -> f64 { crate::ai::knobs::f(68, 20.0) }
 /// `tower-assault`: the assault through a Siege Tower also opens when the
 /// force's blows, past the city's heal, take it within this many turns.
-pub(super) const STORM_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STORM_TURNS() -> f64 { crate::ai::knobs::f(1689, 3.0) }
 /// ... and the reserved taker joins only while it keeps this much after the
 /// city's reply, enough to still take the city when it falls.
-pub(super) const STORM_TAKER_SURVIVOR_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STORM_TAKER_SURVIVOR_HP() -> i32 { crate::ai::knobs::i(1688, 50) }
 /// A hostile this close to the city is a reliever at the ring.
-pub(super) const RELIEVER_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RELIEVER_RADIUS() -> i32 { crate::ai::knobs::i(1361, 3) }
 /// Expected damage over hit points before a shot is counted as a kill: the
 /// engine's roll is uniform on 0.8–1.2 of the centre.
 pub(super) const KILL_MARGIN: f64 = 1.15;
 /// Turns of an unsealed ring before the train reduces anyway, provided a
 /// shooter is already in range.
-pub(super) const INVEST_PATIENCE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn INVEST_PATIENCE() -> u32 { crate::ai::knobs::u(875, 3) }
 /// A siege record nobody has assessed for this many turns is dropped.
-const SIEGE_MEMORY: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_MEMORY() -> u32 { crate::ai::knobs::u(1606, 3) }
 /// The approach's margin over the expected reply on a post inside the
 /// city's strike ring.
-pub(super) const ENTRY_HP_MARGIN: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ENTRY_HP_MARGIN() -> f64 { crate::ai::knobs::f(627, 20.0) }
 /// Aircraft within this many tiles of the city count with the gathered force.
 pub(super) const MUSTER_FAR: i32 = STAGING_FAR + 3;
 /// A breaker this near the city counts as with the siege, since a staging gun
@@ -260,53 +322,81 @@ fn hostile_soldier_at(g: &Game, pid: usize, pos: Pos) -> bool {
 /// `bombers-open-the-siege-walls`: a bomber over a walled siege still kills a
 /// reliever this close to the besieged city when the kill is worth more than
 /// its wall strike.
-pub(super) const SIEGE_AIR_RELIEVER_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SIEGE_AIR_RELIEVER_RADIUS() -> i32 { crate::ai::knobs::i(1600, 3) }
 /// `bombers-open-the-siege-walls`: a hostile this close to any city of ours
 /// is a threat a bomber strikes before the siege walls.
-pub(super) const HOME_AIR_GUARD_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HOME_AIR_GUARD_RADIUS() -> i32 { crate::ai::knobs::i(836, 3) }
 /// `anvil`: a defender under this rotates into the city to heal, if the
 /// unit standing there is healthier by the margin.
-pub(super) const ANVIL_ROTATE_HP: i32 = 50;
-pub(super) const ANVIL_RELIEF_MARGIN: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ANVIL_ROTATE_HP() -> i32 { crate::ai::knobs::i(55, 50) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ANVIL_RELIEF_MARGIN() -> i32 { crate::ai::knobs::i(54, 25) }
 /// A hostile within this of the city keeps the ring manned.
 pub(super) const ANVIL_HOSTILE_RADIUS: i32 = 6;
 /// Front tiles the anvil mans, at most.
-const ANVIL_FRONT_TILES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ANVIL_FRONT_TILES() -> usize { crate::ai::knobs::z(53, 3) }
 /// A group farther than this from the objective is not on it.
-const OBJECTIVE_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OBJECTIVE_REACH() -> i32 { crate::ai::knobs::i(1119, 8) }
 /// `siege-needs-a-breaker`: shooters alone are the breaker when their
 /// expected wall damage brings the walls down within this many turns. Live
 /// King civvis-20261003T135713Z: Archers took Kwadukuza's Ancient Walls from
 /// 100 to 26 in a dozen turns at about ten a shot, while Crossbows against its
 /// Medieval Walls did five or six a shot and 200 walls stood.
-pub(super) const SHOOTER_BREACH_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHOOTER_BREACH_TURNS() -> f64 { crate::ai::knobs::f(1594, 6.0) }
 /// `siege-needs-a-breaker`: a train at least this many times its bill
 /// gives its shooters [`SHOOTER_BREACH_TURNS_DOMINANT`] to breach. Live King
 /// civvis-20261004T025448Z (game 45) outgunned Nubia four to seven times and
 /// held its walled sieges for a gun that never came.
-pub(super) const DOMINANT_BILL_SHARE: f64 = 2.5;
-pub(super) const SHOOTER_BREACH_TURNS_DOMINANT: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DOMINANT_BILL_SHARE() -> f64 { crate::ai::knobs::f(468, 2.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHOOTER_BREACH_TURNS_DOMINANT() -> f64 { crate::ai::knobs::f(1595, 12.0) }
 /// `siege-needs-a-breaker`: how far a ram or tower walks to join a siege.
-const BREACH_SUPPORT_REACH: i32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_SUPPORT_REACH() -> i32 { crate::ai::knobs::i(148, 15) }
 /// `siege-needs-a-breaker`: a gun this close to a walled city, or a city of
 /// ours this close building one, is a breaker on its way. The reach
 /// `domination_siege_train_mobilizing` already reads a walled target's
 /// train by.
-const BREAKER_COMING_REACH: i32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREAKER_COMING_REACH() -> i32 { crate::ai::knobs::i(158, 24) }
 /// `siege-needs-a-breaker`: standard turns a capture may wait on a breaker
 /// before the ledger's stand-down clocks run again. Live King
 /// civvis-20261003T145118Z (game 41)'s guns took about sixteen Online turns
 /// to reach a walled siege; thirty standard turns is twenty Online ones.
-pub(super) const BREAKER_WAIT_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_WAIT_TURNS() -> u32 { crate::ai::knobs::u(168, 30) }
 /// `siege-needs-a-breaker`: standard turns a breaker on its way may go
 /// without coming nearer before it no longer counts as coming. Live King
 /// civvis-20261004T025448Z (game 45): a lone Catapult hovered eight to
 /// fourteen tiles from Napata from turn 90 to 105, struck to 26 hp, while
 /// the capture was held "for a wall-breaker on its way" every turn.
-pub(super) const BREAKER_STALL_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_STALL_TURNS() -> u32 { crate::ai::knobs::u(167, 5) }
 /// `siege-needs-a-breaker`: a gun in production counts as coming only when
 /// it finishes within this many standard turns.
-pub(super) const BREAKER_BUILD_TURNS: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_BUILD_TURNS() -> u32 { crate::ai::knobs::u(154, 8) }
 
 /// `siege-needs-a-breaker`: one run of breakerless holds before a walled
 /// city, kept by the city's position (stable through a live rebuild's id
@@ -429,9 +519,9 @@ impl CityView {
 /// blows take the city's health alone within [`ASSAULT_TURNS`] counting one
 /// turn of heal, or past the heal within [`STORM_TURNS`].
 fn tower_assault_pays(volley: f64, city: &CityView) -> bool {
-    let to_take = f64::from(city.hp) + ASSAULT_HEAL;
-    volley * ASSAULT_TURNS >= to_take
-        || (volley > ASSAULT_HEAL && f64::from(city.hp) / (volley - ASSAULT_HEAL) <= STORM_TURNS)
+    let to_take = f64::from(city.hp) + ASSAULT_HEAL();
+    volley * ASSAULT_TURNS() >= to_take
+        || (volley > ASSAULT_HEAL() && f64::from(city.hp) / (volley - ASSAULT_HEAL()) <= STORM_TURNS())
 }
 
 /// `siege-needs-a-breaker`: walls a melee blow opens — none at all, or at or
@@ -494,7 +584,7 @@ fn nearest_breaker(g: &Game, pid: usize, city: &CityView) -> i32 {
                 && (land_gun(g, unit.kind) || breach_support_works(g, unit.id, city.id))
         })
         .map(|unit| g.wdist(unit.pos, city.pos))
-        .filter(|distance| *distance <= BREAKER_COMING_REACH)
+        .filter(|distance| *distance <= BREAKER_COMING_REACH())
         .min()
         .unwrap_or(i32::MAX)
 }
@@ -635,7 +725,7 @@ impl AdvancedAi {
             // An unheld turn or two keeps the clock; DECLARATION_HOLD_RESET
             // in a row restart it.
             if g.turn.saturating_sub(self.first_strike_seen)
-                >= g.standard_duration(DECLARATION_HOLD_RESET)
+                >= g.standard_duration(DECLARATION_HOLD_RESET())
             {
                 self.first_strike_hold = None;
             }
@@ -646,7 +736,7 @@ impl AdvancedAi {
         }
         self.first_strike_seen = g.turn;
         self.first_strike_hold.is_some_and(|(_, since)| {
-            g.turn.saturating_sub(since) < g.standard_duration(FIRST_STRIKE_PATIENCE)
+            g.turn.saturating_sub(since) < g.standard_duration(FIRST_STRIKE_PATIENCE())
         })
     }
 
@@ -789,7 +879,7 @@ impl AdvancedAi {
             // the clock; DECLARATION_HOLD_RESET in a row restart it.
             let keep = self.declaration_waits_for_the_breach
                 && g.turn.saturating_sub(self.declaration_hold_seen)
-                    < g.standard_duration(DECLARATION_HOLD_RESET);
+                    < g.standard_duration(DECLARATION_HOLD_RESET());
             if !keep {
                 self.declaration_breaker_hold = None;
             }
@@ -809,7 +899,7 @@ impl AdvancedAi {
         }
         holdable
             && self.declaration_breaker_hold.is_some_and(|(_, since)| {
-                g.turn.saturating_sub(since) < g.standard_duration(DECLARATION_BREAKER_PATIENCE)
+                g.turn.saturating_sub(since) < g.standard_duration(DECLARATION_BREAKER_PATIENCE())
             })
     }
 }
@@ -993,12 +1083,12 @@ fn siege_bill(g: &Game, pid: usize, city: &CityView) -> f64 {
                 && g.rules.units[unit.kind].class == "military"
                 && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                 && g.unit_visible_to(unit.id, pid)
-                && g.wdist(unit.pos, city.pos) <= DEFENDER_RADIUS
+                && g.wdist(unit.pos, city.pos) <= DEFENDER_RADIUS()
         })
         .map(|unit| effective_strength(g.unit_strength(unit, true), unit.hp))
         .sum();
     let walls = f64::from(city.wall_hp) / 100.0 * WALL_STRENGTH_PER_100_HP;
-    (defenders + g.city_strength(city.id) + walls) * BILL_MARGIN
+    (defenders + g.city_strength(city.id) + walls) * BILL_MARGIN()
 }
 
 /// How many of the city's passable neighbours are held or covered — the
@@ -1254,7 +1344,7 @@ fn anvil_orders_for(
         .then(|| {
             land.iter()
                 .copied()
-                .filter(|uid| g.units[uid].hp < ANVIL_ROTATE_HP)
+                .filter(|uid| g.units[uid].hp < ANVIL_ROTATE_HP())
                 .min_by_key(|uid| (g.units[uid].hp, *uid))
         })
         .flatten();
@@ -1262,7 +1352,7 @@ fn anvil_orders_for(
         posts.insert(w, city.pos);
         taken.insert(city.pos);
         if let Some(c) = occupant.filter(|c| *c != w) {
-            if g.units[&c].hp >= g.units[&w].hp + ANVIL_RELIEF_MARGIN {
+            if g.units[&c].hp >= g.units[&w].hp + ANVIL_RELIEF_MARGIN() {
                 let relieved = g.units[&w].pos;
                 posts.insert(c, relieved);
                 taken.insert(relieved);
@@ -1304,7 +1394,7 @@ fn anvil_orders_for(
         .iter()
         .copied()
         .filter(|pos| !taken.contains(pos))
-        .take(ANVIL_FRONT_TILES.min(melee.len()))
+        .take(ANVIL_FRONT_TILES().min(melee.len()))
         .collect();
     for tile in front {
         let Some(pick) = melee.iter().copied().min_by_key(|uid| {
@@ -1374,12 +1464,16 @@ fn anvil_orders_for(
 
 /// `gun-queues-behind-the-column`: the share of a gun's health the reply
 /// at a queue step may reach.
-const QUEUE_DANGER_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn QUEUE_DANGER_SHARE() -> f64 { crate::ai::knobs::f(1290, 0.5) }
 /// `gun-queue-follows-the-road`: how many tiles longer than the hex distance
 /// a gun's route to its post may run and still be followed by the queue
 /// step. The traced detours ran one to three tiles round terrain or our own
 /// column; a post much further by road than by air is a post to re-plan.
-const ROAD_DETOUR_SLACK: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROAD_DETOUR_SLACK() -> usize { crate::ai::knobs::z(1391, 4) }
 
 /// `gun-queue-follows-the-road`: whether the city at `city_pos` can strike
 /// nobody: no standing wall and no walled, unpillaged Encampment of its own
@@ -1401,7 +1495,9 @@ fn city_cannot_strike(g: &Game, city_pos: Pos) -> bool {
 /// crosses another ring tile, and the mover can never fulfill that order.
 /// How much longer, in steps, a dry-land march may be than the ordinary
 /// route before a land unit takes the ordinary (embarking) one instead.
-const DRY_MARCH_SLACK: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DRY_MARCH_SLACK() -> usize { crate::ai::knobs::z(489, 8) }
 
 /// The next step of a land unit's march toward `to`: over dry land while a
 /// dry route exists no more than twice the ordinary route's length (and
@@ -1433,7 +1529,7 @@ pub(super) fn dry_march_step(g: &Game, uid: u32, to: Pos, range: i32) -> Option<
     let ordinary_len = g.route_distance(uid, to, range).unwrap_or(usize::MAX / 4);
     let limit = ordinary_len
         .saturating_mul(2)
-        .max(ordinary_len.saturating_add(DRY_MARCH_SLACK))
+        .max(ordinary_len.saturating_add(DRY_MARCH_SLACK()))
         .min(64);
     // A dry road no longer than the ordinary route means the ordinary route
     // keeps to land already: keep its step and its tie-breaking.
@@ -1817,7 +1913,7 @@ fn siege_posts_reaching(
         }
     }
 
-    let hostiles: Vec<Pos> = hostiles_near(g, pid, city.pos, OBJECTIVE_REACH)
+    let hostiles: Vec<Pos> = hostiles_near(g, pid, city.pos, OBJECTIVE_REACH())
         .into_iter()
         .filter(|pos| *pos != city.pos)
         .collect();
@@ -1841,7 +1937,7 @@ fn siege_posts_reaching(
     let third_exposed = |pos: Pos| {
         third
             .iter()
-            .any(|source| g.wdist(*source, pos) <= CITY_STRIKE_RANGE)
+            .any(|source| g.wdist(*source, pos) <= CITY_STRIKE_RANGE())
     };
     let mut fire_taken: BTreeSet<Pos> = BTreeSet::new();
     for uid in guns {
@@ -2437,7 +2533,7 @@ impl AdvancedAi {
             }
             plan.target_city
                 .and_then(enemy_city)
-                .filter(|cid| g.wdist(group.anchor, g.cities[cid].pos) <= OBJECTIVE_REACH)
+                .filter(|cid| g.wdist(group.anchor, g.cities[cid].pos) <= OBJECTIVE_REACH())
         })
     }
 
@@ -2662,18 +2758,18 @@ impl AdvancedAi {
             return false;
         };
         if g.turn.saturating_sub(wait.last) > 1
-            || g.turn.saturating_sub(wait.since) > g.standard_duration(BREAKER_WAIT_TURNS)
+            || g.turn.saturating_sub(wait.since) > g.standard_duration(BREAKER_WAIT_TURNS())
         {
             return false;
         }
         // On its way: one has come nearer within BREAKER_STALL_TURNS. A gun
         // that stands off — driven back, healing, boxed in — is not coming.
-        let closing = wait.nearest <= BREAKER_COMING_REACH
-            && g.turn.saturating_sub(wait.nearest_turn) <= g.standard_duration(BREAKER_STALL_TURNS);
+        let closing = wait.nearest <= BREAKER_COMING_REACH()
+            && g.turn.saturating_sub(wait.nearest_turn) <= g.standard_duration(BREAKER_STALL_TURNS());
         // Or nearly built in a city of ours within reach.
         let building = g.cities.values().any(|own| {
             own.owner == pid
-                && g.wdist(own.pos, city.pos) <= BREAKER_COMING_REACH
+                && g.wdist(own.pos, city.pos) <= BREAKER_COMING_REACH()
                 && own.queue.first().is_some_and(|item| {
                     let crate::game::Item::Unit { unit } = item else {
                         return false;
@@ -2683,7 +2779,7 @@ impl AdvancedAi {
                     }
                     let left = (g.item_cost_for_city(pid, own.id, item) - own.production).max(0.0);
                     let rate = g.city_yields(own.id).production.max(0.1);
-                    left / rate <= f64::from(g.standard_duration(BREAKER_BUILD_TURNS))
+                    left / rate <= f64::from(g.standard_duration(BREAKER_BUILD_TURNS()))
                 })
         });
         closing || building
@@ -2709,7 +2805,7 @@ impl AdvancedAi {
         };
         siege.stage == SiegeStage::Stage
             && g.turn.saturating_sub(siege.assessed) <= 1
-            && g.turn.saturating_sub(siege.entered) <= g.standard_duration(BREAKER_WAIT_TURNS)
+            && g.turn.saturating_sub(siege.entered) <= g.standard_duration(BREAKER_WAIT_TURNS())
             && g.units.values().any(|unit| {
                 let spec = &g.rules.units[unit.kind];
                 unit.owner == pid
@@ -2763,7 +2859,7 @@ impl AdvancedAi {
         radius: i32,
     ) -> BreachReading {
         let mut reading = BreachReading {
-            horizon: SHOOTER_BREACH_TURNS,
+            horizon: SHOOTER_BREACH_TURNS(),
             ..BreachReading::default()
         };
         // `siege-counts-posted-shooters`: see `shooter_hits_walls`.
@@ -2859,7 +2955,7 @@ impl AdvancedAi {
                     && g.is_at_war(pid, city.owner)
                     && !walls_open_to_melee(city)
                     && breach_support_works(g, uid, city.id)
-                    && g.wdist(unit.pos, city.pos) <= BREACH_SUPPORT_REACH
+                    && g.wdist(unit.pos, city.pos) <= BREACH_SUPPORT_REACH()
             })
         };
         let city = self
@@ -2963,7 +3059,7 @@ impl AdvancedAi {
             .min_by_key(|pos| (g.wdist(here, *pos), *pos))?;
         let next = march_step(g, uid, goal, 0).filter(|next| {
             g.can_move(uid, *next)
-                && (g.wdist(*next, city.pos) > CITY_STRIKE_RANGE
+                && (g.wdist(*next, city.pos) > CITY_STRIKE_RANGE()
                     || g.unit_ids_at(*next).iter().any(|id| {
                         g.units[id].owner == pid
                             && g.rules.units[g.units[id].kind].class == "military"
@@ -3021,7 +3117,7 @@ impl AdvancedAi {
             return;
         };
         self.sieges
-            .retain(|_, siege| siege.assessed.saturating_add(SIEGE_MEMORY) >= turn);
+            .retain(|_, siege| siege.assessed.saturating_add(SIEGE_MEMORY()) >= turn);
         self.reserved_units
             .retain(|uid| g.units.get(uid).is_some_and(|unit| unit.owner == pid));
         let arena = g.is_arena();
@@ -3078,8 +3174,8 @@ impl AdvancedAi {
             // `stage-reads-the-muster-breakers`: a closed muster's guns.
             let mut reading = self.breach_reading_within(g, pid, &city, &force, STAGING_FAR);
             reading.air_walls = self.air_breach_walls(g, pid, cid);
-            if strength >= DOMINANT_BILL_SHARE * bill {
-                reading.horizon = SHOOTER_BREACH_TURNS_DOMINANT;
+            if strength >= DOMINANT_BILL_SHARE() * bill {
+                reading.horizon = SHOOTER_BREACH_TURNS_DOMINANT();
             }
             reading
         });
@@ -3174,9 +3270,9 @@ impl AdvancedAi {
             .filter(|_| {
                 self.siege_goes_on_the_forecast && assault_forecast::forecast_goes_and_holds()
             })
-            .map(|reading| reading.within(assault_forecast::GO_HORIZON));
-        let forecast_go = go_reading.is_some_and(|p| p >= assault_forecast::GO_P);
-        let forecast_holds = go_reading.is_some_and(|p| p >= assault_forecast::HOLD_P);
+            .map(|reading| reading.within(assault_forecast::GO_HORIZON()));
+        let forecast_go = go_reading.is_some_and(|p| p >= assault_forecast::GO_P());
+        let forecast_holds = go_reading.is_some_and(|p| p >= assault_forecast::HOLD_P());
         if forecast_go && !arena {
             // See `advanced/landing_siege_keeps_the_war.rs`.
             self.note_landing_siege(g.turn, city.pos);
@@ -3258,11 +3354,11 @@ impl AdvancedAi {
             // running assault; only a deep shortfall abandons it.
             let held_breach = self.siege_holds_a_breach
                 && city.wall_max > 0
-                && f64::from(city.wall_hp) <= HELD_BREACH_WALL_SHARE * f64::from(city.wall_max);
+                && f64::from(city.wall_hp) <= HELD_BREACH_WALL_SHARE() * f64::from(city.wall_max);
             let abort_share = if held_breach {
-                HELD_BREACH_ABORT_SHARE
+                HELD_BREACH_ABORT_SHARE()
             } else {
-                ABORT_SHARE
+                ABORT_SHARE()
             };
             let abort_reading = invested
                 && !restored
@@ -3280,7 +3376,7 @@ impl AdvancedAi {
                 // landed, not a running assault: there is no dip to ride out,
                 // so reopening it never bypasses the abort gate.
                 let since = *record.short_since.get_or_insert(turn);
-                if previous == SiegeStage::Hold || turn.saturating_sub(since) + 1 >= ABORT_PATIENCE
+                if previous == SiegeStage::Hold || turn.saturating_sub(since) + 1 >= ABORT_PATIENCE()
                 {
                     stage = SiegeStage::Stage;
                 }
@@ -3304,7 +3400,7 @@ impl AdvancedAi {
                     forecast_go_order = !stock && open_go.is_none() && forecast_go;
                 }
                 SiegeStage::Invest => {
-                    let patience = turn.saturating_sub(record.entered) >= INVEST_PATIENCE;
+                    let patience = turn.saturating_sub(record.entered) >= INVEST_PATIENCE();
                     if (ring > 0 && sealed == ring) || (patience && shooter_in_range) {
                         stage = SiegeStage::Reduce;
                     }
@@ -3437,14 +3533,14 @@ impl AdvancedAi {
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
             let p = go_reading.unwrap_or(0.0) * 100.0;
-            let horizon = assault_forecast::GO_HORIZON;
+            let horizon = assault_forecast::GO_HORIZON();
             if forecast_go_order {
                 think!(self.journal(), Military, Decision,
                     "Siege of {name}: the forecast goes";
                     "siege-goes-on-the-forecast: {p:.0}% to take it within {horizon} turns, at or over {:.0}%, \
                      so neither the bill ({staged:.0} staged of {bill:.0}), the breaker hold ({no_breaker}) nor the \
                      damage budget (ready {damage_entry_ready}) holds the train",
-                    assault_forecast::GO_P * 100.0;
+                    assault_forecast::GO_P() * 100.0;
                     city.pos);
             } else {
                 think!(self.journal(), Military, Decision,
@@ -3452,7 +3548,7 @@ impl AdvancedAi {
                     "siege-goes-on-the-forecast: {p:.0}% to take it within {horizon} turns, at or over {:.0}%, \
                      so the abort ({strength:.0} strength against a bill of {bill:.0}, breaker hold {no_breaker}, \
                      damage can continue {damage_can_continue}) does not pull it back",
-                    assault_forecast::HOLD_P * 100.0;
+                    assault_forecast::HOLD_P() * 100.0;
                     city.pos);
             }
         }
@@ -3608,7 +3704,7 @@ impl AdvancedAi {
                         && spec.class == "military"
                         && spec.domain.as_deref().is_none_or(|domain| domain == "land")
                         && !g.is_embarked(unit)
-                        && unit.hp >= SPOTTER_MIN_HP
+                        && unit.hp >= SPOTTER_MIN_HP()
                         && unit.moves_left > 0.0
                         && g.wdist(unit.pos, city.pos) <= STAGING_FAR
                 })
@@ -3703,8 +3799,8 @@ impl AdvancedAi {
         // `staging-gun-reads-the-shared-danger`: the field above is shared,
         // and the readings below take the share. See `stage_gun_danger`.
         let shared_stage = self.staging_gun_reads_the_shared_danger && self.shared_danger;
-        let gun_risk_limit = (f64::from(g.units[&uid].hp) - STAGING_GUN_HP_RESERVE).max(0.0)
-            / STAGING_GUN_REPLY_TURNS;
+        let gun_risk_limit = (f64::from(g.units[&uid].hp) - STAGING_GUN_HP_RESERVE()).max(0.0)
+            / STAGING_GUN_REPLY_TURNS();
         // `staging-gun-trusts-its-escort`: see `STAGING_ESCORT_BODIES`. The
         // board is a parameter, not a capture, so the step may still move the
         // unit while the limit is in scope.
@@ -3731,16 +3827,16 @@ impl AdvancedAi {
                 .filter(|id| soldier(id))
                 .count();
             let column = || {
-                g.wdisk(pos, STAGING_COLUMN_REACH)
+                g.wdisk(pos, STAGING_COLUMN_REACH())
                     .into_iter()
                     .flat_map(|n| g.unit_ids_at(n).iter().copied())
                     .filter(|id| soldier(id))
                     .count()
             };
-            let escorted = escorts >= STAGING_ESCORT_BODIES
-                || (reads_the_column && column() >= STAGING_COLUMN_BODIES);
+            let escorted = escorts >= STAGING_ESCORT_BODIES()
+                || (reads_the_column && column() >= STAGING_COLUMN_BODIES());
             if trusts_escort && escorted {
-                (f64::from(g.units[&uid].hp) - STAGING_GUN_HP_RESERVE).max(0.0)
+                (f64::from(g.units[&uid].hp) - STAGING_GUN_HP_RESERVE()).max(0.0)
             } else {
                 gun_risk_limit
             }
@@ -3770,7 +3866,7 @@ impl AdvancedAi {
                     .nbrs(here)
                     .into_iter()
                     .filter(|pos| {
-                        g.can_move(uid, *pos) && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE
+                        g.can_move(uid, *pos) && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE()
                     })
                     .map(|pos| {
                         (
@@ -3791,7 +3887,7 @@ impl AdvancedAi {
                 return self.base.fortify_or_stop(g, pid, uid);
             }
         }
-        if distance <= CITY_STRIKE_RANGE {
+        if distance <= CITY_STRIKE_RANGE() {
             let mut best: Pick<BackOffKey> = None;
             for pos in g.nbrs(here) {
                 let away = g.wdist(pos, city.pos);
@@ -3806,7 +3902,7 @@ impl AdvancedAi {
                     .count() as i32;
                 let key = (
                     !self.step_is_lethal(g, pid, uid, pos),
-                    away.min(STAGING_NEAR),
+                    away.min(STAGING_NEAR()),
                     friends,
                     Reverse(pos),
                 );
@@ -3822,7 +3918,7 @@ impl AdvancedAi {
         if distance > STAGING_FAR {
             let marched = march_step(g, uid, city.pos, STAGING_FAR);
             if let Some(next) = marched
-                .filter(|pos| g.can_move(uid, *pos) && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE)
+                .filter(|pos| g.can_move(uid, *pos) && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE())
             {
                 // `staging-column-passes-through`: a march step that brings
                 // the unit no nearer is the router going round one of ours
@@ -3879,7 +3975,7 @@ impl AdvancedAi {
                             .into_iter()
                             .filter(|pos| {
                                 g.can_move(uid, *pos)
-                                    && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE
+                                    && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE()
                                     && g.wdist(*pos, city.pos) <= distance
                             })
                             .map(|pos| (g.wdist(pos, city.pos), risk_at(g, pos), pos))
@@ -3903,7 +3999,7 @@ impl AdvancedAi {
                 if self.march_uses_its_moves {
                     let goals: HashSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
                     let outside_and_safe = |g: &Game, pos: Pos, _: &[Pos]| {
-                        g.wdist(pos, city.pos) > CITY_STRIKE_RANGE
+                        g.wdist(pos, city.pos) > CITY_STRIKE_RANGE()
                             && gun_danger.as_mut().is_none_or(|field| {
                                 let seen = stage_gun_danger(field, pos, uid, shared_stage);
                                 let risk = if remembers {
@@ -4045,14 +4141,14 @@ impl AdvancedAi {
                 &mut wall
             } else if soldier
                 && g.cities.values().any(|city| {
-                    city.owner == pid && g.wdist(city.pos, target) <= HOME_AIR_GUARD_RADIUS
+                    city.owner == pid && g.wdist(city.pos, target) <= HOME_AIR_GUARD_RADIUS()
                 })
             {
                 &mut guard
             } else if soldier
                 && walled
                     .iter()
-                    .any(|(_, pos)| g.wdist(*pos, target) <= SIEGE_AIR_RELIEVER_RADIUS)
+                    .any(|(_, pos)| g.wdist(*pos, target) <= SIEGE_AIR_RELIEVER_RADIUS())
             {
                 &mut reliever
             } else {
@@ -4114,10 +4210,10 @@ impl AdvancedAi {
         if let Some(acted) = self.siege_blow(g, pid, uid, city, plan, false) {
             return acted;
         }
-        if distance > CITY_STRIKE_RANGE {
-            let dry = dry_march_step(g, uid, city.pos, CITY_STRIKE_RANGE);
+        if distance > CITY_STRIKE_RANGE() {
+            let dry = dry_march_step(g, uid, city.pos, CITY_STRIKE_RANGE());
             if let Some(next) = dry
-                .or_else(|| g.route_step(uid, city.pos, CITY_STRIKE_RANGE))
+                .or_else(|| g.route_step(uid, city.pos, CITY_STRIKE_RANGE()))
                 .filter(|pos| g.can_move(uid, *pos) && !self.step_is_lethal(g, pid, uid, *pos))
             {
                 // `siege-members-use-their-moves`: walk as far toward the
@@ -4126,7 +4222,7 @@ impl AdvancedAi {
                 // router's. Not on a dry road round the water.
                 if self.siege_members_use_their_moves && dry.is_none() {
                     if let Some(acted) =
-                        self.member_walk(g, pid, uid, city, CITY_STRIKE_RANGE, next)
+                        self.member_walk(g, pid, uid, city, CITY_STRIKE_RANGE(), next)
                     {
                         return acted;
                     }
@@ -4157,9 +4253,9 @@ impl AdvancedAi {
             .filter(|pos| *pos != city.pos)
             .collect();
         let outside = |g: &Game, pos: Pos, path: &[Pos]| {
-            g.wdist(pos, city.pos) > CITY_STRIKE_RANGE
+            g.wdist(pos, city.pos) > CITY_STRIKE_RANGE()
                 && path.iter().all(|tile| {
-                    g.wdist(*tile, city.pos) > CITY_STRIKE_RANGE
+                    g.wdist(*tile, city.pos) > CITY_STRIKE_RANGE()
                         && !g.rules.is_water(&g.map.tiles[tile])
                 })
         };
@@ -4326,7 +4422,7 @@ impl AdvancedAi {
                     think!(self.journal(), Military, Decision,
                         "Siege of {}: the {} holds off the capture", g.cities[&city.id].name, unit.kind;
                         "a hostile that can retake it stands within two tiles and fewer than {} of ours could end the turn beside it",
-                        capture_hold::CAPTURE_ESCORTS;
+                        capture_hold::CAPTURE_ESCORTS();
                         city.pos);
                 }
                 holdable
@@ -4424,7 +4520,7 @@ impl AdvancedAi {
         }
         if unit.attacks_left <= 0
             || unit.moves_left <= 0.0
-            || unit.hp < ASSAULT_MIN_HP
+            || unit.hp < ASSAULT_MIN_HP()
             || g.is_embarked(&unit)
             || !g.melee_order_is_legal(pid, uid, city.pos)
         {
@@ -4449,9 +4545,9 @@ impl AdvancedAi {
             .get(&city.id)
             .is_some_and(|siege| siege.taker == Some(uid));
         let floor = if taker {
-            STORM_TAKER_SURVIVOR_HP
+            STORM_TAKER_SURVIVOR_HP()
         } else {
-            ASSAULT_SURVIVOR_HP
+            ASSAULT_SURVIVOR_HP()
         };
         let captured_in_after = after.cities.get(&city.id).is_some_and(|c| c.owner == pid);
         // `elimination-waits-on-the-clock`: see `elimination_holds_city`.
@@ -4519,14 +4615,14 @@ impl AdvancedAi {
             city.owner != pid
                 && after.is_at_war(pid, city.owner)
                 && city.wall_hp > 0
-                && after.wdist(city.pos, tile) <= CITY_STRIKE_RANGE + 3
+                && after.wdist(city.pos, tile) <= CITY_STRIKE_RANGE() + 3
         });
         if !threat_near {
             return false;
         }
         let reply = self.approach_danger(after, pid, tile, uid);
         let min_left = if taker {
-            f64::from(ASSAULT_SURVIVOR_HP)
+            f64::from(ASSAULT_SURVIVOR_HP())
         } else {
             0.0
         };
@@ -4537,7 +4633,7 @@ impl AdvancedAi {
     /// open the assault: they take the walls and the city within
     /// [`ASSAULT_TURNS`] counting one turn of heal.
     fn assault_pays(volley: f64, city: &CityView) -> bool {
-        volley * ASSAULT_TURNS >= f64::from(city.hp + city.wall_hp.max(0)) + ASSAULT_HEAL
+        volley * ASSAULT_TURNS() >= f64::from(city.hp + city.wall_hp.max(0)) + ASSAULT_HEAL()
     }
 
     /// `tower-assault`: whether the melee member `uid` strikes the walled
@@ -4583,9 +4679,9 @@ impl AdvancedAi {
             return false;
         };
         let distance = g.wdist(unit.pos, city.pos);
-        unit.hp >= ASSAULT_MIN_HP
+        unit.hp >= ASSAULT_MIN_HP()
             && !g.is_embarked(unit)
-            && (2..=CLOSING_REACH).contains(&distance)
+            && (2..=CLOSING_REACH()).contains(&distance)
             && g.nbrs(city.pos).into_iter().any(|pos| {
                 g.unit_ids_at(pos).is_empty()
                     && g.map
@@ -4625,7 +4721,7 @@ impl AdvancedAi {
                     }
                     crate::game::expected_damage(attack, defense)
                 } else if spec.is_melee_capable()
-                    && unit.hp >= ASSAULT_MIN_HP
+                    && unit.hp >= ASSAULT_MIN_HP()
                     && (distance <= 1
                         || (self.breach_assault_closes_in && self.closing_in(g, unit.id, city)))
                 {
@@ -4794,7 +4890,7 @@ impl AdvancedAi {
                     }
                     Some(dest) => {
                         let (refused, danger) = self.entry_refused(g, pid, uid, dest);
-                        if g.wdist(dest, city_pos) <= CITY_STRIKE_RANGE && refused {
+                        if g.wdist(dest, city_pos) <= CITY_STRIKE_RANGE() && refused {
                             format!(
                                 "the pass-through stand {dest:?} is refused at {danger:.0} danger"
                             )
@@ -4821,7 +4917,7 @@ impl AdvancedAi {
                 }
                 if let Some(dest) = through.filter(|dest| {
                     dry_stand(g, uid, *dest)
-                        && if g.wdist(*dest, city_pos) <= CITY_STRIKE_RANGE {
+                        && if g.wdist(*dest, city_pos) <= CITY_STRIKE_RANGE() {
                             !self.entry_refused(g, pid, uid, *dest).0
                         } else {
                             !self.step_is_lethal(g, pid, uid, *dest)
@@ -4837,7 +4933,7 @@ impl AdvancedAi {
             // A post inside the city's firing ring can be covered by more
             // than one city or Encampment. Do not march a body into a stand
             // where the forward model expects the next volley to finish it.
-            let inside = g.wdist(next, city_pos) <= CITY_STRIKE_RANGE;
+            let inside = g.wdist(next, city_pos) <= CITY_STRIKE_RANGE();
             if inside {
                 let (refused, danger) = self.entry_refused(g, pid, uid, next);
                 if refused {
@@ -4935,12 +5031,12 @@ impl AdvancedAi {
         let hex = g.wdist(here, goal);
         let road_falls = road
             && g.route_distance(uid, goal, 0).is_some_and(|steps| {
-                steps >= 1 && steps <= usize::try_from(hex).unwrap_or(0) + ROAD_DETOUR_SLACK
+                steps >= 1 && steps <= usize::try_from(hex).unwrap_or(0) + ROAD_DETOUR_SLACK()
             });
         let nearest_stand = if road && city_cannot_strike(g, city_pos) {
-            CITY_STRIKE_RANGE - 1
+            CITY_STRIKE_RANGE() - 1
         } else {
-            CITY_STRIKE_RANGE
+            CITY_STRIKE_RANGE()
         };
         g.route_step(uid, goal, 0).filter(|step| {
             (g.wdist(*step, goal) < hex || road_falls)
@@ -4949,7 +5045,7 @@ impl AdvancedAi {
                 && dry_stand(g, uid, *step)
                 && g.can_move(uid, *step)
                 && super::battle_planner::strike_danger(g, pid, *step, uid)
-                    < f64::from(g.units[&uid].hp) * QUEUE_DANGER_SHARE
+                    < f64::from(g.units[&uid].hp) * QUEUE_DANGER_SHARE()
         })
     }
 
@@ -4992,7 +5088,7 @@ impl AdvancedAi {
             city.owner != pid
                 && g.is_at_war(pid, city.owner)
                 && city.wall_hp > 0
-                && g.wdist(city.pos, tile) <= CITY_STRIKE_RANGE
+                && g.wdist(city.pos, tile) <= CITY_STRIKE_RANGE()
         });
         if !threat_near {
             return false;
@@ -5006,7 +5102,7 @@ impl AdvancedAi {
     fn entry_refused(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> (bool, f64) {
         let hp = g.units.get(&uid).map_or(0.0, |unit| f64::from(unit.hp));
         let danger = self.approach_danger(g, pid, tile, uid);
-        let refused = hp <= danger + ENTRY_HP_MARGIN;
+        let refused = hp <= danger + ENTRY_HP_MARGIN();
         (refused, danger)
     }
 
@@ -5162,7 +5258,7 @@ impl AdvancedAi {
         let viewers = g.visibility_viewers(pid);
         let mut best: Pick<ShotKey> = None;
         for pos in g.wdisk(unit.pos, range) {
-            if pos == unit.pos || near_city.is_some_and(|c| g.wdist(pos, c) > RELIEVER_RADIUS) {
+            if pos == unit.pos || near_city.is_some_and(|c| g.wdist(pos, c) > RELIEVER_RADIUS()) {
                 continue;
             }
             let Some(defender) = strongest_hostile_at(g, pid, pos) else {
@@ -5320,7 +5416,7 @@ impl AdvancedAi {
             let Some(other) = occupant else {
                 continue;
             };
-            if g.units[&other].hp < unit.hp + ANVIL_RELIEF_MARGIN
+            if g.units[&other].hp < unit.hp + ANVIL_RELIEF_MARGIN()
                 || g.apply(pid, &Action::Swap { unit: uid, other }).is_err()
             {
                 continue;
@@ -5420,7 +5516,7 @@ impl AdvancedAi {
                     || record.owner == pid
                     || !g.is_at_war(pid, record.owner)
                     || record.when > g.turn
-                    || g.turn - record.when > REMEMBERED_STRIKER_TURNS
+                    || g.turn - record.when > REMEMBERED_STRIKER_TURNS()
                 {
                     return None;
                 }
@@ -5490,9 +5586,13 @@ mod assault_tests;
 
 /// Owner weakness for the open-city roll: our military power over four times
 /// theirs, or no observed hostile soldier of theirs within this of the city.
-const OPEN_CITY_ROLL_OWNER_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OPEN_CITY_ROLL_OWNER_REACH() -> i32 { crate::ai::knobs::i(1139, 4) }
 /// How far out the roll counts our fit shooters outside the siege.
-const OPEN_CITY_ROLL_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OPEN_CITY_ROLL_REACH() -> i32 { crate::ai::knobs::i(1140, 8) }
 
 impl AdvancedAi {
     /// The open-city roll: a journal line, no decision. For every Siege row
@@ -5534,7 +5634,7 @@ impl AdvancedAi {
             let near_owner = g.units.values().any(|unit| {
                 unit.owner == city.owner
                     && g.rules.units[unit.kind].class == "military"
-                    && g.wdist(unit.pos, city.pos) <= OPEN_CITY_ROLL_OWNER_REACH
+                    && g.wdist(unit.pos, city.pos) <= OPEN_CITY_ROLL_OWNER_REACH()
                     && g.sees(visible, unit.pos)
                     && g.unit_visible_to(unit.id, pid)
             });
@@ -5572,7 +5672,7 @@ impl AdvancedAi {
                 }
                 let unit = &g.units[&uid];
                 if unit.hp < super::battle_planner::ROTATE_HP
-                    || g.wdist(unit.pos, city.pos) > OPEN_CITY_ROLL_REACH
+                    || g.wdist(unit.pos, city.pos) > OPEN_CITY_ROLL_REACH()
                 {
                     continue;
                 }
@@ -5606,8 +5706,8 @@ impl AdvancedAi {
                 "Siege open-city roll"; "{} walls 0; in siege: {} shooters (in range {in_range}, en route {en_route}, \
                  far-side detours {far_side}, no post {no_post}); outside: {outside_count} fit shooters within {} in rows {rows_held}; \
                  owner power {theirs:.0} against ours {ours:.0}, {} of theirs within {}",
-                city.name, in_range + en_route, OPEN_CITY_ROLL_REACH,
-                if near_owner { "some" } else { "none" }, OPEN_CITY_ROLL_OWNER_REACH;
+                city.name, in_range + en_route, OPEN_CITY_ROLL_REACH(),
+                if near_owner { "some" } else { "none" }, OPEN_CITY_ROLL_OWNER_REACH();
                 city.pos);
         }
     }
@@ -5984,7 +6084,7 @@ mod tests {
                 *pos != cat_pos
                     && g.wdist(*pos, cat_pos) <= 2
                     && g.unit_ids_at(*pos).is_empty()
-                    && g.wdist(*pos, city_pos) <= RELIEVER_RADIUS
+                    && g.wdist(*pos, city_pos) <= RELIEVER_RADIUS()
                     // Beside neither swordsman, so the ring does not finish
                     // it before the gun's turn.
                     && g.wdist(*pos, ring[0]) > 1

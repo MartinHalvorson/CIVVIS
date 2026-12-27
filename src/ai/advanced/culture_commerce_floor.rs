@@ -6,9 +6,13 @@
 
 use super::*;
 
-const CULTURE_ROUTE_FLOOR: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_ROUTE_FLOOR() -> i64 { crate::ai::knobs::i6(385, 3) }
 // Match the commercial step's maximum, in the host's actual build turns.
-const CULTURE_HUB_RESUME_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_HUB_RESUME_MAX_TURNS() -> f64 { crate::ai::knobs::f(379, 20.0) }
 
 impl AdvancedAi {
     /// Snapshot one opportunity after survival/expansion claims, before routine
@@ -43,7 +47,7 @@ impl AdvancedAi {
         }
         let capacity = g.trade_capacity(pid);
         let covered = capacity - Self::empty_trade_slots(g, pid, None);
-        if capacity >= CULTURE_ROUTE_FLOOR && covered >= CULTURE_ROUTE_FLOOR {
+        if capacity >= CULTURE_ROUTE_FLOOR() && covered >= CULTURE_ROUTE_FLOOR() {
             return None;
         }
         let n_cities = cities.len();
@@ -75,7 +79,7 @@ impl AdvancedAi {
                     .or_else(|| Self::culture_paused_hub(g, pid, cid))
                     .or_else(|| self.base.commercial_hub_step(g, pid, cid, n_cities, traders))?;
                 let trader = matches!(&item, Item::Unit { unit } if *unit == "trader");
-                if capacity >= CULTURE_ROUTE_FLOOR && !trader {
+                if capacity >= CULTURE_ROUTE_FLOOR() && !trader {
                     return None;
                 }
                 // A Lighthouse already gives this city's route slot. Do not
@@ -126,7 +130,7 @@ impl AdvancedAi {
             let turns = g.host_production_turns(cid, &item)?;
             (turns.is_finite()
                 && turns > 0.0
-                && turns <= CULTURE_HUB_RESUME_MAX_TURNS
+                && turns <= CULTURE_HUB_RESUME_MAX_TURNS()
                 && g.can_produce(pid, cid, &item))
             .then_some(item)
         })

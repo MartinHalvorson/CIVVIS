@@ -46,11 +46,15 @@ use crate::game::{Action, Game};
 use crate::think;
 
 /// The longest the capital's opening Monument may take, in standard turns.
-pub(crate) const OPENING_MONUMENT_MAX_STANDARD: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPENING_MONUMENT_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1131, 20) }
 
 /// A hostile soldier seen this close to the capital keeps the book's own
 /// order (the radius of `scout-first-opening`'s veto).
-pub(crate) const OPENING_MONUMENT_HOSTILE_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPENING_MONUMENT_HOSTILE_RADIUS() -> i32 { crate::ai::knobs::i(1130, 5) }
 
 impl BasicAi {
     /// `monument-first`: the capital `cid`, idle after the opening's first
@@ -83,7 +87,7 @@ impl BasicAi {
             unit.owner != pid
                 && g.is_at_war(pid, unit.owner)
                 && g.players[pid].turn_visible.contains(&unit.pos)
-                && g.wdist(home, unit.pos) <= OPENING_MONUMENT_HOSTILE_RADIUS
+                && g.wdist(home, unit.pos) <= OPENING_MONUMENT_HOSTILE_RADIUS()
                 && g.rules.units[&unit.kind].class == "military"
         });
         if at_major_war || hostile_in_sight {
@@ -97,7 +101,7 @@ impl BasicAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        if turns > g.standard_duration(OPENING_MONUMENT_MAX_STANDARD) as f64
+        if turns > g.standard_duration(OPENING_MONUMENT_MAX_STANDARD()) as f64
             || g.apply(
                 pid,
                 &Action::Produce {

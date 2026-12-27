@@ -51,7 +51,9 @@
 use super::*;
 
 /// A faith at this share of a city's strongest pressure is converting it.
-const CONVERTING_SHARE: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONVERTING_SHARE() -> f64 { crate::ai::knobs::f(355, 0.6) }
 
 impl AdvancedAi {
     /// Our cities following `faith` or being converted to it.
@@ -68,7 +70,7 @@ impl AdvancedAi {
                     && city
                         .pressure
                         .get(faith)
-                        .is_some_and(|pressure| *pressure + 1e-9 >= top * CONVERTING_SHARE)
+                        .is_some_and(|pressure| *pressure + 1e-9 >= top * CONVERTING_SHARE())
             })
             .count()
     }

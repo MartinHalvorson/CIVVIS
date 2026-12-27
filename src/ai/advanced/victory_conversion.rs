@@ -3,6 +3,8 @@
 //! with their switch off; the existing recovery, capture and purchase gates
 //! remain authoritative. No win-rate uplift is assumed by these constants.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
@@ -68,7 +70,7 @@ impl AdvancedAi {
         if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
             let city = &g.cities[&cid];
             let rate = g.city_loyalty_per_turn(city);
-            if matches!(item, Item::Repair { .. }) && (city.hp < CITY_MAX_HP || rate < 0.0) {
+            if matches!(item, Item::Repair { .. }) && (city.hp < CITY_MAX_HP() || rate < 0.0) {
                 bonus += raw * 0.75;
             }
             if let Item::Building { building } = item {
@@ -88,7 +90,7 @@ impl AdvancedAi {
                 }
             }
         }
-        bonus.clamp(-raw * 0.9, raw * 2.5)
+        bonus.kclamp(-raw * 0.9, raw * 2.5)
     }
 
     fn plan_tourism_land(&mut self, g: &Game, pid: usize) {
@@ -287,7 +289,7 @@ impl AdvancedAi {
             .max_by(f64::total_cmp)
             .unwrap_or(0.0);
         if value > 0.0 {
-            (value * self.conversion_horizon(g) * 0.5 - cost).clamp(0.0, 600.0)
+            (value * self.conversion_horizon(g) * 0.5 - cost).kclamp(0.0, 600.0)
         } else {
             0.0
         }

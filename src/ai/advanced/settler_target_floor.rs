@@ -30,11 +30,15 @@ use crate::game::Game;
 use crate::Pos;
 
 /// The least a site may be worth, after travel, to be a Settler's target.
-pub(super) const SETTLER_TARGET_WORTH_FLOOR: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_TARGET_WORTH_FLOOR() -> f64 { crate::ai::knobs::f(1568, 10.0) }
 
 /// Tiles the walker may cover before travel is charged — the ordinary local
 /// search radius, so a site inside it is judged on its worth alone.
-pub(super) const SETTLER_TARGET_FREE_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_TARGET_FREE_TILES() -> i32 { crate::ai::knobs::i(1567, 8) }
 
 impl AdvancedAi {
     /// A site's worth net of the walk beyond the free ring.
@@ -44,8 +48,8 @@ impl AdvancedAi {
         site: Pos,
         worth: f64,
     ) -> f64 {
-        let extra = (g.wdist(from, site) - SETTLER_TARGET_FREE_TILES).max(0) as f64;
-        worth - extra * SETTLER_EXTRA_TRAVEL_PRICE
+        let extra = (g.wdist(from, site) - SETTLER_TARGET_FREE_TILES()).max(0) as f64;
+        worth - extra * SETTLER_EXTRA_TRAVEL_PRICE()
     }
 
     /// Whether a Settler at `from` may take `site` as a target.
@@ -58,6 +62,6 @@ impl AdvancedAi {
     ) -> bool {
         !self.rapid_city_expansion_2
             || Self::settler_target_worth_after_travel(g, from, site, worth)
-                >= SETTLER_TARGET_WORTH_FLOOR
+                >= SETTLER_TARGET_WORTH_FLOOR()
     }
 }

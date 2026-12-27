@@ -239,7 +239,7 @@ impl AdvancedAi {
                 && unit.charges > 0
                 && g.rules.units[unit.kind].religious_spread > 0.0
                 && unit.religion.as_deref().is_some_and(|other| other != faith)
-                && g.wdist(city.pos, unit.pos) <= RELIGIOUS_HOME_WATCH
+                && g.wdist(city.pos, unit.pos) <= RELIGIOUS_HOME_WATCH()
                 && g.sees(&visible, unit.pos)
                 && g.unit_visible_to(unit.id, pid)
         });
@@ -249,9 +249,9 @@ impl AdvancedAi {
                     && unit.religion.as_deref() == Some(faith)
                     && unit.charges > 0
                     && g.rules.units[unit.kind].religious_spread > 0.0
-                    && g.wdist(city.pos, unit.pos) <= RELIGIOUS_HOME_WATCH
+                    && g.wdist(city.pos, unit.pos) <= RELIGIOUS_HOME_WATCH()
                     && g.route_distance(unit.id, city.pos, 1)
-                        .is_some_and(|steps| steps <= RELIGIOUS_HOME_WATCH as usize)
+                        .is_some_and(|steps| steps <= RELIGIOUS_HOME_WATCH() as usize)
             })
     }
 

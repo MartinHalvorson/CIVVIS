@@ -2,14 +2,28 @@
 
 use super::*;
 
-const CAPITAL_WATCH_RANGE: i32 = 6;
-const CAPITAL_SIEGE_RANGE: i32 = 5;
-const CAPITAL_TAKER_RANGE: i32 = 3;
-const CAPITAL_ARCHER_RESERVE_RANGE: i32 = 4;
-const CAPITAL_HOSTILE_POWER_RATIO: f64 = 1.35;
-const CAPITAL_SIEGE_STRENGTH: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_WATCH_RANGE() -> i32 { crate::ai::knobs::i(260, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_SIEGE_RANGE() -> i32 { crate::ai::knobs::i(251, 5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_TAKER_RANGE() -> i32 { crate::ai::knobs::i(255, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_ARCHER_RESERVE_RANGE() -> i32 { crate::ai::knobs::i(238, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_HOSTILE_POWER_RATIO() -> f64 { crate::ai::knobs::f(242, 1.35) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_SIEGE_STRENGTH() -> f64 { crate::ai::knobs::f(252, 40.0) }
 /// Protect the bill on the same native quote that can select the research.
-pub(super) const NATIVE_DUEL_RANGED_RESEARCH_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn NATIVE_DUEL_RANGED_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(1068, 4.0) }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CapitalCrossbowThreat {
@@ -63,8 +77,8 @@ impl AdvancedAi {
         for unit in g.units.values().filter(|u| {
             u.owner == 1 && u.hp >= 45 && g.host_observed.contains(&u.pos) && !g.is_embarked(u)
         }) {
-            let dist = g.wdist_capped(c.pos, unit.pos, CAPITAL_WATCH_RANGE);
-            if dist > CAPITAL_WATCH_RANGE {
+            let dist = g.wdist_capped(c.pos, unit.pos, CAPITAL_WATCH_RANGE());
+            if dist > CAPITAL_WATCH_RANGE() {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
@@ -76,15 +90,15 @@ impl AdvancedAi {
             }
             if spec.siege {
                 siege |=
-                    dist <= CAPITAL_SIEGE_RANGE && spec.bombard_strength >= CAPITAL_SIEGE_STRENGTH;
-            } else if spec.strength >= CAPITAL_SIEGE_STRENGTH && spec.is_melee_capable() {
+                    dist <= CAPITAL_SIEGE_RANGE() && spec.bombard_strength >= CAPITAL_SIEGE_STRENGTH();
+            } else if spec.strength >= CAPITAL_SIEGE_STRENGTH() && spec.is_melee_capable() {
                 takers += 1;
-                if dist <= CAPITAL_TAKER_RANGE {
+                if dist <= CAPITAL_TAKER_RANGE() {
                     close_taker = true;
                     close_taker_strength = close_taker_strength.max(spec.strength);
                 }
-            } else if dist <= CAPITAL_TAKER_RANGE
-                && spec.ranged_attack_strength() >= CAPITAL_SIEGE_STRENGTH
+            } else if dist <= CAPITAL_TAKER_RANGE()
+                && spec.ranged_attack_strength() >= CAPITAL_SIEGE_STRENGTH()
             {
                 close_ranged = true;
             }
@@ -107,7 +121,7 @@ impl AdvancedAi {
         {
             return Some((cid, CapitalCrossbowThreat::FieldArmy));
         }
-        if rival_power < CAPITAL_HOSTILE_POWER_RATIO * own_power {
+        if rival_power < CAPITAL_HOSTILE_POWER_RATIO() * own_power {
             return None;
         }
         if dangerous_siege {
@@ -124,8 +138,8 @@ impl AdvancedAi {
             u.owner == pid
                 && u.kind == kind
                 && u.hp >= 60
-                && g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)
-                    <= CAPITAL_ARCHER_RESERVE_RANGE
+                && g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE())
+                    <= CAPITAL_ARCHER_RESERVE_RANGE()
         })
     }
 
@@ -159,8 +173,8 @@ impl AdvancedAi {
             && unit.kind == Self::native_duel_archer_kind(g, pid)
             && unit.hp >= 60
             && Self::capital_watch_city(g, pid).is_some_and(|cid| {
-                g.wdist_capped(g.cities[&cid].pos, unit.pos, CAPITAL_ARCHER_RESERVE_RANGE)
-                    <= CAPITAL_ARCHER_RESERVE_RANGE
+                g.wdist_capped(g.cities[&cid].pos, unit.pos, CAPITAL_ARCHER_RESERVE_RANGE())
+                    <= CAPITAL_ARCHER_RESERVE_RANGE()
             })
         {
             return true;
@@ -188,7 +202,7 @@ impl AdvancedAi {
                 / Self::war_science_per_turn(g, pid))
             .ceil()
             .max(1.0);
-            if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
+            if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS()
                 || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
             {
                 return None;
@@ -207,8 +221,8 @@ impl AdvancedAi {
     ) -> Option<f64> {
         let center = g.cities[&cid].pos;
         let near = |u: &crate::game::Unit| {
-            g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)
-                <= CAPITAL_ARCHER_RESERVE_RANGE
+            g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE())
+                <= CAPITAL_ARCHER_RESERVE_RANGE()
         };
         if Self::native_capital_has_ready_crossbow(g, pid, cid) {
             return None;

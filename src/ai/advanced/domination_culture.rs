@@ -88,7 +88,9 @@ use super::*;
 
 /// Citizens a city holds before it stops for its Monument: a newly founded
 /// city works its first tile for growth and its Settler or Builder first.
-pub(crate) const DOMINATION_MONUMENT_MIN_POP: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DOMINATION_MONUMENT_MIN_POP() -> i32 { crate::ai::knobs::i(471, 2) }
 
 impl AdvancedAi {
     /// The gene is on and the seat plays the Domination lane or aims at
@@ -112,10 +114,10 @@ impl AdvancedAi {
             return None;
         }
         let city = g.cities.get(&cid)?;
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY();
         if city.owner != pid
-            || city.pop < DOMINATION_MONUMENT_MIN_POP
-            || g.player_city_ids(pid).len() < MONUMENT_MIN_CITIES
+            || city.pop < DOMINATION_MONUMENT_MIN_POP()
+            || g.player_city_ids(pid).len() < MONUMENT_MIN_CITIES()
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
         {
@@ -127,7 +129,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        if turns > g.standard_duration(MONUMENT_MAX_STANDARD) as f64 {
+        if turns > g.standard_duration(MONUMENT_MAX_STANDARD()) as f64 {
             return None;
         }
         // The rear-city test last: it reads the hostiles in reach.
@@ -185,7 +187,7 @@ impl AdvancedAi {
         // work this close to done back at the head; leave it there.
         if invested > 0.0
             && self.production_build_turns(g, pid, cid, item)
-                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
         {
             return None;
         }

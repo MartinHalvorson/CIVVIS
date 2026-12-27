@@ -15,6 +15,8 @@
 //! `advanced_production` themselves stay in `advanced.rs` for now because
 //! an open PR edits them.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -130,9 +132,9 @@ impl AdvancedAi {
         };
         // Rule 1's denominators, all of them the engine's own.
         let victory_point =
-            STRATEGIC_WONDER_VICTORY_VALUE / crate::game::DIPLOMATIC_VICTORY_POINTS.max(1) as f64;
-        let tech = STRATEGIC_WONDER_VICTORY_VALUE / g.rules.techs.len().max(1) as f64;
-        let civic = STRATEGIC_WONDER_VICTORY_VALUE / g.rules.civics.len().max(1) as f64;
+            STRATEGIC_WONDER_VICTORY_VALUE() / crate::game::DIPLOMATIC_VICTORY_POINTS.max(1) as f64;
+        let tech = STRATEGIC_WONDER_VICTORY_VALUE() / g.rules.techs.len().max(1) as f64;
+        let civic = STRATEGIC_WONDER_VICTORY_VALUE() / g.rules.civics.len().max(1) as f64;
         // Rule 2: a percentage becomes the flat yield it is equivalent to, so
         // the arm's existing `yield_value(..) * 45.0` prices it unchanged.
         let mut equivalent = crate::rules::Yields::default();
@@ -149,7 +151,7 @@ impl AdvancedAi {
                 direct += effect("diplomatic_victory_points") * victory_point;
                 // The Building arm pays 300 an envoy in this lane; the same
                 // envoy bought by a wonder is the same envoy.
-                direct += effect("envoys") * DIPLOMATIC_ENVOY_PRODUCTION_VALUE;
+                direct += effect("envoys") * DIPLOMATIC_ENVOY_PRODUCTION_VALUE();
                 let envoys_per_wonder = effect("envoys_per_wonder");
                 if envoys_per_wonder != 0.0 {
                     let mut own_wonders = 0.0;
@@ -158,7 +160,7 @@ impl AdvancedAi {
                             own_wonders += g.cities[cid].wonders.len() as f64;
                         }
                     });
-                    direct += envoys_per_wonder * DIPLOMATIC_ENVOY_PRODUCTION_VALUE * own_wonders;
+                    direct += envoys_per_wonder * DIPLOMATIC_ENVOY_PRODUCTION_VALUE() * own_wonders;
                 }
                 // Orszaghaz doubles the favour every suzerainty pays, which is
                 // worth what the suzerainties are — nothing at none held.
@@ -172,10 +174,10 @@ impl AdvancedAi {
                         })
                         .count() as f64;
                     direct += suzerain_favor_pct / 100.0
-                        * DIPLOMATIC_ENVOY_PRODUCTION_VALUE
+                        * DIPLOMATIC_ENVOY_PRODUCTION_VALUE()
                         * suzerainties;
                 }
-                direct += effect("diplomatic_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT;
+                direct += effect("diplomatic_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT();
             }
             // ──────────────────────────────────────────────────────────────
             // Science. Beakers to reach the techs, and production to build the
@@ -227,7 +229,7 @@ impl AdvancedAi {
                     + (effect("religious_tourism_unreduced") + effect("renewable_power_tourism"))
                         * 0.25;
                 if multiplied != 0.0 {
-                    direct += multiplied * g.tourism_per_turn(pid) * STRATEGIC_WONDER_TOURISM_RATE;
+                    direct += multiplied * g.tourism_per_turn(pid) * STRATEGIC_WONDER_TOURISM_RATE();
                 }
                 // Appeal is what the seaside resorts and national parks those
                 // multipliers act on are made of, so it is priced through the
@@ -237,7 +239,7 @@ impl AdvancedAi {
                 if appeal != 0.0 || effect("city_appeal") != 0.0 {
                     direct += (appeal * g.player_city_ids(pid).len() as f64
                         + effect("city_appeal"))
-                        * STRATEGIC_WONDER_TOURISM_RATE
+                        * STRATEGIC_WONDER_TOURISM_RATE()
                         * 0.25;
                 }
                 direct += effect("free_random_civics") * civic;
@@ -258,12 +260,12 @@ impl AdvancedAi {
                     } else {
                         0.0
                     })
-                    * STRATEGIC_WONDER_FREE_UNIT;
+                    * STRATEGIC_WONDER_FREE_UNIT();
                 // Without a religion Kotoku-in brings no Monks.
                 if g.faith_of_new_monks(pid, g.cities[&cid].pos).is_some() {
-                    direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT * 0.5;
+                    direct += effect("free_warrior_monks") * STRATEGIC_WONDER_FREE_UNIT() * 0.5;
                 }
-                direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT;
+                direct += effect("guru_purchase_discount_pct") / 100.0 * STRATEGIC_WONDER_FREE_UNIT();
                 // A religion the agent does not have is a religious victory it
                 // cannot start, so Stonehenge's Prophet is priced in the same
                 // units as a diplomatic point. `spent_religion_founding_site`
@@ -443,7 +445,7 @@ impl AdvancedAi {
                 _ => {}
             }
         }
-        let horizon = turns.clamp(1.0, 16.0);
+        let horizon = turns.kclamp(1.0, 16.0);
         // Keep the science-drive's Campus Research Grants credit inside this
         // routine, before the early-project and building-debt caps below. A
         // project bonus added after those caps would recreate the exact
@@ -458,7 +460,7 @@ impl AdvancedAi {
         let early_gpp_project_restrained = repeatable_gpp_project
             && !named_race_exception
             && (self.early_project_restraint
-                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS));
+                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS()));
         let host_competition_gpp_scores = [
             (
                 "EMERGENCY_WORLDS_FAIR",
@@ -534,7 +536,7 @@ impl AdvancedAi {
                 .fold(0.0_f64, f64::max);
             let useful = award.min((cost - mine).max(0.0));
             value += useful * (5.0 + 5.0 * affinity);
-            value += (rival / cost).clamp(0.0, 1.0) * 150.0 * affinity;
+            value += (rival / cost).kclamp(0.0, 1.0) * 150.0 * affinity;
             if mine + award + f64::EPSILON >= cost && mine < cost {
                 value += 620.0 * affinity;
             }
@@ -582,7 +584,7 @@ impl AdvancedAi {
         // Scientist races above, plus emergencies/competitions priced outside
         // this routine, as the forcing exceptions.
         if early_gpp_project_restrained {
-            value = value.min(EARLY_GPP_PROJECT_FALLBACK_CAP);
+            value = value.min(EARLY_GPP_PROJECT_FALLBACK_CAP());
         }
         // ★★★★ THE CHEAP HALF OF A RESEARCH CITY BEFORE THE RACE IN IT. See
         // `buildings_before_projects`.
@@ -634,7 +636,7 @@ impl AdvancedAi {
                     && g.can_produce(pid, cid, &Item::Building { building: bname })
             });
             if owed {
-                value = value.min(PROJECT_BEHIND_BUILDINGS_CAP);
+                value = value.min(PROJECT_BEHIND_BUILDINGS_CAP());
             }
         }
         // Firaxis scores these competitions from the completion awards above:
@@ -820,7 +822,7 @@ impl AdvancedAi {
                 continue;
             };
             let city = &g.cities[&city_id];
-            let city_damage = CITY_MAX_HP.saturating_sub(city.hp);
+            let city_damage = CITY_MAX_HP().saturating_sub(city.hp);
             let wall_damage = g.city_max_wall_hp(city).saturating_sub(city.wall_hp);
             let combined_damage = city_damage.saturating_add(wall_damage);
             // A city already losing health is the first rescue; a known
@@ -1387,7 +1389,7 @@ impl AdvancedAi {
             let defence = self
                 .bombed_city_anti_air_defence(g, pid, city)
                 .unwrap_or(defence);
-            let damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
+            let damage = CITY_MAX_HP().saturating_sub(g.cities[&city].hp);
             let wall_damage = g
                 .city_max_wall_hp(&g.cities[&city])
                 .saturating_sub(g.cities[&city].wall_hp);
@@ -1480,7 +1482,7 @@ impl AdvancedAi {
 
             let defence =
                 self.fuel_safe_emergency_defender(g, pid, city, counter.unwrap_or(defence));
-            let city_hp_damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
+            let city_hp_damage = CITY_MAX_HP().saturating_sub(g.cities[&city].hp);
             if multi_bleed && active_major_war && city_hp_damage >= 20 {
                 bleeding_rescues.push((total_damage, city, committed.clone(), defence.clone()));
             }

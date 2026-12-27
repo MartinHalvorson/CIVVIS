@@ -30,7 +30,9 @@ use super::*;
 
 /// How far a Balloon may be from the gun it is walking to: its two moves and
 /// the tile beside the gun.
-pub(super) const SPOTTER_JOINS_WITHIN: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SPOTTER_JOINS_WITHIN() -> i32 { crate::ai::knobs::i(1642, 3) }
 
 /// The longer range a gun will have, and the tile its Balloon is walking to
 /// when that is another gun's.
@@ -92,8 +94,8 @@ pub(super) fn spotted_range(
                 })?;
             let ward_pos = posts.get(&ward).copied().unwrap_or(g.units[&ward].pos);
             let beside = (ward != uid).then_some(ward_pos);
-            (g.wdist(from, beside.unwrap_or(here)) <= SPOTTER_JOINS_WITHIN
-                && beside.is_none_or(|ward| g.wdist(ward, here) <= SPOTTER_JOINS_WITHIN))
+            (g.wdist(from, beside.unwrap_or(here)) <= SPOTTER_JOINS_WITHIN()
+                && beside.is_none_or(|ward| g.wdist(ward, here) <= SPOTTER_JOINS_WITHIN()))
             .then_some(SpottedRange {
                 range: now + gives(spotter),
                 beside,

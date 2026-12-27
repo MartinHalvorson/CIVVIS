@@ -168,7 +168,7 @@ impl AdvancedAi {
             .filter(|war| war.rival == rival)?;
         let reading = self.faith_war_match_point(g, pid, rival)?;
         let since = g.turn.saturating_sub(war.spreader_seen);
-        (since < g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)).then_some((reading, since))
+        (since < g.standard_duration(FAITH_WAR_CLEAR_TURNS()).max(1)).then_some((reading, since))
     }
 
     /// The holds the war on `rival` opens past: every family gate after
@@ -188,7 +188,7 @@ impl AdvancedAi {
                 "counter-floor",
                 format!(
                     "the counter war's floor: our {ours:.0} power is under {:.1} times their {theirs:.0}",
-                    one_war::COUNTER_WAR_POWER_FLOOR
+                    one_war::COUNTER_WAR_POWER_FLOOR()
                 ),
             ));
         }
@@ -197,7 +197,7 @@ impl AdvancedAi {
                 "urgent-edge",
                 format!(
                     "the urgent denial's edge: our {ours:.0} power is under {:.1} times their steady {:.0}",
-                    one_war::DECLARATION_EDGE_RATIO,
+                    one_war::DECLARATION_EDGE_RATIO(),
                     self.steady_rival_power(g, rival)
                 ),
             ));
@@ -238,7 +238,7 @@ impl AdvancedAi {
         if !self.journal().wants(crate::reasoning::Level::Detail) {
             return;
         }
-        let window = g.standard_duration(FAITH_WAR_NOTE_TURNS).max(1);
+        let window = g.standard_duration(FAITH_WAR_NOTE_TURNS()).max(1);
         if self
             .faith_war_held_noted
             .get(&rival)

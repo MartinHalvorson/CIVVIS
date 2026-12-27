@@ -70,13 +70,17 @@ use super::*;
 
 /// Enemy soldiers and engines in sight at the capital's door that read
 /// as a siege on their own. A lone scout-like passer-by does not.
-pub(super) const SIEGE_SOLDIERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SIEGE_SOLDIERS() -> usize { crate::ai::knobs::z(1610, 2) }
 
 /// Capital health (of 200) at or below which a war reads as a siege
 /// even with the attackers out of sight: bombers and artillery strike from
 /// beyond our vision (`civvis-t12-20261213T112237Z` t191-t196: 20 health,
 /// broken walls, no enemy soldier in sight).
-pub(super) const SIEGE_HEALTH: i32 = 150;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SIEGE_HEALTH() -> i32 { crate::ai::knobs::i(1603, 150) }
 
 impl AdvancedAi {
     /// With the gene on, whether our original capital stands besieged this
@@ -92,10 +96,10 @@ impl AdvancedAi {
             return false;
         }
         let reading = Self::capital_threat_reading(g, pid, capital).unwrap_or_default();
-        let crowded = reading.soldiers + reading.engines >= SIEGE_SOLDIERS;
+        let crowded = reading.soldiers + reading.engines >= SIEGE_SOLDIERS();
         let city = &g.cities[&capital];
         let health = city.hp;
-        let struck = health <= SIEGE_HEALTH
+        let struck = health <= SIEGE_HEALTH()
             && !city.center_pillaged
             && Self::besieged_capital_at_war(g, pid);
         if !crowded && !struck {

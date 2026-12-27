@@ -98,34 +98,48 @@ use crate::shared_sort::SharedSort;
 /// shorter) past which a Domination seat holding no rival's original capital
 /// is in its endgame: live t150 of 250. Every Gran Colombia Deity game past
 /// t150 ended on a rival Science victory at t184-210.
-pub(crate) const ENDGAME_CLOCK_PERCENT: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_CLOCK_PERCENT() -> u32 { crate::ai::knobs::u(617, 60) }
 
 /// Turns to a rival's projected victory inside which the endgame opens: a
 /// rival's Earth Satellite reads 50 (`SCIENCE_TURNS_AFTER_SATELLITE`).
 /// Byzantium won 41 turns after its satellite in `civvis-20261112T075931Z`.
-pub(crate) const ENDGAME_RIVAL_FINISH_TURNS: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_RIVAL_FINISH_TURNS() -> f64 { crate::ai::knobs::f(619, 50.0) }
 
 /// Land bodies a city the endgame army wants before the enemy weighting
 /// (`enemy_weighted_army_target`, up to twice that while a rival out-guns
 /// us): the target `advanced_production` asks of Conquest and Recovery.
-pub(crate) const ENDGAME_ARMY_PER_CITY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_ARMY_PER_CITY() -> usize { crate::ai::knobs::z(614, 2) }
 
 /// Share of the clock's turns left within which a claimed unit must finish:
 /// a unit that leaves its city with half the clock left still fights.
-pub(crate) const ENDGAME_ARRIVAL_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_ARRIVAL_SHARE() -> f64 { crate::ai::knobs::f(615, 0.5) }
 
 /// A queued long-payback item with at least this share of its cost paid
 /// finishes; under it, it is set aside for a unit.
-pub(crate) const ENDGAME_PREEMPT_PAID_SHARE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_PREEMPT_PAID_SHARE() -> f64 { crate::ai::knobs::f(618, 0.25) }
 
 /// Turns of the unit bill the endgame treasury keeps from discretionary
 /// purchases. At t192 of `civvis-20261112T075931Z` the bill was 108-154 Gold
 /// a turn and income fell to -48..-111 the next turn.
-pub(crate) const ENDGAME_UPKEEP_RESERVE_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENDGAME_UPKEEP_RESERVE_TURNS() -> f64 { crate::ai::knobs::f(620, 3.0) }
 
 /// Turns of the threat memory a city keeps its own queue for: the four the
 /// production scorer's `threatened` reads.
-const ENDGAME_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ENDGAME_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(616, 4) }
 
 /// The endgame's clock, as [`AdvancedAi::endgame_army_clock`] reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -236,10 +250,10 @@ impl AdvancedAi {
         }
         let length = EndgameClock::length(g);
         let game_left = f64::from(length.saturating_sub(g.turn));
-        let late_clock = g.turn.saturating_mul(100) >= length.saturating_mul(ENDGAME_CLOCK_PERCENT)
+        let late_clock = g.turn.saturating_mul(100) >= length.saturating_mul(ENDGAME_CLOCK_PERCENT())
             && !Self::holds_a_rival_capital(g, pid);
         let rival = self.endgame_rival_finish(g, pid);
-        let rival_near = rival.is_some_and(|(_, turns)| turns <= ENDGAME_RIVAL_FINISH_TURNS);
+        let rival_near = rival.is_some_and(|(_, turns)| turns <= ENDGAME_RIVAL_FINISH_TURNS());
         if !late_clock && !rival_near {
             return None;
         }
@@ -282,13 +296,13 @@ impl AdvancedAi {
     pub(crate) fn endgame_science_turns(g: &Game, rival: usize) -> Option<f64> {
         let projects = &g.players[rival].science_projects;
         if projects.contains("exoplanet_expedition") {
-            Some(SCIENCE_TURNS_AFTER_EXOPLANET)
+            Some(SCIENCE_TURNS_AFTER_EXOPLANET())
         } else if reached_mars(projects) {
-            Some(SCIENCE_TURNS_AFTER_MARS)
+            Some(SCIENCE_TURNS_AFTER_MARS())
         } else if projects.contains("launch_moon_landing") {
-            Some(SCIENCE_TURNS_AFTER_MOON)
+            Some(SCIENCE_TURNS_AFTER_MOON())
         } else if projects.contains("launch_earth_satellite") {
-            Some(SCIENCE_TURNS_AFTER_SATELLITE)
+            Some(SCIENCE_TURNS_AFTER_SATELLITE())
         } else {
             None
         }
@@ -297,13 +311,13 @@ impl AdvancedAi {
     /// The land army the endgame trains toward: [`ENDGAME_ARMY_PER_CITY`] a
     /// city, weighted by the strongest rival's power over ours.
     pub(crate) fn endgame_army_target(&self, g: &Game, pid: usize, cities: usize) -> usize {
-        self.enemy_weighted_army_target(g, pid, ENDGAME_ARMY_PER_CITY * cities.max(1))
+        self.enemy_weighted_army_target(g, pid, ENDGAME_ARMY_PER_CITY() * cities.max(1))
     }
 
     /// The treasury the endgame keeps from discretionary purchases:
     /// [`ENDGAME_UPKEEP_RESERVE_TURNS`] turns of the unit bill.
     fn endgame_reserve(g: &Game, pid: usize) -> f64 {
-        ENDGAME_UPKEEP_RESERVE_TURNS * g.unit_gold_maintenance(pid).max(0.0)
+        ENDGAME_UPKEEP_RESERVE_TURNS() * g.unit_gold_maintenance(pid).max(0.0)
     }
 
     /// The Gold a turn of new unit upkeep the endgame can carry: income, less
@@ -332,7 +346,7 @@ impl AdvancedAi {
             "The endgame treasury keeps the army's upkeep";
             "endgame-army-takes-the-queue: purchases leave {reserve:.0} Gold, {:.0} turns of a \
              {:.0} Gold unit bill, over a reserve of {stock:.0}; {}",
-            ENDGAME_UPKEEP_RESERVE_TURNS, g.unit_gold_maintenance(pid), clock.describe(g));
+            ENDGAME_UPKEEP_RESERVE_TURNS(), g.unit_gold_maintenance(pid), clock.describe(g));
         reserve
     }
 
@@ -415,7 +429,7 @@ impl AdvancedAi {
         };
         plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= ENDGAME_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= ENDGAME_ATTACK_MEMORY())
             || !g.producible_repairs(pid, cid).is_empty()
     }
 
@@ -561,7 +575,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let cost = g.item_cost_for_city(pid, cid, item).max(1.0);
-                if g.item_invested_production(cid, item) >= ENDGAME_PREEMPT_PAID_SHARE * cost {
+                if g.item_invested_production(cid, item) >= ENDGAME_PREEMPT_PAID_SHARE() * cost {
                     continue;
                 }
                 freed = Self::item_added_upkeep(g, item);
@@ -587,7 +601,7 @@ impl AdvancedAi {
                 break;
             }
             let turns = self.production_build_turns(g, pid, cid, &item);
-            if turns > ENDGAME_ARRIVAL_SHARE * clock.turns_left {
+            if turns > ENDGAME_ARRIVAL_SHARE() * clock.turns_left {
                 continue;
             }
             if g.apply(

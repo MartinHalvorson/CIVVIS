@@ -14,7 +14,9 @@ use super::AdvancedAi;
 use crate::game::Game;
 use crate::Pos;
 
-const OPENING_RECON_V2_ESCORT_DISTANCE: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OPENING_RECON_V2_ESCORT_DISTANCE() -> i32 { crate::ai::knobs::i(1132, 1) }
 
 impl AdvancedAi {
     /// The narrow opening phase where a Warrior can earn information for a
@@ -52,7 +54,7 @@ impl AdvancedAi {
                 unit.kind == "warrior"
                     && unit.moves_left > 0.0
                     && settlers.iter().any(|settler| {
-                        g.wdist(unit.pos, *settler) <= OPENING_RECON_V2_ESCORT_DISTANCE
+                        g.wdist(unit.pos, *settler) <= OPENING_RECON_V2_ESCORT_DISTANCE()
                     })
             })
             .min_by_key(|uid| {

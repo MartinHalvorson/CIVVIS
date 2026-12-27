@@ -61,15 +61,21 @@ use super::objective_board::ObjectiveKey;
 use super::*;
 
 /// Consecutive turns of contact without a blow that close a camp's row.
-pub(crate) const CAMP_STALL_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMP_STALL_TURNS() -> u32 { crate::ai::knobs::u(227, 3) }
 
 /// How long a stalled camp's row stays closed, in turns.
-pub(crate) const CAMP_STALL_CLOSE_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMP_STALL_CLOSE_TURNS() -> u32 { crate::ai::knobs::u(224, 10) }
 
 /// How near the camp a member of its party must end our unit pass for the
 /// turn to count as contact: a Warrior two tiles out strikes the camp next
 /// turn with its two moves.
-pub(crate) const CAMP_STALL_CONTACT_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMP_STALL_CONTACT_TILES() -> i32 { crate::ai::knobs::i(225, 2) }
 
 /// How near a closed camp a settle site loses value: a camp's units take a
 /// Settler or raid a new city from there inside one turn.
@@ -82,7 +88,9 @@ pub(crate) const CAMP_STALL_SITE_PENALTY: f64 = 40.0;
 /// How near a released soldier another enemy soldier (one not standing on a
 /// closed camp) must be for the per-unit ladder to keep it: then it is a
 /// fight to answer, not the camp the party gave up on.
-pub(crate) const CAMP_STALL_HOME_WATCH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMP_STALL_HOME_WATCH() -> i32 { crate::ai::knobs::i(226, 3) }
 
 /// One camp's record.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -137,7 +145,7 @@ impl AdvancedAi {
                 ObjectiveKey::Camp(camp) if g.barb_camps.contains_key(&camp) => {
                     let near = force.units.iter().any(|uid| {
                         g.units.get(uid).is_some_and(|unit| {
-                            unit.owner == pid && g.wdist(unit.pos, camp) <= CAMP_STALL_CONTACT_TILES
+                            unit.owner == pid && g.wdist(unit.pos, camp) <= CAMP_STALL_CONTACT_TILES()
                         })
                     });
                     Some((camp, near))
@@ -158,7 +166,7 @@ impl AdvancedAi {
                 stall.contact.insert(turn);
             }
             // Only the turns the close reads are kept.
-            let oldest = turn.saturating_sub(CAMP_STALL_TURNS);
+            let oldest = turn.saturating_sub(CAMP_STALL_TURNS());
             stall.contact.retain(|seen| *seen >= oldest);
             stall.struck.retain(|seen| *seen >= oldest);
         }
@@ -187,16 +195,16 @@ impl AdvancedAi {
                  turns beside it without a blow would close it again");
             return false;
         }
-        if turn < CAMP_STALL_TURNS {
+        if turn < CAMP_STALL_TURNS() {
             return false;
         }
-        let first = turn - CAMP_STALL_TURNS;
+        let first = turn - CAMP_STALL_TURNS();
         let stalled = (first..turn)
             .all(|seen| stall.contact.contains(&seen) && !stall.struck.contains(&seen));
         if !stalled {
             return false;
         }
-        let until = turn + CAMP_STALL_CLOSE_TURNS;
+        let until = turn + CAMP_STALL_CLOSE_TURNS();
         stall.closed_until = Some(until);
         stall.contact.clear();
         stall.struck.clear();
@@ -260,7 +268,7 @@ impl AdvancedAi {
                 && other.hp > 0
                 && g.rules.units[other.kind].class == "military"
                 && g.is_at_war(pid, other.owner)
-                && g.wdist(other.pos, at) <= CAMP_STALL_HOME_WATCH
+                && g.wdist(other.pos, at) <= CAMP_STALL_HOME_WATCH()
                 && !closed.contains(&other.pos)
         });
         if fight_near {

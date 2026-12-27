@@ -32,23 +32,39 @@ use crate::think;
 use crate::Pos;
 
 /// A pad raider keeps at least this much health.
-const PAD_RAIDER_MIN_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAD_RAIDER_MIN_HP() -> i32 { crate::ai::knobs::i(1166, 30) }
 /// How much of its health a raider may be left exposed to after its walk.
-const PAD_RAIDER_DANGER_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAD_RAIDER_DANGER_SHARE() -> f64 { crate::ai::knobs::f(1165, 0.5) }
 /// A land siege's ring: bodies this close to the campaign objective stay.
-const PAD_RAID_RING: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAD_RAID_RING() -> i32 { crate::ai::knobs::i(1168, 2) }
 /// A land unit within this many tiles of a pad walks to it.
-pub(crate) const PAD_RAID_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PAD_RAID_REACH() -> i32 { crate::ai::knobs::i(1167, 8) }
 /// The health a Bomber needs to pillage (the host's own floor).
-const PAD_BOMBER_MIN_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAD_BOMBER_MIN_HP() -> i32 { crate::ai::knobs::i(1162, 50) }
 /// `launcher-war-ignores-the-edge`: space projects a rival must have landed
 /// (the Moon) before its war opens short of the edge.
-pub(super) const LAUNCHER_WAR_STAGES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LAUNCHER_WAR_STAGES() -> usize { crate::ai::knobs::z(912, 2) }
 /// `launcher-war-ignores-the-edge`: our military, as a share of the racer's
 /// steady power, at which its war opens.
-pub(crate) const LAUNCHER_WAR_EDGE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LAUNCHER_WAR_EDGE() -> f64 { crate::ai::knobs::f(911, 0.8) }
 /// Our city counts as falling when hit within this many turns...
-const FALLING_CITY_TURNS: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FALLING_CITY_TURNS() -> u32 { crate::ai::knobs::u(666, 2) }
 /// ...and at this much health or less (of 200).
 const FALLING_CITY_HP: i32 = 100;
 
@@ -82,7 +98,7 @@ impl AdvancedAi {
         g.player_city_ids(pid).iter().any(|cid| {
             let city = &g.cities[cid];
             city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= FALLING_CITY_TURNS
+                && g.turn.saturating_sub(city.last_attacked) <= FALLING_CITY_TURNS()
                 && city.hp <= FALLING_CITY_HP
         })
     }
@@ -159,14 +175,14 @@ impl AdvancedAi {
                             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                             && !reserved.contains(uid)
                             && !raiders.contains(uid)
-                            && unit.hp >= PAD_RAIDER_MIN_HP
+                            && unit.hp >= PAD_RAIDER_MIN_HP()
                             && unit.moves_left > 0.0
                             && !unit.acted
                             && unit.linked_to.is_none()
                             && !g.is_embarked(unit)
                             && !Self::lone_garrison(g, pid, *uid)
-                            && objective.is_none_or(|ring| g.wdist(unit.pos, ring) > PAD_RAID_RING)
-                            && g.wdist(unit.pos, pad) <= PAD_RAID_REACH
+                            && objective.is_none_or(|ring| g.wdist(unit.pos, ring) > PAD_RAID_RING())
+                            && g.wdist(unit.pos, pad) <= PAD_RAID_REACH()
                     })
                     .map(|uid| (g.wdist(g.units[&uid].pos, pad), uid))
                     .collect();
@@ -222,7 +238,7 @@ impl AdvancedAi {
                     && spec.promotion_class == "air_bomber"
                     && !reserved.contains(uid)
                     && !raiders.contains(uid)
-                    && unit.hp >= PAD_BOMBER_MIN_HP
+                    && unit.hp >= PAD_BOMBER_MIN_HP()
                     && unit.moves_left > 0.0
                     && unit.attacks_left > 0
             })
@@ -238,7 +254,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let hp = board.units.get(&uid)?.hp;
-                (hp >= PAD_RAIDER_MIN_HP).then_some((hp, uid))
+                (hp >= PAD_RAIDER_MIN_HP()).then_some((hp, uid))
             })
             .max_by_key(|(hp, uid)| (*hp, std::cmp::Reverse(*uid)))
             .map(|(_, uid)| uid)
@@ -278,7 +294,7 @@ impl AdvancedAi {
                     && spec.promotion_class == "air_bomber"
                     && !reserved.contains(uid)
                     && !raiders.contains(uid)
-                    && unit.hp >= PAD_BOMBER_MIN_HP
+                    && unit.hp >= PAD_BOMBER_MIN_HP()
                     && unit.moves_left > 0.0
                     && g.wdist(unit.pos, pad) > g.unit_attack_range(*uid)
             })
@@ -317,14 +333,14 @@ impl AdvancedAi {
     pub(crate) fn launcher_war_opens(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.launcher_war_ignores_the_edge
             && g.victory_conditions.science
-            && Self::science_denial_stages(g, rival) >= LAUNCHER_WAR_STAGES
+            && Self::science_denial_stages(g, rival) >= LAUNCHER_WAR_STAGES()
             && !g.players[rival]
                 .science_projects
                 .contains("exoplanet_expedition")
             && !Self::standing_pads(g, pid, rival).is_empty()
             && !Self::our_cities_falling(g, pid)
             && g.military_power(pid)
-                >= LAUNCHER_WAR_EDGE * self.steady_rival_power(g, rival).max(1.0)
+                >= LAUNCHER_WAR_EDGE() * self.steady_rival_power(g, rival).max(1.0)
     }
 
     /// `launcher-war-ignores-the-edge`: the surprise war on `target`, with
@@ -375,7 +391,7 @@ impl AdvancedAi {
             }
             let hp = f64::from(unit.hp);
             (super::battle_planner::strike_danger(&board, pid, unit.pos, uid)
-                < hp * PAD_RAIDER_DANGER_SHARE)
+                < hp * PAD_RAIDER_DANGER_SHARE())
                 .then_some(step)
         })
     }

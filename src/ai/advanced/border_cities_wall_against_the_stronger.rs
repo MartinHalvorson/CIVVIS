@@ -71,12 +71,24 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
-pub(super) const BORDER_TILES: i32 = 9;
-pub(super) const BORDER_RATIO: f64 = 1.0;
-pub(super) const BORDER_MASONRY_RATIO: f64 = 1.2;
-pub(super) const BORDER_MAX_WALL_TURNS: f64 = 12.0;
-pub(super) const BORDER_AT_ONCE: usize = 2;
-const BORDER_KEEP_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BORDER_TILES() -> i32 { crate::ai::knobs::i(130, 9) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BORDER_RATIO() -> f64 { crate::ai::knobs::f(127, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BORDER_MASONRY_RATIO() -> f64 { crate::ai::knobs::f(124, 1.2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BORDER_MAX_WALL_TURNS() -> f64 { crate::ai::knobs::f(125, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BORDER_AT_ONCE() -> usize { crate::ai::knobs::z(121, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BORDER_KEEP_TURNS() -> f64 { crate::ai::knobs::f(122, 2.0) }
 
 /// One city that may start its border Walls this turn.
 struct BorderPick {
@@ -117,7 +129,7 @@ impl AdvancedAi {
                 return None;
             }
             let distance = g.wdist(city.pos, other.pos);
-            (distance <= BORDER_TILES && Self::border_rival(g, pid, other.owner))
+            (distance <= BORDER_TILES() && Self::border_rival(g, pid, other.owner))
                 .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
         });
         let remembered_threats = g
@@ -131,7 +143,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let distance = g.wdist(city.pos, remembered.pos);
-                (distance <= BORDER_TILES && Self::border_rival(g, pid, owner))
+                (distance <= BORDER_TILES() && Self::border_rival(g, pid, owner))
                     .then(|| (owner, distance, g.military_power(owner) / ours))
             });
         // On a live board a rival's nearest city may still lie under fog while
@@ -153,13 +165,13 @@ impl AdvancedAi {
                 return None;
             }
             let distance = g.wdist(city.pos, unit.pos);
-            (distance <= BORDER_TILES)
+            (distance <= BORDER_TILES())
                 .then(|| (unit.owner, distance, g.military_power(unit.owner) / ours))
         });
         city_threats
             .chain(remembered_threats)
             .chain(soldier_threats)
-            .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
+            .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO())
             .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
     }
 
@@ -183,7 +195,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let (rival, distance, ratio) = Self::border_walls_threat(g, pid, cid)?;
-                (ratio >= BORDER_MASONRY_RATIO || Self::border_rival_hostile(g, pid, rival))
+                (ratio >= BORDER_MASONRY_RATIO() || Self::border_rival_hostile(g, pid, rival))
                     .then_some((cid, rival, distance, ratio))
             })
             .min_by(|a, b| {
@@ -220,8 +232,8 @@ impl AdvancedAi {
             .unwrap_or(remaining / production);
         remaining <= production + f64::EPSILON
             || (matches!(head, Item::Unit { unit } if unit == "settler")
-                && turns <= BORDER_KEEP_TURNS)
-            || (Self::war_front_defender(g, head) && turns <= BORDER_KEEP_TURNS)
+                && turns <= BORDER_KEEP_TURNS())
+            || (Self::war_front_defender(g, head) && turns <= BORDER_KEEP_TURNS())
     }
 
     pub(super) fn claim_border_cities_wall_against_the_stronger(&self, g: &mut Game, pid: usize) {
@@ -254,7 +266,7 @@ impl AdvancedAi {
                     g.item_remaining_cost_for_city(pid, cid, &walls)
                         / g.city_yields(cid).production.max(0.1)
                 });
-            if !invested && turns > BORDER_MAX_WALL_TURNS {
+            if !invested && turns > BORDER_MAX_WALL_TURNS() {
                 continue;
             }
             if city
@@ -280,7 +292,7 @@ impl AdvancedAi {
             uncapped,
         } in picks
         {
-            if !uncapped && building >= BORDER_AT_ONCE {
+            if !uncapped && building >= BORDER_AT_ONCE() {
                 continue;
             }
             let head = g.cities[&cid].queue.first().cloned();

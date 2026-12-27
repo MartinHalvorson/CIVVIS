@@ -33,11 +33,15 @@ use super::*;
 
 /// Raw value per unit of enemy-to-our power ratio that a missing land unit
 /// gains in an outmatched, threatened war.
-pub(super) const OUTMATCHED_UNIT_PREMIUM: f64 = 350.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OUTMATCHED_UNIT_PREMIUM() -> f64 { crate::ai::knobs::f(1152, 350.0) }
 
 /// The ratio stops adding premium here: past three to one, more of the same
 /// unit is still the only answer, but the economy is not worth less.
-pub(super) const OUTMATCHED_RATIO_CAP: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OUTMATCHED_RATIO_CAP() -> f64 { crate::ai::knobs::f(1151, 3.0) }
 
 impl AdvancedAi {
     /// The power ratio of the strongest living major at war with `pid` over
@@ -77,7 +81,7 @@ impl AdvancedAi {
         if !Self::home_city_threatened(g, pid, plan) {
             return 0.0;
         }
-        OUTMATCHED_UNIT_PREMIUM * ratio.min(OUTMATCHED_RATIO_CAP)
+        OUTMATCHED_UNIT_PREMIUM() * ratio.min(OUTMATCHED_RATIO_CAP())
     }
 }
 

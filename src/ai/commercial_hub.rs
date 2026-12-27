@@ -21,20 +21,30 @@ use crate::think;
 
 /// Standard turns before the step opens: turn 60 at the live seat's Online
 /// speed (66% of Standard), once Currency and Foreign Trade are in hand.
-pub(crate) const COMMERCIAL_HUB_FROM_STANDARD_TURN: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COMMERCIAL_HUB_FROM_STANDARD_TURN() -> u32 { crate::ai::knobs::u(339, 90) }
 
 /// The most Commercial Hubs (standing, founded or queued) the step raises.
-pub(crate) const COMMERCIAL_HUB_MAX: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COMMERCIAL_HUB_MAX() -> usize { crate::ai::knobs::z(340, 3) }
 
 /// Cities from which the step wants its third hub; two before that.
-const COMMERCIAL_HUB_THIRD_AT_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COMMERCIAL_HUB_THIRD_AT_CITIES() -> usize { crate::ai::knobs::z(342, 6) }
 
 /// The slowest a city may build its hub or the hub's Market.
-const COMMERCIAL_HUB_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COMMERCIAL_HUB_MAX_TURNS() -> f64 { crate::ai::knobs::f(341, 20.0) }
 
 /// The slowest a city may train the Trader for an open route slot, in
 /// standard turns.
-const COMMERCIAL_TRADER_MAX_STANDARD_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COMMERCIAL_TRADER_MAX_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(343, 10) }
 
 impl BasicAi {
     /// Whether the step's window is open: the gene, a major's governor, and
@@ -43,7 +53,7 @@ impl BasicAi {
         self.commercial_hub_and_traders
             && !self.minor
             && !self.barb
-            && g.turn >= g.standard_duration(COMMERCIAL_HUB_FROM_STANDARD_TURN)
+            && g.turn >= g.standard_duration(COMMERCIAL_HUB_FROM_STANDARD_TURN())
     }
 
     /// The plan's threatened city (lent by `AdvancedAi::delegated_cities`)
@@ -110,7 +120,7 @@ impl BasicAi {
             return None;
         }
         let market = Self::civ_building(g, pid, cid, "market")?;
-        (Self::commercial_build_turns(g, pid, cid, &market) <= COMMERCIAL_HUB_MAX_TURNS)
+        (Self::commercial_build_turns(g, pid, cid, &market) <= COMMERCIAL_HUB_MAX_TURNS())
             .then_some(market)
     }
 
@@ -134,7 +144,7 @@ impl BasicAi {
         };
         (g.can_produce(pid, cid, &trader)
             && Self::unit_build_turns(g, pid, cid, "trader")
-                <= g.standard_duration(COMMERCIAL_TRADER_MAX_STANDARD_TURNS) as f64)
+                <= g.standard_duration(COMMERCIAL_TRADER_MAX_STANDARD_TURNS()) as f64)
             .then_some(trader)
     }
 
@@ -142,8 +152,8 @@ impl BasicAi {
     /// `COMMERCIAL_HUB_THIRD_AT_CITIES` cities, never above
     /// `COMMERCIAL_HUB_MAX`.
     fn commercial_hubs_wanted(n_cities: usize) -> usize {
-        if n_cities >= COMMERCIAL_HUB_THIRD_AT_CITIES {
-            COMMERCIAL_HUB_MAX
+        if n_cities >= COMMERCIAL_HUB_THIRD_AT_CITIES() {
+            COMMERCIAL_HUB_MAX()
         } else {
             2
         }
@@ -226,7 +236,7 @@ impl BasicAi {
                 // for an eligible city farther down the production ranking.
                 (g.can_produce(pid, city, &item)
                     && Self::commercial_build_turns(g, pid, city, &item)
-                        <= COMMERCIAL_HUB_MAX_TURNS)
+                        <= COMMERCIAL_HUB_MAX_TURNS())
                     .then(|| (g.city_yields(city).production, city, pos))
             })
             .collect();

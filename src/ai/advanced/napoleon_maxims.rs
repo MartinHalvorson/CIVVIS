@@ -74,30 +74,46 @@
 //!
 //! Off, nothing here is read and every decision is what it was.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// XVI: score taken off a blow per point of defence the defender's ground
 /// gives it. A hill or a wood is 3 points (9 off), a river crossing 5, a
 /// fortified unit up to 6.
-pub(crate) const PREPARED_GROUND_WEIGHT: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PREPARED_GROUND_WEIGHT() -> f64 { crate::ai::knobs::f(1241, 3.0) }
 /// XVI: the defence a melee attacker gives up crossing a river (Civ VI: −5).
-pub(crate) const RIVER_CROSSING_DEFENCE: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RIVER_CROSSING_DEFENCE() -> f64 { crate::ai::knobs::f(1389, 5.0) }
 /// XXIX: land soldiers of ours near a city before a blow on it that does not
 /// take it.
-pub(crate) const MASS_BEFORE_THE_WALLS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MASS_BEFORE_THE_WALLS() -> usize { crate::ai::knobs::z(957, 3) }
 /// XXIX: how near a soldier stands to count toward the mass.
-pub(crate) const MASS_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MASS_RADIUS() -> i32 { crate::ai::knobs::i(958, 2) }
 /// IX: the most a pursuit adds, for a target at 1 health.
-pub(crate) const PURSUIT_WEIGHT: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PURSUIT_WEIGHT() -> f64 { crate::ai::knobs::f(1280, 20.0) }
 /// V: how near our soldiers stand to a city to count toward its assault.
 pub(crate) const OBJECTIVE_RADIUS: i32 = 6;
 /// V: the target's soldiers counted in a city's defence.
-pub(crate) const OBJECTIVE_GARRISON_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OBJECTIVE_GARRISON_RADIUS() -> i32 { crate::ai::knobs::i(1118, 2) }
 /// V: our strength near the objective over its defence.
 pub(crate) const OBJECTIVE_RATIO: f64 = 1.5;
 /// VIII: a step must cut the reading to this share of the current one when it
 /// does not make the tile survivable.
-pub(crate) const PREMORTEM_RELIEF: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PREMORTEM_RELIEF() -> f64 { crate::ai::knobs::f(1240, 0.5) }
 
 /// What the attack scorer knows of one candidate blow.
 #[derive(Clone, Copy, Debug)]
@@ -223,7 +239,7 @@ impl AdvancedAi {
         if self.napoleon_one_chief && !takes {
             if let Some(objective) = facts.objective {
                 if g.wdist(unit.pos, objective) <= OBJECTIVE_RADIUS
-                    && g.wdist(facts.target, objective) > OBJECTIVE_GARRISON_RADIUS
+                    && g.wdist(facts.target, objective) > OBJECTIVE_GARRISON_RADIUS()
                 {
                     verdict.refuse = true;
                     return verdict;
@@ -237,11 +253,11 @@ impl AdvancedAi {
                 .values()
                 .filter(|other| {
                     other.owner == pid
-                        && g.wdist(other.pos, facts.target) <= MASS_RADIUS
+                        && g.wdist(other.pos, facts.target) <= MASS_RADIUS()
                         && Self::napoleon_land_soldier(g, other)
                 })
                 .count();
-            if massed < MASS_BEFORE_THE_WALLS {
+            if massed < MASS_BEFORE_THE_WALLS() {
                 verdict.refuse = true;
                 return verdict;
             }
@@ -268,16 +284,16 @@ impl AdvancedAi {
                     && g.wdist(unit.pos, facts.target) == 1
                     && g.map.has_river_edge(unit.pos, facts.target)
                 {
-                    prepared += RIVER_CROSSING_DEFENCE;
+                    prepared += RIVER_CROSSING_DEFENCE();
                 }
-                verdict.delta -= PREPARED_GROUND_WEIGHT * prepared;
+                verdict.delta -= PREPARED_GROUND_WEIGHT() * prepared;
             }
         }
         // IX: pursue the beaten.
         if self.napoleon_keeps_pushing && facts.attacker_survives && city.is_none() {
             if let Some(defender) = defender {
-                let wound = f64::from((100 - defender.hp).clamp(0, 99)) / 100.0;
-                verdict.delta += PURSUIT_WEIGHT * wound;
+                let wound = f64::from((100 - defender.hp).kclamp(0, 99)) / 100.0;
+                verdict.delta += PURSUIT_WEIGHT() * wound;
             }
         }
         verdict
@@ -420,7 +436,7 @@ impl AdvancedAi {
             })
             .map(|pos| (Self::napoleon_premortem(g, pid, &unit, pos, &hostiles), pos))
             .filter(|(reading, _)| {
-                *reading < f64::from(unit.hp) || *reading <= here * PREMORTEM_RELIEF
+                *reading < f64::from(unit.hp) || *reading <= here * PREMORTEM_RELIEF()
             })
             .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))?;
         let (reading, to) = best;
@@ -475,7 +491,7 @@ impl AdvancedAi {
         let urgent = raw.is_some_and(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 let hit = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
-                let damaged = city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
+                let damaged = city.hp < CITY_MAX_HP() || city.wall_hp < g.city_max_wall_hp(city);
                 if hit || damaged {
                     return true;
                 }
@@ -588,7 +604,7 @@ impl AdvancedAi {
                 let defence = g.city_strength(cid)
                     + theirs
                         .iter()
-                        .filter(|(pos, _)| g.wdist(*pos, city.pos) <= OBJECTIVE_GARRISON_RADIUS)
+                        .filter(|(pos, _)| g.wdist(*pos, city.pos) <= OBJECTIVE_GARRISON_RADIUS())
                         .map(|(_, strength)| strength)
                         .sum::<f64>();
                 let ratio = near / defence.max(1.0);

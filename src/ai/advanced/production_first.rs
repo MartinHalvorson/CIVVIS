@@ -71,18 +71,30 @@ mod tests;
 const OPENING_SHARE: f64 = 0.48;
 /// The share of the clock, turn 50 of an Online game, during which Science and
 /// Culture count at [`EARLY_LEARNING`] rather than [`returns::LEARNING`].
-const EARLY_SHARE: f64 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_SHARE() -> f64 { crate::ai::knobs::f(550, 0.2) }
 /// A point of Science or Culture in Production while the cities are few: a
 /// Campus ahead of them costs a Settler.
-const EARLY_LEARNING: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_LEARNING() -> f64 { crate::ai::knobs::f(540, 0.3) }
 /// The same once the seat has turned to Science, which wins on both.
-const LATE_LEARNING: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LATE_LEARNING() -> f64 { crate::ai::knobs::f(909, 1.2) }
 /// Extra appetite for Production in every city's citizen governor.
-const CITIZENS_LEAN: f64 = 0.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITIZENS_LEAN() -> f64 { crate::ai::knobs::f(295, 0.4) }
 /// The longest payback a queue takes, in turns at Standard costs.
-const QUEUE_PAYBACK: f64 = 80.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn QUEUE_PAYBACK() -> f64 { crate::ai::knobs::f(1291, 80.0) }
 /// The longest payback a Builder takes, in turns at Standard costs.
-const BUILDER_PAYBACK: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BUILDER_PAYBACK() -> f64 { crate::ai::knobs::f(171, 40.0) }
 /// What the opening studies, in order, once Construction is in.
 const RESEARCH: [&str; 3] = ["apprenticeship", "education", "industrialization"];
 /// Turns after a hit on a city during which its queue is its defenders'.
@@ -90,10 +102,14 @@ const ATTACK_MEMORY: u32 = 4;
 
 /// The share of the clock, turn 75 Online, from which ProdMaxxer may play for a
 /// victory beside the rest of its opening.
-const BESIDE_SHARE: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BESIDE_SHARE() -> f64 { crate::ai::knobs::f(93, 0.3) }
 
 /// The highest difficulty, Emperor, at which ProdMaxxer names Diplomacy.
-const INDUSTRY_CONGRESS_ORDER: usize = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn INDUSTRY_CONGRESS_ORDER() -> usize { crate::ai::knobs::z(868, 5) }
 
 /// What ProdMaxxer turns its industry on, the first the lobby allows. Science
 /// is what Production buys most directly. A Prophet is long gone by then.
@@ -153,11 +169,11 @@ impl AdvancedAi {
     /// it named at turn 75.
     fn production_first_learning(&self, g: &Game, pid: usize) -> Option<f64> {
         match self.production_first_elapsed(g)? {
-            gone if gone < EARLY_SHARE => Some(EARLY_LEARNING),
-            gone if gone < OPENING_SHARE => Some(returns::LEARNING),
+            gone if gone < EARLY_SHARE() => Some(EARLY_LEARNING()),
+            gone if gone < OPENING_SHARE => Some(returns::LEARNING()),
             _ => (self.victory_target == Some(VictoryTarget::Science)
                 || self.industry_outlives_the_opening(g, pid))
-            .then_some(LATE_LEARNING),
+            .then_some(LATE_LEARNING()),
         }
     }
 
@@ -169,7 +185,7 @@ impl AdvancedAi {
             return;
         }
         let mut lean = crate::game::CityDirective::default();
-        lean.emphasis.production = CITIZENS_LEAN;
+        lean.emphasis.production = CITIZENS_LEAN();
         let want: std::collections::BTreeMap<_, _> =
             if self.production_first_open(g) || self.industry_outlives_the_opening(g, pid) {
                 g.player_city_ids(pid)
@@ -218,7 +234,7 @@ impl AdvancedAi {
             || self.plays_as_a_live_seat(g, pid)
             || !self
                 .production_first_elapsed(g)
-                .is_some_and(|gone| gone >= BESIDE_SHARE)
+                .is_some_and(|gone| gone >= BESIDE_SHARE())
         {
             return None;
         }
@@ -251,7 +267,7 @@ impl AdvancedAi {
         rules.diplomatic
             && rules.religious
             && rules.culture
-            && g.difficulty_spec().order <= INDUSTRY_CONGRESS_ORDER
+            && g.difficulty_spec().order <= INDUSTRY_CONGRESS_ORDER()
             && match Self::rivals_without_teams(g, pid) {
                 Some(2) => true,
                 Some(3) => !Self::on_level_terms(g),
@@ -340,7 +356,7 @@ impl AdvancedAi {
                 .skip(covered)
                 .take(charges)
                 .sum();
-            let limit = g.game_speed.scale(BUILDER_PAYBACK);
+            let limit = g.game_speed.scale(BUILDER_PAYBACK());
             g.player_city_ids(pid)
                 .into_iter()
                 .filter(|cid| gain > 0.0 && Self::production_first_city_free(g, *cid, plan))
@@ -389,7 +405,7 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let works = Works::read(g, pid, learning);
         let made = g.city_yields(cid).production;
-        let limit = g.game_speed.scale(QUEUE_PAYBACK);
+        let limit = g.game_speed.scale(QUEUE_PAYBACK());
         g.producible_items(pid, cid)
             .into_iter()
             .filter_map(|item| {

@@ -6,7 +6,9 @@ use super::*;
 
 /// Protect a reachable bill for up to four turns of income. For a longer
 /// shortfall, look for a way to increase income first.
-const FUNDING_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FUNDING_TURNS() -> f64 { crate::ai::knobs::f(750, 4.0) }
 
 impl AdvancedAi {
     /// The first stronger shot from our walls, priced on a real Archer or
@@ -37,7 +39,7 @@ impl AdvancedAi {
             let (Some(target), Some(price)) = (quote.to, quote.cost) else {
                 continue;
             };
-            if !(price > g.players[pid].gold && price <= MAX_HELD_UPGRADE_GOLD)
+            if !(price > g.players[pid].gold && price <= MAX_HELD_UPGRADE_GOLD())
                 || quote.blocked.is_none()
                 || g.unit_upgrade_target(pid, g.units[&uid].kind) != Some(target)
                 || g.rules.units[target].requires_resource.is_some()
@@ -47,7 +49,7 @@ impl AdvancedAi {
                 continue;
             }
             let (melee, ranged) = *basis.get_or_insert_with(|| Self::city_lift_basis(g, pid));
-            if CityLift::of(g, uid, target, melee, ranged).strike >= CITY_LIFT_MIN {
+            if CityLift::of(g, uid, target, melee, ranged).strike >= CITY_LIFT_MIN() {
                 best = Some(best.map_or(price, |old: f64| old.min(price)));
             }
         }
@@ -74,7 +76,7 @@ impl AdvancedAi {
     pub(super) fn city_strike_savings(&self, g: &Game, pid: usize) -> Option<f64> {
         let player = &g.players[pid];
         self.unfunded_city_strike(g, pid)
-            .filter(|&price| price <= player.gold + FUNDING_TURNS * player.gold_per_turn)
+            .filter(|&price| price <= player.gold + FUNDING_TURNS() * player.gold_per_turn)
     }
 
     /// Leave the city's defences, occupied production bonuses, amenity

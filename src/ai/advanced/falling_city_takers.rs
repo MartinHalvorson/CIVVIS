@@ -41,6 +41,8 @@
 //! claimed, such as garrisons and breach keepers, stay where they are, and
 //! each step still passes the danger check. Off, nothing changes.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, StrategicPlan};
 use crate::game::Game;
 use crate::shared_sort::SharedSort;
@@ -53,11 +55,17 @@ pub(super) const TAKER_CALL_CITY_HP: i32 = super::battle_planner::FALLING_CITY_H
 pub(super) const TAKER_CALL_REACH: i32 = super::battle_planner::FALLING_CITY_REACH;
 /// Turns of its own movement within which a called taker's road must reach
 /// the city's ring.
-pub(super) const TAKER_CALL_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAKER_CALL_TURNS() -> f64 { crate::ai::knobs::f(1727, 3.0) }
 /// Bodies called to one falling city on one turn.
-pub(super) const TAKER_CALL_PER_CITY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAKER_CALL_PER_CITY() -> usize { crate::ai::knobs::z(1726, 2) }
 /// Falling cities served on one turn.
-pub(super) const TAKER_CALL_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAKER_CALL_CITIES() -> usize { crate::ai::knobs::z(1725, 2) }
 /// The health a called body must have: fit to fight
 /// (`battle_planner::ROTATE_HP`).
 pub(super) const TAKER_CALL_MIN_HP: i32 = super::battle_planner::ROTATE_HP;
@@ -96,7 +104,7 @@ impl AdvancedAi {
                 *cid,
             )
         });
-        falling.truncate(TAKER_CALL_CITIES);
+        falling.truncate(TAKER_CALL_CITIES());
         falling
     }
 
@@ -164,7 +172,7 @@ impl AdvancedAi {
                     pid,
                     cid,
                     &taken,
-                    super::air_city_assault::AIR_ASSAULT_BREACH_TAKER_HP,
+                    super::air_city_assault::AIR_ASSAULT_BREACH_TAKER_HP(),
                     TAKER_CALL_REACH,
                 )
                 .into_iter()
@@ -176,7 +184,7 @@ impl AdvancedAi {
             ready.sort_by_shared(|left, right| {
                 let blow = |uid: &u32| {
                     let unit = &g.units[uid];
-                    g.unit_strength(unit, false) * f64::from(unit.hp.clamp(0, 100)) / 100.0
+                    g.unit_strength(unit, false) * f64::from(unit.hp.kclamp(0, 100)) / 100.0
                 };
                 blow(right)
                     .total_cmp(&blow(left))
@@ -205,7 +213,7 @@ impl AdvancedAi {
             }
             let (reach, call_turns, per_city) =
                 if self.falling_city_calls_the_takers && health <= TAKER_CALL_CITY_HP {
-                    (TAKER_CALL_REACH, TAKER_CALL_TURNS, TAKER_CALL_PER_CITY)
+                    (TAKER_CALL_REACH, TAKER_CALL_TURNS(), TAKER_CALL_PER_CITY())
                 } else {
                     continue;
                 };

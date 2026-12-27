@@ -37,17 +37,25 @@
 use super::*;
 
 /// Percent of its Culture race a rival has run when we go to war with it.
-const WAR_AT_PERCENT: i64 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_AT_PERCENT() -> i64 { crate::ai::knobs::i6(1841, 25) }
 
 /// Fewer visitors than this are no race yet, whatever the percentage.
-const WAR_AT_VISITORS: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_AT_VISITORS() -> i64 { crate::ai::knobs::i6(1842, 3) }
 
 /// Percent of its Culture race from which the leader of it can be answered.
-const LEADER_AT_PERCENT: i64 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LEADER_AT_PERCENT() -> i64 { crate::ai::knobs::i6(914, 10) }
 
 /// Technologies and civics of a runaway rival, in percent of the most any other
 /// civilization has.
-const RUNAWAY_KNOWS_PERCENT: usize = 104;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RUNAWAY_KNOWS_PERCENT() -> usize { crate::ai::knobs::z(1412, 104) }
 
 impl AdvancedAi {
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
@@ -103,11 +111,11 @@ impl AdvancedAi {
 
     /// Whether the Culture race of `rival` is under way and nobody's is further.
     fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
-        if g.foreign_tourists(rival) < WAR_AT_VISITORS {
+        if g.foreign_tourists(rival) < WAR_AT_VISITORS() {
             return false;
         }
         let percent = Self::culture_race_percent(g, rival);
-        percent >= LEADER_AT_PERCENT
+        percent >= LEADER_AT_PERCENT()
             && Self::other_majors(g, rival)
                 .all(|other| percent >= Self::culture_race_percent(g, other))
     }
@@ -116,7 +124,7 @@ impl AdvancedAi {
     /// in the Culture race, that is running away with it.
     pub(super) fn knows_most(g: &Game, rival: usize) -> bool {
         Self::other_majors(g, rival).all(|other| {
-            100 * Self::knows(g, rival) >= RUNAWAY_KNOWS_PERCENT * Self::knows(g, other)
+            100 * Self::knows(g, rival) >= RUNAWAY_KNOWS_PERCENT() * Self::knows(g, other)
         })
     }
 
@@ -137,13 +145,13 @@ impl AdvancedAi {
     /// Percent of the way to a Culture Victory, for a rival far enough along to
     /// be at war with us over it.
     pub(super) fn culture_leader_race(&self, g: &Game, pid: usize, rival: usize) -> Option<i64> {
-        if g.foreign_tourists(rival) < WAR_AT_VISITORS
+        if g.foreign_tourists(rival) < WAR_AT_VISITORS()
             || !self.answers_the_culture_race_of(g, pid, rival)
         {
             return None;
         }
         let percent = Self::culture_race_percent(g, rival);
-        (percent >= WAR_AT_PERCENT).then_some(percent)
+        (percent >= WAR_AT_PERCENT()).then_some(percent)
     }
 
     /// Declare the war, or denounce first where no war is legal yet. `true` when
@@ -213,7 +221,7 @@ impl AdvancedAi {
     /// race still stands that far along, whether or not it still knows the most.
     pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.culture_leader_at_war(g, pid) == Some(rival)
-            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT
+            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT()
     }
 }
 

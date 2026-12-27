@@ -34,24 +34,32 @@ use crate::game::{Game, Item};
 use crate::shared_sort::SharedSort;
 
 /// The fewest cities from which the step opens a zone.
-pub(crate) const PRODUCER_ZONE_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRODUCER_ZONE_MIN_CITIES() -> usize { crate::ai::knobs::z(1261, 3) }
 
 /// The most zones (standing, founded or queued) the step wants: two, three
 /// from `PRODUCER_ZONE_THIRD_AT_CITIES` cities.
-pub(crate) const PRODUCER_ZONE_MAX: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRODUCER_ZONE_MAX() -> usize { crate::ai::knobs::z(1259, 3) }
 
 /// Cities from which the step wants its third zone.
-const PRODUCER_ZONE_THIRD_AT_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCER_ZONE_THIRD_AT_CITIES() -> usize { crate::ai::knobs::z(1262, 6) }
 
 /// The slowest a city may build its zone or the zone's Workshop: a Workshop
 /// is 195 production at Standard.
-pub(crate) const PRODUCER_ZONE_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRODUCER_ZONE_MAX_TURNS() -> f64 { crate::ai::knobs::f(1260, 20.0) }
 
 impl BasicAi {
     /// Zones the step wants standing, founded or queued.
     fn producer_zones_wanted(n_cities: usize) -> usize {
-        if n_cities >= PRODUCER_ZONE_THIRD_AT_CITIES {
-            PRODUCER_ZONE_MAX
+        if n_cities >= PRODUCER_ZONE_THIRD_AT_CITIES() {
+            PRODUCER_ZONE_MAX()
         } else {
             2
         }
@@ -98,7 +106,7 @@ impl BasicAi {
         if !self.industrial_zone_in_the_producers
             || self.minor
             || self.barb
-            || n_cities < PRODUCER_ZONE_MIN_CITIES
+            || n_cities < PRODUCER_ZONE_MIN_CITIES()
             || Self::producer_city_threatened(g, cid, threatened)
         {
             return None;
@@ -154,7 +162,7 @@ impl BasicAi {
         {
             return None;
         }
-        (Self::producer_build_turns(g, pid, cid, &workshop) <= PRODUCER_ZONE_MAX_TURNS)
+        (Self::producer_build_turns(g, pid, cid, &workshop) <= PRODUCER_ZONE_MAX_TURNS())
             .then_some(workshop)
     }
 
@@ -230,7 +238,7 @@ impl BasicAi {
             pos: best_site(cid)?,
         };
         (g.can_produce(pid, cid, &item)
-            && Self::producer_build_turns(g, pid, cid, &item) <= PRODUCER_ZONE_MAX_TURNS)
+            && Self::producer_build_turns(g, pid, cid, &item) <= PRODUCER_ZONE_MAX_TURNS())
             .then_some(item)
     }
 

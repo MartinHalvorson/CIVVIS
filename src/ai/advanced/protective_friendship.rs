@@ -51,7 +51,9 @@ use super::*;
 
 /// Every third turn, staggered by seat, so a seat asks a partner who refused
 /// again before long without re-proposing every turn.
-const FRIENDSHIP_CADENCE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRIENDSHIP_CADENCE() -> u32 { crate::ai::knobs::u(731, 3) }
 
 /// `friendship-keeps-the-peace`: turns after a declared friendship lapses in
 /// which its renewal is asked at once. The host's leaders value a
@@ -64,7 +66,9 @@ pub(super) const FRIENDSHIP_RENEW_WINDOW: u32 = 2;
 /// civvis-20261018T075143Z renewed its friendship with Canada at turns 30,
 /// 51, 72, 93 and 114; at 150 Canada's Culture race read 54% and "the
 /// Conquest counter is barred: we are declared friends".
-pub(super) const FRIENDSHIP_RACE_CEILING: i32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FRIENDSHIP_RACE_CEILING() -> i32 { crate::ai::knobs::i(732, 45) }
 
 // `friendship-only-with-the-stronger`: a friendship is offered (and renewed)
 // only to a rival whose military power is at least ours. Live Emperor, the
@@ -129,7 +133,7 @@ impl AdvancedAi {
     /// `friendship-ends-at-the-race`: whether `rival`'s best race reads
     /// [`FRIENDSHIP_RACE_CEILING`] or more, or the counter reads it urgent.
     pub(super) fn friend_is_racing(&self, g: &Game, rival: usize) -> bool {
-        self.rival_pressure(g, rival).1 >= FRIENDSHIP_RACE_CEILING
+        self.rival_pressure(g, rival).1 >= FRIENDSHIP_RACE_CEILING()
             || self.urgent_victory_threat(g, rival)
     }
 
@@ -340,7 +344,7 @@ impl AdvancedAi {
         };
         if !asks
             || (!keeps_friends
-                && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
+                && g.turn % FRIENDSHIP_CADENCE() != pid as u32 % FRIENDSHIP_CADENCE()
                 && lapsed.is_empty()
                 // `friendship-asks-the-neutral`: the reading lasts one turn,
                 // so a Neutral rival no gate holds back is asked at once.

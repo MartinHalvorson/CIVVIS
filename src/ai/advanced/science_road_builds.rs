@@ -67,7 +67,9 @@ use crate::Pos;
 /// improvement: above any ordinary tile improvement and a luxury connection
 /// (14), below a strategic deposit (30) in `improvement_value_with_appeal`;
 /// the same as `culture-road-builds-its-triggers`' Farm.
-pub(super) const SCIENCE_ROAD_IMPROVEMENT_PREMIUM: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_ROAD_IMPROVEMENT_PREMIUM() -> f64 { crate::ai::knobs::f(1462, 20.0) }
 
 #[derive(Clone, Copy)]
 enum BuilderBoostTrigger {
@@ -308,7 +310,7 @@ impl AdvancedAi {
             .map(|unit| i64::from(unit.charges.max(0)))
             .sum();
         if charges >= short {
-            SCIENCE_ROAD_IMPROVEMENT_PREMIUM
+            SCIENCE_ROAD_IMPROVEMENT_PREMIUM()
         } else {
             0.0
         }
@@ -387,7 +389,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
+        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON()) as f64;
         let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
             trigger.starts_with("building:") || trigger.starts_with("units_of:")
         });
@@ -466,7 +468,7 @@ impl AdvancedAi {
                 && !other.is_minor
                 && g.is_at_war(pid, other.id)
         });
-        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
+        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON()) as f64;
         let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
             trigger.starts_with("building:") || trigger.starts_with("units_of:")
         });

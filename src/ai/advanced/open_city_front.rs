@@ -23,15 +23,21 @@ thread_local! {
 }
 
 /// Tiles from the open city a field-army taker may stand.
-pub(super) const OPEN_CITY_MARCH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OPEN_CITY_MARCH() -> i32 { crate::ai::knobs::i(1136, 8) }
 /// Land steps (units and borders ignored: the owner is at war with us) a
 /// field-army taker may need to reach the open city.
-pub(super) const OPEN_CITY_ROAD_STEPS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OPEN_CITY_ROAD_STEPS() -> i32 { crate::ai::knobs::i(1138, 10) }
 /// How far an open city's defence may stand above our best field melee.
 /// Calibrated on 206 live melee blows on cities (10-13/14): a defence margin
 /// of 0-10 dealt a median 21-24 for 38 taken, 10-15 dealt 15 for 52, 15-20
 /// dealt 11 for 56, 20-30 dealt 11-14 for 74-95.
-pub(super) const OPEN_CITY_TIER_MARGIN: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OPEN_CITY_TIER_MARGIN() -> f64 { crate::ai::knobs::f(1143, 15.0) }
 
 impl AdvancedAi {
     /// Land steps from `from` to each tile index in `sorted_unique_targets`

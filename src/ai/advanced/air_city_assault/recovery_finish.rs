@@ -5,11 +5,21 @@ use crate::ai::advanced::VictoryTarget;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
-const RECOVERY_CITY_HP: i32 = 40;
-const HOME_DEFENSE_RADIUS: i32 = 3;
-const MIN_BOMBER_HP: i32 = 50;
-const RECOVERY_RETAKER_MAX_SORTIES: usize = 2;
-const RECOVERY_RETAKER_WOUNDED_HP: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_CITY_HP() -> i32 { crate::ai::knobs::i(1346, 40) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOME_DEFENSE_RADIUS() -> i32 { crate::ai::knobs::i(838, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_BOMBER_HP() -> i32 { crate::ai::knobs::i(1019, 50) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_RETAKER_MAX_SORTIES() -> usize { crate::ai::knobs::z(1350, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_RETAKER_WOUNDED_HP() -> i32 { crate::ai::knobs::i(1351, 25) }
 
 impl AdvancedAi {
     /// On native Deity Pangaea duel `civvis-t9-20261203T054911Z`, Palenque
@@ -50,7 +60,7 @@ impl AdvancedAi {
             || !g.players[city.owner].is_major()
             || !g.is_at_war(pid, city.owner)
             || city.wall_hp > 0
-            || city.hp > RECOVERY_CITY_HP
+            || city.hp > RECOVERY_CITY_HP()
             || !self.air_assault_target_visible(g, pid, target)
             || Self::native_revolt_retaking_would_not_hold(g, pid, cid)
         {
@@ -61,7 +71,7 @@ impl AdvancedAi {
         takers.retain(|uid| {
             let unit = &g.units[uid];
             !g.is_embarked(unit)
-                && home.is_none_or(|home| g.wdist(unit.pos, home.pos) > HOME_DEFENSE_RADIUS)
+                && home.is_none_or(|home| g.wdist(unit.pos, home.pos) > HOME_DEFENSE_RADIUS())
         });
         if takers.is_empty() {
             return none;
@@ -95,18 +105,18 @@ impl AdvancedAi {
                     let spec = &g.rules.units[unit.kind];
                     spec.domain.as_deref() == Some("air")
                         && spec.siege
-                        && unit.hp >= MIN_BOMBER_HP
+                        && unit.hp >= MIN_BOMBER_HP()
                         && unit.moves_left > 0.0
                         && !unit.acted
                         && g.wdist(unit.pos, target) <= g.unit_attack_range(*uid)
                         && !g.strike_blocked(*uid, target)
                 })
-                .take(AIR_ASSAULT_MAX_SORTIES)
+                .take(AIR_ASSAULT_MAX_SORTIES())
                 .find_map(|uid| {
                     let strike = Action::AirStrike { unit: uid, target };
                     let mut board = g.speculative_clone();
                     board.apply(pid, &strike).ok()?;
-                    if board.units.get(&uid)?.hp < MIN_BOMBER_HP
+                    if board.units.get(&uid)?.hp < MIN_BOMBER_HP()
                         || board.cities.get(&cid)?.hp >= g.cities[&cid].hp
                     {
                         return None;
@@ -199,10 +209,10 @@ impl AdvancedAi {
             (defender.id, defender.pos, defender.hp)
         };
         // Once wounded, only a finishing shot earns another sortie.
-        let remaining_hp_limit = if original_hp <= RECOVERY_RETAKER_WOUNDED_HP {
+        let remaining_hp_limit = if original_hp <= RECOVERY_RETAKER_WOUNDED_HP() {
             0
         } else {
-            RECOVERY_RETAKER_WOUNDED_HP
+            RECOVERY_RETAKER_WOUNDED_HP()
         };
         let mut unguarded = g.speculative_clone();
         unguarded.remove_unit(defender_id);
@@ -223,13 +233,13 @@ impl AdvancedAi {
                 let spec = &g.rules.units[unit.kind];
                 spec.domain.as_deref() == Some("air")
                     && spec.siege
-                    && unit.hp >= MIN_BOMBER_HP
+                    && unit.hp >= MIN_BOMBER_HP()
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && g.wdist(unit.pos, at) <= g.unit_attack_range(*uid)
                     && !g.strike_blocked(*uid, at)
             })
-            .take(AIR_ASSAULT_MAX_SORTIES)
+            .take(AIR_ASSAULT_MAX_SORTIES())
         {
             match self.advanced_air_action(g, pid, uid, plan) {
                 None | Some(Action::AirPillage { .. }) => {}
@@ -245,7 +255,7 @@ impl AdvancedAi {
                 || after
                     .units
                     .get(&uid)
-                    .is_none_or(|unit| unit.hp < MIN_BOMBER_HP)
+                    .is_none_or(|unit| unit.hp < MIN_BOMBER_HP())
                 || defender_hp(&after) >= defender_hp(&board)
             {
                 continue;
@@ -253,7 +263,7 @@ impl AdvancedAi {
             board = after;
             sorties.push((uid, action));
             if defender_hp(&board) <= remaining_hp_limit
-                || sorties.len() == RECOVERY_RETAKER_MAX_SORTIES
+                || sorties.len() == RECOVERY_RETAKER_MAX_SORTIES()
             {
                 break;
             }
@@ -374,11 +384,11 @@ mod tests {
         let cid = plan.target_city.unwrap();
         assert!(!ai.capture_holdable(&g, 0, cid, taker));
         let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
-        assert!(!reserved.is_empty() && reserved.len() <= RECOVERY_RETAKER_MAX_SORTIES);
+        assert!(!reserved.is_empty() && reserved.len() <= RECOVERY_RETAKER_MAX_SORTIES());
         assert!(g
             .units
             .get(&defender)
-            .is_none_or(|unit| unit.hp <= RECOVERY_RETAKER_WOUNDED_HP));
+            .is_none_or(|unit| unit.hp <= RECOVERY_RETAKER_WOUNDED_HP()));
         assert!(!reserved.contains(&taker));
         assert_eq!(g.cities[&cid].owner, 1);
         assert!(ai.phantom_contingent_captures.is_empty());
@@ -433,7 +443,7 @@ mod tests {
                             },
                         )
                         .unwrap();
-                    assert!(preview.units[&defender].hp > RECOVERY_RETAKER_WOUNDED_HP);
+                    assert!(preview.units[&defender].hp > RECOVERY_RETAKER_WOUNDED_HP());
                 }
                 _ => unreachable!(),
             }

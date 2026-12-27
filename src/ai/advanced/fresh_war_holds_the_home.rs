@@ -49,17 +49,23 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// Standard-speed turns a declaration on us holds the home.
-pub(super) const FRESH_WAR_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FRESH_WAR_TURNS() -> u32 { crate::ai::knobs::u(730, 10) }
 
 /// Tiles around a sighting of the declarer's soldiers that are no site for a
 /// Settler while the window holds: the capture scars' own radius
 /// (`SETTLER_CAPTURE_SCAR_RADIUS`), the ground a walking Warrior or Scout
 /// covers in a turn and a half.
-pub(super) const FRESH_WAR_GROUND_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FRESH_WAR_GROUND_RADIUS() -> i32 { crate::ai::knobs::i(728, 3) }
 
 /// Gold kept back from the window's purchase. None: the war is the reason
 /// the Gold was being held.
-pub(super) const FRESH_WAR_PURCHASE_RESERVE: f64 = 0.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FRESH_WAR_PURCHASE_RESERVE() -> f64 { crate::ai::knobs::f(729, 0.0) }
 
 /// The living majors other than `pid` that `pid` has met.
 fn met_majors(g: &Game, pid: usize) -> Vec<usize> {
@@ -97,7 +103,7 @@ impl AdvancedAi {
             return;
         }
         let turn = g.turn;
-        let duration = g.standard_duration(FRESH_WAR_TURNS).max(1);
+        let duration = g.standard_duration(FRESH_WAR_TURNS()).max(1);
         for other in met_majors(g, pid) {
             if g.is_at_war(pid, other)
                 && self.fresh_war_peace_seen.contains(&other)
@@ -109,7 +115,7 @@ impl AdvancedAi {
                     "fresh-war-holds-the-home: at peace at the end of our last turn; for {} \
                      standard turns, while their military is at least ours, Settlers keep off \
                      the ground their soldiers are seen on and one shooter is bought",
-                    FRESH_WAR_TURNS);
+                    FRESH_WAR_TURNS());
             }
         }
         self.fresh_war_onsets.retain(|other, onset| {
@@ -145,14 +151,14 @@ impl AdvancedAi {
             .fresh_war_seen
             .keys()
             .filter(|(owner, _)| holding.contains(owner))
-            .flat_map(|(_, pos)| g.wdisk(*pos, FRESH_WAR_GROUND_RADIUS))
+            .flat_map(|(_, pos)| g.wdisk(*pos, FRESH_WAR_GROUND_RADIUS()))
             .collect();
     }
 
     /// Whether `other`'s fresh war holds the home now: a window is open for
     /// it, we are still at war, and its military power is at least ours.
     fn fresh_war_holds_against(&self, g: &Game, pid: usize, other: usize) -> bool {
-        let duration = g.standard_duration(FRESH_WAR_TURNS).max(1);
+        let duration = g.standard_duration(FRESH_WAR_TURNS()).max(1);
         self.fresh_war_onsets.get(&other).is_some_and(|onset| {
             g.is_at_war(pid, other)
                 && *onset <= g.turn
@@ -277,7 +283,7 @@ impl AdvancedAi {
         if gpt <= 0.0 {
             return None;
         }
-        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS));
+        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS()));
         let save_turns = window_end.saturating_sub(g.turn).saturating_sub(1).min(4);
         if save_turns == 0 {
             return None;
@@ -353,12 +359,12 @@ impl AdvancedAi {
         if gpt <= 0.0 {
             return false;
         }
-        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS));
+        let window_end = onset.saturating_add(g.standard_duration(FRESH_WAR_TURNS()));
         let save_turns = window_end.saturating_sub(g.turn).saturating_sub(1);
         if save_turns == 0 {
             return false;
         }
-        let budget = (g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE).max(0.0);
+        let budget = (g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE()).max(0.0);
         let max_budget = budget + gpt * f64::from(save_turns);
         for city in g.player_city_ids(pid) {
             for (name, spec) in &g.rules.units {
@@ -395,7 +401,7 @@ impl AdvancedAi {
         if self.fresh_war_bought.contains(&(declarer, onset)) {
             return false;
         }
-        let budget = g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE;
+        let budget = g.players[pid].gold - FRESH_WAR_PURCHASE_RESERVE();
         if budget <= 0.0 {
             return false;
         }

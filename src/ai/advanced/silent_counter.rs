@@ -19,7 +19,9 @@ use super::{denial_nearest_finish, AdvancedAi, GrandStrategy, VictoryFocus, Vict
 use crate::game::Game;
 
 /// Standard turns between repeats of one rival's unchanged silent counter.
-pub(super) const SILENT_COUNTER_NOTE_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SILENT_COUNTER_NOTE_TURNS() -> u32 { crate::ai::knobs::u(1613, 5) }
 
 /// One silent counter's journal entry: the racer, its repeat key, its
 /// reading, and under `racer-blocker-declares` the blocker and its reading.
@@ -124,8 +126,8 @@ impl AdvancedAi {
                         g.players[rival].civ,
                         self.steady_rival_power(g, blocker),
                         self.peak_rival_power(g, blocker),
-                        super::siege_road::BLOCKER_POWER_RATIO,
-                        super::one_war::CRUSHING_PEAK_FLOOR,
+                        super::siege_road::BLOCKER_POWER_RATIO(),
+                        super::one_war::CRUSHING_PEAK_FLOOR(),
                         if weak {
                             "; the war that opens the road is the front"
                         } else {
@@ -145,7 +147,7 @@ impl AdvancedAi {
             };
             notes.push((rival, kind, reading, blocker_note));
         }
-        let every = g.standard_duration(SILENT_COUNTER_NOTE_TURNS);
+        let every = g.standard_duration(SILENT_COUNTER_NOTE_TURNS());
         for (rival, kind, reading, blocker_note) in notes {
             let due = self
                 .silent_counter_noted

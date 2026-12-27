@@ -37,10 +37,14 @@ use super::*;
 
 /// Turns of Faith income within which the Inquisition's next unit is still
 /// worth saving for, holding every other purchase.
-pub(crate) const FOUNDER_SAVE_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FOUNDER_SAVE_TURNS() -> f64 { crate::ai::knobs::f(718, 5.0) }
 
 /// The most defensive Missionaries the gene asks for.
-pub(crate) const FOUNDER_DEFENCE_MAX_MISSIONARIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FOUNDER_DEFENCE_MAX_MISSIONARIES() -> usize { crate::ai::knobs::z(716, 4) }
 
 impl AdvancedAi {
     /// Our cities whose majority follows a faith a living rival founded.
@@ -91,7 +95,7 @@ impl AdvancedAi {
     ) -> bool {
         self.founder_defence_live(g, pid)
             && price - g.players[pid].faith
-                > FOUNDER_SAVE_TURNS * Self::founder_faith_income(g, pid).max(0.0)
+                > FOUNDER_SAVE_TURNS() * Self::founder_faith_income(g, pid).max(0.0)
     }
 
     /// Whether the Inquisition's next unit (`unit`) is out of reach in every
@@ -152,7 +156,7 @@ impl AdvancedAi {
         if !self.founder_defence_live(g, pid) {
             return shipped;
         }
-        shipped.max((Self::rival_held_cities(g, pid) + 1).min(FOUNDER_DEFENCE_MAX_MISSIONARIES))
+        shipped.max((Self::rival_held_cities(g, pid) + 1).min(FOUNDER_DEFENCE_MAX_MISSIONARIES()))
     }
 
     /// The cities religious purchases try, in order: ours as listed, with the

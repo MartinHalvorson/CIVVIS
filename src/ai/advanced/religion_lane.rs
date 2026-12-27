@@ -94,7 +94,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn religious_opening_viable(&self, g: &Game, pid: usize) -> bool {
-        self.religious_opening_viable_from(g, pid, RELIGIOUS_OPENING_CITIES)
+        self.religious_opening_viable_from(g, pid, RELIGIOUS_OPENING_CITIES())
     }
 
     /// `religious_opening_viable` with this seat ranked at `own_floor` cities;
@@ -145,7 +145,7 @@ impl AdvancedAi {
                 let floor = if candidate.id == pid {
                     own_floor
                 } else {
-                    RELIGIOUS_OPENING_CITIES
+                    RELIGIOUS_OPENING_CITIES()
                 };
                 Self::religious_opening_rank_from(g, candidate.id, floor)
                     .map(|rank| (candidate.id, rank))

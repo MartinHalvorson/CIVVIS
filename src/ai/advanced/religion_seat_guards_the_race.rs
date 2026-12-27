@@ -44,7 +44,9 @@
 use super::*;
 
 /// A city attacked this recently keeps its queue for the repair.
-const RACE_REPAIR_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RACE_REPAIR_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1301, 4) }
 
 impl AdvancedAi {
     fn race_guard_active(&self, g: &Game) -> bool {
@@ -160,7 +162,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         if plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= RACE_REPAIR_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= RACE_REPAIR_ATTACK_MEMORY())
         {
             return None;
         }

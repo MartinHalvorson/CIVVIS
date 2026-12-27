@@ -68,7 +68,7 @@ impl BasicAi {
             let pick = free
                 .iter()
                 .copied()
-                .filter(|uid| g.wdist(g.units[uid].pos, pos) <= RETAINERS_GARRISON_RANGE)
+                .filter(|uid| g.wdist(g.units[uid].pos, pos) <= RETAINERS_GARRISON_RANGE())
                 .min_by_key(|uid| (g.wdist(g.units[uid].pos, pos), *uid));
             if let Some(uid) = pick {
                 free.retain(|other| *other != uid);
@@ -155,7 +155,7 @@ impl BasicAi {
                "retainers-prices-the-coming-garrisons: {} short cities have a soldier within {} \
                 tiles; the card reads {coming_gain:.1} on the board they make against {now:.1} \
                 now",
-               coming.len(), RETAINERS_GARRISON_RANGE);
+               coming.len(), RETAINERS_GARRISON_RANGE());
         Some((card, bonus))
     }
 }

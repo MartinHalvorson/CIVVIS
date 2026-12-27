@@ -49,7 +49,9 @@ pub(super) const POLICY_PRIORITY: [&str; 20] = [
 /// Turns between re-examinations of a deck that is already full. Each review
 /// costs one empire valuation per candidate card, and the answer moves on the
 /// scale of a civic unlocking, not of a turn passing.
-pub(super) const POLICY_REVIEW_EVERY: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn POLICY_REVIEW_EVERY() -> u32 { crate::ai::knobs::u(1216, 8) }
 
 /// `deck-prices-growth`: a point of growth surplus is priced at this share of
 /// the Food weight, on top of the Food itself. Live Immortal 2026-10-30/31
@@ -58,13 +60,17 @@ pub(super) const POLICY_REVIEW_EVERY: u32 = 8;
 /// per city stood at 0.68-0.77 of the production leader's, and the deck
 /// slotted Insulae in 1 of the 99 t80 seats that held it and Retainers in 18
 /// of 89.
-pub(super) const DECK_GROWTH_FOOD_SHARE: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECK_GROWTH_FOOD_SHARE() -> f64 { crate::ai::knobs::f(408, 1.0) }
 
 /// A policy review has only a few dozen independent cards, while each active
 /// worker needs a full private game snapshot. Four branches are the measured
 /// knee on the deployment-shaped single-game workload; use the rest of the
 /// persistent pool for wider unit, tactical, purchase, and visibility work.
-const POLICY_SCORE_MAX_WORKERS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POLICY_SCORE_MAX_WORKERS() -> usize { crate::ai::knobs::z(1217, 4) }
 
 /// What `pid`'s empire is worth to `w` right now, in yield-equivalent points.
 ///
@@ -1508,7 +1514,7 @@ pub(super) fn revise_policy_deck_with_bonus(
         return;
     }
     if (g.players[pid].policies.len() as i64) >= total
-        && !g.turn.is_multiple_of(POLICY_REVIEW_EVERY)
+        && !g.turn.is_multiple_of(POLICY_REVIEW_EVERY())
         && !force_review
     {
         return;
@@ -1545,7 +1551,7 @@ pub(super) fn revise_policy_deck_with_bonus(
                 let active = pool
                     .threads()
                     .min(candidates.len())
-                    .min(POLICY_SCORE_MAX_WORKERS);
+                    .min(POLICY_SCORE_MAX_WORKERS());
                 let (effect_index, compiled_candidates) =
                     CandidateEffectIndex::build(&g.rules, &candidates);
                 let effect_index = std::sync::Arc::new(effect_index);
@@ -1554,7 +1560,7 @@ pub(super) fn revise_policy_deck_with_bonus(
                 let weights = w.clone();
                 pool.map_stateful_limited(
                     candidates.len(),
-                    POLICY_SCORE_MAX_WORKERS,
+                    POLICY_SCORE_MAX_WORKERS(),
                     states,
                     move |mut branch, indices| {
                         let effect_index = std::sync::Arc::clone(&effect_index);

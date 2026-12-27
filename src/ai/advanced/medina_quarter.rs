@@ -62,22 +62,32 @@ use crate::think;
 
 /// Housing-limited cities with three specialty districts that bring the card
 /// onto the deck.
-pub(super) const MEDINA_QUARTER_ENTER_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MEDINA_QUARTER_ENTER_CITIES() -> usize { crate::ai::knobs::z(1007, 2) }
 
 /// `medina-yields-to-the-amenities`: this many cities of ours short of
 /// Amenities (surplus below zero) and the housing card is not wanted.
-pub(super) const MEDINA_YIELDS_SHORT_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MEDINA_YIELDS_SHORT_CITIES() -> usize { crate::ai::knobs::z(1011, 2) }
 
 /// A slotted card stays wanted while at least this many cities qualify.
-pub(super) const MEDINA_QUARTER_STAY_CITIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MEDINA_QUARTER_STAY_CITIES() -> usize { crate::ai::knobs::z(1010, 1) }
 
 /// The card's Housing in a city with three specialty districts
 /// (`data/policies.json`, `housing_at_3_districts`).
-const MEDINA_QUARTER_HOUSING: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MEDINA_QUARTER_HOUSING() -> f64 { crate::ai::knobs::f(1009, 2.0) }
 
 /// Housing minus Population below this throttles growth
 /// (`CITY_HOUSING_LEFT_50PCT_GROWTH` is 1; see `Game::housing_growth_mult`).
-const MEDINA_QUARTER_HEADROOM: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MEDINA_QUARTER_HEADROOM() -> f64 { crate::ai::knobs::f(1008, 2.0) }
 
 /// Production, Builder and Settler Economic cards: another lane's levers,
 /// never evicted for the housing card.
@@ -121,13 +131,13 @@ impl AdvancedAi {
         let held = g.players[pid]
             .policies
             .contains(&crate::name!("medina_quarter"));
-        let own = if held { MEDINA_QUARTER_HOUSING } else { 0.0 };
+        let own = if held { MEDINA_QUARTER_HOUSING() } else { 0.0 };
         g.player_city_ids(pid)
             .iter()
             .filter(|cid| {
                 let city = &g.cities[*cid];
                 g.city_has_active_specialty_districts(city, 3)
-                    && g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM
+                    && g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM()
             })
             .count()
     }
@@ -154,7 +164,7 @@ impl AdvancedAi {
         // Amenities, the housing card is not wanted (held, it makes way).
         if self.medina_yields_to_the_amenities {
             let short = Self::medina_amenity_short_cities(g, pid);
-            if short >= MEDINA_YIELDS_SHORT_CITIES {
+            if short >= MEDINA_YIELDS_SHORT_CITIES() {
                 think!(self.journal(), Policies, Detail,
                        "Medina Quarter yields to the Amenities";
                        "medina-yields-to-the-amenities: {short} cities are short of Amenities; \
@@ -169,9 +179,9 @@ impl AdvancedAi {
         }
         let qualifying = Self::medina_quarter_qualifying_cities(g, pid);
         let bar = if held {
-            MEDINA_QUARTER_STAY_CITIES
+            MEDINA_QUARTER_STAY_CITIES()
         } else {
-            MEDINA_QUARTER_ENTER_CITIES
+            MEDINA_QUARTER_ENTER_CITIES()
         };
         (qualifying >= bar).then_some(qualifying)
     }

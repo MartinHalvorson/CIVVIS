@@ -43,7 +43,9 @@ use std::collections::BTreeMap;
 
 /// The Online turn before which no passage is bought; scaled to the game's
 /// speed the way `city_state_harvest::harvest_floor` scales its floors.
-pub(crate) const PASSAGE_OPENING_ONLINE_TURNS: u32 = 80;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PASSAGE_OPENING_ONLINE_TURNS() -> u32 { crate::ai::knobs::u(1173, 80) }
 
 /// After the opening, a rival whose military is more than this many times
 /// ours is not paid for passage.
@@ -92,7 +94,7 @@ impl AdvancedAi {
         if !self.passage_waits_past_the_opening || partner == pid {
             return None;
         }
-        let until = harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS);
+        let until = harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS());
         if g.turn < until {
             return Some(PassageHold::Opening { until });
         }
@@ -135,7 +137,7 @@ impl AdvancedAi {
         // inside the opening).
         if let Some(racer) = self.racer_chart_waiver(g, pid) {
             if g.turn % 6 == pid as u32 % 6
-                && g.turn >= harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS)
+                && g.turn >= harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS())
             {
                 let waived: Vec<usize> = rivals
                     .iter()

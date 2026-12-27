@@ -27,6 +27,8 @@
 //! when the level chooser found no matching reachable venue. Goes to 11
 //! still outranks it and later promotions keep their career valuation.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -292,7 +294,7 @@ impl AdvancedAi {
         } else {
             stage_counts(g, pid, None, None)
         };
-        let level = g.rock_band_performance_level(unit, 0).clamp(1, 4) as usize;
+        let level = g.rock_band_performance_level(unit, 0).kclamp(1, 4) as usize;
         let multiple = |bonus: usize| Game::rock_band_stage_multiple(level, bonus).0;
         let held_bonus = unit
             .promotions

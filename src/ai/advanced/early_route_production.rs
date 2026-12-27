@@ -23,18 +23,22 @@ use super::*;
 
 /// Standard turns from the start in which a route is priced for Production:
 /// about 100 at Online speed, past the t80 gate.
-pub(crate) const EARLY_ROUTE_STANDARD_TURNS: u32 = 150;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ROUTE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(545, 150) }
 
 /// Value added per point of route Production inside the window: about twice
 /// the Expansion weight for Production, so +1 Production outbids the 1.5
 /// Gold premium it replaces.
-pub(crate) const EARLY_ROUTE_PRODUCTION_PREMIUM: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ROUTE_PRODUCTION_PREMIUM() -> f64 { crate::ai::knobs::f(544, 4.0) }
 
 impl AdvancedAi {
     /// Whether the early-route window is open. `false` with the gene off.
     pub(super) fn early_route_window(&self, g: &Game) -> bool {
         self.early_route_feeds_production
-            && g.turn <= g.standard_duration(EARLY_ROUTE_STANDARD_TURNS)
+            && g.turn <= g.standard_duration(EARLY_ROUTE_STANDARD_TURNS())
     }
 
     /// The premium for a route yielding `yields` inside the window: zero
@@ -43,7 +47,7 @@ impl AdvancedAi {
         if !self.early_route_window(g) {
             return 0.0;
         }
-        EARLY_ROUTE_PRODUCTION_PREMIUM * yields.production.max(0.0)
+        EARLY_ROUTE_PRODUCTION_PREMIUM() * yields.production.max(0.0)
     }
 }
 

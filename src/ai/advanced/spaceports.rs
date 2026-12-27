@@ -85,7 +85,7 @@ impl AdvancedAi {
         } else {
             1
         };
-        desired.min(SCIENCE_SPACEPORT_CAP).min(city_count)
+        desired.min(SCIENCE_SPACEPORT_CAP()).min(city_count)
     }
 
     /// A standing Spaceport keeps a city busy with one project at a time;
@@ -224,7 +224,7 @@ impl AdvancedAi {
         let target = self
             .science_spaceport_target(g, pid)
             .max(completed)
-            .min(SCIENCE_SPACEPORT_CAP);
+            .min(SCIENCE_SPACEPORT_CAP());
         let candidates = self.science_spaceport_candidates(g, pid);
         let committed: Vec<u32> = candidates
             .iter()
@@ -294,7 +294,7 @@ impl AdvancedAi {
         let target = self
             .science_spaceport_target(g, pid)
             .max(completed)
-            .min(SCIENCE_SPACEPORT_CAP);
+            .min(SCIENCE_SPACEPORT_CAP());
         let excess: Vec<u32> = g
             .player_city_ids(pid)
             .into_iter()

@@ -69,14 +69,18 @@ use super::*;
 
 /// The Faith a bank must hold before the Chapel is worth a queue: the
 /// modelled floor `military_faith_spending` itself starts at.
-pub(crate) const CHAPEL_FAITH_BANK: f64 = 600.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CHAPEL_FAITH_BANK() -> f64 { crate::ai::knobs::f(275, 600.0) }
 
 /// The longest the claimed Plaza building may take, in standard turns (20 on
 /// the Online speed the live games run). Captured board
 /// `civvis-t11-20261206T164434Z` t174: Pharsalos's Chapel was quoted at 12
 /// Online turns with 601 Faith stranded; a bank keeps growing all game (upper
 /// quartile peak 4,438), so the Chapel repays more than one displaced build.
-pub(crate) const CHAPEL_MAX_STANDARD_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CHAPEL_MAX_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(276, 30) }
 
 impl AdvancedAi {
     /// Whether a land combat unit can already be bought with Faith. Live, only
@@ -126,7 +130,7 @@ impl AdvancedAi {
         if !matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) || g.players[pid].faith < CHAPEL_FAITH_BANK
+        ) || g.players[pid].faith < CHAPEL_FAITH_BANK()
         {
             return None;
         }
@@ -160,7 +164,7 @@ impl AdvancedAi {
                     g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
                 remaining.max(0.0) / production.max(0.5)
             });
-            if !turns.is_finite() || turns > g.standard_duration(CHAPEL_MAX_STANDARD_TURNS) as f64 {
+            if !turns.is_finite() || turns > g.standard_duration(CHAPEL_MAX_STANDARD_TURNS()) as f64 {
                 return None;
             }
             if let Some(head) = city.queue.first() {
@@ -202,7 +206,7 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
-            || g.players[pid].faith < CHAPEL_FAITH_BANK / 2.0
+            || g.players[pid].faith < CHAPEL_FAITH_BANK() / 2.0
             || BasicAi::plaza_building_item_for(g, pid, cid, false).as_ref() != Some(item)
         {
             return false;

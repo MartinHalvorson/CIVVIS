@@ -32,18 +32,26 @@ use crate::Pos;
 /// `eureka_chasing_*`: a boost on a node more than this many eras past the
 /// world era is not chased — three Archers for Machinery are worth training
 /// in the Ancient era, three Tanks for Composites are not.
-pub(super) const EUREKA_CHASE_ERA_REACH: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EUREKA_CHASE_ERA_REACH() -> usize { crate::ai::knobs::z(634, 2) }
 /// `eureka_chasing_builder`: what one point of granted research is worth on
 /// the improvement scale (a Mine is ~2–5, a luxury connection 14, a
 /// strategic connection 30). Masonry's 32 points make a quarry on stone
 /// worth +16; Feudalism's 120 over six farms adds +10 each.
-pub(super) const EUREKA_BUILDER_VALUE_PER_POINT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EUREKA_BUILDER_VALUE_PER_POINT() -> f64 { crate::ai::knobs::f(633, 0.5) }
 /// `eureka_chasing_builder`: the ceiling on one improvement's premium.
-pub(super) const EUREKA_BUILDER_VALUE_CAP: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EUREKA_BUILDER_VALUE_CAP() -> f64 { crate::ai::knobs::f(632, 40.0) }
 /// `eureka_chasing_builder_2`: even an immediate, final-step boost may only
 /// break a close Builder tie. The improvement's own yields remain the reason
 /// to spend a charge there; the boost is the tiebreaker that lands now.
-pub(super) const EUREKA_BUILDER_V2_OWN_VALUE_FRACTION: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EUREKA_BUILDER_V2_OWN_VALUE_FRACTION() -> f64 { crate::ai::knobs::f(631, 0.75) }
 
 /// One boost the empire can still earn by building something: the trigger as
 /// the rules spell it, how many more of the thing it takes, and the research
@@ -102,7 +110,7 @@ impl AdvancedAi {
 
     fn eureka_chases_uncached(&self, g: &Game, pid: usize) -> Vec<EurekaChase> {
         let player = &g.players[pid];
-        let reach = g.world_era + EUREKA_CHASE_ERA_REACH;
+        let reach = g.world_era + EUREKA_CHASE_ERA_REACH();
         let mut chases = Vec::new();
         let trees = [
             (&g.rules.techs, &player.techs, &player.boosted_techs),
@@ -281,11 +289,11 @@ impl AdvancedAi {
                         false
                     }
             })
-            .map(|chase| chase.per_step() * EUREKA_BUILDER_VALUE_PER_POINT)
+            .map(|chase| chase.per_step() * EUREKA_BUILDER_VALUE_PER_POINT())
             .sum();
         premium
-            .min(EUREKA_BUILDER_VALUE_CAP)
-            .min(base_value.max(0.0) * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION)
+            .min(EUREKA_BUILDER_VALUE_CAP())
+            .min(base_value.max(0.0) * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION())
     }
 }
 
@@ -366,7 +374,7 @@ mod tests {
                 .rules
                 .techs
                 .get(&chase.node)
-                .is_none_or(|spec| spec.era <= game.world_era + EUREKA_CHASE_ERA_REACH)),
+                .is_none_or(|spec| spec.era <= game.world_era + EUREKA_CHASE_ERA_REACH())),
             "nothing past the era reach is chased"
         );
         game.players[0].boosted_techs.insert(name!("masonry"));
@@ -412,7 +420,7 @@ mod tests {
             "the active Masonry quarry is still actionable"
         );
         assert!(
-            premium <= off * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION + 1e-9,
+            premium <= off * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION() + 1e-9,
             "the immediate boost stays a tiebreak: +{premium} on a base {off}"
         );
 

@@ -54,7 +54,9 @@ use super::*;
 /// Standard turns the claim waits behind its cities' queues before a head
 /// gives way: 5 turns on Online, past the three of
 /// `nearly-built-keeps-its-queue` and the two of `paused-district-finishes`.
-pub(crate) const HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(818, 10) }
 
 impl AdvancedAi {
     /// The turns the claim has waited behind its cities' queues, once the
@@ -66,7 +68,7 @@ impl AdvancedAi {
         }
         let since = self.holdable_land_queue_wait.get()?;
         let waited = g.turn.saturating_sub(since);
-        (waited >= g.standard_duration(HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS)).then_some(waited)
+        (waited >= g.standard_duration(HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS())).then_some(waited)
     }
 
     /// The claim ended its turn: `held` when it found no city and passed at

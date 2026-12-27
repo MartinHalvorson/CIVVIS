@@ -38,7 +38,9 @@ use super::*;
 
 /// Gold per Production of a unit's purchase price, the model's base rate,
 /// when the host quotes none because a soldier holds the City Center.
-const DEFENDER_GOLD_PER_PRODUCTION: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DEFENDER_GOLD_PER_PRODUCTION() -> f64 { crate::ai::knobs::f(421, 4.0) }
 
 impl AdvancedAi {
     /// The Gold the peacetime buyers leave for the capital's missing
@@ -92,7 +94,7 @@ impl AdvancedAi {
             .map(|name| {
                 g.unit_purchase_cost(pid, capital, name.as_str(), "gold")
                     .unwrap_or_else(|| {
-                        DEFENDER_GOLD_PER_PRODUCTION
+                        DEFENDER_GOLD_PER_PRODUCTION()
                             * g.item_cost_for(pid, &Item::Unit { unit: *name })
                     })
             })

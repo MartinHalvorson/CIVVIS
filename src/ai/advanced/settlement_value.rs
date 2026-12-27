@@ -32,8 +32,12 @@ use std::rc::Rc;
 /// the score of a roughly 100-point site, credit that 25-point swing
 /// and a small part of the Builder. A good frontier site remains legal
 /// and keeps its full ordinary score.
-const MAYA_CAPITAL_RING: i32 = 6;
-const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAYA_CAPITAL_RING() -> i32 { crate::ai::knobs::i(1005, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAYA_CAPITAL_RING_CREDIT() -> f64 { crate::ai::knobs::f(1006, 28.0) }
 
 /// Stable insertion sort for tiny slices (at most 18 candidates / 12 beam
 /// states) to avoid `driftsort` dispatch overhead on every settled plot.
@@ -498,8 +502,8 @@ impl AdvancedAi {
     }
 
     pub(super) fn native_maya_ring_credit(g: &Game, capital: Pos, site: Pos) -> f64 {
-        if (1..=MAYA_CAPITAL_RING).contains(&g.wdist_capped(capital, site, MAYA_CAPITAL_RING)) {
-            MAYA_CAPITAL_RING_CREDIT
+        if (1..=MAYA_CAPITAL_RING()).contains(&g.wdist_capped(capital, site, MAYA_CAPITAL_RING())) {
+            MAYA_CAPITAL_RING_CREDIT()
         } else {
             0.0
         }
@@ -842,8 +846,8 @@ impl AdvancedAi {
         }
         debug_assert!(candidates.len() <= u16::MAX as usize);
 
-        let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
-        let ring_two_at = g.standard_duration(SETTLEMENT_SECOND_RING_DELAY) as f64;
+        let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON()) as f64;
+        let ring_two_at = g.standard_duration(SETTLEMENT_SECOND_RING_DELAY()) as f64;
         let ring_one_len = candidates.partition_point(|tile| tile.ring < 2);
         let use_mask = candidates.len() <= 32;
         let use_packed = candidates.len() <= 255;
@@ -999,9 +1003,9 @@ impl AdvancedAi {
                             .total_cmp(&left_rank)
                             .then_with(|| left_pack.cmp(&right_pack))
                     };
-                if fast_keys.len() > SETTLEMENT_FORECAST_BEAM {
-                    fast_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
-                    fast_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                if fast_keys.len() > SETTLEMENT_FORECAST_BEAM() {
+                    fast_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM() - 1, &mut key_order);
+                    fast_keys.truncate(SETTLEMENT_FORECAST_BEAM());
                 }
                 sort_small_by(fast_keys, &mut key_order);
                 for &(_, _, parent_i, tile_i) in fast_keys.iter() {
@@ -1136,9 +1140,9 @@ impl AdvancedAi {
                             .total_cmp(&left_rank)
                             .then_with(|| left_pack.cmp(&right_pack))
                     };
-                if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
-                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
-                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                if next_keys.len() > SETTLEMENT_FORECAST_BEAM() {
+                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM() - 1, &mut key_order);
+                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM());
                 }
                 sort_small_by(next_keys, &mut key_order);
             } else {
@@ -1152,9 +1156,9 @@ impl AdvancedAi {
                                 .cmp(&right.selected[..right.selected_len])
                         })
                     };
-                if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
-                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
-                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                if next_keys.len() > SETTLEMENT_FORECAST_BEAM() {
+                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM() - 1, &mut key_order);
+                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM());
                 }
                 sort_small_by(next_keys, &mut key_order);
             }
@@ -1579,7 +1583,7 @@ impl AdvancedAi {
             Some(wonder_prox),
             forecast_scratch,
         );
-        let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
+        let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON()) as f64;
         let growth_readiness = forecast.turns_to_four.map_or_else(
             || {
                 -4.0 * SETTLEMENT_FORECAST_POPULATION.saturating_sub(forecast.reached_population)
@@ -1617,7 +1621,7 @@ impl AdvancedAi {
         let active = pool
             .threads()
             .min(sites.len())
-            .min(SETTLEMENT_SCORE_MAX_WORKERS);
+            .min(SETTLEMENT_SCORE_MAX_WORKERS());
         let states = (0..active)
             .map(|_| (g.speculative_clone(), self.clone()))
             .collect::<Vec<_>>();
@@ -1625,7 +1629,7 @@ impl AdvancedAi {
         let worker_sites = sites.to_vec();
         pool.map_stateful_limited(
             sites.len(),
-            SETTLEMENT_SCORE_MAX_WORKERS,
+            SETTLEMENT_SCORE_MAX_WORKERS(),
             states,
             move |(game, ai), indices| {
                 // Each index is taken as the worker comes to it: they are
@@ -2504,7 +2508,7 @@ impl AdvancedAi {
                             // on the destination and holds there.
                             && (guard.pos == settler_pos
                                 || (self.settler_guard_holds_on() && guard.pos == pos))
-                            && guard.hp >= STACKED_GUARD_MIN_HP
+                            && guard.hp >= STACKED_GUARD_MIN_HP()
                             && g.rules.units[guard.kind].class == "military"
                             && g.rules.units[guard.kind].domain.as_deref() != Some("air")
                             // The naval layer protects the water leg only.
@@ -2619,7 +2623,7 @@ impl AdvancedAi {
                     && info.is_barb_recon
                     && g.host_observed.contains(&unit.pos)
                     && g.host_observed.contains(&pos)
-                    && distance > super::civilian_safety::LIVE_SCOUT_CAPTURE_RADIUS
+                    && distance > super::civilian_safety::LIVE_SCOUT_CAPTURE_RADIUS()
                     && distance <= capture_reach
                     && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
                     && !g.threat_reach(unit.id).contains(&pos);
@@ -2778,7 +2782,7 @@ impl AdvancedAi {
                     && match read {
                         SettlementRiskRead::Sites { threats, .. } => {
                             threats.own_land_military.iter().any(|&(upos, hp)| {
-                                (!civilian_mover || hp >= STACKED_GUARD_MIN_HP)
+                                (!civilian_mover || hp >= STACKED_GUARD_MIN_HP())
                                     && ruler.reaches(upos, escort_reach)
                             })
                         }
@@ -2788,7 +2792,7 @@ impl AdvancedAi {
                                 && g.rules.units[unit.kind].class == "military"
                                 && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                                 && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
-                                && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP)
+                                && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP())
                         }),
                     }));
         risk * if escorted {
@@ -2947,26 +2951,26 @@ impl AdvancedAi {
                 topology,
                 crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
             )
-            && w > 2 * FOREIGN_BORDER_RADIUS
+            && w > 2 * FOREIGN_BORDER_RADIUS()
             && h > 0
             && g.map.tiles.is_complete_dense()
             && slots.len() == (w as usize) * (h as usize);
         let wraps_ew = topology == crate::world::Topology::Cylinder;
         let direct_disk =
-            has_sphere || !topology.wraps_east_west() || w > 2 * FOREIGN_BORDER_RADIUS;
+            has_sphere || !topology.wraps_east_west() || w > 2 * FOREIGN_BORDER_RADIUS();
         // `FOREIGN_BORDER_RADIUS == 3` => at most 37 hexes per disk (never
         // saturates `u8`), so `+1`/`-1` disk updates are bit-identical to a
         // fresh full-map accumulation.
         let apply_disk = |pos: Pos, add: bool, counts: &mut [u8]| {
             if flat_dense {
                 let (q, r) = pos;
-                for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
+                for dr in -FOREIGN_BORDER_RADIUS()..=FOREIGN_BORDER_RADIUS() {
                     let nr = r + dr;
                     if nr < 0 || nr >= h {
                         continue;
                     }
-                    let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
-                    let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
+                    let dq_lo = (-FOREIGN_BORDER_RADIUS()).max(-dr - FOREIGN_BORDER_RADIUS());
+                    let dq_hi = FOREIGN_BORDER_RADIUS().min(-dr + FOREIGN_BORDER_RADIUS());
                     let q_shift = q + (nr >> 1);
                     let nc_lo = q_shift + dq_lo;
                     let nc_hi = q_shift + dq_hi;
@@ -3002,7 +3006,7 @@ impl AdvancedAi {
                     }
                 }
             } else if direct_disk {
-                g.map.for_each_disk(pos, FOREIGN_BORDER_RADIUS, |p| {
+                g.map.for_each_disk(pos, FOREIGN_BORDER_RADIUS(), |p| {
                     if let Some(idx) = g.map.tiles.index_of(p) {
                         counts[idx] = if add {
                             counts[idx].saturating_add(1)
@@ -3012,7 +3016,7 @@ impl AdvancedAi {
                     }
                 });
             } else {
-                for p in g.map.disk(pos, FOREIGN_BORDER_RADIUS) {
+                for p in g.map.disk(pos, FOREIGN_BORDER_RADIUS()) {
                     if let Some(idx) = g.map.tiles.index_of(p) {
                         counts[idx] = if add {
                             counts[idx].saturating_add(1)
@@ -3215,8 +3219,8 @@ impl AdvancedAi {
             let queries = threats.border_queries.get();
             if let Some(counts) = border_cell.get() {
                 match pos_idx {
-                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY())
+                        .min(FOREIGN_BORDER_PENALTY_CAP()),
                     None => self.foreign_border_pressure(g, pid, pos),
                 }
             } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
@@ -3225,8 +3229,8 @@ impl AdvancedAi {
             } else {
                 let counts = border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
                 match pos_idx {
-                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY())
+                        .min(FOREIGN_BORDER_PENALTY_CAP()),
                     None => self.foreign_border_pressure(g, pid, pos),
                 }
             }
@@ -3272,7 +3276,7 @@ impl AdvancedAi {
     /// major already owns, priced per tile and capped. See
     /// `settlement_safety_penalty`.
     pub(super) fn foreign_border_pressure(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let owned = g.map.disk_count(pos, FOREIGN_BORDER_RADIUS, |tile| {
+        let owned = g.map.disk_count(pos, FOREIGN_BORDER_RADIUS(), |tile| {
             g.map
                 .get(tile)
                 .and_then(|t| t.owner_city)
@@ -3285,7 +3289,7 @@ impl AdvancedAi {
                             .is_some_and(|p| p.alive && p.is_major())
                 })
         });
-        (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)
+        (owned as f64 * FOREIGN_BORDER_TILE_PENALTY()).min(FOREIGN_BORDER_PENALTY_CAP())
     }
 
     /// Rank settleable ground the way this agent would, for a caller outside the
@@ -3398,7 +3402,9 @@ impl AdvancedAi {
 
 /// How far from a site its static value and its prefilter score read the
 /// ground: the two rings it forecasts, and the plots beside them.
-const SITE_READS_GROUND_WITHIN: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SITE_READS_GROUND_WITHIN() -> i32 { crate::ai::knobs::i(1616, 3) }
 
 /// A Natural Wonder is read one ring further out, beside the third-ring water
 /// it pays Science on.
@@ -3406,15 +3412,21 @@ const SITE_READS_WONDERS_WITHIN: i32 = 4;
 
 /// Whether unseen ground is guessed to be walkable is asked only of the plots
 /// a city would work.
-const SITE_READS_GUESSES_WITHIN: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SITE_READS_GUESSES_WITHIN() -> i32 { crate::ai::knobs::i(1617, 2) }
 
 /// The same for a site's growth part alone: the two rings a city works, and a
 /// Natural Wonder beside them.
-const GROWTH_READS_GROUND_WITHIN: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GROWTH_READS_GROUND_WITHIN() -> i32 { crate::ai::knobs::i(772, 2) }
 const GROWTH_READS_WONDERS_WITHIN: i32 = 3;
 
 /// A rival's city is held against a site nearer than six tiles.
-const SITE_READS_RIVAL_CITIES_WITHIN: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SITE_READS_RIVAL_CITIES_WITHIN() -> i32 { crate::ai::knobs::i(1618, 5) }
 
 /// A site's static value, and the part of it its growth alone makes up. The
 /// atlas keeps them apart: a new city, or Gold enough for a Granary, changes
@@ -3444,9 +3456,9 @@ fn ground_change_reach(g: &Game, old: &Tile, new: &Tile) -> Option<i32> {
     guessed.assumed_traversable = new.assumed_traversable;
     guessed.assumed_navigable = new.assumed_navigable;
     if !guessed.same_contents(new) {
-        return Some(SITE_READS_GROUND_WITHIN);
+        return Some(SITE_READS_GROUND_WITHIN());
     }
-    (old.assumed_traversable != new.assumed_traversable).then_some(SITE_READS_GUESSES_WITHIN)
+    (old.assumed_traversable != new.assumed_traversable).then_some(SITE_READS_GUESSES_WITHIN())
 }
 
 /// See `AdvancedAi::audit_settlement_atlas`.
@@ -3554,7 +3566,7 @@ impl SettlementGround {
                     let reach = if wonder {
                         SITE_READS_WONDERS_WITHIN
                     } else {
-                        SITE_READS_GROUND_WITHIN
+                        SITE_READS_GROUND_WITHIN()
                     };
                     ChangedPlot {
                         plot,
@@ -3575,7 +3587,7 @@ impl SettlementGround {
 fn growth_reach(reach: i32) -> i32 {
     match reach {
         SITE_READS_WONDERS_WITHIN => GROWTH_READS_WONDERS_WITHIN,
-        _ => reach.min(GROWTH_READS_GROUND_WITHIN),
+        _ => reach.min(GROWTH_READS_GROUND_WITHIN()),
     }
 }
 
@@ -3642,12 +3654,12 @@ impl SettlementAtlas {
         for &(id, pos, owner) in gone.chain(come) {
             if owner != pid && !g.players[owner].is_barbarian {
                 self.values
-                    .remove_disk(&g.map, pos, SITE_READS_RIVAL_CITIES_WITHIN);
+                    .remove_disk(&g.map, pos, SITE_READS_RIVAL_CITIES_WITHIN());
             }
             for plot in g.map.tiles.values() {
                 if plot.owner_city == Some(id) {
                     self.values
-                        .remove_disk(&g.map, plot.pos, SITE_READS_GROUND_WITHIN);
+                        .remove_disk(&g.map, plot.pos, SITE_READS_GROUND_WITHIN());
                 }
             }
         }

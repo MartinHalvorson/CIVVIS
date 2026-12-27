@@ -57,22 +57,32 @@ const WINDOW: i32 = 6;
 /// window: the detour is at least twice the window, and the scale tops out
 /// here. ⚠ Deliberately NOT infinity — a bounded scan cannot prove a cut,
 /// only that the way round is long.
-const CUT_DETOUR: f64 = 14.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CUT_DETOUR() -> f64 { crate::ai::knobs::f(398, 14.0) }
 /// Closing a tile has to cost a mover at least this many extra steps before
 /// the tile is a gate at all. Two tiles of detour is a bend in the road.
-const MIN_DETOUR: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_DETOUR() -> f64 { crate::ai::knobs::f(1024, 3.0) }
 /// A side smaller than this inside the window is a pond, a spur or a dead
 /// end — not somewhere anything comes from, and not worth sealing off.
-const MIN_BODY: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_BODY() -> usize { crate::ai::knobs::z(1018, 8) }
 
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
 /// Gold.
-const CLAIM_RIVAL_RANGE: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLAIM_RIVAL_RANGE() -> i32 { crate::ai::knobs::i(304, 12) }
 
 /// A gate worth the whole [`CUT_DETOUR`], on `production_value`'s district
 /// scale (a first Government Plaza is 420, the Conquest Encampment 170).
-const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ENCAMPMENT_SEAL_VALUE() -> f64 { crate::ai::knobs::f(613, 180.0) }
 
 /// Wartime frontier gate value when an explored city of a major rival we are
 /// actively at war with lies within [`CLAIM_RIVAL_RANGE`] of a strong pass
@@ -81,50 +91,82 @@ const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
 /// so a walled frontier city seals an active invasion corridor ahead of
 /// routine fillers/projects while still yielding to walls, emergency
 /// defenders, and core survival priorities.
-const WAR_ENCAMPMENT_SEAL_VALUE: f64 = 1_200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_ENCAMPMENT_SEAL_VALUE() -> f64 { crate::ai::knobs::f(1848, 1_200.0) }
 
 /// Minimum detour steps for a frontier pass to earn the elevated wartime seal
 /// bonus (filters out shallow 3-step bends while firing on real passes).
-const WAR_PASS_MIN_DETOUR: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_PASS_MIN_DETOUR() -> f64 { crate::ai::knobs::f(1852, 4.0) }
 /// Stronger detour bar before a multi-city capital spends a scarce district
 /// slot on an Encampment ahead of its core Campus/Industrial Zone.
-const CAPITAL_WAR_PASS_MIN_DETOUR: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_WAR_PASS_MIN_DETOUR() -> f64 { crate::ai::knobs::f(259, 8.0) }
 /// Minimum detour steps for pre-war frontier pass sealing and ring-2/3
 /// frontier chokepoint tile buyouts. Six extra steps filters out minor bends
 /// and targets genuine narrow mountain corridors.
-const PREWAR_PASS_MIN_DETOUR: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PREWAR_PASS_MIN_DETOUR() -> f64 { crate::ai::knobs::f(1251, 6.0) }
 /// Elevated Encampment seal bonus on a walled non-capital frontier pass facing
 /// a pre-war hostile/denounced or overwhelming neighbor.
-const PREWAR_ENCAMPMENT_SEAL_VALUE: f64 = 700.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PREWAR_ENCAMPMENT_SEAL_VALUE() -> f64 { crate::ai::knobs::f(1250, 700.0) }
 /// Rival-to-ours military power ratio for an overwhelming pre-war neighbor.
-const PREWAR_PASS_POWER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PREWAR_PASS_POWER_RATIO() -> f64 { crate::ai::knobs::f(1253, 2.0) }
 /// Minimum absolute rival military power before [`PREWAR_PASS_POWER_RATIO`]
 /// counts as overwhelming (ignores trivial early Scout power).
-const PREWAR_PASS_MIN_RIVAL_POWER: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PREWAR_PASS_MIN_RIVAL_POWER() -> f64 { crate::ai::knobs::f(1252, 60.0) }
 /// Maximum hex distance from a pass tile to a visible non-recon military unit
 /// of a threatening pre-war major when their city sits past `CLAIM_RIVAL_RANGE`
 /// or still in fog.
-const PREWAR_PASS_TROOP_RANGE: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PREWAR_PASS_TROOP_RANGE() -> i32 { crate::ai::knobs::i(1254, 8) }
 /// Maximum build turns for a pass-sealing Encampment claim.
-const PASS_ENCAMPMENT_MAX_TURNS: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_ENCAMPMENT_MAX_TURNS() -> f64 { crate::ai::knobs::f(1176, 12.0) }
 /// Maximum estimated Encampment build turns for buying an unowned ring-2/3
 /// frontier pass tile ahead of sealing it.
-const PASS_BUYOUT_MAX_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_BUYOUT_MAX_TURNS() -> f64 { crate::ai::knobs::f(1175, 15.0) }
 /// Maximum Standard-speed Gold price for a ring-2/3 frontier pass tile buyout.
-const PASS_BUYOUT_MAX_BASE_COST: f64 = 200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_BUYOUT_MAX_BASE_COST() -> f64 { crate::ai::knobs::f(1174, 200.0) }
 /// Minimum detour steps for the targeted wartime ring-2/3 chokepoint tile
 /// buyout window (major mountain corridors only).
-pub(crate) const WARTIME_MAJOR_PASS_MIN_DETOUR: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WARTIME_MAJOR_PASS_MIN_DETOUR() -> f64 { crate::ai::knobs::f(1839, 10.0) }
 /// Minimum friendly land military defenders near a frontier city (`<= 5` hexes)
 /// before the strictly-safe wartime buyout window may fire.
-const WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS: usize = 2;
-const WARTIME_BUYOUT_DEFENDER_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS() -> usize { crate::ai::knobs::z(1838, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARTIME_BUYOUT_DEFENDER_RADIUS() -> i32 { crate::ai::knobs::i(1837, 5) }
 /// Remaining build turns within which a placed pass-sealing Encampment is held
 /// to completion while hostile/overwhelming troops remain visible or at war.
-const PASS_PERSIST_FINISH_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_PERSIST_FINISH_TURNS() -> f64 { crate::ai::knobs::f(1178, 3.0) }
 /// Recent attack window (turns) within which a city yields its queue to
 /// immediate defense rather than resuming a pass-sealing Encampment.
-const PASS_PERSIST_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_PERSIST_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1177, 4) }
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
@@ -573,7 +615,7 @@ impl AdvancedAi {
                 let mut found = 0;
                 let mut farthest = 0;
                 while head < scratch.queue.len() {
-                    if scratch.queue.len() >= MIN_BODY && found == qualified.len() {
+                    if scratch.queue.len() >= MIN_BODY() && found == qualified.len() {
                         break;
                     }
                     let (at, steps) = scratch.queue[head];
@@ -601,19 +643,19 @@ impl AdvancedAi {
                         }
                     }
                 }
-                if scratch.queue.len() < MIN_BODY {
+                if scratch.queue.len() < MIN_BODY() {
                     continue;
                 }
                 // First arrivals in a breadth-first search are shortest paths.
                 // The last destination reached is the farthest. An unreachable
                 // destination already gives the largest possible penalty.
-                if found < qualified.len() || farthest as f64 - 2.0 >= CUT_DETOUR {
-                    return CUT_DETOUR;
+                if found < qualified.len() || farthest as f64 - 2.0 >= CUT_DETOUR() {
+                    return CUT_DETOUR();
                 }
                 worst = worst.max(farthest as f64 - 2.0);
                 qualified.push(side);
             }
-            if worst < MIN_DETOUR {
+            if worst < MIN_DETOUR() {
                 0.0
             } else {
                 worst
@@ -666,11 +708,11 @@ impl AdvancedAi {
         g.cities.values().any(|city| {
             city.owner != pid
                 && explored.contains(&city.pos)
-                && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+                && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE()
         }) || g
             .barb_camps
             .keys()
-            .any(|camp| explored.contains(camp) && g.wdist(*camp, pos) <= CLAIM_RIVAL_RANGE)
+            .any(|camp| explored.contains(camp) && g.wdist(*camp, pos) <= CLAIM_RIVAL_RANGE())
     }
 
     // ------------------------------------------------------------------
@@ -716,7 +758,7 @@ impl AdvancedAi {
         let ours = g.military_power(pid).max(1.0);
         let theirs = g.military_power(other_pid);
         let overwhelming =
-            theirs >= PREWAR_PASS_POWER_RATIO * ours && theirs >= PREWAR_PASS_MIN_RIVAL_POWER;
+            theirs >= PREWAR_PASS_POWER_RATIO() * ours && theirs >= PREWAR_PASS_MIN_RIVAL_POWER();
         let denounced = other
             .denounced_until
             .get(&pid)
@@ -766,7 +808,7 @@ impl AdvancedAi {
                         && spec.promotion_class != "recon"
                         && spec.domain.as_deref().is_none_or(|d| d == "land")
                         && g.unit_visible_to(unit.id, pid)
-                        && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+                        && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE()
                 })
                 .map(|unit| g.wdist(unit.pos, pos))
                 .min();
@@ -776,7 +818,7 @@ impl AdvancedAi {
                     .filter(|city| {
                         city.owner == other.id
                             && explored.contains(&city.pos)
-                            && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+                            && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE()
                     })
                     .map(|city| g.wdist(city.pos, pos))
                     .min()
@@ -803,7 +845,7 @@ impl AdvancedAi {
         if Self::city_has_rival_near_pass(g, pid, city_pos) {
             return true;
         }
-        let max_troop_dist = PREWAR_PASS_TROOP_RANGE + 5;
+        let max_troop_dist = PREWAR_PASS_TROOP_RANGE() + 5;
         g.units.values().any(|unit| {
             let spec = &g.rules.units[unit.kind];
             unit.owner != pid
@@ -936,7 +978,7 @@ impl AdvancedAi {
         if self.counts(g, pid).military < city_count.max(2) {
             return false;
         }
-        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST);
+        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST());
         struct PassBuyoutPick {
             is_war: bool,
             pass: f64,
@@ -971,7 +1013,7 @@ impl AdvancedAi {
                     if *building == crate::name!("walls")
             );
             let fortified_frontier = city.wall_hp > 0 || raising_walls;
-            if city.hp < super::CITY_MAX_HP
+            if city.hp < super::CITY_MAX_HP()
                 || !fortified_frontier
                 || !g.city_accepts_new_district_site(city, district)
                 || !Self::city_has_pass_threat_nearby(g, pid, city.pos)
@@ -1015,14 +1057,14 @@ impl AdvancedAi {
                 pos: city_pos,
             };
             let est_turns = g.item_remaining_cost_for_city(pid, cid, &dummy_item) / prod;
-            if est_turns > PASS_BUYOUT_MAX_TURNS {
+            if est_turns > PASS_BUYOUT_MAX_TURNS() {
                 continue;
             }
             // Do not buy another pass tile if this city already owns a strong
             // legal Encampment pass tile facing the threat.
             let already_owns_pass = g.district_sites(cid, district).into_iter().any(|pos| {
                 let pass = self.narrows_land_sea_at(g, pid, pos).0;
-                if pass < PREWAR_PASS_MIN_DETOUR {
+                if pass < PREWAR_PASS_MIN_DETOUR() {
                     return false;
                 }
                 let war_ok = at_war && Self::a_war_major_can_use(g, pid, pos);
@@ -1046,11 +1088,11 @@ impl AdvancedAi {
                     continue;
                 }
                 let pass = self.narrows_land_sea_at(g, pid, pos).0;
-                if pass < PREWAR_PASS_MIN_DETOUR {
+                if pass < PREWAR_PASS_MIN_DETOUR() {
                     continue;
                 }
                 let war_dist = if at_war && Self::a_war_major_can_use(g, pid, pos) {
-                    if capital_missing_core && pass < CAPITAL_WAR_PASS_MIN_DETOUR {
+                    if capital_missing_core && pass < CAPITAL_WAR_PASS_MIN_DETOUR() {
                         None
                     } else {
                         Some(
@@ -1198,7 +1240,7 @@ impl AdvancedAi {
         cheapest.unwrap_or_else(|| {
             self.emergency_defender_price(g, pid).unwrap_or_else(|| {
                 g.game_speed
-                    .scale(super::gold_and_cards::FALLBACK_DEFENDER_PRICE)
+                    .scale(super::gold_and_cards::FALLBACK_DEFENDER_PRICE())
             })
         })
     }
@@ -1242,7 +1284,7 @@ impl AdvancedAi {
         cid: u32,
     ) -> f64 {
         let upgrade_floor = self
-            .upgrade_treasury_floor(g, pid, super::WARTIME_UPGRADE_FLOOR)
+            .upgrade_treasury_floor(g, pid, super::WARTIME_UPGRADE_FLOOR())
             .max(self.purchase_upkeep_floor(g, pid, 0.0))
             .max(Self::pending_land_upgrade_reserve(g, pid));
         let quiet_garrison_buffer =
@@ -1257,7 +1299,7 @@ impl AdvancedAi {
             .max(self.watched_capital_defender_reserve(g, pid).max(0.0))
             .max(quiet_garrison_buffer);
         let deficit_cover =
-            super::gold_and_cards::DEFICIT_COVER_TURNS * (-g.players[pid].gold_per_turn).max(0.0);
+            super::gold_and_cards::DEFICIT_COVER_TURNS() * (-g.players[pid].gold_per_turn).max(0.0);
         upgrade_floor.max(garrison_floor) + deficit_cover
     }
 
@@ -1334,7 +1376,7 @@ impl AdvancedAi {
         }
         let bank = g.players[pid].gold;
         let visible = g.player_vision_frame(pid);
-        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST);
+        let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST());
         struct WarBuyoutPick {
             pass: f64,
             rival_dist: std::cmp::Reverse<i32>,
@@ -1364,7 +1406,7 @@ impl AdvancedAi {
                 continue;
             };
             let max_wall = g.city_max_wall_hp(city);
-            if city.hp < super::CITY_MAX_HP
+            if city.hp < super::CITY_MAX_HP()
                 || max_wall <= 0
                 || city.wall_hp < max_wall
                 || Self::imminent_city_attack(g, pid, cid, &visible)
@@ -1395,8 +1437,8 @@ impl AdvancedAi {
             }
             let city_pos = city.pos;
             let local_defenders =
-                Self::local_land_defender_count(g, pid, city_pos, WARTIME_BUYOUT_DEFENDER_RADIUS);
-            if local_defenders < WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS {
+                Self::local_land_defender_count(g, pid, city_pos, WARTIME_BUYOUT_DEFENDER_RADIUS());
+            if local_defenders < WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS() {
                 continue;
             }
             let enemy_at_doorstep = g.units.values().any(|enemy| {
@@ -1417,12 +1459,12 @@ impl AdvancedAi {
                 pos: city_pos,
             };
             let est_turns = g.item_remaining_cost_for_city(pid, cid, &dummy_item) / prod;
-            if est_turns > PASS_BUYOUT_MAX_TURNS {
+            if est_turns > PASS_BUYOUT_MAX_TURNS() {
                 continue;
             }
             // Do not buy if this city already owns a legal major pass site facing the war enemy.
             let already_owns_major_pass = g.district_sites(cid, district).into_iter().any(|pos| {
-                self.narrows_land_sea_at(g, pid, pos).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR
+                self.narrows_land_sea_at(g, pid, pos).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR()
                     && Self::war_major_threat_for_pass(g, pid, pos).is_some()
             });
             if already_owns_major_pass {
@@ -1440,7 +1482,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let pass = self.narrows_land_sea_at(g, pid, pos).0;
-                if pass < WARTIME_MAJOR_PASS_MIN_DETOUR {
+                if pass < WARTIME_MAJOR_PASS_MIN_DETOUR() {
                     continue;
                 }
                 let Some(rival_dist) = Self::war_major_threat_for_pass(g, pid, pos) else {
@@ -1518,7 +1560,7 @@ impl AdvancedAi {
     /// to `city_pos` that an owned plot of that city (up to ring 5) could
     /// satisfy [`Self::a_rival_can_use`]. Cheap early exit for interior cities.
     fn city_has_rival_near_pass(g: &Game, pid: usize, city_pos: Pos) -> bool {
-        let max_city_dist = CLAIM_RIVAL_RANGE + 5;
+        let max_city_dist = CLAIM_RIVAL_RANGE() + 5;
         let explored = &g.players[pid].explored;
         g.cities.values().any(|city| {
             city.owner != pid
@@ -1574,7 +1616,7 @@ impl AdvancedAi {
                 || !(Self::a_rival_can_use(g, pid, pos)
                     || Self::war_major_threat_for_pass(g, pid, pos).is_some()
                     || Self::prewar_major_threat_for_pass(g, pid, pos).is_some())
-                || self.narrows_land_sea_at(g, pid, pos).0 < MIN_DETOUR
+                || self.narrows_land_sea_at(g, pid, pos).0 < MIN_DETOUR()
                 || !g.can_produce(pid, cid, &item)
             {
                 continue;
@@ -1596,7 +1638,7 @@ impl AdvancedAi {
                     && g.players[city.owner].is_major()
                     && g.is_at_war(pid, city.owner)
                     && explored.contains(&city.pos)
-                    && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE
+                    && g.wdist(city.pos, pos) <= CLAIM_RIVAL_RANGE()
             })
             .map(|city| g.wdist(city.pos, pos))
             .min();
@@ -1613,7 +1655,7 @@ impl AdvancedAi {
                     && spec.promotion_class != "recon"
                     && spec.domain.as_deref().is_none_or(|d| d == "land")
                     && g.unit_visible_to(unit.id, pid)
-                    && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+                    && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE()
             })
             .map(|unit| g.wdist(unit.pos, pos))
             .min();
@@ -1674,7 +1716,7 @@ impl AdvancedAi {
                 continue;
             };
             if !city.queue.is_empty()
-                || city.hp < super::CITY_MAX_HP
+                || city.hp < super::CITY_MAX_HP()
                 || city.wall_hp <= 0
                 || city.wall_hp < g.city_max_wall_hp(city)
                 || !Self::city_has_rival_near_pass(g, pid, city.pos)
@@ -1706,9 +1748,9 @@ impl AdvancedAi {
                     matches!(g.district_family(d).as_str(), "campus" | "industrial_zone")
                 });
             let min_pass = if capital_missing_core {
-                CAPITAL_WAR_PASS_MIN_DETOUR
+                CAPITAL_WAR_PASS_MIN_DETOUR()
             } else {
-                WAR_PASS_MIN_DETOUR
+                WAR_PASS_MIN_DETOUR()
             };
             let sites = g.district_sites(cid, district);
             let best_pass = sites
@@ -1808,7 +1850,7 @@ impl AdvancedAi {
             };
             if city.is_capital
                 || !city.queue.is_empty()
-                || city.hp < super::CITY_MAX_HP
+                || city.hp < super::CITY_MAX_HP()
                 || city.wall_hp <= 0
                 || city.wall_hp < g.city_max_wall_hp(city)
                 || !Self::city_has_pass_threat_nearby(g, pid, city.pos)
@@ -1840,7 +1882,7 @@ impl AdvancedAi {
                 .filter_map(|pos| {
                     let (rival_id, rival_dist) = Self::prewar_major_threat_for_pass(g, pid, pos)?;
                     let pass = self.narrows_land_sea_at(g, pid, pos).0;
-                    if pass < PREWAR_PASS_MIN_DETOUR {
+                    if pass < PREWAR_PASS_MIN_DETOUR() {
                         return None;
                     }
                     let item = crate::game::Item::District { district, pos };
@@ -1866,7 +1908,7 @@ impl AdvancedAi {
             };
             let prod = g.city_yields(cid).production.max(1.0);
             let turns = g.item_remaining_cost_for_city(pid, cid, &item) / prod;
-            if turns > PASS_ENCAMPMENT_MAX_TURNS {
+            if turns > PASS_ENCAMPMENT_MAX_TURNS() {
                 continue;
             }
             if g.apply(
@@ -1918,10 +1960,10 @@ impl AdvancedAi {
             };
             let max_wall = g.city_max_wall_hp(city);
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PASS_PERSIST_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= PASS_PERSIST_ATTACK_MEMORY();
             if plan.threatened_city == Some(cid)
                 || attacked
-                || city.hp < super::CITY_MAX_HP
+                || city.hp < super::CITY_MAX_HP()
                 || max_wall <= 0
                 || city.wall_hp < max_wall
                 || Self::imminent_city_attack(g, pid, cid, &visible)
@@ -1954,18 +1996,18 @@ impl AdvancedAi {
                     return None;
                 }
                 let pass = self.narrows_land_sea_at(g, pid, pos).0;
-                if pass < MIN_DETOUR {
+                if pass < MIN_DETOUR() {
                     return None;
                 }
                 let turns = self.production_build_turns(g, pid, cid, &item);
-                if !turns.is_finite() || turns > PASS_ENCAMPMENT_MAX_TURNS {
+                if !turns.is_finite() || turns > PASS_ENCAMPMENT_MAX_TURNS() {
                     return None;
                 }
                 let war_pass = at_war
-                    && pass >= WAR_PASS_MIN_DETOUR
+                    && pass >= WAR_PASS_MIN_DETOUR()
                     && Self::war_major_threat_for_pass(g, pid, pos).is_some();
                 let prewar_troops_visible = !city.is_capital
-                    && pass >= PREWAR_PASS_MIN_DETOUR
+                    && pass >= PREWAR_PASS_MIN_DETOUR()
                     && g.units.values().any(|unit| {
                         let spec = &g.rules.units[unit.kind];
                         unit.owner != pid
@@ -1975,9 +2017,9 @@ impl AdvancedAi {
                             && spec.domain.as_deref().is_none_or(|d| d == "land")
                             && Self::is_threatening_prewar_major(g, pid, unit.owner)
                             && g.unit_visible_to(unit.id, pid)
-                            && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE
+                            && g.wdist(unit.pos, pos) <= PREWAR_PASS_TROOP_RANGE()
                     });
-                let near_complete = turns <= PASS_PERSIST_FINISH_TURNS
+                let near_complete = turns <= PASS_PERSIST_FINISH_TURNS()
                     && ((at_war && Self::war_major_threat_for_pass(g, pid, pos).is_some())
                         || Self::prewar_major_threat_for_pass(g, pid, pos).is_some());
                 (war_pass || prewar_troops_visible || near_complete)
@@ -2057,7 +2099,7 @@ impl AdvancedAi {
                                 && military >= city_count.max(2)
                                 && head_invested <= 0.0
                                 && (city_count >= 2
-                                    || turns <= PASS_PERSIST_FINISH_TURNS
+                                    || turns <= PASS_PERSIST_FINISH_TURNS()
                                     || enc_invested > 0.0);
                             // At war, only hold a <=3-turn near-complete pass
                             // seal ahead of a brand-new 0-invested unit when
@@ -2065,15 +2107,15 @@ impl AdvancedAi {
                             // we are not in Recovery.
                             let safe_wartime_finish = at_war
                                 && plan.strategy != super::GrandStrategy::Recovery
-                                && turns <= PASS_PERSIST_FINISH_TURNS
+                                && turns <= PASS_PERSIST_FINISH_TURNS()
                                 && head_invested <= 0.0
                                 && military >= city_count.max(2)
                                 && Self::local_land_defender_count(
                                     g,
                                     pid,
                                     city_pos,
-                                    WARTIME_BUYOUT_DEFENDER_RADIUS,
-                                ) >= WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS;
+                                    WARTIME_BUYOUT_DEFENDER_RADIUS(),
+                                ) >= WARTIME_BUYOUT_MIN_LOCAL_DEFENDERS();
                             safe_peacetime || safe_wartime_finish
                         } else {
                             // Routine civilian (Builder, Trader).
@@ -2124,14 +2166,14 @@ impl AdvancedAi {
         }
         let pass = self.narrows_land_sea_at(g, pid, pos).0;
         let war_threat =
-            pass >= WAR_PASS_MIN_DETOUR && Self::war_major_threat_for_pass(g, pid, pos).is_some();
-        let prewar_threat = pass >= PREWAR_PASS_MIN_DETOUR
+            pass >= WAR_PASS_MIN_DETOUR() && Self::war_major_threat_for_pass(g, pid, pos).is_some();
+        let prewar_threat = pass >= PREWAR_PASS_MIN_DETOUR()
             && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
-        if pass < MIN_DETOUR || !(Self::a_rival_can_use(g, pid, pos) || war_threat || prewar_threat)
+        if pass < MIN_DETOUR() || !(Self::a_rival_can_use(g, pid, pos) || war_threat || prewar_threat)
         {
             return 0.0;
         }
-        let scale = (pass / CUT_DETOUR).min(1.0);
+        let scale = (pass / CUT_DETOUR()).min(1.0);
         let owner_city = g
             .map
             .get(pos)
@@ -2141,11 +2183,11 @@ impl AdvancedAi {
             owner_city.is_some_and(|city| city.wall_hp > 0 || g.city_max_wall_hp(city) > 0);
         let is_capital = owner_city.is_some_and(|city| city.is_capital);
         if war_threat && city_walled {
-            WAR_ENCAMPMENT_SEAL_VALUE * scale
+            WAR_ENCAMPMENT_SEAL_VALUE() * scale
         } else if prewar_threat && city_walled && !is_capital {
-            PREWAR_ENCAMPMENT_SEAL_VALUE * scale
+            PREWAR_ENCAMPMENT_SEAL_VALUE() * scale
         } else {
-            ENCAMPMENT_SEAL_VALUE * scale
+            ENCAMPMENT_SEAL_VALUE() * scale
         }
     }
 
@@ -2271,7 +2313,7 @@ mod tests {
         let mut treated = AdvancedAi::new();
         treated.enable_encampment_seals_the_pass();
         assert!(
-            treated.narrows_land_sea_at(&g, 0, pass).0 >= MIN_DETOUR,
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= MIN_DETOUR(),
             "frontier gap must read as a land pass >= MIN_DETOUR"
         );
         assert!(
@@ -2489,7 +2531,7 @@ mod tests {
         let mut treated = AdvancedAi::new();
         treated.enable_encampment_seals_the_pass();
         assert!(
-            treated.narrows_land_sea_at(&g, 0, pass).0 >= PREWAR_PASS_MIN_DETOUR,
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= PREWAR_PASS_MIN_DETOUR(),
             "narrow mountain corridor must exceed PREWAR_PASS_MIN_DETOUR"
         );
 
@@ -2592,7 +2634,7 @@ mod tests {
         }
         g.spawn_unit("scout", 0, at(14, 10));
         assert!(
-            g.military_power(1) >= PREWAR_PASS_POWER_RATIO * g.military_power(0),
+            g.military_power(1) >= PREWAR_PASS_POWER_RATIO() * g.military_power(0),
             "fixture requires a >= 2x military power rival"
         );
         let cost = g
@@ -2897,7 +2939,7 @@ mod tests {
         let mut treated = AdvancedAi::new();
         treated.enable_encampment_seals_the_pass();
         assert!(
-            treated.narrows_land_sea_at(&g, 0, pass).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR,
+            treated.narrows_land_sea_at(&g, 0, pass).0 >= WARTIME_MAJOR_PASS_MIN_DETOUR(),
             "vertical mountain wall pass must qualify as a >= 10.0-step major pass"
         );
         let cost = g
@@ -2976,7 +3018,7 @@ mod tests {
             shallow_ai.enable_encampment_seals_the_pass();
             let detour = shallow_ai.narrows_land_sea_at(&board, 0, pass).0;
             assert!(
-                detour < WARTIME_MAJOR_PASS_MIN_DETOUR,
+                detour < WARTIME_MAJOR_PASS_MIN_DETOUR(),
                 "fixture needs a < 10.0-step pass, got {detour}"
             );
             assert!(

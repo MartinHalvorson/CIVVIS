@@ -47,7 +47,9 @@ pub(super) const OUTMATCHED_RATIO: f64 = 1.5;
 
 /// Game turns of the current deficit the treasury must cover before a losing
 /// war keeps its queues. The Rome run the guard was written for had about 7.
-pub(super) const WAR_DEFENSE_RUNWAY_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WAR_DEFENSE_RUNWAY_TURNS() -> f64 { crate::ai::knobs::f(1847, 15.0) }
 
 impl AdvancedAi {
     /// `war-defense-spends-the-runway`: whether the insolvency guard should
@@ -64,7 +66,7 @@ impl AdvancedAi {
             return false;
         }
         let runway = player.gold.max(0.0) / deficit;
-        if runway < WAR_DEFENSE_RUNWAY_TURNS {
+        if runway < WAR_DEFENSE_RUNWAY_TURNS() {
             return false;
         }
         let ours = g.military_power(pid).max(1.0);

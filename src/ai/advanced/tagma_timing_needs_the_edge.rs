@@ -31,14 +31,18 @@ use super::*;
 /// The elective war's bar, as `assess` writes it for "strong enough to take
 /// what a neighbour has": our power over this multiple of the weakest rival's
 /// plus [`TAGMA_EDGE_FLOOR`].
-pub(super) const TAGMA_EDGE_RATIO: f64 = 1.80;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAGMA_EDGE_RATIO() -> f64 { crate::ai::knobs::f(1721, 1.80) }
 /// See [`TAGMA_EDGE_RATIO`].
-pub(super) const TAGMA_EDGE_FLOOR: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAGMA_EDGE_FLOOR() -> f64 { crate::ai::knobs::f(1720, 20.0) }
 
 /// Whether `my_power` clears the elective war's bar against `weakest_rival`.
 /// An infinite `weakest_rival` (nobody to march on) never does.
 pub(super) fn tagma_has_the_edge(my_power: f64, weakest_rival: f64) -> bool {
-    my_power > weakest_rival * TAGMA_EDGE_RATIO + TAGMA_EDGE_FLOOR
+    my_power > weakest_rival * TAGMA_EDGE_RATIO() + TAGMA_EDGE_FLOOR()
 }
 
 impl AdvancedAi {
@@ -55,7 +59,7 @@ impl AdvancedAi {
         }
         let edge = tagma_has_the_edge(my_power, weakest_rival);
         if !edge {
-            let bar = weakest_rival * TAGMA_EDGE_RATIO + TAGMA_EDGE_FLOOR;
+            let bar = weakest_rival * TAGMA_EDGE_RATIO() + TAGMA_EDGE_FLOOR();
             think!(self.journal(), Strategy, Detail,
                 "Tagma timing waits for the edge";
                 "tagma-timing-needs-the-edge: power {my_power:.0} against the bar {bar:.0} \

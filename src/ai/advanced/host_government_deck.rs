@@ -146,7 +146,7 @@ impl AdvancedAi {
     fn card_worth_less_than_relief(&self, g: &Game, pid: usize, relief: Name) -> Option<Name> {
         let mut w = self.base.w.clone();
         if self.base.deck_prices_growth {
-            w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE;
+            w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE();
         }
         let income = self.base.deck_reads_player_income;
         let at_major_war = g.at_war_with_a_major(pid);
@@ -163,7 +163,7 @@ impl AdvancedAi {
                     .keys()
                     .all(|effect| READ_AS_YIELDS.contains(&effect.as_str()))
                 || (card == "retainers"
-                    && self.retainers_repairs(g, pid, at_major_war) >= RETAINERS_REPAIR_CITIES)
+                    && self.retainers_repairs(g, pid, at_major_war) >= RETAINERS_REPAIR_CITIES())
             {
                 continue;
             }

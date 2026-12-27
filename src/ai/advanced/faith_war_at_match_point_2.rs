@@ -46,14 +46,20 @@ use crate::shared_sort::SharedSort;
 
 /// Minimum healthy land military units near our cities when facing visible
 /// match-point spreaders before emergency condemner recruitment triggers.
-pub(crate) const V2_MIN_HOME_CONDEMNERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn V2_MIN_HOME_CONDEMNERS() -> usize { crate::ai::knobs::z(1798, 2) }
 
 /// Distance from any of our cities within which a home military unit counts as
 /// available to condemn approaching spreaders.
-const V2_HOME_CONDEMNER_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn V2_HOME_CONDEMNER_RADIUS() -> i32 { crate::ai::knobs::i(1797, 6) }
 
 /// Minimum HP for a home military unit to count as fit to hunt spreaders.
-const V2_HOME_CONDEMNER_MIN_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn V2_HOME_CONDEMNER_MIN_HP() -> i32 { crate::ai::knobs::i(1796, 30) }
 
 /// Threat weight of one visible enemy spreader toward flipping our remaining
 /// veto margin: an Apostle carries heavier spread charges than a Missionary.
@@ -293,7 +299,7 @@ impl AdvancedAi {
             let spec = &board.rules.units[unit.kind];
             spec.class == "military"
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && unit.hp >= V2_HOME_CONDEMNER_MIN_HP
+                && unit.hp >= V2_HOME_CONDEMNER_MIN_HP()
                 && unit.moves_left > 0.0
                 && !unit.acted
                 && unit.linked_to.is_none()
@@ -482,7 +488,7 @@ impl AdvancedAi {
             return false;
         }
         let since = g.turn.saturating_sub(war.spreader_seen);
-        since < g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
+        since < g.standard_duration(FAITH_WAR_CLEAR_TURNS()).max(1)
     }
 
     /// Whether `owner`'s spreaders warrant active Pass-2 pursuit by nearby home
@@ -521,7 +527,7 @@ impl AdvancedAi {
         }
         let mut nearest_spreader: Option<(i32, Pos)> = None;
         // One soldier for each city against a converter met early.
-        let mut wanted = V2_MIN_HOME_CONDEMNERS;
+        let mut wanted = V2_MIN_HOME_CONDEMNERS();
         for player in &g.players {
             let rival = player.id;
             if rival == pid || !g.has_met(pid, rival) {
@@ -576,11 +582,11 @@ impl AdvancedAi {
                 let spec = &g.rules.units[unit.kind];
                 spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && unit.hp >= V2_HOME_CONDEMNER_MIN_HP
+                    && unit.hp >= V2_HOME_CONDEMNER_MIN_HP()
                     && !g.is_embarked(unit)
                     && homes
                         .iter()
-                        .any(|home| g.wdist(*home, unit.pos) <= V2_HOME_CONDEMNER_RADIUS)
+                        .any(|home| g.wdist(*home, unit.pos) <= V2_HOME_CONDEMNER_RADIUS())
             })
             .count();
         (home_condemners < wanted).then_some(spreader_pos)
@@ -668,7 +674,7 @@ impl AdvancedAi {
                     "{} buys a {} to condemn match-point spreaders",
                     g.cities[&cid].name, crate::reasoning::plain(kind.as_str());
                     "faith-war-at-match-point-2: fewer than {} home land military units beside match-point spreaders; bought for {:.0} Gold",
-                    V2_MIN_HOME_CONDEMNERS, price);
+                    V2_MIN_HOME_CONDEMNERS(), price);
                 return true;
             }
         }
@@ -720,7 +726,7 @@ impl AdvancedAi {
                     "{} trains a {} to condemn match-point spreaders",
                     g.cities[&cid].name, crate::reasoning::plain(kind.as_str());
                     "faith-war-at-match-point-2: fewer than {} home land military units beside match-point spreaders",
-                    V2_MIN_HOME_CONDEMNERS);
+                    V2_MIN_HOME_CONDEMNERS());
                 return true;
             }
         }

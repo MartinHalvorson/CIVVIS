@@ -10,12 +10,24 @@
 
 use super::{AdvancedAi, Game, Item};
 
-const WALL_WINDOW: f64 = 8.0;
-const MIN_GUN_TURNS: f64 = 16.0;
-const RAID_LOOKAHEAD: f64 = 4.0;
-const MAX_RAIDER_STEPS: usize = 12;
-const GUARD_RADIUS: i32 = 3;
-const FOE_POWER_RATIO: f64 = 1.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_WINDOW() -> f64 { crate::ai::knobs::f(1830, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_GUN_TURNS() -> f64 { crate::ai::knobs::f(1028, 16.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_LOOKAHEAD() -> f64 { crate::ai::knobs::f(1321, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_RAIDER_STEPS() -> usize { crate::ai::knobs::z(991, 12) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUARD_RADIUS() -> i32 { crate::ai::knobs::i(778, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOE_POWER_RATIO() -> f64 { crate::ai::knobs::f(709, 1.75) }
 
 impl AdvancedAi {
     /// A specialization of the armed capital/first-wall watch, not a general
@@ -60,8 +72,8 @@ impl AdvancedAi {
         };
         let siege_turns = quote(candidate)?;
         let wall_turns = quote(&wall)?;
-        if wall_turns > WALL_WINDOW
-            || siege_turns < MIN_GUN_TURNS.max(wall_turns * 2.0)
+        if wall_turns > WALL_WINDOW()
+            || siege_turns < MIN_GUN_TURNS().max(wall_turns * 2.0)
             || !g.can_produce(pid, cid, &wall)
         {
             return None;
@@ -75,7 +87,7 @@ impl AdvancedAi {
                     && p.alive
                     && p.is_major()
                     && g.is_at_war(pid, p.id)
-                    && g.military_power(p.id) >= FOE_POWER_RATIO * power
+                    && g.military_power(p.id) >= FOE_POWER_RATIO() * power
             })
             .map(|p| p.id)
             .collect::<Vec<_>>();
@@ -88,7 +100,7 @@ impl AdvancedAi {
             unit.hp >= 60
                 && !g.is_embarked(unit)
                 && spec.is_land_soldier()
-                && g.wdist_capped(unit.pos, city.pos, GUARD_RADIUS) <= GUARD_RADIUS
+                && g.wdist_capped(unit.pos, city.pos, GUARD_RADIUS()) <= GUARD_RADIUS()
         }) {
             return None;
         }
@@ -104,8 +116,8 @@ impl AdvancedAi {
                 || !spec.is_melee_capable()
                 || !matches!(spec.domain.as_deref(), None | Some("land"))
                 || g.unit_strength(unit, false) <= defense
-                || g.wdist_capped(unit.pos, city.pos, MAX_RAIDER_STEPS as i32)
-                    > MAX_RAIDER_STEPS as i32
+                || g.wdist_capped(unit.pos, city.pos, MAX_RAIDER_STEPS() as i32)
+                    > MAX_RAIDER_STEPS() as i32
                 || !model_vision.as_ref().map_or_else(
                     || g.host_observed.contains(&unit.pos),
                     |vision| g.sees(vision, unit.pos),
@@ -114,8 +126,8 @@ impl AdvancedAi {
             {
                 return false;
             }
-            let reach = ((g.unit_max_moves(unit.id).max(1.0) * RAID_LOOKAHEAD).floor() as usize)
-                .min(MAX_RAIDER_STEPS);
+            let reach = ((g.unit_max_moves(unit.id).max(1.0) * RAID_LOOKAHEAD()).floor() as usize)
+                .min(MAX_RAIDER_STEPS());
             g.dry_road_steps(unit.id, city.pos, 1, reach)
                 .contains_key(&unit.pos)
         });
@@ -305,7 +317,7 @@ mod tests {
         let wall_turns = ai.production_build_turns(&g, 0, city, &walls());
         let siege_turns = ai.production_build_turns(&g, 0, city, &trebuchet());
         assert!(
-            wall_turns <= WALL_WINDOW && siege_turns >= MIN_GUN_TURNS,
+            wall_turns <= WALL_WINDOW() && siege_turns >= MIN_GUN_TURNS(),
             "{wall_turns} / {siege_turns}"
         );
         assert_eq!(

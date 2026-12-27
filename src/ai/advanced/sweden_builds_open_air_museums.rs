@@ -33,11 +33,15 @@ use super::*;
 
 /// Culture, and Tourism, per terrain class (the modifier's `Amount`; the
 /// tourism source scales the culture at 100%).
-const PER_TERRAIN_CLASS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PER_TERRAIN_CLASS() -> f64 { crate::ai::knobs::f(1191, 2.0) }
 
 /// The culture lane's price of a point of durable Tourism, the same rate
 /// `improvement_value_with_appeal` pays a resort or a park.
-const TOURISM_PRICE: f64 = 35.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TOURISM_PRICE() -> f64 { crate::ai::knobs::f(1758, 35.0) }
 
 const OPEN_AIR_MUSEUM: &str = "open_air_museum";
 
@@ -69,7 +73,7 @@ impl AdvancedAi {
         if g.players[pid].civ != "Sweden" {
             return 0.0;
         }
-        let per_turn = PER_TERRAIN_CLASS * g.kinds_of_terrain_settled(pid) as f64;
+        let per_turn = PER_TERRAIN_CLASS() * g.kinds_of_terrain_settled(pid) as f64;
         if per_turn <= 0.0 {
             return 0.0;
         }
@@ -77,7 +81,7 @@ impl AdvancedAi {
             culture: per_turn,
             ..Yields::default()
         };
-        let worth = self.yield_value(culture, strategy) + per_turn * TOURISM_PRICE;
+        let worth = self.yield_value(culture, strategy) + per_turn * TOURISM_PRICE();
         // What the museum's site gives up: the best other Builder job on it.
         // The museum's culture belongs to the city, not to the plot, so the
         // plot's own yield is kept either way.

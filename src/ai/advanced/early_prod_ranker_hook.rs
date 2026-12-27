@@ -22,7 +22,9 @@ use super::{AdvancedAi, StrategicPlan};
 /// Canonical maximum strategic candidate pool size shared between
 /// `decision_corpus collect --domain early-prod-queue` and live `EarlyProdRanker`
 /// evaluation so training and live inference see the exact same pool shape.
-pub const EARLY_PROD_DEFAULT_POOL_CAP: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EARLY_PROD_DEFAULT_POOL_CAP() -> usize { crate::ai::knobs::z(541, 6) }
 
 /// One legal early production candidate with its strategic role, scripted
 /// heuristic score/rank, and extracted strictly fog-honest features.
@@ -224,7 +226,7 @@ impl AdvancedAi {
         cid: u32,
         max_candidates: usize,
     ) -> Option<(Item, Vec<EarlyProdCandidate>)> {
-        if view.turn == 0 || view.turn > EARLY_PROD_MAX_TURN {
+        if view.turn == 0 || view.turn > EARLY_PROD_MAX_TURN() {
             return None;
         }
         let city = view.cities.get(&cid)?;
@@ -318,7 +320,7 @@ impl AdvancedAi {
         }
 
         // 2. Runtime listwise `EarlyProdRanker` evaluation (turns 1..=60).
-        if g.turn == 0 || g.turn > EARLY_PROD_MAX_TURN {
+        if g.turn == 0 || g.turn > EARLY_PROD_MAX_TURN() {
             return;
         }
         let Some(ranker) = self.early_prod_ranker.clone() else {
@@ -376,7 +378,7 @@ impl AdvancedAi {
                 cid,
                 &scripted_item,
                 &scored,
-                EARLY_PROD_DEFAULT_POOL_CAP,
+                EARLY_PROD_DEFAULT_POOL_CAP(),
             );
             if candidates.len() < 2 {
                 self.early_prod_turn_decisions
@@ -436,7 +438,7 @@ impl AdvancedAi {
             }
             return;
         }
-        if self.early_prod_ranker.is_none() || g.turn > EARLY_PROD_MAX_TURN {
+        if self.early_prod_ranker.is_none() || g.turn > EARLY_PROD_MAX_TURN() {
             return;
         }
         let overrides: Vec<(u32, Item)> = self
@@ -521,7 +523,7 @@ mod tests {
         // for every civilization (including Rome, which starts with a free Monument).
         let view = base_game.player_decision_view(0);
         let (scripted, pool) = base_ai
-            .probe_early_prod_decision(&view, 0, cid, EARLY_PROD_DEFAULT_POOL_CAP)
+            .probe_early_prod_decision(&view, 0, cid, EARLY_PROD_DEFAULT_POOL_CAP())
             .expect("probed candidates");
         assert!(pool.len() >= 2);
         let target_bucket_idx =

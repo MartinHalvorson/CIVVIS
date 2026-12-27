@@ -44,7 +44,9 @@ use super::*;
 
 /// `luxury-asks-pay-in-strategics-2`: a partner that answered `barter_short`
 /// inside this many standard turns is not asked again.
-pub(crate) const LUXURY_BARTER_SHORT_STANDARD: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LUXURY_BARTER_SHORT_STANDARD() -> u32 { crate::ai::knobs::u(944, 30) }
 
 impl AdvancedAi {
     /// Whether `luxury-asks-pay-in-strategics` is on.
@@ -73,7 +75,7 @@ impl AdvancedAi {
         g: &'a Game,
         class: &'a str,
     ) -> impl Iterator<Item = (i64, &'a [String])> + 'a {
-        let window = g.standard_duration(LUXURY_BARTER_SHORT_STANDARD);
+        let window = g.standard_duration(LUXURY_BARTER_SHORT_STANDARD());
         let of_class = move |name: &String| {
             name.strip_prefix("RESOURCE_")
                 .map(|id| id.to_ascii_lowercase())

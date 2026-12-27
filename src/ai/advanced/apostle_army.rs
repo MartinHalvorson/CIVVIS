@@ -58,55 +58,83 @@ use super::*;
 
 /// At or below this a single even Apostle's blow can kill at the top of the
 /// roll (mean about 45, roll up to 1.25, host edge on top).
-pub(super) const RETREAT_FLOOR: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RETREAT_FLOOR() -> i32 { crate::ai::knobs::i(1382, 60) }
 
 /// A healing unit goes back to work from here.
-const HEALED: i32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEALED() -> i32 { crate::ai::knobs::i(798, 90) }
 
 /// The top of the damage roll, as a factor on the mean blow.
-pub(super) const ROLL_MARGIN: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROLL_MARGIN() -> f64 { crate::ai::knobs::f(1399, 1.25) }
 
 /// How far a hunter looks for prey: two turns of Apostle movement and the
 /// six tiles a kill's pressure carries.
-const HUNT_RADIUS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNT_RADIUS() -> i32 { crate::ai::knobs::i(855, 10) }
 
 /// This turn's reach for an Apostle on open ground.
-const HUNT_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNT_REACH() -> i32 { crate::ai::knobs::i(856, 4) }
 
 /// How far an Apostle that still has charges to spread looks for prey: it
 /// takes a fight beside it and walks after nothing.
-const SPREADER_HUNT_RADIUS: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPREADER_HUNT_RADIUS() -> i32 { crate::ai::knobs::i(1644, 1) }
 
 /// How near a city of ours a rival religious unit is on home ground, where
 /// every Apostle hunts it: the range a kill's pressure carries in Civ VI's
 /// own data (`RELIGION_SPREAD_RANGE_COMBAT_VICTORY`), so each kill there
 /// pays 250 pressure into that city.
-const HOME_GROUND: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOME_GROUND() -> i32 { crate::ai::knobs::i(840, 6) }
 
 /// How many last-charge Apostles stand in the army at once.
-const ARMY_CEILING: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ARMY_CEILING() -> usize { crate::ai::knobs::z(65, 8) }
 
 /// How many last-charge Missionaries scout at once.
-const SCOUT_CEILING: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCOUT_CEILING() -> usize { crate::ai::knobs::z(1520, 3) }
 
 /// A city of ours needing support this close takes the last charge.
-const LOCAL_EMERGENCY: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LOCAL_EMERGENCY() -> i32 { crate::ai::knobs::i(935, 6) }
 
 /// `wounded-spreader-spends-far-from-home`: beyond this many tiles from a
 /// healing ring, two turns of a spreader's four moves, the trip home and back
 /// costs more turns than a wounded charge loses.
-const FAR_FROM_HOME: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAR_FROM_HOME() -> i32 { crate::ai::knobs::i(668, 8) }
 
 /// `wounded-spreader-spends-far-from-home`: a target this near is one turn
 /// of a spreader's movement on open ground.
-const SPEND_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPEND_REACH() -> i32 { crate::ai::knobs::i(1641, 4) }
 
 /// How far from a religious unit a soldier at war with us is read. A unit
 /// takes one step at a time, and no land soldier's turn carries it farther.
-const CONDEMNER_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONDEMNER_RADIUS() -> i32 { crate::ai::knobs::i(344, 8) }
 
 /// Turns between searches for fog once a search has found none.
-const SCOUT_SEARCH_REST: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCOUT_SEARCH_REST() -> u32 { crate::ai::knobs::u(1521, 5) }
 
 /// `MissionaryExplore::turns` marker: the last search found no fog.
 const SCOUT_FOUND_NOTHING: u32 = u32::MAX;
@@ -182,7 +210,7 @@ impl AdvancedAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
-        if unit.owner != pid || g.rules.units[unit.kind].class != "religious" || unit.hp >= HEALED {
+        if unit.owner != pid || g.rules.units[unit.kind].class != "religious" || unit.hp >= HEALED() {
             return None;
         }
         if unit.kind == "guru" && unit.charges > 0 {
@@ -192,7 +220,7 @@ impl AdvancedAi {
         // An Inquisitor works at home, where the ring is: holding it there
         // above the floor would keep it from the heresy it was bought for.
         let stays_to_finish = healing_here && unit.kind != "inquisitor";
-        if unit.hp > RETREAT_FLOOR && !stays_to_finish {
+        if unit.hp > RETREAT_FLOOR() && !stays_to_finish {
             return None;
         }
         let religion = unit
@@ -206,7 +234,7 @@ impl AdvancedAi {
         if healing_here {
             think!(self.journal(), Faith, Detail,
                 "{} {} heals at a Holy Site", kind.as_str(), uid;
-                "corps-comes-home-alive: {} hit points, and a rival Apostle kills what it finds at {} or less", hp, RETREAT_FLOOR);
+                "corps-comes-home-alive: {} hit points, and a rival Apostle kills what it finds at {} or less", hp, RETREAT_FLOOR());
             return Some(false);
         }
         let site = Self::nearest_healing_site(g, pid, uid)?;
@@ -217,7 +245,7 @@ impl AdvancedAi {
         }
         think!(self.journal(), Faith, Decision,
             "{} {} walks home to heal", kind.as_str(), uid;
-            "corps-comes-home-alive: {} hit points; 68 of 74 units rival Apostles killed were at {} or less, and each death hands the rival faith 250 pressure around it", hp, RETREAT_FLOOR;
+            "corps-comes-home-alive: {} hit points; 68 of 74 units rival Apostles killed were at {} or less, and each death hands the rival faith 250 pressure around it", hp, RETREAT_FLOOR();
             site);
         let stepped = self.religious_step_toward_range(g, pid, uid, site, 1);
         Some(stepped || self.preacher_runs_for_home(g, pid, uid))
@@ -264,7 +292,7 @@ impl AdvancedAi {
         }
         let (here, kind, hp) = (unit.pos, unit.kind, unit.hp);
         let home = g.wdist(here, site);
-        if home <= FAR_FROM_HOME {
+        if home <= FAR_FROM_HOME() {
             return false;
         }
         // The same cities the spreader's own target list would take with an
@@ -273,7 +301,7 @@ impl AdvancedAi {
         let Some((target, name)) = g
             .cities
             .values()
-            .filter(|city| g.wdist(here, city.pos) <= SPEND_REACH)
+            .filter(|city| g.wdist(here, city.pos) <= SPEND_REACH())
             .filter(|city| {
                 Self::city_needs_religious_support(g, pid, city, religion)
                     || (city.owner != pid
@@ -380,7 +408,7 @@ impl AdvancedAi {
             return false;
         };
         let hp = f64::from(unit.hp);
-        hp <= received * ROLL_MARGIN || (unit.hp <= RETREAT_FLOOR && dealt < f64::from(defender_hp))
+        hp <= received * ROLL_MARGIN() || (unit.hp <= RETREAT_FLOOR() && dealt < f64::from(defender_hp))
     }
 
     /// Whether `last-charge-joins-the-army` applies to this seat at all.
@@ -420,8 +448,8 @@ impl AdvancedAi {
             return false;
         };
         let ceiling = match unit.kind.as_str() {
-            "apostle" => ARMY_CEILING,
-            "missionary" => SCOUT_CEILING,
+            "apostle" => ARMY_CEILING(),
+            "missionary" => SCOUT_CEILING(),
             _ => return false,
         };
         if unit.owner != pid || unit.charges != 1 || unit.religion != g.players[pid].religion {
@@ -432,7 +460,7 @@ impl AdvancedAi {
         };
         let emergency = g.player_city_ids(pid).into_iter().any(|cid| {
             let city = &g.cities[&cid];
-            g.wdist(unit.pos, city.pos) <= LOCAL_EMERGENCY
+            g.wdist(unit.pos, city.pos) <= LOCAL_EMERGENCY()
                 && Self::city_needs_religious_support(g, pid, city, religion)
         });
         !emergency && Self::last_charge_roster(g, pid, unit.kind.as_str(), ceiling).contains(&uid)
@@ -487,7 +515,7 @@ impl AdvancedAi {
                 soldier.owner != pid
                     && Some(soldier.owner) != g.barb_pid
                     && soldier.hp > 0
-                    && g.wdist(origin, soldier.pos) <= CONDEMNER_RADIUS
+                    && g.wdist(origin, soldier.pos) <= CONDEMNER_RADIUS()
                     && g.is_at_war(pid, soldier.owner)
                     && self.battlefront_unit_visible(g, pid, soldier.id)
             })
@@ -538,7 +566,7 @@ impl AdvancedAi {
     fn home_ground(g: &Game, pid: usize, pos: Pos) -> bool {
         g.player_city_ids(pid)
             .into_iter()
-            .any(|city| g.wdist(g.cities[&city].pos, pos) <= HOME_GROUND)
+            .any(|city| g.wdist(g.cities[&city].pos, pos) <= HOME_GROUND())
     }
 
     /// The rival religious unit this hunter goes for: visible, of another
@@ -572,7 +600,7 @@ impl AdvancedAi {
             })
             .min_by_key(|other| {
                 let distance = g.wdist(hunter.pos, other.pos);
-                (distance.max(HUNT_REACH), other.hp, distance, other.id)
+                (distance.max(HUNT_REACH()), other.hp, distance, other.id)
             })
             .map(|other| other.pos)
     }
@@ -640,9 +668,9 @@ impl AdvancedAi {
         }
         let home_only = !keeps && !debater;
         let radius = if keeps {
-            HUNT_RADIUS
+            HUNT_RADIUS()
         } else {
-            SPREADER_HUNT_RADIUS
+            SPREADER_HUNT_RADIUS()
         };
         let here = unit.pos;
         if let Some(prey) = self.army_prey(g, pid, uid, home_only, radius) {
@@ -703,7 +731,7 @@ impl AdvancedAi {
                 .goal
                 .filter(|goal| !explored.contains(goal) && g.route_step(uid, *goal, 0).is_some());
             let resting = entry.turns == SCOUT_FOUND_NOTHING
-                && turn < entry.last_turn.saturating_add(SCOUT_SEARCH_REST);
+                && turn < entry.last_turn.saturating_add(SCOUT_SEARCH_REST());
             let goal = held.or_else(|| {
                 if resting {
                     None

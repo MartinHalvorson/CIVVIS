@@ -93,32 +93,48 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The condemnations a strike must be able to carry out this turn are worth
 /// at least this. Three Missionaries, or an Apostle and a Missionary.
-pub(crate) const FAITH_STRIKE_MIN_VALUE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_STRIKE_MIN_VALUE() -> u32 { crate::ai::knobs::u(656, 3) }
 
 /// A strike condemns at least this many units: one Apostle alone is not "a
 /// few", however much it is worth.
-pub(crate) const FAITH_STRIKE_MIN_KILLS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_STRIKE_MIN_KILLS() -> usize { crate::ai::knobs::z(655, 2) }
 
 /// Standard turns before the same rival may be struck again.
-pub(crate) const FAITH_STRIKE_COOLDOWN_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_STRIKE_COOLDOWN_TURNS() -> u32 { crate::ai::knobs::u(653, 30) }
 
 /// The living majors a faith holds, as a percentage, at which it matters
 /// whatever it is doing to us.
-pub(crate) const FAITH_STRIKE_RACE: usize = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_STRIKE_RACE() -> usize { crate::ai::knobs::z(660, 50) }
 
 /// A soldier keeps at least this much health to take part (`heretic_hunt`).
-const FAITH_STRIKE_MIN_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAITH_STRIKE_MIN_HP() -> i32 { crate::ai::knobs::i(654, 30) }
 
 /// Standard turns between two "held" lines about one rival for one gate.
-const FAITH_STRIKE_NOTE_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAITH_STRIKE_NOTE_TURNS() -> u32 { crate::ai::knobs::u(657, 5) }
 
 /// `faith-strike-at-a-quiet-parity`: a rival over the faith war's edge may
 /// still be struck at this share of our power, if its army is away.
-pub(crate) const FAITH_STRIKE_PARITY: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_STRIKE_PARITY() -> f64 { crate::ai::knobs::f(658, 1.0) }
 
 /// `faith-strike-at-a-quiet-parity`: "away" means no soldier or ship of the
 /// rival within this many tiles of a city of ours.
-const FAITH_STRIKE_QUIET_TILES: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAITH_STRIKE_QUIET_TILES() -> i32 { crate::ai::knobs::i(659, 6) }
 
 /// A strike ready to carry out.
 struct FaithStrike {
@@ -192,7 +208,7 @@ impl AdvancedAi {
             return true;
         }
         let (converted, living) = self.religious_conversion_tally(g, rival);
-        100 * converted / living.max(1) >= FAITH_STRIKE_RACE
+        100 * converted / living.max(1) >= FAITH_STRIKE_RACE()
     }
 
     /// `faith-strike-at-a-quiet-parity`: whether `rival` is no stronger than
@@ -206,7 +222,7 @@ impl AdvancedAi {
         steady: f64,
         ours: f64,
     ) -> bool {
-        if !self.faith_strike_at_a_quiet_parity || steady > FAITH_STRIKE_PARITY * ours {
+        if !self.faith_strike_at_a_quiet_parity || steady > FAITH_STRIKE_PARITY() * ours {
             return false;
         }
         let homes: Vec<Pos> = g
@@ -225,7 +241,7 @@ impl AdvancedAi {
                 && g.unit_visible_to(unit.id, pid)
                 && homes
                     .iter()
-                    .any(|home| g.wdist(*home, unit.pos) <= FAITH_STRIKE_QUIET_TILES)
+                    .any(|home| g.wdist(*home, unit.pos) <= FAITH_STRIKE_QUIET_TILES())
         })
     }
 
@@ -242,7 +258,7 @@ impl AdvancedAi {
         }
         if let Some(last) = self.faith_strike_last.get(&rival) {
             let ago = g.turn.saturating_sub(*last);
-            if ago < g.standard_duration(FAITH_STRIKE_COOLDOWN_TURNS).max(1) {
+            if ago < g.standard_duration(FAITH_STRIKE_COOLDOWN_TURNS()).max(1) {
                 return Some(("cooldown", format!("we struck it {ago} turns ago")));
             }
         }
@@ -304,7 +320,7 @@ impl AdvancedAi {
                 let spec = &declared.rules.units[unit.kind];
                 spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && unit.hp >= FAITH_STRIKE_MIN_HP
+                    && unit.hp >= FAITH_STRIKE_MIN_HP()
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && unit.linked_to.is_none()
@@ -355,7 +371,7 @@ impl AdvancedAi {
                 kills.push((soldier, target, actions));
             }
         }
-        (kills.len() >= FAITH_STRIKE_MIN_KILLS && value >= FAITH_STRIKE_MIN_VALUE).then_some(
+        (kills.len() >= FAITH_STRIKE_MIN_KILLS() && value >= FAITH_STRIKE_MIN_VALUE()).then_some(
             FaithStrike {
                 rival,
                 opening,
@@ -377,7 +393,7 @@ impl AdvancedAi {
         if !self.journal().wants(crate::reasoning::Level::Detail) {
             return;
         }
-        let window = g.standard_duration(FAITH_STRIKE_NOTE_TURNS).max(1);
+        let window = g.standard_duration(FAITH_STRIKE_NOTE_TURNS()).max(1);
         if self
             .faith_war_held_noted
             .get(&rival)
@@ -420,8 +436,8 @@ impl AdvancedAi {
                 .iter()
                 .map(|uid| spreader_value(g.units[uid].kind.as_str()))
                 .sum();
-            if targets.len() < FAITH_STRIKE_MIN_KILLS
-                || ceiling < FAITH_STRIKE_MIN_VALUE
+            if targets.len() < FAITH_STRIKE_MIN_KILLS()
+                || ceiling < FAITH_STRIKE_MIN_VALUE()
                 || !self.faith_strike_matters(g, pid, rival, &faith)
             {
                 continue;

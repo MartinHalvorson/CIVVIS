@@ -77,12 +77,18 @@ use crate::Pos;
 /// thousands, so half a raw point per granted research point is enough to
 /// distinguish close local choices without displacing a Settler, district, or
 /// urgent defender on the boost alone.
-pub(super) const CHASE_V2_PRODUCTION_VALUE_PER_POINT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHASE_V2_PRODUCTION_VALUE_PER_POINT() -> f64 { crate::ai::knobs::f(291, 0.5) }
 /// The absolute ceiling on version two's one-item production tiebreak.
-pub(super) const CHASE_V2_PRODUCTION_VALUE_CAP: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHASE_V2_PRODUCTION_VALUE_CAP() -> f64 { crate::ai::knobs::f(290, 50.0) }
 /// The same tiebreak may never exceed one quarter of the item's ordinary raw
 /// score; the ordinary city plan remains the reason to build it.
-pub(super) const CHASE_V2_PRODUCTION_RAW_FRACTION: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHASE_V2_PRODUCTION_RAW_FRACTION() -> f64 { crate::ai::knobs::f(289, 0.25) }
 
 impl AdvancedAi {
     /// Is this chase one actionable step from firing: exactly one trigger
@@ -169,7 +175,7 @@ impl AdvancedAi {
     ) -> f64 {
         if self.chase_every_boost_2 {
             self.chase_current_production_premium(g, pid, cid, item)
-                .min(raw.max(0.0) * CHASE_V2_PRODUCTION_RAW_FRACTION)
+                .min(raw.max(0.0) * CHASE_V2_PRODUCTION_RAW_FRACTION())
         } else {
             0.0
         }
@@ -297,7 +303,7 @@ impl AdvancedAi {
             .filter(|(_, study_turns)| build_turns <= *study_turns)
             .map(|(payout, _)| payout)
             .sum();
-        (payout * CHASE_V2_PRODUCTION_VALUE_PER_POINT).min(CHASE_V2_PRODUCTION_VALUE_CAP)
+        (payout * CHASE_V2_PRODUCTION_VALUE_PER_POINT()).min(CHASE_V2_PRODUCTION_VALUE_CAP())
     }
 }
 

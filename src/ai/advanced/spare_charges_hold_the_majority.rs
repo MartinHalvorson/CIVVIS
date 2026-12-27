@@ -44,15 +44,23 @@ use super::religion_seat_counts_the_pressure::FlipRows;
 use super::*;
 
 /// The dearest city of a rival already won that a spare spreader is sent to.
-const WIDENING_CHARGES: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WIDENING_CHARGES() -> i32 { crate::ai::knobs::i(1868, 5) }
 
 /// How many turns' walk sooner another spreader must be to take an errand.
-const ERRAND_LEAD: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ERRAND_LEAD() -> i32 { crate::ai::knobs::i(629, 4) }
 
 /// The corps has charges to spare above this many times the charges owed, and
 /// the owed charges count as [`FEWEST_OWED`] at least.
-const SPARE_COVER: i32 = 2;
-const FEWEST_OWED: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPARE_COVER() -> i32 { crate::ai::knobs::i(1640, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FEWEST_OWED() -> i32 { crate::ai::knobs::i(675, 5) }
 
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
@@ -154,7 +162,7 @@ impl AdvancedAi {
                 continue;
             }
             supply += unit.charges;
-            if unit.hp > apostle_army::RETREAT_FLOOR
+            if unit.hp > apostle_army::RETREAT_FLOOR()
                 && !self.rival_seekers.borrow().contains_key(&uid)
                 && !self.keeps_its_last_charge(g, pid, uid)
             {
@@ -180,7 +188,7 @@ impl AdvancedAi {
             if released {
                 won.extend(
                     open.into_iter()
-                        .filter(|(_, needed, _)| *needed <= WIDENING_CHARGES)
+                        .filter(|(_, needed, _)| *needed <= WIDENING_CHARGES())
                         .map(|(_, needed, cid)| (cid, needed)),
                 );
             } else {
@@ -196,7 +204,7 @@ impl AdvancedAi {
         CorpsErrands {
             turn: g.turn,
             city_of,
-            spare: supply > SPARE_COVER * asked.max(FEWEST_OWED),
+            spare: supply > SPARE_COVER() * asked.max(FEWEST_OWED()),
         }
     }
 
@@ -261,7 +269,7 @@ impl AdvancedAi {
                 let city = g.cities[cid].pos;
                 let kept = before.get(&walker.unit) == Some(&city);
                 pairs.push((
-                    walker.turns_to(g, city) - if kept { ERRAND_LEAD } else { 0 },
+                    walker.turns_to(g, city) - if kept { ERRAND_LEAD() } else { 0 },
                     g.wdist(walker.pos, city),
                     walker.unit,
                     *cid,

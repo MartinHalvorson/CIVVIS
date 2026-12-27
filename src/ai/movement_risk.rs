@@ -1,6 +1,8 @@
 //! Movement pays for the enemy's next turn, not just adjacent enemies.
 //! City-shot sharing is a planning allowance, never a reduction in the
 //! conservative damage used to price losing an individual unit.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AttackEnvelopes, BasicAi, EnvelopeReach, COMBAT_ROLL_MAX};
 use crate::game::{effective_strength, Game};
 use crate::shared_sort::SharedSort;
@@ -479,7 +481,7 @@ impl MovementRiskFrame {
             effective_strength(attack, attacker.hp),
             effective_strength(defense, enemy.hp),
         )
-        .clamp(1.0, f64::from(enemy.hp.max(1)));
+        .kclamp(1.0, f64::from(enemy.hp.max(1)));
         // Contact and the approach that opens it both have objective value.
         // This never reduces the independent loss-of-unit penalty below.
         damage * if distance <= range { 1.0 } else { 0.55 }

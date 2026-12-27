@@ -29,7 +29,9 @@
 use super::*;
 
 /// A city attacked this recently keeps its queue.
-const FIRST_SHRINE_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIRST_SHRINE_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(703, 4) }
 
 impl AdvancedAi {
     fn first_shrine_applies(&self, g: &Game, pid: usize) -> bool {
@@ -104,7 +106,7 @@ impl AdvancedAi {
                 if !g.city_has_district_family(city, crate::name!("holy_site"))
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0
-                        && g.turn.saturating_sub(city.last_attacked) <= FIRST_SHRINE_ATTACK_MEMORY)
+                        && g.turn.saturating_sub(city.last_attacked) <= FIRST_SHRINE_ATTACK_MEMORY())
                     || !self.first_shrine_may_displace(g, pid, cid)
                     // `religion-seat-third-city-first`: the third city's
                     // Settler goes first, and keeps the head once queued.

@@ -31,7 +31,7 @@ impl Survey<'_> {
 
     /// A city's worth to a row, never under a citizen's.
     fn city_value(&self, cid: u32) -> f64 {
-        city_value(self.g, cid, self.lane).max(POP_VALUE)
+        city_value(self.g, cid, self.lane).max(POP_VALUE())
     }
 }
 
@@ -122,12 +122,12 @@ impl AdvancedAi {
             if !(settler || unit.kind == "builder") || inside_borders(g, pid, unit.pos) {
                 continue;
             }
-            let premium = if settler { SETTLER_PREMIUM } else { 0.0 };
+            let premium = if settler { SETTLER_PREMIUM() } else { 0.0 };
             let value = g.rules.units[unit.kind].cost + premium;
             let hostile =
-                self.hostile_strength_near(g, pid, unit.pos, THREAT_RELIEF_RADIUS, visible) > 0.0;
+                self.hostile_strength_near(g, pid, unit.pos, THREAT_RELIEF_RADIUS(), visible) > 0.0;
             let nearest =
-                self.nearest_barbarian_distance(g, pid, unit.pos, THREAT_RELIEF_RADIUS + 2);
+                self.nearest_barbarian_distance(g, pid, unit.pos, THREAT_RELIEF_RADIUS() + 2);
             // A guard already bound to the settler serves the row.
             let guarded = ours.iter().any(|guard| {
                 g.units[guard].linked_to == Some(*uid)
@@ -163,7 +163,7 @@ impl AdvancedAi {
             ObjectiveKind::Deter,
             ObjectiveKey::Deter(contact),
             city.pos,
-            DETER_SHARE * survey.city_value(contact),
+            DETER_SHARE() * survey.city_value(contact),
             city.name.clone(),
         ))
     }
@@ -193,11 +193,11 @@ impl AdvancedAi {
                     .iter()
                     .map(|(cid, pos)| (g.wdist(*pos, city.pos), *cid))
                     .min()?;
-                (distance <= BORDER_PARITY_CONTACT_RADIUS)
+                (distance <= BORDER_PARITY_CONTACT_RADIUS())
                     .then(|| (g.military_power(city.owner), contact))
             })
             .reduce(|best, next| if next.0 > best.0 { next } else { best })?;
-        (ours < DETER_POWER_RATIO * theirs).then_some(contact)
+        (ours < DETER_POWER_RATIO() * theirs).then_some(contact)
     }
 
     /// `find-the-capital`: the hunt for an unseen rival capital a
@@ -238,8 +238,8 @@ impl AdvancedAi {
             };
             let relief = facts
                 .values()
-                .filter(|unit| g.wdist(unit.pos, row.at) > THREAT_RELIEF_RADIUS)
-                .map(|unit| unit.travel_turns(g, row.at, THREAT_RELIEF_RADIUS))
+                .filter(|unit| g.wdist(unit.pos, row.at) > THREAT_RELIEF_RADIUS())
+                .map(|unit| unit.travel_turns(g, row.at, THREAT_RELIEF_RADIUS()))
                 .min()
                 .unwrap_or(u32::MAX);
             // `capital-defense-holds` marks a capital under attack urgent at

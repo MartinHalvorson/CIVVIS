@@ -61,7 +61,7 @@ impl AdvancedAi {
         if !self.mobilization_hears_the_declaration {
             return None;
         }
-        let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS).max(1);
+        let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS()).max(1);
         self.observed_surprise_declarations
             .iter()
             .filter(|(attacker, declared)| {

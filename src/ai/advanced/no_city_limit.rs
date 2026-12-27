@@ -146,15 +146,21 @@ use crate::shared_sort::SharedSort;
 /// The share of the turn limit at which the game is expected to end: Online
 /// turn 195 of 250. The site's worlds end near 193 and Deity rivals win near
 /// 185.
-pub(crate) const NO_CITY_LIMIT_EXPECTED_END_SHARE: f64 = 0.78;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_EXPECTED_END_SHARE() -> f64 { crate::ai::knobs::f(1100, 0.78) }
 
 /// Standard turns from the decision to the founding: training the Settler and
 /// walking it, 12 turns at Online.
-pub(crate) const NO_CITY_LIMIT_LEAD_STANDARD_TURNS: f64 = 18.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_LEAD_STANDARD_TURNS() -> f64 { crate::ai::knobs::f(1105, 18.0) }
 
 /// Standard turns a founded city takes before it adds Science or Culture: 15
 /// at Online.
-pub(crate) const NO_CITY_LIMIT_DELAY_STANDARD_TURNS: f64 = 22.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_DELAY_STANDARD_TURNS() -> f64 { crate::ai::knobs::f(1099, 22.0) }
 
 /// What a city on a seat worth [`NO_CITY_LIMIT_PAR_WORTH`] adds to its
 /// Science and Culture a turn, each standard turn after the delay: half a
@@ -162,17 +168,25 @@ pub(crate) const NO_CITY_LIMIT_DELAY_STANDARD_TURNS: f64 = 22.0;
 pub(crate) const NO_CITY_LIMIT_YIELD_SLOPE: f64 = 0.5 / 2.25;
 
 /// The seat worth the slope is measured at.
-pub(crate) const NO_CITY_LIMIT_PAR_WORTH: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_PAR_WORTH() -> f64 { crate::ai::knobs::f(1107, 60.0) }
 
 /// The share of the slope a seat worth nothing still earns; the rest scales
 /// with the seat's worth against [`NO_CITY_LIMIT_PAR_WORTH`].
-pub(crate) const NO_CITY_LIMIT_BARE_SHARE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_BARE_SHARE() -> f64 { crate::ai::knobs::f(1095, 0.75) }
 
 /// Seat worth past this adds nothing more.
-pub(crate) const NO_CITY_LIMIT_WORTH_CAP: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_WORTH_CAP() -> f64 { crate::ai::knobs::f(1112, 120.0) }
 
 /// The share of Settlers that found their city.
-pub(crate) const NO_CITY_LIMIT_FOUNDS: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_FOUNDS() -> f64 { crate::ai::knobs::f(1102, 0.8) }
 
 /// What a Settler's Production returns in Science or Culture each standard
 /// turn, as a share of itself, when spent on the cities the empire already
@@ -180,44 +194,66 @@ pub(crate) const NO_CITY_LIMIT_FOUNDS: f64 = 0.8;
 pub(crate) const NO_CITY_LIMIT_ALTERNATIVE_RETURN: f64 = 0.04 / 1.5;
 
 /// The Science and Culture a turn of the citizen a Settler takes.
-pub(crate) const NO_CITY_LIMIT_CITIZEN_YIELD: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_CITIZEN_YIELD() -> f64 { crate::ai::knobs::f(1098, 2.0) }
 
 /// Standard turns the training city takes to grow the citizen back.
-pub(crate) const NO_CITY_LIMIT_CITIZEN_STANDARD_TURNS: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_CITIZEN_STANDARD_TURNS() -> f64 { crate::ai::knobs::f(1097, 12.0) }
 
 /// Cities held for each Settler in flight past the first.
-pub(crate) const NO_CITY_LIMIT_CITIES_PER_SETTLER: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_CITIES_PER_SETTLER() -> usize { crate::ai::knobs::z(1096, 2) }
 
 /// The most Settlers walking or in production at once.
-pub(crate) const NO_CITY_LIMIT_MAX_WIDTH: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_MAX_WIDTH() -> usize { crate::ai::knobs::z(1106, 6) }
 
 /// A city this near the plan's threatened city keeps its queue.
-pub(crate) const NO_CITY_LIMIT_FRONT_TILES: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_FRONT_TILES() -> i32 { crate::ai::knobs::i(1103, 6) }
 
 /// At war, a city with a visible enemy soldier this near trains no Settler:
 /// the walker would shelter inside it (`settler-shelters-from-the-war` holds
 /// a Settler within six tiles of one) instead of walking.
-pub(crate) const NO_CITY_LIMIT_WAR_CITY_TILES: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_WAR_CITY_TILES() -> i32 { crate::ai::knobs::i(1111, 9) }
 
 /// A soldier of ours this near a city's centre is its garrison: a barbarian
 /// raider in the home ring then no longer stops the city training a Settler.
-pub(crate) const NO_CITY_LIMIT_GARRISON_TILES: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_GARRISON_TILES() -> i32 { crate::ai::knobs::i(1104, 1) }
 
 /// The site-list radius, the one `settler_site_gate` and
 /// `holdable-land-keeps-settling` read.
-const NO_CITY_LIMIT_SITE_RADIUS: i32 = 11;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NO_CITY_LIMIT_SITE_RADIUS() -> i32 { crate::ai::knobs::i(1110, 11) }
 
 /// How far from itself a city with no seat inside the ordinary radius still
 /// trains a Settler for: the empire's capable cities are its old ones, and
 /// the free seats lie past its young ones.
-pub(crate) const NO_CITY_LIMIT_FAR_SEAT_RADIUS: i32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NO_CITY_LIMIT_FAR_SEAT_RADIUS() -> i32 { crate::ai::knobs::i(1101, 18) }
 
 /// The most free seats counted: the scan stops there.
-const NO_CITY_LIMIT_SEATS_COUNTED: usize = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NO_CITY_LIMIT_SEATS_COUNTED() -> usize { crate::ai::knobs::z(1109, 24) }
 
 /// Turns a count of free seats stands before the board is scanned again,
 /// while the empire's cities and walking Settlers are unchanged.
-const NO_CITY_LIMIT_RECOUNT_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NO_CITY_LIMIT_RECOUNT_TURNS() -> u32 { crate::ai::knobs::u(1108, 3) }
 
 /// The lifted settlement target, with the turn it was noted on, and the
 /// count of free seats behind it with the board that count was taken on.
@@ -243,24 +279,24 @@ impl AdvancedAi {
         }
         let left = turns_left * standard_per_turn;
         // Standard turns the city spends earning before the end.
-        let earning = left - NO_CITY_LIMIT_LEAD_STANDARD_TURNS - NO_CITY_LIMIT_DELAY_STANDARD_TURNS;
+        let earning = left - NO_CITY_LIMIT_LEAD_STANDARD_TURNS() - NO_CITY_LIMIT_DELAY_STANDARD_TURNS();
         if earning <= 0.0 {
             return f64::INFINITY;
         }
         // What a city on a par seat earns in all: yields that climb in a
         // line from nothing.
-        let par = NO_CITY_LIMIT_FOUNDS * 0.5 * NO_CITY_LIMIT_YIELD_SLOPE * earning * earning;
+        let par = NO_CITY_LIMIT_FOUNDS() * 0.5 * NO_CITY_LIMIT_YIELD_SLOPE * earning * earning;
         let alternative = cost.max(0.0) * NO_CITY_LIMIT_ALTERNATIVE_RETURN * left;
-        let citizen = NO_CITY_LIMIT_CITIZEN_YIELD * NO_CITY_LIMIT_CITIZEN_STANDARD_TURNS.min(left);
+        let citizen = NO_CITY_LIMIT_CITIZEN_YIELD() * NO_CITY_LIMIT_CITIZEN_STANDARD_TURNS().min(left);
         // The share of the par slope the seat must earn.
         let needed = (alternative + citizen) / par;
-        let best = NO_CITY_LIMIT_BARE_SHARE
-            + (1.0 - NO_CITY_LIMIT_BARE_SHARE) * NO_CITY_LIMIT_WORTH_CAP / NO_CITY_LIMIT_PAR_WORTH;
+        let best = NO_CITY_LIMIT_BARE_SHARE()
+            + (1.0 - NO_CITY_LIMIT_BARE_SHARE()) * NO_CITY_LIMIT_WORTH_CAP() / NO_CITY_LIMIT_PAR_WORTH();
         if needed > best {
             f64::INFINITY
         } else {
-            ((needed - NO_CITY_LIMIT_BARE_SHARE) / (1.0 - NO_CITY_LIMIT_BARE_SHARE)
-                * NO_CITY_LIMIT_PAR_WORTH)
+            ((needed - NO_CITY_LIMIT_BARE_SHARE()) / (1.0 - NO_CITY_LIMIT_BARE_SHARE())
+                * NO_CITY_LIMIT_PAR_WORTH())
                 .max(0.0)
         }
     }
@@ -286,7 +322,7 @@ impl AdvancedAi {
         else {
             return f64::INFINITY;
         };
-        let end = f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE;
+        let end = f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE();
         let standard_per_turn = 90.0 / f64::from(g.standard_duration(90).max(1));
         Self::settler_pay_floor(end - f64::from(g.turn), standard_per_turn, cost)
     }
@@ -305,7 +341,7 @@ impl AdvancedAi {
         if cities < 2 || soldiers < cities {
             1
         } else {
-            (1 + cities / NO_CITY_LIMIT_CITIES_PER_SETTLER).min(NO_CITY_LIMIT_MAX_WIDTH)
+            (1 + cities / NO_CITY_LIMIT_CITIES_PER_SETTLER()).min(NO_CITY_LIMIT_MAX_WIDTH())
         }
     }
 
@@ -354,7 +390,7 @@ impl AdvancedAi {
         // trained.
         let fresh = last.counted_turn > 0
             && g.turn >= last.counted_turn
-            && g.turn < last.counted_turn + NO_CITY_LIMIT_RECOUNT_TURNS
+            && g.turn < last.counted_turn + NO_CITY_LIMIT_RECOUNT_TURNS()
             && last.counted_held == cities.len()
             && last.counted_walkers == walkers;
         let mut counted: Option<(f64, Option<(Pos, f64)>)> = None;
@@ -379,7 +415,7 @@ impl AdvancedAi {
         self.no_city_limit_target.set(noted);
         if let Some((floor, best)) = counted {
             if lifted > wanted
-                && g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+                && g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
                 && self.journal().wants(crate::reasoning::Level::Detail)
             {
                 let best = best.map_or(String::new(), |(site, worth)| {
@@ -431,7 +467,7 @@ impl AdvancedAi {
                 g,
                 pid,
                 *origin,
-                NO_CITY_LIMIT_SITE_RADIUS,
+                NO_CITY_LIMIT_SITE_RADIUS(),
                 None,
                 Some(&mut score_cache),
                 false,
@@ -448,19 +484,19 @@ impl AdvancedAi {
         sites.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let mut seats: Vec<(Pos, f64)> = Vec::new();
         for (site, worth) in sites {
-            if seats.len() >= NO_CITY_LIMIT_SEATS_COUNTED + unseated {
+            if seats.len() >= NO_CITY_LIMIT_SEATS_COUNTED() + unseated {
                 break;
             }
             if claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
-                .any(|taken| g.wdist(*taken, site) < SETTLEMENT_SPACING)
+                .any(|taken| g.wdist(*taken, site) < SETTLEMENT_SPACING())
             {
                 continue;
             }
             if rival_cities
                 .iter()
-                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES)
+                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES())
                 || self.exhaustion_site_unpriceable(g, pid, site).is_some()
                 || Self::inside_rival_sphere(g, pid, site)
                 || self.holdable_land_loyalty_refuses(g, pid, site)
@@ -483,7 +519,7 @@ impl AdvancedAi {
             && !g.player_unit_ids(pid).into_iter().any(|uid| {
                 let unit = &g.units[&uid];
                 g.rules.units[unit.kind].is_land_soldier()
-                    && g.wdist(unit.pos, city) <= NO_CITY_LIMIT_GARRISON_TILES
+                    && g.wdist(unit.pos, city) <= NO_CITY_LIMIT_GARRISON_TILES()
             })
     }
 
@@ -512,7 +548,7 @@ impl AdvancedAi {
     ) -> bool {
         war_soldiers
             .iter()
-            .any(|soldier| g.wdist(*soldier, city) <= NO_CITY_LIMIT_WAR_CITY_TILES)
+            .any(|soldier| g.wdist(*soldier, city) <= NO_CITY_LIMIT_WAR_CITY_TILES())
     }
 
     /// The city target a published plan report shows (`plan_report`, the
@@ -541,7 +577,7 @@ impl AdvancedAi {
         };
         g.cities.get(&cid).is_some_and(|city| {
             city.id != threatened.id
-                && g.wdist(city.pos, threatened.pos) > NO_CITY_LIMIT_FRONT_TILES
+                && g.wdist(city.pos, threatened.pos) > NO_CITY_LIMIT_FRONT_TILES()
         })
     }
 }

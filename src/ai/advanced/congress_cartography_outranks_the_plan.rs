@@ -56,7 +56,9 @@ use super::*;
 /// What a step toward Cartography is worth to a Congress seat with a living
 /// major unmet: three times `CARTOGRAPHY_VALUE`, so Cartography itself ranks
 /// at about 37 more and its cheaper steps at 52-64 more.
-pub(super) const CONGRESS_CARTOGRAPHY_VALUE: f64 = 900.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CONGRESS_CARTOGRAPHY_VALUE() -> f64 { crate::ai::knobs::f(345, 900.0) }
 
 impl AdvancedAi {
     /// The Congress seat's Cartography credit: [`CONGRESS_CARTOGRAPHY_VALUE`]
@@ -68,7 +70,7 @@ impl AdvancedAi {
         (self.congress_cartography_outranks_the_plan
             && self.congress_seat_charting_research_due(g, pid)
             && self.statue_road_research_value(g, pid, "celestial_navigation") == 0.0)
-            .then_some(CONGRESS_CARTOGRAPHY_VALUE)
+            .then_some(CONGRESS_CARTOGRAPHY_VALUE())
     }
 }
 

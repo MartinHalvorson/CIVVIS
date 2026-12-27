@@ -39,11 +39,15 @@ use super::*;
 
 /// Protect a reachable standing-army upgrade bill for up to four turns of
 /// positive income so discretionary spending does not starve modernization.
-const UPGRADE_SAVE_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UPGRADE_SAVE_TURNS() -> f64 { crate::ai::knobs::f(1790, 4.0) }
 
 /// Maximum Standard-speed single-unit upgrade price held back from
 /// discretionary purchases (scaled by `Game::game_speed`).
-const MAX_UPGRADE_PRICE_STANDARD: f64 = 500.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_UPGRADE_PRICE_STANDARD() -> f64 { crate::ai::knobs::f(1002, 500.0) }
 
 impl AdvancedAi {
     /// Treasury target to hold back from discretionary purchases in
@@ -70,9 +74,9 @@ impl AdvancedAi {
             || self.threatened_city(g, pid).is_some()
             || BasicAi::barbarian_military_gap(g, pid);
         let base_floor = if threatened {
-            WARTIME_UPGRADE_FLOOR
+            WARTIME_UPGRADE_FLOOR()
         } else {
-            PEACETIME_UPGRADE_FLOOR
+            PEACETIME_UPGRADE_FLOOR()
         };
         let pass_floor = self.upgrade_treasury_floor(g, pid, base_floor);
         let crossbow_held = self.native_capital_crossbow_reserve(g, pid);
@@ -84,8 +88,8 @@ impl AdvancedAi {
         } else {
             (0.0, 0.0)
         };
-        let max_price = g.game_speed.scale(MAX_UPGRADE_PRICE_STANDARD);
-        let horizon_bank = gold + UPGRADE_SAVE_TURNS * income.max(0.0);
+        let max_price = g.game_speed.scale(MAX_UPGRADE_PRICE_STANDARD());
+        let horizon_bank = gold + UPGRADE_SAVE_TURNS() * income.max(0.0);
 
         let mut cheapest: Option<f64> = None;
         for uid in g.player_unit_ids(pid) {
@@ -149,7 +153,7 @@ impl AdvancedAi {
             }
             let gain = to.strength.max(to.ranged_attack_strength())
                 - from.strength.max(from.ranged_attack_strength());
-            if gain < MODERNIZATION_GAP {
+            if gain < MODERNIZATION_GAP() {
                 continue;
             }
             if Self::native_quiet_lake_holds_upgrade(g, pid, uid, target)

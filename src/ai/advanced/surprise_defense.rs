@@ -29,6 +29,8 @@
 //!
 //! Off by default: registry row `surprise-war-mobilization`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::AdvancedAi;
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
@@ -36,17 +38,25 @@ use crate::shared_sort::SharedSort;
 /// The declaration shock in Standard-speed turns. Six is long enough for the
 /// first policy-boosted defender to finish in an ordinary early city, while
 /// remaining far shorter than the engine's minimum-war and fatigue clocks.
-pub(crate) const SURPRISE_MOBILIZATION_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURPRISE_MOBILIZATION_TURNS() -> u32 { crate::ai::knobs::u(1715, 6) }
 /// Do not seize more than this many fresh queues in one acting turn. The
 /// empire may add another wave next turn if it is still below the force floor.
-pub(crate) const SURPRISE_MOBILIZATION_CITY_CAP: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURPRISE_MOBILIZATION_CITY_CAP() -> usize { crate::ai::knobs::z(1714, 4) }
 /// A fast obsolete body is not a fast defense. Admit units within this share
 /// of the strongest land defender the city can currently train, then choose
 /// the quickest among them.
-pub(crate) const SURPRISE_DEFENDER_POWER_FLOOR: f64 = 0.80;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURPRISE_DEFENDER_POWER_FLOOR() -> f64 { crate::ai::knobs::f(1713, 0.80) }
 /// Immediate purchases leave only the same small treasury floor used by the
 /// established wartime upgrade pass.
-pub(crate) const SURPRISE_PURCHASE_RESERVE: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURPRISE_PURCHASE_RESERVE() -> f64 { crate::ai::knobs::f(1716, 30.0) }
 
 /// The one declaration currently authorizing the bounded response.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,7 +79,7 @@ impl AdvancedAi {
         if !self.surprise_war_mobilization || self.base.minor || self.base.barb {
             return None;
         }
-        let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS).max(1);
+        let duration = g.standard_duration(SURPRISE_MOBILIZATION_TURNS()).max(1);
         g.wars
             .values()
             .filter(|war| {
@@ -161,7 +171,7 @@ impl AdvancedAi {
         if strongest <= 0.0 {
             return None;
         }
-        let credible = strongest * SURPRISE_DEFENDER_POWER_FLOOR;
+        let credible = strongest * SURPRISE_DEFENDER_POWER_FLOOR();
         let has_non_cavalry = candidates
             .iter()
             .any(|(_, power, cavalry)| *power + f64::EPSILON >= credible && !cavalry);
@@ -205,7 +215,7 @@ impl AdvancedAi {
         });
         cities.into_iter().any(|city| {
             self.base
-                .buy_gold_military(g, pid, &[city], SURPRISE_PURCHASE_RESERVE, want_ranged)
+                .buy_gold_military(g, pid, &[city], SURPRISE_PURCHASE_RESERVE(), want_ranged)
         })
     }
 
@@ -263,7 +273,7 @@ impl AdvancedAi {
             city_ids
                 .len()
                 .div_ceil(2)
-                .clamp(1, SURPRISE_MOBILIZATION_CITY_CAP),
+                .kclamp(1, SURPRISE_MOBILIZATION_CITY_CAP()),
         );
         if limit == 0 {
             return 0;

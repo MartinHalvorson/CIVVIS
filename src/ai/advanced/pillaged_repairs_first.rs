@@ -74,7 +74,9 @@ use super::*;
 
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.
-pub(super) const REPAIR_SAFE_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn REPAIR_SAFE_TILES() -> i32 { crate::ai::knobs::i(1370, 2) }
 
 impl AdvancedAi {
     /// Whether a visible hostile land or naval soldier stands within
@@ -83,7 +85,7 @@ impl AdvancedAi {
         let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             unit.owner != pid
-                && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES) <= REPAIR_SAFE_TILES
+                && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES()) <= REPAIR_SAFE_TILES()
                 && g.sees(&visible, unit.pos)
                 && g.unit_visible_to(unit.id, pid)
                 && g.rules.units[unit.kind].class == "military"
@@ -134,7 +136,7 @@ impl AdvancedAi {
         if Self::repairs_the_city_center(g, cid, item) {
             return true;
         }
-        let city_under_fire = city.hp < CITY_MAX_HP
+        let city_under_fire = city.hp < CITY_MAX_HP()
             || city.wall_hp < g.city_max_wall_hp(city)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3);
         !city_under_fire && !Self::repair_site_threatened(g, pid, *pos)
@@ -192,7 +194,7 @@ impl AdvancedAi {
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
                 let city = &g.cities[&cid];
-                let city_under_fire = city.hp < CITY_MAX_HP
+                let city_under_fire = city.hp < CITY_MAX_HP()
                     || city.wall_hp < g.city_max_wall_hp(city)
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3);
                 let defending = matches!(

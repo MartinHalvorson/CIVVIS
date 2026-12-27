@@ -50,7 +50,9 @@ pub(super) const FOG_STRANDED_STANDARD: u32 = 22;
 
 /// Version two: the farthest a site may lie from the stranded Settler for
 /// the clause to yield for it.
-pub(super) const STRANDED_SITE_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STRANDED_SITE_REACH() -> i32 { crate::ai::knobs::i(1692, 3) }
 
 impl AdvancedAi {
     /// Whether the fog clause yields for `site` this turn: a Settler of ours
@@ -66,7 +68,7 @@ impl AdvancedAi {
             g.units.get(uid).is_some_and(|unit| {
                 unit.owner == pid
                     && unit.kind == "settler"
-                    && (!near_only || g.wdist(unit.pos, site) <= STRANDED_SITE_REACH)
+                    && (!near_only || g.wdist(unit.pos, site) <= STRANDED_SITE_REACH())
             }) && g.turn.saturating_sub(*started) >= patience
         })
     }

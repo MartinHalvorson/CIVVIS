@@ -8,25 +8,63 @@ use super::{
 use crate::game::{Action, Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
 
-const DUEL_CAPITAL_GUN_TILES: i32 = 8;
-const DUEL_CAPITAL_ESCORT_TILES: i32 = 6;
-const DUEL_CAPITAL_BATTERY_GUN_TILES: i32 = 6;
-const DUEL_CAPITAL_BATTERY_GUN_STEPS: usize = 4;
-const DUEL_CAPITAL_BATTERY_MOBILE_TILES: i32 = 10;
-const DUEL_CAPITAL_ARMOR_TILES: i32 = 4;
-const DUEL_CAPITAL_ARMOR_DRY_STEPS: usize = 4;
-const DUEL_CAPITAL_ARMOR_POWER_RATIO: f64 = 1.4;
-const DUEL_CAPITAL_ARMOR_MARGIN: f64 = 5.0;
-const DUEL_PEACE_ARMOR_TILES: i32 = 7;
-const DUEL_PEACE_ARMOR_STEPS: usize = 8;
-const DUEL_PEACE_ARMOR_COUNT: usize = 4;
-const DUEL_PEACE_ARMOR_MARGIN: f64 = 12.0;
-const DUEL_CAPITAL_WALL_RESEARCH_TURNS: f64 = 3.0;
-const DUEL_CAPITAL_WALL_BUILD_TURNS: f64 = 4.0;
-const TRUCE_FRONTIER_TILES: i32 = 6;
-const TRUCE_FRONTIER_POWER_RATIO: f64 = 1.35;
-const TRUCE_WALL_RESEARCH_TURNS: f64 = 4.0;
-const TRUCE_WALL_BUILD_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_GUN_TILES() -> i32 { crate::ai::knobs::i(502, 8) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_ESCORT_TILES() -> i32 { crate::ai::knobs::i(501, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_BATTERY_GUN_TILES() -> i32 { crate::ai::knobs::i(498, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_BATTERY_GUN_STEPS() -> usize { crate::ai::knobs::z(497, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_BATTERY_MOBILE_TILES() -> i32 { crate::ai::knobs::i(499, 10) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_ARMOR_TILES() -> i32 { crate::ai::knobs::i(496, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_ARMOR_DRY_STEPS() -> usize { crate::ai::knobs::z(493, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_ARMOR_POWER_RATIO() -> f64 { crate::ai::knobs::f(495, 1.4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_ARMOR_MARGIN() -> f64 { crate::ai::knobs::f(494, 5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_PEACE_ARMOR_TILES() -> i32 { crate::ai::knobs::i(519, 7) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_PEACE_ARMOR_STEPS() -> usize { crate::ai::knobs::z(518, 8) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_PEACE_ARMOR_COUNT() -> usize { crate::ai::knobs::z(516, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_PEACE_ARMOR_MARGIN() -> f64 { crate::ai::knobs::f(517, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_WALL_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(504, 3.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_WALL_BUILD_TURNS() -> f64 { crate::ai::knobs::f(503, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRUCE_FRONTIER_TILES() -> i32 { crate::ai::knobs::i(1767, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRUCE_FRONTIER_POWER_RATIO() -> f64 { crate::ai::knobs::f(1766, 1.35) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRUCE_WALL_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(1769, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRUCE_WALL_BUILD_TURNS() -> f64 { crate::ai::knobs::f(1768, 5.0) }
 
 impl AdvancedAi {
     fn native_duel_wall_profile(&self, g: &Game, pid: usize) -> bool {
@@ -106,7 +144,7 @@ impl AdvancedAi {
         if !ours.is_finite()
             || !theirs.is_finite()
             || ours <= 0.0
-            || theirs < TRUCE_FRONTIER_POWER_RATIO * ours
+            || theirs < TRUCE_FRONTIER_POWER_RATIO() * ours
         {
             return false;
         }
@@ -114,7 +152,7 @@ impl AdvancedAi {
         g.cities.values().any(|city| {
             city.owner == rival.id
                 && city.original_owner == pid
-                && g.wdist_capped(center, city.pos, TRUCE_FRONTIER_TILES) <= TRUCE_FRONTIER_TILES
+                && g.wdist_capped(center, city.pos, TRUCE_FRONTIER_TILES()) <= TRUCE_FRONTIER_TILES()
         })
     }
 
@@ -131,8 +169,8 @@ impl AdvancedAi {
             unit.owner == 1
                 && unit.hp >= 40
                 && g.host_observed.contains(&unit.pos)
-                && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_GUN_TILES)
-                    <= DUEL_CAPITAL_GUN_TILES
+                && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_GUN_TILES())
+                    <= DUEL_CAPITAL_GUN_TILES()
                 && !g.is_embarked(unit)
         };
         let land = |spec: &crate::rules::UnitSpec| {
@@ -146,8 +184,8 @@ impl AdvancedAi {
                 let spec = &g.rules.units[unit.kind];
                 land(spec)
                     && spec.is_melee_capable()
-                    && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_ESCORT_TILES)
-                        <= DUEL_CAPITAL_ESCORT_TILES
+                    && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_ESCORT_TILES())
+                        <= DUEL_CAPITAL_ESCORT_TILES()
             })
             .map(|unit| unit.id)
             .take(2)
@@ -163,7 +201,7 @@ impl AdvancedAi {
                         .is_some_and(|steps| {
                             steps <= 1
                                 || (!interrupting_research
-                                    && steps <= DUEL_CAPITAL_GUN_TILES as usize
+                                    && steps <= DUEL_CAPITAL_GUN_TILES() as usize
                                     && g.military_power(1) >= 1.25 * g.military_power(0).max(1.0))
                         })
             });
@@ -197,10 +235,10 @@ impl AdvancedAi {
                 let spec = &g.rules.units[gun.kind];
                 spec.siege
                     && spec.bombard_strength >= strength - 10.0
-                    && g.wdist_capped(gun.pos, center, DUEL_CAPITAL_BATTERY_GUN_TILES)
-                        <= DUEL_CAPITAL_BATTERY_GUN_TILES
+                    && g.wdist_capped(gun.pos, center, DUEL_CAPITAL_BATTERY_GUN_TILES())
+                        <= DUEL_CAPITAL_BATTERY_GUN_TILES()
                     && g.route_distance(gun.id, center, spec.range.max(1))
-                        .is_some_and(|steps| steps <= DUEL_CAPITAL_BATTERY_GUN_STEPS)
+                        .is_some_and(|steps| steps <= DUEL_CAPITAL_BATTERY_GUN_STEPS())
             })
             .take(2)
             .count()
@@ -211,10 +249,10 @@ impl AdvancedAi {
                     && spec.promotion_class != "recon"
                     && spec.is_melee_capable()
                     && g.unit_max_moves(escort.id) >= 3.0
-                    && g.wdist_capped(escort.pos, center, DUEL_CAPITAL_BATTERY_MOBILE_TILES)
-                        <= DUEL_CAPITAL_BATTERY_MOBILE_TILES
+                    && g.wdist_capped(escort.pos, center, DUEL_CAPITAL_BATTERY_MOBILE_TILES())
+                        <= DUEL_CAPITAL_BATTERY_MOBILE_TILES()
                     && g.route_distance(escort.id, center, 1)
-                        .is_some_and(|steps| steps < DUEL_CAPITAL_BATTERY_MOBILE_TILES as usize)
+                        .is_some_and(|steps| steps < DUEL_CAPITAL_BATTERY_MOBILE_TILES() as usize)
             })
     }
 
@@ -243,7 +281,7 @@ impl AdvancedAi {
         if !ours.is_finite()
             || ours <= 0.0
             || !theirs.is_finite()
-            || theirs < DUEL_CAPITAL_ARMOR_POWER_RATIO * ours
+            || theirs < DUEL_CAPITAL_ARMOR_POWER_RATIO() * ours
             || !defense.is_finite()
             || defense <= 0.0
         {
@@ -255,8 +293,8 @@ impl AdvancedAi {
                 unit.owner == 1
                     && unit.hp >= 70
                     && g.host_observed.contains(&unit.pos)
-                    && g.wdist_capped(unit.pos, city.pos, DUEL_CAPITAL_ARMOR_TILES)
-                        <= DUEL_CAPITAL_ARMOR_TILES
+                    && g.wdist_capped(unit.pos, city.pos, DUEL_CAPITAL_ARMOR_TILES())
+                        <= DUEL_CAPITAL_ARMOR_TILES()
             })
             .filter(|unit| {
                 let spec = &g.rules.units[unit.kind];
@@ -264,13 +302,13 @@ impl AdvancedAi {
                     && spec.is_melee_capable()
                     && matches!(spec.domain.as_deref(), None | Some("land"))
                     && !g.is_embarked(unit)
-                    && g.unit_strength(unit, false) >= defense + DUEL_CAPITAL_ARMOR_MARGIN
+                    && g.unit_strength(unit, false) >= defense + DUEL_CAPITAL_ARMOR_MARGIN()
             })
             .filter(|unit| {
                 // An occupied first step can clear before a two-turn wall
                 // finishes. A water crossing or mountain detour is not the
                 // same immediate ground threat. Keep this route search local.
-                g.dry_road_steps(unit.id, city.pos, 1, DUEL_CAPITAL_ARMOR_DRY_STEPS)
+                g.dry_road_steps(unit.id, city.pos, 1, DUEL_CAPITAL_ARMOR_DRY_STEPS())
                     .contains_key(&unit.pos)
             })
             .take(2)
@@ -300,8 +338,8 @@ impl AdvancedAi {
                 unit.owner == 1
                     && unit.hp >= 70
                     && g.host_observed.contains(&unit.pos)
-                    && g.wdist_capped(unit.pos, center, DUEL_PEACE_ARMOR_TILES)
-                        <= DUEL_PEACE_ARMOR_TILES
+                    && g.wdist_capped(unit.pos, center, DUEL_PEACE_ARMOR_TILES())
+                        <= DUEL_PEACE_ARMOR_TILES()
             })
             .filter(|unit| {
                 let spec = &g.rules.units[unit.kind];
@@ -310,11 +348,11 @@ impl AdvancedAi {
                     && matches!(spec.domain.as_deref(), None | Some("land"))
                     && spec.moves >= 4.0
                     && !g.is_embarked(unit)
-                    && g.unit_strength(unit, false) >= defense + DUEL_PEACE_ARMOR_MARGIN
+                    && g.unit_strength(unit, false) >= defense + DUEL_PEACE_ARMOR_MARGIN()
             })
             .map(|unit| unit.pos)
             .collect();
-        if cavalry.len() < DUEL_PEACE_ARMOR_COUNT {
+        if cavalry.len() < DUEL_PEACE_ARMOR_COUNT() {
             return false;
         }
         // Walk the hypothetical wartime road without pretending that
@@ -326,11 +364,11 @@ impl AdvancedAi {
         while let Some((at, steps)) = road.pop_front() {
             if cavalry.remove(&at) {
                 reached += 1;
-                if reached >= DUEL_PEACE_ARMOR_COUNT {
+                if reached >= DUEL_PEACE_ARMOR_COUNT() {
                     return true;
                 }
             }
-            if steps == DUEL_PEACE_ARMOR_STEPS {
+            if steps == DUEL_PEACE_ARMOR_STEPS() {
                 continue;
             }
             for next in g.nbrs(at) {
@@ -410,13 +448,13 @@ impl AdvancedAi {
             .duel_war_castle_limits(g, pid, tech, truce_warning)
             .or(castle_2);
         let (research_limit, build_limit) = if truce_warning {
-            (TRUCE_WALL_RESEARCH_TURNS, TRUCE_WALL_BUILD_TURNS)
+            (TRUCE_WALL_RESEARCH_TURNS(), TRUCE_WALL_BUILD_TURNS())
         } else if let Some(limits) = war_reach {
             limits
         } else {
             (
-                DUEL_CAPITAL_WALL_RESEARCH_TURNS,
-                DUEL_CAPITAL_WALL_BUILD_TURNS,
+                DUEL_CAPITAL_WALL_RESEARCH_TURNS(),
+                DUEL_CAPITAL_WALL_BUILD_TURNS(),
             )
         };
         if research > research_limit
@@ -489,11 +527,11 @@ impl AdvancedAi {
         }
         let turns = g.host_production_turns(cid, &wall)?;
         let build_limit = if truce_warning {
-            TRUCE_WALL_BUILD_TURNS
+            TRUCE_WALL_BUILD_TURNS()
         } else if castle_2 {
-            super::duel_war_learns_the_castle_2::DUEL_CASTLE_2_BUILD_TURNS
+            super::duel_war_learns_the_castle_2::DUEL_CASTLE_2_BUILD_TURNS()
         } else {
-            DUEL_CAPITAL_WALL_BUILD_TURNS
+            DUEL_CAPITAL_WALL_BUILD_TURNS()
         };
         if !(0.0 < turns && turns <= build_limit)
             || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
@@ -658,7 +696,7 @@ impl AdvancedAi {
                 && g.sees(visible, unit.pos)
                 && g.unit_visible_to(unit.id, pid)
                 && crate::game::effective_strength(g.unit_strength(unit, false), unit.hp)
-                    >= defense * IMMINENT_ATTACK_STRENGTH_RATIO
+                    >= defense * IMMINENT_ATTACK_STRENGTH_RATIO()
                 && g.route_distance(unit.id, city.pos, 1)
                     .is_some_and(|steps| steps <= max_steps)
         })

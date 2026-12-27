@@ -42,14 +42,16 @@
 use super::*;
 
 /// The usual threshold for taking and protecting a Congress lead.
-pub(crate) const DIPLOMATIC_LEAD_FLOOR: i64 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DIPLOMATIC_LEAD_FLOOR() -> i64 { crate::ai::knobs::i6(453, 10) }
 
 impl AdvancedAi {
     /// Our points and the best living rival major's when ours are at least
     /// [`DIPLOMATIC_LEAD_FLOOR`] and strictly above every rival's. `None`
     /// otherwise, or with Diplomatic Victory off.
     pub(super) fn diplomatic_points_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {
-        Self::congress_lead(g, pid).filter(|(ours, _)| *ours >= DIPLOMATIC_LEAD_FLOOR)
+        Self::congress_lead(g, pid).filter(|(ours, _)| *ours >= DIPLOMATIC_LEAD_FLOOR())
     }
 
     fn congress_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {

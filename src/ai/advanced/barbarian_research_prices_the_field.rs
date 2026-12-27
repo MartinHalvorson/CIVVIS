@@ -29,8 +29,12 @@ use crate::game::{effective_strength, Unit};
 
 /// Enough time to deliver a meaningful regional upgrade, not to finish a
 /// second research branch. These are twelve and sixteen turns on Online.
-const FIELD_REPLY_STANDARD_TURNS: u32 = 18;
-const DAMAGED_CITY_REPLY_STANDARD_TURNS: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIELD_REPLY_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(676, 18) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DAMAGED_CITY_REPLY_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(399, 24) }
 
 impl AdvancedAi {
     pub(super) fn barbarian_field_attack_is_imminent(g: &Game, pid: usize) -> bool {
@@ -118,9 +122,9 @@ impl AdvancedAi {
         if !science.is_finite() || science <= 0.0 {
             return BasicAi::barbarian_military_upgrade_goal(g, pid);
         }
-        let ordinary = f64::from(g.standard_duration(FIELD_REPLY_STANDARD_TURNS)) * science;
+        let ordinary = f64::from(g.standard_duration(FIELD_REPLY_STANDARD_TURNS())) * science;
         let under_fire =
-            f64::from(g.standard_duration(DAMAGED_CITY_REPLY_STANDARD_TURNS)) * science;
+            f64::from(g.standard_duration(DAMAGED_CITY_REPLY_STANDARD_TURNS())) * science;
         let can_hit_damaged_city = std::cell::OnceCell::new();
         BasicAi::barbarian_military_upgrade_goal_where(g, pid, |tech| {
             let cost = Self::observed_barbarian_reply_cost(g, pid, tech);
@@ -130,7 +134,7 @@ impl AdvancedAi {
                         let damaged = g
                             .player_city_ids(pid)
                             .into_iter()
-                            .filter(|cid| g.cities[cid].hp <= super::CITY_MAX_HP * 3 / 4)
+                            .filter(|cid| g.cities[cid].hp <= super::CITY_MAX_HP() * 3 / 4)
                             .collect::<Vec<_>>();
                         Self::barbarian_field_reaches_cities(g, pid, &damaged)
                     }))

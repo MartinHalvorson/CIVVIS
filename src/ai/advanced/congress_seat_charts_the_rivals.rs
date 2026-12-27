@@ -56,7 +56,9 @@ use super::*;
 /// turn 70 Online. The live seats knew Cartography at t73-123; the hull is a
 /// build and a crossing behind it, and the first Diplomatic Victory session
 /// sits at t112.
-pub(super) const CONGRESS_CHARTING_RESEARCH_FROM_STANDARD: u32 = 105;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CONGRESS_CHARTING_RESEARCH_FROM_STANDARD() -> u32 { crate::ai::knobs::u(346, 105) }
 
 impl AdvancedAi {
     /// Whether the gene acts for this seat this turn: on, the Diplomatic
@@ -65,7 +67,7 @@ impl AdvancedAi {
     pub(super) fn congress_seat_charts_the_rivals_active(&self, g: &Game, pid: usize) -> bool {
         self.congress_seat_charts_the_rivals
             && g.victory_conditions.diplomatic
-            && g.turn >= g.standard_duration(CHARTING_FROM_STANDARD)
+            && g.turn >= g.standard_duration(CHARTING_FROM_STANDARD())
             && BasicAi::contact_fleet_missing_majors(g, pid).0 > 0
     }
 
@@ -73,7 +75,7 @@ impl AdvancedAi {
     /// turn [`CONGRESS_CHARTING_RESEARCH_FROM_STANDARD`] has come.
     pub(super) fn congress_seat_charting_research_due(&self, g: &Game, pid: usize) -> bool {
         self.congress_seat_charts_the_rivals_active(g, pid)
-            && g.turn >= g.standard_duration(CONGRESS_CHARTING_RESEARCH_FROM_STANDARD)
+            && g.turn >= g.standard_duration(CONGRESS_CHARTING_RESEARCH_FROM_STANDARD())
     }
 }
 

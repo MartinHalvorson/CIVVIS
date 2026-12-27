@@ -141,22 +141,28 @@ pub const EXPANSION_BAND_FLOOR: usize = 5;
 
 /// Where the band sits on the clock — turn 60 of the ladder's 250-turn Online
 /// game, as a share, so a different turn limit scales with it.
-pub const EXPANSION_BAND_SHARE: f64 = 0.24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EXPANSION_BAND_SHARE() -> f64 { crate::ai::knobs::f(641, 0.24) }
 
 /// The band turn in standard turns, for a game played without a turn limit.
-pub const EXPANSION_BAND_STANDARD: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EXPANSION_BAND_STANDARD() -> u32 { crate::ai::knobs::u(642, 120) }
 
 /// The most walkers the schedule will ever have in flight at once. Three is
 /// the shortfall of an empire that reached the band turn with one city; a
 /// fourth would be an empire that has a different problem.
-pub const EXPANSION_PIPELINE_CEILING: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EXPANSION_PIPELINE_CEILING() -> usize { crate::ai::knobs::z(647, 3) }
 
 impl AdvancedAi {
     /// The turn the winning band is measured at.
     pub(super) fn expansion_band_turn(g: &Game) -> u32 {
         g.turn_limit()
-            .map(|limit| ((limit as f64) * EXPANSION_BAND_SHARE) as u32)
-            .unwrap_or_else(|| g.standard_duration(EXPANSION_BAND_STANDARD))
+            .map(|limit| ((limit as f64) * EXPANSION_BAND_SHARE()) as u32)
+            .unwrap_or_else(|| g.standard_duration(EXPANSION_BAND_STANDARD()))
             .max(1)
     }
 
@@ -202,7 +208,7 @@ impl AdvancedAi {
         }
         Some(
             (1 + shortfall)
-                .min(EXPANSION_PIPELINE_CEILING)
+                .min(EXPANSION_PIPELINE_CEILING())
                 .min(desired_cities - city_count),
         )
     }

@@ -85,7 +85,9 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// The most cities the lift may ask for.
-pub(crate) const GOOD_LAND_CITY_CEILING: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GOOD_LAND_CITY_CEILING() -> usize { crate::ai::knobs::z(759, 12) }
 
 /// The least a seat may be worth, from the city that would settle it, to
 /// count as good. See the module's calibration table.
@@ -93,11 +95,15 @@ pub(crate) const GOOD_LAND_SEAT_WORTH: f64 = 80.0;
 
 /// The lift is asked only once the empire holds all but this many of the
 /// cities the plan already wants.
-pub(crate) const GOOD_LAND_NEAR_TARGET: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GOOD_LAND_NEAR_TARGET() -> usize { crate::ai::knobs::z(760, 2) }
 
 /// The site-list radius, the one `settler_site_gate` and
 /// `holdable-land-keeps-settling` read.
-const GOOD_LAND_SITE_RADIUS: i32 = 11;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOOD_LAND_SITE_RADIUS() -> i32 { crate::ai::knobs::i(761, 11) }
 
 impl AdvancedAi {
     /// The lifted target for `held` cities, `walkers` Settlers on the map and
@@ -109,7 +115,7 @@ impl AdvancedAi {
         walkers: usize,
         free_seats: usize,
     ) -> usize {
-        wanted.max((held + walkers + free_seats).min(GOOD_LAND_CITY_CEILING))
+        wanted.max((held + walkers + free_seats).min(GOOD_LAND_CITY_CEILING()))
     }
 
     /// How many of `sites` (best-first) can each seat a new city: every seat
@@ -131,7 +137,7 @@ impl AdvancedAi {
             if claimed
                 .iter()
                 .chain(seats.iter())
-                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING)
+                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING())
             {
                 seats.push(pos);
             }
@@ -182,7 +188,7 @@ impl AdvancedAi {
                 g,
                 pid,
                 *origin,
-                GOOD_LAND_SITE_RADIUS,
+                GOOD_LAND_SITE_RADIUS(),
                 None,
                 Some(&mut score_cache),
                 false,
@@ -202,7 +208,7 @@ impl AdvancedAi {
             .filter(|(site, _)| {
                 rival_cities
                     .iter()
-                    .all(|city| g.wdist(*city, *site) >= HOLDABLE_LAND_RIVAL_CITY_TILES)
+                    .all(|city| g.wdist(*city, *site) >= HOLDABLE_LAND_RIVAL_CITY_TILES())
                     && self.exhaustion_site_unpriceable(g, pid, *site).is_none()
                     && !Self::inside_rival_sphere(g, pid, *site)
                     && !self.holdable_land_loyalty_refuses(g, pid, *site)
@@ -227,16 +233,16 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || cities.is_empty()
-            || wanted >= GOOD_LAND_CITY_CEILING
-            || cities.len() + GOOD_LAND_NEAR_TARGET < wanted
-            || g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) >= g.max_turns
+            || wanted >= GOOD_LAND_CITY_CEILING()
+            || cities.len() + GOOD_LAND_NEAR_TARGET() < wanted
+            || g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS()) >= g.max_turns
         {
             return wanted;
         }
         let (walkers, _) = Self::early_settler_census(g, pid);
-        let room = GOOD_LAND_CITY_CEILING.saturating_sub(cities.len() + walkers);
+        let room = GOOD_LAND_CITY_CEILING().saturating_sub(cities.len() + walkers);
         if room == 0
-            && !(g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+            && !(g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
                 && self.journal().wants(crate::reasoning::Level::Detail))
         {
             return Self::good_land_lifted_target(wanted, cities.len(), walkers, 0);
@@ -257,7 +263,7 @@ impl AdvancedAi {
         let free = Self::good_land_free_seats(g, &seats, &claimed, unseated, room);
         let lifted = Self::good_land_lifted_target(wanted, cities.len(), walkers, free);
         if lifted > wanted
-            && g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+            && g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
             && self.journal().wants(crate::reasoning::Level::Detail)
         {
             // No seat is left to name when the lift only keeps a Settler that
@@ -280,7 +286,7 @@ impl AdvancedAi {
     /// cities and walking Settlers already number `settled`: the good-seat
     /// bar from the shared target on, and zero below it and with the gene off.
     pub(super) fn good_land_seat_floor(&self, settled: usize) -> f64 {
-        if self.good_land_lifts_the_city_target && settled >= SHARED_CITY_TARGET_FLOOR {
+        if self.good_land_lifts_the_city_target && settled >= SHARED_CITY_TARGET_FLOOR() {
             GOOD_LAND_SEAT_WORTH
         } else {
             0.0

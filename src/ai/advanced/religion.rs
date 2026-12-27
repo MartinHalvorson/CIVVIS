@@ -61,7 +61,9 @@ use crate::game::Game;
 /// convert its whole bank into spreaders and starve the Apostle that launches
 /// the Inquisition — the failure the first `inquisition_on_threat` cut
 /// measured at −8.2 pp by starving the Missionaries the other way.
-const DEFENSIVE_MISSIONARY_CEILING: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DEFENSIVE_MISSIONARY_CEILING() -> usize { crate::ai::knobs::z(427, 4) }
 
 impl AdvancedAi {
     /// `religious_defence_scales`: how many Missionaries a founder that is not
@@ -84,7 +86,7 @@ impl AdvancedAi {
             return shipped;
         }
         (1 + defensive_targets)
-            .min(DEFENSIVE_MISSIONARY_CEILING)
+            .min(DEFENSIVE_MISSIONARY_CEILING())
             .max(shipped)
     }
 

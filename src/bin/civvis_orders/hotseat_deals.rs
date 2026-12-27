@@ -773,8 +773,8 @@ mod tests {
                     "give":[{"type":"RESOURCE","name":"RESOURCE_HORSES","amount":10,"duration":0,"class":"strategic"}],"get":[]},
                    {"from":0,"from_kind":"person","id":5100,"first_seen_turn":31,"pending_turns":1,
                     "give":[{"type":"RESOURCE","name":"RESOURCE_FURS","amount":1,"duration":30,"class":"luxury"}],
-                    "get":[{"type":"GOLD","amount":20,"duration":0}]},
-                   {"from":0,"from_kind":"person","id":5102,"give":[],"get":[{"type":"GOLD","amount":5,"duration":0}]}],
+                    "get":[{"type":"GOLD()","amount":20,"duration":0}]},
+                   {"from":0,"from_kind":"person","id":5102,"give":[],"get":[{"type":"GOLD()","amount":5,"duration":0}]}],
                  "counterparts":[{"player":0,"kind":"person"},{"player":1,"kind":"civvis"}]}}"#,
         )
         .expect("the board parses");
@@ -815,7 +815,7 @@ mod tests {
         .expect("a proposal");
         assert_eq!(
             order.to_json(),
-            r#"{"kind":"deal","subject":3,"verb":"PROPOSE;give=GOLD=2@30,GOLD=30;get=RESOURCE_FURS=1@30","x":null,"y":null}"#
+            r#"{"kind":"deal","subject":3,"verb":"PROPOSE;give=GOLD()=2@30,GOLD()=30;get=RESOURCE_FURS=1@30","x":null,"y":null}"#
         );
         assert!(note.starts_with("own_price_propose=3:gain="), "{note}");
         let mut later = state.clone();
@@ -988,8 +988,8 @@ mod tests {
         assert_eq!(
             rendered(&orders),
             [
-                r#"{"kind":"deal","subject":1,"verb":"COUNTER;give=RESOURCE_HORSES=10;get=GOLD=1@30","x":5101,"y":0}"#,
-                r#"{"kind":"deal","subject":0,"verb":"COUNTER;give=RESOURCE_FURS=1@30;get=GOLD=20,GOLD=2@30","x":5100,"y":0}"#,
+                r#"{"kind":"deal","subject":1,"verb":"COUNTER;give=RESOURCE_HORSES=10;get=GOLD()=1@30","x":5101,"y":0}"#,
+                r#"{"kind":"deal","subject":0,"verb":"COUNTER;give=RESOURCE_FURS=1@30;get=GOLD()=20,GOLD()=2@30","x":5100,"y":0}"#,
             ],
             "the person's second deal waits for the first to be answered"
         );

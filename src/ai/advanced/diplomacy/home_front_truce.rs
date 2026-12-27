@@ -42,7 +42,7 @@ impl AdvancedAi {
             .filter_map(|id| {
                 let city = &g.cities[&id];
                 if city.original_owner != pid
-                    || city.hp > CITY_MAX_HP / 4
+                    || city.hp > CITY_MAX_HP() / 4
                     || g.city_max_wall_hp(city).max(1) / 3 < city.wall_hp
                 {
                     return None;

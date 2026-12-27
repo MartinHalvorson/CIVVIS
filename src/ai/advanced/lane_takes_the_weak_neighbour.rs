@@ -89,15 +89,25 @@ use crate::game::Game;
 use crate::think;
 
 /// Standard turn from which the seat looks for such a neighbour: 100 Online.
-pub(crate) const WEAK_NEIGHBOUR_MIN_TURN: u32 = 150;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WEAK_NEIGHBOUR_MIN_TURN() -> u32 { crate::ai::knobs::u(1858, 150) }
 /// Our army over the neighbour's steady power.
-pub(crate) const WEAK_NEIGHBOUR_EDGE: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WEAK_NEIGHBOUR_EDGE() -> f64 { crate::ai::knobs::f(1857, 1.5) }
 /// Tiles from a city of ours to one of the neighbour's.
-pub(crate) const WEAK_NEIGHBOUR_REACH: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WEAK_NEIGHBOUR_REACH() -> i32 { crate::ai::knobs::i(1860, 12) }
 /// Standard turns without a war, or without another city, that end it.
-pub(crate) const WEAK_NEIGHBOUR_PATIENCE: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WEAK_NEIGHBOUR_PATIENCE() -> u32 { crate::ai::knobs::u(1859, 30) }
 /// Standard turns before the next one.
-pub(crate) const WEAK_NEIGHBOUR_REST: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WEAK_NEIGHBOUR_REST() -> u32 { crate::ai::knobs::u(1861, 30) }
 
 /// The campaign the seat has left its own victory for.
 #[derive(Clone, Debug, PartialEq)]
@@ -150,7 +160,7 @@ impl AdvancedAi {
             .filter_map(|p| {
                 let theirs = self.steady_rival_power(g, p.id).max(1.0);
                 let distance = Self::neighbour_distance(g, pid, p.id)?;
-                (distance <= WEAK_NEIGHBOUR_REACH && power / theirs >= WEAK_NEIGHBOUR_EDGE)
+                (distance <= WEAK_NEIGHBOUR_REACH() && power / theirs >= WEAK_NEIGHBOUR_EDGE())
                     .then_some((distance, theirs, p.id))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
@@ -187,7 +197,7 @@ impl AdvancedAi {
         if g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
         }
-        (g.turn.saturating_sub(campaign.since) >= g.standard_duration(WEAK_NEIGHBOUR_PATIENCE))
+        (g.turn.saturating_sub(campaign.since) >= g.standard_duration(WEAK_NEIGHBOUR_PATIENCE()))
             .then_some(if at_war {
                 "no other city has fallen"
             } else {
@@ -230,7 +240,7 @@ impl AdvancedAi {
                        "lane-takes-the-weak-neighbour: {because}");
                 self.retarget(campaign.lane);
                 self.neighbour_campaign_rests_until =
-                    g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST);
+                    g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST());
                 return;
             }
             let rival = rival.expect("a campaign without a rival is over");
@@ -245,7 +255,7 @@ impl AdvancedAi {
         else {
             return;
         };
-        if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
+        if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN())
             || g.turn < self.neighbour_campaign_rests_until
         {
             return;

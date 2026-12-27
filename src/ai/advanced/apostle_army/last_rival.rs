@@ -30,14 +30,20 @@ use crate::ai::advanced::religion_seat_counts_the_pressure::FlipRows;
 
 /// The spreaders that count toward the wave stand this near a city it needs:
 /// two turns' walk.
-const PRESS_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRESS_REACH() -> i32 { crate::ai::knobs::i(1248, 6) }
 
 /// A spreader gives one charge a turn, and the wave has this many turns
 /// before the soldiers have thinned it.
-const PRESS_TURNS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRESS_TURNS() -> i32 { crate::ai::knobs::i(1249, 2) }
 
 /// Charges the wave can give for each one the majority asks.
-const PRESS_COVER: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRESS_COVER() -> u32 { crate::ai::knobs::u(1247, 2) }
 
 /// An unpromoted Apostle's spread (`data/units.json`): its pressure and the
 /// share of every other faith's it removes.
@@ -106,11 +112,11 @@ impl AdvancedAi {
                     && unit.religion.as_deref() == Some(faith)
                     && open
                         .iter()
-                        .any(|(_, city)| g.wdist(unit.pos, *city) <= PRESS_REACH)
+                        .any(|(_, city)| g.wdist(unit.pos, *city) <= PRESS_REACH())
             })
-            .map(|unit| unit.charges.min(PRESS_TURNS))
+            .map(|unit| unit.charges.min(PRESS_TURNS()))
             .sum();
-        (wave as u32 >= PRESS_COVER * asked).then_some(rival)
+        (wave as u32 >= PRESS_COVER() * asked).then_some(rival)
     }
 }
 

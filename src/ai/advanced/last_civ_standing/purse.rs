@@ -11,7 +11,9 @@ use super::*;
 
 /// Gold a turn above its debts the survivor raises, for the army that takes
 /// the rest.
-const SURVIVORS_ARMY: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SURVIVORS_ARMY() -> f64 { crate::ai::knobs::f(1718, 60.0) }
 
 impl AdvancedAi {
     /// Whether a rival civilization still fights `pid`.
@@ -92,10 +94,10 @@ impl AdvancedAi {
             .sum();
         let player = &g.players[pid];
         let bare = player.gold_per_turn - raised;
-        if bare >= 0.0 || player.gold >= FINAL_WAR_DEFICIT_RUNWAY * -bare {
+        if bare >= 0.0 || player.gold >= FINAL_WAR_DEFICIT_RUNWAY() * -bare {
             return 0.0;
         }
-        SURVIVORS_ARMY - bare
+        SURVIVORS_ARMY() - bare
     }
 
     /// The cities that earn the survivor its keep: the richest at their Gold

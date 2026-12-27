@@ -46,10 +46,14 @@ use super::*;
 use crate::ai::industrial_zones::PRODUCER_ZONE_MAX_TURNS;
 
 /// The fewest cities from which the claim builds: the producer step's floor.
-const FACTORY_CLAIM_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FACTORY_CLAIM_MIN_CITIES() -> usize { crate::ai::knobs::z(651, 3) }
 /// Coal in the stockpile that runs a plant without income: a plant burns one
 /// a turn.
-const FACTORY_CLAIM_COAL_STOCK: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FACTORY_CLAIM_COAL_STOCK() -> f64 { crate::ai::knobs::f(650, 4.0) }
 
 /// A Factory or the building a civilization replaces it with.
 fn is_factory(g: &Game, building: &Name) -> bool {
@@ -176,7 +180,7 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || g.player_city_ids(pid).len() < FACTORY_CLAIM_MIN_CITIES
+            || g.player_city_ids(pid).len() < FACTORY_CLAIM_MIN_CITIES()
             || !g.city_has_district_family(city, crate::name!("industrial_zone"))
         {
             return None;
@@ -218,7 +222,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let fuelled = g.strategic_resource_rate(pid, fuel) > 0.0
-                    || g.strategic_stockpile(pid, Name::new(fuel)) >= FACTORY_CLAIM_COAL_STOCK;
+                    || g.strategic_stockpile(pid, Name::new(fuel)) >= FACTORY_CLAIM_COAL_STOCK();
                 fuelled
                     .then(|| BasicAi::civ_building(g, pid, cid, building))
                     .flatten()
@@ -234,7 +238,7 @@ impl AdvancedAi {
                 g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
             remaining.max(0.0) / production.max(0.5)
         });
-        (turns <= PRODUCER_ZONE_MAX_TURNS).then_some((item, reach, turns))
+        (turns <= PRODUCER_ZONE_MAX_TURNS()).then_some((item, reach, turns))
     }
 
     /// Whether `item` at the head of `cid` is a Factory or Coal Power Plant

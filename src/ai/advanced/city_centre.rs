@@ -10,7 +10,9 @@ use std::cmp::Reverse;
 
 /// A city is threatened while a visible land soldier of a civilization at war
 /// with us stands this close to its centre.
-pub(crate) const CENTRE_THREAT_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CENTRE_THREAT_REACH() -> i32 { crate::ai::knobs::i(274, 3) }
 
 impl AdvancedAi {
     /// A land soldier of ours that can hold a City Center: military, on land
@@ -33,7 +35,7 @@ impl AdvancedAi {
     /// Whether a visible land soldier of a civilization at war with `pid`
     /// stands within [`CENTRE_THREAT_REACH`] of `at`.
     pub(super) fn centre_threatened(&self, g: &Game, pid: usize, at: Pos) -> bool {
-        g.wdisk(at, CENTRE_THREAT_REACH).into_iter().any(|tile| {
+        g.wdisk(at, CENTRE_THREAT_REACH()).into_iter().any(|tile| {
             g.unit_ids_at(tile).iter().any(|id| {
                 g.units.get(id).is_some_and(|enemy| {
                     let spec = &g.rules.units[enemy.kind];

@@ -36,7 +36,7 @@ impl AdvancedAi {
             // A Defend force holds its city; it does not walk out to free a
             // Settler, so a nearby Defend row does not cover these raiders.
             let holds_ours = hostage > 0.0 || taken > 0.0;
-            let near = |pos: Pos| g.wdist(pos, at) <= THREAT_RELIEF_RADIUS;
+            let near = |pos: Pos| g.wdist(pos, at) <= THREAT_RELIEF_RADIUS();
             let covered = stood_down.iter().any(|pos| near(*pos))
                 || rows.iter().any(|row| match row.kind {
                     ObjectiveKind::Siege => near(row.at),
@@ -51,7 +51,7 @@ impl AdvancedAi {
                     "Raiders holding a settler are hunted";
                     "raiders-holding-a-settler-are-hunted: {} hostile(s) within {} tiles of a Settler \
                      of ours in the field; the Destroy row carries the Settler's {:.0}",
-                    force.len(), SETTLER_HOLD_RADIUS, hostage; at);
+                    force.len(), SETTLER_HOLD_RADIUS(), hostage; at);
             }
             if taken > 0.0 {
                 think!(self.journal(), Military, Detail,
@@ -87,7 +87,7 @@ impl AdvancedAi {
                     return true;
                 }
                 !BasicAi::is_barbarian_scout(g, unit.id)
-                    && (survey.near_a_city(unit.pos, THREAT_RELIEF_RADIUS)
+                    && (survey.near_a_city(unit.pos, THREAT_RELIEF_RADIUS())
                         // `raiders-holding-a-settler-are-hunted`: a raider
                         // beside a Settler of ours in the field counts
                         // wherever our cities are. Empty with the gene off.
@@ -105,7 +105,7 @@ impl AdvancedAi {
     /// ClearCamp: the barbarian camps near our cities, early in the game.
     pub(super) fn camp_rows(&mut self, survey: &Survey) -> Vec<Objective> {
         let g = survey.g;
-        if g.turn >= g.standard_duration(CAMP_TURN_LIMIT) {
+        if g.turn >= g.standard_duration(CAMP_TURN_LIMIT()) {
             return Vec::new();
         }
         // `camps-close-the-age-3`: a seat a camp or two short of a Normal
@@ -123,27 +123,27 @@ impl AdvancedAi {
             if !survey.near_a_city(camp, CAMP_RADIUS) || self.camp_stall_closes_the_row(g, camp) {
                 continue;
             }
-            let near = survey.near_a_city(camp, CAMP_NEAR_RADIUS);
+            let near = survey.near_a_city(camp, CAMP_NEAR_RADIUS());
             let pressed = age_short || (self.camps_close_the_age_3 && near);
             let (guard_strength, guard_cost) = camp_guard(g, camp).unwrap_or(if near {
-                (CAMP_UNSEEN_GUARD_STRENGTH, 0.0)
+                (CAMP_UNSEEN_GUARD_STRENGTH(), 0.0)
             } else {
                 (0.0, 0.0)
             });
-            let bodies = if near { CAMP_NEAR_BODIES } else { 0 };
+            let bodies = if near { CAMP_NEAR_BODIES() } else { 0 };
             let (premium, margin, ranged, bodies) = if pressed {
                 (
-                    CAMP_AGE_PREMIUM,
-                    CAMP_AGE_MARGIN,
-                    CAMP_AGE_SHOOTERS,
-                    bodies.max(CAMP_AGE_BODIES),
+                    CAMP_AGE_PREMIUM(),
+                    CAMP_AGE_MARGIN(),
+                    CAMP_AGE_SHOOTERS(),
+                    bodies.max(CAMP_AGE_BODIES()),
                 )
             } else {
                 (0.0, 1.0, 0, bodies)
             };
             rows.push(Objective {
                 requirement: ForceNeed {
-                    strength: guard_strength * CAMP_MARGIN * margin,
+                    strength: guard_strength * CAMP_MARGIN() * margin,
                     melee: 1,
                     ranged,
                     siege: 0,
@@ -154,7 +154,7 @@ impl AdvancedAi {
                     ObjectiveKind::ClearCamp,
                     ObjectiveKey::Camp(camp),
                     camp,
-                    CAMP_VALUE + guard_cost + premium,
+                    CAMP_VALUE() + guard_cost + premium,
                     format!("camp at {camp:?}"),
                 )
             });
@@ -185,7 +185,7 @@ fn destroy_row(survey: &Survey, force: &[u32], at: Pos, hostage: f64, taken: f64
     let kind = crate::reasoning::plain(&g.units[&force[0]].kind);
     Objective {
         requirement: ForceNeed {
-            strength: strength * DESTROY_MARGIN,
+            strength: strength * DESTROY_MARGIN(),
             melee: 1,
             ..ForceNeed::default()
         },
@@ -213,7 +213,7 @@ fn linked_forces(g: &Game, mut remaining: BTreeSet<u32>) -> Vec<Vec<u32>> {
             let near: Vec<u32> = remaining
                 .iter()
                 .copied()
-                .filter(|other| g.wdist(g.units[&from].pos, g.units[other].pos) <= FORCE_LINK)
+                .filter(|other| g.wdist(g.units[&from].pos, g.units[other].pos) <= FORCE_LINK())
                 .collect();
             for other in near {
                 remaining.remove(&other);

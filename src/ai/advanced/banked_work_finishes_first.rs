@@ -47,11 +47,17 @@
 use super::*;
 
 /// A banked Settler this many turns from done takes the queue.
-pub(super) const BANKED_SETTLER_MAX_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BANKED_SETTLER_MAX_TURNS() -> f64 { crate::ai::knobs::f(85, 2.0) }
 /// The share of its cost an item must hold to count as nearly done.
-const BANKED_MIN_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BANKED_MIN_SHARE() -> f64 { crate::ai::knobs::f(84, 0.5) }
 /// A city attacked within this many turns keeps its head.
-const BANKED_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BANKED_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(82, 4) }
 
 impl AdvancedAi {
     /// The Production already paid toward `item` in `cid`: the host's saved
@@ -115,9 +121,9 @@ impl AdvancedAi {
         for cid in city_ids.iter().copied() {
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= BANKED_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= BANKED_ATTACK_MEMORY();
             if attacked
-                || city.hp < CITY_MAX_HP
+                || city.hp < CITY_MAX_HP()
                 || plan.threatened_city == Some(cid)
                 || Self::imminent_city_attack(g, pid, cid, &visible)
             {
@@ -139,7 +145,7 @@ impl AdvancedAi {
                 let is_builder = item == &builder;
                 let banked = Self::banked_work(g, cid, item);
                 let cost = g.item_cost_for_city(pid, cid, item);
-                if banked <= 0.0 || banked >= cost || banked < BANKED_MIN_SHARE * cost {
+                if banked <= 0.0 || banked >= cost || banked < BANKED_MIN_SHARE() * cost {
                     continue;
                 }
                 let Some(turns) = Self::banked_turns_left(g, pid, cid, item, banked) else {
@@ -151,7 +157,7 @@ impl AdvancedAi {
                         && head.as_ref() != Some(&settler)
                         && BasicAi::has_builder_work(g, pid)
                 } else {
-                    turns <= BANKED_SETTLER_MAX_TURNS
+                    turns <= BANKED_SETTLER_MAX_TURNS()
                         && head
                             .as_ref()
                             .is_none_or(|head| !Self::near_done_displacer_is_urgent(g, head))

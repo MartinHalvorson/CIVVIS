@@ -44,7 +44,9 @@ use super::diplo_wonder_claim::DIPLO_FINISHER_POINTS;
 use super::*;
 
 /// The slowest Statue this gene starts, in standard turns (60 on Online).
-pub(super) const STATUE_PATIENCE_STANDARD_TURNS: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_PATIENCE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1670, 90) }
 
 impl AdvancedAi {
     /// Whether the claim starts a wonder worth `points`, `turns` from done
@@ -59,9 +61,9 @@ impl AdvancedAi {
     ) -> bool {
         self.statue_starts_the_day_it_can
             && g.victory_conditions.diplomatic
-            && points >= DIPLO_FINISHER_POINTS
+            && points >= DIPLO_FINISHER_POINTS()
             && turns <= clock
-            && turns <= f64::from(g.standard_duration(STATUE_PATIENCE_STANDARD_TURNS))
+            && turns <= f64::from(g.standard_duration(STATUE_PATIENCE_STANDARD_TURNS()))
     }
 }
 

@@ -27,7 +27,9 @@ use super::*;
 
 /// Times the faith's steady power (`steady_rival_power`) the interception
 /// needs when we are the faith's last holdout.
-pub(crate) const LAST_HOLDOUT_INTERCEPTION_FLOOR: f64 = 0.7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LAST_HOLDOUT_INTERCEPTION_FLOOR() -> f64 { crate::ai::knobs::f(897, 0.7) }
 
 impl AdvancedAi {
     /// Whether `rival`'s founded faith holds every living major other than
@@ -52,7 +54,7 @@ impl AdvancedAi {
     /// faith's steady power.
     pub(super) fn last_holdout_power_suffices(&self, g: &Game, pid: usize, rival: usize) -> bool {
         g.military_power(pid)
-            >= LAST_HOLDOUT_INTERCEPTION_FLOOR * self.steady_rival_power(g, rival).max(1.0)
+            >= LAST_HOLDOUT_INTERCEPTION_FLOOR() * self.steady_rival_power(g, rival).max(1.0)
     }
 }
 

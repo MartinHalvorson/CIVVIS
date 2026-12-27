@@ -35,7 +35,9 @@
 use super::*;
 
 /// The most civilizations, ourselves included, one faith soon converts.
-const SMALL_TABLE: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SMALL_TABLE() -> usize { crate::ai::knobs::z(1621, 4) }
 
 impl AdvancedAi {
     /// Read once a turn: the defence is asked for in places that do not see the
@@ -55,7 +57,7 @@ impl AdvancedAi {
             && g.victory_conditions.religious
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
                 rivals > 0
-                    && (rivals < SMALL_TABLE
+                    && (rivals < SMALL_TABLE()
                         || stronger_founder()
                         || self.has_met_the_persons_faith(g, pid))
             })
@@ -77,7 +79,7 @@ impl AdvancedAi {
     pub(super) fn answers_the_faith_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.faith_war_at_match_point_2
             || (self.guards_its_faith
-                && (Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals < SMALL_TABLE)
+                && (Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals < SMALL_TABLE())
                     || self.meets_the_converter_early(g, pid, rival)))
     }
 

@@ -67,7 +67,9 @@ use super::*;
 
 /// The fewest citizens a city holds before its free slot goes to a Campus:
 /// a smaller city's slot is its only one and its Campus its slowest.
-pub(super) const FREE_SLOT_CAMPUS_MIN_POP: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FREE_SLOT_CAMPUS_MIN_POP() -> i32 { crate::ai::knobs::i(725, 3) }
 
 impl AdvancedAi {
     /// The AdvancedAi claim owns the first two foundations. Do not let the
@@ -157,7 +159,7 @@ impl AdvancedAi {
             return None;
         }
         let city = g.cities.get(&cid)?;
-        let min_pop = FREE_SLOT_CAMPUS_MIN_POP;
+        let min_pop = FREE_SLOT_CAMPUS_MIN_POP();
         if city.owner != pid
             || city.pop < min_pop
             || plan.threatened_city == Some(cid)

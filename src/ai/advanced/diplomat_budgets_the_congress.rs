@@ -61,25 +61,35 @@
 //! Fog-honest: reads only public DVP, our own Diplomatic Favor, living major
 //! counts, and ballots already cast in the session. Exact no-op when off.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::game::{CongressResolution, CongressSession, DIPLOMATIC_VICTORY_POINTS};
 
 /// Minimum cap on votes spent on a single non-`world_leader` resolution so a
 /// small table still puts credible weight behind its prediction without
 /// overspending the session budget.
-const MIN_RESOLUTION_VOTE_CAP: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_RESOLUTION_VOTE_CAP() -> u32 { crate::ai::knobs::u(1038, 4) }
 
 /// Maximum votes spent on a pre-match-point `world_leader` push when other
 /// resolutions remain in the session.
-const MAX_PRE_MATCH_WORLD_LEADER_VOTES: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_PRE_MATCH_WORLD_LEADER_VOTES() -> u32 { crate::ai::knobs::u(989, 8) }
 
 /// Extra opposition buffer assumed when rivals enter their own Diplomatic
 /// match-point veto range (`ours + possible >= 20`).
-const MATCH_POINT_RIVAL_VETO_BUFFER: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MATCH_POINT_RIVAL_VETO_BUFFER() -> u32 { crate::ai::knobs::u(961, 5) }
 
 /// What winning `A:{self}` on `world_leader` pays: the award and the point for
 /// having predicted it.
-const WORLD_LEADER_WORTH: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WORLD_LEADER_WORTH() -> i64 { crate::ai::knobs::i6(1888, 3) }
 
 /// Convert a Favor `budget` into the maximum votes it can pay for under the
 /// host's quadratic Congress curve (`Game::congress_affordable_votes`).
@@ -87,7 +97,7 @@ pub(super) fn votes_for_favor_budget(g: &Game, budget: f64) -> u32 {
     let favor = budget.max(0.0);
     let factor = g.congress_paid_vote_cost_factor();
     let paid = ((1.0 + 4.0 * favor / factor).sqrt() - 1.0) / 2.0;
-    paid.floor().clamp(0.0, (u32::MAX - 1) as f64) as u32 + 1
+    paid.floor().kclamp(0.0, (u32::MAX - 1) as f64) as u32 + 1
 }
 
 /// Exact Favor cost of casting `votes` on one resolution (`1` vote is free).
@@ -225,7 +235,7 @@ impl AdvancedAi {
                 obs_b_total
                     .saturating_add(unvoted_rivals)
                     .saturating_add(if rival_veto_active {
-                        MATCH_POINT_RIVAL_VETO_BUFFER
+                        MATCH_POINT_RIVAL_VETO_BUFFER()
                     } else {
                         0
                     });
@@ -244,7 +254,7 @@ impl AdvancedAi {
             if has_choice(&own_a)
                 && !rival_veto_active
                 && affordable >= needed_a
-                && needed_a <= MAX_PRE_MATCH_WORLD_LEADER_VOTES
+                && needed_a <= MAX_PRE_MATCH_WORLD_LEADER_VOTES()
             {
                 return Some((own_a, needed_a));
             }
@@ -271,7 +281,7 @@ impl AdvancedAi {
             if has_choice(&own_a)
                 && g.players[rival_leader].dvp < 14
                 && affordable >= needed_a
-                && needed_a <= MAX_PRE_MATCH_WORLD_LEADER_VOTES
+                && needed_a <= MAX_PRE_MATCH_WORLD_LEADER_VOTES()
                 && g.players[pid].diplomatic_favor >= push_cost + leave_for_others
             {
                 return Some((own_a, needed_a));
@@ -321,7 +331,7 @@ impl AdvancedAi {
                     && g.emergency_proposal_for_resolution(&r.id).is_none()
             })
             .count() as i64;
-        let with_the_leadership = g.players[pid].dvp + WORLD_LEADER_WORTH;
+        let with_the_leadership = g.players[pid].dvp + WORLD_LEADER_WORTH();
         let finishes = with_the_leadership + others >= DIPLOMATIC_VICTORY_POINTS;
         let kept = if with_the_leadership >= DIPLOMATIC_VICTORY_POINTS {
             0.0
@@ -353,7 +363,7 @@ impl AdvancedAi {
         session: &CongressSession,
     ) {
         let rivals = living_major_rivals(g, pid);
-        let win_cap = (rivals.len() as u32 + 1).max(MIN_RESOLUTION_VOTE_CAP);
+        let win_cap = (rivals.len() as u32 + 1).max(MIN_RESOLUTION_VOTE_CAP());
 
         // 1. Cast `world_leader` first so other resolutions never starve it.
         if let Some(world) = session

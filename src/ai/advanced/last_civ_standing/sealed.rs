@@ -8,10 +8,14 @@
 use super::*;
 
 /// Tiles past which the ground round a city counts as open.
-const SEALED_GROUND: usize = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEALED_GROUND() -> usize { crate::ai::knobs::z(1524, 60) }
 
 /// Tiles a robot fires from, inside the sealed ground.
-const ROBOT_RANGE: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROBOT_RANGE() -> i32 { crate::ai::knobs::i(1396, 3) }
 
 /// A city no unit walks to or lands beside, and the ground that is shut in
 /// with it.
@@ -51,7 +55,7 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if ground.len() >= SEALED_GROUND
+                if ground.len() >= SEALED_GROUND()
                     || g.city_at(to).is_some_and(|cid| g.cities[&cid].owner == pid)
                 {
                     return None;
@@ -244,7 +248,7 @@ impl AdvancedAi {
                     unit: uid,
                     target: city.pos,
                 })
-            } else if walls && ready && gap <= ROBOT_RANGE {
+            } else if walls && ready && gap <= ROBOT_RANGE() {
                 Some(Action::Ranged {
                     unit: uid,
                     target: city.pos,

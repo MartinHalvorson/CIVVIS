@@ -41,7 +41,9 @@ use crate::Pos;
 /// worth 13.8, 18.9 and 24.1; the seven that were founded were worth 96–140.
 /// The arm's own price adds `4 × worth`, so this floor is the point where
 /// the site contributes less than a fifth of the Settler's base value.
-pub(super) const SETTLER_SITE_GATE_FLOOR: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_SITE_GATE_FLOOR() -> f64 { crate::ai::knobs::f(1565, 40.0) }
 
 /// The floor while the empire is still small. The first live game on the gate
 /// (run `civvis-20260901T201841Z`) held Rome's third Settler at t16–t18 with the
@@ -49,18 +51,22 @@ pub(super) const SETTLER_SITE_GATE_FLOOR: f64 = 40.0;
 /// that an empire of two cities cannot afford to wait on: the early cities are
 /// the ones that build everything after them. Under [`SETTLER_SITE_GATE_SMALL_EMPIRE`]
 /// cities the floor is half the late one.
-pub(super) const SETTLER_SITE_GATE_EARLY_FLOOR: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_SITE_GATE_EARLY_FLOOR() -> f64 { crate::ai::knobs::f(1564, 20.0) }
 
 /// Below this many cities the early floor applies.
-pub(super) const SETTLER_SITE_GATE_SMALL_EMPIRE: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_SITE_GATE_SMALL_EMPIRE() -> usize { crate::ai::knobs::z(1566, 4) }
 
 impl AdvancedAi {
     /// The floor for an empire of `cities` cities.
     pub(super) fn settler_site_gate_floor(cities: usize) -> f64 {
-        if cities < SETTLER_SITE_GATE_SMALL_EMPIRE {
-            SETTLER_SITE_GATE_EARLY_FLOOR
+        if cities < SETTLER_SITE_GATE_SMALL_EMPIRE() {
+            SETTLER_SITE_GATE_EARLY_FLOOR()
         } else {
-            SETTLER_SITE_GATE_FLOOR
+            SETTLER_SITE_GATE_FLOOR()
         }
     }
 }
@@ -112,7 +118,7 @@ impl AdvancedAi {
             let free = claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
-                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING);
+                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING());
             if free {
                 seats.push((pos, worth));
             }
@@ -171,7 +177,7 @@ impl AdvancedAi {
             let free = claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
-                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING);
+                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING());
             if !free {
                 if seats.is_empty() {
                     blocked_unchecked.push(pos);
@@ -245,7 +251,7 @@ impl AdvancedAi {
             if !claimed
                 .iter()
                 .chain(accepted.iter().map(|(seat, _)| seat))
-                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING)
+                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING())
             {
                 continue;
             }

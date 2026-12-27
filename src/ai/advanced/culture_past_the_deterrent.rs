@@ -153,7 +153,7 @@ mod tests {
         let observed = std::sync::Arc::make_mut(&mut game.observed_military_power);
         observed.insert(0, 100.0);
         observed.insert(1, 200.0);
-        game.turn = game.standard_duration(DETERRENCE_START_STANDARD) + 5;
+        game.turn = game.standard_duration(DETERRENCE_START_STANDARD()) + 5;
         let city = game.cities.get_mut(&ours).unwrap();
         city.pop = 4;
         city.queue.clear();

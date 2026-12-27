@@ -36,7 +36,9 @@ use crate::game::{Game, Item};
 
 /// The share of the best placing producer's Production a city needs to
 /// start the empire's first Spaceport.
-pub(crate) const FIRST_PAD_FORGE_SHARE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_PAD_FORGE_SHARE() -> f64 { crate::ai::knobs::f(701, 0.8) }
 
 impl BasicAi {
     /// Whether `cid` holds a Spaceport, has one queued, or has one placed on
@@ -92,7 +94,7 @@ impl BasicAi {
         let Some(best) = best else {
             return true;
         };
-        g.city_yields(cid).production + 1e-9 >= FIRST_PAD_FORGE_SHARE * best
+        g.city_yields(cid).production + 1e-9 >= FIRST_PAD_FORGE_SHARE() * best
     }
 
     /// [`Self::first_pad_city_allowed`] for a queue item: anything but a

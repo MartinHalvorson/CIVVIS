@@ -4,6 +4,8 @@
 //! from the engine's own arithmetic once; from then on a turn costs
 //! microseconds instead of a board clone.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::dice::{blow_scale, effective_strength, mean_damage};
 use crate::game::BLOW_FACES;
 
@@ -354,14 +356,14 @@ impl<'b> Sim<'b> {
     #[inline]
     fn damage(&mut self, att: f32, def: f32, unit: usize) -> i16 {
         let rolled = blow_scale(att, def) * self.roll(unit);
-        (rolled.round() as i32).clamp(1, 100) as i16
+        (rolled.round() as i32).kclamp(1, 100) as i16
     }
 
     /// `damage_to_city`: a blow on a city runs to its whole health.
     #[inline]
     fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
         let rolled = blow_scale(att, def) * self.roll(unit);
-        (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
+        (rolled.round() as i32).kclamp(1, crate::game::CITY_BLOW_CAP) as i16
     }
 
     /// `blow_on_a_city`: one roll for the city, one for its walls.
@@ -466,7 +468,7 @@ impl<'b> Sim<'b> {
 
     #[inline]
     pub fn city_strength(&self, c: usize) -> f32 {
-        let wounded = (10.0 - self.s.city_hp[c].clamp(0, 200) as f32 / 20.0).round();
+        let wounded = (10.0 - self.s.city_hp[c].kclamp(0, 200) as f32 / 20.0).round();
         (self.b.cities[c].strength - wounded).max(0.0)
     }
 
@@ -1573,7 +1575,7 @@ impl<'b> Sim<'b> {
                 let prune_d: i32 = if pick_score == f32::MIN {
                     -1
                 } else {
-                    let mut d = ((pick_score - bonus) / 3.0).floor().clamp(-1.0, 255.0) as i32;
+                    let mut d = ((pick_score - bonus) / 3.0).floor().kclamp(-1.0, 255.0) as i32;
                     while d < 255 && (d + 1) as f32 * 3.0 + bonus <= pick_score {
                         d += 1;
                     }

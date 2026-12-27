@@ -74,6 +74,8 @@
 //! `friendship-only-with-the-stronger` never held an ask in those games
 //! (no journal line in 121 runs), so who is asked is unchanged.
 //! `Kind::OptIn`.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// `tribute-and-friendship-land`: Gold one tribute pays per point of visible
@@ -94,7 +96,7 @@ impl AdvancedAi {
         if !self.tribute_and_friendship_land {
             return None;
         }
-        let era = world_era?.clamp(0, TRIBUTE_ERA_GOLD_PER_POINT.len() as i64 - 1);
+        let era = world_era?.kclamp(0, TRIBUTE_ERA_GOLD_PER_POINT.len() as i64 - 1);
         Some(TRIBUTE_ERA_GOLD_PER_POINT[era as usize])
     }
 }

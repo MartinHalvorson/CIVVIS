@@ -49,7 +49,7 @@ impl Breach {
 
     fn mounted_reinforcements(&self, g: &Game) -> bool {
         let city = &g.cities[&self.city];
-        city.hp >= CITY_MAX_HP
+        city.hp >= CITY_MAX_HP()
             && city.wall_hp * 2 > g.city_max_wall_hp(city)
             && g.player_city_ids(city.owner).into_iter().any(|cid| {
                 let other = &g.cities[&cid];
@@ -135,7 +135,7 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let walls = g.city_max_wall_hp(city);
-            let intact = city.hp >= CITY_MAX_HP && city.wall_hp >= walls;
+            let intact = city.hp >= CITY_MAX_HP() && city.wall_hp >= walls;
             if intact && !free_change {
                 continue;
             }
@@ -159,7 +159,7 @@ impl AdvancedAi {
             // the last free change. Alexandroupoli still had 94 when two
             // Catapults and a wounded Warrior closed in on turn 54. Even
             // a weak capture unit can take the city after the volley.
-            let light_damage = intact || (city.hp >= CITY_MAX_HP && city.wall_hp * 2 > walls);
+            let light_damage = intact || (city.hp >= CITY_MAX_HP() && city.wall_hp * 2 > walls);
             let mut multiple = false;
             let mut siege = false;
             let mut taker = false;

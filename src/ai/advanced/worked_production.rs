@@ -41,7 +41,9 @@ use super::*;
 pub(super) const WORKED_PRODUCTION_PREMIUM: f64 = 2.11 / 1.43;
 /// A city with at most this Food surplus and Housing to grow into is starving
 /// and keeps the stock pricing.
-pub(super) const WORKED_FOOD_SURPLUS_FLOOR: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WORKED_FOOD_SURPLUS_FLOOR() -> f64 { crate::ai::knobs::f(1887, 1.0) }
 
 /// The tiles each city works this turn, for a sweep that asks about every
 /// owned tile. A live mirror's observed assignment is read directly and never
@@ -279,7 +281,7 @@ impl AdvancedAi {
         {
             return growth_bonus;
         }
-        if city_ctx.food_surplus(g) <= WORKED_FOOD_SURPLUS_FLOOR
+        if city_ctx.food_surplus(g) <= WORKED_FOOD_SURPLUS_FLOOR()
             && city_ctx.housing_headroom(g, city) > 1.0
         {
             return growth_bonus;
@@ -292,6 +294,6 @@ impl AdvancedAi {
                 },
                 strategy,
             ) * WORKED_PRODUCTION_PREMIUM
-                * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+                * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER())
     }
 }

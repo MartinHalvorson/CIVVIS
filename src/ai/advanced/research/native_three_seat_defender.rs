@@ -6,10 +6,18 @@ use crate::rules::UnitSpec;
 use crate::setup::{GameSpeed, MapScript};
 
 const WATCH_TILES: i32 = 6;
-const MIN_TIER_GAP: f64 = 20.0;
-const MIN_STRENGTH_GAIN: f64 = 12.0;
-const MAX_RESEARCH_TURNS: f64 = 11.0;
-const MAX_FIELD_TURNS: f64 = 28.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_TIER_GAP() -> f64 { crate::ai::knobs::f(1046, 20.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_STRENGTH_GAIN() -> f64 { crate::ai::knobs::f(1045, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(993, 11.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_FIELD_TURNS() -> f64 { crate::ai::knobs::f(971, 28.0) }
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeLineDefender {
@@ -89,7 +97,7 @@ impl AdvancedAi {
             .filter_map(|unit| g.rules.units.get(unit))
             .filter_map(land_strength)
             .max_by(f64::total_cmp)?;
-        if known_threat - current < MIN_TIER_GAP {
+        if known_threat - current < MIN_TIER_GAP() {
             return None;
         }
 
@@ -105,7 +113,7 @@ impl AdvancedAi {
             .filter_map(|(&unit, spec)| {
                 let strength = land_strength(spec)?;
                 let tech = spec.tech?;
-                if strength - current < MIN_STRENGTH_GAIN
+                if strength - current < MIN_STRENGTH_GAIN()
                     || !spec.buildable
                     || spec.requires_resource.is_some()
                     || spec.resource_cost > 0.0
@@ -148,8 +156,8 @@ impl AdvancedAi {
                     .ceil()
                     .max(1.0);
                 let field_turns = research_turns + training_turns;
-                (research_turns <= MAX_RESEARCH_TURNS
-                    && field_turns <= MAX_FIELD_TURNS
+                (research_turns <= MAX_RESEARCH_TURNS()
+                    && field_turns <= MAX_FIELD_TURNS()
                     && field_turns < f64::from(g.max_turns.saturating_sub(g.turn)))
                 .then_some((
                     (strength - current) / field_turns,

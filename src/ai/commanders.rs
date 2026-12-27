@@ -9,7 +9,9 @@
 use super::*;
 
 /// How many places to look for a way to, the nearest first.
-const PLACES_TRIED: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLACES_TRIED() -> usize { crate::ai::knobs::z(1198, 4) }
 
 impl BasicAi {
     pub(super) fn commander_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
@@ -20,7 +22,7 @@ impl BasicAi {
         let place = best
             .into_iter()
             .chain(places)
-            .take(PLACES_TRIED)
+            .take(PLACES_TRIED())
             .find(|place| *place == from || g.route_step(uid, *place, 0).is_some());
         match place {
             Some(place) if place == from => g

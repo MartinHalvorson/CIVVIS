@@ -90,27 +90,39 @@ use crate::Pos;
 /// (see the module doc) lost at scale. The base-housing term pays
 /// `(5 - 2) * 4 = 12` for a river; one wonder tile is a third of that and the
 /// credit is capped at a river.
-const WONDER_FOOTPRINT_TILE_VALUE: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_FOOTPRINT_TILE_VALUE() -> f64 { crate::ai::knobs::f(1879, 4.0) }
 /// The most the version-2 footprint credit can add: one river's worth.
-const WONDER_FOOTPRINT_CAP: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_FOOTPRINT_CAP() -> f64 { crate::ai::knobs::f(1878, 12.0) }
 
 /// A natural wonder this far from an own city is one a Settler could stand
 /// beside — the local settle scan's radius is eight, and a site beside the
 /// wonder lies one tile past the wonder itself.
-const WONDER_RING_RECON_CITY_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_RING_RECON_CITY_RADIUS() -> i32 { crate::ai::knobs::i(1882, 6) }
 /// The tiles from which a city can stand beside the wonder, and the tiles
 /// such a city would work first: two rings.
-const WONDER_RING_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_RING_RADIUS() -> i32 { crate::ai::knobs::i(1881, 2) }
 /// An explorer farther than this from the pocket is left on its frontier; the
 /// pocket waits for the next one, or for this one on its way home.
-const WONDER_RING_RECON_UNIT_RANGE: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_RING_RECON_UNIT_RANGE() -> i32 { crate::ai::knobs::i(1883, 10) }
 
 /// An explorer is sent at a wonder's pocket on this many turns without a new
 /// tile of the pocket coming into view before the pocket is left alone.
 /// The live sweeps that finished did so without a three-turn pause: Pantanal
 /// 10, 9, 5, 1 (civvis-t11-20261211T181156Z), Vesuvius 9, 9, 7, 4, 3, 2
 /// (civvis-t12-20261212T035320Z). A Scout crosses a two-ring pocket in two.
-pub(crate) const WONDER_RING_STALL_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WONDER_RING_STALL_TURNS() -> u32 { crate::ai::knobs::u(1884, 3) }
 
 /// A V2 ring-recon destination, with the information used to rank it.
 type WonderRingReconCandidate = (i32, Pos, usize, Pos, (Pos, i32), usize);
@@ -256,7 +268,7 @@ impl AdvancedAi {
                 count += 1;
             }
         }
-        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE()).min(WONDER_FOOTPRINT_CAP())
     }
 
     #[inline]
@@ -281,7 +293,7 @@ impl AdvancedAi {
                 }
             }
         }
-        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE()).min(WONDER_FOOTPRINT_CAP())
     }
 
     /// `settlement_prefilter_score` as the family sees it, so a ranking
@@ -372,7 +384,7 @@ impl AdvancedAi {
                         }
                     }
                 }
-                (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+                (count as f64 * WONDER_FOOTPRINT_TILE_VALUE()).min(WONDER_FOOTPRINT_CAP())
             } else {
                 self.wonder_footprint_value_with_table(g, &g.wdisk(pos, 2), tiles, rules_tbl)
             };
@@ -386,7 +398,7 @@ impl BasicAi {
     /// The tiles within two of `wonder` the player has not seen.
     fn wonder_pocket_unseen(g: &Game, pid: usize, wonder: Pos) -> usize {
         let explored = &g.players[pid].explored;
-        g.wdisk(wonder, WONDER_RING_RADIUS)
+        g.wdisk(wonder, WONDER_RING_RADIUS())
             .into_iter()
             .filter(|ring| !explored.contains(ring))
             .count()
@@ -402,7 +414,7 @@ impl BasicAi {
             return false;
         };
         // A turn that began as a sweep stays one through its replans.
-        if unseen < *fewest || *walked < WONDER_RING_STALL_TURNS || *last == g.turn {
+        if unseen < *fewest || *walked < WONDER_RING_STALL_TURNS() || *last == g.turn {
             return false;
         }
         if !*told {
@@ -432,7 +444,7 @@ impl BasicAi {
         let wonder = feature(chosen);
         let mut watch = self.wonder_ring_watch.borrow_mut();
         for (pos, unseen) in in_play {
-            if feature(*pos) != wonder || g.wdist(*pos, chosen) > 2 * WONDER_RING_RADIUS {
+            if feature(*pos) != wonder || g.wdist(*pos, chosen) > 2 * WONDER_RING_RADIUS() {
                 continue;
             }
             match watch.get_mut(pos) {
@@ -510,7 +522,7 @@ impl BasicAi {
                 else {
                     continue;
                 };
-                if city.1 > WONDER_RING_RECON_CITY_RADIUS {
+                if city.1 > WONDER_RING_RECON_CITY_RADIUS() {
                     continue;
                 }
                 let pocket_unseen = Self::wonder_pocket_unseen(g, pid, pos);
@@ -518,7 +530,7 @@ impl BasicAi {
                     continue;
                 }
                 in_play.push((pos, pocket_unseen));
-                for ring in g.wdisk(pos, WONDER_RING_RADIUS) {
+                for ring in g.wdisk(pos, WONDER_RING_RADIUS()) {
                     if explored.contains(&ring) || dead.contains(&ring) {
                         continue;
                     }
@@ -540,7 +552,7 @@ impl BasicAi {
                         continue;
                     }
                     let distance = g.wdist(unit.pos, ring);
-                    if distance > WONDER_RING_RECON_UNIT_RANGE {
+                    if distance > WONDER_RING_RECON_UNIT_RANGE() {
                         continue;
                     }
                     if best.is_none_or(|(near, goal, _, _)| (distance, ring) < (near, goal)) {
@@ -630,10 +642,10 @@ impl BasicAi {
                 else {
                     continue;
                 };
-                if city.1 > WONDER_RING_RECON_CITY_RADIUS {
+                if city.1 > WONDER_RING_RECON_CITY_RADIUS() {
                     continue;
                 }
-                let pocket = g.wdisk(wonder, WONDER_RING_RADIUS);
+                let pocket = g.wdisk(wonder, WONDER_RING_RADIUS());
                 let unseen = pocket
                     .iter()
                     .filter(|ring| !explored.contains(ring))
@@ -664,7 +676,7 @@ impl BasicAi {
                         continue;
                     }
                     let distance = g.wdist(unit.pos, goal);
-                    if distance > WONDER_RING_RECON_UNIT_RANGE {
+                    if distance > WONDER_RING_RECON_UNIT_RANGE() {
                         continue;
                     }
                     let revealed = pocket
@@ -770,7 +782,7 @@ mod tests {
         );
         let wonder_gene = gene.settlement_static_value_uncached(&with_wonder, 0, center);
         assert!(
-            wonder_gene > plain_stock + 10.0 + WONDER_FOOTPRINT_TILE_VALUE,
+            wonder_gene > plain_stock + 10.0 + WONDER_FOOTPRINT_TILE_VALUE(),
             "beside Roraima the site must read materially better, the projection plus one \
              wonder tile's credit ({wonder_gene:.1} vs {plain_stock:.1})"
         );
@@ -817,7 +829,7 @@ mod tests {
         // Only the gene pays the flat footprint credit, per wonder tile, capped.
         assert_eq!(
             gene.wonder_footprint_value(&game, &game.wdisk(center, 2)),
-            WONDER_FOOTPRINT_TILE_VALUE
+            WONDER_FOOTPRINT_TILE_VALUE()
         );
         assert_eq!(
             AdvancedAi::new().wonder_footprint_value(&game, &game.wdisk(center, 2)),
@@ -832,7 +844,7 @@ mod tests {
         }
         assert_eq!(
             gene.wonder_footprint_value(&four, &four.wdisk(center, 2)),
-            WONDER_FOOTPRINT_CAP
+            WONDER_FOOTPRINT_CAP()
         );
 
         // The gene orders a ranking scan's prefilter the same way.
@@ -865,7 +877,7 @@ mod tests {
             .wdisk(city_pos, 5)
             .into_iter()
             .filter(|position| {
-                !(game.wdist(*position, wonder) <= WONDER_RING_RADIUS
+                !(game.wdist(*position, wonder) <= WONDER_RING_RADIUS()
                     && game.wdist(*position, city_pos) > game.wdist(wonder, city_pos))
             })
             .collect::<std::collections::BTreeSet<_>>();
@@ -890,7 +902,7 @@ mod tests {
             .exploration_goal(&game, 0, scout, false)
             .expect("fog remains west of the scout");
         assert!(
-            game.wdist(frontier, wonder) > WONDER_RING_RADIUS,
+            game.wdist(frontier, wonder) > WONDER_RING_RADIUS(),
             "stock walks to the nearest fog, west, not to the wonder's far side ({frontier:?})"
         );
 
@@ -900,7 +912,7 @@ mod tests {
             .exploration_goal(&game, 0, scout, false)
             .expect("the wonder's far side is a goal");
         assert!(
-            game.wdist(ring, wonder) <= WONDER_RING_RADIUS,
+            game.wdist(ring, wonder) <= WONDER_RING_RADIUS(),
             "the gene sends the scout to the unseen ring ({ring:?} is not within two of {wonder:?})"
         );
         assert!(!game.players[0].explored.contains(&ring));
@@ -911,7 +923,7 @@ mod tests {
 
         // With the far side seen, the gene falls back to the ordinary frontier.
         let mut seen = game.clone();
-        for position in seen.wdisk(wonder, WONDER_RING_RADIUS) {
+        for position in seen.wdisk(wonder, WONDER_RING_RADIUS()) {
             seen.players[0].explored.insert(position);
         }
         assert_eq!(
@@ -926,7 +938,7 @@ mod tests {
         let mut live = BasicAi::new();
         live.garrison_under_fire = true;
         let goal = live.exploration_goal(&game, 0, scout, false).unwrap();
-        assert!(game.wdist(goal, wonder) <= WONDER_RING_RADIUS);
+        assert!(game.wdist(goal, wonder) <= WONDER_RING_RADIUS());
         assert!(!game.players[0].explored.contains(&goal));
         // Discovery, not omniscient map data, triggers the detour.
         game.players[0].explored.remove(&wonder);
@@ -946,14 +958,14 @@ mod tests {
         // pocket is walked until nothing of it is unseen.
         loop {
             let unseen = game
-                .wdisk(wonder, WONDER_RING_RADIUS)
+                .wdisk(wonder, WONDER_RING_RADIUS())
                 .into_iter()
                 .filter(|position| !game.players[0].explored.contains(position))
                 .collect::<Vec<_>>();
             let Some(next) = unseen.first().copied() else {
                 break;
             };
-            for _ in 0..WONDER_RING_STALL_TURNS - 1 {
+            for _ in 0..WONDER_RING_STALL_TURNS() - 1 {
                 let goal = live.exploration_goal(&game, 0, scout, false).unwrap();
                 assert!(
                     unseen.contains(&goal),
@@ -977,12 +989,12 @@ mod tests {
         let mut live = BasicAi::new();
         live.garrison_under_fire = true;
         let first = live.exploration_goal(&game, 0, scout, false).unwrap();
-        assert!(game.wdist(first, wonder) <= WONDER_RING_RADIUS);
+        assert!(game.wdist(first, wonder) <= WONDER_RING_RADIUS());
         // Twenty turns pass with no explorer sent (the Scout died, say). The
         // next one still gets its turns at the pocket.
         game.turn += 20;
         let later = live.exploration_goal(&game, 0, scout, false).unwrap();
-        assert!(game.wdist(later, wonder) <= WONDER_RING_RADIUS);
+        assert!(game.wdist(later, wonder) <= WONDER_RING_RADIUS());
     }
 
     #[test]
@@ -1006,7 +1018,7 @@ mod tests {
             .exploration_goal(&game, 0, scout, false)
             .expect("fog remains");
         assert!(
-            game.wdist(goal, far) > WONDER_RING_RADIUS,
+            game.wdist(goal, far) > WONDER_RING_RADIUS(),
             "a wonder seven tiles from home is a frontier like any other ({goal:?})"
         );
     }

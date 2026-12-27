@@ -25,13 +25,17 @@ use super::*;
 /// Diplomatic Victory Points from which the seat buys its last points in
 /// the trees. Four short: two Congress sessions' worth on a good day, and the
 /// point at which rivals start to vote B on the leader.
-pub(super) const DIPLO_MATCH_POINT_DVP: i64 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_MATCH_POINT_DVP() -> i64 { crate::ai::knobs::i6(460, 16) }
 
 /// Once the Statue of Liberty is no longer open (already built or unavailable),
 /// no four-point wonder jump remains and Civil Engineering cannot be displaced.
 /// Start the Future-era Seasteads and Global Warming Mitigation climb from
 /// fourteen points so Recovery detours do not strand the seat short of twenty.
-pub(super) const DIPLO_POST_STATUE_MATCH_POINT_DVP: i64 = 14;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_POST_STATUE_MATCH_POINT_DVP() -> i64 { crate::ai::knobs::i6(461, 14) }
 
 impl AdvancedAi {
     /// Diplomatic Victory Points still earnable from the tech and civic trees
@@ -54,10 +58,10 @@ impl AdvancedAi {
         let dvp = g.players[pid].dvp;
         let banked = self.diplo_finisher_banked_points(g, pid);
         if self.victory_target == Some(VictoryTarget::Diplomacy) {
-            if dvp + banked >= DIPLO_MATCH_POINT_DVP {
+            if dvp + banked >= DIPLO_MATCH_POINT_DVP() {
                 return true;
             }
-            return dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g);
+            return dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP() && !Self::statue_still_open(g);
         }
         // Any non-Diplomatic seat within unblockable tech/civic tree reach of
         // 20/20 (including a banked finisher Statue) takes Seasteads and/or

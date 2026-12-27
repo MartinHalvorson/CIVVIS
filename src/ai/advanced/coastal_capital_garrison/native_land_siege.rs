@@ -4,8 +4,12 @@ use crate::game::{City, Game, Unit};
 
 /// Follow the ordinary ungarrisoned fallback in `Game::city_strength`. This
 /// is a conservative qualification, not a replacement for the host quote.
-const MIN_POST_GAIN: f64 = 5.0;
-const HEAVY_BATTERY_MARGIN: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_POST_GAIN() -> f64 { crate::ai::knobs::f(1036, 5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAVY_BATTERY_MARGIN() -> f64 { crate::ai::knobs::f(804, 15.0) }
 
 fn formation_bonus(unit: &Unit) -> f64 {
     match unit.formation {
@@ -43,7 +47,7 @@ pub(super) fn land_siege_justifies_holding(
         .counters
         .get("strongest_unit_built")
         .map_or(live_best, |v| live_best.max(*v as f64));
-    if guard_spec.strength + formation_bonus(guard) < (strongest - 10.0) + MIN_POST_GAIN {
+    if guard_spec.strength + formation_bonus(guard) < (strongest - 10.0) + MIN_POST_GAIN() {
         return false;
     }
     // Ngulu Mapu t141 lost five native defense points while its 100 wall
@@ -73,7 +77,7 @@ pub(super) fn land_siege_justifies_holding(
             let distance = g.wdist_capped(unit.pos, capital.pos, staging_radius);
             heavy_battery |= distance > 0
                 && distance <= staging_radius
-                && spec.bombard_strength + bonus >= defense + HEAVY_BATTERY_MARGIN;
+                && spec.bombard_strength + bonus >= defense + HEAVY_BATTERY_MARGIN();
         } else if g.wdist_capped(unit.pos, capital.pos, 1) == 1 {
             // A ranged land unit next to the center can strip walls too. It
             // need not be the melee unit ultimately sent to capture it.

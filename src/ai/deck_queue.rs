@@ -62,7 +62,9 @@ use crate::name_set::NameSet;
 /// heads to enter the signature. Below it a city of three or four Production
 /// building a Warrior under Agoge would flip the signature, and a review,
 /// every time its queue rolled over.
-pub(super) const DECK_QUEUE_MIN_BOOST: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECK_QUEUE_MIN_BOOST() -> f64 { crate::ai::knobs::f(409, 1.0) }
 
 /// The queue cards, held or unlocked, that add at least
 /// [`DECK_QUEUE_MIN_BOOST`] Production a turn to `pid`'s current queue heads.
@@ -163,7 +165,7 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> NameSet {
                 *production[index].get_or_insert_with(|| g.city_yields(cid).production.max(0.0));
             boost += delta * yield_production;
         }
-        if boost + f64::EPSILON >= DECK_QUEUE_MIN_BOOST {
+        if boost + f64::EPSILON >= DECK_QUEUE_MIN_BOOST() {
             signature.insert(card);
         }
     }

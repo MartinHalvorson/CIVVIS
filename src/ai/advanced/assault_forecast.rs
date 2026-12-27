@@ -73,6 +73,8 @@
 //! hopeless streak is kept by the city's tile, as live city ids change
 //! between frames.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -93,19 +95,33 @@ use crate::Pos;
 /// Turns the forecast looks ahead: P(capture within k turns), k = 1..=12.
 pub(crate) const HORIZON: usize = 12;
 /// Rollouts per forecast, and per hypothetical variant on the same dice.
-pub(crate) const ROLLOUTS: u32 = 64;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ROLLOUTS() -> u32 { crate::ai::knobs::u(1398, 64) }
 /// The board: every tile within this many of the city.
-pub(crate) const GROUND_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GROUND_RADIUS() -> i32 { crate::ai::knobs::i(770, 4) }
 /// Hostiles in sight within this many tiles of the city join the fight.
-pub(crate) const HOSTILE_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOSTILE_REACH() -> i32 { crate::ai::knobs::i(847, 8) }
 /// The farthest a member may stand and still be routed in.
-pub(crate) const ROUTE_REACH: i32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ROUTE_REACH() -> i32 { crate::ai::knobs::i(1402, 24) }
 /// Members read, nearest the city first.
-pub(crate) const MAX_MEMBERS: usize = 20;
-const MAX_HOSTILES: usize = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAX_MEMBERS() -> usize { crate::ai::knobs::z(984, 20) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_HOSTILES() -> usize { crate::ai::knobs::z(978, 24) }
 /// The least gain in P(capture within the horizon) that names a unit the
 /// force is short of.
-pub(crate) const SHORT_OF_GAIN: f32 = 0.05;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SHORT_OF_GAIN() -> f32 { crate::ai::knobs::f32k(1598, 0.05) }
 /// A member on the board within this many turns counts as gathered.
 const GATHERED_TURNS: u8 = 3;
 /// A held-out unit's entry round.
@@ -113,17 +129,27 @@ const NEVER: u8 = u8::MAX;
 
 /// `siege-goes-on-the-forecast`: Stage moves to Invest at or above this
 /// P(capture within [`GO_HORIZON`]).
-pub(crate) const GO_P: f32 = 0.55;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GO_P() -> f32 { crate::ai::knobs::f32k(766, 0.55) }
 /// The horizon the go and hold readings use.
-pub(crate) const GO_HORIZON: usize = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GO_HORIZON() -> usize { crate::ai::knobs::z(765, 10) }
 /// At or above this P(capture within [`GO_HORIZON`]) an invested train does
 /// not abort.
-pub(crate) const HOLD_P: f32 = 0.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLD_P() -> f32 { crate::ai::knobs::f32k(826, 0.4) }
 /// Under this P(capture within [`HORIZON`]) a gathered assessment is
 /// hopeless.
-pub(crate) const HOPELESS_P: f32 = 0.1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOPELESS_P() -> f32 { crate::ai::knobs::f32k(843, 0.1) }
 /// Hopeless gathered assessments in a row that stand the siege down.
-pub(crate) const HOPELESS_STREAK: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOPELESS_STREAK() -> u32 { crate::ai::knobs::u(844, 3) }
 /// How long a hopeless siege stays down.
 pub(crate) const HOPELESS_STAND_DOWN_TURNS: u32 = 10;
 /// A falling city (walls down, at most half its health) is never stood down.
@@ -176,7 +202,7 @@ pub(crate) struct AssaultForecast {
 impl AssaultForecast {
     /// P(capture within `turns` turns), `turns` clamped to `1..=HORIZON`.
     pub(crate) fn within(&self, turns: usize) -> f32 {
-        self.by_turn[turns.clamp(1, HORIZON) - 1]
+        self.by_turn[turns.kclamp(1, HORIZON) - 1]
     }
 
     /// P(capture within [`HORIZON`]).
@@ -216,7 +242,7 @@ impl AssaultForecast {
     )]
     pub(crate) fn calibrated_within(&self, turns: usize, walls: i32) -> f32 {
         let raw = self.within(turns);
-        if raw < CALIBRATED_FROM {
+        if raw < CALIBRATED_FROM() {
             return raw;
         }
         let tier = if walls < 50 {
@@ -230,8 +256,8 @@ impl AssaultForecast {
         };
         let (_, read_high, taken) = HIGH_BIN_TAKEN[tier];
         let top = taken as f32 / read_high as f32;
-        let calibrated = CALIBRATED_FROM
-            + (raw - CALIBRATED_FROM) / (1.0 - CALIBRATED_FROM) * (top - CALIBRATED_FROM);
+        let calibrated = CALIBRATED_FROM()
+            + (raw - CALIBRATED_FROM()) / (1.0 - CALIBRATED_FROM()) * (top - CALIBRATED_FROM());
         calibrated.min(raw)
     }
 
@@ -248,7 +274,9 @@ impl AssaultForecast {
 }
 
 /// `AssaultForecast::calibrated_within`: readings under this pass through.
-pub(crate) const CALIBRATED_FROM: f32 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CALIBRATED_FROM() -> f32 { crate::ai::knobs::f32k(180, 0.2) }
 /// PROVISIONAL, `docs/ASSAULT_FORECAST.md`: of the 1,200 posed sieges with
 /// solvent seats (#5207, CI run 43303003805 on c908fea4c6), per wall pool,
 /// the sieges read at P(capture within 12) >= 0.8 and how many were taken
@@ -355,11 +383,11 @@ pub(crate) mod variant {
 fn hopeless_streak() -> u32 {
     #[cfg(test)]
     {
-        variant::get().streak.unwrap_or(HOPELESS_STREAK)
+        variant::get().streak.unwrap_or(HOPELESS_STREAK())
     }
     #[cfg(not(test))]
     {
-        HOPELESS_STREAK
+        HOPELESS_STREAK()
     }
 }
 
@@ -441,14 +469,14 @@ fn members_of(g: &Game, pid: usize, center: Pos, force: &[u32]) -> Vec<u32> {
         .filter(|uid| {
             g.units
                 .get(uid)
-                .is_some_and(|unit| unit.owner == pid && g.wdist(unit.pos, center) <= ROUTE_REACH)
+                .is_some_and(|unit| unit.owner == pid && g.wdist(unit.pos, center) <= ROUTE_REACH())
                 && plays_on_land(g, *uid)
         })
         .collect();
     members.sort_unstable();
     members.dedup();
     members.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, center), *uid));
-    members.truncate(MAX_MEMBERS);
+    members.truncate(MAX_MEMBERS());
     members
 }
 
@@ -459,7 +487,7 @@ fn hostiles_of(g: &Game, pid: usize, center: Pos) -> Vec<u32> {
         .values()
         .filter(|unit| {
             unit.owner != pid
-                && g.wdist(unit.pos, center) <= HOSTILE_REACH
+                && g.wdist(unit.pos, center) <= HOSTILE_REACH()
                 && g.is_at_war(pid, unit.owner)
                 && plays_on_land(g, unit.id)
                 && g.unit_visible_to(unit.id, pid)
@@ -467,7 +495,7 @@ fn hostiles_of(g: &Game, pid: usize, center: Pos) -> Vec<u32> {
         .map(|unit| unit.id)
         .collect();
     hostiles.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, center), *uid));
-    hostiles.truncate(MAX_HOSTILES);
+    hostiles.truncate(MAX_HOSTILES());
     hostiles
 }
 
@@ -514,7 +542,7 @@ impl RouteSearch {
         let mut origin = vec![(0, 0); n];
         let settled = vec![false; n];
         let mut heap: BinaryHeap<Reverse<(u32, Pos)>> = BinaryHeap::new();
-        for edge in g.wring(center, GROUND_RADIUS) {
+        for edge in g.wring(center, GROUND_RADIUS()) {
             if let Some(idx) = g.map.tiles.index_of(edge) {
                 if cost[idx] == u32::MAX {
                     cost[idx] = 0;
@@ -554,7 +582,7 @@ impl RouteSearch {
                 continue;
             }
             let distance = g.wdist(from, center);
-            if distance <= GROUND_RADIUS || distance > reach {
+            if distance <= GROUND_RADIUS() || distance > reach {
                 continue;
             }
             let Some(step) = step_cost(from, at) else {
@@ -761,7 +789,7 @@ impl<'a> CorpsPoseCache<'a> {
         let target = g.cities.get(&cid)?;
         let center = target.pos;
         let mut ground: Vec<Pos> = g
-            .wdisk(center, GROUND_RADIUS)
+            .wdisk(center, GROUND_RADIUS())
             .into_iter()
             .filter(|pos| g.map.get(*pos).is_some())
             .collect();
@@ -832,7 +860,7 @@ impl<'a> CorpsPoseCache<'a> {
                 continue;
             };
             city_at[tile as usize] = cities.len() as u8;
-            let wound = (10.0 - f64::from(city.hp.clamp(0, 200)) / 20.0).round();
+            let wound = (10.0 - f64::from(city.hp.kclamp(0, 200)) / 20.0).round();
             cities.push(CitySpec {
                 tile,
                 strength: (g.city_strength(*id) + wound) as f32,
@@ -867,7 +895,7 @@ impl<'a> CorpsPoseCache<'a> {
                 .map(|pos| g.wdist(*pos, center) + 1)
                 .max()
                 .unwrap_or(0)
-                .min(ROUTE_REACH);
+                .min(ROUTE_REACH());
             let routes = routes_in_search(g, rep, center, &wanted, reach);
             for k in ks {
                 let uid = hostiles[*k];
@@ -891,7 +919,7 @@ impl<'a> CorpsPoseCache<'a> {
         let mut heal_theirs = vec![0u8; tiles];
         if let Some(uid) = rep_theirs {
             for (t, pos) in ground.iter().enumerate() {
-                heal_theirs[t] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+                heal_theirs[t] = g.unit_heal_rate_at(uid, *pos).kclamp(0, 100) as u8;
             }
         }
 
@@ -1000,7 +1028,7 @@ impl<'a> CorpsPoseCache<'a> {
         }
         let max_moves_mp = (g.unit_max_moves(uid) * f64::from(MP)).round();
         let max_mp = max_moves_mp as u16;
-        let max_attacks = g.battle_max_attacks(uid).clamp(1, 5) as u8;
+        let max_attacks = g.battle_max_attacks(uid).kclamp(1, 5) as u8;
         let diag_def =
             (g.unit_strength(u, true) - g.rules.parameters.fortification(u.fortify_turns)) as f32;
         let city_n = self.city_ids.len();
@@ -1018,15 +1046,15 @@ impl<'a> CorpsPoseCache<'a> {
                 kind: u.kind,
                 pos: u.pos,
                 hp: u.hp as i16,
-                entry_hp: u.hp.clamp(1, 100) as i16,
+                entry_hp: u.hp.kclamp(1, 100) as i16,
                 max_mp,
                 max_moves_mp: max_moves_mp.max(1.0),
                 value: spec.cost as f32,
                 max_attacks,
-                fort: u.fortify_turns.clamp(0, 2) as u8,
+                fort: u.fortify_turns.kclamp(0, 2) as u8,
                 flags,
                 range: if spec.has_ranged_attack() {
-                    g.unit_attack_range(uid).clamp(1, 8) as u8
+                    g.unit_attack_range(uid).kclamp(1, 8) as u8
                 } else {
                     1
                 },
@@ -1066,7 +1094,7 @@ impl<'a> CorpsPoseCache<'a> {
         }
         let mut heal = vec![0u8; self.tiles];
         for (t, pos) in self.ground.iter().enumerate() {
-            heal[t] = self.g.unit_heal_rate_at(rep, *pos).clamp(0, 100) as u8;
+            heal[t] = self.g.unit_heal_rate_at(rep, *pos).kclamp(0, 100) as u8;
         }
         self.heal_ours.insert(rep, heal);
     }
@@ -1096,7 +1124,7 @@ impl<'a> CorpsPoseCache<'a> {
                 .map(|pos| g.wdist(*pos, center) + 1)
                 .max()
                 .unwrap_or(0)
-                .min(ROUTE_REACH);
+                .min(ROUTE_REACH());
             let search = self
                 .routes_ours
                 .entry((rep, reach))
@@ -1362,7 +1390,7 @@ fn pose_layout(
     let target = g.cities.get(&cid)?;
     let center = target.pos;
     let mut ground: Vec<Pos> = g
-        .wdisk(center, GROUND_RADIUS)
+        .wdisk(center, GROUND_RADIUS())
         .into_iter()
         .filter(|pos| g.map.get(*pos).is_some())
         .collect();
@@ -1411,7 +1439,7 @@ fn pose_layout(
             .map(|pos| g.wdist(*pos, center) + 1)
             .max()
             .unwrap_or(0)
-            .min(ROUTE_REACH);
+            .min(ROUTE_REACH());
         let routes = routes_in_search(g, rep, center, &wanted, reach);
         for k in ks {
             let uid = candidates[*k].0;
@@ -1503,7 +1531,7 @@ fn pose_layout(
         }
         let here = enter[i] == 0;
         let max_mp = (g.unit_max_moves(*uid) * f64::from(MP)).round() as u16;
-        let max_attacks = g.battle_max_attacks(*uid).clamp(1, 5) as u8;
+        let max_attacks = g.battle_max_attacks(*uid).kclamp(1, 5) as u8;
         units.push(Unit {
             tile: entry_tile[i],
             hp: if here { u.hp as i16 } else { 0 },
@@ -1514,20 +1542,20 @@ fn pose_layout(
             attacks: max_attacks,
             max_attacks,
             fort: if here {
-                u.fortify_turns.clamp(0, 2) as u8
+                u.fortify_turns.kclamp(0, 2) as u8
             } else {
                 0
             },
             flags,
             range: if spec.has_ranged_attack() {
-                g.unit_attack_range(*uid).clamp(1, 8) as u8
+                g.unit_attack_range(*uid).kclamp(1, 8) as u8
             } else {
                 1
             },
             class: class[i],
             acted: if here { u.acted } else { true },
         });
-        entry_hp.push(u.hp.clamp(1, 100) as i16);
+        entry_hp.push(u.hp.kclamp(1, 100) as i16);
     }
 
     // Ground: neighbours, rivers, footing; a neutral soldier or city is a
@@ -1601,7 +1629,7 @@ fn pose_layout(
             continue;
         };
         city_at[tile as usize] = cities.len() as u8;
-        let wound = (10.0 - f64::from(city.hp.clamp(0, 200)) / 20.0).round();
+        let wound = (10.0 - f64::from(city.hp.kclamp(0, 200)) / 20.0).round();
         cities.push(CitySpec {
             tile,
             strength: (g.city_strength(*id) + wound) as f32,
@@ -1630,10 +1658,10 @@ fn pose_layout(
     let mut heal = vec![[0u8; 2]; tiles];
     for (t, pos) in ground.iter().enumerate() {
         if let Some(uid) = rep_ours {
-            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).kclamp(0, 100) as u8;
         }
         if let Some(uid) = rep_theirs {
-            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+            heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).kclamp(0, 100) as u8;
         }
     }
 
@@ -1815,7 +1843,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             flags |= F_WALL_SUPPORTED;
         }
         let max_mp = (board.unit_max_moves(uid) * f64::from(MP)).round() as u16;
-        let max_attacks = board.battle_max_attacks(uid).clamp(1, 5) as u8;
+        let max_attacks = board.battle_max_attacks(uid).kclamp(1, 5) as u8;
         layout.units.push(Unit {
             tile,
             hp: 0,
@@ -1828,14 +1856,14 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
             fort: 0,
             flags,
             range: if spec.has_ranged_attack() {
-                board.unit_attack_range(uid).clamp(1, 8) as u8
+                board.unit_attack_range(uid).kclamp(1, 8) as u8
             } else {
                 1
             },
             class: class_idx,
             acted: true,
         });
-        layout.posed.entry_hp.push(u.hp.clamp(1, 100) as i16);
+        layout.posed.entry_hp.push(u.hp.kclamp(1, 100) as i16);
     }
 
     if layout.classes.len() > old_classes_len {
@@ -1876,7 +1904,7 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
         let first_extra = layout.ids[index];
         for (t, pos) in layout.ground.iter().enumerate() {
             layout.posed.board.heal[t][OURS as usize] =
-                board.unit_heal_rate_at(first_extra, *pos).clamp(0, 100) as u8;
+                board.unit_heal_rate_at(first_extra, *pos).kclamp(0, 100) as u8;
         }
     }
 
@@ -2067,7 +2095,7 @@ fn play_out_inner(
     capture_only: bool,
     min_captures: u32,
 ) -> Tally {
-    let max_round = max_round.clamp(1, HORIZON);
+    let max_round = max_round.kclamp(1, HORIZON);
     if posed.members == 0 && extra.is_none() {
         if capture_only || rollouts == 0 {
             return Tally {
@@ -2384,10 +2412,14 @@ fn body_kind(g: &Game, members: &[u32]) -> Option<Name> {
 
 /// Rollouts per candidate in the corps search's ranking; the corps it
 /// settles on is read with the full [`ROLLOUTS`].
-const SEARCH_ROLLOUTS: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEARCH_ROLLOUTS() -> u32 { crate::ai::knobs::u(1526, 24) }
 /// The corps search reads a candidate set in full once its quick reading is
 /// within this of the chance asked for.
-const SEARCH_MARGIN: f32 = 0.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEARCH_MARGIN() -> f32 { crate::ai::knobs::f32k(1525, 0.15) }
 
 /// The support units a reading counts: a Battering Ram works on walls under
 /// Medieval Walls, a Siege Tower under Renaissance Walls
@@ -2446,13 +2478,13 @@ fn support_turns(g: &Game, uid: u32, center: Pos) -> Option<u32> {
     let moves = g.unit_max_moves(uid).max(1.0);
     let walk_in = |tiles: i32| (f64::from(tiles.max(0)) / moves).ceil() as u32;
     let d = g.wdist(unit.pos, center);
-    if d <= GROUND_RADIUS {
+    if d <= GROUND_RADIUS() {
         return Some(walk_in(d - 1));
     }
-    let routes = routes_in_search(g, uid, center, &[unit.pos], (d + 1).min(ROUTE_REACH));
+    let routes = routes_in_search(g, uid, center, &[unit.pos], (d + 1).min(ROUTE_REACH()));
     let (cost, _) = routes.get(g, unit.pos)?;
     let to_edge = (f64::from(cost) / (moves * f64::from(MP))).ceil() as u32;
-    Some(to_edge + walk_in(GROUND_RADIUS - 1))
+    Some(to_edge + walk_in(GROUND_RADIUS() - 1))
 }
 
 /// The round at whose end our Battering Ram, and our Siege Tower, stand
@@ -2485,7 +2517,7 @@ fn support_rounds(
             .units
             .get(kind)
             .map_or(2.0, |spec| spec.moves.max(1.0));
-        let walk_in = (f64::from(GROUND_RADIUS - 1) / moves).ceil() as u32;
+        let walk_in = (f64::from(GROUND_RADIUS() - 1) / moves).ceil() as u32;
         let recruited = recruits
             .iter()
             .filter(|recruit| recruit.kind == name && recruit.count > 0)
@@ -2521,7 +2553,7 @@ fn spawn_recruits(
             && g.city_at(pos).is_none()
             && g.unit_ids_at(pos).is_empty()
     };
-    let mut spots: Vec<Pos> = [GROUND_RADIUS, GROUND_RADIUS - 1]
+    let mut spots: Vec<Pos> = [GROUND_RADIUS(), GROUND_RADIUS() - 1]
         .into_iter()
         .flat_map(|r| board.wring(center, r))
         .filter(|pos| free(board, *pos))
@@ -2577,7 +2609,7 @@ fn min_short_of_captures(base_p: f32, best_gain: f32, rollouts: u32) -> u32 {
     let runs = rollouts as f32;
     for c in 0..=rollouts {
         let gain = c as f32 / runs - base_p;
-        if gain >= SHORT_OF_GAIN && gain > best_gain {
+        if gain >= SHORT_OF_GAIN() && gain > best_gain {
             return c;
         }
     }
@@ -2601,7 +2633,7 @@ fn forecast_short_of(
     let center = g.cities.get(&cid)?.pos;
     if let Some(mut forecast) = cached_base {
         let base_p = forecast.p();
-        if base_p >= 1.0 || min_short_of_captures(base_p, 0.0, ROLLOUTS) > ROLLOUTS {
+        if base_p >= 1.0 || min_short_of_captures(base_p, 0.0, ROLLOUTS()) > ROLLOUTS() {
             forecast.short_of = Some(ShortOf::Nothing);
             return Some(forecast);
         }
@@ -2618,10 +2650,10 @@ fn forecast_short_of(
     let mut layout = pose_layout(g, pid, cid, members, hostiles, &[], arrive)?;
     layout.posed.support = support;
     let seed = seed_for(center, g.turn);
-    let base = play_out(&layout.posed, None, seed, ROLLOUTS, &[]);
+    let base = play_out(&layout.posed, None, seed, ROLLOUTS(), &[]);
     let mut forecast = base.forecast(&layout.posed);
     let base_p = base.p();
-    if base_p >= 1.0 || min_short_of_captures(base_p, 0.0, ROLLOUTS) > ROLLOUTS {
+    if base_p >= 1.0 || min_short_of_captures(base_p, 0.0, ROLLOUTS()) > ROLLOUTS() {
         forecast.short_of = Some(ShortOf::Nothing);
         return Some(forecast);
     }
@@ -2635,7 +2667,7 @@ fn forecast_short_of(
 /// [`HOPELESS_P`], and the city is not falling already.
 fn looks_hopeless(city: &City, forecast: &AssaultForecast) -> bool {
     let falling = city.wall_hp <= 0 && city.hp <= FALLING_CITY_HP;
-    !falling && forecast.gathered() && forecast.p() < HOPELESS_P
+    !falling && forecast.gathered() && forecast.p() < HOPELESS_P()
 }
 
 fn probe_short_of_extras(
@@ -2673,13 +2705,13 @@ fn probe_short_of_extras(
         });
         let count = members.len() as i64;
         let mean = ((sx / count) as i32, (sy / count) as i32);
-        g.wring(center, GROUND_RADIUS)
+        g.wring(center, GROUND_RADIUS())
             .into_iter()
             .min_by_key(|pos| (g.wdist(*pos, mean), *pos))
             .unwrap_or(center)
     };
     let mut spots: Vec<Pos> = g
-        .wring(center, GROUND_RADIUS - 1)
+        .wring(center, GROUND_RADIUS() - 1)
         .into_iter()
         .filter(|pos| {
             g.map
@@ -2710,26 +2742,26 @@ fn probe_short_of_extras(
     rounds.sort_unstable();
     let with_the_force = rounds.get(rounds.len() / 2).copied().unwrap_or(0);
     let mut short_of = (ShortOf::Nothing, 0.0f32);
-    let mut need_cap = min_short_of_captures(base_p, 0.0, ROLLOUTS);
+    let mut need_cap = min_short_of_captures(base_p, 0.0, ROLLOUTS());
     for &(what, i) in &posed.extras {
-        if need_cap > ROLLOUTS {
+        if need_cap > ROLLOUTS() {
             break;
         }
         let tally = play_out_inner(
             posed,
             Some((i, with_the_force)),
             seed,
-            ROLLOUTS,
+            ROLLOUTS(),
             &[],
             HORIZON,
             true,
             need_cap,
         );
-        if tally.runs == ROLLOUTS {
+        if tally.runs == ROLLOUTS() {
             let gain = tally.p() - base_p;
-            if gain >= SHORT_OF_GAIN && gain > short_of.1 {
+            if gain >= SHORT_OF_GAIN() && gain > short_of.1 {
                 short_of = (what, gain);
-                need_cap = min_short_of_captures(base_p, short_of.1, ROLLOUTS);
+                need_cap = min_short_of_captures(base_p, short_of.1, ROLLOUTS());
             }
         }
     }
@@ -2921,7 +2953,7 @@ impl AdvancedAi {
             )?
         } else {
             forecast_curve(
-                board, pid, city, &members, &hostiles, &arrive, support, ROLLOUTS,
+                board, pid, city, &members, &hostiles, &arrive, support, ROLLOUTS(),
             )?
         };
         let mut frame = self.assault_forecast_frame.borrow_mut();
@@ -3036,7 +3068,7 @@ impl AdvancedAi {
         goal: CorpsGoal<'_>,
     ) -> CorpsSearch {
         let want_p = goal.want_p;
-        let horizon = goal.horizon.clamp(1, HORIZON);
+        let horizon = goal.horizon.kclamp(1, HORIZON);
         let Some(target) = g.cities.get(&city).filter(|city| city.owner != pid) else {
             return CorpsSearch {
                 reached: false,
@@ -3058,7 +3090,7 @@ impl AdvancedAi {
                         board.units.get(uid).is_some_and(|unit| {
                             unit.owner == pid
                                 && unit.kind == name
-                                && board.wdist(unit.pos, center) <= ROUTE_REACH
+                                && board.wdist(unit.pos, center) <= ROUTE_REACH()
                         })
                     })
                     .min_by_key(|uid| (board.wdist(board.units[uid].pos, center), *uid))
@@ -3103,10 +3135,10 @@ impl AdvancedAi {
         } else {
             CorpsPoseCache::new(board, pid, city, &supports, &hostiles)
         };
-        let mut soldiers_buf: Vec<u32> = Vec::with_capacity(MAX_MEMBERS);
-        let mut set_buf: Vec<u32> = Vec::with_capacity(MAX_MEMBERS + supports.len());
+        let mut soldiers_buf: Vec<u32> = Vec::with_capacity(MAX_MEMBERS());
+        let mut set_buf: Vec<u32> = Vec::with_capacity(MAX_MEMBERS() + supports.len());
         while !left.is_empty()
-            && chosen.iter().filter(|uid| fighters.contains(uid)).count() < MAX_MEMBERS
+            && chosen.iter().filter(|uid| fighters.contains(uid)).count() < MAX_MEMBERS()
         {
             let mut pick: Option<(f32, f64, i32, u32, usize)> = None;
             for (k, uid) in left.iter().enumerate() {
@@ -3124,7 +3156,7 @@ impl AdvancedAi {
                 let cost = board.rules.units[unit.kind].cost;
                 let near = -board.wdist(unit.pos, center);
                 let min_cap = pick.map_or(0, |(bp, bc, bn, bu, _)| {
-                    let bp_cap = (bp * SEARCH_ROLLOUTS as f32).round() as u32;
+                    let bp_cap = (bp * SEARCH_ROLLOUTS() as f32).round() as u32;
                     let tie_wins = (cost, near, std::cmp::Reverse(*uid))
                         .partial_cmp(&(bc, bn, std::cmp::Reverse(bu)))
                         .is_some_and(|o| o == std::cmp::Ordering::Greater);
@@ -3143,13 +3175,13 @@ impl AdvancedAi {
                             &posed,
                             None,
                             seed,
-                            SEARCH_ROLLOUTS,
+                            SEARCH_ROLLOUTS(),
                             goal.air_volleys,
                             horizon,
                             true,
                             min_cap,
                         );
-                        if tally.runs == SEARCH_ROLLOUTS {
+                        if tally.runs == SEARCH_ROLLOUTS() {
                             tally.forecast(&posed).within(horizon)
                         } else {
                             // Aborted early because this candidate could not
@@ -3176,8 +3208,8 @@ impl AdvancedAi {
             };
             chosen.push(left.remove(k));
             let last = left.is_empty()
-                || chosen.iter().filter(|uid| fighters.contains(uid)).count() >= MAX_MEMBERS;
-            if quick + SEARCH_MARGIN < want_p && !last {
+                || chosen.iter().filter(|uid| fighters.contains(uid)).count() >= MAX_MEMBERS();
+            if quick + SEARCH_MARGIN() < want_p && !last {
                 continue;
             }
             soldiers_buf.clear();
@@ -3194,7 +3226,7 @@ impl AdvancedAi {
                 break;
             };
             posed.support = cache.support_rounds_for(&chosen);
-            let full = play_out(&posed, None, seed, ROLLOUTS, goal.air_volleys).forecast(&posed);
+            let full = play_out(&posed, None, seed, ROLLOUTS(), goal.air_volleys).forecast(&posed);
             let corps = AssaultCorps {
                 members: chosen.clone(),
                 forecast: full,
@@ -3315,7 +3347,7 @@ impl AdvancedAi {
             "Siege of {} stands down: the forecast reads it hopeless", name;
             "siege-goes-on-the-forecast: {} gathered assessments in a row under {:.0}% within {HORIZON} turns \
              that no one more taker, breaker or body lifts (now {:.0}%, {} members); down for {HOPELESS_STAND_DOWN_TURNS} turns",
-            hopeless_streak(), HOPELESS_P * 100.0, forecast.p() * 100.0, forecast.members();
+            hopeless_streak(), HOPELESS_P() * 100.0, forecast.p() * 100.0, forecast.members();
             pos);
         true
     }
@@ -3452,15 +3484,15 @@ mod corps_cache_parity_tests {
             assert_eq!(actual.board.city_ranged, expected.board.city_ranged);
 
             for air in [&[][..], &volleys[..]] {
-                let full_expected = play_out(&expected, None, seed, SEARCH_ROLLOUTS, air);
-                let full_actual = play_out(&actual, None, seed, SEARCH_ROLLOUTS, air);
+                let full_expected = play_out(&expected, None, seed, SEARCH_ROLLOUTS(), air);
+                let full_actual = play_out(&actual, None, seed, SEARCH_ROLLOUTS(), air);
                 assert_eq!(
                     full_actual.forecast(&actual),
                     full_expected.forecast(&expected)
                 );
                 for horizon in [1, 4, 7, 10, HORIZON] {
                     let quick =
-                        play_out_inner(&actual, None, seed, SEARCH_ROLLOUTS, air, horizon, true, 0);
+                        play_out_inner(&actual, None, seed, SEARCH_ROLLOUTS(), air, horizon, true, 0);
                     assert_eq!(
                         quick.forecast(&actual).within(horizon).to_bits(),
                         full_expected.forecast(&expected).within(horizon).to_bits(),
@@ -3541,7 +3573,7 @@ mod corps_cache_parity_tests {
                 forecast_short_of(&g, 0, target, &members, &hostiles, &empty, [NEVER; 2], None)
                     .expect("uncached short_of");
             let base = forecast_curve(
-                &g, 0, target, &members, &hostiles, &empty, [NEVER; 2], ROLLOUTS,
+                &g, 0, target, &members, &hostiles, &empty, [NEVER; 2], ROLLOUTS(),
             )
             .expect("curve");
             let from_cached = forecast_short_of(

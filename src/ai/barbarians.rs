@@ -16,12 +16,16 @@
 //! Methods the rest of `ai` calls are `pub(super)`, the same reach a private
 //! method of `ai` had; the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// `opening-defense-spares-the-holy-site`: a capital attacked within this
 /// many turns lets the opening defense take its Holy Site's queue again.
 /// The same window `religion-seat-founds-first` reads before it places one.
-const HOLY_SITE_HOLD_QUIET_TURNS: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLY_SITE_HOLD_QUIET_TURNS() -> u32 { crate::ai::knobs::u(834, 4) }
 
 impl BasicAi {
     pub(super) fn opening_barbarian_defense_item(
@@ -115,7 +119,7 @@ impl BasicAi {
             return false;
         }
         let recently_hit = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= HOLY_SITE_HOLD_QUIET_TURNS;
+            && g.turn.saturating_sub(city.last_attacked) <= HOLY_SITE_HOLD_QUIET_TURNS();
         !recently_hit && self.barbarian_local_defenders_for_controller(g, pid, cid) >= 1
     }
 
@@ -189,9 +193,9 @@ impl BasicAi {
         {
             // Inside `settle-sooner` a due Settler lowers the ceiling to two.
             // See `ai/raid_yields_to_a_due_settler.rs`.
-            raiders.clamp(1, self.raid_body_ceiling(g, pid, cid, raiders))
+            raiders.kclamp(1, self.raid_body_ceiling(g, pid, cid, raiders))
         } else {
-            raiders.clamp(1, 2)
+            raiders.kclamp(1, 2)
         };
         wanted.saturating_sub(self.barbarian_local_defenders_for_controller(g, pid, cid))
     }

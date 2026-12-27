@@ -61,14 +61,20 @@ use std::collections::VecDeque;
 /// The longest a replacement eye may take and still keep or take a queue, in
 /// standard turns (10 Online): `DUEL_SCOUT_MAX_STANDARD`'s bound. The claims
 /// the governor displaced were a median 3.2 turns from done or less.
-pub(super) const LAND_EYE_MAX_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LAND_EYE_MAX_STANDARD() -> u32 { crate::ai::knobs::u(885, 15) }
 /// Standard turns between two working-queue claims (10 Online): an eye lost
 /// at once is replaced, not streamed.
-pub(super) const LAND_EYE_CLAIM_GAP_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LAND_EYE_CLAIM_GAP_STANDARD() -> u32 { crate::ai::knobs::u(884, 15) }
 /// The fewest unseen tiles beside walkable charted ground that are worth a
 /// unit: one sight disk's rim. A single tile behind a mountain is not a
 /// frontier, and it would ask for a new Scout every gap for the whole game.
-pub(super) const LAND_EYE_MIN_FOG: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LAND_EYE_MIN_FOG() -> usize { crate::ai::knobs::z(886, 6) }
 /// The per-city claim key (`queue_claim_open`).
 const LAND_EYE_CLAIM: &str = "land-eye";
 
@@ -114,7 +120,7 @@ impl AdvancedAi {
             && Self::land_eye_city_is_safe(g, plan, cid)
             && Self::production_commitment_is_legal(g, pid, cid, item)
             && Self::land_eye_launch_turns(g, pid, cid, item)
-                <= f64::from(g.standard_duration(LAND_EYE_MAX_STANDARD))
+                <= f64::from(g.standard_duration(LAND_EYE_MAX_STANDARD()))
             && !(self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             && !self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
     }
@@ -208,7 +214,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let gap = g.standard_duration(LAND_EYE_CLAIM_GAP_STANDARD);
+        let gap = g.standard_duration(LAND_EYE_CLAIM_GAP_STANDARD());
         if g.turn < g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
             || !self.base.recon_is_the_missing_arm(g, pid)
             || Self::duel_land_recon_fielded(g, pid)
@@ -221,8 +227,8 @@ impl AdvancedAi {
         {
             return;
         }
-        let fog = Self::land_fog_within_a_walk(g, pid, LAND_EYE_MIN_FOG);
-        if fog < LAND_EYE_MIN_FOG {
+        let fog = Self::land_fog_within_a_walk(g, pid, LAND_EYE_MIN_FOG());
+        if fog < LAND_EYE_MIN_FOG() {
             return;
         }
         let claim = g
@@ -256,7 +262,7 @@ impl AdvancedAi {
         let Some((turns, city, item)) = claim else {
             return;
         };
-        if turns > f64::from(g.standard_duration(LAND_EYE_MAX_STANDARD)) {
+        if turns > f64::from(g.standard_duration(LAND_EYE_MAX_STANDARD())) {
             return;
         }
         let displaced = g.cities[&city]

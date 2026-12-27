@@ -21,7 +21,9 @@ use super::{Action, AdvancedAi, Game};
 use crate::game::SpyMission;
 
 /// The least chance to succeed worth the Spy: about one in ten is lost at these odds.
-const STEAL_ODDS: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STEAL_ODDS() -> f64 { crate::ai::knobs::f(1676, 0.6) }
 
 /// What a waiting Spy takes, dearest first.
 const STEALS: [&str; 3] = ["steal_tech_boost", "great_work_heist", "siphon_funds"];
@@ -60,7 +62,7 @@ impl AdvancedAi {
                 started: g.turn,
                 ends: g.turn,
             };
-            (g.spy_success_chance(spy, &theft) >= STEAL_ODDS).then_some(action)
+            (g.spy_success_chance(spy, &theft) >= STEAL_ODDS()).then_some(action)
         })
     }
 }

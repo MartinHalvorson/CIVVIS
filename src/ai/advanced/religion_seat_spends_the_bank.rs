@@ -30,7 +30,9 @@ use super::*;
 /// The bank, in Apostle prices, at which the corps caps stop binding. Two: one
 /// is what `religion-seat-fields-apostles` saves toward, so a second is Faith
 /// the capped corps has no use for.
-pub(super) const DEEP_BANK_APOSTLES: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DEEP_BANK_APOSTLES() -> f64 { crate::ai::knobs::f(417, 2.0) }
 
 impl AdvancedAi {
     /// Whether the gene lifts the corps caps this turn. See the module.
@@ -47,7 +49,7 @@ impl AdvancedAi {
             && g.players[pid].religion.as_deref() == Some(religion)
             && self
                 .religion_seat_apostle_price(g, pid, religion)
-                .is_some_and(|price| g.players[pid].faith >= DEEP_BANK_APOSTLES * price)
+                .is_some_and(|price| g.players[pid].faith >= DEEP_BANK_APOSTLES() * price)
     }
 }
 

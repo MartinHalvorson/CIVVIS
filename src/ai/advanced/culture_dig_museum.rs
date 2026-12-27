@@ -30,7 +30,9 @@ use crate::name::Name;
 
 /// Enough to break the Museums' exact tie, and to move the Museum ahead of an
 /// ordinary building in the same city, without outbidding a district.
-pub(super) const DIG_MUSEUM_BONUS: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIG_MUSEUM_BONUS() -> f64 { crate::ai::knobs::f(449, 300.0) }
 
 impl AdvancedAi {
     /// Whether the gene acts for this seat now: on, an active Culture target,
@@ -52,7 +54,7 @@ impl AdvancedAi {
         {
             let wanted = self.dig_museums_wanted(g, pid);
             return if crate::ai::BasicAi::dig_museums_owned(g, pid) < wanted {
-                DIG_MUSEUM_BONUS
+                DIG_MUSEUM_BONUS()
             } else {
                 0.0
             };
@@ -63,7 +65,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        DIG_MUSEUM_BONUS
+        DIG_MUSEUM_BONUS()
     }
 }
 

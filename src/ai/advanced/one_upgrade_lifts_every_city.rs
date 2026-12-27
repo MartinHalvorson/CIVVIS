@@ -61,11 +61,15 @@ use super::*;
 mod funding;
 mod native_frontier_archer;
 
-const MAX_HELD_UPGRADE_GOLD: f64 = 250.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_HELD_UPGRADE_GOLD() -> f64 { crate::ai::knobs::f(977, 250.0) }
 
 /// Strength one upgrade must add to every city's defence or ranged strike
 /// before it goes ahead of the treasury floor.
-pub(crate) const CITY_LIFT_MIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CITY_LIFT_MIN() -> f64 { crate::ai::knobs::f(297, 5.0) }
 
 /// What one upgrade adds to every city of its owner: above the best melee
 /// strength the seat has owned (defence) and above its best ranged strength
@@ -99,7 +103,7 @@ impl CityLift {
     }
 
     pub(super) fn qualifies(self) -> bool {
-        self.defence >= CITY_LIFT_MIN || self.strike >= CITY_LIFT_MIN
+        self.defence >= CITY_LIFT_MIN() || self.strike >= CITY_LIFT_MIN()
     }
 
     fn total(self) -> f64 {
@@ -161,7 +165,7 @@ impl AdvancedAi {
             let Some((target, gold, resources)) = g.unit_gold_upgrade_offer(pid, uid) else {
                 continue;
             };
-            if gold > MAX_HELD_UPGRADE_GOLD {
+            if gold > MAX_HELD_UPGRADE_GOLD() {
                 continue;
             }
             if g.rules.units[target].class != "military" {

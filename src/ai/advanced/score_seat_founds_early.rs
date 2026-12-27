@@ -76,9 +76,13 @@ use super::*;
 
 /// Standard turns of a Settler's walk before a Score seat stops chasing its
 /// ranked site: 8 at Online, the median walk of the three fastest games.
-pub(super) const SCORE_FOUNDS_EARLY_PATIENCE_STANDARD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_FOUNDS_EARLY_PATIENCE_STANDARD() -> u32 { crate::ai::knobs::u(1481, 10) }
 /// The early window, in standard turns: 80 at Online.
-pub(super) const SCORE_FOUNDS_EARLY_UNTIL_STANDARD: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_FOUNDS_EARLY_UNTIL_STANDARD() -> u32 { crate::ai::knobs::u(1482, 120) }
 
 impl AdvancedAi {
     /// The gene is on and the seat's victory target is not Domination. See
@@ -98,7 +102,7 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<bool> {
         if !self.score_seat_founds_early_on(g)
-            || g.turn > g.standard_duration(SCORE_FOUNDS_EARLY_UNTIL_STANDARD)
+            || g.turn > g.standard_duration(SCORE_FOUNDS_EARLY_UNTIL_STANDARD())
         {
             return None;
         }
@@ -113,7 +117,7 @@ impl AdvancedAi {
         let started = *self.settler_walk_started.entry(uid).or_insert(g.turn);
         let walked = g.turn.saturating_sub(started);
         let patience = g
-            .standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD)
+            .standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD())
             .max(1);
         let homeward = self.early_settler_homeward_target(g, uid).is_some();
         if walked < patience && !homeward {
@@ -207,7 +211,7 @@ impl AdvancedAi {
         if past_deadline && (next == site || !self.walk_enters_recent_raider_reach(g, here, next)) {
             return None;
         }
-        let reach = self.barbarian_reach(g, pid, here, super::civilian_safety::REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, here, super::civilian_safety::REACH_SCAN_RADIUS());
         if !reach.covers_from_fog(g, next) {
             return None;
         }

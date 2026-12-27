@@ -2,8 +2,12 @@
 
 use super::*;
 
-const OPENING_BOMBER_CAP: usize = 2;
-const HOME_APPROACH_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OPENING_BOMBER_CAP() -> usize { crate::ai::knobs::z(1127, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOME_APPROACH_RADIUS() -> i32 { crate::ai::knobs::i(837, 5) }
 
 impl AdvancedAi {
     /// The Ottomans declared on Whakarewarewa with four Bombers and an
@@ -66,7 +70,7 @@ impl AdvancedAi {
                 && g.wdist(unit.pos, target) <= 5
                 && home.is_none_or(|home| g.wdist(unit.pos, home) > 3)
                 && g.route_distance(*uid, target, 2).is_some_and(|steps| {
-                    steps as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS * spec.moves.max(1.0)
+                    steps as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS() * spec.moves.max(1.0)
                 })
         });
         if !nearby_taker {
@@ -90,7 +94,7 @@ impl AdvancedAi {
         wing.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
         // Rank spent bombers too. A second frame must not claim the other
         // half just because the first half has already flown this turn.
-        let cap = (wing.len() / 2).min(OPENING_BOMBER_CAP);
+        let cap = (wing.len() / 2).min(OPENING_BOMBER_CAP());
         let mut local_plan = plan.clone();
         local_plan.target_city = Some(cid);
         let mut denied = Vec::new();
@@ -173,7 +177,7 @@ impl AdvancedAi {
         if defenders.is_empty() {
             return false;
         }
-        if home.is_some_and(|at| g.wdist(at, target) <= HOME_APPROACH_RADIUS) {
+        if home.is_some_and(|at| g.wdist(at, target) <= HOME_APPROACH_RADIUS()) {
             return true;
         }
         let mut after = g.speculative_clone();

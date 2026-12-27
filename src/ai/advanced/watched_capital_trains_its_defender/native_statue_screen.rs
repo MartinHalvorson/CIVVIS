@@ -4,10 +4,18 @@ use super::*;
 
 const REACH: i32 = 4;
 const MAX_DRY_STEPS: u8 = 5;
-const REARM_TURNS: f64 = 3.0;
-const ATTACKER_POWER_EDGE: f64 = 1.4;
-const ARMOR_MATCHUP: f64 = 10.0;
-const COUNTER_STRENGTH_SLACK: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REARM_TURNS() -> f64 { crate::ai::knobs::f(1340, 3.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ATTACKER_POWER_EDGE() -> f64 { crate::ai::knobs::f(72, 1.4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ARMOR_MATCHUP() -> f64 { crate::ai::knobs::f(63, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COUNTER_STRENGTH_SLACK() -> f64 { crate::ai::knobs::f(359, 20.0) }
 
 impl AdvancedAi {
     /// Maya's turn-136 Statue had a 12-turn quote and a three-turn Pike and
@@ -64,7 +72,7 @@ impl AdvancedAi {
         let capital_strength = *g.observed_city_strength.get(&capital)?;
         let our_power = *g.observed_military_power.get(&pid)?;
         if !wonder_turns.is_finite()
-            || wonder_turns <= REARM_TURNS + 1.0
+            || wonder_turns <= REARM_TURNS() + 1.0
             || !capital_strength.is_finite()
             || capital_strength <= 0.0
             || !our_power.is_finite()
@@ -79,7 +87,7 @@ impl AdvancedAi {
                 && spec.promotion_class == "anti_cavalry"
                 && spec.is_melee_capable()
                 && spec.domain.as_deref().is_none_or(|domain| domain == "land"))
-            .then_some(spec.strength + ARMOR_MATCHUP)
+            .then_some(spec.strength + ARMOR_MATCHUP())
         };
         let armor_threat = g
             .players
@@ -95,7 +103,7 @@ impl AdvancedAi {
                     && !g.are_allied(pid, r.id)
                     && g.peace_treaty_until(pid, r.id).is_none()
                     && g.observed_military_power.get(&r.id).is_some_and(|power| {
-                        power.is_finite() && *power >= our_power * ATTACKER_POWER_EDGE
+                        power.is_finite() && *power >= our_power * ATTACKER_POWER_EDGE()
                     })
             })
             .filter_map(|r| {
@@ -143,7 +151,7 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))?;
         let (rival, armor) = armor_threat;
-        let enough = |strength| strength >= (armor - COUNTER_STRENGTH_SLACK).max(capital_strength);
+        let enough = |strength| strength >= (armor - COUNTER_STRENGTH_SLACK()).max(capital_strength);
         if g.units.values().any(|u| {
             u.owner == pid
                 && u.hp >= 65
@@ -163,7 +171,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(capital, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= REARM_TURNS
+                    && turns <= REARM_TURNS()
                     && g.can_produce(pid, capital, &item))
                 .then_some((unit, strength, turns))
             })

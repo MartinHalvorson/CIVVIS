@@ -93,19 +93,27 @@ use super::*;
 
 /// The longest a claimed Monument may take, in standard turns (ten live turns
 /// at Online).
-pub(crate) const MONUMENT_MAX_STANDARD: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MONUMENT_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1055, 20) }
 
 /// Cities standing (not settlers on the road) before a city stops for its
 /// Monument.
-pub(crate) const MONUMENT_MIN_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MONUMENT_MIN_CITIES() -> usize { crate::ai::knobs::z(1056, 2) }
 
 /// Version two: an at-war major's soldier this close to a city holds its
 /// Monument claim.
-pub(crate) const MONUMENT_THREAT_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MONUMENT_THREAT_RADIUS() -> i32 { crate::ai::knobs::i(1057, 6) }
 
 /// `science-seat-monuments`: the city count from which a Science seat claims.
 /// The early Settler floor and the first Campus come first in the opening.
-pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCIENCE_MONUMENT_MIN_CITIES() -> usize { crate::ai::knobs::z(1459, 3) }
 
 /// Which Monument claim contract applies to this seat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,9 +165,9 @@ impl AdvancedAi {
             MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
         );
         let min_cities = if science_like {
-            SCIENCE_MONUMENT_MIN_CITIES
+            SCIENCE_MONUMENT_MIN_CITIES()
         } else {
-            MONUMENT_MIN_CITIES
+            MONUMENT_MIN_CITIES()
         };
         let city = g.cities.get(&cid)?;
         if city.owner != pid
@@ -176,7 +184,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD()) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene claims
@@ -209,7 +217,7 @@ impl AdvancedAi {
                 && g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military" && spec.domain.as_deref() != Some("air")
                 })
-                && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS
+                && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS()
         })
     }
 

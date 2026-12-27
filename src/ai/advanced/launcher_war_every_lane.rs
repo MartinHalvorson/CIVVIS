@@ -48,10 +48,14 @@ use super::*;
 /// seat's launcher war needs. A war's grievances cost Favor, and the claims
 /// in the 10-16 point band are bought with it. Live 022405Z declared at 1.43x
 /// on the racer that won.
-pub(crate) const DIPLOMATIC_LAUNCHER_EDGE: f64 = 1.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DIPLOMATIC_LAUNCHER_EDGE() -> f64 { crate::ai::knobs::f(452, 1.4) }
 /// The same for the other lanes but Domination, which keeps
 /// `LAUNCHER_WAR_EDGE` (0.8).
-pub(crate) const LANE_LAUNCHER_EDGE: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LANE_LAUNCHER_EDGE() -> f64 { crate::ai::knobs::f(891, 1.2) }
 
 impl AdvancedAi {
     /// The edge this seat's launcher counter needs over the racer's steady
@@ -59,9 +63,9 @@ impl AdvancedAi {
     /// [`LANE_LAUNCHER_EDGE`].
     pub(super) fn lane_launcher_edge(&self, g: &Game) -> f64 {
         if self.active_victory_target(g) == Some(VictoryTarget::Diplomacy) {
-            DIPLOMATIC_LAUNCHER_EDGE
+            DIPLOMATIC_LAUNCHER_EDGE()
         } else {
-            LANE_LAUNCHER_EDGE
+            LANE_LAUNCHER_EDGE()
         }
     }
 
@@ -91,7 +95,7 @@ impl AdvancedAi {
     /// 050026Z (5.2x Scythia's power at 175, its Moon landed) left no line
     /// naming the gate that held it.
     fn journal_launcher_gate(&self, g: &Game, pid: usize, lead: usize) {
-        if lead < super::launcher_war::LAUNCHER_WAR_STAGES
+        if lead < super::launcher_war::LAUNCHER_WAR_STAGES()
             || !self.journal().wants(crate::reasoning::Level::Detail)
         {
             return;

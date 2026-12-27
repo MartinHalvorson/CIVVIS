@@ -23,24 +23,36 @@ use crate::Pos;
 /// The coast credit the historical score and the global prefilter already
 /// carry.  Matching it lets the screen price the missing final-score term,
 /// rather than inventing a new scale.
-const COASTAL_CITY_SITE_BASE: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COASTAL_CITY_SITE_BASE() -> f64 { crate::ai::knobs::f(325, 6.0) }
 /// One water resource adjacent to the best prospective Harbor plot is worth
 /// one additional site point in version 2.
-const COASTAL_RESOURCE_SITE_VALUE: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COASTAL_RESOURCE_SITE_VALUE() -> f64 { crate::ai::knobs::f(331, 1.0) }
 /// A hex has at most six neighbours; state the cap so the score stays bounded
 /// if the local port search changes shape later.
-const COASTAL_RESOURCE_SITE_CAP: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COASTAL_RESOURCE_SITE_CAP() -> f64 { crate::ai::knobs::f(330, 6.0) }
 /// The capital plus its first three expansions are the opening settlement
 /// window. Later cities still price water through their housing forecast, but
 /// may reasonably take specialized dry land.
-const EARLY_WATER_PRIORITY_CITY_LIMIT: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_WATER_PRIORITY_CITY_LIMIT() -> usize { crate::ai::knobs::z(551, 4) }
 /// A dry opening city that can immediately buy its Granary is viable, but
 /// still starts behind a water-backed site.
-const EARLY_DRY_SITE_GRANARY_READY_PENALTY: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_DRY_SITE_GRANARY_READY_PENALTY() -> f64 { crate::ai::knobs::f(537, 6.0) }
 /// Without an immediate Granary, dry land begins at only two Housing and is a
 /// much weaker opening fallback. This remains a score penalty, not a veto:
 /// exceptional yields or safety can still justify it when the map demands it.
-const EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY() -> f64 { crate::ai::knobs::f(538, 20.0) }
 
 impl AdvancedAi {
     /// One version of the coastal-city family plays at a time.
@@ -62,14 +74,14 @@ impl AdvancedAi {
     /// otherwise whether the Granary is affordable (`None` inside when no
     /// Granary can be bought). Part of the settlement atlas's key.
     pub(super) fn early_city_water_inputs(g: &Game, pid: usize) -> Option<Option<bool>> {
-        (g.player_city_ids(pid).len() < EARLY_WATER_PRIORITY_CITY_LIMIT).then(|| {
+        (g.player_city_ids(pid).len() < EARLY_WATER_PRIORITY_CITY_LIMIT()).then(|| {
             g.new_city_granary_gold_purchase_cost(pid)
                 .map(|price| g.players[pid].gold + f64::EPSILON >= price)
         })
     }
 
     pub(super) fn early_city_water_adjustment(g: &Game, pid: usize, pos: Pos) -> f64 {
-        if g.player_city_ids(pid).len() >= EARLY_WATER_PRIORITY_CITY_LIMIT {
+        if g.player_city_ids(pid).len() >= EARLY_WATER_PRIORITY_CITY_LIMIT() {
             return 0.0;
         }
         let (fresh, coastal) = g.city_site_water(pid, pos);
@@ -78,9 +90,9 @@ impl AdvancedAi {
         }
         match g.new_city_granary_gold_purchase_cost(pid) {
             Some(price) if g.players[pid].gold + f64::EPSILON >= price => {
-                -EARLY_DRY_SITE_GRANARY_READY_PENALTY
+                -EARLY_DRY_SITE_GRANARY_READY_PENALTY()
             }
-            _ => -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY,
+            _ => -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY(),
         }
     }
 
@@ -139,7 +151,7 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        COASTAL_CITY_SITE_BASE + resource
+        COASTAL_CITY_SITE_BASE() + resource
     }
 
     pub(super) fn coastal_city_site_bonus(&self, g: &Game, pos: Pos, positions: &[Pos]) -> f64 {
@@ -151,7 +163,7 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        COASTAL_CITY_SITE_BASE + resource
+        COASTAL_CITY_SITE_BASE() + resource
     }
 
     #[inline]
@@ -190,7 +202,7 @@ impl AdvancedAi {
                 best = best.max(Self::coastal_tile_water_resources(g, idx, tiles, tables));
             }
         }
-        (best * COASTAL_RESOURCE_SITE_VALUE).min(COASTAL_RESOURCE_SITE_CAP)
+        (best * COASTAL_RESOURCE_SITE_VALUE()).min(COASTAL_RESOURCE_SITE_CAP())
     }
 
     /// Version 2's resource refinement, using the same `is_water &&
@@ -213,7 +225,7 @@ impl AdvancedAi {
                     .count() as f64
             })
             .fold(0.0, f64::max);
-        (best * COASTAL_RESOURCE_SITE_VALUE).min(COASTAL_RESOURCE_SITE_CAP)
+        (best * COASTAL_RESOURCE_SITE_VALUE()).min(COASTAL_RESOURCE_SITE_CAP())
     }
 
     /// The amount the global prefilter must add so it orders sites as the
@@ -249,15 +261,15 @@ impl AdvancedAi {
                     }
                 }
             });
-            (best * COASTAL_RESOURCE_SITE_VALUE).min(COASTAL_RESOURCE_SITE_CAP)
+            (best * COASTAL_RESOURCE_SITE_VALUE()).min(COASTAL_RESOURCE_SITE_CAP())
         } else {
             0.0
         };
-        let family_value = COASTAL_CITY_SITE_BASE + resource;
+        let family_value = COASTAL_CITY_SITE_BASE() + resource;
         let existing_coast_credit = if Self::settlement_prefilter_has_fresh_water(g, pid, pos) {
             0.0
         } else {
-            COASTAL_CITY_SITE_BASE
+            COASTAL_CITY_SITE_BASE()
         };
         family_value - existing_coast_credit
     }
@@ -317,7 +329,7 @@ mod tests {
         assert_eq!(unavailable.new_city_granary_gold_purchase_cost(0), None);
         assert_close(
             AdvancedAi::early_city_water_adjustment(&unavailable, 0, center),
-            -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY,
+            -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY(),
         );
 
         let mut ready = unavailable.clone();
@@ -328,24 +340,24 @@ mod tests {
         ready.players[0].gold = price - 0.1;
         assert_close(
             AdvancedAi::early_city_water_adjustment(&ready, 0, center),
-            -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY,
+            -EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY(),
         );
         ready.players[0].gold = price;
         assert_close(
             AdvancedAi::early_city_water_adjustment(&ready, 0, center),
-            -EARLY_DRY_SITE_GRANARY_READY_PENALTY,
+            -EARLY_DRY_SITE_GRANARY_READY_PENALTY(),
         );
 
         let ai = AdvancedAi::new();
         assert_close(
             ai.settlement_static_value_uncached(&ready, 0, center)
                 - ai.settlement_static_value_uncached(&unavailable, 0, center),
-            EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY - EARLY_DRY_SITE_GRANARY_READY_PENALTY,
+            EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY() - EARLY_DRY_SITE_GRANARY_READY_PENALTY(),
         );
         assert_close(
             ai.settlement_prefilter_score_for(&ready, 0, center)
                 - ai.settlement_prefilter_score_for(&unavailable, 0, center),
-            EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY - EARLY_DRY_SITE_GRANARY_READY_PENALTY,
+            EARLY_DRY_SITE_GRANARY_UNAVAILABLE_PENALTY() - EARLY_DRY_SITE_GRANARY_READY_PENALTY(),
         );
         let mut founded = ready.clone();
         let settler = founded.spawn_test_unit("settler", 0, center);

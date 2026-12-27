@@ -54,7 +54,9 @@ use crate::think;
 
 /// Turns since a city was last attacked under which it keeps its queue (the
 /// Science Plaza claim's memory).
-const KRISTINA_PLAZA_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn KRISTINA_PLAZA_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(880, 4) }
 
 /// Sweden's Plaza tiers, in order. A Plaza already holding the Audience
 /// Chamber or the Warlord's Throne cannot take the Hall and goes straight to
@@ -119,7 +121,7 @@ impl AdvancedAi {
     fn kristina_plaza_may_claim(&self, g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= KRISTINA_PLAZA_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= KRISTINA_PLAZA_ATTACK_MEMORY();
         plan.threatened_city != Some(cid)
             && !attacked
             && city.queue.first().is_none_or(|head| {

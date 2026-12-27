@@ -97,11 +97,15 @@ use crate::Pos;
 /// guard at 40 is still a body a raider must break before the Settler is
 /// exposed, and a fresh Warrior taking a Slinger's reply (about 16) stays
 /// well above it.
-pub(super) const GUARD_STRIKE_MIN_HP_AFTER: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn GUARD_STRIKE_MIN_HP_AFTER() -> f64 { crate::ai::knobs::f(780, 40.0) }
 /// A non-lethal swing must deal this many times what it takes. A Warrior on a
 /// Slinger deals ~55 for ~16; a Warrior on a full-health Warrior deals 30 for
 /// 30 and is refused.
-pub(super) const GUARD_STRIKE_TRADE_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn GUARD_STRIKE_TRADE_RATIO() -> f64 { crate::ai::knobs::f(781, 1.5) }
 
 impl AdvancedAi {
     /// `guard-breaks-the-pin`: the guard standing on its Settler's tile
@@ -138,7 +142,7 @@ impl AdvancedAi {
             .city_at(settler_pos)
             .is_some_and(|city| g.cities[&city].owner == pid);
         let covering = self
-            .barbarian_reach(g, pid, settler_pos, REACH_SCAN_RADIUS)
+            .barbarian_reach(g, pid, settler_pos, REACH_SCAN_RADIUS())
             .raiders_covering(g, settler_pos);
         let visible = g.player_vision_frame(pid);
         let mut best: Option<(f64, Pos, bool, String)> = None;
@@ -161,10 +165,10 @@ impl AdvancedAi {
                 (expected_damage(att, def), expected_damage(def, att))
             };
             let lethal = dealt + f64::EPSILON >= f64::from(raider.hp);
-            if f64::from(unit.hp) - taken < GUARD_STRIKE_MIN_HP_AFTER {
+            if f64::from(unit.hp) - taken < GUARD_STRIKE_MIN_HP_AFTER() {
                 continue;
             }
-            if !lethal && dealt < GUARD_STRIKE_TRADE_RATIO * taken {
+            if !lethal && dealt < GUARD_STRIKE_TRADE_RATIO() * taken {
                 continue;
             }
             // A melee kill may carry the guard onto the raider's tile on the

@@ -56,18 +56,24 @@ use std::collections::BTreeSet;
 
 /// Capped cities with a legal Aqueduct site the rule needs before it buys the
 /// technology: one capped city is a production problem, two are the empire's.
-pub(crate) const ENGINEERING_MIN_CAPPED_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINEERING_MIN_CAPPED_CITIES() -> usize { crate::ai::knobs::z(622, 2) }
 
 /// The dearest path the rule will buy, in standard turns of our current
 /// science (4 live turns at the seat's Online speed). The census's
 /// qualifying turns cost a median 1.6 live turns at Immortal (max 4.5) and
 /// 2.65 at Emperor, on the host's own quote.
-pub(crate) const ENGINEERING_MAX_RESEARCH_STANDARD: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINEERING_MAX_RESEARCH_STANDARD() -> u32 { crate::ai::knobs::u(621, 8) }
 
 /// `one-capped-city-calls-engineering`: the dearest path bought for a single
 /// capped city, in standard turns of our current science (3 live turns at
 /// Online). The replayed misses cost 0.75-1.05 live turns.
-pub(crate) const ENGINEERING_SINGLE_CITY_MAX_STANDARD: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINEERING_SINGLE_CITY_MAX_STANDARD() -> u32 { crate::ai::knobs::u(623, 4) }
 
 /// The rule's pick: the technology, the Aqueduct it unlocks, how many capped
 /// cities gain a legal site, and the turns of research it costs.
@@ -96,7 +102,7 @@ impl AdvancedAi {
         if !self.engineering_for_capped_fresh_water {
             return None;
         }
-        let min_cities = ENGINEERING_MIN_CAPPED_CITIES;
+        let min_cities = ENGINEERING_MIN_CAPPED_CITIES();
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
         let tech = g.rules.districts.get(&aqueduct)?.tech?;
         if g.players[pid].techs.contains(&tech) {
@@ -107,7 +113,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| {
                 let city = &g.cities[cid];
-                city.pop >= aqueduct_claims_the_capped_queue::CAPPED_AQUEDUCT_MIN_POP
+                city.pop >= aqueduct_claims_the_capped_queue::CAPPED_AQUEDUCT_MIN_POP()
                     && city.pop as f64 + 1.0 - g.city_housing(city) >= 0.0
                     && (BasicAi::civ_building(g, pid, *cid, "granary").is_none())
                     && !g.city_has_district_family(city, crate::name!("aqueduct"))
@@ -129,9 +135,9 @@ impl AdvancedAi {
         let cost = Self::engineering_path_cost(g, pid, &missing);
         let science = Self::empire_science(g, pid).max(1.0);
         let turns = cost / science;
-        let single_city_cap = g.standard_duration(ENGINEERING_SINGLE_CITY_MAX_STANDARD) as f64;
-        if turns > g.standard_duration(ENGINEERING_MAX_RESEARCH_STANDARD) as f64
-            || (candidates.len() < ENGINEERING_MIN_CAPPED_CITIES && turns > single_city_cap)
+        let single_city_cap = g.standard_duration(ENGINEERING_SINGLE_CITY_MAX_STANDARD()) as f64;
+        if turns > g.standard_duration(ENGINEERING_MAX_RESEARCH_STANDARD()) as f64
+            || (candidates.len() < ENGINEERING_MIN_CAPPED_CITIES() && turns > single_city_cap)
         {
             return None;
         }
@@ -165,7 +171,7 @@ impl AdvancedAi {
                     })
             })
             .count();
-        if legal < min_cities || (legal < ENGINEERING_MIN_CAPPED_CITIES && turns > single_city_cap)
+        if legal < min_cities || (legal < ENGINEERING_MIN_CAPPED_CITIES() && turns > single_city_cap)
         {
             return None;
         }

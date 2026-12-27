@@ -87,19 +87,19 @@ impl AdvancedAi {
         let held = self.duel_lane_handed.get();
         let fires = self.duel_lead_hands_over_at(g, pid, my_power, rival_power);
         self.note_duel_hand_over(fires);
-        if fires && held && my_power < DUEL_LEAD_POWER_RATIO * rival_power {
+        if fires && held && my_power < DUEL_LEAD_POWER_RATIO() * rival_power {
             think!(self.journal(), Strategy, Detail,
                    "duel-lead-holds-the-handed-lane: the handed lane keeps the plan";
                    "the lane was handed over on a quarter's lead; our power {my_power:.0} \
                     still leads the rival's {rival_power:.0} by {:.2}x or more, so a \
                     staged campaign is not dropped for Expansion",
-                   DUEL_HANDED_LANE_RELEASE_RATIO);
+                   DUEL_HANDED_LANE_RELEASE_RATIO());
         } else if fires {
             think!(self.journal(), Strategy, Detail,
                    "duel-lead-hands-over-the-lane: the lane takes the plan from Expansion";
                    "two majors on the board, our power {my_power:.0} is at least {:.2}x the \
                     rival's {rival_power:.0}; its young cities are taken while the lead lasts",
-                   DUEL_LEAD_POWER_RATIO);
+                   DUEL_LEAD_POWER_RATIO());
         }
         fires
     }

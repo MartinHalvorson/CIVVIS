@@ -7,9 +7,15 @@ use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 
-const CLEARANCE_TURNS: u32 = 16;
-const MIN_SITE_VALUE: f64 = 80.0;
-const FORCE_REACH: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLEARANCE_TURNS() -> u32 { crate::ai::knobs::u(308, 16) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_SITE_VALUE() -> f64 { crate::ai::knobs::f(1043, 80.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FORCE_REACH() -> i32 { crate::ai::knobs::i(712, 10) }
 
 #[derive(Clone, Debug)]
 pub(super) struct Clearance {
@@ -64,7 +70,7 @@ impl AdvancedAi {
             || unit.linked_to.is_some()
             || self.guard_is_bound_to_any_settler(uid)
             || self.builder_guard_reserved(uid)
-            || g.wdist(unit.pos, site) > FORCE_REACH
+            || g.wdist(unit.pos, site) > FORCE_REACH()
         {
             return false;
         }
@@ -114,7 +120,7 @@ impl AdvancedAi {
             g.units
                 .get(uid)
                 .is_some_and(|u| u.owner == pid && u.kind == "settler")
-                && g.turn < r.until + g.standard_duration(CLEARANCE_TURNS)
+                && g.turn < r.until + g.standard_duration(CLEARANCE_TURNS())
         });
         let updates: Vec<_> = self
             .wonder_clearance
@@ -147,7 +153,7 @@ impl AdvancedAi {
             || self.wonder_clearance.contains_key(&uid)
             || self.wonder_clearance.values().any(|r| r.until > g.turn)
             || !self.clearance_site_legal(g, pid, uid, site)
-            || self.settle_value(g, pid, site) < MIN_SITE_VALUE
+            || self.settle_value(g, pid, site) < MIN_SITE_VALUE()
             || g.at_war_with_a_major(pid)
         {
             return false;
@@ -171,7 +177,7 @@ impl AdvancedAi {
         }
         let mut request = Clearance {
             site,
-            until: g.turn + g.standard_duration(CLEARANCE_TURNS),
+            until: g.turn + g.standard_duration(CLEARANCE_TURNS()),
             units: Vec::new(),
         };
         request.units = self.clearance_roster(g, pid, &request);

@@ -5,10 +5,18 @@ use crate::game::{Unit, MIRRORED_SEAT};
 use crate::setup::{GameSpeed, MapScript};
 use std::cmp::Reverse;
 
-const MIN_RIVAL_RATIO: f64 = 2.5;
-const MAX_UNIT_RADIUS: i32 = 6;
-const MAX_ARRIVAL_TURN: u32 = 2;
-const MIN_DEFENDER_HP: i32 = 80;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_RIVAL_RATIO() -> f64 { crate::ai::knobs::f(1041, 2.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_UNIT_RADIUS() -> i32 { crate::ai::knobs::i(1001, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_ARRIVAL_TURN() -> u32 { crate::ai::knobs::u(966, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_DEFENDER_HP() -> i32 { crate::ai::knobs::i(1023, 80) }
 
 impl AdvancedAi {
     /// In the latest three-seat host archive, Japan at Panamá t23, Germany
@@ -71,7 +79,7 @@ impl AdvancedAi {
             return None;
         }
         let capital = &g.cities[&Self::capital_watch_city(g, pid)?];
-        if capital.hp < CITY_MAX_HP
+        if capital.hp < CITY_MAX_HP()
             || Self::capital_watch_seen(g, pid, capital.pos, 2)
                 .any(|u| frontier_soldier(g, u, true) && g.host_observed.contains(&u.pos))
             || g.players
@@ -88,7 +96,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             if city.is_capital
                 || city.original_owner != pid
-                || city.hp < CITY_MAX_HP
+                || city.hp < CITY_MAX_HP()
                 || g.city_max_wall_hp(city) > 0
                 || g.unit_ids_at(city.pos).iter().any(|uid| {
                     g.units
@@ -139,16 +147,16 @@ impl AdvancedAi {
                         && !g.are_friends(pid, rival)
                         && !g.are_allied(pid, rival)
                         && g.peace_treaty_until(pid, rival).is_none()
-                        && g.military_power(rival) >= MIN_RIVAL_RATIO * home_power)
+                        && g.military_power(rival) >= MIN_RIVAL_RATIO() * home_power)
                         .then_some((priority, total))
                 })
                 .max();
             let Some(pressure) = pressure else { continue };
             for uid in g.player_unit_ids(pid) {
                 let unit = &g.units[&uid];
-                let near = g.wdist_capped(unit.pos, city.pos, MAX_UNIT_RADIUS);
-                if near > MAX_UNIT_RADIUS
-                    || unit.hp < MIN_DEFENDER_HP
+                let near = g.wdist_capped(unit.pos, city.pos, MAX_UNIT_RADIUS());
+                if near > MAX_UNIT_RADIUS()
+                    || unit.hp < MIN_DEFENDER_HP()
                     || unit.moves_left <= 0.0
                     || unit.acted
                     || unit.linked_to.is_some()
@@ -173,7 +181,7 @@ impl AdvancedAi {
                 let Some(&(_, arrival)) = route.last() else {
                     continue;
                 };
-                if arrival > MAX_ARRIVAL_TURN {
+                if arrival > MAX_ARRIVAL_TURN() {
                     continue;
                 }
                 let path: Vec<_> = route

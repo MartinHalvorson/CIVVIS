@@ -81,12 +81,18 @@ use super::*;
 /// its World Leader ballots on it.
 pub(super) const HOST_WORLD_LEADER_VETO_DVP: i64 = 15;
 /// The live field's median `A:self` ballot.
-pub(super) const HOST_WORLD_LEADER_SELF_VOTES: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HOST_WORLD_LEADER_SELF_VOTES() -> u32 { crate::ai::knobs::u(849, 5) }
 /// The live field's median `B` ballot against the leader.
-pub(super) const HOST_WORLD_LEADER_VETO_VOTES: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HOST_WORLD_LEADER_VETO_VOTES() -> u32 { crate::ai::knobs::u(850, 6) }
 
 /// How many RHAI v5 rivals in 100 vote `B` on the leader of the Diplomatic race.
-const RHAI_FIVE_AGAINST_PCT: u64 = 55;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RHAI_FIVE_AGAINST_PCT() -> u64 { crate::ai::knobs::u6(1384, 55) }
 /// The votes on RHAI v5's `B` ballots at Immortal and Deity, by tenths.
 const RHAI_FIVE_AGAINST_VOTES: [u32; 10] = [1, 1, 1, 1, 2, 2, 3, 4, 4, 6];
 /// And on its ballots for itself.
@@ -117,7 +123,7 @@ fn rhai_five_ballot(g: &Game, pid: usize, seed: u64, convened: u32) -> (String, 
         .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
         .map(|player| player.id);
     match leader {
-        Some(leader) if leader != pid && draw % 100 < RHAI_FIVE_AGAINST_PCT => {
+        Some(leader) if leader != pid && draw % 100 < RHAI_FIVE_AGAINST_PCT() => {
             (format!("B:{leader}"), RHAI_FIVE_AGAINST_VOTES[tenth])
         }
         _ => (format!("A:{pid}"), RHAI_FIVE_SELF_VOTES[tenth]),
@@ -169,8 +175,8 @@ impl AdvancedAi {
                 rhai_five_ballot(g, pid, seed, convened)
             }
             Some(leader) if contesting => (format!("B:{}", leader.id), contesting_votes(g)),
-            Some(leader) => (format!("B:{}", leader.id), HOST_WORLD_LEADER_VETO_VOTES),
-            None => (format!("A:{pid}"), HOST_WORLD_LEADER_SELF_VOTES),
+            Some(leader) => (format!("B:{}", leader.id), HOST_WORLD_LEADER_VETO_VOTES()),
+            None => (format!("A:{pid}"), HOST_WORLD_LEADER_SELF_VOTES()),
         };
         Some((choice, wanted.min(g.congress_affordable_votes(pid)).max(1)))
     }
@@ -274,7 +280,7 @@ mod tests {
         chair().vote_in_congress(&mut game, 1, GrandStrategy::Science);
         assert_eq!(
             ballot(&game, 1),
-            ("A:1".to_string(), HOST_WORLD_LEADER_SELF_VOTES),
+            ("A:1".to_string(), HOST_WORLD_LEADER_SELF_VOTES()),
             "live, the field votes A on itself while the leader is under 15"
         );
 
@@ -284,7 +290,7 @@ mod tests {
         turned.vote_in_congress(&mut game, 1, GrandStrategy::Science);
         assert_eq!(
             ballot(&game, 1),
-            ("B:0".to_string(), HOST_WORLD_LEADER_VETO_VOTES),
+            ("B:0".to_string(), HOST_WORLD_LEADER_VETO_VOTES()),
             "and turns on a leader holding 15"
         );
     }
@@ -307,7 +313,7 @@ mod tests {
         let (choice, votes) = chair().host_world_leader_ballot(&game, 0).unwrap();
         assert_eq!(
             (choice.as_str(), votes),
-            ("A:0", HOST_WORLD_LEADER_SELF_VOTES)
+            ("A:0", HOST_WORLD_LEADER_SELF_VOTES())
         );
         // Our own seat is never a calibrated chair.
         game.handicap_exempt.insert(1);
@@ -335,7 +341,7 @@ mod tests {
         for pid in [1, 2] {
             let (choice, votes) = spared.host_world_leader_ballot(&game, pid).unwrap();
             assert_eq!(choice, format!("A:{pid}"));
-            assert_eq!(votes, HOST_WORLD_LEADER_SELF_VOTES);
+            assert_eq!(votes, HOST_WORLD_LEADER_SELF_VOTES());
         }
     }
 

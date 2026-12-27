@@ -89,7 +89,9 @@ pub(super) struct LandCount {
 }
 
 /// Boards whose count each thread keeps: the seats of a game look in turn.
-const COUNTS_KEPT: usize = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COUNTS_KEPT() -> usize { crate::ai::knobs::z(361, 16) }
 
 /// A count, and the tiles and rules it was taken with.
 struct KeptCount {
@@ -123,7 +125,7 @@ impl LandCount {
             match known {
                 Some(at) => counts[..=at].rotate_right(1),
                 None => {
-                    counts.truncate(COUNTS_KEPT - 1);
+                    counts.truncate(COUNTS_KEPT() - 1);
                     counts.insert(
                         0,
                         KeptCount {

@@ -108,7 +108,7 @@ impl AdvancedAi {
         }
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY();
         if plan.threatened_city == Some(cid)
             || attacked
             || Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))

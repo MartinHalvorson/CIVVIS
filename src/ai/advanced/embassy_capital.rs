@@ -39,7 +39,9 @@ use crate::shared_sort::SharedSort;
 
 /// Turns between two asks of the same rival: the bridge refuses a repeat
 /// inside its `PeaceRetryTurns` (5) window anyway.
-pub const EMBASSY_CAPITAL_ASK_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EMBASSY_CAPITAL_ASK_TURNS() -> u32 { crate::ai::knobs::u(611, 5) }
 /// What the stock cadence holds back for an Embassy; the bridge reads the
 /// host's own cost before it asks.
 const EMBASSY_CAPITAL_GOLD: f64 = 25.0;
@@ -79,7 +81,7 @@ impl AdvancedAi {
             && (self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
             && g.victory_conditions.science
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN)
+            && g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN())
             && g.spies
                 .values()
                 .any(|spy| spy.owner == pid && spy.captured_by.is_none())
@@ -167,7 +169,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 self.embassy_capital_asks
                     .get(rival)
-                    .is_none_or(|asked| g.turn >= asked + EMBASSY_CAPITAL_ASK_TURNS)
+                    .is_none_or(|asked| g.turn >= asked + EMBASSY_CAPITAL_ASK_TURNS())
             })
             .collect();
         rivals.sort_by_key_shared(|rival| {

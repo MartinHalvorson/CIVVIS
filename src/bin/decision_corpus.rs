@@ -1170,7 +1170,7 @@ fn collect_early_prod_game_decisions(
 
     while world.winner.is_none()
         && world.turn <= world.max_turns
-        && world.turn <= EARLY_PROD_MAX_TURN
+        && world.turn <= EARLY_PROD_MAX_TURN()
         && records.len() < max_decisions
     {
         if world.current == 0

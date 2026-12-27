@@ -4,11 +4,17 @@ use super::*;
 
 // Firaxis's countdown carries the final ten current-age turns. Before that
 // countdown, the score gap is not actionable.
-const COUNTDOWN_WINDOW: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COUNTDOWN_WINDOW() -> u32 { crate::ai::knobs::u(358, 10) }
 // A founding can earn several Historic Moments, and the existing age closer
 // can bridge a small gap. A genuinely close race is not a reason to hold land.
-const MIN_NORMAL_AGE_GAP: i64 = 5;
-const MAX_TURNS_FROM_TRANSITION_TO_REVOLT: f64 = 16.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_NORMAL_AGE_GAP() -> i64 { crate::ai::knobs::i6(1034, 5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_TURNS_FROM_TRANSITION_TO_REVOLT() -> f64 { crate::ai::knobs::f(1000, 16.0) }
 
 impl AdvancedAi {
     /// The ordinary, relaxed and watchdog arrivals share the same native
@@ -112,12 +118,12 @@ impl AdvancedAi {
         }
         let boundary = g.world_era_countdown_end?;
         let until = boundary.checked_sub(g.turn)?;
-        if until == 0 || until > COUNTDOWN_WINDOW || boundary >= g.max_turns {
+        if until == 0 || until > COUNTDOWN_WINDOW() || boundary >= g.max_turns {
             return None;
         }
         let own = &g.players[pid];
         if own.golden_age_threshold <= own.normal_age_threshold
-            || own.normal_age_threshold.saturating_sub(own.era_score) < MIN_NORMAL_AGE_GAP
+            || own.normal_age_threshold.saturating_sub(own.era_score) < MIN_NORMAL_AGE_GAP()
             || crate::mirror::modeled_major_player_count(g) != 2
         {
             return None;
@@ -157,7 +163,7 @@ impl AdvancedAi {
             return None;
         }
         let turns = at_change / -after;
-        (turns <= MAX_TURNS_FROM_TRANSITION_TO_REVOLT).then(|| {
+        (turns <= MAX_TURNS_FROM_TRANSITION_TO_REVOLT()).then(|| {
             let ages = if golden_scenario {
                 "a Dark/Golden"
             } else {

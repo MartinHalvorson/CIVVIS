@@ -87,7 +87,7 @@ impl AdvancedAi {
             return false;
         };
         let out = g.wdist(g.cities[&capital].pos, unit.pos);
-        if !at_war || out > WALL_DEFENDER_REACH {
+        if !at_war || out > WALL_DEFENDER_REACH() {
             return false;
         }
         crate::think!(self.journal(), Military, Decision,

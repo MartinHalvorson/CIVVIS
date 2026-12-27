@@ -5,7 +5,9 @@ use crate::game::{CongressSession, DIPLOMATIC_VICTORY_POINTS};
 
 // A winning World Leader vote gives the target two direct points and also
 // earns the voter the point for predicting that same resolution.
-const OWN_WORLD_LEADER_POINTS: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OWN_WORLD_LEADER_POINTS() -> i64 { crate::ai::knobs::i6(1159, 3) }
 
 impl AdvancedAi {
     /// Scythia had 17 points and 160.34 Favor before Congress on t220.
@@ -29,7 +31,7 @@ impl AdvancedAi {
         }
         let ours = g.players[pid].dvp;
         if ours >= DIPLOMATIC_VICTORY_POINTS
-            || ours + OWN_WORLD_LEADER_POINTS < DIPLOMATIC_VICTORY_POINTS
+            || ours + OWN_WORLD_LEADER_POINTS() < DIPLOMATIC_VICTORY_POINTS
             || g.players.iter().any(|p| {
                 p.id != pid
                     && p.alive

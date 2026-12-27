@@ -76,28 +76,40 @@ const SPACE_PEOPLE: [(&str, &str, &str); 5] = [
 ];
 
 /// The doublings at the head of [`SPACE_PEOPLE`]; a lump grant waits for them.
-const SPACE_PEOPLE_DOUBLINGS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPACE_PEOPLE_DOUBLINGS() -> usize { crate::ai::knobs::z(1634, 2) }
 
 /// Most cities on one call at once. Three projects of about 60 points every
 /// four turns plus the class's own income close a typical gap in nine or ten
 /// turns, inside most offer windows.
-const SPACE_PERSON_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPACE_PERSON_CITIES() -> usize { crate::ai::knobs::z(1636, 3) }
 
 /// What one project pays in the window, from live completions of 55-69 points
 /// at t165-180. Only sizes how many cities a gap needs.
-const SPACE_PERSON_PROJECT_POINTS: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPACE_PERSON_PROJECT_POINTS() -> f64 { crate::ai::knobs::f(1638, 60.0) }
 
 /// The largest gap worth chasing: twelve projects. Sagan at 1,685 with 420
 /// points banked is not in reach before a rival takes him.
-const SPACE_PERSON_MAX_MISSING: f64 = 720.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPACE_PERSON_MAX_MISSING() -> f64 { crate::ai::knobs::f(1637, 720.0) }
 
 /// The attack memory a claiming city must be clear of, as the other claims.
-const SPACE_PERSON_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPACE_PERSON_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1635, 4) }
 
 /// How long a city stays out of a claim that it took back, in turns. Long enough
 /// for whatever displaced the item to finish, so the claim moves to another city
 /// or waits instead of fighting for the head every frame.
-const QUEUE_CLAIM_RETRY: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn QUEUE_CLAIM_RETRY() -> u32 { crate::ai::knobs::u(1289, 6) }
 
 /// This gene's name in [`AdvancedAi::note_queue_claim`].
 const SPACE_PERSON_CLAIM: &str = "space-person";
@@ -230,14 +242,14 @@ impl AdvancedAi {
                 }
                 let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
                 let missing = (g.gp_cost(pid, kind) - points).max(0.0);
-                let tier = if rank < SPACE_PEOPLE_DOUBLINGS {
+                let tier = if rank < SPACE_PEOPLE_DOUBLINGS() {
                     0u8
                 } else if individual == "robert_goddard" {
                     2u8
                 } else {
                     1u8
                 };
-                (missing > f64::EPSILON && missing <= SPACE_PERSON_MAX_MISSING).then_some((
+                (missing > f64::EPSILON && missing <= SPACE_PERSON_MAX_MISSING()).then_some((
                     tier,
                     missing,
                     SpacePersonCall {
@@ -285,7 +297,7 @@ impl AdvancedAi {
         self.queue_claim_turns
             .get(&(cid, claim))
             .is_none_or(|turn| {
-                g.turn >= turn + QUEUE_CLAIM_RETRY
+                g.turn >= turn + QUEUE_CLAIM_RETRY()
                     || (g.turn > *turn && g.cities[&cid].queue.is_empty())
             })
     }
@@ -305,7 +317,7 @@ impl AdvancedAi {
     ) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= SPACE_PERSON_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= SPACE_PERSON_ATTACK_MEMORY();
         plan.threatened_city != Some(cid) && !attacked && g.can_produce(pid, cid, item)
     }
 
@@ -326,8 +338,8 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| g.cities[cid].queue.first() == Some(&item))
                 .count();
-            let wanted = ((call.missing / SPACE_PERSON_PROJECT_POINTS).ceil() as usize)
-                .min(SPACE_PERSON_CITIES);
+            let wanted = ((call.missing / SPACE_PERSON_PROJECT_POINTS()).ceil() as usize)
+                .min(SPACE_PERSON_CITIES());
             if running < wanted {
                 let mut open: Vec<(f64, u32)> = cities
                     .into_iter()
@@ -672,7 +684,7 @@ impl AdvancedAi {
             if !city.queue.is_empty()
                 || plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= SPACE_PERSON_ATTACK_MEMORY)
+                    && g.turn.saturating_sub(city.last_attacked) <= SPACE_PERSON_ATTACK_MEMORY())
                 || self.base.settler_due(g, pid, cid, n_cities, settlers)
             {
                 continue;

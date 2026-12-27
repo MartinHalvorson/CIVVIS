@@ -40,22 +40,30 @@ pub const STALL_TURNS: u32 = 3;
 
 /// A declared war whose objective has no own military unit within this many
 /// hexes is a war nobody is prosecuting this turn.
-pub const CAPTURE_PRESENCE_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAPTURE_PRESENCE_RADIUS() -> i32 { crate::ai::knobs::i(267, 3) }
 
 /// A settler that vanished without a city at its site, but with a new city of
 /// ours this close to where it stood, founded somewhere else.
-const SETTLED_ELSEWHERE_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLED_ELSEWHERE_RADIUS() -> i32 { crate::ai::knobs::i(1534, 3) }
 
 /// `capture-go-or-stand-down`: consecutive declared-war turns with nobody of
 /// ours within [`CAPTURE_PRESENCE_RADIUS`] of the objective before the gene
 /// stands the target down. Six was longer than any march the appointed war
 /// (since removed) priced for its objective, so a streak this long is a
 /// target no army is going to.
-pub const CAPTURE_GO_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAPTURE_GO_TURNS() -> u32 { crate::ai::knobs::u(265, 6) }
 
 /// How long a stood-down city stays out of the target ranking. Twenty is
 /// [`CONQUEST_ETA_TURNS`]: the same patience the campaign layer gives a plan.
-pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAPTURE_STAND_DOWN_TURNS() -> u32 { crate::ai::knobs::u(270, 20) }
 
 /// `capture-go-or-stand-down-2`: consecutive stalled readings — bodies at the
 /// objective, the city not pushed to a new low — before the siege is stood
@@ -63,11 +71,15 @@ pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
 /// low, so six of them is nine turns of a siege that is not winning: the
 /// arena's `the_storming` board resolves in 34 and a live siege that took a
 /// city did it inside ten of the declaration.
-pub const CAPTURE_STALL_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAPTURE_STALL_TURNS() -> u32 { crate::ai::knobs::u(269, 6) }
 
 /// The terrain walk price looks this far; a target beyond it is priced at a
 /// hex a turn, the pessimistic reading.
-const WALK_PRICE_RADIUS: i32 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALK_PRICE_RADIUS() -> i32 { crate::ai::knobs::i(1806, 16) }
 
 /// The census fields [`CommitmentLedger::export`] writes under `commit:`;
 /// any other `commit:` counter is a ledger-acting gene's own.
@@ -88,7 +100,9 @@ const EXPORTED_FIELDS: [&str; 11] = [
 /// The ETA a Conquest target carries: the campaign layer's own patience
 /// (`CAMPAIGN_PATIENCE`), the longest the controller lets a planned city wait
 /// before it drops the plan.
-pub const CONQUEST_ETA_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CONQUEST_ETA_TURNS() -> u32 { crate::ai::knobs::u(347, 20) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -551,7 +565,7 @@ impl CommitmentLedger {
                 && new_cities.iter().any(|pos| {
                     *pos != site
                         && c.last_pos
-                            .is_some_and(|last| g.wdist(last, *pos) <= SETTLED_ELSEWHERE_RADIUS)
+                            .is_some_and(|last| g.wdist(last, *pos) <= SETTLED_ELSEWHERE_RADIUS())
                 })
             {
                 "settled elsewhere"
@@ -979,7 +993,7 @@ impl AdvancedAi {
         };
         let forward = seen.is_some_and(|seen| rank > seen) && (1..=3).contains(&rank);
         let spaced =
-            last.is_none_or(|at| g.turn.saturating_sub(at) >= STALL_TURNS + CAPTURE_STALL_TURNS);
+            last.is_none_or(|at| g.turn.saturating_sub(at) >= STALL_TURNS + CAPTURE_STALL_TURNS());
         let open = self
             .commitments
             .open_for(Kind::Capture, Owner::Empire)
@@ -1016,7 +1030,7 @@ impl AdvancedAi {
         let gathering = pos == city.pos
             && siege.stage == SiegeStage::Stage
             && g.turn.saturating_sub(siege.assessed) <= 1
-            && g.turn.saturating_sub(waited) <= g.standard_duration(BREAKER_WAIT_TURNS)
+            && g.turn.saturating_sub(waited) <= g.standard_duration(BREAKER_WAIT_TURNS())
             && !self.siege_breaker_waits.contains_key(&city.pos)
             && g.units.values().any(|unit| {
                 let spec = &g.rules.units[unit.kind];
@@ -1047,8 +1061,8 @@ impl AdvancedAi {
                 uids.iter().any(|uid| {
                     let unit = &g.units[uid];
                     g.rules.units[unit.kind].class == "military"
-                        && g.wdist_capped(unit.pos, at, CAPTURE_PRESENCE_RADIUS)
-                            <= CAPTURE_PRESENCE_RADIUS
+                        && g.wdist_capped(unit.pos, at, CAPTURE_PRESENCE_RADIUS())
+                            <= CAPTURE_PRESENCE_RADIUS()
                 })
             })
         };
@@ -1067,7 +1081,7 @@ impl AdvancedAi {
                 .open_for(Kind::Capture, Owner::Empire)
                 .filter(|c| c.target == Target::City(cid))
                 .map(|c| c.eta)
-                .unwrap_or(g.turn + CONQUEST_ETA_TURNS);
+                .unwrap_or(g.turn + CONQUEST_ETA_TURNS());
             Some(CaptureReading {
                 city: cid,
                 eta,
@@ -1208,7 +1222,7 @@ impl AdvancedAi {
             if hexes <= 0 {
                 return 1;
             }
-            let radius = (hexes + 3).min(WALK_PRICE_RADIUS);
+            let radius = (hexes + 3).min(WALK_PRICE_RADIUS());
             if hexes > radius {
                 return hexes as u32;
             }
@@ -1244,12 +1258,12 @@ impl AdvancedAi {
                 let Target::City(cid) = c.target else {
                     unreachable!("a capture targets a city")
                 };
-                let nobody_went = c.forgotten_streak >= CAPTURE_GO_TURNS;
+                let nobody_went = c.forgotten_streak >= CAPTURE_GO_TURNS();
                 if nobody_went && !self.capture_stood_down.contains_key(&cid) {
                     let (turns_open, forgotten, stalled) =
                         (c.turns_open, c.forgotten_streak, c.stalled_streak);
                     self.capture_stood_down
-                        .insert(cid, g.turn + CAPTURE_STAND_DOWN_TURNS);
+                        .insert(cid, g.turn + CAPTURE_STAND_DOWN_TURNS());
                     let counter = if nobody_went {
                         "commit:capture:gene_stand_downs"
                     } else {
@@ -1266,7 +1280,7 @@ impl AdvancedAi {
                         if nobody_went {
                             think!(self.journal(), Military, Strategy, "Standing down the objective nobody went to";
                                    "{name} was the target for {turns_open} turns and no unit of ours came within {} hexes on the last {forgotten}",
-                                   CAPTURE_PRESENCE_RADIUS; pos);
+                                   CAPTURE_PRESENCE_RADIUS(); pos);
                         } else {
                             think!(self.journal(), Military, Strategy, "Standing down a siege that is not winning";
                                    "{name} was the target for {turns_open} turns; the army has been there and has not pushed it to a new low in {stalled} stalled readings"; pos);
@@ -1402,7 +1416,7 @@ impl AdvancedAi {
         }
         // A Builder answers its own reach here, as in the unit pass: judged by
         // the Settler's, it held for raiders it works through.
-        let radius = civilian_safety::REACH_SCAN_RADIUS;
+        let radius = civilian_safety::REACH_SCAN_RADIUS();
         let reach = match kind {
             Kind::Improve => self.builder_reach(g, pid, current, radius),
             Kind::Settle | Kind::Capture => self.barbarian_reach(g, pid, current, radius),

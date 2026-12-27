@@ -24,7 +24,9 @@ use crate::game::Game;
 
 /// Tourism per turn from which the multiplier outweighs a domestic route's
 /// yields; the same floor as `culture-keeps-every-border-open`.
-pub(super) const CULTURE_ROUTE_TOURISM_FLOOR: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_ROUTE_TOURISM_FLOOR() -> f64 { crate::ai::knobs::f(386, 15.0) }
 
 impl AdvancedAi {
     /// Native origin relocation for an idle Trader whose proposed route would
@@ -41,7 +43,7 @@ impl AdvancedAi {
         if !self.culture_routes_reach_every_rival
             || self.lane_lost
             || self.active_victory_target(g) != Some(super::VictoryTarget::Culture)
-            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
+            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR()
             || g.host_unit_facts.get(&uid)?.civ6_id.is_none()
         {
             return None;
@@ -137,7 +139,7 @@ impl AdvancedAi {
         if !self.culture_routes_reach_every_rival
             || self.lane_lost
             || self.decision_objective(strategy) != GrandStrategy::Culture
-            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
+            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR()
         {
             return None;
         }

@@ -36,6 +36,8 @@
 //! cargo test --profile ci --lib -- --ignored assault_forecast_calibration --nocapture
 //! ```
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::ai::advanced::siege_train::SiegeStage;
 use crate::ai::advanced::VictoryTarget;
@@ -52,14 +54,24 @@ use std::time::Instant;
 const LIVE_ARMS: &str = include_str!("live_force_on_20261112.txt");
 const TARGET: Pos = (18, 8);
 const HOME: Pos = (2, 8);
-const CALIBRATION_SEEDS: u64 = 1200;
-const PAIRED_SEEDS: u64 = 400;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CALIBRATION_SEEDS() -> u64 { crate::ai::knobs::u6(181, 1200) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAIRED_SEEDS() -> u64 { crate::ai::knobs::u6(1169, 400) }
 /// Seeds of the two-city family (`Family::TwoCities`), reported on their
 /// own.
-const TWO_CITY_SEEDS: u64 = 400;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TWO_CITY_SEEDS() -> u64 { crate::ai::knobs::u6(1770, 400) }
 /// Seeds of the tempo family (`Family::Tempo`), reported on their own.
-const TEMPO_SEEDS: u64 = 400;
-const PAIRED_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TEMPO_SEEDS() -> u64 { crate::ai::knobs::u6(1743, 400) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAIRED_TURNS() -> u32 { crate::ai::knobs::u(1170, 30) }
 /// The paired arms: the live genome alone, and with the go gene.
 const ARMS: [(&str, bool); 2] = [("off", false), ("on", true)];
 /// Forecast settings the calibration reads side by side.
@@ -96,7 +108,9 @@ const FORECASTS: [(&str, Knobs); 5] = [
     ),
 ];
 /// Seeds whose siege journal is printed, to show the harness plays a siege.
-const TRACED: u64 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRACED() -> u64 { crate::ai::knobs::u6(1759, 2) }
 
 struct Era {
     melee: &'static [&'static str],
@@ -197,7 +211,7 @@ fn world_of(seed: u64, second: bool, family: Family) -> World {
     let mut tempo = Rng::new(seed ^ 0x7e3b_0c1a_5ee4_1d07);
     let tempo_on = family == Family::Tempo;
     let era = rng.below(ERAS.len());
-    let enemy_era = (era as i32 + [-1, 0, 0, 1][rng.below(4)]).clamp(0, 3) as usize;
+    let enemy_era = (era as i32 + [-1, 0, 0, 1][rng.below(4)]).kclamp(0, 3) as usize;
     let walls = [0, 100, 200, 400][rng.below(4)];
     let walls = if tempo_on {
         [0, 0, 100][tempo.below(3)]
@@ -611,17 +625,23 @@ const GUARD_LINES: [(&str, &str); 8] = [
 /// end of turn (`settle_gold_budget`, one unit disbanded per 10 Gold short)
 /// nor `bankruptcy-exits-the-drain-2` (under `DRAIN_RUNWAY_TURNS` = 5 turns
 /// of deficit) disbands anything. A live seat's economy carries its army.
-const SOLVENT_TURNS: f64 = 7.0;
-const SOLVENT_MARGIN: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SOLVENT_TURNS() -> f64 { crate::ai::knobs::f(1633, 7.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SOLVENT_MARGIN() -> f64 { crate::ai::knobs::f(1632, 20.0) }
 /// Under `solvent`, both seats start with at least this much Gold.
-const SOLVENT_FLOOR: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SOLVENT_FLOOR() -> f64 { crate::ai::knobs::f(1631, 100.0) }
 
 fn play_world(w: &World, mut ours: AdvancedAi, turns: u32, trace: bool, solvent: bool) -> Outcome {
     let clock = Instant::now();
     let mut g = w.g.clone();
     if solvent {
         for pid in 0..2 {
-            g.players[pid].gold = g.players[pid].gold.max(SOLVENT_FLOOR);
+            g.players[pid].gold = g.players[pid].gold.max(SOLVENT_FLOOR());
         }
     }
     let combat_lost_at_start = g.combat_ledger(0).units_lost;
@@ -675,7 +695,7 @@ fn play_world(w: &World, mut ours: AdvancedAi, turns: u32, trace: bool, solvent:
             // Cover the deficit with a runway before the seat plays: the
             // agent ends its own turn, and the engine settles the treasury
             // then, so a top-up after the turn never ran (#5207 round 5).
-            let need = SOLVENT_MARGIN + SOLVENT_TURNS * (-g.players[pid].gold_per_turn).max(0.0);
+            let need = SOLVENT_MARGIN() + SOLVENT_TURNS() * (-g.players[pid].gold_per_turn).max(0.0);
             if g.players[pid].gold < need {
                 g.players[pid].gold = need;
             }
@@ -956,7 +976,7 @@ fn run(job: &Job, tags: &BTreeSet<&'static str>) -> Row {
             // The forecast reads the treasuries the game then plays with.
             if *solvent {
                 for pid in 0..2 {
-                    w.g.players[pid].gold = w.g.players[pid].gold.max(SOLVENT_FLOOR);
+                    w.g.players[pid].gold = w.g.players[pid].gold.max(SOLVENT_FLOOR());
                 }
             }
             let start =
@@ -983,7 +1003,7 @@ fn run(job: &Job, tags: &BTreeSet<&'static str>) -> Row {
                 &w,
                 live_seat(tags, false),
                 HORIZON as u32,
-                *seed < TRACED,
+                *seed < TRACED(),
                 *solvent,
             );
             let go = (*solvent && *family == Family::Mixed)
@@ -1007,10 +1027,10 @@ fn run(job: &Job, tags: &BTreeSet<&'static str>) -> Row {
             let forecast = AdvancedAi::new()
                 .assault_forecast(&w.g, 0, w.cid, &w.force)
                 .expect("a posed city at war reads");
-            let trace = *seed < 100_000 + TRACED;
+            let trace = *seed < 100_000 + TRACED();
             let arms = ARMS
                 .iter()
-                .map(|(_, go)| play_world(&w, live_seat(tags, *go), PAIRED_TURNS, trace, true))
+                .map(|(_, go)| play_world(&w, live_seat(tags, *go), PAIRED_TURNS(), trace, true))
                 .collect();
             Row::Paired(PairRow {
                 seed: *seed,
@@ -1936,7 +1956,7 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
         .iter()
         .map(|row| (&row.forecast, &row.outcome))
         .collect();
-    for k in [HORIZON, GO_HORIZON, 5] {
+    for k in [HORIZON, GO_HORIZON(), 5] {
         calibration_table(&mut out, &reads, k);
     }
     let (lost_p, _) = mean(kept.iter().map(|row| f64::from(row.forecast.units_lost)));
@@ -2024,7 +2044,7 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
             out,
             "| {name} | {:.3} | {:.3} | {:.3} | {p:.2} | {high_n}, {high_taken:.2} |",
             brier(HORIZON),
-            brier(GO_HORIZON),
+            brier(GO_HORIZON()),
             brier(5)
         );
     }
@@ -2089,7 +2109,7 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
             "\n### The paired sieges' forecasts against {title} ({} sieges)\n",
             reads.len()
         );
-        for k in [HORIZON, GO_HORIZON] {
+        for k in [HORIZON, GO_HORIZON()] {
             calibration_table(&mut out, &reads, k);
         }
     }
@@ -2100,7 +2120,7 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
             "cal {} | P12 {:.2} P10 {:.2} P5 {:.2} lost {:.1} short {} | taken {:?} lost {} stage {} peace {} | {}",
             row.seed,
             row.forecast.p(),
-            row.forecast.within(GO_HORIZON),
+            row.forecast.within(GO_HORIZON()),
             row.forecast.within(5),
             row.forecast.units_lost,
             row.forecast.short_of.map_or("unread", ShortOf::as_str),
@@ -2166,18 +2186,18 @@ fn report(calibrated: &[CalibrationRow], pairs: &[PairRow], seconds: f64) -> Str
 fn assault_forecast_calibration() {
     let clock = Instant::now();
     let tags = live_tags();
-    let mut jobs: Vec<Job> = (0..PAIRED_SEEDS)
+    let mut jobs: Vec<Job> = (0..PAIRED_SEEDS())
         .map(|seed| Job::Pair(100_000 + seed))
         .collect();
-    jobs.extend((0..TEMPO_SEEDS).map(|seed| Job::Calibrate(200_000 + seed, Family::Tempo, true)));
-    jobs.extend((0..TWO_CITY_SEEDS).map(|seed| Job::Calibrate(seed, Family::TwoCities, true)));
-    jobs.extend((0..CALIBRATION_SEEDS).map(|seed| Job::Calibrate(seed, Family::Mixed, true)));
-    jobs.extend((0..CALIBRATION_SEEDS).map(|seed| Job::Calibrate(seed, Family::Mixed, false)));
+    jobs.extend((0..TEMPO_SEEDS()).map(|seed| Job::Calibrate(200_000 + seed, Family::Tempo, true)));
+    jobs.extend((0..TWO_CITY_SEEDS()).map(|seed| Job::Calibrate(seed, Family::TwoCities, true)));
+    jobs.extend((0..CALIBRATION_SEEDS()).map(|seed| Job::Calibrate(seed, Family::Mixed, true)));
+    jobs.extend((0..CALIBRATION_SEEDS()).map(|seed| Job::Calibrate(seed, Family::Mixed, false)));
     let next = AtomicUsize::new(0);
     let rows: Mutex<Vec<(usize, Row)>> = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
-        .clamp(1, 4);
+        .kclamp(1, 4);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| loop {

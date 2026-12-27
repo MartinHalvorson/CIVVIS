@@ -5,9 +5,15 @@ use super::super::BasicAi;
 use super::{AdvancedAi, Game, Name, StrategicPlan, VictoryTarget};
 use crate::{reasoning::plain, think};
 
-const FILLED_MUSEUMS_WORTH: usize = 6;
-const MAX_RESEARCH_STANDARD: u32 = 20;
-const MIN_PAYOFF_STANDARD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FILLED_MUSEUMS_WORTH() -> usize { crate::ai::knobs::z(677, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_RESEARCH_STANDARD() -> u32 { crate::ai::knobs::u(992, 20) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_PAYOFF_STANDARD() -> u32 { crate::ai::knobs::u(1035, 10) }
 
 impl AdvancedAi {
     /// Bias only a free slot, with Cold War and the eight policy slots already
@@ -56,7 +62,7 @@ impl AdvancedAi {
                     .sum::<usize>()
             })
             .sum();
-        if works < FILLED_MUSEUMS_WORTH {
+        if works < FILLED_MUSEUMS_WORTH() {
             return None;
         }
         let next = if available.contains(&heritage) {
@@ -113,8 +119,8 @@ impl AdvancedAi {
             } else {
                 0.0
             };
-        if eta > f64::from(g.standard_duration(MAX_RESEARCH_STANDARD))
-            || eta + f64::from(g.standard_duration(MIN_PAYOFF_STANDARD)) >= deadline
+        if eta > f64::from(g.standard_duration(MAX_RESEARCH_STANDARD()))
+            || eta + f64::from(g.standard_duration(MIN_PAYOFF_STANDARD())) >= deadline
         {
             return None;
         }

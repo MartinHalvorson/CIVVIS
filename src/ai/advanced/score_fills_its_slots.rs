@@ -74,22 +74,32 @@ use super::*;
 
 /// The standard turn the claim opens at (60 at Online): before it a city's
 /// queue belongs to its Settlers, its first Campus and its Library.
-pub(crate) const SCORE_SLOT_START_STANDARD: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_SLOT_START_STANDARD() -> u32 { crate::ai::knobs::u(1489, 90) }
 
 /// The longest the claimed district may take, in standard turns (12 at
 /// Online).
-pub(crate) const SCORE_SLOT_MAX_STANDARD: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_SLOT_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1487, 18) }
 
 /// The smallest city that claims: its second slot opens at four citizens,
 /// and the first is the Campus claim's.
-pub(crate) const SCORE_SLOT_MIN_POP: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_SLOT_MIN_POP() -> i32 { crate::ai::knobs::i(1488, 4) }
 
 /// The most of the head building's cost that may already be paid.
-pub(crate) const SCORE_SLOT_HEAD_PAID_SHARE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_SLOT_HEAD_PAID_SHARE() -> f64 { crate::ai::knobs::f(1486, 0.25) }
 
 /// A district within this share of the cheapest one's cost counts as cheap
 /// as it; the earlier family in [`SCORE_SLOT_FAMILIES`] then goes first.
-pub(crate) const SCORE_SLOT_COST_SLACK: f64 = 1.1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_SLOT_COST_SLACK() -> f64 { crate::ai::knobs::f(1485, 1.1) }
 
 /// The district families the claim places, the more useful first.
 pub(crate) const SCORE_SLOT_FAMILIES: [&str; 7] = [
@@ -103,7 +113,9 @@ pub(crate) const SCORE_SLOT_FAMILIES: [&str; 7] = [
 ];
 
 /// A city attacked within this many turns keeps its queue.
-const SCORE_SLOT_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_SLOT_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1484, 4) }
 
 impl AdvancedAi {
     /// The gene is on and the seat aims at Score.
@@ -152,18 +164,18 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
         if !self.can_fill_slots(g, pid, plan)
-            || g.turn < g.standard_duration(SCORE_SLOT_START_STANDARD)
+            || g.turn < g.standard_duration(SCORE_SLOT_START_STANDARD())
         {
             return None;
         }
         let city = g.cities.get(&cid)?;
         let duel = self.victory_target == Some(VictoryTarget::Domination);
         if city.owner != pid
-            || city.pop < SCORE_SLOT_MIN_POP
+            || city.pop < SCORE_SLOT_MIN_POP()
             || (duel && !city.queue.is_empty())
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= SCORE_SLOT_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= SCORE_SLOT_ATTACK_MEMORY())
             || city
                 .queue
                 .iter()
@@ -171,7 +183,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let budget = g.standard_duration(SCORE_SLOT_MAX_STANDARD) as f64;
+        let budget = g.standard_duration(SCORE_SLOT_MAX_STANDARD()) as f64;
         if duel {
             let _memo = g.query_memo();
             return ["industrial_zone", "campus"]
@@ -197,7 +209,7 @@ impl AdvancedAi {
             .fold(f64::INFINITY, f64::min);
         offers
             .into_iter()
-            .find(|(_, cost)| *cost <= SCORE_SLOT_COST_SLACK * cheapest)
+            .find(|(_, cost)| *cost <= SCORE_SLOT_COST_SLACK() * cheapest)
     }
 
     /// Whether the queue head `item` may wait for a district that costs
@@ -215,7 +227,7 @@ impl AdvancedAi {
         let plain = !g.rules.is_wall(*building);
         let cost = g.item_cost_for_city(pid, cid, item);
         let invested = g.item_invested_production(cid, item);
-        plain && invested <= SCORE_SLOT_HEAD_PAID_SHARE * cost && cost - invested >= district_cost
+        plain && invested <= SCORE_SLOT_HEAD_PAID_SHARE() * cost && cost - invested >= district_cost
     }
 
     /// See the module: every city with a free slot, a district it can place

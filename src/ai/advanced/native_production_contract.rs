@@ -7,7 +7,9 @@ use super::*;
 const SPACEPORT_MENU_KEY: &str = "district:spaceport";
 /// Native flight and outcome updates can straddle the host's turn boundary.
 /// Leave a full turn of slack on top of the slower, unaccelerated flight.
-const NATIVE_PAD_DEADLINE_SLACK: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_PAD_DEADLINE_SLACK() -> f64 { crate::ai::knobs::f(1075, 1.0) }
 
 impl AdvancedAi {
     /// Snapshot the existing first-pad producer rule before speculative actions.
@@ -96,7 +98,7 @@ impl AdvancedAi {
                     .and_then(|work| work.get(SPACEPORT_MENU_KEY))
                     .is_some_and(|progress| *progress > 0.0);
                 (quote.is_finite()
-                    && quote.ceil() > deadline + NATIVE_PAD_DEADLINE_SLACK
+                    && quote.ceil() > deadline + NATIVE_PAD_DEADLINE_SLACK()
                     && no_native_work
                     // District purchases use the same placement validation
                     // as construction, so preserve cities that can buy one.

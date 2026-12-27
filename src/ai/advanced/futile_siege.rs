@@ -46,7 +46,9 @@ use crate::game::Game;
 
 /// Assessed Stage turns without progress before the siege stands down.
 /// Munich read ten such turns by t125, Buda by t149.
-pub(crate) const FUTILE_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FUTILE_TURNS() -> u32 { crate::ai::knobs::u(751, 10) }
 
 /// How long a futile siege stays down.
 pub(crate) const STAND_DOWN_TURNS: u32 = 20;
@@ -60,7 +62,9 @@ pub(crate) const OUTMATCHED_RATIO: f64 = 2.0;
 pub(crate) const PROGRESS_HP: i32 = 50;
 
 /// Turns without a reading after which the streak starts again.
-pub(crate) const GAP_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GAP_TURNS() -> u32 { crate::ai::knobs::u(753, 5) }
 
 /// One city's run of futile Stage readings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,7 +118,7 @@ impl AdvancedAi {
             return false;
         }
         let progressed = standing < run.baseline - PROGRESS_HP;
-        if !staging || !outmatched || progressed || turn > run.last + GAP_TURNS || run.streak == 0 {
+        if !staging || !outmatched || progressed || turn > run.last + GAP_TURNS() || run.streak == 0 {
             run.streak = u32::from(staging && outmatched);
             run.baseline = standing;
             run.last = turn;
@@ -122,7 +126,7 @@ impl AdvancedAi {
         }
         run.streak += 1;
         run.last = turn;
-        if run.streak < FUTILE_TURNS {
+        if run.streak < FUTILE_TURNS() {
             return false;
         }
         let streak = run.streak;

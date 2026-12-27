@@ -45,7 +45,9 @@ use super::*;
 
 /// Turns after a hit on a city during which its hint keeps the governor's
 /// own choice. Matches the production scorer's four-turn `threatened` window.
-pub(crate) const HINT_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HINT_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(814, 4) }
 
 impl AdvancedAi {
     /// The idle-queue claim chain, for the turn and for a production hint's
@@ -329,7 +331,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        if city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= HINT_ATTACK_MEMORY
+        if city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= HINT_ATTACK_MEMORY()
         {
             return true;
         }

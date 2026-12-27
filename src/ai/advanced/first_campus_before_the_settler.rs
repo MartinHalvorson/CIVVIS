@@ -43,17 +43,21 @@ use super::*;
 
 /// The founded cities that must stand before the first Campus may go ahead
 /// of the floor's Settler: the capital has founded one city already.
-pub(crate) const FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES() -> usize { crate::ai::knobs::z(692, 2) }
 
 /// The longest first Campus, in Online turns, that may go ahead of the
 /// Settler. It bounds the Settler's delay; see the module.
-pub(crate) const FIRST_CAMPUS_BEFORE_THE_SETTLER_ONLINE_TURNS: f64 = 7.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_CAMPUS_BEFORE_THE_SETTLER_ONLINE_TURNS() -> f64 { crate::ai::knobs::f(693, 7.0) }
 
 impl AdvancedAi {
     /// [`FIRST_CAMPUS_BEFORE_THE_SETTLER_ONLINE_TURNS`] at this game's speed:
     /// production quotes scale with the speed's costs.
     pub(super) fn first_campus_before_the_settler_turns(g: &Game) -> f64 {
-        FIRST_CAMPUS_BEFORE_THE_SETTLER_ONLINE_TURNS * g.game_speed.cost_percent() as f64
+        FIRST_CAMPUS_BEFORE_THE_SETTLER_ONLINE_TURNS() * g.game_speed.cost_percent() as f64
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
@@ -73,7 +77,7 @@ impl AdvancedAi {
             // `science-seat-campus-before-the-settler`: a Science seat too.
             // See `advanced/science_seat_campus_before_the_settler.rs`.
             || self.science_seat_takes_the_first_campus(g))
-            && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
+            && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES()
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid

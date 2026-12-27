@@ -1,17 +1,23 @@
 //! How many wall breakers a campaign reserves and which city builds them: the
 //! first-weapon reservation, the caps, and supply scaled to wall hit points.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::game::expected_damage;
 
 /// The first wall breaker equips an otherwise incomplete campaign. Use the
 /// opening conquest reservation scale; ordinary production-time pricing still
 /// prefers a faster city and existing/queued weapons close this reservation.
-pub(super) const FIRST_WEAPON_RESERVATION: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FIRST_WEAPON_RESERVATION() -> f64 { crate::ai::knobs::f(706, 400.0) }
 
 /// The siege guns a walled assault that cannot breach in time may reserve in
 /// total (`siege-positive-damage-budget`).
-pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHORTFALL_SIEGE_CAP() -> usize { crate::ai::knobs::z(1597, 3) }
 
 /// `siege-train-scales-with-walls`: a target whose walls reach this many hit
 /// points at full strength (Renaissance Walls, or Urban Defenses' 400) may
@@ -20,28 +26,42 @@ pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
 /// from turn 108 to 154 with two Trebuchets and a Bombard, needing 7.9 turns
 /// to breach against 5.2 turns of endurance. Its reservation had stopped at
 /// three guns.
-pub(super) const HEAVY_WALL_HP: i32 = 300;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HEAVY_WALL_HP() -> i32 { crate::ai::knobs::i(806, 300) }
 
 /// A city may set aside a building it has invested in for the gun only
 /// when the gun reaches the front within this many turns.
-pub(super) const SUPPLY_DISPLACE_ARRIVAL: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SUPPLY_DISPLACE_ARRIVAL() -> f64 { crate::ai::knobs::f(1708, 10.0) }
 /// The existing arrival limit on replacing a fresh routine build.
-const FRESH_BREAKER_ARRIVAL_LIMIT: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRESH_BREAKER_ARRIVAL_LIMIT() -> f64 { crate::ai::knobs::f(726, 30.0) }
 /// A fresh town given back to development must finish a local investment
 /// well before its own slow gun would have completed, even without a march.
-const MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(970, 30) }
 /// Recovery alone is not an emergency: both the winning Shendu and London
 /// campaigns still reserved guns when the rival had about a third more power.
 /// Hold distant reservations only against a substantially larger force.
-const DUEL_HOME_DEFENSE_POWER_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_HOME_DEFENSE_POWER_RATIO() -> f64 { crate::ai::knobs::f(514, 1.5) }
 
 /// See `AdvancedAi::breaker_to_the_fastest`: how much sooner, in turns, and
 /// by what ratio a busy city must put the gun at the walls to take it from
 /// the best idle one. Live King 2026-10-05T024614Z t83: idle Cumana's gun
 /// would reach Lisbon in about 20 turns, Bogota's in 11, and the eight-turn,
 /// half-again bar sent it to Cumana.
-const BREAKER_FASTEST_MARGIN: f64 = 3.0;
-const BREAKER_FASTEST_RATIO: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREAKER_FASTEST_MARGIN() -> f64 { crate::ai::knobs::f(159, 3.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREAKER_FASTEST_RATIO() -> f64 { crate::ai::knobs::f(160, 1.2) }
 
 /// `breaker-reads-the-march`: the share of its movement a new siege gun
 /// actually closes on the siege it was built for each turn. The reservation
@@ -51,7 +71,9 @@ const BREAKER_FASTEST_RATIO: f64 = 1.2;
 /// within 20 turns, and they were born a median 13 tiles out against 7 for
 /// our nearest city. Read at full movement, a fast city's longer road looked
 /// cheaper than it was.
-pub(super) const BREAKER_MARCH_FACTOR: f64 = 0.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_MARCH_FACTOR() -> f64 { crate::ai::knobs::f(162, 0.4) }
 
 /// `breakers-match-the-walls`: the most siege guns the campaign target's
 /// Siege row asks, and the delegated reservation may order, for its walls.
@@ -59,17 +81,25 @@ pub(super) const BREAKER_MATCH_MAX: usize = 6;
 /// `breakers-match-the-walls`: a gun whose shot does no more than this to the
 /// city is not bought for it, however many: live King game 141 ground Munich's
 /// walls with guns that could never breach it.
-pub(super) const BREAKER_MATCH_MIN_HIT: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_MATCH_MIN_HIT() -> f64 { crate::ai::knobs::f(165, 4.0) }
 /// `breakers-match-the-walls`: the turns the guns are sized to breach and take
 /// the city in, 0.8 of the train's endurance as the damage budget reads it,
 /// kept within these bounds; [`BREAKER_MATCH_DEFAULT_TURNS`] with no train
 /// within the muster's reach.
-pub(super) const BREAKER_MATCH_MIN_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_MATCH_MIN_TURNS() -> f64 { crate::ai::knobs::f(166, 6.0) }
 pub(super) const BREAKER_MATCH_MAX_TURNS: f64 = 15.0;
-pub(super) const BREAKER_MATCH_DEFAULT_TURNS: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_MATCH_DEFAULT_TURNS() -> f64 { crate::ai::knobs::f(164, 12.0) }
 /// The health a city heals a turn while its ring is open, as the damage
 /// budget prices it.
-pub(super) const BREAKER_MATCH_CITY_HEAL: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_MATCH_CITY_HEAL() -> f64 { crate::ai::knobs::f(163, 20.0) }
 
 /// `breakers-match-the-walls`: the fewest guns, at most [`BREAKER_MATCH_MAX`],
 /// whose `hit` a shot breaches `walls` and takes `health` within
@@ -84,16 +114,16 @@ pub(super) fn matched_guns(
     health: f64,
     target_turns: f64,
 ) -> Option<(usize, f64, f64)> {
-    if hit <= BREAKER_MATCH_MIN_HIT {
+    if hit <= BREAKER_MATCH_MIN_HIT() {
         return None;
     }
     (1..=BREAKER_MATCH_MAX).find_map(|guns| {
         let fire = guns as f64 * hit;
-        if fire <= BREAKER_MATCH_CITY_HEAL {
+        if fire <= BREAKER_MATCH_CITY_HEAL() {
             return None;
         }
         let breach = walls / fire;
-        let take = breach + health / (fire - BREAKER_MATCH_CITY_HEAL) + 1.0;
+        let take = breach + health / (fire - BREAKER_MATCH_CITY_HEAL()) + 1.0;
         (take <= target_turns).then_some((guns, breach, take))
     })
 }
@@ -121,7 +151,7 @@ impl AdvancedAi {
     /// [`BREAKER_MARCH_FACTOR`] of it.
     pub(super) fn breaker_march_turns(&self, distance: i32, moves: f64) -> f64 {
         let factor = if self.breaker_reads_the_march {
-            BREAKER_MARCH_FACTOR
+            BREAKER_MARCH_FACTOR()
         } else {
             1.0
         };
@@ -198,8 +228,8 @@ impl AdvancedAi {
             )
             .map(|(_, endurance)| endurance * 0.8)
             .filter(|turns| *turns > 0.0)
-            .map_or(BREAKER_MATCH_DEFAULT_TURNS, |turns| {
-                turns.clamp(BREAKER_MATCH_MIN_TURNS, BREAKER_MATCH_MAX_TURNS)
+            .map_or(BREAKER_MATCH_DEFAULT_TURNS(), |turns| {
+                turns.kclamp(BREAKER_MATCH_MIN_TURNS(), BREAKER_MATCH_MAX_TURNS)
             });
         let walls = f64::from(city.wall_hp);
         let health = f64::from(city.hp.max(0));
@@ -477,7 +507,7 @@ impl AdvancedAi {
             return false;
         }
         let matched = self.breakers_matched_guns(g, pid, target.id);
-        let siege_cap = SHORTFALL_SIEGE_CAP.max(matched.unwrap_or(0));
+        let siege_cap = SHORTFALL_SIEGE_CAP().max(matched.unwrap_or(0));
         if counts.siege > siege_cap {
             return false;
         }
@@ -520,7 +550,7 @@ impl AdvancedAi {
             && g.is_at_war(pid, enemy)
             && Self::home_city_threatened(g, pid, plan)
             && g.military_power(enemy)
-                > DUEL_HOME_DEFENSE_POWER_RATIO * g.military_power(pid).max(1.0)
+                > DUEL_HOME_DEFENSE_POWER_RATIO() * g.military_power(pid).max(1.0)
     }
 
     /// The delegated city governor does not call `production_value`, where the
@@ -573,7 +603,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[g.units[id].kind];
             spec.is_melee_capable() && spec.ranged_strength == 0.0 && spec.bombard_strength == 0.0
         });
-        let siege_cap = SHORTFALL_SIEGE_CAP;
+        let siege_cap = SHORTFALL_SIEGE_CAP();
         // `breakers-match-the-walls`: the campaign target's walls ask the guns
         // that breach and take it within the train's endurance; the cap and
         // the parallel supply follow that count.
@@ -692,7 +722,7 @@ impl AdvancedAi {
                     // at Seoul with 23–29 turn arrivals. Bogotá fell 13 turns
                     // after the first of those orders. Leave such queues for
                     // the ordinary governor and the confirmed defense pass.
-                    if (busy || defend_before_distant_siege) && arrival > SUPPLY_DISPLACE_ARRIVAL {
+                    if (busy || defend_before_distant_siege) && arrival > SUPPLY_DISPLACE_ARRIVAL() {
                         continue;
                     }
                     candidates.push((fresh_routine || busy, arrival, cid, unit));
@@ -711,17 +741,17 @@ impl AdvancedAi {
             let best_fresh = pick(true);
             match (best_idle, best_fresh) {
                 (Some(idle), Some(fresh))
-                    if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT
+                    if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT()
                         && if self.breaker_to_the_fastest {
-                            idle.0 >= fresh.0 + BREAKER_FASTEST_MARGIN
-                                && idle.0 >= fresh.0 * BREAKER_FASTEST_RATIO
+                            idle.0 >= fresh.0 + BREAKER_FASTEST_MARGIN()
+                                && idle.0 >= fresh.0 * BREAKER_FASTEST_RATIO()
                         } else {
                             idle.0 >= fresh.0 + 8.0 && idle.0 >= fresh.0 * 1.5
                         } =>
                 {
                     Some((fresh.0, fresh.1, fresh.2, Some(idle.0)))
                 }
-                (None, Some(fresh)) if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT => {
+                (None, Some(fresh)) if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT() => {
                     Some((fresh.0, fresh.1, fresh.2, None))
                 }
                 (Some(idle), _) => Some((idle.0, idle.1, idle.2, None)),
@@ -735,7 +765,7 @@ impl AdvancedAi {
         if counts.land_siege_power > 0.0 && !breach_shortfall && !parallel && !faster_than_queued {
             return None;
         }
-        if arrival > FRESH_BREAKER_ARRIVAL_LIMIT && g.cities[&city].queue.is_empty() {
+        if arrival > FRESH_BREAKER_ARRIVAL_LIMIT() && g.cities[&city].queue.is_empty() {
             if let Some((near, eta)) =
                 self.native_breaker_after_finishing_work(g, pid, plan, city, unit, arrival)
             {
@@ -821,7 +851,7 @@ impl AdvancedAi {
             || g.map_script != crate::setup::MapScript::Pangaea
             || !battle_planner::DangerField::native_duel_city_trade(g, pid)
             || g.is_at_war(pid, target.owner)
-            || g.city_max_wall_hp(target) < HEAVY_WALL_HP
+            || g.city_max_wall_hp(target) < HEAVY_WALL_HP()
         {
             return None;
         }
@@ -852,7 +882,7 @@ impl AdvancedAi {
                 let eta = finishing
                     + building
                     + self.breaker_march_turns(g.wdist(city.pos, target.pos), moves);
-                (eta <= FRESH_BREAKER_ARRIVAL_LIMIT && eta * 2.0 <= idle_arrival)
+                (eta <= FRESH_BREAKER_ARRIVAL_LIMIT() && eta * 2.0 <= idle_arrival)
                     .then_some((cid, eta))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
@@ -879,7 +909,7 @@ impl AdvancedAi {
         }
         let latest = (gun_turns * 2.0 / 3.0)
             .min(f64::from(g.standard_duration(
-                MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS,
+                MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS(),
             )))
             .min(f64::from(
                 g.max_turns.saturating_sub(g.turn.saturating_add(1)),

@@ -42,7 +42,9 @@ use super::*;
 
 /// The watched major's power over ours at or above which an unfriendly or
 /// denouncing major keeps one defender's Gold past a full garrison.
-pub(crate) const FULL_GARRISON_RESERVE_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FULL_GARRISON_RESERVE_RATIO() -> f64 { crate::ai::knobs::f(748, 2.0) }
 
 impl AdvancedAi {
     /// Whether the watch's `rival`, at `ratio` times our power, keeps one
@@ -56,7 +58,7 @@ impl AdvancedAi {
         ratio: f64,
     ) -> bool {
         self.defender_gold_outlasts_the_full_garrison
-            && ratio >= FULL_GARRISON_RESERVE_RATIO
+            && ratio >= FULL_GARRISON_RESERVE_RATIO()
             && Self::full_garrison_attitude(g, pid, rival).is_some()
     }
 

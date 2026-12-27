@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 
 /// The science reading at which a Domination army answers a rival's launch
 /// chain: the Moon Landing (`rival_victory_pressure`'s 45).
-pub(super) const DOMINATION_SCIENCE_COUNTER: i32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DOMINATION_SCIENCE_COUNTER() -> i32 { crate::ai::knobs::i(472, 45) }
 
 impl AdvancedAi {
     /// A Domination army is already the counterforce. Do not require opt-in
@@ -28,7 +30,7 @@ impl AdvancedAi {
         }
         match pressure.strategy {
             GrandStrategy::Culture => {
-                pressure.progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE
+                pressure.progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE()
             }
             // The launch chain is serial and public: a rival that has landed
             // on the Moon has two launches left and its Spaceport is the one
@@ -36,7 +38,7 @@ impl AdvancedAi {
             // left six turns on King `civvis-20260930T211803Z`, where
             // Portugal finished the Moon at turn 215, flew at turn 242 and
             // won at 248 while the Domination seat stayed at peace with it.
-            GrandStrategy::Science => pressure.progress >= DOMINATION_SCIENCE_COUNTER,
+            GrandStrategy::Science => pressure.progress >= DOMINATION_SCIENCE_COUNTER(),
             GrandStrategy::Religion => {
                 let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
                 living > 1 && pressure.progress >= 100 * (living - 1) / living
@@ -416,7 +418,7 @@ impl AdvancedAi {
                     let kept = ranked
                         .iter()
                         .find(|(other, _)| *other == incumbent)
-                        .filter(|(_, held)| progress < held.progress + super::DENIAL_SWAP_MARGIN)
+                        .filter(|(_, held)| progress < held.progress + super::DENIAL_SWAP_MARGIN())
                         .and_then(|(_, held)| actionable(incumbent, *held));
                     if let Some(counter) = kept {
                         return Some((incumbent, counter));

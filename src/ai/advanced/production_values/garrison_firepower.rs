@@ -5,7 +5,9 @@ use super::*;
 
 /// An existing wall and healthy melee garrison can cover a short reinforcement
 /// build. Longer or unobserved timings retain the immediate melee answer.
-const MAX_FIREPOWER_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_FIREPOWER_TURNS() -> f64 { crate::ai::knobs::f(973, 3.0) }
 
 impl AdvancedAi {
     /// Native Athens t76 already held a full-health Heavy Chariot behind walls,
@@ -70,7 +72,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= MAX_FIREPOWER_TURNS
+                    && turns <= MAX_FIREPOWER_TURNS()
                     && g.can_produce(pid, cid, &item))
                 .then_some((
                     spec.ranged_attack_strength(),

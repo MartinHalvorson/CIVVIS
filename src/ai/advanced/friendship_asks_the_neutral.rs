@@ -51,15 +51,21 @@ use super::*;
 
 /// Standard turns before the same rival, still or again Neutral, is asked
 /// again.
-pub(super) const NEUTRAL_FRIENDSHIP_RETRY: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn NEUTRAL_FRIENDSHIP_RETRY() -> u32 { crate::ai::knobs::u(1093, 30) }
 
 /// Turns before the same rival is sent another Gold gift; the mod's
 /// `TributeRetryTurns` default.
-const FRIEND_GIFT_RETRY: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRIEND_GIFT_RETRY() -> u32 { crate::ai::knobs::u(733, 30) }
 
 /// Gold the host charges for a Delegation (`DiplomaticActions.xml`,
 /// `DIPLOACTION_DIPLOMATIC_DELEGATION`).
-const HOST_DELEGATION_GOLD: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOST_DELEGATION_GOLD() -> f64 { crate::ai::knobs::f(848, 25.0) }
 
 impl AdvancedAi {
     /// Whether the host reads `other` as Neutral toward us and the gene is on.
@@ -78,7 +84,7 @@ impl AdvancedAi {
         pid: usize,
         other: usize,
     ) -> Option<&'static str> {
-        let retry = g.standard_duration(NEUTRAL_FRIENDSHIP_RETRY);
+        let retry = g.standard_duration(NEUTRAL_FRIENDSHIP_RETRY());
         if self
             .neutral_friendships_asked
             .borrow()
@@ -100,7 +106,7 @@ impl AdvancedAi {
     /// Whether our Delegation to `other` can go this frame: three points of
     /// opinion for 25 Gold, so nothing else is paid for them before it.
     pub fn mission_goes_first(&self, g: &Game, pid: usize, other: usize) -> bool {
-        g.players[pid].gold >= HOST_DELEGATION_GOLD
+        g.players[pid].gold >= HOST_DELEGATION_GOLD()
             && self.mission_cadence_due(g, pid)
             && self.mission_partner_open(g, pid, other)
     }
@@ -124,7 +130,7 @@ impl AdvancedAi {
         self.friend_gifts_sent
             .borrow()
             .get(&player)
-            .is_some_and(|sent| turn.saturating_sub(*sent) < FRIEND_GIFT_RETRY)
+            .is_some_and(|sent| turn.saturating_sub(*sent) < FRIEND_GIFT_RETRY())
     }
 
     /// Remember the gift, sent or refused: it is ordered once.

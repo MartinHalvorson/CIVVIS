@@ -94,16 +94,24 @@ use super::*;
 
 /// The fewest cities the claim acts for, as the Diplomatic-point wonder
 /// claim and the live race's ordinary lane.
-pub(crate) const DUEL_BARGAIN_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_BARGAIN_MIN_CITIES() -> usize { crate::ai::knobs::z(491, 3) }
 
 /// The share of the turns left a claimed wonder may take, as the wonder arm.
-const DUEL_BARGAIN_REMAINING_SHARE: f64 = 0.65;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_BARGAIN_REMAINING_SHARE() -> f64 { crate::ai::knobs::f(492, 0.65) }
 
 /// The most turns a claimed wonder may take. See the module, "How many".
-pub(crate) const DUEL_WONDER_TURNS: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_WONDER_TURNS() -> f64 { crate::ai::knobs::f(527, 25.0) }
 
 /// The share of the empire's best Production a claiming city needs.
-const DUEL_WONDER_CITY_SHARE: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_WONDER_CITY_SHARE() -> f64 { crate::ai::knobs::f(526, 0.3) }
 
 impl AdvancedAi {
     /// Whether only Conquest or the tally can end this game. Every seat then
@@ -151,7 +159,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|other| g.city_yields(other).production)
             .fold(0.0_f64, f64::max);
-        g.city_yields(cid).production >= DUEL_WONDER_CITY_SHARE * best
+        g.city_yields(cid).production >= DUEL_WONDER_CITY_SHARE() * best
     }
 
     /// The bargain wonder `cid` would claim and its build turns: the legal
@@ -187,7 +195,7 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || city_count < DUEL_BARGAIN_MIN_CITIES
+            || city_count < DUEL_BARGAIN_MIN_CITIES()
             || city.buildings.len() < 2
             || !Self::duel_wonder_city(g, pid, cid)
         {
@@ -236,7 +244,7 @@ impl AdvancedAi {
                 let turns = host_turns.unwrap_or_else(|| {
                     g.item_remaining_cost_for_city(pid, cid, &item) / production
                 });
-                (turns <= DUEL_WONDER_TURNS && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE)
+                (turns <= DUEL_WONDER_TURNS() && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE())
                     .then_some((item, turns))
             })
             .min_by(|a, b| {

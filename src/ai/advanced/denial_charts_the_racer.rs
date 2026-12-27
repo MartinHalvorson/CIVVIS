@@ -40,7 +40,9 @@ use super::*;
 
 /// Standard turns from which the leading Science rival is charted even before
 /// it is on the Science clock: turn 100 Online.
-pub(super) const RACER_CHARTING_FROM_STANDARD: u32 = 150;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RACER_CHARTING_FROM_STANDARD() -> u32 { crate::ai::knobs::u(1294, 150) }
 
 impl AdvancedAi {
     /// The leading Science rival among met living majors and its science race
@@ -124,7 +126,7 @@ impl AdvancedAi {
         // Preserve the ordinary early Culture/Domination charting when there
         // is no actionable uncovered competitor, and on the modeled board.
         let (racer, pressure) = self.charting_racer_where(g, pid, |_| true)?;
-        ((pressure > 0 || g.turn >= g.standard_duration(RACER_CHARTING_FROM_STANDARD))
+        ((pressure > 0 || g.turn >= g.standard_duration(RACER_CHARTING_FROM_STANDARD()))
             && Self::racer_under_seen(g, pid, racer))
         .then_some(racer)
     }

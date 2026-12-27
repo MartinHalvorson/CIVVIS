@@ -3,7 +3,9 @@
 use super::*;
 
 const MAX_CAMPUS_TURNS: f64 = 6.0;
-const DEFENDER_HP: i32 = 65;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DEFENDER_HP() -> i32 { crate::ai::knobs::i(422, 65) }
 const RESEARCH_PAYBACK_TURNS: u32 = 36;
 
 impl AdvancedAi {
@@ -57,7 +59,7 @@ impl AdvancedAi {
             || city.wall_hp < max_walls
             || (city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked)
-                    <= hint_runs_the_claims::HINT_ATTACK_MEMORY)
+                    <= hint_runs_the_claims::HINT_ATTACK_MEMORY())
             || g.player_city_ids(pid).iter().any(|id| {
                 let city = &g.cities[id];
                 g.city_has_district_family(city, crate::name!("campus"))
@@ -104,7 +106,7 @@ impl AdvancedAi {
                 }
                 continue;
             }
-            if u.hp < DEFENDER_HP
+            if u.hp < DEFENDER_HP()
                 || !Self::deterrence_land_unit(g, &u.kind)
                 || spec.promotion_class == "recon"
                 || g.is_embarked(u)

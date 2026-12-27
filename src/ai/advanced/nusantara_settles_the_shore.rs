@@ -35,10 +35,14 @@ use crate::Pos;
 
 /// What a shore seat gains: above fresh water's +12 housing term and well
 /// under the 100-150 a good seat is worth.
-pub(super) const NUSANTARA_SHORE_SITE_BONUS: f64 = 16.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn NUSANTARA_SHORE_SITE_BONUS() -> f64 { crate::ai::knobs::f(1117, 16.0) }
 
 /// A fresh-water plot this near stops a coast-only seat earning the bonus.
-pub(super) const NUSANTARA_FRESH_WATER_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn NUSANTARA_FRESH_WATER_TILES() -> i32 { crate::ai::knobs::i(1116, 2) }
 
 impl AdvancedAi {
     /// The gene's credit for founding at `pos`. Zero with the gene off, for
@@ -54,10 +58,10 @@ impl AdvancedAi {
             return 0.0;
         }
         if g.city_site_water(pid, pos).0 {
-            return NUSANTARA_SHORE_SITE_BONUS;
+            return NUSANTARA_SHORE_SITE_BONUS();
         }
         let fresh_near = g
-            .wdisk(pos, NUSANTARA_FRESH_WATER_TILES)
+            .wdisk(pos, NUSANTARA_FRESH_WATER_TILES())
             .into_iter()
             .any(|at| {
                 g.map
@@ -68,7 +72,7 @@ impl AdvancedAi {
         if fresh_near {
             0.0
         } else {
-            NUSANTARA_SHORE_SITE_BONUS
+            NUSANTARA_SHORE_SITE_BONUS()
         }
     }
 }

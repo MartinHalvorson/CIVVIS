@@ -4,7 +4,9 @@ use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
-const LAST_OPENING_TURN: u32 = 70;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_OPENING_TURN() -> u32 { crate::ai::knobs::u(899, 70) }
 
 impl AdvancedAi {
     /// Freeze the offer before a routine writer consumes an apparently
@@ -28,7 +30,7 @@ impl AdvancedAi {
         }
         let capital = Self::capital_watch_city(g, pid)?;
         let city = &g.cities[&capital];
-        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
+        let idle_reinforcement = g.turn > LAST_OPENING_TURN();
         // A short build belongs behind standing defenses, while there is
         // still time to field the shooter. The emergency defense and repair
         // routines own an already breached capital.
@@ -154,7 +156,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&capital) else {
             return false;
         };
-        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
+        let idle_reinforcement = g.turn > LAST_OPENING_TURN();
         if city.owner != pid
             || city.queue.first().is_some_and(|head| {
                 if idle_reinforcement {

@@ -19,6 +19,8 @@
 //! pick runs only at peace, behind every counter and contender, and keeps
 //! a train already mustered on the plan's objective.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::siege_train::{SiegeStage, MUSTER_BREACH_FAR};
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::{expected_damage, Game};
@@ -27,24 +29,40 @@ use std::collections::{BTreeMap, VecDeque};
 
 /// A blow under this opens no wall in a war's time: a Bombard against an
 /// Urban Defenses city of 100 strikes about 5.
-pub(super) const WALL_PRICE_MIN_HIT: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_PRICE_MIN_HIT() -> f64 { crate::ai::knobs::f(1824, 4.0) }
 /// Tiles a land army covers a turn.
-const WALL_PRICE_MARCH_MOVES: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_PRICE_MARCH_MOVES() -> f64 { crate::ai::knobs::f(1822, 2.0) }
 /// Land steps the march is searched over.
-const WALL_PRICE_LAND_REACH: usize = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_PRICE_LAND_REACH() -> usize { crate::ai::knobs::z(1821, 40) }
 /// The extra turns of an amphibious crossing.
-pub(super) const WALL_PRICE_CROSSING_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_PRICE_CROSSING_TURNS() -> f64 { crate::ai::knobs::f(1819, 8.0) }
 /// The most fielded guns credited to one breach.
-const WALL_PRICE_GUNS_MAX: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_PRICE_GUNS_MAX() -> usize { crate::ai::knobs::z(1820, 6) }
 /// The turns a capture must save to move the campaign.
-pub(super) const WALL_PRICE_MARGIN_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_PRICE_MARGIN_TURNS() -> f64 { crate::ai::knobs::f(1823, 5.0) }
 /// The breach of walls our blow cannot open.
-pub(super) const WALL_PRICE_NEVER: f64 = 999.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_PRICE_NEVER() -> f64 { crate::ai::knobs::f(1825, 999.0) }
 /// The longest breach a capital may ask and still count as breachable: an
 /// Urban Defenses capital at our Bombards' 5-7 a shot asks 28 turns and more
 /// (live Immortal 194603Z, Washington at 7.1 a shot), and the campaign must
 /// not move onto one because the elective pick's capital is unknown.
-pub(super) const WALL_PRICE_BREACH_MAX: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_PRICE_BREACH_MAX() -> f64 { crate::ai::knobs::f(1818, 12.0) }
 
 /// One capital's capture, priced.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,7 +124,7 @@ impl AdvancedAi {
         }
         while let Some(current) = queue.pop_front() {
             let at = steps[&current];
-            if at >= WALL_PRICE_LAND_REACH {
+            if at >= WALL_PRICE_LAND_REACH() {
                 continue;
             }
             for next in g.nbrs(current) {
@@ -140,14 +158,14 @@ impl AdvancedAi {
             .copied()
             .filter(|_| self.rival_reachable_by_land(g, pid, city.owner));
         let march = match by_land {
-            Some(steps) => steps as f64 / WALL_PRICE_MARCH_MOVES,
+            Some(steps) => steps as f64 / WALL_PRICE_MARCH_MOVES(),
             None => {
                 let reach = g
                     .player_city_ids(pid)
                     .iter()
                     .map(|ours| g.wdist(g.cities[ours].pos, city.pos))
                     .min()?;
-                f64::from(reach) / WALL_PRICE_MARCH_MOVES + WALL_PRICE_CROSSING_TURNS
+                f64::from(reach) / WALL_PRICE_MARCH_MOVES() + WALL_PRICE_CROSSING_TURNS()
             }
         };
         let (attack, count) = guns;
@@ -156,11 +174,11 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        let fielded = count.clamp(1, WALL_PRICE_GUNS_MAX);
+        let fielded = count.kclamp(1, WALL_PRICE_GUNS_MAX());
         let breach = if walls <= 0 {
             0.0
-        } else if hit < WALL_PRICE_MIN_HIT {
-            WALL_PRICE_NEVER
+        } else if hit < WALL_PRICE_MIN_HIT() {
+            WALL_PRICE_NEVER()
         } else {
             f64::from(walls) / (hit * fielded as f64)
         };
@@ -204,7 +222,7 @@ impl AdvancedAi {
             || self
                 .declaration_breach_reading(g, pid, cid)
                 .is_some_and(|(turns, endurance, _)| {
-                    turns > endurance * super::siege_train::DECLARATION_BREACH_SHARE
+                    turns > endurance * super::siege_train::DECLARATION_BREACH_SHARE()
                 })
         {
             return None;
@@ -289,7 +307,7 @@ impl AdvancedAi {
             })
             .filter_map(|rival| {
                 estimate(rival)
-                    .filter(|capture| capture.breach <= WALL_PRICE_BREACH_MAX)
+                    .filter(|capture| capture.breach <= WALL_PRICE_BREACH_MAX())
                     .map(|capture| (rival, capture))
             })
             .min_by(|left, right| {
@@ -300,7 +318,7 @@ impl AdvancedAi {
             });
         let default_turns = default
             .and_then(estimate)
-            .map_or(WALL_PRICE_NEVER, |capture| capture.turns());
+            .map_or(WALL_PRICE_NEVER(), |capture| capture.turns());
         let default_name = default.map_or("no rival", |other| g.players[other].civ.as_str());
         let Some((rival, best)) = priced else {
             crate::think!(self.journal(), Strategy, Detail,
@@ -308,7 +326,7 @@ impl AdvancedAi {
                 "no rival capital our fielded siege guns can breach in reach; {default_name} reads {default_turns:.1} turns");
             return None;
         };
-        if Some(rival) == default || best.turns() + WALL_PRICE_MARGIN_TURNS > default_turns {
+        if Some(rival) == default || best.turns() + WALL_PRICE_MARGIN_TURNS() > default_turns {
             crate::think!(self.journal(), Strategy, Detail,
                 "War target keeps {default_name}";
                 "{default_name} reads {default_turns:.1} turns; the cheapest capital, {}'s, reads {:.1} \

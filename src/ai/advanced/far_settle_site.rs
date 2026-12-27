@@ -37,7 +37,9 @@ use std::collections::BTreeMap;
 /// site within it: about a turn and a half of `settle-sooner`'s walk price
 /// on top of the distance the ranking already charges, so a near tie is
 /// founded now.
-pub(super) const FAR_SITE_MARGIN: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FAR_SITE_MARGIN() -> f64 { crate::ai::knobs::f(672, 12.0) }
 
 impl AdvancedAi {
     /// The far site that should replace `near`, the best one-turn pick: the
@@ -57,7 +59,7 @@ impl AdvancedAi {
         let far: Vec<(Pos, f64)> = candidates
             .iter()
             .filter(|(position, value)| {
-                !paths.contains_key(position) && *value > near.1 + FAR_SITE_MARGIN
+                !paths.contains_key(position) && *value > near.1 + FAR_SITE_MARGIN()
             })
             .copied()
             .collect();

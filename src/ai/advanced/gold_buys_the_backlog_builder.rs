@@ -52,17 +52,25 @@ use super::*;
 /// The window, in standard turns: 225 standard turns is live turn 150 at the
 /// seat's Online speed. The unimproved share of worked land falls to about
 /// a fifth by then.
-pub(crate) const BACKLOG_BUILDER_END_STANDARD: u32 = 225;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BACKLOG_BUILDER_END_STANDARD() -> u32 { crate::ai::knobs::u(75, 225) }
 
 /// A city attacked within this many turns is not where the Builder is bought.
-const BACKLOG_BUILDER_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BACKLOG_BUILDER_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(74, 4) }
 
 /// Maximum Settlers already walking before Monumentality pauses buying more.
-const MONUMENTALITY_MAX_SETTLERS_AFIELD: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MONUMENTALITY_MAX_SETTLERS_AFIELD() -> usize { crate::ai::knobs::z(1053, 3) }
 
 /// Faith kept in reserve by a Religion seat that has already founded its
 /// religion so Monumentality only spends genuine surplus above its spreaders.
-const MONUMENTALITY_RELIGION_RESERVE_STANDARD: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MONUMENTALITY_RELIGION_RESERVE_STANDARD() -> f64 { crate::ai::knobs::f(1054, 300.0) }
 
 impl AdvancedAi {
     /// Whether `pid` currently holds the Monumentality Golden/Heroic Age
@@ -84,7 +92,7 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
         {
-            reserve = reserve.max(g.game_speed.scale(MONUMENTALITY_RELIGION_RESERVE_STANDARD));
+            reserve = reserve.max(g.game_speed.scale(MONUMENTALITY_RELIGION_RESERVE_STANDARD()));
         }
         reserve
     }
@@ -97,7 +105,7 @@ impl AdvancedAi {
         }
         let city = &g.cities[&cid];
         if city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= BACKLOG_BUILDER_ATTACK_MEMORY
+            && g.turn.saturating_sub(city.last_attacked) <= BACKLOG_BUILDER_ATTACK_MEMORY()
         {
             return false;
         }
@@ -239,7 +247,7 @@ impl AdvancedAi {
         };
         if plan.threatened_city.is_none()
             && settler_war_ok
-            && settlers_afield < MONUMENTALITY_MAX_SETTLERS_AFIELD
+            && settlers_afield < MONUMENTALITY_MAX_SETTLERS_AFIELD()
             && cities.len() + settlers_afield + settlers_queued < plan.desired_cities
             && self.base.has_practical_settle_site(g, pid)
         {
@@ -412,7 +420,7 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()
-            || g.turn >= g.standard_duration(BACKLOG_BUILDER_END_STANDARD)
+            || g.turn >= g.standard_duration(BACKLOG_BUILDER_END_STANDARD())
             || self.opening_builder_purchase_open(g, pid, plan)
         {
             return None;
@@ -484,7 +492,7 @@ impl AdvancedAi {
             for cid in g.player_city_ids(pid) {
                 let city = &g.cities[&cid];
                 let attacked = city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= BACKLOG_BUILDER_ATTACK_MEMORY;
+                    && g.turn.saturating_sub(city.last_attacked) <= BACKLOG_BUILDER_ATTACK_MEMORY();
                 let raided = g.units.values().any(|unit| {
                     BasicAi::is_barbarian_raider(g, unit)
                         && g.sees(&visible, unit.pos)

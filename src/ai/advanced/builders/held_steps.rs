@@ -67,7 +67,7 @@ impl AdvancedAi {
         let choice = {
             let _memo = g.query_memo();
             let known = self.battlefront_visibility(g, pid);
-            let reach = self.barbarian_reach(g, pid, *from, civilian_safety::REACH_SCAN_RADIUS);
+            let reach = self.barbarian_reach(g, pid, *from, civilian_safety::REACH_SCAN_RADIUS());
             let threats = self.visible_barbarian_capture_threats(g, pid, &known);
             // The control mod also uses BaseMoves when no native path is
             // available. Avoid spending the retry inside that same radius.

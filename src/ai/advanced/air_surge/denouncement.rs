@@ -4,7 +4,9 @@ use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
-const DENOUNCEMENT_DANGER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DENOUNCEMENT_DANGER_RATIO() -> f64 { crate::ai::knobs::f(438, 2.0) }
 
 impl AdvancedAi {
     /// Suleiman's native T9 turn 151 unlocked Advanced Flight, but no Bomber
@@ -38,7 +40,7 @@ impl AdvancedAi {
         }
         let ours = g.military_power(pid);
         let theirs = g.military_power(plan.target_player);
-        if theirs < DENOUNCEMENT_DANGER_RATIO * ours.max(1.0) {
+        if theirs < DENOUNCEMENT_DANGER_RATIO() * ours.max(1.0) {
             return None;
         }
         let status = self.air_surge_status(g, pid, plan);

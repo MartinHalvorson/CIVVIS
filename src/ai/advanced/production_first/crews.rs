@@ -21,11 +21,17 @@ const SEARCH: i32 = 12;
 const SHORTLIST: usize = 12;
 const LONGEST_RUN: usize = 3;
 /// Turns a hex takes between two jobs of a run, on mixed ground.
-const HEX_TURNS: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEX_TURNS() -> f64 { crate::ai::knobs::f(813, 0.8) }
 /// Cities one copy of a luxury reaches.
-const LUXURY_REACH: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LUXURY_REACH() -> usize { crate::ai::knobs::z(945, 4) }
 /// What a first copy of a strategic resource is counted at.
-const STRATEGIC: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC() -> f64 { crate::ai::knobs::f(1693, 1.0) }
 
 /// A tile a Builder could improve, the best improvement for it and its gain.
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +46,7 @@ pub(in crate::ai::advanced) struct Job {
 /// a resource it opens brings the empire.
 pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     let _memo = g.query_memo();
-    let price = |yields| returns::worth(yields, returns::LEARNING);
+    let price = |yields| returns::worth(yields, returns::LEARNING());
     let cities = g.player_city_ids(pid);
     let mut held: BTreeSet<Name> = BTreeSet::new();
     for pos in cities.iter().flat_map(|cid| &g.cities[cid].owned_tiles) {
@@ -54,10 +60,10 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
     let cheered = || -> f64 {
         let mut cheered: Vec<f64> = cities
             .iter()
-            .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING))
+            .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING()))
             .collect();
         cheered.sort_by_shared(|a, b| b.total_cmp(a));
-        cheered.iter().take(LUXURY_REACH).sum()
+        cheered.iter().take(LUXURY_REACH()).sum()
     };
     let mut found = Vec::new();
     for cid in &cities {
@@ -87,7 +93,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                 match deposit.class.as_str() {
                     _ if deposit.improvement != lay.as_str() => 0.0,
                     "luxury" => *luxury.get_or_init(cheered),
-                    "strategic" => STRATEGIC,
+                    "strategic" => STRATEGIC(),
                     _ => 0.0,
                 }
             };
@@ -266,7 +272,7 @@ impl AdvancedAi {
             .collect();
         let reach = self
             .builder_reach_safety_on()
-            .then(|| self.builder_reach(g, pid, here, civilian_safety::REACH_SCAN_RADIUS));
+            .then(|| self.builder_reach(g, pid, here, civilian_safety::REACH_SCAN_RADIUS()));
         let walk = Self::settle_sooner_walk_flood(g, uid, SEARCH);
         let moves = g.unit_max_moves(uid).max(1.0);
         // Each job with the turn it would be done on.
@@ -295,7 +301,7 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
-        let walk = |from, to| (f64::from(g.wdist(from, to)) * HEX_TURNS).ceil();
+        let walk = |from, to| (f64::from(g.wdist(from, to)) * HEX_TURNS()).ceil();
         Runs::new(&open, more, walk).opener()
     }
 

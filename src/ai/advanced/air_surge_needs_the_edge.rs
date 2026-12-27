@@ -69,7 +69,7 @@ impl AdvancedAi {
                 steady power against a rival we out-produce",
                reading.peak_ratio(), reading.peak, reading.steady_ratio(), reading.steady,
                reading.our_production, reading.their_production,
-               one_war::DECLARATION_PEAK_EDGE_RATIO, one_war::DECLARATION_EDGE_RATIO);
+               one_war::DECLARATION_PEAK_EDGE_RATIO(), one_war::DECLARATION_EDGE_RATIO());
         true
     }
 }

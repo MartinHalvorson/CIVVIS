@@ -62,7 +62,7 @@ impl AdvancedAi {
             return false;
         }
         let added = Self::item_added_upkeep(g, item);
-        if g.players[pid].gold < UPKEEP_RUNWAY_TURNS * added
+        if g.players[pid].gold < UPKEEP_RUNWAY_TURNS() * added
             || !Self::widespread_amenity_crisis(g, pid)
         {
             return false;

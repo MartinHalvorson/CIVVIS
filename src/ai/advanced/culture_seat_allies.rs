@@ -52,10 +52,14 @@
 use super::*;
 
 /// The ranking bonus for the nearest possible partner.
-pub(super) const CULTURE_ALLY_NEAR_BONUS: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_ALLY_NEAR_BONUS() -> f64 { crate::ai::knobs::f(365, 400.0) }
 
 /// Ranking bonus lost per tile between our capital and the partner's.
-pub(super) const CULTURE_ALLY_TILE_COST: f64 = 16.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_ALLY_TILE_COST() -> f64 { crate::ai::knobs::f(366, 16.0) }
 
 impl AdvancedAi {
     /// Whether the gene runs for this seat: on, and aiming at Culture.
@@ -123,8 +127,8 @@ impl AdvancedAi {
                 .map(|cid| g.cities[&cid].pos)
         };
         match (capital(pid), capital(other)) {
-            (Some(ours), Some(theirs)) => (CULTURE_ALLY_NEAR_BONUS
-                - CULTURE_ALLY_TILE_COST * g.wdist(ours, theirs) as f64)
+            (Some(ours), Some(theirs)) => (CULTURE_ALLY_NEAR_BONUS()
+                - CULTURE_ALLY_TILE_COST() * g.wdist(ours, theirs) as f64)
                 .max(0.0),
             _ => 0.0,
         }

@@ -9,8 +9,12 @@ use super::*;
 use crate::game::expected_damage;
 use crate::setup::MapScript;
 
-const BREACHED_HP: i32 = 20;
-const MAX_APPROACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACHED_HP() -> i32 { crate::ai::knobs::i(137, 20) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_APPROACH() -> i32 { crate::ai::knobs::i(965, 2) }
 
 impl AdvancedAi {
     /// A warning, not an enemy order prediction. Require a confirmed short
@@ -23,7 +27,7 @@ impl AdvancedAi {
         if !city.is_capital
             || city.original_owner != pid
             || city.owner != pid
-            || !(1..=BREACHED_HP).contains(&city.hp)
+            || !(1..=BREACHED_HP()).contains(&city.hp)
             || city.wall_hp != 0
             || g.difficulty != "deity"
             || g.map_script != MapScript::Pangaea
@@ -42,7 +46,7 @@ impl AdvancedAi {
                         && g.rules.is_passable(tile)
                 })
         };
-        for at in g.wdisk(center, MAX_APPROACH) {
+        for at in g.wdisk(center, MAX_APPROACH()) {
             if at == center || !g.host_observed.contains(&at) || !known_dry(at) {
                 continue;
             }

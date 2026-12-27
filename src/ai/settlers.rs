@@ -252,7 +252,7 @@ impl BasicAi {
         if let Some(width) = rapid {
             width
         } else if self.land_grab && seats_short > 0 {
-            (crate::ai::LAND_GRAB_PIPELINE_BASE + n_cities / 3).min(seats_short)
+            (crate::ai::LAND_GRAB_PIPELINE_BASE() + n_cities / 3).min(seats_short)
         } else if self.parallel_settlers
             && n_cities >= 2
             && ((n_cities + settlers + 1) as f64) < self.w.city_target

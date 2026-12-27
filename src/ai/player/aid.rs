@@ -1,7 +1,9 @@
 //! A single finish-line Aid Request policy; adapters supply observed facts.
 use crate::game::{Action, DealItems, Game, Item};
 
-pub const FINISH_WINDOW: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn FINISH_WINDOW() -> i64 { crate::ai::knobs::i6(691, 3) }
 /// Gold a gift leaves behind. It was 100, and live seats watched Aid Requests
 /// nobody had scored on close while holding 24 to 98 Gold, one short gift from
 /// 2 Diplomatic Victory points and 100 Favor.
@@ -10,13 +12,21 @@ const GOLD_RESERVE: f64 = 10.0;
 /// from [`LAST_TURNS`] on, when a rival has the least time left to answer.
 /// First place pays 100 Favor beside its points, and rivals have paid us 5 to
 /// 24 Gold for each point of Favor.
-const GIFT_MAX: f64 = 200.0;
-const LAST_GIFT_MAX: f64 = 400.0;
-const LAST_TURNS: i64 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GIFT_MAX() -> f64 { crate::ai::knobs::f(756, 200.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_GIFT_MAX() -> f64 { crate::ai::knobs::f(896, 400.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_TURNS() -> i64 { crate::ai::knobs::i6(904, 1) }
 /// The least Gold an Unfriendly or Denounced rival is offered. Live, 12-20 to
 /// 12-22: such a rival took a 1-Gold gift once in 16 and a gift of 30 to 100
 /// Gold 64 times in 101, 30 as often as 100. A refused gift scores nothing.
-const COLD_GIFT: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLD_GIFT() -> f64 { crate::ai::knobs::f(332, 30.0) }
 
 pub struct Opportunity<'a> {
     pub kind: &'a str,
@@ -60,7 +70,7 @@ pub fn choose<'a, 'b>(
                 || !op.begun
                 || !op.member
                 || op.target < 0
-                || !(0..=FINISH_WINDOW).contains(&op.turns_left)
+                || !(0..=FINISH_WINDOW()).contains(&op.turns_left)
                 || !op.peaceful_met_target
                 || op.project_finishes
             {
@@ -72,11 +82,11 @@ pub fn choose<'a, 'b>(
                 return None;
             }
             let gap = (leader - ours).floor() + 1.0 + (-ours).max(0.0).ceil();
-            let amount = if op.cold { gap.max(COLD_GIFT) } else { gap };
-            let most = if op.turns_left <= LAST_TURNS {
-                LAST_GIFT_MAX
+            let amount = if op.cold { gap.max(COLD_GIFT()) } else { gap };
+            let most = if op.turns_left <= LAST_TURNS() {
+                LAST_GIFT_MAX()
             } else {
-                GIFT_MAX
+                GIFT_MAX()
             };
             (amount <= most && amount <= gold - GOLD_RESERVE).then_some((op, amount as i64))
         })

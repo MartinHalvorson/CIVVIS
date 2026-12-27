@@ -162,7 +162,7 @@ impl AdvancedAi {
             || unit.kind != "missionary"
             || unit.charges <= 1
             || unit.moves_left <= 0.0
-            || unit.hp <= super::super::apostle_army::RETREAT_FLOOR
+            || unit.hp <= super::super::apostle_army::RETREAT_FLOOR()
         {
             return None;
         }

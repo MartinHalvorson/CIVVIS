@@ -89,7 +89,9 @@ use super::*;
 /// Online, and a Harbor takes up to 15 turns
 /// ([`STATUE_HARBOR_MAX_TURNS`](super::diplo_statue_harbor::STATUE_HARBOR_MAX_TURNS))
 /// before the civic goal opens.
-pub(super) const EVERY_LANE_STATUE_FROM_STANDARD: u32 = 135;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EVERY_LANE_STATUE_FROM_STANDARD() -> u32 { crate::ai::knobs::u(636, 135) }
 
 impl AdvancedAi {
     /// Whether either version of `diplo-seat-statue-harbor` is on: the
@@ -105,7 +107,7 @@ impl AdvancedAi {
     pub(super) fn every_lane_reaches_for_the_statue(&self, g: &Game) -> bool {
         self.diplo_seat_statue_harbor_2
             && g.victory_conditions.diplomatic
-            && g.turn >= g.standard_duration(EVERY_LANE_STATUE_FROM_STANDARD)
+            && g.turn >= g.standard_duration(EVERY_LANE_STATUE_FROM_STANDARD())
             && matches!(
                 self.active_victory_target(g),
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)

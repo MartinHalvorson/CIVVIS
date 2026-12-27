@@ -173,7 +173,7 @@ impl AdvancedAi {
             let landed = stages(racer);
             if landed + 1 == top
                 && top_science > 0.0
-                && science(racer) >= RACER_SCIENCE_EDGE * top_science
+                && science(racer) >= RACER_SCIENCE_EDGE() * top_science
             {
                 top
             } else {

@@ -15,7 +15,9 @@ thread_local! {
 
 /// How far from a met major's unattributed ground the lead scout reads the
 /// fog for its cities. A tile is owned by a city at most a few rings away.
-const RIVAL_LEAD_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RIVAL_LEAD_RADIUS() -> i32 { crate::ai::knobs::i(1386, 3) }
 
 impl AdvancedAi {
     /// The fog nearest `uid` beside ground a met major owns whose city we
@@ -64,7 +66,7 @@ impl AdvancedAi {
             } = &mut *scratch;
             dirty_words.clear();
             for &border in &g.unseen_major_borders {
-                g.map.for_each_disk(border, RIVAL_LEAD_RADIUS, |pos| {
+                g.map.for_each_disk(border, RIVAL_LEAD_RADIUS(), |pos| {
                     if explored.contains(&pos) {
                         return;
                     }

@@ -1,5 +1,7 @@
 //! How many cities the plan wants, and whether there is ground for another.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::land::LandCount;
 use super::*;
 
@@ -14,7 +16,7 @@ impl AdvancedAi {
         // standard tournament to a six- or eight-city plan.
         let desired_cities = if self.shared_city_target {
             desired_cities
-                .clamp(SHARED_CITY_TARGET_FLOOR, SHARED_CITY_TARGET_CEILING)
+                .kclamp(SHARED_CITY_TARGET_FLOOR(), SHARED_CITY_TARGET_CEILING())
                 .max(held)
         } else {
             desired_cities
@@ -50,9 +52,9 @@ impl AdvancedAi {
             && !self.science_expansion_open(g)
         {
             let cap = if self.shared_city_target {
-                SHARED_SCIENCE_CITY_TARGET
+                SHARED_SCIENCE_CITY_TARGET()
             } else {
-                SCIENCE_CITY_TARGET_CAP
+                SCIENCE_CITY_TARGET_CAP()
             };
             // `expansion-scales-with-difficulty`: the rung's horizon is the
             // floor of this cap, or the gene is inert on a Science seat —
@@ -139,10 +141,10 @@ impl AdvancedAi {
                 board.land
             };
             (2 + land / 45)
-                .clamp(3, 12)
-                .max(PRODUCTION_CITY_TARGET_FLOOR)
+                .kclamp(3, 12)
+                .max(PRODUCTION_CITY_TARGET_FLOOR())
         } else {
-            (2 + board.land / 55).clamp(3, 9)
+            (2 + board.land / 55).kclamp(3, 9)
         };
         // Expansion must compound before it pays back. Add roughly one city
         // per era instead of continuously raising the target and starving a
@@ -167,7 +169,7 @@ impl AdvancedAi {
         // plan at the measured six-city floor; ordinary Advanced and the
         // frozen anchor retain three.
         let city_floor = if wide_map {
-            self.city_target_floor.max(PRODUCTION_CITY_TARGET_FLOOR)
+            self.city_target_floor.max(PRODUCTION_CITY_TARGET_FLOOR())
         } else {
             self.city_target_floor
         };
@@ -201,16 +203,16 @@ impl AdvancedAi {
         // `SCIENCE_EXPANSION_CITY_CEILING`. Every other lane, and the
         // science lane's second half, keep the shared ceiling.
         let ceiling = if science_targeted && self.science_expansion_open(g) {
-            SCIENCE_EXPANSION_CITY_CEILING
+            SCIENCE_EXPANSION_CITY_CEILING()
         } else {
-            LAND_GRAB_CITY_CEILING
+            LAND_GRAB_CITY_CEILING()
         };
-        (2 + land / LAND_GRAB_TILES_PER_CITY).clamp(LAND_GRAB_CITY_FLOOR, ceiling)
+        (2 + land / LAND_GRAB_TILES_PER_CITY()).kclamp(LAND_GRAB_CITY_FLOOR(), ceiling)
     }
 
     /// `science-expansion-phase`: whether a city founded now still matures.
     fn science_expansion_open(&self, g: &Game) -> bool {
-        self.science_expansion_phase && g.turn < g.standard_duration(SCIENCE_EXPANSION_UNTIL_TURN)
+        self.science_expansion_phase && g.turn < g.standard_duration(SCIENCE_EXPANSION_UNTIL_TURN())
     }
 
     /// Whether a Settler has somewhere to go from one of our cities, or from

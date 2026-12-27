@@ -6,13 +6,19 @@ use super::super::battle_planner::DangerField;
 use super::{Action, AdvancedAi, Game, Item, Pos, PATROL_RUNWAY};
 use crate::{name, think};
 
-const MAX_GROUND_COVER_TURNS: f64 = 6.0;
-const MAX_HELD_GROUND_COVER_TURNS: f64 = 8.0;
-const MIN_GROUND_AA_STRENGTH: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_GROUND_COVER_TURNS() -> f64 { crate::ai::knobs::f(974, 6.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_HELD_GROUND_COVER_TURNS() -> f64 { crate::ai::knobs::f(976, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_GROUND_AA_STRENGTH() -> f64 { crate::ai::knobs::f(1027, 90.0) }
 
 fn ground_cover(spec: &crate::rules::UnitSpec) -> bool {
     !matches!(spec.domain.as_deref(), Some("air" | "sea"))
-        && spec.anti_air_strength >= MIN_GROUND_AA_STRENGTH
+        && spec.anti_air_strength >= MIN_GROUND_AA_STRENGTH()
 }
 
 fn ground_cover_item(g: &Game, item: &Item) -> bool {
@@ -104,7 +110,7 @@ impl AdvancedAi {
         let turns = g.host_production_turns(cid, item)?;
         (0.0 < turns
             && turns <= max_turns
-            && turns + PATROL_RUNWAY < f64::from(g.max_turns.saturating_sub(g.turn)))
+            && turns + PATROL_RUNWAY() < f64::from(g.max_turns.saturating_sub(g.turn)))
         .then_some(turns)
     }
 
@@ -145,7 +151,7 @@ impl AdvancedAi {
                     pid,
                     cid,
                     &item,
-                    MAX_GROUND_COVER_TURNS,
+                    MAX_GROUND_COVER_TURNS(),
                 )?;
                 if available_income < Self::item_added_upkeep(g, &item)
                     || !Self::native_capital_interceptor_runway(g, pid, cid, &item, turns, true)
@@ -196,7 +202,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        Self::native_capital_ground_cover_turns(g, pid, cid, item, MAX_HELD_GROUND_COVER_TURNS)
+        Self::native_capital_ground_cover_turns(g, pid, cid, item, MAX_HELD_GROUND_COVER_TURNS())
             .is_some_and(|turns| {
                 Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
             })

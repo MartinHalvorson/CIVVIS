@@ -24,7 +24,7 @@ impl AdvancedAi {
         let clock = g.culture_turns_to_victory(target)?;
         (clock.is_finite()
             && (0.0..=f64::from(g.standard_duration(40))).contains(&clock)
-            && g.foreign_tourists(target) >= denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS)
+            && g.foreign_tourists(target) >= denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS())
             .then_some(clock)
     }
 

@@ -42,6 +42,9 @@ pub(super) fn play_game_with_target(
             },
         )
         .collect();
+    for (index, &pid) in seating.majors.iter().enumerate() {
+        ais[pid].hx_knobs(seed, index);
+    }
     // A target guides this player's strategy. Every major still takes
     // part in the regular World Congress, including field and rival seats.
     for &pid in &seating.majors {
@@ -76,6 +79,7 @@ pub(super) fn play_game_with_target(
     }
     test_observe(&world);
     readings.write_journal(&format!("{}.journal.{seed}.txt", profile.journal_base));
+    civvis::ai::knobs::report();
     let secs = started.elapsed().as_secs_f64();
     let cpu_secs = cpu_started
         .zip(thread_cpu_seconds())

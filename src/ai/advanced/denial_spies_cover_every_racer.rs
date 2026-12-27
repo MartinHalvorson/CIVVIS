@@ -50,13 +50,17 @@
 //! off, the co-leaders are empty and the leader every Spy answers is
 //! `racer_spy_leader`'s.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
 /// `denial-spies-cover-every-racer`: how far behind the leader's space
 /// progress a racer still counts as a co-leader: one project, or the whole
 /// trip of a launched Exoplanet Expedition.
-pub(crate) const RACER_COVER_STEP: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RACER_COVER_STEP() -> f64 { crate::ai::knobs::f(1295, 1.0) }
 
 impl AdvancedAi {
     /// A racer's space progress: its space projects landed, plus the share of
@@ -74,7 +78,7 @@ impl AdvancedAi {
         if needed <= 0.0 {
             return landed;
         }
-        landed + (g.science_victory_points(rival) / needed).clamp(0.0, 1.0)
+        landed + (g.science_victory_points(rival) / needed).kclamp(0.0, 1.0)
     }
 
     /// Rank by the known flight deadline, then space progress, Science a
@@ -117,7 +121,7 @@ impl AdvancedAi {
         };
         ranked
             .into_iter()
-            .filter(|rival| Self::racer_space_progress(g, *rival) >= top - RACER_COVER_STEP - 1e-9)
+            .filter(|rival| Self::racer_space_progress(g, *rival) >= top - RACER_COVER_STEP() - 1e-9)
             .collect()
     }
 

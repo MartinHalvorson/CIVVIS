@@ -15,10 +15,14 @@
 use super::*;
 
 /// A tile must be missed less by this much a turn before the Wonder moves.
-const GROUND_MARGIN: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GROUND_MARGIN() -> f64 { crate::ai::knobs::f(769, 1.0) }
 /// What the Builder's charge in a standing improvement is worth beside the
 /// tile's yields a turn.
-const IMPROVEMENT_CHARGE: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IMPROVEMENT_CHARGE() -> f64 { crate::ai::knobs::f(866, 1.0) }
 
 impl AdvancedAi {
     /// A better plot for a proposed Wonder that has no work in it yet: a dry
@@ -83,7 +87,7 @@ impl AdvancedAi {
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
         let better = if best.0 == now.0 {
-            best.1 <= now.1 - GROUND_MARGIN
+            best.1 <= now.1 - GROUND_MARGIN()
         } else {
             now.0
         };
@@ -100,7 +104,7 @@ impl AdvancedAi {
         };
         let weigh = |yields: Yields| yields.total() - 0.5 * (yields.gold + yields.faith);
         let improvement = if tile.improvement.is_some() && !tile.pillaged {
-            IMPROVEMENT_CHARGE
+            IMPROVEMENT_CHARGE()
         } else {
             0.0
         };

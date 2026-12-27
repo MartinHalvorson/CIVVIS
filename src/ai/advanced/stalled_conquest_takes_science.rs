@@ -65,16 +65,22 @@ use super::*;
 
 /// Standard turns after which a capital-less conquest hands over: live turn
 /// 120 at the seat's Online speed.
-pub(crate) const STALLED_CONQUEST_STANDARD: u32 = 180;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STALLED_CONQUEST_STANDARD() -> u32 { crate::ai::knobs::u(1664, 180) }
 
 /// Standard turns past the handover clock that an active siege on a rival
 /// major's original capital may hold before pivoting to Science (10 turns at
 /// Online speed).
-pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STALLED_CONQUEST_SIEGE_GRACE_STANDARD() -> u32 { crate::ai::knobs::u(1663, 15) }
 
 /// The share of the clock, turn 75 Online, from which a conquest with nothing
 /// under way is left.
-const IDLE_CONQUEST_PERCENT: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IDLE_CONQUEST_PERCENT() -> u32 { crate::ai::knobs::u(861, 30) }
 
 /// How many rivals a seat may have for a race given up to go to Diplomacy. A
 /// duel has a rule of its own, and larger tables were not measured.
@@ -158,7 +164,7 @@ impl AdvancedAi {
         let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
         (self.conquest_among_several(g, pid) || self.stalled_duel_lane(g, pid).is_some())
             && self.forced_target_player.is_none()
-            && 100 * g.turn >= IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
+            && 100 * g.turn >= IDLE_CONQUEST_PERCENT() * g.game_speed.turn_limit()
             && !g.at_war_with_a_major(pid)
             && !g
                 .player_city_ids(pid)
@@ -240,15 +246,15 @@ impl AdvancedAi {
     /// fire (the later of [`STALLED_CONQUEST_STANDARD`] and the turn
     /// `phase_specialization_active` opens for a Domination seat).
     fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
-        let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
+        let base = g.standard_duration(STALLED_CONQUEST_STANDARD());
         if !self.plays_planning_rules() || g.max_turns == 0 {
             return base;
         }
         let clock = g.max_turns.min(g.game_speed.turn_limit());
         let spec_turn = if self.domination_specializes_earlier
-            && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER
+            && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER()
         {
-            (clock * DOMINATION_SPECIALIZATION_PERCENT).div_ceil(100)
+            (clock * DOMINATION_SPECIALIZATION_PERCENT()).div_ceil(100)
         } else {
             clock.div_ceil(2)
         };
@@ -352,7 +358,7 @@ impl AdvancedAi {
             return;
         }
         if !self.idle_conquest_leaves_early(g, pid)
-            && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
+            && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD())
                 || !self.phase_specialization_active(g)
                 || Self::holds_a_rival_capital(g, pid))
         {
@@ -360,7 +366,7 @@ impl AdvancedAi {
         }
         let grace_until = self
             .stalled_conquest_handover_turn(g)
-            .saturating_add(g.standard_duration(STALLED_CONQUEST_SIEGE_GRACE_STANDARD));
+            .saturating_add(g.standard_duration(STALLED_CONQUEST_SIEGE_GRACE_STANDARD()));
         if g.turn < grace_until {
             if let Some(capital) = self.active_capital_siege(g, pid) {
                 think!(self.journal(), Strategy, Strategy,

@@ -3,6 +3,8 @@
 //! `BasicAi` deliberately remains the small deterministic baseline.  This
 //! agent adds a shared strategic model so research, production, diplomacy,
 //! civilian work, and military movement pursue the same medium-term goal.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{
     Ai, BasicAi, BasicUnitPlanState, ForceReport, PlanReport, PolicyDeck, UnitDoctrine, UnitMemory,
     Weights, BUILDER_ROUTE_ATTEMPTS,
@@ -112,18 +114,26 @@ mod regional_production_commitments;
 const LOCAL_SUPERIORITY_FLOOR: f64 = 0.72;
 /// Full health of a city, and the ceiling `Game::end_turn` heals back toward at
 /// `+20` a turn. [`AdvancedAi::siege_commitment`] measures a siege against it.
-const CITY_MAX_HP: i32 = 200;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITY_MAX_HP() -> i32 { crate::ai::knobs::i(298, 200) }
 /// A rival Missionary or Apostle within four hexes can reach a home city and
 /// spread on its next turn. This is the same one-turn approach window the
 /// religious promotion chooser watches before a city has taken pressure.
-const RELIGIOUS_HOME_WATCH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RELIGIOUS_HOME_WATCH() -> i32 { crate::ai::knobs::i(1362, 4) }
 /// A city the controller knows exists but has never seen is not evidence of an
 /// unwalled outpost.  This is the fog-honest floor used until a City Center
 /// sighting supplies real wall and combat values.  One wall tier is enough to
 /// request a siege train; the separate strength floor keeps a lone field unit
 /// from reading the unseen objective as empty terrain.
-const UNKNOWN_OBJECTIVE_WALL_HP: i32 = 100;
-const UNKNOWN_OBJECTIVE_STRENGTH: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNKNOWN_OBJECTIVE_WALL_HP() -> i32 { crate::ai::knobs::i(1784, 100) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNKNOWN_OBJECTIVE_STRENGTH() -> f64 { crate::ai::knobs::f(1783, 100.0) }
 /// What one point of health already stripped from a breached city is worth to
 /// [`AdvancedAi::campaign_city_value`], as a reason to finish that city rather
 /// than re-aim.
@@ -137,43 +147,61 @@ const UNKNOWN_OBJECTIVE_STRENGTH: f64 = 100.0;
 /// scratched (`20` hp off, worth `30`) does not disturb the shipped ranking at
 /// all. It stays far below `unsupported_capture`'s `10_000` veto, so the
 /// keep/flip/recapture guard still overrules it.
-const SIEGE_COMMITMENT_PER_HP: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_COMMITMENT_PER_HP() -> f64 { crate::ai::knobs::f(1601, 1.5) }
 /// How close one of our military units must be to a breached city before its
 /// stripped health counts as *our* siege investment. Six tiles is the same
 /// horizon [`AdvancedAi::defensibility`] and the rival-proximity penalty use.
 /// Without it the campaign could be dragged across the map by damage another
 /// civilization dealt.
-const SIEGE_COMMITMENT_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_COMMITMENT_REACH() -> i32 { crate::ai::knobs::i(1602, 6) }
 /// Healing preference retained for the `promote-when-wounded` treatment.
 /// Pending promotions bypass it because they block further XP awards.
-const PROMOTE_HEAL_HP_CEILING: i32 = 75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROMOTE_HEAL_HP_CEILING() -> i32 { crate::ai::knobs::i(1275, 75) }
 /// Most the wartime army target may be multiplied by when the enemy outweighs
 /// us, used by [`AdvancedAi::enemy_weighted_army_target`]. Two doublings would be an
 /// empire of nothing but soldiers; 2.0 asks a six-city empire at war to want
 /// 24 land units rather than 12 when it is being outweighed two to one, and
 /// stops there however far ahead the rival runs.
-const WARTIME_ARMY_CEILING: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARTIME_ARMY_CEILING() -> f64 { crate::ai::knobs::f(1836, 2.0) }
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
-const THREAT_RELIEF_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn THREAT_RELIEF_RADIUS() -> i32 { crate::ai::knobs::i(1749, 6) }
 /// Maximum ratio credit for a city whose health just fell. The turn-93 live
 /// siege had an overlapping undamaged city at 1.3982 pressure and the struck
 /// city at 1.2769; this covers that 0.1213 gap without allowing recency to
 /// override a materially worse emergency elsewhere.
-const FRESH_CITY_DAMAGE_PRIORITY: f64 = 0.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRESH_CITY_DAMAGE_PRIORITY() -> f64 { crate::ai::knobs::f(727, 0.15) }
 /// Maximum ratio credit for a city whose health is already critically low,
 /// even when the last-hit timestamp is unavailable after a bridge rebuild.
 /// Split evenly between the garrison and outer-defense bars, then capped so
 /// damage is only a bounded tie-break within the active-breach emergency tier.
-const CRITICAL_CITY_DAMAGE_PRIORITY: f64 = 0.75;
-const CRITICAL_WALL_DAMAGE_PRIORITY: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CRITICAL_CITY_DAMAGE_PRIORITY() -> f64 { crate::ai::knobs::f(362, 0.75) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CRITICAL_WALL_DAMAGE_PRIORITY() -> f64 { crate::ai::knobs::f(363, 0.75) }
 /// Distance from the campaign objective inside which a force group counts as
 /// the front rather than a rear reinforcement, used by
 /// [`AdvancedAi::wartime_reinforcement_step`]. The staging ring is 3..=5 and
 /// groups are cliques at `command_radius` (6), so 8 covers a front force
 /// anywhere on or just off the ring; a Hold at that range is the measured
 /// posture logic doing its job, not a unit that failed to reach the war.
-const REINFORCEMENT_FRONT_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REINFORCEMENT_FRONT_RADIUS() -> i32 { crate::ai::knobs::i(1359, 8) }
 
 /// How long the defensive-war `Recovery` posture may hold on the power-gap
 /// trigger alone before the empire returns to its own lane, in standard turns.
@@ -183,11 +211,15 @@ const REINFORCEMENT_FRONT_RADIUS: i32 = 8;
 /// condition it cannot resolve. This is what "temporary" is worth.
 /// Raw production value the live wonder race adds on top of a wonder's yields.
 /// See `live_wonder_race` and the `Item::Wonder` arm of `production_value`.
-const LIVE_WONDER_RACE_BONUS: f64 = 1_500.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LIVE_WONDER_RACE_BONUS() -> f64 { crate::ai::knobs::f(930, 1_500.0) }
 
 /// Cities per additional concurrent wonder in the live race: a second lane at
 /// six cities, a third at twelve. See `AdvancedAi::live_wonder_race_lanes`.
-const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LIVE_WONDER_RACE_CITIES_PER_LANE() -> usize { crate::ai::knobs::z(931, 6) }
 
 /// ★★★★★ WHAT THE TALLY PAYS FOR A WONDER, READ OFF THE ENGINE.
 ///
@@ -220,7 +252,9 @@ const WONDER_TALLY_SCORE_POINTS: f64 = 16.0;
 /// city (above a Library, below a Settler)". CIVVIS's own tally pays the same
 /// fifteen, so the same hundred transfers by construction, and the two genes
 /// price a wonder identically rather than arguing.
-const WONDER_TALLY_POINT_VALUE: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_TALLY_POINT_VALUE() -> f64 { crate::ai::knobs::f(1886, 100.0) }
 
 /// The density bar `wonder_score_tally` puts in front of the lane: a wonder
 /// must return at least this much value per point of its production cost
@@ -241,7 +275,9 @@ const WONDER_TALLY_POINT_VALUE: f64 = 100.0;
 /// where one 710-production wonder's own faith carries it over. Everything
 /// dearer is refused, which is the same cut `production_value`'s own
 /// `raw / (7 + turns)` makes, arrived at before the queue is walked.
-const WONDER_TALLY_MIN_DENSITY: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_TALLY_MIN_DENSITY() -> f64 { crate::ai::knobs::f(1885, 3.0) }
 
 /// What finishing the game outright is worth to [`AdvancedAi::strategic_wonder_value`],
 /// in the raw units `production_value` normalises by `(7 + turns)`. Every
@@ -254,13 +290,17 @@ const WONDER_TALLY_MIN_DENSITY: f64 = 3.0;
 /// a fifth of the win condition (the Statue of Liberty's four diplomatic
 /// points) reads ~2 800 and outbids both in a city that can finish it, while
 /// one point of the same currency reads 700 and outbids neither.
-const STRATEGIC_WONDER_VICTORY_VALUE: f64 = 14_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_VICTORY_VALUE() -> f64 { crate::ai::knobs::f(1701, 14_000.0) }
 
 /// The lane value a wonder must reach before `strategic_wonders` opens a
 /// production lane for it, sat just under the ~960 raw a Library carries: a
 /// wonder that moves the win by less than an ordinary building moves the
 /// economy is not a strategic wonder, and the arm's `-10_000` refusal stands.
-const STRATEGIC_WONDER_MIN_VALUE: f64 = 900.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_MIN_VALUE() -> f64 { crate::ai::knobs::f(1697, 900.0) }
 
 /// ★★★★ AND IT MUST RETURN THAT VALUE IN PROPORTION TO WHAT IT COSTS. A flat
 /// floor buys a victory point at any price: the Potala Palace is 1 060
@@ -277,18 +317,24 @@ const STRATEGIC_WONDER_MIN_VALUE: f64 = 900.0;
 /// victory currency **on top of** the yields the arm already pays it for. The
 /// Mahabodhi Temple returns 3.5, the Statue of Liberty 2.3, and the Potala
 /// Palace 1.2 — which is the discrimination the measurement asked for.
-const STRATEGIC_WONDER_VALUE_PER_COST: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_VALUE_PER_COST() -> f64 { crate::ai::knobs::f(1700, 2.0) }
 
 /// A unit a wonder puts on the map for free — the Statue of Zeus' Archers, a
 /// Mahabodhi Apostle, a Meenakshi Guru. The same 380 the `Item::Building` arm
 /// pays for `free_heavy_cavalry` in the Conquest lane, because it is the same
 /// thing bought the same way.
-const STRATEGIC_WONDER_FREE_UNIT: f64 = 380.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_FREE_UNIT() -> f64 { crate::ai::knobs::f(1696, 380.0) }
 
 /// A permanent empire-wide policy slot, priced at what the `Item::Building`
 /// arm pays for a `governor_titles` point: both are one permanent slot the
 /// empire fills once and keeps.
-const STRATEGIC_WONDER_POLICY_SLOT: f64 = 520.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_POLICY_SLOT() -> f64 { crate::ai::knobs::f(1698, 520.0) }
 
 /// One point of tourism per turn, to a Culture lane. Derived rather than
 /// tuned: `victory_eval`'s completed culture games finish at ~30 000 lifetime
@@ -297,36 +343,52 @@ const STRATEGIC_WONDER_POLICY_SLOT: f64 = 520.0;
 /// a third of a percent of the win, or ~47 of `STRATEGIC_WONDER_VICTORY_VALUE`.
 /// Doubled, because these are multipliers on a base that grows with the empire
 /// rather than a flat addition that does not.
-const STRATEGIC_WONDER_TOURISM_RATE: f64 = 95.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_WONDER_TOURISM_RATE() -> f64 { crate::ai::knobs::f(1699, 95.0) }
 
 /// What an envoy is worth to a Diplomacy lane, mirroring the literal the
 /// `Item::Building` arm already uses there — the same envoy bought a different
 /// way is the same envoy. `ENVOY_PRODUCTION_VALUE` is the other lanes' price.
-const DIPLOMATIC_ENVOY_PRODUCTION_VALUE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DIPLOMATIC_ENVOY_PRODUCTION_VALUE() -> f64 { crate::ai::knobs::f(451, 300.0) }
 
 /// Rings around a settle site inside which a rival major's owned tiles read as
 /// a provocation. See `AdvancedAi::foreign_border_pressure`.
-const FOREIGN_BORDER_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOREIGN_BORDER_RADIUS() -> i32 { crate::ai::knobs::i(714, 3) }
 /// Settle-value penalty per rival-owned tile within that radius.
-const FOREIGN_BORDER_TILE_PENALTY: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOREIGN_BORDER_TILE_PENALTY() -> f64 { crate::ai::knobs::f(715, 4.0) }
 /// The most the border term may take off a site.
-const FOREIGN_BORDER_PENALTY_CAP: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOREIGN_BORDER_PENALTY_CAP() -> f64 { crate::ai::knobs::f(713, 40.0) }
 /// The sixth ring around a visible city-state City Center. A city-state's
 /// mobile siege stack can still reach and take an un-walled frontier city from
 /// the fifth and sixth rings after a hostile Suzerain calls it to war.
-const CITY_STATE_SETTLEMENT_BUFFER: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITY_STATE_SETTLEMENT_BUFFER() -> i32 { crate::ai::knobs::i(300, 6) }
 
 /// How much of the game's progress the live race adds to its wonder bonus: the
 /// bonus reads ×(1 + this × turn/max_turns), so ×3 at the tally. See
 /// `AdvancedAi::live_wonder_race_scale`.
-const LIVE_WONDER_RACE_LATE_SCALE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LIVE_WONDER_RACE_LATE_SCALE() -> f64 { crate::ai::knobs::f(932, 2.0) }
 
 /// What a district's first-tier amenity building is worth at district-choice
 /// time, as a share of its amenity: it is a second build, not the district.
 /// See `AdvancedAi::amenity_district_path`.
 /// Cities the live seat wants standing before it enters the Prophet race.
 /// See `AdvancedAi::expansion_before_prophet`.
-const EXPANSION_BEFORE_PROPHET_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EXPANSION_BEFORE_PROPHET_CITIES() -> usize { crate::ai::knobs::z(643, 3) }
 
 const HOSTED_AMENITY_DISCOUNT: f64 = 0.75;
 
@@ -339,7 +401,9 @@ const HOSTED_EXPANSION_DISCOUNT: f64 = HOSTED_AMENITY_DISCOUNT;
 
 /// What each further city a regional amenity building reaches is worth, as a
 /// share of the local city's own weight. See `AdvancedAi::amenity_district_path`.
-const REGIONAL_AMENITY_REACH_DISCOUNT: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REGIONAL_AMENITY_REACH_DISCOUNT() -> f64 { crate::ai::knobs::f(1357, 0.8) }
 /// Standard turns a settler avoids a site it stood on and could not found. See
 /// `advanced_settler_step`.
 const SETTLER_DEAD_SITE_AVOID_TURNS: u32 = 30;
@@ -351,13 +415,17 @@ const SETTLER_DEAD_SITE_AVOID_TURNS: u32 = 30;
 const SETTLER_CAPTURE_SCAR_RADIUS: i32 = 3;
 /// Retreats a settler may make while committed to one target before that
 /// target is retired. See `advanced_settler_step`.
-const SETTLER_RETREAT_LIMIT: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_RETREAT_LIMIT() -> u32 { crate::ai::knobs::u(1562, 3) }
 /// A new city that is forecast to exhaust its initial Loyalty within this many
 /// turns is not a viable settlement. Forty turns is the growth forecast's
 /// horizon: a city that cannot remain ours long enough to reach useful size
 /// should yield the site to a safer alternative, even if it is not in the
 /// mirror's immediate -8-per-turn emergency.
-const SETTLE_TARGET_LOYALTY_RISK_TURNS: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_TARGET_LOYALTY_RISK_TURNS() -> f64 { crate::ai::knobs::f(1578, 40.0) }
 /// A governed city with this many measured turns of Loyalty headroom is close
 /// enough to justify `praetorium`'s +2 Governor Loyalty. The live Arretium
 /// loss had roughly 17 turns at t168; waiting for the city to cross the old
@@ -383,7 +451,9 @@ const LOYALTY_POLICY_TRIGGER_TURNS: f64 = 20.0;
 /// eleven and eighteen tiles from the nearest own city and every city that
 /// held stood four to six; the distance is the whole signal, and it does not
 /// depend on how big the capital is.
-const FRONTIER_LOYALTY_RADIUS: i32 = 7;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTIER_LOYALTY_RADIUS() -> i32 { crate::ai::knobs::i(738, 7) }
 
 /// How close to a met major's border whose city attribution is unresolved a
 /// settle site is refused before the walk. The mirror marks both a plot with
@@ -398,15 +468,21 @@ const FRONTIER_LOYALTY_RADIUS: i32 = 7;
 /// the undamaged city flipped at t70. Five is the measured boundary that
 /// catches that unresolved fifth-ring attribution without rejecting ordinary
 /// known-city sites. See `frontier_loyalty` and `Game::unseen_major_borders`.
-const UNRESOLVED_MAJOR_BORDER_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNRESOLVED_MAJOR_BORDER_RADIUS() -> i32 { crate::ai::knobs::i(1785, 5) }
 
 /// `boosted-bargain-first-2`: a side technology gets at most one turn of
 /// research, and only after every forced lane goal has stood down. The value
 /// floor keeps "discounted" from becoming a synonym for "unwanted": the
 /// bargain must retain nearly all of the ordinary fallback winner's board
 /// value before its Eureka breaks the tie.
-const BOOSTED_BARGAIN_V2_TURNS: f64 = 1.0;
-const BOOSTED_BARGAIN_V2_VALUE_FLOOR: f64 = 0.90;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BOOSTED_BARGAIN_V2_TURNS() -> f64 { crate::ai::knobs::f(110, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BOOSTED_BARGAIN_V2_VALUE_FLOOR() -> f64 { crate::ai::knobs::f(111, 0.90) }
 /// `cheapest-wonder-first`: a wonder within this many turns of done, in a
 /// city producing at least `CHEAPEST_WONDER_CITY_SHARE` of the empire's
 /// best, is a bargain the race opens for. Eight live King games ignored 17
@@ -415,24 +491,32 @@ const BOOSTED_BARGAIN_V2_VALUE_FLOOR: f64 = 0.90;
 /// while the best city built Settlers and Heavy Chariots; the seat's first
 /// wonder start came at t62–t109 in seven of the eight, and every one of
 /// the eight races it lost by t150 had been started at 14–45 turns.
-const CHEAPEST_WONDER_TURNS: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CHEAPEST_WONDER_TURNS() -> f64 { crate::ai::knobs::f(293, 12.0) }
 /// The share of the empire's best city production a city must reach to
 /// hold a wonder lane under `cheapest-wonder-first`: Cumae took the only
 /// lane for 67 turns at 5 production while Rome built units.
-const CHEAPEST_WONDER_CITY_SHARE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CHEAPEST_WONDER_CITY_SHARE() -> f64 { crate::ai::knobs::f(292, 0.8) }
 
 /// `border-parity`: a met major's visible city within this many tiles of one
 /// of ours is a border contact. Eleven of the thirteen pre-turn-100 wars
 /// declared on the seat came with at least one of our cities within six
 /// tiles of the declarer's; eight is the reach a Warrior stack covers in
 /// three turns.
-const BORDER_PARITY_CONTACT_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BORDER_PARITY_CONTACT_RADIUS() -> i32 { crate::ai::knobs::i(126, 8) }
 /// Preferred new-target picks re-asked after a doomed forecast. If they all
 /// fail, the live controller probes one nearby alternative with the same
 /// safety guards; remaining exhaustion holds rather than routing the Settler
 /// through the unfiltered baseline picker.
 const SETTLE_TARGET_FORECAST_RETRIES: usize = 3;
-const RECOVERY_POSTURE_LIMIT: u32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_POSTURE_LIMIT() -> u32 { crate::ai::knobs::u(1348, 25) }
 /// The denial bar for a lane whose counter is a STOCK, not a switch.
 ///
 /// ★★★ Measured on the live ladder 2026-08-16/17: of the THIRTEEN games this
@@ -451,7 +535,9 @@ const RECOVERY_POSTURE_LIMIT: u32 = 25;
 /// that lane already carries an early threshold for exactly this reason (a
 /// project queue is not instant either), so this gives the two stock lanes
 /// the lead time the one rate-limited lane already had.
-const STOCK_DENIAL_BAR: i32 = 78;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STOCK_DENIAL_BAR() -> i32 { crate::ai::knobs::i(1685, 78) }
 /// How far ahead `projected_stock_denial` reads a stock lane's pressure.
 ///
 /// A stock lane's pressure is a RATIO OF ACCUMULATIONS and it accelerates:
@@ -461,47 +547,75 @@ const STOCK_DENIAL_BAR: i32 = 78;
 /// the margin a ballot needs to be worth aiming, and it is also what the
 /// four measurable culture losses say the projection buys: first crossing
 /// of `STOCK_DENIAL_BAR` moves from 3/7/12/37 turns of lead to 12/12/15/66.
-const STOCK_DENIAL_HORIZON: i32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STOCK_DENIAL_HORIZON() -> i32 { crate::ai::knobs::i(1686, 15) }
 /// How many turns of pressure history feed the projection's slope. Shorter
 /// windows chase per-turn noise in the export; longer ones flatten the very
 /// acceleration the projection exists to see.
-const STOCK_PRESSURE_SLOPE_WINDOW: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STOCK_PRESSURE_SLOPE_WINDOW() -> u32 { crate::ai::knobs::u(1687, 8) }
 /// How far `denial_reaches_far` lets an urgent denial war reach: half of the
 /// four-player Tiny Pangaea's 60-tile wrapped width.
-pub(crate) const DENIAL_FAR_REACH_TILES: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_FAR_REACH_TILES() -> i32 { crate::ai::knobs::i(431, 30) }
 
 /// `peace-asks-a-city`: the military ratio over the rival from which a white
 /// peace offer also asks it to cede a town. 70 October live games offered
 /// peace at three times the rival's power or more 239 times (187 "one war at
 /// a time", 41 "the required capital is secure"), all white, 20 accepted the
 /// next turn; a Civilization VI rival that is losing may cede a town.
-pub(crate) const PEACE_CITY_ASK_RATIO: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PEACE_CITY_ASK_RATIO() -> f64 { crate::ai::knobs::f(1184, 3.0) }
 
 /// `denial-keeps-its-rival`: the pressure points (of 100) another rival must
 /// lead the incumbent counter rival by to take the counter from it.
-pub(crate) const DENIAL_SWAP_MARGIN: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_SWAP_MARGIN() -> i32 { crate::ai::knobs::i(436, 10) }
 /// Our military over the urgent rival's at which the far reach opens.
-pub(crate) const DENIAL_FAR_REACH_RATIO: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_FAR_REACH_RATIO() -> f64 { crate::ai::knobs::f(430, 3.0) }
 /// `recovery-needs-the-deficit`: our military over the strongest opponent's
 /// at or above which a threatened city no longer puts a war into Recovery.
-const RECOVERY_THREAT_POWER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_THREAT_POWER_RATIO() -> f64 { crate::ai::knobs::f(1352, 2.0) }
 /// `campaign-weighs-the-tourism-leader`: the march, in tiles, a campaign
 /// gives up to fight the rival leading the board's tourism.
-const TOURISM_LEADER_TILES: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TOURISM_LEADER_TILES() -> f64 { crate::ai::knobs::f(1757, 8.0) }
 /// The median turns from each launch to
 /// the rival's Science victory over the 11 Science losses of October 4-5 with
 /// the launches on record (Earth Satellite 50, Moon Landing 40, Mars Base 19,
 /// Exoplanet Expedition 7).
-const SCIENCE_TURNS_AFTER_SATELLITE: f64 = 50.0;
-const SCIENCE_TURNS_AFTER_MOON: f64 = 40.0;
-const SCIENCE_TURNS_AFTER_MARS: f64 = 19.0;
-const SCIENCE_TURNS_AFTER_EXOPLANET: f64 = 7.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_TURNS_AFTER_SATELLITE() -> f64 { crate::ai::knobs::f(1473, 50.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_TURNS_AFTER_MOON() -> f64 { crate::ai::knobs::f(1472, 40.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_TURNS_AFTER_MARS() -> f64 { crate::ai::knobs::f(1471, 19.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_TURNS_AFTER_EXOPLANET() -> f64 { crate::ai::knobs::f(1470, 7.0) }
 /// `campaign-weighs-the-tourism-leader`: the tourism a turn below which no
 /// rival leads the race.
-const TOURISM_LEADER_FLOOR: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TOURISM_LEADER_FLOOR() -> f64 { crate::ai::knobs::f(1755, 50.0) }
 /// `campaign-weighs-the-tourism-leader`: the leader's tourism over the
 /// runner-up's.
-const TOURISM_LEADER_MARGIN: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TOURISM_LEADER_MARGIN() -> f64 { crate::ai::knobs::f(1756, 1.25) }
 /// A first capture this far from home can become a usable forward base before
 /// the capital march consumes the whole war. The diplomatic opening gate is
 /// wider; it does not mean an 18-tile capital is the best first siege.
@@ -511,11 +625,15 @@ const DOMINATION_FIRST_CAPTURE_MARCH: i32 = 8;
 /// to this march when we hold [`FINISHING_CAPITAL_POWER`] times its owner's
 /// power. See `finishing_capital_in_reach`.
 const FINISHING_CAPITAL_MARCH: i32 = 2 * DOMINATION_FIRST_CAPTURE_MARCH;
-const FINISHING_CAPITAL_POWER: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FINISHING_CAPITAL_POWER() -> f64 { crate::ai::knobs::f(690, 2.0) }
 /// Population pressure on a captured city at or below this many Loyalty a
 /// turn makes a forecast revolt within four turns hopeless however developed
 /// the city is. See `city_disposition_value`.
-const HEAVY_LOYALTY_PRESSURE: f64 = -12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAVY_LOYALTY_PRESSURE() -> f64 { crate::ai::knobs::f(805, -12.0) }
 /// `raze-a-doomed-capture`: a captured city forecast to revolt within this
 /// many turns, at [`DOOMED_CAPTURE_PRESSURE`] Loyalty a turn or worse and
 /// under [`DOOMED_CAPTURE_DEVELOPMENT`], is razed: a Governor takes about
@@ -524,95 +642,143 @@ const HEAVY_LOYALTY_PRESSURE: f64 = -12.0;
 /// at 43 Loyalty and -6.6 a turn; the Resource Manager moved in from the
 /// capital and established at 71, Praetorium was slotted the same turn, and
 /// the city revolted at 73. Antium (game 21, -24 a turn) went the same way.
-const DOOMED_CAPTURE_TURNS: f64 = 7.0;
-const DOOMED_CAPTURE_PRESSURE: f64 = -5.0;
-const DOOMED_CAPTURE_DEVELOPMENT: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOMED_CAPTURE_TURNS() -> f64 { crate::ai::knobs::f(477, 7.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOMED_CAPTURE_PRESSURE() -> f64 { crate::ai::knobs::f(476, -5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOMED_CAPTURE_DEVELOPMENT() -> f64 { crate::ai::knobs::f(475, 50.0) }
 /// A fully defended objective with no army near it can yield to a city at
 /// least this much closer to the field force. The gap keeps the replacement
 /// from becoming another continuously changing march order.
-const STALE_DOMINATION_MARCH_GAIN: i32 = 8;
-const STALE_DOMINATION_VALUE_GAIN: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STALE_DOMINATION_MARCH_GAIN() -> i32 { crate::ai::knobs::i(1661, 8) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STALE_DOMINATION_VALUE_GAIN() -> f64 { crate::ai::knobs::f(1662, 50.0) }
 
 /// `modernize-before-spending`: a successor at least this much stronger is a
 /// breakthrough worth spending on at peace (Warrior 20 -> Swordsman 35).
-pub(crate) const MODERNIZATION_GAP: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MODERNIZATION_GAP() -> f64 { crate::ai::knobs::f(1052, 10.0) }
 /// `modernize-before-spending`: Gold retained after a peaceful breakthrough
 /// upgrade. A fixed buffer leaves room for an ordinary purchase without making
 /// a wide empire wait for a city-scaled stockpile it spends before upgrading.
-pub(crate) const PEACETIME_UPGRADE_FLOOR: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PEACETIME_UPGRADE_FLOOR() -> f64 { crate::ai::knobs::f(1183, 100.0) }
 /// `modernize-before-spending`: the treasury kept while a war, a threatened
 /// city or a barbarian gap makes every upgrade urgent — `BasicAi::upgrade_units`'s
 /// own wartime floor.
-pub(crate) const WARTIME_UPGRADE_FLOOR: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WARTIME_UPGRADE_FLOOR() -> f64 { crate::ai::knobs::f(1840, 30.0) }
 /// `modernize-before-spending`: extra upgrade value per promotion carried.
-pub(crate) const VETERAN_UPGRADE_WEIGHT: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn VETERAN_UPGRADE_WEIGHT() -> f64 { crate::ai::knobs::f(1799, 0.25) }
 
 /// Local hostile-over-friendly strength at which a city becomes a Bastion and
 /// stops growing. Deliberately the same 0.45 `threatened_city` treats as a
 /// locally competitive force rather than a passing scout, so the city's own
 /// governor and the empire's recovery alarm cannot disagree about what counts
 /// as a threat.
-const BASTION_PRESSURE: f64 = 0.45;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BASTION_PRESSURE() -> f64 { crate::ai::knobs::f(88, 0.45) }
 /// `merchant-confederation-earns-its-slot`: the Gold a turn our placed Envoys
 /// must pay under Merchant Confederation before the card joins the portfolio
 /// -- ten Envoys, about what one ordinary economic card is worth mid-game.
-const MERCHANT_CONFEDERATION_GOLD_FLOOR: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MERCHANT_CONFEDERATION_GOLD_FLOOR() -> f64 { crate::ai::knobs::f(1015, 10.0) }
 
 /// A legal attack is only an emergency when the attacker is materially
 /// stronger than the City Center it can strike. The aggregate pressure still
 /// screens out a lone contact, but this lower floor catches an empty,
 /// under-defended city one turn before a fast attacker is joined by its army.
-const IMMINENT_ATTACK_PRESSURE: f64 = 0.30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IMMINENT_ATTACK_PRESSURE() -> f64 { crate::ai::knobs::f(864, 0.30) }
 /// The City Center must be at least this much weaker than the legal attacker
 /// before a single-unit attack is enough evidence for an empire-wide recall.
-const IMMINENT_ATTACK_STRENGTH_RATIO: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IMMINENT_ATTACK_STRENGTH_RATIO() -> f64 { crate::ai::knobs::f(865, 1.25) }
 
 /// A last-seen enemy can move, heal, or die while hidden. Four turns retains a
 /// recent withdrawal long enough to finish a defensive response without
 /// treating a stale frontier report as a current siege.
-const BELIEF_PRESSURE_HORIZON: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BELIEF_PRESSURE_HORIZON() -> u32 { crate::ai::knobs::u(92, 4) }
 
 /// Turns between a settler finishing and its city standing. `settle_siting_census`
 /// measures the chosen site a median three tiles from where the alternatives
 /// were judged, and a settler moves two.
-const SETTLE_LAG: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_LAG() -> u32 { crate::ai::knobs::u(1574, 3) }
 
 /// How long a Spy order, once sent to the host, is trusted to be running
 /// before that Spy may be ordered again (`spy_mission_patience`). Standard
 /// turns; missions run 8–16 (`Game::spy_mission_spec`), so 10 lets every
 /// 8-turn mission finish untouched and re-asks a 16-turn Counterspy once
 /// mid-run instead of every turn. Travel completes in a few turns.
-const SPY_MISSION_ORDER_PATIENCE: u32 = 10;
-const SPY_TRAVEL_ORDER_PATIENCE: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPY_MISSION_ORDER_PATIENCE() -> u32 { crate::ai::knobs::u(1651, 10) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPY_TRAVEL_ORDER_PATIENCE() -> u32 { crate::ai::knobs::u(1652, 5) }
 
 /// Once a rival has launched Mars, the next Spaceport operation is a direct
 /// denial of its endgame rather than an ordinary source of boosts. Keep the
 /// threshold in the same 0--100 currency as `rival_victory_pressure`.
-const SCIENCE_ROCKETRY_DENIAL_PROGRESS: i32 = 65;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_ROCKETRY_DENIAL_PROGRESS() -> i32 { crate::ai::knobs::i(1465, 65) }
 /// The normal Science espionage values are close enough that success chance
 /// alone always favours Tech Boost. At the denial threshold, this bonus makes
 /// the expected value of a legal Rocketry disruption exceed that boost while
 /// preserving the ordinary choice earlier in the race.
-const SCIENCE_ROCKETRY_DENIAL_PRIORITY: f64 = 360.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_ROCKETRY_DENIAL_PRIORITY() -> f64 { crate::ai::knobs::f(1464, 360.0) }
 
 /// Turns a founded city must then stand to be worth its settler. A new city
 /// starts at one population working its centre tile, so this is deliberately
 /// not ambitious: it is the point where the city has returned the production
 /// and the population the settler cost, not where it has become good.
-const SETTLE_PAYBACK: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_PAYBACK() -> u32 { crate::ai::knobs::u(1575, 15) }
 
 /// A new city has to become more than a map pin. Forecast the first four
 /// citizens because they decide whether it reaches a useful population in time
 /// to pay back the Settler, and because later tiles are too speculative to
 /// justify sending a civilian across the map.
 const SETTLEMENT_FORECAST_POPULATION: usize = 4;
-const SETTLEMENT_FORECAST_HORIZON: u32 = 40;
-const SETTLEMENT_FORECAST_BEAM: usize = 12;
-const SETTLEMENT_SECOND_RING_DELAY: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_FORECAST_HORIZON() -> u32 { crate::ai::knobs::u(1537, 40) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_FORECAST_BEAM() -> usize { crate::ai::knobs::z(1536, 12) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_SECOND_RING_DELAY() -> u32 { crate::ai::knobs::u(1541, 5) }
 
 /// Before Shipbuilding a land Settler may widen its local eight-tile search,
 /// but may not turn a compact expansion problem into a march across the map.
-const SETTLER_LAND_FALLBACK_RADIUS: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_LAND_FALLBACK_RADIUS() -> i32 { crate::ai::knobs::i(1556, 12) }
 /// While the live seat is still opening its first city, a Settler that was
 /// born from the one-city empire may pick a site only this far from the city
 /// that existed when it appeared. Six tiles is the outer edge of the
@@ -620,19 +786,29 @@ const SETTLER_LAND_FALLBACK_RADIUS: i32 = 12;
 /// four-to-six-tile expansion ring without letting a fleeing second Settler
 /// turn an escort loss into a cross-map expedition.
 pub(super) const EARLY_SETTLER_HOME_RADIUS: i32 = 6;
-const SETTLER_GLOBAL_PREMIUM: f64 = 10.0;
-const SETTLER_EXTRA_TRAVEL_PRICE: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_GLOBAL_PREMIUM() -> f64 { crate::ai::knobs::f(1553, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_EXTRA_TRAVEL_PRICE() -> f64 { crate::ai::knobs::f(1549, 2.5) }
 
 /// How many turns of a faith-bought soldier's gold upkeep the treasury must be
 /// able to cover when income alone will not. Twenty-five turns is long enough
 /// that a purchase made on a deep balance is a real decision, and short enough
 /// that a healthy empire is never stopped from arming itself.
-const FAITH_ARMY_SOLVENCY_TURNS: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAITH_ARMY_SOLVENCY_TURNS() -> f64 { crate::ai::knobs::f(652, 25.0) }
 
 /// A Settler walking farther than this, or one that has already been stopped,
 /// gets a land escort when the empire can spare one.
-const SETTLER_ESCORT_DISTANCE: i32 = 4;
-const SETTLER_REPLACEMENT_BLOCKED_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_ESCORT_DISTANCE() -> i32 { crate::ai::knobs::i(1548, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_REPLACEMENT_BLOCKED_TURNS() -> u32 { crate::ai::knobs::u(1561, 3) }
 const SETTLER_ESCORT_SEARCH_RADIUS: i32 = 8;
 /// `stacked_escort` / `settler_stack_discipline`: how close a visible hostile
 /// military unit must be before the escort machinery engages (and past which
@@ -661,43 +837,63 @@ const ESCORT_PATIENCE_CEILING: u8 = 5;
 /// `naval_escort_patience` lets it cross alone on a quiet sea.
 const NAVAL_ESCORT_PATIENCE: u8 = 2;
 /// How far a visible hostile ship keeps an unescorted crossing on hold.
-const NAVAL_THREAT_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NAVAL_THREAT_RADIUS() -> i32 { crate::ai::knobs::i(1086, 6) }
 /// A guard this close behind a settler on quiet ground is one the settler
 /// marches ahead of rather than waits for. See `stacked_escort_pace`.
-const ADJACENT_GUARD_MARCH_DISTANCE: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ADJACENT_GUARD_MARCH_DISTANCE() -> i32 { crate::ai::knobs::i(3, 1) }
 /// The health below which a guard on a settler's tile no longer counts as a
 /// shield in the settler's risk model: a raider that kills the guard takes
 /// the settler with it. See `settler_stack_discipline`.
-const STACKED_GUARD_MIN_HP: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STACKED_GUARD_MIN_HP() -> i32 { crate::ai::knobs::i(1653, 40) }
 
 /// The per-tile discount `settle_sites` already applies inside the search
 /// radius. Named here because a census that scores siting against raw
 /// `settle_value` is scoring it against an objective the agent never held.
-const SETTLE_DISTANCE_PENALTY: f64 = 0.9;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_DISTANCE_PENALTY() -> f64 { crate::ai::knobs::f(1573, 0.9) }
 /// A second planned city must remain legal whichever Settler arrives first.
 /// The engine excludes founding within three tiles, so four is the exact
 /// spacing floor for simultaneous claims. See `settler_factory_coordination`.
-const SETTLER_FACTORY_SITE_SPACING: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_FACTORY_SITE_SPACING() -> i32 { crate::ai::knobs::i(1550, 4) }
 /// A factory is still competitive when it finishes within five turns or 2.5×
 /// the fastest open factory, whichever is more generous. That keeps a 3/7
 /// turn opening pair flowing while refusing the 29-turn satellite observed in
 /// run civvis-20260824T204654Z.
-const SETTLER_FACTORY_TURN_RATIO: f64 = 2.5;
-const SETTLER_FACTORY_TURN_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_FACTORY_TURN_RATIO() -> f64 { crate::ai::knobs::f(1552, 2.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_FACTORY_TURN_MARGIN() -> f64 { crate::ai::knobs::f(1551, 5.0) }
 /// A Settler that finishes immediately before a city flips still lowers that
 /// city's population, makes its pressure worse, and leaves no production turn
 /// for a stabilizer.  Keep two full turns between completion and the observed
 /// Loyalty deadline before allowing that queue to continue.
-const SETTLER_QUEUE_LOYALTY_SAFETY_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_QUEUE_LOYALTY_SAFETY_TURNS() -> f64 { crate::ai::knobs::f(1560, 2.0) }
 /// Straight-line distance is already priced by `settle_sites`; charge only
 /// the extra steps a lawful route actually takes around water and borders.
-const SETTLER_ROUTE_DETOUR_PENALTY: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_ROUTE_DETOUR_PENALTY() -> f64 { crate::ai::knobs::f(1563, 2.5) }
 /// Faith a turn the empire must already collect WITHOUT God-King before the
 /// live portfolio stops wanting the card for its pantheon. Below it the
 /// pantheon is God-King's alone (the live capital makes none of its own — see
 /// `AdvancedAi::expansion_pantheon`); at or above it a Holy Site or a Faith
 /// wonder reaches the price unaided and the slot stays with the plan.
-const PANTHEON_FAITH_CARD_FLOOR: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PANTHEON_FAITH_CARD_FLOOR() -> f64 { crate::ai::knobs::f(1171, 1.0) }
 
 /// The floor production Advanced used to open on, retained as the value
 /// `advanced_wide_opening` still tests.
@@ -708,26 +904,36 @@ const PANTHEON_FAITH_CARD_FLOOR: f64 = 1.0;
 /// oracle first showed decisive headroom" — was oracle headroom, which is what
 /// a subsystem is worth when granted for free, not what this treatment could
 /// reach. Those are different quantities and this is what the difference cost.
-pub const PRODUCTION_CITY_TARGET_FLOOR: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn PRODUCTION_CITY_TARGET_FLOOR() -> usize { crate::ai::knobs::z(1265, 6) }
 
 /// Live verification and the native standard tournament need a city horizon
 /// large enough to establish an empire, but bounded enough that the endgame is
 /// still playable. The practical site scan may still stop an actually
 /// exhausted map sooner.
-pub const SHARED_CITY_TARGET_FLOOR: usize = 10;
-pub const SHARED_CITY_TARGET_CEILING: usize = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SHARED_CITY_TARGET_FLOOR() -> usize { crate::ai::knobs::z(1580, 10) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SHARED_CITY_TARGET_CEILING() -> usize { crate::ai::knobs::z(1579, 15) }
 
 /// Stock and intentionally isolated native evaluator arms retain their
 /// historical six-city Science contract. The production profiles override it
 /// with the shared horizon below.
 /// The cap becomes active in the victory-specialization half, so the opening
 /// can still build the shared expansion foundation.
-const SCIENCE_CITY_TARGET_CAP: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_CITY_TARGET_CAP() -> usize { crate::ai::knobs::z(1423, 6) }
 
 /// A shared-production Science seat needs enough cities to support several
 /// Campuses and launch pads. Twelve stays inside the 10–15-city band without
 /// turning the game into an unbounded settlement campaign.
-const SHARED_SCIENCE_CITY_TARGET: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHARED_SCIENCE_CITY_TARGET() -> usize { crate::ai::knobs::z(1582, 12) }
 /// `science-opening-band`: hold the expansion-first posture until the empire
 /// reaches the band every recorded live win opened from — four to six cities
 /// by turn 60 Online (9/9 wins inside it, 0/128 outside;
@@ -747,17 +953,23 @@ const SHARED_SCIENCE_CITY_TARGET: usize = 12;
 /// tiles. Thirty tiles a city says "one city per ring, and the ring next to
 /// it" rather than the forty-five that read the map as a twelve-city world.
 /// See `land_grab`.
-pub const LAND_GRAB_TILES_PER_CITY: usize = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LAND_GRAB_TILES_PER_CITY() -> usize { crate::ai::knobs::z(890, 30) }
 
 /// The land grab's city target never reads below this, even on a board whose
 /// fog hides most of the land: the first eight seats are the ones the seat
 /// already reaches by t100 and then stops at. See `land_grab`.
-pub const LAND_GRAB_CITY_FLOOR: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LAND_GRAB_CITY_FLOOR() -> usize { crate::ai::knobs::z(888, 8) }
 
 /// And never above this. Sixteen is the most cities any Firaxis rival has
 /// held on the seat's board at t250; the practical-site search and the
 /// payback deadline decide the rest. See `land_grab`.
-pub const LAND_GRAB_CITY_CEILING: usize = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LAND_GRAB_CITY_CEILING() -> usize { crate::ai::knobs::z(887, 16) }
 
 /// How wide the SCIENCE lane's land grab may go while its cities can still
 /// mature. Live rows scale with final city count, but at FIXED count science
@@ -779,32 +991,42 @@ pub const LAND_GRAB_CITY_CEILING: usize = 16;
 /// ~398 score stdev, and the 1063 met the strongest rival field seen while
 /// the 963 met the weakest. That is why the gene ships OFF: the argument is
 /// the timing model above, and the screen prices it.
-pub const SCIENCE_EXPANSION_CITY_CEILING: usize = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_EXPANSION_CITY_CEILING() -> usize { crate::ai::knobs::z(1450, 24) }
 
 /// When the science lane stops widening and starts growing, in STANDARD-speed
 /// turns (`Game::standard_duration` rescales: 188 standard is ~t125 Online —
 /// half way through the 250-turn ladder game). The switch is observable in
 /// `civvis_notes.jsonl` as desired_cities 24 -> 16.
-pub const SCIENCE_EXPANSION_UNTIL_TURN: u32 = 188;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_EXPANSION_UNTIL_TURN() -> u32 { crate::ai::knobs::u(1451, 188) }
 
 /// Settlers the land grab keeps in flight from the first city, before the
 /// per-three-cities widening. Two: the capital may queue its next Settler
 /// while the last one walks, which is how the second and third cities come
 /// before t40 rather than t45. See `land_grab` and `settler_in_flight_allowed`.
-pub const LAND_GRAB_PIPELINE_BASE: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LAND_GRAB_PIPELINE_BASE() -> usize { crate::ai::knobs::z(889, 2) }
 
 /// A growing empire needs enough Builder charges to make new territory earn
 /// its keep. Three active Builders per four cities provide roughly two useful
 /// improvements per city at ordinary three-charge Builders, while the existing
 /// `has_builder_work` gate stops production once there is no yield to add.
-const PRODUCTION_BUILDERS_PER_CITY: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCTION_BUILDERS_PER_CITY() -> f64 { crate::ai::knobs::f(1263, 0.75) }
 
 /// A newly founded city is not a useful member of a victory economy until it
 /// can finish ordinary infrastructure in a credible number of turns. Eight
 /// production is deliberately a foundation rather than a late-game target:
 /// it reaches the t121 live run's 5.0, 2.7 and 1.8-production cities without
 /// asking a healthy 10+-production core to chase an arbitrary ceiling.
-const PRODUCTION_CITY_FOUNDATION_FLOOR: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCTION_CITY_FOUNDATION_FLOOR() -> f64 { crate::ai::knobs::f(1264, 8.0) }
 
 /// A Builder's ordinary tile score prices the yield on the tile but is blind
 /// to whether its city is producing two hammers or twelve. This multiplier
@@ -813,7 +1035,9 @@ const PRODUCTION_CITY_FOUNDATION_FLOOR: f64 = 8.0;
 /// below a first luxury's empire-wide Amenity value and a strategic resource's
 /// supply value. It is used only by an explicit victory target; adaptive
 /// controllers retain their evaluated ranking.
-const PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER() -> f64 { crate::ai::knobs::f(1266, 6.0) }
 
 /// What crossing into a suzerainty is worth to the envoy scorer, before it is
 /// amortised over the envoys still needed to reach it.
@@ -829,7 +1053,9 @@ const PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER: f64 = 6.0;
 /// Sized against the alignment terms it competes with, which reach
 /// `(10 + 14) * 10 = 240`: a suzerainty one envoy away outranks a
 /// well-aligned fresh city-state, one three envoys away (180/3 = 60) does not.
-const SUZERAIN_PRIZE: i64 = 180;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SUZERAIN_PRIZE() -> i64 { crate::ai::knobs::i6(1719, 180) }
 
 /// A safely held city-state has no further type-yield tier after six envoys.
 ///
@@ -840,7 +1066,9 @@ const SUZERAIN_PRIZE: i64 = 180;
 /// alternative exists, allowing `bank_envoys` to retain the envoy. A city-state
 /// within one envoy of a rival deliberately does not qualify: defending a
 /// narrow suzerainty remains more valuable than this cap.
-const UNCONTESTED_POST_TIER_ENVOY_PENALTY: i64 = 300;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNCONTESTED_POST_TIER_ENVOY_PENALTY() -> i64 { crate::ai::knobs::i6(1773, 300) }
 
 /// Keep a small, spendable Envoy reserve for the city-states exploration will
 /// uncover. First contact supplies one Envoy at the city-state, so six held
@@ -848,19 +1076,25 @@ const UNCONTESTED_POST_TIER_ENVOY_PENALTY: i64 = 300;
 /// this reserve, a negative marginal score is not a reason to let dozens of
 /// Envoys become inert; the excess reinforces the best available city-state.
 /// A concrete derived-war reclaim can reserve more than this exact floor.
-const BANKED_ENVOY_LIQUIDITY_RESERVE: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BANKED_ENVOY_LIQUIDITY_RESERVE() -> i64 { crate::ai::knobs::i6(83, 6) }
 
 /// Production utility of one envoy. Keep this identical to the value already
 /// assigned to the Diplomatic Quarter's immediate envoy so the income
 /// treatment prices the same resource consistently whether it arrives now or
 /// through influence later.
-const ENVOY_PRODUCTION_VALUE: f64 = 170.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ENVOY_PRODUCTION_VALUE() -> f64 { crate::ai::knobs::f(628, 170.0) }
 
 /// A purchase-menu batch is bounded by the number of cities, while each active
 /// worker owns a full game snapshot. Three workers are enough to overlap the
 /// expensive city-local menus without paying for a snapshot per pool thread;
 /// wider workers remain available to the larger unit and visibility frontiers.
-const PURCHASE_MENU_MAX_WORKERS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PURCHASE_MENU_MAX_WORKERS() -> usize { crate::ai::knobs::z(1279, 3) }
 
 #[derive(Clone, Copy, Debug)]
 struct SettlementWorkTile {
@@ -1162,17 +1396,23 @@ impl std::str::FromStr for VictoryTarget {
 /// `domination-lane-hands-over`: the city count at which the Domination lane
 /// stops deferring to expansion. Four is the floor of the opening band every
 /// recorded live win came from (4-6 cities at t60, 9 of 9 in, 0 of 128 out).
-pub(crate) const DOMINATION_HANDOVER_CITIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DOMINATION_HANDOVER_CITIES() -> usize { crate::ai::knobs::z(470, 4) }
 
 /// `domination-specializes-earlier`: the share of the game clock (percent)
 /// after which an assigned Domination lane leaves its development half. 40%
 /// is turn 100 of the ladder's 250; the shared clock is halfway (turn 125).
-pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DOMINATION_SPECIALIZATION_PERCENT() -> u32 { crate::ai::knobs::u(474, 40) }
 /// `domination-specializes-earlier` acts only up to this rung's `order`
 /// (King = 4). At Emperor the same clock measured −1.06 pp (z −2.33) and
 /// three more eliminations over 32 paired games: the stronger rivals punish
 /// the earlier war, so the shared halfway clock stands there.
-pub(crate) const DOMINATION_SPECIALIZATION_MAX_ORDER: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DOMINATION_SPECIALIZATION_MAX_ORDER() -> usize { crate::ai::knobs::z(473, 4) }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StrategicPlan {
@@ -1442,8 +1682,12 @@ struct NuclearWarGoal {
     needs_thermonuclear: bool,
 }
 
-const NUCLEAR_STRATEGIC_TARGET_FLOOR: f64 = 180.0;
-const NUCLEAR_ARSENAL_CAP: i64 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NUCLEAR_STRATEGIC_TARGET_FLOOR() -> f64 { crate::ai::knobs::f(1115, 180.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NUCLEAR_ARSENAL_CAP() -> i64 { crate::ai::knobs::i6(1114, 3) }
 
 impl EmpireCounts {
     fn add_unit(&mut self, g: &Game, name: &str) {
@@ -1553,7 +1797,9 @@ const SETTLER_THREAT_DETOUR_TURNS: u32 = 6;
 /// The top route-ranked alternate can share the same attack envelope. Try a
 /// few next-best sites before deciding there is no safe detour; this work runs
 /// only when a visible blocker has already stopped the preferred route.
-const SETTLER_THREAT_DETOUR_RETRIES: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_THREAT_DETOUR_RETRIES() -> usize { crate::ai::knobs::z(1569, 12) }
 /// One Settler decision's `settle_sooner_walk_flood` floods, by radius; see
 /// `AdvancedAi::settler_walk_costs_cached`.
 type SettlerWalkCosts = BTreeMap<i32, settling::WalkCosts>;
@@ -1593,13 +1839,19 @@ struct SettlementScanShared {
 /// so a Settler born four tiles from its site walked 27 turns criss-crossing
 /// the empire (`settler_life` mean 12–14 turns, standing still only 9–13%
 /// of them). A blocker's clock is a few turns; a nine-tile walk is not.
-const SETTLER_DETOUR_NEAR_SLACK: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_DETOUR_NEAR_SLACK() -> i32 { crate::ai::knobs::i(1547, 1) }
 /// See `SETTLER_DETOUR_NEAR_SLACK`.
-const SETTLER_DETOUR_NEAR_FLOOR: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_DETOUR_NEAR_FLOOR() -> i32 { crate::ai::knobs::i(1546, 3) }
 /// See `SETTLER_DETOUR_NEAR_SLACK`: the near search never widens past the
 /// plain detour's own local radius, so for a far deferred site the gene is
 /// a pure restriction of the plain search, never a wider one.
-const SETTLER_DETOUR_NEAR_CEILING: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_DETOUR_NEAR_CEILING() -> i32 { crate::ai::knobs::i(1545, 8) }
 
 /// `settle_sooner`: what one turn of a Settler's walk costs, on top of the
 /// per-tile discount `settle_sites` already applies and the route's movement
@@ -1609,7 +1861,9 @@ const SETTLER_DETOUR_NEAR_CEILING: i32 = 8;
 /// extra: a site one more turn away must be this much better to be chosen.
 /// The price is linear in turns, so a really good site still wins a long
 /// walk; it simply has to be good enough to pay for every turn of it.
-const SETTLE_SOONER_TURN_PRICE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_SOONER_TURN_PRICE() -> f64 { crate::ai::knobs::f(1577, 2.0) }
 /// `settle_sooner`: standard turns of walking after which the per-turn price
 /// has doubled. A Settler that keeps re-picking — its route blocked, its
 /// site retired, a threat flickering at the edge of sight — has been out of
@@ -1617,7 +1871,9 @@ const SETTLE_SOONER_TURN_PRICE: f64 = 2.0;
 /// sound site the longer that has gone on. Six turns is the expansion
 /// window's own scale: `SETTLER_TARGET_HYSTERESIS_TURNS` and
 /// `SETTLER_THREAT_DETOUR_TURNS` both set the same clock.
-const SETTLE_SOONER_PATIENCE: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLE_SOONER_PATIENCE() -> u32 { crate::ai::knobs::u(1576, 6) }
 
 /// `campus_adjacency_threshold_2`: how many of the best-ranked settle sites
 /// are re-ranked by whether their rings could host a threshold Campus. The
@@ -1625,16 +1881,22 @@ const SETTLE_SOONER_PATIENCE: u32 = 6;
 /// none of it, so twelve stays trivially cheap while covering every site a
 /// Settler could realistically be sent to. (Was `CAMPUS_THRESHOLD_SETTLE_CANDIDATES`
 /// until that gene was culled; this gene is the remaining reader.)
-const CAMPUS_THRESHOLD_SETTLE_CANDIDATES: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAMPUS_THRESHOLD_SETTLE_CANDIDATES() -> usize { crate::ai::knobs::z(209, 12) }
 /// The share of a settle site's own value `campus_adjacency_threshold_2`
 /// adds when a plot in its rings could host a threshold Campus.
-const CAMPUS_THRESHOLD_SETTLE_SHARE: f64 = 0.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAMPUS_THRESHOLD_SETTLE_SHARE() -> f64 { crate::ai::knobs::f(210, 0.15) }
 
 /// Route-scoring is exact for the valuable prefix, then falls back to the
 /// existing reachability scan if that prefix is disconnected. This bounds the
 /// cost of asking the pathfinder about every site on a large map while keeping
 /// a reachable ordinary site from being discarded behind an offshore prefix.
-const SETTLEMENT_ROUTE_CANDIDATE_LIMIT: usize = 160;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_ROUTE_CANDIDATE_LIMIT() -> usize { crate::ai::knobs::z(1539, 160) }
 
 /// A settler may detour around a visible attack envelope, but it should not
 /// walk into one merely because the target is geometrically closer. This is
@@ -1644,23 +1906,31 @@ const SETTLER_STEP_RISK_LIMIT: f64 = 30.0;
 /// At most this many already-built, unlinked ships may be assigned to chart
 /// the sea. The production arm still buys only the first hull; this cap makes
 /// a spare ship useful without turning an ordinary fleet into endless scouts.
-const NAVAL_RECON_EXPLORER_MAX: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NAVAL_RECON_EXPLORER_MAX() -> usize { crate::ai::knobs::z(1085, 2) }
 
 /// A sparse-map fallback may keep one reachable global site alive when every
 /// ordinary candidate is below the normal score floor. It is only considered
 /// after the normal site set is empty, so this cannot make a mediocre distant
 /// city outrank a good nearby one.
-const SETTLEMENT_EMERGENCY_SITE_MIN: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_EMERGENCY_SITE_MIN() -> f64 { crate::ai::knobs::f(1535, 8.0) }
 
 /// Full settlement scoring is the expensive part of a global scan. Keep a
 /// generous deterministic shortlist from a cheap center/ring-one estimate;
 /// local searches still score every legal site exactly as before.
-const SETTLEMENT_GLOBAL_PREFILTER_LIMIT: usize = 512;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_GLOBAL_PREFILTER_LIMIT() -> usize { crate::ai::knobs::z(1538, 512) }
 
 /// Static settlement work is independent for each candidate tile. Keep the
 /// fan-out bounded because each active worker owns one `Game` snapshot, while
 /// still leaving the fleet pool available to the wider AI frontiers.
-const SETTLEMENT_SCORE_MAX_WORKERS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_SCORE_MAX_WORKERS() -> usize { crate::ai::knobs::z(1540, 4) }
 
 /// The lane progress tables read during one controller turn, one entry per
 /// seat. A controller clone is a speculative branch and starts without them,
@@ -2910,7 +3180,7 @@ pub struct AdvancedAi {
     ///
     /// `assess` computes `plan.desired_cities` from the land actually on the
     /// map: `(city_target_floor + turn / cadence).min(map_capacity)`,
-    /// where `map_capacity = (2 + land / 55).clamp(3, 9)`. Nothing on the
+    /// where `map_capacity = (2 + land / 55).kclamp(3, 9)`. Nothing on the
     /// adaptive path consumes it. `docs/OPENINGS.md` §19 records why: after
     /// the four-build opening an untargeted adaptive empire reaches
     /// `advanced_production` only for `Recovery`, and every other adaptive
@@ -8105,6 +8375,7 @@ pub struct AdvancedAi {
     /// by no gene: the same opening with no race chosen at the start, and the
     /// victory named when it closes. See `advanced/production_first.rs`.
     plays_industry_first: bool,
+    pub(crate) knob_key: u64,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
@@ -9378,13 +9649,17 @@ pub struct AdvancedAi {
 /// before Astrology: the two 25-cost Ancient techs the beeline reaches first
 /// (Animal Husbandry and Mining on every live opening), so the Builder's work
 /// is not delayed and Astrology still lands by about turn 15.
-pub(crate) const PROPHET_RACE_OPENING_TECHS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PROPHET_RACE_OPENING_TECHS() -> usize { crate::ai::knobs::z(1277, 2) }
 
 /// The cities an empire must hold before the Prophet race admits it: the
 /// Holy Site is a district commitment a lone capital cannot pay beside its
 /// Settlers. `astrology-before-the-second-city` reads our own seat at one
 /// city for the research fee alone.
-pub(crate) const RELIGIOUS_OPENING_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RELIGIOUS_OPENING_CITIES() -> usize { crate::ai::knobs::z(1364, 2) }
 
 /// What a victory lane must read before it is worth defending against a war
 /// somebody else started.
@@ -9393,13 +9668,21 @@ pub(crate) const RELIGIOUS_OPENING_CITIES: usize = 2;
 /// treats as "real enough to organise an empire around" the moment
 /// `religious_opening_viable` says a Prophet is still gettable. Copied rather
 /// than chosen; see `unchosen_war_keeps_the_lane`.
-const LIVE_LANE_FLOOR: i32 = 46;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LIVE_LANE_FLOOR() -> i32 { crate::ai::knobs::i(928, 46) }
 
-const RESEARCH_FLOOR_EARLY: f64 = 3.0;
-const RESEARCH_FLOOR_LATE: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_FLOOR_EARLY() -> f64 { crate::ai::knobs::f(1376, 3.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_FLOOR_LATE() -> f64 { crate::ai::knobs::f(1377, 1.0) }
 
 /// A city with no Campus, in any lane, once one is legal here.
-const RESEARCH_CAMPUS_COVERAGE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_CAMPUS_COVERAGE() -> f64 { crate::ai::knobs::f(1373, 300.0) }
 
 /// How long a Campus takes to repay itself, as a fraction of the turn budget.
 ///
@@ -9421,7 +9704,9 @@ const RESEARCH_CAMPUS_COVERAGE: f64 = 300.0;
 /// past payback. Beyond that window the value is full; inside it, it ramps to
 /// zero so a Campus begun at turn 245 still does not outbid a defender — which
 /// is the reason the original horizon was there.
-const RESEARCH_CAMPUS_PAYBACK: f64 = 0.16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_CAMPUS_PAYBACK() -> f64 { crate::ai::knobs::f(1374, 0.16) }
 
 /// Which rung of a district chain a debt is being priced for. The two are
 /// separated because they are not the same purchase: the cheap rung is a
@@ -9444,7 +9729,9 @@ enum ChainRung {
 /// district lane bonuses (`balanced_core` 130 on top of yields x 60), which is
 /// why the Builder loses the argmax; 420 clears that band while still losing
 /// to a Settler's 920 and to every repair.
-const BUILDER_SUPPLY_FLOOR_BASE: f64 = 420.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BUILDER_SUPPLY_FLOOR_BASE() -> f64 { crate::ai::knobs::f(173, 420.0) }
 
 /// Below this a `production_value` is a REFUSAL rather than a low preference.
 /// The scorer returns two sentinels for an item it does not want: -10,000 is
@@ -9455,40 +9742,52 @@ const BUILDER_SUPPLY_FLOOR_BASE: f64 = 420.0;
 /// and the alternative it is being compared against is not a better build but
 /// no build at all. Version two may cross this floor only for a legal civilian
 /// last resort, because the host cannot end a turn with an empty queue.
-const PRODUCTION_VETO_FLOOR: f64 = -9_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCTION_VETO_FLOOR() -> f64 { crate::ai::knobs::f(1270, -9_000.0) }
 
 /// The share of the game's turn budget inside which `government_ladder_rung`
 /// still climbs. Half of 250 is turn 125, which leaves a tier-2 government's six
 /// policy slots, two envoys per threshold and district production the larger
 /// half of the game to pay them back; past it the detour is the cost the
 /// shipped `civic_value` ratio was right to avoid.
-const GOVERNMENT_LADDER_WINDOW: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOVERNMENT_LADDER_WINDOW() -> f64 { crate::ai::knobs::f(763, 0.5) }
 
 /// The share of the clock before which `lane-release-when-hopeless` returns no
 /// verdict at all. Half of 250 is turn 125: a diplomatic or culture race is
 /// genuinely open before it, and an empire that has not started scoring by
 /// then still has half a game to. Every lane's own catch-up mechanics --
 /// congress points, tourism, project chains -- work inside that half.
-const LANE_VERDICT_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LANE_VERDICT_SHARE() -> f64 { crate::ai::knobs::f(894, 0.5) }
 
 /// The share of the leading rival's progress in the seat's own lane below
 /// which that lane reads as lost. A seat at a third of the leader's
 /// diplomatic points with half the clock gone needs the leader to stop
 /// entirely; the live King seat was at 5% of the leader's and still paying
 /// full price for the race.
-const LANE_LOST_SHARE: f64 = 0.34;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LANE_LOST_SHARE() -> f64 { crate::ai::knobs::f(892, 0.34) }
 
 /// How far ahead `war-needs-a-treasury` projects the current deficit before
 /// declaring. Twenty-five turns is the same horizon `solvent_faith_army`
 /// already prices a standing army over (`FAITH_ARMY_SOLVENCY_TURNS`), and it
 /// is roughly the march-and-siege length of one campaign at Online speed.
-const WAR_SOLVENCY_TURNS: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_SOLVENCY_TURNS() -> f64 { crate::ai::knobs::f(1854, 25.0) }
 
 /// The distance two counted settlement sites must stand apart before
 /// `city-target-meets-the-map` seats both. The scanner already refuses any
 /// plot within three tiles of a founded city (`city_exclusion`), so four is
 /// the first distance at which founding one site leaves the other legal.
-const SETTLEMENT_SPACING: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLEMENT_SPACING() -> i32 { crate::ai::knobs::i(1542, 4) }
 
 /// The share of the turn budget inside which `government-ladder-2` still
 /// climbs **while the empire is behind the field on policy slots**. Three
@@ -9496,54 +9795,78 @@ const SETTLEMENT_SPACING: i32 = 4;
 /// sixty turns paying its slots back, and the seat it replaces was two slots
 /// short of every rival for the whole game. Level with the field, the shipped
 /// half-clock window stands.
-const GOVERNMENT_LADDER_BEHIND_WINDOW: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOVERNMENT_LADDER_BEHIND_WINDOW() -> f64 { crate::ai::knobs::f(762, 0.75) }
 
 /// A Campus standing without the building that pays for it. The debt is per
 /// missing copy and independent of the lane, unlike `wartime_infrastructure_debt`
 /// which pays the same shape only while the empire is fighting.
-const RESEARCH_BUILDING_DEBT: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_BUILDING_DEBT() -> f64 { crate::ai::knobs::f(1372, 240.0) }
 /// A Theater Square standing without the building that pays for it.
-const CULTURE_BUILDING_DEBT: f64 = 190.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_BUILDING_DEBT() -> f64 { crate::ai::knobs::f(368, 190.0) }
 /// What the land grab pays, raw, for a building that gives every newly
 /// founded city a free Builder (`free_builder_new_city`: the Ancestral Hall),
 /// at full seat shortfall. Beside a Settler at ~1500 and a first-chain
 /// building's 480 debt: a Builder is 25 production on Online and every seat
 /// still short of the target is a city that would start with one. See
 /// `AdvancedAi::expansion_hall`.
-const EXPANSION_HALL_BUILDER_VALUE: f64 = 700.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EXPANSION_HALL_BUILDER_VALUE() -> f64 { crate::ai::knobs::f(644, 700.0) }
 /// What the land grab pays, raw, for `settler_production_pct` in the city
 /// that holds it, at full seat shortfall — the same city's next Settlers at
 /// two-thirds the turns. See `AdvancedAi::expansion_hall`.
-const EXPANSION_HALL_SETTLER_VALUE: f64 = 500.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EXPANSION_HALL_SETTLER_VALUE() -> f64 { crate::ai::knobs::f(646, 500.0) }
 /// The seat shortfall at which the hall is worth its full price; fewer seats
 /// short scale it down linearly. See `AdvancedAi::expansion_hall`.
-const EXPANSION_HALL_FULL_SHORTFALL: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EXPANSION_HALL_FULL_SHORTFALL() -> f64 { crate::ai::knobs::f(645, 6.0) }
 /// The most a repeatable district project is worth, before the (7 + turns)
 /// normalisation, while its city can still build a Library, University,
 /// Research Lab or Workshop it lacks. See `buildings_before_projects`. Low
 /// enough that any of those buildings (raw 300–600) outranks it, positive so a
 /// city with nothing else to do still runs it.
-const PROJECT_BEHIND_BUILDINGS_CAP: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROJECT_BEHIND_BUILDINGS_CAP() -> f64 { crate::ai::knobs::f(1271, 120.0) }
 /// The opening lasts ninety standard turns — turn 60 at Online speed. Before
 /// then, ordinary repeatable Great-Person projects give way to concrete city
 /// development unless they can secure a religion or an exceptional Scientist.
-const EARLY_PROJECT_RESTRAINT_STANDARD_TURNS: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_PROJECT_RESTRAINT_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(543, 90) }
 /// A restrained opening project remains legal for a city with nothing better
 /// to do, but loses to ordinary units, districts, and first buildings.
-const EARLY_GPP_PROJECT_FALLBACK_CAP: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_GPP_PROJECT_FALLBACK_CAP() -> f64 { crate::ai::knobs::f(539, 100.0) }
 /// A Science victory needs only a small number of launch sites. One carries
 /// the sequential opening, a second can prepare for the late race, and a
 /// third is the useful ceiling for parallel laser projects. More pads consume
 /// whole city queues without making another launch possible.
-const SCIENCE_SPACEPORT_CAP: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_SPACEPORT_CAP() -> usize { crate::ai::knobs::z(1467, 3) }
 /// The buildings a district project waits behind. See
 /// `buildings_before_projects`.
 const BUILDINGS_BEFORE_PROJECTS: [&str; 4] = ["library", "university", "research_lab", "workshop"];
 /// `staging-reaches-the-border`: the peacetime stands the staging band must
 /// hold before it stops widening: room for a siege train's bodies.
-pub(crate) const BORDER_STAGING_STANDS: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BORDER_STAGING_STANDS() -> usize { crate::ai::knobs::z(129, 6) }
 /// `staging-reaches-the-border`: the band's outer limit (the muster line).
-pub(crate) const BORDER_STAGING_MAX: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BORDER_STAGING_MAX() -> i32 { crate::ai::knobs::i(128, 8) }
 
 /// See `industrial_production_foundation`: the Industrial Zone's own chain, appended to
 /// `BUILDINGS_BEFORE_PROJECTS` under the opt-in or an explicit victory
@@ -9558,24 +9881,36 @@ const INDUSTRIAL_BUILDINGS_BEFORE_PROJECTS: [&str; 5] = [
 ];
 /// See `campus_through_expansion`: the Science lane's Campus arm, paid to a
 /// Science seat's Campus while its plan still reads Expansion.
-const CAMPUS_THROUGH_EXPANSION_DISTRICT: f64 = 170.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAMPUS_THROUGH_EXPANSION_DISTRICT() -> f64 { crate::ai::knobs::f(211, 170.0) }
 /// See `trade_route_network`: a Commercial Hub, or a Harbor where no Hub
 /// stands, beside a standing Campus — below the Campus's own 170 so the
 /// research district keeps first claim on a city.
-const TRADE_NETWORK_DISTRICT: f64 = 150.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRADE_NETWORK_DISTRICT() -> f64 { crate::ai::knobs::f(1764, 150.0) }
 /// See `trade_route_network`: the Conquest plan's Commercial Hub, below the
 /// Encampment's 170 so war infrastructure keeps first claim.
-const TRADE_NETWORK_CONQUEST_DISTRICT: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRADE_NETWORK_CONQUEST_DISTRICT() -> f64 { crate::ai::knobs::f(1763, 120.0) }
 /// See `trade_route_network`: one Trade Route of capacity, the same flat
 /// debt a Campus owes each of its buildings (`RESEARCH_BUILDING_DEBT`).
-const TRADE_ROUTE_CAPACITY_VALUE: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRADE_ROUTE_CAPACITY_VALUE() -> f64 { crate::ai::knobs::f(1765, 240.0) }
 /// See `industrial_production_foundation`: an Industrial Zone owes its Workshop,
 /// Factory and plant what a Campus owes its Library.
-const INDUSTRIAL_BUILDING_DEBT: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn INDUSTRIAL_BUILDING_DEBT() -> f64 { crate::ai::knobs::f(867, 240.0) }
 /// See `industrial_production_foundation`: a reached city's share of a regional
 /// building's production, discounted because the reach is a projection
 /// over cities whose queues and citizens this valuation cannot see.
-const REGIONAL_PRODUCTION_REACH_DISCOUNT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REGIONAL_PRODUCTION_REACH_DISCOUNT() -> f64 { crate::ai::knobs::f(1358, 0.5) }
 /// The Theater Square's own chain, added to the wait by `culture_building_debt`
 /// and kept out of `BUILDINGS_BEFORE_PROJECTS` so #1811 stays exactly the
 /// treatment it was measured as.
@@ -9591,7 +9926,9 @@ const CULTURE_BUILDINGS_BEFORE_PROJECTS: [&str; 4] = [
 /// Behind the lane's leading cards, not in front of them: a Religion empire
 /// must keep its opening, and the deck is longer than the slot count, so this
 /// only wins a slot that would otherwise have gone to the tail of the list.
-const RESEARCH_DECK_INSERT: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RESEARCH_DECK_INSERT() -> usize { crate::ai::knobs::z(1375, 4) }
 /// `urban-planning-fills-the-slot`: the timed Settler and Builder cards the
 /// expansion arm slots for a window. Once the plan no longer wants one, its
 /// window has closed and its slot is Urban Planning's.
@@ -12031,7 +12368,7 @@ impl AdvancedAi {
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) {
         self.hostile_last_seen.retain(|_, record| {
-            record.when <= g.turn && g.turn - record.when <= civilian_safety::HOSTILE_MEMORY_TURNS
+            record.when <= g.turn && g.turn - record.when <= civilian_safety::HOSTILE_MEMORY_TURNS()
         });
         // `unit_visible_to` checks stealth detection, not tile visibility.
         // The native board also contains ordinary enemies still in the fog.
@@ -12823,17 +13160,17 @@ impl AdvancedAi {
             || self.threatened_city(g, pid).is_some()
             || BasicAi::barbarian_military_gap(g, pid);
         let gap = Self::modernization_gap(g, pid);
-        if !threatened && gap < MODERNIZATION_GAP {
+        if !threatened && gap < MODERNIZATION_GAP() {
             return lifted;
         }
         let floor = if threatened {
-            WARTIME_UPGRADE_FLOOR
+            WARTIME_UPGRADE_FLOOR()
         } else {
-            PEACETIME_UPGRADE_FLOOR
+            PEACETIME_UPGRADE_FLOOR()
         };
         let floor = self.upgrade_treasury_floor(g, pid, floor);
         let garrison = self.upgrade_native_breach_garrison(g, pid, floor);
-        let taken = self.modernize_army_preserving_air_wing(g, pid, floor, VETERAN_UPGRADE_WEIGHT);
+        let taken = self.modernize_army_preserving_air_wing(g, pid, floor, VETERAN_UPGRADE_WEIGHT());
         if taken > 0 {
             think!(self.journal(), Military, Decision,
                    "Modernizing the army before the treasury is spent";
@@ -12909,11 +13246,11 @@ impl AdvancedAi {
                 // uses the lower 0.30 floor because the City-Center defense
                 // is independently weak evidence.
                 let imminent_attack = self.battlefront_observation
-                    && danger >= IMMINENT_ATTACK_PRESSURE
+                    && danger >= IMMINENT_ATTACK_PRESSURE()
                     && Self::imminent_city_attack(g, pid, cid, &visible);
                 let critical = imminent_attack
                     || danger >= 0.90
-                    || (danger >= BASTION_PRESSURE && (breached || fresh_damage));
+                    || (danger >= BASTION_PRESSURE() && (breached || fresh_damage));
                 // A fresh timestamp is a useful bridge signal, but it can be
                 // absent after a skipped export or a decider restart. Once a
                 // city is already breached, its remaining health is stronger
@@ -12922,14 +13259,14 @@ impl AdvancedAi {
                 // same critical-threat gate above.
                 let damage_priority = if self.battlefront_observation && breached {
                     let city_missing =
-                        f64::from((CITY_MAX_HP - city.hp).max(0)) / f64::from(CITY_MAX_HP);
+                        f64::from((CITY_MAX_HP() - city.hp).max(0)) / f64::from(CITY_MAX_HP());
                     let wall_missing = if wall_max > 0 {
                         f64::from((wall_max - city.wall_hp).max(0)) / f64::from(wall_max)
                     } else {
                         0.0
                     };
-                    (city_missing * CRITICAL_CITY_DAMAGE_PRIORITY
-                        + wall_missing * CRITICAL_WALL_DAMAGE_PRIORITY)
+                    (city_missing * CRITICAL_CITY_DAMAGE_PRIORITY()
+                        + wall_missing * CRITICAL_WALL_DAMAGE_PRIORITY())
                         .min(1.0)
                 } else {
                     0.0
@@ -12943,7 +13280,7 @@ impl AdvancedAi {
                 let priority = danger
                     + damage_priority
                     + if fresh_damage {
-                        FRESH_CITY_DAMAGE_PRIORITY
+                        FRESH_CITY_DAMAGE_PRIORITY()
                     } else {
                         0.0
                     };
@@ -12959,7 +13296,7 @@ impl AdvancedAi {
                     // otherwise comparable emergencies by severity.
                     priority,
                     danger,
-                    (CITY_MAX_HP - city.hp).max(0) + (wall_max - city.wall_hp).max(0),
+                    (CITY_MAX_HP() - city.hp).max(0) + (wall_max - city.wall_hp).max(0),
                     cid,
                 ))
             })
@@ -13104,7 +13441,7 @@ impl AdvancedAi {
 
     /// `100 * ours / bar`, rounded and clamped, for a positive bar.
     fn culture_forecast_score(ours: f64, bar: f64) -> i32 {
-        ((100.0 * ours / bar).round() as i64).clamp(0, 100) as i32
+        ((100.0 * ours / bar).round() as i64).kclamp(0, 100) as i32
     }
 
     fn rocketry_readiness(&self, g: &Game, pid: usize) -> i32 {
@@ -13248,7 +13585,7 @@ impl AdvancedAi {
         let project_progress = player.science_projects.len().min(4) as i32 * 18;
         let travel_progress = if player.science_projects.contains("exoplanet_expedition") {
             (g.science_victory_points(pid) * 100.0 / g.science_victory_points_needed(pid))
-                .clamp(0.0, 100.0) as i32
+                .kclamp(0.0, 100.0) as i32
         } else {
             0
         };
@@ -13270,7 +13607,7 @@ impl AdvancedAi {
             .max()
             .unwrap_or(1)
             .max(1);
-        let culture = (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32;
+        let culture = (100 * g.foreign_tourists(pid) / culture_target).kclamp(0, 100) as i32;
 
         let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
         let religion = if player.religion.is_some() {
@@ -13308,7 +13645,7 @@ impl AdvancedAi {
                 minor.alive && minor.is_city_state() && g.suzerain_of(minor.id) == Some(pid)
             })
             .count() as i64;
-        let diplomacy = (player.dvp * 5 + suzerain * 6).clamp(0, 100) as i32;
+        let diplomacy = (player.dvp * 5 + suzerain * 6).kclamp(0, 100) as i32;
 
         [science, culture, religion, diplomacy]
     }
@@ -13406,7 +13743,7 @@ impl AdvancedAi {
             // the simulator field stays at zero there, and Online needs only
             // 25 points rather than the simulator's 50.
             78 + (22.0 * g.science_victory_points(pid) / g.science_victory_points_needed(pid))
-                .clamp(0.0, 22.0) as i32
+                .kclamp(0.0, 22.0) as i32
         } else if mars_parts(&player.science_projects) > 1 {
             // The next part of the colony wins.
             78
@@ -13483,7 +13820,7 @@ impl AdvancedAi {
                 self.engine_culture_pressure(
                     g,
                     pid,
-                    (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32,
+                    (100 * g.foreign_tourists(pid) / culture_target).kclamp(0, 100) as i32,
                 )
             })
         } else {
@@ -13499,7 +13836,7 @@ impl AdvancedAi {
         } else {
             0
         };
-        let diplomacy = (player.dvp * 5).clamp(0, 100) as i32;
+        let diplomacy = (player.dvp * 5).kclamp(0, 100) as i32;
 
         let foreign_capitals = starting_majors
             .iter()
@@ -13552,7 +13889,7 @@ impl AdvancedAi {
             } else if margin < 0.20 {
                 (78.0 * margin / 0.20) as i32
             } else {
-                (78.0 + 22.0 * ((margin - 0.20) / 0.30).clamp(0.0, 1.0)) as i32
+                (78.0 + 22.0 * ((margin - 0.20) / 0.30).kclamp(0.0, 1.0)) as i32
             }
         } else if g.max_turns > 0
             && g.turn.saturating_mul(4) >= g.max_turns.saturating_mul(3)
@@ -13644,7 +13981,7 @@ impl AdvancedAi {
                     self.engine_culture_pressure(
                         g,
                         *pid,
-                        (100 * g.foreign_tourists(*pid) / target).clamp(0, 100) as i32,
+                        (100 * g.foreign_tourists(*pid) / target).kclamp(0, 100) as i32,
                     ),
                 )
             })
@@ -13793,7 +14130,7 @@ impl AdvancedAi {
             })
             .map(|(rival, pressure)| (rival, pressure.progress))
             .collect();
-        let horizon = g.turn.saturating_sub(STOCK_PRESSURE_SLOPE_WINDOW);
+        let horizon = g.turn.saturating_sub(STOCK_PRESSURE_SLOPE_WINDOW());
         for (rival, progress) in samples {
             let history = self.stock_pressure_history.entry(rival).or_default();
             history.retain(|(turn, _)| *turn >= horizon && *turn != g.turn);
@@ -13852,7 +14189,7 @@ impl AdvancedAi {
         let stock_progress = if self.projected_stock_denial && stock_lane {
             let projected = self
                 .stock_pressure_slope(rival)
-                .map(|slope| pressure.progress + (slope * f64::from(STOCK_DENIAL_HORIZON)) as i32)
+                .map(|slope| pressure.progress + (slope * f64::from(STOCK_DENIAL_HORIZON())) as i32)
                 .unwrap_or(pressure.progress);
             projected.min(100).max(pressure.progress)
         } else {
@@ -13862,7 +14199,7 @@ impl AdvancedAi {
             && (pressure.strategy == GrandStrategy::Religion || pressure.progress >= 78))
             || pressure.progress >= 90
             || (pressure.strategy == GrandStrategy::Science && pressure.progress >= 78)
-            || (self.stock_denial_lead_time && stock_lane && stock_progress >= STOCK_DENIAL_BAR)
+            || (self.stock_denial_lead_time && stock_lane && stock_progress >= STOCK_DENIAL_BAR())
             || (pressure.strategy == GrandStrategy::Religion
                 && pressure.progress >= religious_match_point)
     }
@@ -13920,7 +14257,7 @@ impl AdvancedAi {
             return None;
         }
         let prior = g.cities.get(&prior_id)?;
-        let prior_yields = prior.hp >= CITY_MAX_HP
+        let prior_yields = prior.hp >= CITY_MAX_HP()
             && prior.wall_hp > 0
             && prior.wall_hp >= g.city_max_wall_hp(prior);
         if !g.is_at_war(pid, prior.owner) || !g.players[prior.owner].is_major() || !prior_yields {
@@ -13931,9 +14268,9 @@ impl AdvancedAi {
         g.cities
             .values()
             .filter(|city| {
-                let weakened = city.hp <= CITY_MAX_HP - 20;
+                let weakened = city.hp <= CITY_MAX_HP() - 20;
                 let fresh_foothold =
-                    city.hp == CITY_MAX_HP && g.city_strength(city.id) < prior_strength;
+                    city.hp == CITY_MAX_HP() && g.city_strength(city.id) < prior_strength;
                 city.owner == prior.owner
                     && city.id != prior_id
                     && (weakened || fresh_foothold)
@@ -13943,7 +14280,7 @@ impl AdvancedAi {
                     && !Self::should_defer_city_capture(g, pid, city.id)
             })
             .filter(|city| {
-                let fresh = city.hp == CITY_MAX_HP;
+                let fresh = city.hp == CITY_MAX_HP();
                 let minimum_hp = if fresh { 70 } else { 60 };
                 let minimum_strength = if fresh { 25.0 } else { 30.0 };
                 g.units.values().any(|unit| {
@@ -13968,7 +14305,7 @@ impl AdvancedAi {
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
         let build = self.settler_factory_turns(g, pid, cid);
-        remaining > build + g.standard_duration(SETTLE_LAG + SETTLE_PAYBACK) as f64
+        remaining > build + g.standard_duration(SETTLE_LAG() + SETTLE_PAYBACK()) as f64
     }
 
     /// The stock adaptive-expansion deadline: a payoff horizon, bounded by
@@ -14140,7 +14477,7 @@ impl AdvancedAi {
         // provide roughly two useful improvements per city".
         //
         if self.production_builder_floor {
-            self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
+            self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY());
         }
         // `delegated-settler-asks-the-walker`: `None` with it off.
         self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
@@ -14201,7 +14538,7 @@ impl AdvancedAi {
         // `declaration-needs-production-parity`: while no city of ours is
         // threatened, the war lends no more than the genome's own floor.
         if self.declaration_needs_production_parity && !Self::home_city_threatened(g, pid, plan) {
-            return Some(per_city.min(one_war::UNTHREATENED_WAR_ARMY_PER_CITY));
+            return Some(per_city.min(one_war::UNTHREATENED_WAR_ARMY_PER_CITY()));
         }
         Some(per_city)
     }
@@ -14284,7 +14621,7 @@ impl AdvancedAi {
         rivals.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let (best, leader) = *rivals.first()?;
         let runner_up = rivals.get(1).map_or(0.0, |(tourism, _)| *tourism);
-        (best >= TOURISM_LEADER_FLOOR && best >= TOURISM_LEADER_MARGIN * runner_up)
+        (best >= TOURISM_LEADER_FLOOR() && best >= TOURISM_LEADER_MARGIN() * runner_up)
             .then_some(leader)
     }
 
@@ -14355,7 +14692,7 @@ impl AdvancedAi {
         let mut value = self.rival_value_with_culture(g, pid, other, culture_pressure);
         // See `tourism_leader`: the march the culture race is worth.
         if self.campaign_weighs_the_tourism_leader && Self::tourism_leader(g, pid) == Some(other) {
-            value -= TOURISM_LEADER_TILES * 7.0;
+            value -= TOURISM_LEADER_TILES() * 7.0;
         }
         if !g.players[other].is_minor {
             // A leader marches on the civilizations their agenda disdains
@@ -14400,11 +14737,11 @@ impl AdvancedAi {
     /// `live_wonder_race`.
     fn live_wonder_race_scale(g: &Game) -> f64 {
         let progress = if g.max_turns > 0 {
-            (g.turn as f64 / g.max_turns as f64).clamp(0.0, 1.0)
+            (g.turn as f64 / g.max_turns as f64).kclamp(0.0, 1.0)
         } else {
             0.0
         };
-        1.0 + LIVE_WONDER_RACE_LATE_SCALE * progress
+        1.0 + LIVE_WONDER_RACE_LATE_SCALE() * progress
     }
 
     /// How many wonders the live race keeps in production at once: one, plus
@@ -14421,11 +14758,11 @@ impl AdvancedAi {
             .into_iter()
             .map(|other| g.city_yields(other).production)
             .fold(0.0_f64, f64::max);
-        g.city_yields(cid).production >= CHEAPEST_WONDER_CITY_SHARE * best
+        g.city_yields(cid).production >= CHEAPEST_WONDER_CITY_SHARE() * best
     }
 
     fn live_wonder_race_lanes(city_count: usize) -> usize {
-        1 + city_count / LIVE_WONDER_RACE_CITIES_PER_LANE
+        1 + city_count / LIVE_WONDER_RACE_CITIES_PER_LANE()
     }
 
     /// What a wonder is worth to this city before any lane opinion of it: the
@@ -14453,7 +14790,7 @@ impl AdvancedAi {
     /// The score tally's own price for a finished wonder, in the arm's raw
     /// units. See `WONDER_TALLY_SCORE_POINTS` and `wonder_score_tally`.
     fn wonder_tally_value() -> f64 {
-        WONDER_TALLY_SCORE_POINTS * WONDER_TALLY_POINT_VALUE
+        WONDER_TALLY_SCORE_POINTS * WONDER_TALLY_POINT_VALUE()
     }
 
     /// The amenity a district of `family` unlocks through the first-tier
@@ -14550,16 +14887,16 @@ impl AdvancedAi {
                     .get("free_builder_new_city")
                     .copied()
                     .unwrap_or(0.0)
-                    .clamp(0.0, 1.0);
+                    .kclamp(0.0, 1.0);
                 let settler_pct = spec
                     .effects
                     .get("settler_production_pct")
                     .copied()
                     .unwrap_or(0.0)
-                    .clamp(0.0, 50.0)
+                    .kclamp(0.0, 50.0)
                     / 50.0;
-                free_builder * EXPANSION_HALL_BUILDER_VALUE
-                    + settler_pct * EXPANSION_HALL_SETTLER_VALUE
+                free_builder * EXPANSION_HALL_BUILDER_VALUE()
+                    + settler_pct * EXPANSION_HALL_SETTLER_VALUE()
             })
             .fold(0.0, f64::max)
             * HOSTED_EXPANSION_DISCOUNT
@@ -14596,14 +14933,14 @@ impl AdvancedAi {
             })
             .map(|other| {
                 let need = (-g.city_amenity_surplus(other)).max(0) as f64;
-                (30.0 + need * 22.0) * REGIONAL_AMENITY_REACH_DISCOUNT
+                (30.0 + need * 22.0) * REGIONAL_AMENITY_REACH_DISCOUNT()
             })
             .sum()
     }
 
     fn research_horizon(g: &Game) -> f64 {
         let budget = g.max_turns.max(1) as f64;
-        ((budget - g.turn as f64) / budget).clamp(0.0, 1.0)
+        ((budget - g.turn as f64) / budget).kclamp(0.0, 1.0)
     }
 
     /// Can a Campus begun now still repay itself? Full value while more than
@@ -14759,8 +15096,8 @@ impl AdvancedAi {
 
     fn campus_payback_horizon(g: &Game) -> f64 {
         let budget = g.max_turns.max(1) as f64;
-        let window = (budget * RESEARCH_CAMPUS_PAYBACK).max(1.0);
-        ((budget - g.turn as f64) / window).clamp(0.0, 1.0)
+        let window = (budget * RESEARCH_CAMPUS_PAYBACK()).max(1.0);
+        ((budget - g.turn as f64) / window).kclamp(0.0, 1.0)
     }
 
     /// The horizon the science and culture chain debts are priced through.
@@ -14913,7 +15250,7 @@ impl AdvancedAi {
     fn refresh_research_weight(&mut self, g: &Game) {
         self.research_weight = if self.research_economy {
             let horizon = Self::research_horizon(g);
-            RESEARCH_FLOOR_LATE + (RESEARCH_FLOOR_EARLY - RESEARCH_FLOOR_LATE) * horizon
+            RESEARCH_FLOOR_LATE() + (RESEARCH_FLOOR_EARLY() - RESEARCH_FLOOR_LATE()) * horizon
         } else {
             0.0
         };
@@ -15056,7 +15393,7 @@ impl AdvancedAi {
         // repeatable World Games / Aid projects after the competition is won.
         let base_scale = if self.plays_planning_rules() && deficit <= f64::EPSILON && lead > 0.0 {
             let cushion = (score_gain * 1.5).max(1.0);
-            (1.0 - lead / cushion).clamp(0.0, 1.0)
+            (1.0 - lead / cushion).kclamp(0.0, 1.0)
         } else {
             1.0
         };
@@ -15130,7 +15467,7 @@ impl AdvancedAi {
                 // rate. Valuing only the useful band sends Salt Products to
                 // constrained cities instead of accumulating them in a city
                 // that already has abundant headroom.
-                let headroom = (g.city_housing(city) - city.pop as f64).clamp(-2.0, 3.0);
+                let headroom = (g.city_housing(city) - city.pop as f64).kclamp(-2.0, 3.0);
                 value += headroom * 18.0;
                 let active_salt = city
                     .products
@@ -15255,7 +15592,7 @@ impl AdvancedAi {
         if target == VictoryTarget::Culture {
             return false;
         }
-        if (g.turn as f64) < g.max_turns.max(1) as f64 * LANE_VERDICT_SHARE {
+        if (g.turn as f64) < g.max_turns.max(1) as f64 * LANE_VERDICT_SHARE() {
             return false;
         }
         // `victory_races` prices the Score lane against this number; the lanes
@@ -15289,7 +15626,7 @@ impl AdvancedAi {
             .filter(|player| player.id != pid && player.alive && player.is_major())
             .filter_map(|player| lane_progress(player.id))
             .fold(0.0_f64, f64::max);
-        best > 0.0 && ours < best * LANE_LOST_SHARE
+        best > 0.0 && ours < best * LANE_LOST_SHARE()
     }
 
     /// The reserve question itself, with no gene attached:
@@ -15299,7 +15636,7 @@ impl AdvancedAi {
         let gold = g.players[pid].gold;
         let per_turn = g.players[pid].gold_per_turn;
         let in_recovery = per_turn < -0.5 && gold < reserve;
-        let runs_dry = per_turn < 0.0 && gold + per_turn * WAR_SOLVENCY_TURNS < 0.0;
+        let runs_dry = per_turn < 0.0 && gold + per_turn * WAR_SOLVENCY_TURNS() < 0.0;
         !(in_recovery || runs_dry)
     }
 
@@ -15585,7 +15922,7 @@ impl AdvancedAi {
             })
             .sum::<usize>();
         let mut reach = 5;
-        while stands < BORDER_STAGING_STANDS && reach < BORDER_STAGING_MAX {
+        while stands < BORDER_STAGING_STANDS() && reach < BORDER_STAGING_MAX() {
             reach += 1;
             stands += g
                 .wring(objective, reach)
@@ -15637,7 +15974,7 @@ impl AdvancedAi {
         if self.unwalled_target_declares_into_the_strike
             && self
                 .first_strike_blows(g, pid, cid)
-                .is_none_or(|blows| blows < f64::from(city.hp) * siege_train::FIRST_STRIKE_SHARE)
+                .is_none_or(|blows| blows < f64::from(city.hp) * siege_train::FIRST_STRIKE_SHARE())
         {
             return false;
         }
@@ -16011,13 +16348,13 @@ impl AdvancedAi {
         let active = pool
             .threads()
             .min(city_ids.len())
-            .min(PURCHASE_MENU_MAX_WORKERS);
+            .min(PURCHASE_MENU_MAX_WORKERS());
         let states = (0..active)
             .map(|_| g.speculative_clone())
             .collect::<Vec<_>>();
         let per_city = pool.map_stateful_limited(
             city_ids.len(),
-            PURCHASE_MENU_MAX_WORKERS,
+            PURCHASE_MENU_MAX_WORKERS(),
             states,
             move |game, indices| {
                 let _memo = game.query_memo();
@@ -16117,7 +16454,7 @@ impl AdvancedAi {
         // no-op while the version is off.
         let bought_a_first_asset =
             self.treasury_at_work_2 && self.young_empire_purchase(g, pid, reserve);
-        let purchase_limit = city_count.clamp(1, 4);
+        let purchase_limit = city_count.kclamp(1, 4);
         let unit_purchase_limit = if g.players[pid].gold > reserve + 1_000.0 {
             2
         } else {
@@ -16581,7 +16918,7 @@ impl AdvancedAi {
                 / self.production_time_divisor(g, city, item, turns)
         };
         let positional = purchase_basis * (7.0 + turns.max(1.0));
-        let score = positional + turns.clamp(0.0, 20.0) * 6.0 - cost * 0.30;
+        let score = positional + turns.kclamp(0.0, 20.0) * 6.0 - cost * 0.30;
         (score >= 120.0).then_some(score)
     }
 
@@ -16673,7 +17010,7 @@ impl AdvancedAi {
                     / self.production_time_divisor(g, *city, item, turns)
             };
             let positional = purchase_basis * (7.0 + turns.max(1.0));
-            let score = positional + turns.clamp(0.0, 20.0) * 6.0 - cost * 0.30;
+            let score = positional + turns.kclamp(0.0, 20.0) * 6.0 - cost * 0.30;
             if score >= 120.0 {
                 quoted.push((score, after_gold, idx));
             }
@@ -16969,7 +17306,7 @@ impl AdvancedAi {
                     .filter(|(_, majority)| majority.as_deref() != Some(religion))
                     .map(|(pos, _)| g.wdist(*pos, unit.pos))
                     .min()
-                    .filter(|distance| *distance <= RELIGIOUS_HOME_WATCH)
+                    .filter(|distance| *distance <= RELIGIOUS_HOME_WATCH())
                     .map(|distance| (distance, religion.to_owned()))
             })
             .min_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)))
@@ -17135,7 +17472,7 @@ impl AdvancedAi {
         // income, so an already-broke empire fails here however much faith it
         // has piled up — which is the whole point.
         let existing_deficit = (-g.players[pid].gold_per_turn).max(0.0);
-        g.players[pid].gold >= (upkeep + existing_deficit) * FAITH_ARMY_SOLVENCY_TURNS
+        g.players[pid].gold >= (upkeep + existing_deficit) * FAITH_ARMY_SOLVENCY_TURNS()
     }
 
     /// A faith-rich empire countering a military or religious victory threat
@@ -17436,7 +17773,7 @@ impl AdvancedAi {
                 strategy,
             )
             * 42.0
-            * REGIONAL_PRODUCTION_REACH_DISCOUNT
+            * REGIONAL_PRODUCTION_REACH_DISCOUNT()
     }
 
     /// Whether the game has entered the victory-specialization half of its
@@ -17470,12 +17807,12 @@ impl AdvancedAi {
         if self.domination_specializes_earlier
             && self.victory_target == Some(VictoryTarget::Domination)
             && g.max_turns > 0
-            && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER
+            && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER()
         {
             return !self.victory_planning
                 || g.turn.saturating_mul(100)
                     >= g.max_turns.min(g.game_speed.turn_limit())
-                        * DOMINATION_SPECIALIZATION_PERCENT;
+                        * DOMINATION_SPECIALIZATION_PERCENT();
         }
         // `science-specializes-earlier`: the Science lane's buildup starts at
         // the same third. False with the gene off.
@@ -17966,7 +18303,7 @@ impl AdvancedAi {
             return None;
         }
         let turns_to_flip = city.loyalty.max(0.0) / -loyalty_per_turn;
-        (turns_to_flip <= completion_turns + SETTLER_QUEUE_LOYALTY_SAFETY_TURNS)
+        (turns_to_flip <= completion_turns + SETTLER_QUEUE_LOYALTY_SAFETY_TURNS())
             .then_some((loyalty_per_turn, turns_to_flip))
     }
 
@@ -17992,7 +18329,7 @@ impl AdvancedAi {
         let scores = self.production_values(g, pid, cid, &items, plan, counts);
         let mut best: Option<(f64, String, Item)> = None;
         for (item, score) in items.into_iter().zip(scores) {
-            if score <= PRODUCTION_VETO_FLOOR {
+            if score <= PRODUCTION_VETO_FLOOR() {
                 continue;
             }
             let key = format!("{item:?}");
@@ -18066,7 +18403,7 @@ impl AdvancedAi {
                 think!(self.journal(), Economy, Decision,
                     "{} pauses {} for {}", city_name, Self::plain_item(&settler), Self::plain_item(&replacement);
                     "it loses {:.1} Loyalty/turn and would revolt in about {:.1} turns, before this Settler's {:.1}-turn completion plus the {:.0}-turn safety window",
-                    -loyalty_per_turn, turns_to_flip, completion_turns, SETTLER_QUEUE_LOYALTY_SAFETY_TURNS);
+                    -loyalty_per_turn, turns_to_flip, completion_turns, SETTLER_QUEUE_LOYALTY_SAFETY_TURNS());
             }
         }
     }
@@ -18329,7 +18666,7 @@ impl AdvancedAi {
         if self.plays_planning_rules()
             && g.turn >= g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS)
             && turns
-                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD))
+                > f64::from(g.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD()))
         {
             return;
         }
@@ -19488,7 +19825,7 @@ impl AdvancedAi {
                             .collect::<Vec<_>>();
                         let normal = candidates
                             .iter()
-                            .filter(|(_, score)| *score > PRODUCTION_VETO_FLOOR)
+                            .filter(|(_, score)| *score > PRODUCTION_VETO_FLOOR())
                             .max_by(|left, right| {
                                 upkeep_free(&left.0)
                                     .cmp(&upkeep_free(&right.0))
@@ -19572,7 +19909,7 @@ impl AdvancedAi {
             };
             let hard_veto_fallback = chosen
                 .as_ref()
-                .is_some_and(|(score, _)| *score <= PRODUCTION_VETO_FLOOR);
+                .is_some_and(|(score, _)| *score <= PRODUCTION_VETO_FLOOR());
             if chosen.is_none() && committed.is_none() {
                 // The silent turn, named. Measured across five King runs
                 // (2026-08-29): 383 empty city-turns, and 285 of them — 74 %,
@@ -19870,7 +20207,7 @@ impl AdvancedAi {
         let ratio = if strongest <= 0.0 {
             1.0
         } else {
-            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
+            (strongest / ours).kclamp(1.0, WARTIME_ARMY_CEILING())
         };
         ((shipped as f64) * ratio).ceil() as usize
     }
@@ -20432,7 +20769,7 @@ impl AdvancedAi {
             && self
                 .settler_blocked_turns
                 .values()
-                .any(|turns| *turns >= SETTLER_REPLACEMENT_BLOCKED_TURNS);
+                .any(|turns| *turns >= SETTLER_REPLACEMENT_BLOCKED_TURNS());
         if self.land_grab && city_count + settlers < desired_cities {
             // ★★★★ THE LAND GRAB'S PIPELINE WIDENS WITH THE EMPIRE. See
             // `land_grab`: two walkers from the first city, one more for
@@ -20440,7 +20777,7 @@ impl AdvancedAi {
             // (the city target stays the hard cap; the seat-count subtraction
             // is what `parallel_settlers`' "three seats short" rule got wrong
             // — a rung target one or two above the count never opened it).
-            (LAND_GRAB_PIPELINE_BASE + city_count / 3).min(desired_cities - city_count)
+            (LAND_GRAB_PIPELINE_BASE() + city_count / 3).min(desired_cities - city_count)
         } else if stalled_expansion && city_count + settlers < desired_cities {
             // A Settler whose route is repeatedly denied no longer owns the
             // empire's entire expansion pipeline. The city target remains the
@@ -20516,7 +20853,7 @@ impl AdvancedAi {
             return false;
         };
         let competitive_turns =
-            (fastest * SETTLER_FACTORY_TURN_RATIO).max(fastest + SETTLER_FACTORY_TURN_MARGIN);
+            (fastest * SETTLER_FACTORY_TURN_RATIO()).max(fastest + SETTLER_FACTORY_TURN_MARGIN());
         factories
             .into_iter()
             .filter(|factory| g.cities[&factory.1].queue.first() != Some(&settler))
@@ -20706,7 +21043,7 @@ impl AdvancedAi {
                 .filter(|(position, _)| {
                     !reserved
                         .iter()
-                        .any(|other| g.wdist(*other, *position) < SETTLER_FACTORY_SITE_SPACING)
+                        .any(|other| g.wdist(*other, *position) < SETTLER_FACTORY_SITE_SPACING())
                 })
                 .collect();
             if unreserved.is_empty() {
@@ -20731,7 +21068,7 @@ impl AdvancedAi {
                     }
                     let route = dist[idx];
                     let detour = route.saturating_sub(g.wdist(origin, position) as usize) as f64;
-                    let score = value - detour * SETTLER_ROUTE_DETOUR_PENALTY;
+                    let score = value - detour * SETTLER_ROUTE_DETOUR_PENALTY();
                     let better = match best {
                         None => true,
                         Some((best_pos, best_score)) => {
@@ -21201,10 +21538,10 @@ impl AdvancedAi {
                     || (self.production_builder_floor && targeted))
                     && BasicAi::has_builder_work(g, pid);
                 let (desired, base) = if self.builder_supply_floor && has_work {
-                    (city_count.max(1), BUILDER_SUPPLY_FLOOR_BASE)
+                    (city_count.max(1), BUILDER_SUPPLY_FLOOR_BASE())
                 } else if self.production_builder_floor && targeted && has_work {
                     (
-                        (PRODUCTION_BUILDERS_PER_CITY * city_count as f64)
+                        (PRODUCTION_BUILDERS_PER_CITY() * city_count as f64)
                             .ceil()
                             .max(1.0) as usize,
                         260.0,
@@ -21462,7 +21799,7 @@ impl AdvancedAi {
                     // unit while its window is open. Off-flag both terms are
                     // exactly zero and the arm is unchanged.
                     let efficiency = if self.unit_cost_efficiency && best_role_ratio > 0.0 {
-                        45.0 * ((power / spec.cost.max(1.0)) / best_role_ratio).clamp(0.0, 1.0)
+                        45.0 * ((power / spec.cost.max(1.0)) / best_role_ratio).kclamp(0.0, 1.0)
                     } else {
                         0.0
                     };
@@ -21561,7 +21898,7 @@ impl AdvancedAi {
                             force_gap,
                         )
                         + if missing_siege {
-                            siege_production::FIRST_WEAPON_RESERVATION
+                            siege_production::FIRST_WEAPON_RESERVATION()
                         } else {
                             0.0
                         }
@@ -21674,7 +22011,7 @@ impl AdvancedAi {
                         .iter()
                         .any(|built| g.rules.buildings[built].trade_route_capacity > 0)
                 {
-                    TRADE_ROUTE_CAPACITY_VALUE * spec.trade_route_capacity as f64
+                    TRADE_ROUTE_CAPACITY_VALUE() * spec.trade_route_capacity as f64
                 } else {
                     0.0
                 };
@@ -21691,7 +22028,7 @@ impl AdvancedAi {
                     let regional =
                         self.regional_production_reach(g, pid, city, building, spec, plan.strategy);
                     if self.active_victory_target(g).is_some() {
-                        (INDUSTRIAL_BUILDING_DEBT + regional)
+                        (INDUSTRIAL_BUILDING_DEBT() + regional)
                             * self.industrial_investment_horizon(
                                 g,
                                 pid,
@@ -21702,7 +22039,7 @@ impl AdvancedAi {
                                 plan.strategy,
                             )
                     } else {
-                        INDUSTRIAL_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                        INDUSTRIAL_BUILDING_DEBT() * self.chain_horizon(g, ChainRung::Building)
                             + regional
                     }
                 } else {
@@ -21720,7 +22057,7 @@ impl AdvancedAi {
                 {
                     // See `research_tier_premium`: the rungs of this
                     // chain are 2, 4 and 3-plus-5, and the debt is flat.
-                    RESEARCH_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                    RESEARCH_BUILDING_DEBT() * self.chain_horizon(g, ChainRung::Building)
                 } else {
                     0.0
                 };
@@ -21738,7 +22075,7 @@ impl AdvancedAi {
                         .keys()
                         .any(|built| g.district_family(*built) == crate::name!("theater_square"))
                 {
-                    CULTURE_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                    CULTURE_BUILDING_DEBT() * self.chain_horizon(g, ChainRung::Building)
                 } else {
                     0.0
                 };
@@ -21770,23 +22107,23 @@ impl AdvancedAi {
                         .settlement_target(plan)
                         .saturating_sub(city_count + counts.settlers)
                         as f64;
-                    let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
+                    let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL()).kclamp(0.0, 1.0);
                     let free_builder = spec
                         .effects
                         .get("free_builder_new_city")
                         .copied()
                         .unwrap_or(0.0)
-                        .clamp(0.0, 1.0);
+                        .kclamp(0.0, 1.0);
                     let settler_pct = spec
                         .effects
                         .get("settler_production_pct")
                         .copied()
                         .unwrap_or(0.0)
-                        .clamp(0.0, 50.0)
+                        .kclamp(0.0, 50.0)
                         / 50.0;
                     scale
-                        * (free_builder * EXPANSION_HALL_BUILDER_VALUE
-                            + settler_pct * EXPANSION_HALL_SETTLER_VALUE)
+                        * (free_builder * EXPANSION_HALL_BUILDER_VALUE()
+                            + settler_pct * EXPANSION_HALL_SETTLER_VALUE())
                 } else {
                     0.0
                 };
@@ -22309,7 +22646,7 @@ impl AdvancedAi {
         g.cities.values().any(|city| {
             city.owner != pid
                 && g.players[city.owner].is_major()
-                && g.wdist(city.pos, site) <= UNRESOLVED_MAJOR_BORDER_RADIUS
+                && g.wdist(city.pos, site) <= UNRESOLVED_MAJOR_BORDER_RADIUS()
         })
     }
 
@@ -22363,7 +22700,7 @@ impl AdvancedAi {
                     g.speculative_settlement_loyalty_per_turn(pid, site, Some(&ctx));
                 (loyalty_per_turn < -f64::EPSILON)
                     .then(|| 100.0 / -loyalty_per_turn)
-                    .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS)
+                    .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS())
                     .map(|turns_to_flip| (loyalty_per_turn, turns_to_flip))
             }
         }
@@ -22375,7 +22712,7 @@ impl AdvancedAi {
     /// the set is empty on a native board. See `Game::unseen_major_borders`.
     pub(crate) fn beside_unresolved_major_border(g: &Game, site: Pos) -> bool {
         !g.unseen_major_borders.is_empty()
-            && g.wdisk(site, UNRESOLVED_MAJOR_BORDER_RADIUS)
+            && g.wdisk(site, UNRESOLVED_MAJOR_BORDER_RADIUS())
                 .into_iter()
                 .any(|pos| g.unseen_major_borders.contains(&pos))
     }
@@ -22388,7 +22725,7 @@ impl AdvancedAi {
         let inside_reach = g
             .cities
             .values()
-            .any(|city| city.owner == pid && g.wdist(city.pos, site) <= FRONTIER_LOYALTY_RADIUS);
+            .any(|city| city.owner == pid && g.wdist(city.pos, site) <= FRONTIER_LOYALTY_RADIUS());
         if inside_reach {
             return false;
         }
@@ -22674,8 +23011,8 @@ impl AdvancedAi {
                     pid,
                     &visible,
                     objective,
-                    THREAT_RELIEF_RADIUS,
-                    BELIEF_PRESSURE_HORIZON,
+                    THREAT_RELIEF_RADIUS(),
+                    BELIEF_PRESSURE_HORIZON(),
                 )
             } else {
                 0.0
@@ -22683,7 +23020,7 @@ impl AdvancedAi {
         if hostile <= 0.0 {
             3.0
         } else {
-            (friendly / hostile).clamp(0.0, 3.0)
+            (friendly / hostile).kclamp(0.0, 3.0)
         }
     }
 
@@ -22726,7 +23063,7 @@ impl AdvancedAi {
         self.remembered_city(cid)
             .map(|sighting| sighting.strength.max(0.0))
             .filter(|strength| *strength > 0.0)
-            .or(Some(UNKNOWN_OBJECTIVE_STRENGTH))
+            .or(Some(UNKNOWN_OBJECTIVE_STRENGTH()))
     }
 
     /// Make a candidate battlefield action on a clone and value the exact
@@ -23072,7 +23409,7 @@ impl AdvancedAi {
         }
         g.units
             .get(&uid)
-            .is_some_and(|unit| unit.hp > PROMOTE_HEAL_HP_CEILING)
+            .is_some_and(|unit| unit.hp > PROMOTE_HEAL_HP_CEILING())
     }
 
     fn advanced_promotions(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
@@ -23322,7 +23659,7 @@ impl AdvancedAi {
                             && g.map
                                 .get(unit.pos)
                                 .is_some_and(|tile| !g.rules.is_water(tile))
-                            && (g.wdist(unit.pos, *target) >= SETTLER_ESCORT_DISTANCE
+                            && (g.wdist(unit.pos, *target) >= SETTLER_ESCORT_DISTANCE()
                                 || self.settler_blocked_turns.get(uid).copied().unwrap_or(0) > 0)
                     })
                     .collect()
@@ -23921,7 +24258,7 @@ impl AdvancedAi {
                 foreign += pressure;
             }
         }
-        (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+        (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).kclamp(-20.0, 20.0)
     }
 
     /// Only waive occupation safety when keeping this capture actually ends
@@ -24228,14 +24565,14 @@ impl AdvancedAi {
             // at turn 161 with a reading of 9 and -16 a turn, handing the
             // enemy back the city it had just lost.
             let imminent_low_value_revolt = turns_to_flip <= 4.0
-                && (development < 35.0 || loyalty_delta <= HEAVY_LOYALTY_PRESSURE);
+                && (development < 35.0 || loyalty_delta <= HEAVY_LOYALTY_PRESSURE());
             let unsupported_revolt = nearest_core > 9 && turns_to_flip <= 8.0;
             // `raze-a-doomed-capture`: a small city that flips before any
             // rescue can establish. See `DOOMED_CAPTURE_TURNS`.
             let doomed_capture = self.raze_doomed_capture
-                && turns_to_flip <= DOOMED_CAPTURE_TURNS
-                && loyalty_delta <= DOOMED_CAPTURE_PRESSURE
-                && development < DOOMED_CAPTURE_DEVELOPMENT;
+                && turns_to_flip <= DOOMED_CAPTURE_TURNS()
+                && loyalty_delta <= DOOMED_CAPTURE_PRESSURE()
+                && development < DOOMED_CAPTURE_DEVELOPMENT();
             // A Domination seat's Expansion half is when its conquest opening
             // takes its first cities. Live King civvis-20261003T135713Z (game
             // 38) kept Ondini at turn 57 (three population, -17 Loyalty a
@@ -24287,7 +24624,7 @@ impl AdvancedAi {
                     }
                     // See `liberation_funds_the_congress`.
                     if self.liberation_funds_the_congress(before, pid, city_id) {
-                        value += one_war::LIBERATION_CONGRESS_VALUE;
+                        value += one_war::LIBERATION_CONGRESS_VALUE();
                     }
                     if before.players[city.original_owner].is_minor {
                         value += if strategy == GrandStrategy::Diplomacy {
@@ -24365,6 +24702,7 @@ impl Ai for AdvancedAi {
     }
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        let _knobs = crate::ai::knobs::enter(self.knob_key);
         // A certain last-source restoration is a real model action before
         // the plan (and its evidence-limited view) sees this turn's economy.
         // The Firaxis bridge plans on a host board and does not use this path.
@@ -24762,4 +25100,17 @@ struct CultureRace {
     majors: Vec<usize>,
     rivals: usize,
     left: f64,
+}
+
+impl AdvancedAi {
+    pub fn hx_knobs(&mut self, seed: u64, seat: usize) {
+        use crate::ai::knobs::{draw, key, WEIGHTS_AT};
+        self.knob_key = key(seed, seat);
+        if self.knob_key == 0 { return; }
+        let mut w = serde_json::to_value(&self.base.w).expect("weights");
+        for (i, (_, value)) in w.as_object_mut().expect("weights").iter_mut().filter(|(_, v)| v.is_f64()).enumerate() {
+            *value = serde_json::json!(value.as_f64().unwrap() * draw(self.knob_key, WEIGHTS_AT + i));
+        }
+        self.base.w = serde_json::from_value(w).expect("weights");
+    }
 }

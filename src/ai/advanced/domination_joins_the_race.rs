@@ -28,7 +28,7 @@ impl AdvancedAi {
     pub(super) fn domination_answers_at_parity(&self, standing: &ScienceStanding) -> bool {
         self.domination_joins_the_race
             && self.victory_target == Some(VictoryTarget::Domination)
-            && standing.own_techs + SCIENCE_DRIVE_TECH_SLACK >= standing.best_rival_techs
+            && standing.own_techs + SCIENCE_DRIVE_TECH_SLACK() >= standing.best_rival_techs
     }
 
     /// An explicit Culture target spends production on its Culture finish,

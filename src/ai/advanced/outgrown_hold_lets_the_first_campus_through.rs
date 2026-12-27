@@ -37,7 +37,9 @@ use super::*;
 
 /// The fewest living majors, our seat included, on whose board the gene lets
 /// the first Campus through: the hold's evidence came from duels.
-pub(crate) const FIRST_CAMPUS_THROUGH_MIN_MAJORS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_CAMPUS_THROUGH_MIN_MAJORS() -> usize { crate::ai::knobs::z(696, 3) }
 
 impl AdvancedAi {
     /// Shared board gate for `outgrown-hold-lets-the-first-campus-through`:
@@ -62,7 +64,7 @@ impl AdvancedAi {
             .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
-        majors.len() >= FIRST_CAMPUS_THROUGH_MIN_MAJORS
+        majors.len() >= FIRST_CAMPUS_THROUGH_MIN_MAJORS()
             && !majors
                 .iter()
                 .any(|other| *other != pid && g.is_at_war(pid, *other))

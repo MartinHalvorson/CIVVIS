@@ -47,29 +47,45 @@ use super::*;
 const ROYAL_SOCIETY_TARGET_CHARGES: i32 = 12;
 
 /// Faith floor kept when buying Monumentality Royal Society Builders.
-const ROYAL_SOCIETY_FAITH_RESERVE: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_FAITH_RESERVE() -> f64 { crate::ai::knobs::f(1406, 100.0) }
 
 /// Maximum turns to finish a claimed Government Plaza / Royal Society step.
-const ROYAL_SOCIETY_MAX_TURNS: f64 = 24.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_MAX_TURNS() -> f64 { crate::ai::knobs::f(1408, 24.0) }
 
 /// Maximum turns for a nearby support city to train a Royal Society Builder.
-const ROYAL_SOCIETY_BUILDER_MAX_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_BUILDER_MAX_TURNS() -> f64 { crate::ai::knobs::f(1404, 5.0) }
 
 /// Gold buffer kept above the army upkeep floor when buying launch Builders.
-const ROYAL_SOCIETY_GOLD_RESERVE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_GOLD_RESERVE() -> f64 { crate::ai::knobs::f(1407, 300.0) }
 
 /// Distance from the Spaceport within which Builders count toward its crew.
-const ROYAL_SOCIETY_CREW_RADIUS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_CREW_RADIUS() -> i32 { crate::ai::knobs::i(1405, 10) }
 
 /// Maximum distance of a support city that buys or trains Builders for the pad.
-const ROYAL_SOCIETY_SUPPORT_CITY_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_SUPPORT_CITY_RADIUS() -> i32 { crate::ai::knobs::i(1409, 8) }
 
 /// Effective distance advantage granted to Liang's established city (+1 charge).
-const LIANG_BUILDER_DISTANCE_BONUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LIANG_BUILDER_DISTANCE_BONUS() -> i32 { crate::ai::knobs::i(924, 4) }
 
 /// Distance within which an at-war major's military unit holds non-defensive
 /// Royal Society claims/purchases for that city.
-const ROYAL_SOCIETY_THREAT_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROYAL_SOCIETY_THREAT_RADIUS() -> i32 { crate::ai::knobs::i(1410, 6) }
 
 fn is_space_project_head(item: Option<&Item>) -> bool {
     matches!(item, Some(Item::Project { project }) if Game::is_space_race_project(project.as_str()))
@@ -132,7 +148,7 @@ fn city_safe_for_royal_society(g: &Game, pid: usize, cid: u32, plan: &StrategicP
             && g.sees(&visible, unit.pos)
             && g.unit_visible_to(unit.id, pid)
             && g.rules.units[unit.kind].class == "military"
-            && g.wdist(unit.pos, city.pos) <= ROYAL_SOCIETY_THREAT_RADIUS
+            && g.wdist(unit.pos, city.pos) <= ROYAL_SOCIETY_THREAT_RADIUS()
     })
 }
 
@@ -188,7 +204,7 @@ fn builders_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> usize {
                 && u.charges > 0
                 && u.hp >= 50
                 && !g.is_embarked(u)
-                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS
+                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS()
         })
         .count()
 }
@@ -202,7 +218,7 @@ fn builder_charges_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> i32 {
                 && u.charges > 0
                 && u.hp >= 50
                 && !g.is_embarked(u)
-                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS
+                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS()
         })
         .map(|u| u.charges)
         .sum()
@@ -242,7 +258,7 @@ fn best_royal_society_buy_city(
             continue;
         }
         let dist = g.wdist(g.cities[&cid].pos, pad_pos);
-        if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+        if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS()
             || g.purchase_is_blocked(cid, &builder)
             || !g.can_produce(pid, cid, &builder)
         {
@@ -256,7 +272,7 @@ fn best_royal_society_buy_city(
         }
         let eff_dist = dist
             - if liang_cid == Some(cid) {
-                LIANG_BUILDER_DISTANCE_BONUS
+                LIANG_BUILDER_DISTANCE_BONUS()
             } else {
                 0
             };
@@ -398,7 +414,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| {
                         g.item_remaining_cost_for_city(pid, plaza_cid, &item) / prod
                     });
-                if turns <= ROYAL_SOCIETY_MAX_TURNS
+                if turns <= ROYAL_SOCIETY_MAX_TURNS()
                     && g.apply(
                         pid,
                         &Action::Produce {
@@ -482,7 +498,7 @@ impl AdvancedAi {
             let turns = g
                 .host_production_turns(cid, &item)
                 .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &item) / prod);
-            if turns <= ROYAL_SOCIETY_MAX_TURNS
+            if turns <= ROYAL_SOCIETY_MAX_TURNS()
                 && best
                     .as_ref()
                     .is_none_or(|(bt, bc, _)| (turns.to_bits(), cid) < (bt.to_bits(), *bc))
@@ -521,7 +537,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| {
                 g.cities[cid].queue.first() == Some(&builder)
-                    && g.wdist(g.cities[cid].pos, pad_pos) <= ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+                    && g.wdist(g.cities[cid].pos, pad_pos) <= ROYAL_SOCIETY_SUPPORT_CITY_RADIUS()
             })
             .map(|cid| new_charges + i32::from(liang_cid == Some(cid)))
             .sum();
@@ -540,7 +556,7 @@ impl AdvancedAi {
             }
             let city = &g.cities[&cid];
             let dist = g.wdist(city.pos, pad_pos);
-            if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+            if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS()
                 || city.queue.first().is_some_and(|head| {
                     is_protected_head(g, pid, cid, head)
                         || head == &builder
@@ -558,10 +574,10 @@ impl AdvancedAi {
             let turns = g
                 .host_production_turns(cid, &builder)
                 .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &builder) / prod);
-            if turns <= ROYAL_SOCIETY_BUILDER_MAX_TURNS {
+            if turns <= ROYAL_SOCIETY_BUILDER_MAX_TURNS() {
                 let eff_dist = dist
                     - if liang_cid == Some(cid) {
-                        LIANG_BUILDER_DISTANCE_BONUS
+                        LIANG_BUILDER_DISTANCE_BONUS()
                     } else {
                         0
                     };
@@ -615,7 +631,7 @@ impl AdvancedAi {
         //    before drawing down Gold reserves.
         let faith_bank = g.players[pid].faith;
         if let Some((dist, cid, price)) =
-            best_royal_society_buy_city(g, pid, pad_pos, plan, "faith", ROYAL_SOCIETY_FAITH_RESERVE)
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "faith", ROYAL_SOCIETY_FAITH_RESERVE())
         {
             if g.apply(
                 pid,
@@ -646,7 +662,7 @@ impl AdvancedAi {
             self.base
                 .reserve_floor
                 .max(self.threatened_city_gold_floor(g, pid, plan)),
-        ) + ROYAL_SOCIETY_GOLD_RESERVE;
+        ) + ROYAL_SOCIETY_GOLD_RESERVE();
         let bank = g.players[pid].gold;
         let Some((dist, cid, price)) =
             best_royal_society_buy_city(g, pid, pad_pos, plan, "gold", reserve)

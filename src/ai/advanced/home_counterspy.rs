@@ -33,7 +33,9 @@
 use super::*;
 
 /// Turns since a city was last attacked under which it keeps its queue.
-const GUARD_SPY_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUARD_SPY_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(779, 4) }
 
 impl AdvancedAi {
     /// Whether our Science seat holds at least one standing Spaceport with no
@@ -97,7 +99,7 @@ impl AdvancedAi {
         city.queue.first() == Some(item)
             && plan.threatened_city != Some(cid)
             && !(city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY())
             && Self::production_commitment_is_legal(g, pid, cid, item)
     }
 
@@ -128,7 +130,7 @@ impl AdvancedAi {
             .filter(|cid| {
                 let city = &g.cities[cid];
                 let attacked = city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY;
+                    && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY();
                 let busy_with_space = Self::holds_a_spaceport(g, *cid)
                     || Self::city_has_spaceport_foundation(g, *cid)
                     || city.queue.iter().any(|item| {

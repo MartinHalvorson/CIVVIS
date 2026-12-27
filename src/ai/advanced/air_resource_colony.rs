@@ -166,7 +166,7 @@ impl AdvancedAi {
         let item = Item::Unit {
             unit: crate::name!("settler"),
         };
-        let reserve = g.standard_duration(super::air_surge::AIR_SURGE_ENDGAME_RESERVE) as f64;
+        let reserve = g.standard_duration(super::air_surge::AIR_SURGE_ENDGAME_RESERVE()) as f64;
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
         let mut options = Vec::new();
         for city in g.player_city_ids(pid) {
@@ -228,7 +228,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let reserve = g.standard_duration(super::air_surge::AIR_SURGE_ENDGAME_RESERVE) as usize;
+        let reserve = g.standard_duration(super::air_surge::AIR_SURGE_ENDGAME_RESERVE()) as usize;
         self.air_resource_colony_sites(g, pid, Some(uid))
             .into_iter()
             .filter(|site| Some(*site) != avoid && !self.settler_site_is_dead(uid, *site))

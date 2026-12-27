@@ -26,7 +26,9 @@
 use super::*;
 
 /// Standard turns before the same rival is asked again.
-pub(super) const MISSION_RETRY_TURNS: u32 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MISSION_RETRY_TURNS() -> u32 { crate::ai::knobs::u(1051, 16) }
 
 impl AdvancedAi {
     /// Every turn can contain the only Neutral first-contact window. The
@@ -53,7 +55,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let retry = g.standard_duration(MISSION_RETRY_TURNS);
+        let retry = g.standard_duration(MISSION_RETRY_TURNS());
         if self
             .delegations_asked
             .get(&other)

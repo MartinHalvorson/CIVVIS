@@ -2,7 +2,9 @@
 
 use super::{Action, AdvancedAi, Game};
 
-const AGE_CLOSER_STANDARD_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AGE_CLOSER_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(6, 5) }
 
 impl AdvancedAi {
     pub fn enable_age_closer_2(&mut self) {
@@ -19,7 +21,7 @@ impl AdvancedAi {
         }
         let end = g.world_era_countdown_end?;
         let remaining = end.checked_sub(g.turn)?;
-        (end < g.max_turns && remaining <= g.standard_duration(AGE_CLOSER_STANDARD_TURNS))
+        (end < g.max_turns && remaining <= g.standard_duration(AGE_CLOSER_STANDARD_TURNS()))
             .then_some(end)
     }
 

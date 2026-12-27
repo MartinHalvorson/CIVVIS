@@ -45,19 +45,27 @@ use super::*;
 
 /// Most turns of research the war allows the next wall tier (the duel gene's
 /// `DUEL_WAR_CASTLE_RESEARCH_TURNS`).
-pub(crate) const WAR_CASTLE_RESEARCH_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WAR_CASTLE_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(1846, 8.0) }
 
 /// Most turns the wall city may need to build the walls after (the cap
 /// `war-front-walls-climb-the-tiers` builds under).
-pub(crate) const WAR_CASTLE_BUILD_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WAR_CASTLE_BUILD_TURNS() -> f64 { crate::ai::knobs::f(1843, 8.0) }
 
 /// The rival's military power, as a share of ours, at which the war calls
 /// for the next tier.
-pub(crate) const WAR_CASTLE_POWER_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WAR_CASTLE_POWER_RATIO() -> f64 { crate::ai::knobs::f(1845, 1.0) }
 
 /// Tiles from a city within which a soldier of the rival makes it a front
 /// city.
-pub(crate) const WAR_CASTLE_FRONT_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WAR_CASTLE_FRONT_TILES() -> i32 { crate::ai::knobs::i(1844, 8) }
 
 impl AdvancedAi {
     /// The next wall tier `city` can raise and its unlock, when it stands
@@ -91,7 +99,7 @@ impl AdvancedAi {
                     && other.alive
                     && other.is_major()
                     && g.is_at_war(pid, other.id)
-                    && g.military_power(other.id) >= WAR_CASTLE_POWER_RATIO * ours
+                    && g.military_power(other.id) >= WAR_CASTLE_POWER_RATIO() * ours
             })
             .map(|other| other.id)
             .collect()
@@ -143,7 +151,7 @@ impl AdvancedAi {
             .filter(|city| {
                 soldiers
                     .iter()
-                    .any(|pos| g.wdist(*pos, city.pos) <= WAR_CASTLE_FRONT_TILES)
+                    .any(|pos| g.wdist(*pos, city.pos) <= WAR_CASTLE_FRONT_TILES())
             })
             .filter_map(|city| {
                 Self::war_castle_next_wall(city).map(|(wall, tech)| (city.pop, city.id, wall, tech))
@@ -194,10 +202,10 @@ impl AdvancedAi {
         } else {
             f64::INFINITY
         };
-        (research <= WAR_CASTLE_RESEARCH_TURNS
+        (research <= WAR_CASTLE_RESEARCH_TURNS()
             && build.is_finite()
             && build > 0.0
-            && build <= WAR_CASTLE_BUILD_TURNS
+            && build <= WAR_CASTLE_BUILD_TURNS()
             && f64::from(g.max_turns.saturating_sub(g.turn)) > research + build)
             .then_some(tech)
     }

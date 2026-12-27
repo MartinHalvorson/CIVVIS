@@ -67,24 +67,38 @@ mod intercept;
 
 /// A neighbour is a met major at peace whose nearest city is within this of
 /// ours.
-pub(super) const NEIGHBOUR_RANGE: i32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn NEIGHBOUR_RANGE() -> i32 { crate::ai::knobs::i(1092, 18) }
 /// A post is re-read every this many turns, and at once when it no longer
 /// stands (a border grew over it, a city rose on it).
-const PICKET_REFRESH: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PICKET_REFRESH() -> u32 { crate::ai::knobs::u(1193, 10) }
 /// Slack around the straight line between the two cities inside which the
 /// walk between them is read.
-const PICKET_WINDOW_SLACK: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PICKET_WINDOW_SLACK() -> i32 { crate::ai::knobs::i(1194, 6) }
 /// A post stands at least this far from the rival's city.
-const PICKET_MIN_FROM_CITY: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PICKET_MIN_FROM_CITY() -> i32 { crate::ai::knobs::i(1192, 2) }
 /// Maximum distance a surplus idle land soldier walks to picket an uncovered
 /// pass under `pass-picket-2`.
-const SURPLUS_PICKET_RANGE: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SURPLUS_PICKET_RANGE() -> i32 { crate::ai::knobs::i(1712, 10) }
 /// Maximum distance an idle unit steps to body-block a visible rival Settler
 /// approaching our frontier or planned city site.
-const SETTLER_BLOCK_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SETTLER_BLOCK_REACH() -> i32 { crate::ai::knobs::i(1544, 4) }
 /// Rival Settlers within this distance of our cities trigger peacetime
 /// frontier body-blocking.
-const FRONTIER_SETTLER_RANGE: i32 = 7;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTIER_SETTLER_RANGE() -> i32 { crate::ai::knobs::i(740, 7) }
 
 /// The orders the gene drew for this turn.
 #[derive(Clone, Debug, Default)]
@@ -241,11 +255,11 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if span > NEIGHBOUR_RANGE {
+            if span > NEIGHBOUR_RANGE() {
                 continue;
             }
             if let Some(post) = plan.posts.get(&rival) {
-                if post.read_on + PICKET_REFRESH > g.turn && Self::post_stands(g, pid, post.at) {
+                if post.read_on + PICKET_REFRESH() > g.turn && Self::post_stands(g, pid, post.at) {
                     posts.insert(rival, *post);
                     continue;
                 }
@@ -305,7 +319,7 @@ impl AdvancedAi {
                 }) else {
                     continue;
                 };
-                if g.wdist(g.units[&scout].pos, post.at) <= SETTLER_BLOCK_REACH {
+                if g.wdist(g.units[&scout].pos, post.at) <= SETTLER_BLOCK_REACH() {
                     continue;
                 }
                 let Some(index) = self.local_pass_guard(g, pid, post.at, &surplus) else {
@@ -317,7 +331,7 @@ impl AdvancedAi {
                 let Some(index) = surplus
                     .iter()
                     .enumerate()
-                    .filter(|(_, uid)| g.wdist(g.units[uid].pos, post.at) <= SURPLUS_PICKET_RANGE)
+                    .filter(|(_, uid)| g.wdist(g.units[uid].pos, post.at) <= SURPLUS_PICKET_RANGE())
                     .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, post.at), **uid))
                     .map(|(index, _)| index)
                 else {
@@ -411,15 +425,15 @@ impl AdvancedAi {
             .filter(|&uid| self.ready_to_intercept(g, pid, uid))
             .collect();
         for (distance, pos, settler, home) in rival_settlers {
-            if distance > FRONTIER_SETTLER_RANGE
+            if distance > FRONTIER_SETTLER_RANGE()
                 && !plan
                     .posts
                     .get(&g.units[&settler].owner)
-                    .is_some_and(|post| post.pass && g.wdist(post.at, pos) <= SETTLER_BLOCK_REACH)
+                    .is_some_and(|post| post.pass && g.wdist(post.at, pos) <= SETTLER_BLOCK_REACH())
                 && !self
                     .settler_targets
                     .values()
-                    .any(|&site| g.wdist(pos, site) <= SETTLER_BLOCK_REACH)
+                    .any(|&site| g.wdist(pos, site) <= SETTLER_BLOCK_REACH())
             {
                 continue;
             }
@@ -450,7 +464,7 @@ impl AdvancedAi {
         let here = g.units.get(&uid)?.pos;
         let distance = g.wdist(here, post);
         if here == post
-            || distance > SETTLER_BLOCK_REACH
+            || distance > SETTLER_BLOCK_REACH()
             || !self.distance_scout_available(g, pid, uid)
             || !self.ready_to_intercept(g, pid, uid)
             || Self::at_non_barbarian_war(g, pid)
@@ -578,7 +592,7 @@ impl AdvancedAi {
         let explored = &g.players[pid].explored;
         let span = g.wdist(home, away);
         let walkable = |pos: Pos| {
-            g.wdist(pos, home) + g.wdist(pos, away) <= span + PICKET_WINDOW_SLACK
+            g.wdist(pos, home) + g.wdist(pos, away) <= span + PICKET_WINDOW_SLACK()
                 && explored.contains(&pos)
                 && g.map
                     .get(pos)
@@ -589,7 +603,7 @@ impl AdvancedAi {
             .iter()
             .copied()
             .filter(|pos| {
-                g.wdist(*pos, away) >= PICKET_MIN_FROM_CITY
+                g.wdist(*pos, away) >= PICKET_MIN_FROM_CITY()
                     && Self::post_stands(g, pid, *pos)
                     && g.map
                         .get(*pos)

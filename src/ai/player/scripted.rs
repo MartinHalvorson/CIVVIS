@@ -96,7 +96,7 @@ fn take_turn(script: &mut BasicAi, refused_sites: &mut BTreeSet<Pos>, game: &mut
     // Production orders the board refused this turn, so the next frame's
     // view does not offer them again.
     let mut refused: Vec<(u32, Item)> = Vec::new();
-    for frame in 0..=REPLAN_FRAMES {
+    for frame in 0..=REPLAN_FRAMES() {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -130,7 +130,7 @@ fn take_turn(script: &mut BasicAi, refused_sites: &mut BTreeSet<Pos>, game: &mut
             game.board_written();
         }
         let mut movement = Vec::new();
-        let changed = if frame == REPLAN_FRAMES {
+        let changed = if frame == REPLAN_FRAMES() {
             // No frame follows, so a refused order is stepped past and the
             // orders behind it still run.
             let mut changed = false;

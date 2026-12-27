@@ -37,7 +37,9 @@ use super::*;
 
 /// Turns a Settler may be out of a city, founding nothing, before it closes
 /// the pipeline: about twice the fast games' median walk.
-pub(super) const WANDERER_TURNS: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WANDERER_TURNS() -> u32 { crate::ai::knobs::u(1831, 15) }
 
 impl AdvancedAi {
     /// Our Settlers first stepped [`WANDERER_TURNS`] or more turns ago that
@@ -57,7 +59,7 @@ impl AdvancedAi {
                     && self
                         .settler_walk_started
                         .get(uid)
-                        .is_some_and(|started| g.turn.saturating_sub(*started) >= WANDERER_TURNS)
+                        .is_some_and(|started| g.turn.saturating_sub(*started) >= WANDERER_TURNS())
             })
             .count()
     }
@@ -107,7 +109,7 @@ impl AdvancedAi {
             && (self.wandering_settlers(g, pid) > 0
                 || self
                     .settlers_out_since
-                    .is_some_and(|(since, _)| g.turn.saturating_sub(since) >= WANDERER_TURNS)
+                    .is_some_and(|(since, _)| g.turn.saturating_sub(since) >= WANDERER_TURNS())
                 // `settler-brake-counts-the-wanderer-2`: a Settler the
                 // exhaustion search just found stranded. 0 with it off.
                 || self.stranded_settlers_out(g, pid) > 0)

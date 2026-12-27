@@ -188,7 +188,7 @@ impl AdvancedAi {
         // stays released until the war ends.
         let recovery_is_stale = self.bounded_recovery
             && self.major_war_since.is_some_and(|started| {
-                g.turn.saturating_sub(started) >= g.standard_duration(RECOVERY_POSTURE_LIMIT).max(1)
+                g.turn.saturating_sub(started) >= g.standard_duration(RECOVERY_POSTURE_LIMIT()).max(1)
             });
         // A stale Recovery normally gives the planner permission to pursue a
         // different win condition. It must not turn a collapsing major war
@@ -223,7 +223,7 @@ impl AdvancedAi {
         // city within 5 turns 4 times in 82, against 110 in 807 under parity.
         let threat_recovery = threatened_city.is_some()
             && !(self.recovery_needs_the_deficit
-                && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
+                && my_power >= RECOVERY_THREAT_POWER_RATIO() * recovery_opponent_power.max(1.0));
         // `duel-lead-keeps-the-offensive`: in a two-civilization world the
         // one rival is the whole opposition, so a lead of a quarter keeps a
         // threatened city with the Board's Defend rows instead of pulling the
@@ -237,7 +237,7 @@ impl AdvancedAi {
                    "duel-lead-keeps-the-offensive: the war stays out of Recovery";
                    "a city is threatened, but our power {my_power:.0} is at least {:.2}x the \
                     one rival's {recovery_opponent_power:.0}; the Defend rows answer the threat",
-                   duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO);
+                   duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO());
         }
         // A Domination seat one capital away from winning (`domination_finish`)
         // keeps Conquest while none of its held original capitals is
@@ -328,7 +328,7 @@ impl AdvancedAi {
             // target the map cannot meet.
             && !(self.domination_lane_hands_over
                 && target == VictoryTarget::Domination
-                && held >= DOMINATION_HANDOVER_CITIES
+                && held >= DOMINATION_HANDOVER_CITIES()
                 // ⚠ And only with an army that can win the war it opens. Game 6
                 // (2026-09-10) handed over at t100 with power 198 against the
                 // strongest rival's 384: Recovery by t116, one city by t170 —
@@ -341,7 +341,7 @@ impl AdvancedAi {
             // measurement. False with the gene off. See
             // `advanced/duel_lead_hands_over_the_lane.rs`.
             && !(target == VictoryTarget::Domination
-                && held >= DOMINATION_HANDOVER_CITIES
+                && held >= DOMINATION_HANDOVER_CITIES()
                 && self.duel_lead_hands_over_logged(
                     g,
                     pid,
@@ -398,7 +398,7 @@ impl AdvancedAi {
             }
         }
         if self.expansion_before_prophet
-            && held < EXPANSION_BEFORE_PROPHET_CITIES
+            && held < EXPANSION_BEFORE_PROPHET_CITIES()
             && settling.has_site
             && self.adaptive_expansion_window_open(g)
             && self.religious_opening_viable(g, pid)

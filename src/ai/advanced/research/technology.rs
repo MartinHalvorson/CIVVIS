@@ -442,8 +442,8 @@ impl AdvancedAi {
             None => {
                 think!(self.journal(), Research, Detail, "decisive-window: no package";
                        "nothing this civilization can train beats the target by {:.0} and opens its walls within {} turns of research",
-                       decisive_window::DECISIVE_MARGIN,
-                       g.standard_duration(decisive_window::DECISIVE_RESEARCH_HORIZON))
+                       decisive_window::DECISIVE_MARGIN(),
+                       g.standard_duration(decisive_window::DECISIVE_RESEARCH_HORIZON()))
             }
         }
     }
@@ -804,7 +804,7 @@ impl AdvancedAi {
         if goals.first_launch.is_none()
             && goals.modernization.is_none()
             && goals.endgame.is_none()
-            && g.players[pid].techs.len() >= PROPHET_RACE_OPENING_TECHS
+            && g.players[pid].techs.len() >= PROPHET_RACE_OPENING_TECHS()
             && self.culture_faith_astrology_first(g, pid)
         {
             return Some("astrology");
@@ -865,7 +865,7 @@ impl AdvancedAi {
         if (self.prophet_race_enterable_for(g, pid, self.victory_target)
             || self.astrology_before_the_second_city_due(g, pid)
             || self.culture_faith_astrology_due(g, pid))
-            && known.len() >= PROPHET_RACE_OPENING_TECHS
+            && known.len() >= PROPHET_RACE_OPENING_TECHS()
             && !known.contains(&crate::name!("astrology"))
         {
             return Some("astrology");
@@ -879,7 +879,7 @@ impl AdvancedAi {
         // yield, ≈1,150 yield points a game). Take the cheapest
         // connecting tech once the opening is in; the beeline
         // resumes the turn it lands.
-        if goals.luxury.is_some() && known.len() >= PROPHET_RACE_OPENING_TECHS {
+        if goals.luxury.is_some() && known.len() >= PROPHET_RACE_OPENING_TECHS() {
             return goals.luxury;
         }
         let named = goals
@@ -1209,7 +1209,7 @@ impl AdvancedAi {
                 "decisive-window: the {order} step toward {toward}; {}{} {} {}'s best defender ({:.0}) by {:.0}{} in {:.0} turns",
                 plain(window.assault.as_str()),
                 if window.unique { " (our unique unit)" } else { "" },
-                if window.margin >= decisive_window::DECISIVE_MARGIN {
+                if window.margin >= decisive_window::DECISIVE_MARGIN() {
                     "beats".to_string()
                 } else {
                     format!("at {:.1}x their power faces", window.power_ratio)

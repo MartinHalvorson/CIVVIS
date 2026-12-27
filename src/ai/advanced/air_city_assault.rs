@@ -1,4 +1,6 @@
 //! A bounded city assault: preserve sight and a cavalry exit around the volley.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{battle_planner, AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
@@ -18,28 +20,44 @@ mod recovery_finish;
 /// `walls 0/400, city 1/200` from turn 188 to 191 with four Bombers overhead
 /// and nobody finished it. The capture simulation still decides whether the
 /// blow actually takes the city; this only lets the search look.
-const AIR_ASSAULT_BREACH_HP: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_BREACH_HP() -> i32 { crate::ai::knobs::i(7, 1) }
 /// A breach may be finished by any healthy land melee body, not only the
 /// cavalry the volley maneuver keeps for its spotting move.
-pub(super) const AIR_ASSAULT_BREACH_TAKER_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn AIR_ASSAULT_BREACH_TAKER_HP() -> i32 { crate::ai::knobs::i(8, 30) }
 /// `wounded-taker-finishes-the-breach`: the health a taker must keep after
 /// the blow that takes a city, under the gene (30 without it).
-const BREACH_TAKER_MIN_HP: i32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_TAKER_MIN_HP() -> i32 { crate::ai::knobs::i(149, 15) }
 /// How far a capture body will look for a breach it can finish this turn.
-const AIR_ASSAULT_TAKER_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_TAKER_REACH() -> i32 { crate::ai::knobs::i(13, 6) }
 /// How near a healthy land melee body must stand for a volley with no
 /// cavalry to be worth flying: about two turns' march. Live King
 /// 2026-10-03T131343Z bombed Sheffield to one health at turn 179 ("1
 /// sorties with no cavalry in reach; walls 0, city 1; captured false")
 /// with nobody coming, and the city healed; Coba took the same at turn 193.
-const AIR_ASSAULT_FOLLOWUP_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_FOLLOWUP_REACH() -> i32 { crate::ai::knobs::i(10, 8) }
 /// `air-volley-needs-a-road`: the turns of its own movement within which a
 /// follow-up body's route must reach the city's ring.
-const AIR_ASSAULT_FOLLOWUP_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_FOLLOWUP_TURNS() -> f64 { crate::ai::knobs::f(11, 2.0) }
 /// How many takers, strongest first, the capture search simulates.
-const AIR_ASSAULT_CAPTURE_TRIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_CAPTURE_TRIES() -> usize { crate::ai::knobs::z(9, 6) }
 /// Aircraft one volley may commit to the city.
-const AIR_ASSAULT_MAX_SORTIES: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_ASSAULT_MAX_SORTIES() -> usize { crate::ai::knobs::z(12, 8) }
 
 /// The chosen maneuver on a disposable planning board. Native adapters must
 /// observe the spot and the volley before releasing the dependent phase.
@@ -136,7 +154,7 @@ impl AdvancedAi {
             .filter(|city| {
                 city.owner != pid
                     && g.is_at_war(pid, city.owner)
-                    && city.hp <= AIR_ASSAULT_BREACH_HP
+                    && city.hp <= AIR_ASSAULT_BREACH_HP()
                     && city.wall_hp <= 0
                     && !Self::native_revolt_retaking_would_not_hold(g, pid, city.id)
                     && self.air_assault_target_visible(g, pid, city.pos)
@@ -154,7 +172,7 @@ impl AdvancedAi {
                 crate::think!(self.journal(), Military, Detail,
                     "Breach at {} waits for a body", g.cities[&cid].name;
                     "{} health behind fallen walls; no healthy melee unit with moves stands within {} tiles",
-                    g.cities[&cid].hp, AIR_ASSAULT_TAKER_REACH);
+                    g.cities[&cid].hp, AIR_ASSAULT_TAKER_REACH());
                 continue;
             }
             // Kutaisi, single-20261224T140811Z-p1, turns 127–129. Replanning
@@ -234,7 +252,7 @@ impl AdvancedAi {
                 crate::think!(self.journal(), Military, Detail,
                     "Breach at {} cannot be finished this turn", g.cities[&cid].name;
                     "{} bodies within {} tiles, none with a ring step whose blow takes the city; the nearest {}",
-                    takers.len(), AIR_ASSAULT_TAKER_REACH,
+                    takers.len(), AIR_ASSAULT_TAKER_REACH(),
                     if advanced.is_some() { "closes in" } else { "has no safe step closer" });
                 if advanced.is_some() {
                     reserved.insert(nearest);
@@ -293,7 +311,7 @@ impl AdvancedAi {
                     && unit.hp >= 50
                     && g.wdist(unit.pos, target) <= g.unit_attack_range(*uid)
             })
-            .take(AIR_ASSAULT_MAX_SORTIES)
+            .take(AIR_ASSAULT_MAX_SORTIES())
             .collect();
         if aircraft.is_empty() {
             return reserved;
@@ -556,7 +574,7 @@ impl AdvancedAi {
         let mut sorties = Vec::new();
         let mut struck = BTreeSet::new();
         let mut actions = Vec::new();
-        for uid in aircraft.into_iter().take(AIR_ASSAULT_MAX_SORTIES) {
+        for uid in aircraft.into_iter().take(AIR_ASSAULT_MAX_SORTIES()) {
             // Re-read the ring each sortie: an earlier blow may have killed
             // its defender.
             let defenders: BTreeSet<Pos> = g
@@ -784,7 +802,7 @@ impl AdvancedAi {
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && unit.linked_to.is_none()
-                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH
+                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH()
             })
             .collect();
         cavalry.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
@@ -868,7 +886,7 @@ impl AdvancedAi {
                     && !unit.acted
                     && unit.linked_to.is_none()
                     && !g.is_embarked(unit)
-                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH
+                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH()
             })
             .collect();
         soldiers.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
@@ -916,8 +934,8 @@ impl AdvancedAi {
             spec.class == "military"
                 && spec.is_melee_capable()
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP
-                && g.wdist(unit.pos, target) <= AIR_ASSAULT_FOLLOWUP_REACH
+                && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP()
+                && g.wdist(unit.pos, target) <= AIR_ASSAULT_FOLLOWUP_REACH()
         })
     }
 
@@ -940,10 +958,10 @@ impl AdvancedAi {
             spec.class == "military"
                 && spec.is_melee_capable()
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP
-                && g.wdist(unit.pos, target) <= AIR_ASSAULT_FOLLOWUP_REACH
+                && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP()
+                && g.wdist(unit.pos, target) <= AIR_ASSAULT_FOLLOWUP_REACH()
                 && g.route_distance(uid, target, 1).is_some_and(|steps| {
-                    steps as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS * spec.moves.max(1.0)
+                    steps as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS() * spec.moves.max(1.0)
                 })
         })
     }
@@ -958,17 +976,17 @@ impl AdvancedAi {
                 spec.class == "military"
                     && spec.is_melee_capable()
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP
+                    && unit.hp >= AIR_ASSAULT_BREACH_TAKER_HP()
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && unit.linked_to.is_none()
-                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH
+                    && g.wdist(unit.pos, target) <= AIR_ASSAULT_TAKER_REACH()
             })
             .collect();
         takers.sort_by_shared(|left, right| {
             let blow = |uid: &u32| {
                 let unit = &g.units[uid];
-                g.unit_strength(unit, false) * f64::from(unit.hp.clamp(0, 100)) / 100.0
+                g.unit_strength(unit, false) * f64::from(unit.hp.kclamp(0, 100)) / 100.0
             };
             blow(right)
                 .total_cmp(&blow(left))
@@ -992,7 +1010,7 @@ impl AdvancedAi {
     ) -> Option<(u32, Vec<Action>)> {
         takers
             .iter()
-            .take(AIR_ASSAULT_CAPTURE_TRIES)
+            .take(AIR_ASSAULT_CAPTURE_TRIES())
             .find_map(|uid| {
                 self.air_assault_capture(g, pid, *uid, cid)
                     .map(|actions| (*uid, actions))
@@ -1013,9 +1031,9 @@ impl AdvancedAi {
         // the 30 a taker had to keep. The danger at the city is no bar: a
         // garrison is not a combat target (`DangerField`).
         if self.wounded_taker_finishes_the_breach {
-            BREACH_TAKER_MIN_HP
+            BREACH_TAKER_MIN_HP()
         } else {
-            AIR_ASSAULT_BREACH_TAKER_HP
+            AIR_ASSAULT_BREACH_TAKER_HP()
         }
     }
 
@@ -1142,7 +1160,7 @@ impl AdvancedAi {
             let hp = after.units[&uid].hp as f64;
             let danger = self.air_assault_danger(&after, pid, to, uid);
             let safe = if breach && self.air_surge_2 {
-                hp - danger >= f64::from(AIR_ASSAULT_BREACH_TAKER_HP)
+                hp - danger >= f64::from(AIR_ASSAULT_BREACH_TAKER_HP())
             } else {
                 danger < hp * 0.5
             };
@@ -1173,8 +1191,8 @@ impl AdvancedAi {
             || self.air_assault_observation.is_none()
             || !self.air_assault_target_visible(g, pid, city.pos)
             || city.wall_hp > 0
-            || city.hp > AIR_ASSAULT_BREACH_HP
-            || !(2..=AIR_ASSAULT_TAKER_REACH).contains(&g.wdist(unit.pos, city.pos))
+            || city.hp > AIR_ASSAULT_BREACH_HP()
+            || !(2..=AIR_ASSAULT_TAKER_REACH()).contains(&g.wdist(unit.pos, city.pos))
             || g.is_embarked(unit)
         {
             return None;
@@ -1184,7 +1202,7 @@ impl AdvancedAi {
             return None;
         }
         let stride = g.rules.units[unit.kind].moves.max(1.0);
-        (g.route_distance(uid, city.pos, 1)? as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS * stride)
+        (g.route_distance(uid, city.pos, 1)? as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS() * stride)
             .then_some(danger)
     }
 

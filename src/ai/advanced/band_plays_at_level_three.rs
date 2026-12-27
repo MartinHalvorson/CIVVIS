@@ -49,7 +49,9 @@ use crate::Pos;
 pub(crate) const LEVEL_THREE: i32 = 3;
 /// How far, in turns at full movement, a band below level 3 travels for a
 /// level-3 stage before it settles for the scorer's choice.
-const LEVEL_THREE_TRIP_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LEVEL_THREE_TRIP_TURNS() -> f64 { crate::ai::knobs::f(923, 4.0) }
 
 impl BasicAi {
     /// The level class a stage gives this band: 3 for level 3 or more,
@@ -87,7 +89,7 @@ impl BasicAi {
                 let group = match Self::rock_band_level_class(g, pid, uid, pos) {
                     LEVEL_THREE => {
                         let near = lengths.to(g, pos).is_some_and(|distance| {
-                            distance as f64 / moves <= LEVEL_THREE_TRIP_TURNS
+                            distance as f64 / moves <= LEVEL_THREE_TRIP_TURNS()
                         });
                         if near {
                             0

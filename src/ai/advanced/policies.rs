@@ -193,7 +193,7 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        income - card_share < PANTHEON_FAITH_CARD_FLOOR
+        income - card_share < PANTHEON_FAITH_CARD_FLOOR()
     }
 
     /// Whether replacing one active card with another can fit in the current
@@ -290,7 +290,7 @@ impl AdvancedAi {
         let per_envoy = spec.effects.get("gold_per_envoy").copied().unwrap_or(0.0);
         let envoys: i64 = g.players[pid].envoys.iter().map(|(_, count)| *count).sum();
         let gold = per_envoy * envoys as f64;
-        (gold >= MERCHANT_CONFEDERATION_GOLD_FLOOR).then_some((envoys, gold))
+        (gold >= MERCHANT_CONFEDERATION_GOLD_FLOOR()).then_some((envoys, gold))
     }
 
     /// Whether the deck holds a maintenance-relief card (Conscription,

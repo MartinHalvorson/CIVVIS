@@ -119,12 +119,16 @@ use crate::game::Game;
 
 /// A projected Culture race this live is worth preserving as a Faith sink,
 /// even when the adaptive posture is temporarily occupied elsewhere.
-const ADAPTIVE_CULTURE_SPENDING_SCORE: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ADAPTIVE_CULTURE_SPENDING_SCORE() -> i32 { crate::ai::knobs::i(2, 60) }
 
 /// The Faith a Culture seat on the Recovery plan keeps for Missionaries and
 /// Inquisitors: about three at the live prices of 85 to 300. The military pass
 /// opens at the same bank (`military_faith_spending`).
-const RECOVERY_RELIGIOUS_FAITH: f64 = 600.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECOVERY_RELIGIOUS_FAITH() -> f64 { crate::ai::knobs::f(1349, 600.0) }
 
 /// What one Diplomatic Victory Point is worth to a Diplomacy lane, in the
 /// units `production_value` ranks in. The same number
@@ -132,7 +136,7 @@ const RECOVERY_RELIGIOUS_FAITH: f64 = 600.0;
 /// `STRATEGIC_WONDER_VICTORY_VALUE / DIPLOMATIC_VICTORY_POINTS` — because a
 /// point won in the Congress and a point built in a city are the same point.
 pub(super) fn victory_point_value() -> f64 {
-    super::STRATEGIC_WONDER_VICTORY_VALUE / crate::game::DIPLOMATIC_VICTORY_POINTS.max(1) as f64
+    super::STRATEGIC_WONDER_VICTORY_VALUE() / crate::game::DIPLOMATIC_VICTORY_POINTS.max(1) as f64
 }
 
 impl AdvancedAi {
@@ -209,7 +213,7 @@ impl AdvancedAi {
             // priorities. Delay the city-wide projection until the late pass
             // where a posture switch can otherwise strand the Culture sink.
             && g.turn >= g.standard_duration(100)
-            && self.culture_lane_forecast_reaches(g, pid, ADAPTIVE_CULTURE_SPENDING_SCORE)
+            && self.culture_lane_forecast_reaches(g, pid, ADAPTIVE_CULTURE_SPENDING_SCORE())
     }
 
     fn adaptive_culture_lane_spends(
@@ -261,7 +265,7 @@ impl AdvancedAi {
             }
         }
         culture_offer.is_some_and(|price| {
-            !religious_offer || g.players[pid].faith >= price + RECOVERY_RELIGIOUS_FAITH
+            !religious_offer || g.players[pid].faith >= price + RECOVERY_RELIGIOUS_FAITH()
         })
     }
 
@@ -455,7 +459,7 @@ mod tests {
         );
         let projected = adaptive.culture_lane_forecast_score(&g, 0);
         assert!(
-            projected >= ADAPTIVE_CULTURE_SPENDING_SCORE,
+            projected >= ADAPTIVE_CULTURE_SPENDING_SCORE(),
             "fixture must clear the adaptive floor ({projected})"
         );
         assert!(adaptive.adaptive_culture_spending_signal(&g, 0));
@@ -477,7 +481,7 @@ mod tests {
                     0,
                     1,
                     30,
-                    ADAPTIVE_CULTURE_SPENDING_SCORE,
+                    ADAPTIVE_CULTURE_SPENDING_SCORE(),
                     score,
                     score + 1,
                     100,
@@ -600,7 +604,7 @@ mod tests {
     fn a_congress_point_is_worth_what_a_wonder_point_is_worth() {
         assert_eq!(
             victory_point_value(),
-            super::super::STRATEGIC_WONDER_VICTORY_VALUE
+            super::super::STRATEGIC_WONDER_VICTORY_VALUE()
                 / crate::game::DIPLOMATIC_VICTORY_POINTS as f64
         );
         assert!(
@@ -762,7 +766,7 @@ mod tests {
                 },
             );
         assert!(!ai.culture_lane_spends(&g, 0, &plan), "500 Faith");
-        g.players[0].faith = 300.0 + RECOVERY_RELIGIOUS_FAITH;
+        g.players[0].faith = 300.0 + RECOVERY_RELIGIOUS_FAITH();
         assert!(ai.culture_lane_spends(&g, 0, &plan), "900 Faith");
         g.players[0].faith = 500.0;
         Arc::make_mut(&mut g.host_purchasable)

@@ -1,6 +1,8 @@
 //! Keeps a Domination army current: walks obsolete land units back to upgrade
 //! ground and funds the cheapest resource-ready upgrades.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -10,10 +12,18 @@ const UPGRADE_CARDS: [&str; 3] = [
     "military_standardization",
     "professional_army",
 ];
-const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
-const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
-const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
-const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE() -> i32 { crate::ai::knobs::i(510, 60) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_EMERGENCY_UPGRADE_CITY_RADIUS() -> i32 { crate::ai::knobs::i(511, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS() -> i32 { crate::ai::knobs::i(500, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN() -> f64 { crate::ai::knobs::f(512, 10.0) }
 
 impl AdvancedAi {
     /// Bring an obsolete, otherwise available land combat unit back to upgrade
@@ -257,7 +267,7 @@ impl AdvancedAi {
                 }
                 let gain = to.strength.max(to.ranged_attack_strength())
                     - from.strength.max(from.ranged_attack_strength());
-                (gain >= 5.0).then_some((uid, gain * unit.hp.clamp(0, 100) as f64 / 100.0))
+                (gain >= 5.0).then_some((uid, gain * unit.hp.kclamp(0, 100) as f64 / 100.0))
             })
             .collect()
     }
@@ -443,7 +453,7 @@ impl AdvancedAi {
 
         let gold = g.players[pid].gold;
         let income = g.players[pid].gold_per_turn;
-        let floor = WARTIME_UPGRADE_FLOOR + (-income).max(0.0);
+        let floor = WARTIME_UPGRADE_FLOOR() + (-income).max(0.0);
 
         if held {
             let funded_soon = gold + 2.0 * income.max(0.0) >= cheapest + floor || gold >= cheapest;
@@ -512,7 +522,7 @@ impl AdvancedAi {
                     && city.last_attacked == g.turn
                     && city.wall_hp == 0
                     && city.hp > 0
-                    && CITY_MAX_HP - city.hp >= DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE;
+                    && CITY_MAX_HP() - city.hp >= DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE();
                 let column =
                     capital_column.and_then(|(capital, threat)| (capital == cid).then_some(threat));
                 (breached || column.is_some()).then_some((cid, breached, column))
@@ -539,9 +549,9 @@ impl AdvancedAi {
                         let radius = if column.is_some()
                             && unit.kind == Self::native_duel_archer_kind(g, pid)
                         {
-                            DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS
+                            DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS()
                         } else if breached {
-                            DUEL_EMERGENCY_UPGRADE_CITY_RADIUS
+                            DUEL_EMERGENCY_UPGRADE_CITY_RADIUS()
                         } else {
                             return None;
                         };
@@ -573,12 +583,12 @@ impl AdvancedAi {
                 let balance = g.players[pid].gold - gold;
                 let keep = super::gold_and_cards::upgrade_floor_from(0.0, upkeep + delta);
                 (Self::emergency_duel_ground_shooter(to)
-                    && gain >= DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN
+                    && gain >= DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN()
                     && (before_breach.is_none()
                         || target == g.player_unit_replacement(pid, crate::name!("crossbowman")))
                     && balance >= keep
                     && (before_breach == Some(CapitalCrossbowThreat::FieldArmy)
-                        || balance < WARTIME_UPGRADE_FLOOR)
+                        || balance < WARTIME_UPGRADE_FLOOR())
                     && g.players[pid].gold_per_turn >= delta)
                     .then_some((
                         !capital,
@@ -649,7 +659,7 @@ impl AdvancedAi {
         {
             self.strategic_policies(g, pid, self.policy_lane(plan));
         }
-        let mut floor = WARTIME_UPGRADE_FLOOR + (-g.players[pid].gold_per_turn).max(0.0);
+        let mut floor = WARTIME_UPGRADE_FLOOR() + (-g.players[pid].gold_per_turn).max(0.0);
         // `solvent-or-hold`: the upkeep-reserve floor, and no upgrade whose
         // added upkeep takes income below zero. See `advanced/solvency.rs`.
         let solvency = self.solvent_or_hold;

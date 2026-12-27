@@ -148,14 +148,14 @@ impl AdvancedAi {
             return true;
         }
         let wing_dps = self.capital_wing_wall_dps(g, pid, cid);
-        if wing_dps <= BREAKER_MATCH_CITY_HEAL {
+        if wing_dps <= BREAKER_MATCH_CITY_HEAL() {
             return false;
         }
         // Bombers strike from outside city-retaliation range, so a wounded
         // ground train's short endurance does not bound their breach window:
         // once the wing strips the walls within the default breach window and
         // out-damages city healing, ground takers can finish the open city.
-        let horizon = target_turns.max(BREAKER_MATCH_DEFAULT_TURNS);
+        let horizon = target_turns.max(BREAKER_MATCH_DEFAULT_TURNS());
         let breach_turns = f64::from(city.wall_hp) / wing_dps;
         breach_turns <= horizon
     }

@@ -5,8 +5,12 @@ use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
 const MAX_CAMPUS_TURNS: f64 = 6.0;
-const RIVAL_SCIENCE_RATIO: f64 = 2.0;
-const MIN_SCIENCE_RUNWAY: u32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RIVAL_SCIENCE_RATIO() -> f64 { crate::ai::knobs::f(1388, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_SCIENCE_RUNWAY() -> u32 { crate::ai::knobs::u(1042, 40) }
 
 impl AdvancedAi {
     /// Native Deity Gran Colombia (20261203T232745Z) knew Writing and had no
@@ -59,7 +63,7 @@ impl AdvancedAi {
             || crate::mirror::modeled_major_player_count(g) != 3
             || !self.conquest_or_score_seat(g)
             || plan.strategy == GrandStrategy::Recovery
-            || g.max_turns.saturating_sub(g.turn) < MIN_SCIENCE_RUNWAY
+            || g.max_turns.saturating_sub(g.turn) < MIN_SCIENCE_RUNWAY()
             || g.players[pid].gold_per_turn < 0.0
         {
             return None;
@@ -115,7 +119,7 @@ impl AdvancedAi {
             || !rivals.iter().any(|rival| {
                 g.has_met(pid, rival.id)
                     && g.observed_yield_adjustments.contains_key(&rival.id)
-                    && Self::seat_science_per_turn(g, rival.id) >= RIVAL_SCIENCE_RATIO * ours
+                    && Self::seat_science_per_turn(g, rival.id) >= RIVAL_SCIENCE_RATIO() * ours
             })
         {
             return None;

@@ -12,6 +12,8 @@
 //!
 //! Methods the rest of the controller calls are `pub(super)`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::last_orders::OrderStep;
 use super::*;
 
@@ -277,7 +279,7 @@ impl AdvancedAi {
                     .filter(|(belief, _)| belief.as_str() != religion)
                     .map(|(_, pressure)| *pressure)
                     .fold(0.0_f64, f64::max);
-                let swing = (rival_pressure - own_pressure).clamp(0.0, 500.0) as i32;
+                let swing = (rival_pressure - own_pressure).kclamp(0.0, 500.0) as i32;
                 let foreign = (city.owner != pid) as i32;
                 let defensive_conversion = (city.owner == pid) as i32 * 170;
                 let held = veto
@@ -505,7 +507,7 @@ impl AdvancedAi {
                 "Apostle {uid} evangelizes before the Inquisition";
                 "religion-seat-enhances-before-the-inquisition: the religion holds {} of {} beliefs and no city of ours follows a rival faith, so Holy Order and the worship belief come before the defensive Inquisition",
                 g.religion_belief_count(pid),
-                super::religion_seat_enhances_before_the_inquisition::FULL_RELIGION_BELIEFS);
+                super::religion_seat_enhances_before_the_inquisition::FULL_RELIGION_BELIEFS());
         }
         let needs_inquisition = wants_inquisition && !enhance_first;
         if needs_inquisition {
@@ -1303,7 +1305,7 @@ impl AdvancedAi {
             }
             if passes {
                 ahead += 1;
-                if ahead == NAVAL_RECON_EXPLORER_MAX {
+                if ahead == NAVAL_RECON_EXPLORER_MAX() {
                     return false;
                 }
             }
@@ -1344,7 +1346,7 @@ impl AdvancedAi {
         // ship to flood its waterway cannot change the roster.
         let ids = g.player_unit_ids(pid);
         debug_assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
-        let mut ships = Vec::with_capacity(NAVAL_RECON_EXPLORER_MAX);
+        let mut ships = Vec::with_capacity(NAVAL_RECON_EXPLORER_MAX());
         // Hulls on one charted sea share its walk; see `WaterwayCharts`.
         let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
         for uid in ids {
@@ -1357,7 +1359,7 @@ impl AdvancedAi {
                 && BasicAi::naval_recon_ship_can_chart_charted(g, uid, &mut charts)
             {
                 ships.push(uid);
-                if ships.len() == NAVAL_RECON_EXPLORER_MAX {
+                if ships.len() == NAVAL_RECON_EXPLORER_MAX() {
                     break;
                 }
             }

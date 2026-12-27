@@ -44,18 +44,26 @@ use super::*;
 
 /// Land soldiers a seat wants per city once only the survivor can win. The
 /// ordinary Conquest target is two.
-pub(super) const FINAL_WAR_BODIES_PER_CITY: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FINAL_WAR_BODIES_PER_CITY() -> usize { crate::ai::knobs::z(678, 4) }
 
 /// Turns of deficit the treasury must cover for the final war to keep arming
 /// on a negative income.
-pub(super) const FINAL_WAR_DEFICIT_RUNWAY: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FINAL_WAR_DEFICIT_RUNWAY() -> f64 { crate::ai::knobs::f(680, 20.0) }
 
 /// Tiles a nearer city must beat the standing objective by before the
 /// campaign leaves it.
-pub(super) const FINAL_WAR_OBJECTIVE_SLACK: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FINAL_WAR_OBJECTIVE_SLACK() -> i32 { crate::ai::knobs::i(681, 3) }
 
 /// Tiles nearer a rival city with uranium counts to a seat that has none.
-const URANIUM_LEAN: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn URANIUM_LEAN() -> i32 { crate::ai::knobs::i(1795, 8) }
 
 /// Whether `pid` is a civilization fighting a world's final war: the world
 /// plays to its last civilization and this seat is one of them.
@@ -93,7 +101,7 @@ impl AdvancedAi {
     fn final_war_treasury_carries(g: &Game, pid: usize, upkeep: f64) -> bool {
         let player = &g.players[pid];
         let net = player.gold_per_turn - upkeep;
-        net >= 0.0 || player.gold >= FINAL_WAR_DEFICIT_RUNWAY * -net
+        net >= 0.0 || player.gold >= FINAL_WAR_DEFICIT_RUNWAY() * -net
     }
 
     /// The land army a seat wants: the shipped target, raised in a final war
@@ -108,7 +116,7 @@ impl AdvancedAi {
         if !fights_the_final_war(g, pid) || !Self::final_war_treasury_carries(g, pid, 0.0) {
             return shipped;
         }
-        shipped.max(FINAL_WAR_BODIES_PER_CITY * city_count)
+        shipped.max(FINAL_WAR_BODIES_PER_CITY() * city_count)
     }
 
     /// Devices of either kind in stock.
@@ -184,7 +192,7 @@ impl AdvancedAi {
                         .get(*pos)
                         .is_some_and(|tile| tile.resource == Some(crate::name!("uranium")))
                 });
-            let reach = if digs { reach - URANIUM_LEAN } else { reach };
+            let reach = if digs { reach - URANIUM_LEAN() } else { reach };
             // The army waits for nothing at the foot of a cliff.
             let sealed = Self::sealed_ground(g, pid, city.pos).is_some();
             let way = if sealed { 2 } else { u8::from(!land) };
@@ -199,7 +207,7 @@ impl AdvancedAi {
                 ranked.iter().copied().find(|entry| {
                     entry.2 == prior
                         && entry.0 == best.0
-                        && entry.1 <= best.1.saturating_add(FINAL_WAR_OBJECTIVE_SLACK)
+                        && entry.1 <= best.1.saturating_add(FINAL_WAR_OBJECTIVE_SLACK())
                 })
             });
         let (_, _, city, owner) = kept.unwrap_or(best);

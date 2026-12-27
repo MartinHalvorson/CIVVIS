@@ -181,9 +181,13 @@ mod table {
 pub const BATCH_RULE_WINDOW: usize = 3;
 /// A gene whose batches are not all positive ships only when their mean
 /// exceeds this many wins per 10,000 total seats.
-pub const BATCH_RULE_AVERAGE: f64 = 7.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn BATCH_RULE_AVERAGE() -> f64 { crate::ai::knobs::f(89, 7.0) }
 /// A gene reading below this in every one of three batches leaves the pool.
-pub const BATCH_RULE_REMOVE_BELOW: i32 = -10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn BATCH_RULE_REMOVE_BELOW() -> i32 { crate::ai::knobs::i(90, -10) }
 
 /// What the batch rule says about one gene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,7 +222,7 @@ pub fn batch_rule(columns: &[Option<i32>; BATCH_RULE_WINDOW]) -> BatchRule {
     let negative = read.iter().filter(|&&column| column < 0).count();
     let mean = read.iter().sum::<i32>() as f64 / read.len() as f64;
     if read.len() == BATCH_RULE_WINDOW
-        && read.iter().all(|&column| column < BATCH_RULE_REMOVE_BELOW)
+        && read.iter().all(|&column| column < BATCH_RULE_REMOVE_BELOW())
     {
         return BatchRule::Remove;
     }
@@ -226,12 +230,12 @@ pub fn batch_rule(columns: &[Option<i32>; BATCH_RULE_WINDOW]) -> BatchRule {
         return BatchRule::Off;
     }
     if read.len() == BATCH_RULE_WINDOW {
-        if positive == BATCH_RULE_WINDOW || (positive == 2 && mean > BATCH_RULE_AVERAGE) {
+        if positive == BATCH_RULE_WINDOW || (positive == 2 && mean > BATCH_RULE_AVERAGE()) {
             return BatchRule::On;
         }
         return BatchRule::Off;
     }
-    if (read.len() == 2 && positive == 2) || (positive == 1 && mean > BATCH_RULE_AVERAGE) {
+    if (read.len() == 2 && positive == 2) || (positive == 1 && mean > BATCH_RULE_AVERAGE()) {
         return BatchRule::On;
     }
     BatchRule::Off

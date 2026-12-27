@@ -20,7 +20,9 @@ use std::cmp::Reverse;
 
 /// How far to look for clean ground beyond this turn's walk. A thermonuclear
 /// blast is two tiles in radius, and strikes come in clusters.
-const CLEAN_GROUND_SEARCH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLEAN_GROUND_SEARCH() -> i32 { crate::ai::knobs::i(307, 6) }
 
 impl AdvancedAi {
     pub(super) fn leave_the_fallout(&self, g: &mut Game, pid: usize) {
@@ -109,7 +111,7 @@ impl AdvancedAi {
         }
         // Nothing clean this turn: get as near as this turn allows.
         let exits: Vec<Pos> = g
-            .wdisk(here, CLEAN_GROUND_SEARCH)
+            .wdisk(here, CLEAN_GROUND_SEARCH())
             .into_iter()
             .filter(|&pos| {
                 !g.fallout_at(pos) && g.map.get(pos).is_some_and(|tile| g.rules.is_passable(tile))

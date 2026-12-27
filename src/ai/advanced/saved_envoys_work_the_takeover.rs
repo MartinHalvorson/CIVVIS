@@ -37,6 +37,8 @@
 //! "Banking" 311 times. `advanced_envoys` now asks `saved_envoy_work_chosen`
 //! before it banks.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// The largest pool a save is allowed to be waiting for. A takeover further
@@ -55,13 +57,19 @@ const NOT_WORKED: i64 = -(SAVED_ENVOY_HORIZON + 2) * WORK_STEP;
 /// immediately-completing package still finishes first while high-yield
 /// Library/University/Research Lab/Museum/Factory tiers outbid low-value
 /// 1-Envoy openings and contested non-core takeovers.
-const MULTI_TURN_TIER_DISCOUNT: f64 = 0.85;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MULTI_TURN_TIER_DISCOUNT() -> f64 { crate::ai::knobs::f(1062, 0.85) }
 
 /// Minimum permanent yield/turn from a future tier-3 or tier-6 city-state
 /// threshold before investing multi-turn Envoys ahead of an immediate 1-Envoy
 /// opening elsewhere.
-const MULTI_TURN_MIN_SCIENCE_YIELD: f64 = 4.0;
-const MULTI_TURN_MIN_LANE_YIELD: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MULTI_TURN_MIN_SCIENCE_YIELD() -> f64 { crate::ai::knobs::f(1061, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MULTI_TURN_MIN_LANE_YIELD() -> f64 { crate::ai::knobs::f(1060, 4.0) }
 
 impl AdvancedAi {
     /// Permanent building-dividend score per Envoy for the best paying type
@@ -132,9 +140,9 @@ impl AdvancedAi {
         let min_yield = if all_lanes && kind == "scientific" && !is_science {
             6.0
         } else if kind == "scientific" {
-            MULTI_TURN_MIN_SCIENCE_YIELD
+            MULTI_TURN_MIN_SCIENCE_YIELD()
         } else {
-            MULTI_TURN_MIN_LANE_YIELD
+            MULTI_TURN_MIN_LANE_YIELD()
         };
         g.envoy_investment_options_within(pid, minor, horizon)
             .into_iter()
@@ -151,7 +159,7 @@ impl AdvancedAi {
             .filter_map(|(placements, _, yields)| {
                 let economic = self.yield_value(yields, strategy) * 14.0;
                 (economic > 0.0).then(|| {
-                    (economic * MULTI_TURN_TIER_DISCOUNT / placements as f64).round() as i64
+                    (economic * MULTI_TURN_TIER_DISCOUNT() / placements as f64).round() as i64
                 })
             })
             .max()
@@ -257,8 +265,8 @@ impl AdvancedAi {
         let Some(distance) = distance else {
             return NOT_WORKED;
         };
-        let tie = shipped.clamp(1 - WORK_STEP / 2, WORK_STEP / 2 - 1);
-        -distance.clamp(1, SAVED_ENVOY_HORIZON) * WORK_STEP + tie
+        let tie = shipped.kclamp(1 - WORK_STEP / 2, WORK_STEP / 2 - 1);
+        -distance.kclamp(1, SAVED_ENVOY_HORIZON) * WORK_STEP + tie
     }
 
     /// Whether the chosen target's score is a work encoding, so the save is

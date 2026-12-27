@@ -81,7 +81,9 @@
 use super::*;
 
 /// The order of Prince, the difficulty that gives no major a bonus.
-const LEVEL_TERMS_ORDER: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LEVEL_TERMS_ORDER() -> usize { crate::ai::knobs::z(922, 3) }
 /// The most civilizations a crusade is the better opening among on level terms.
 const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
@@ -391,7 +393,7 @@ impl AdvancedAi {
 
     /// No major plays with a difficulty bonus.
     pub(super) fn on_level_terms(g: &Game) -> bool {
-        g.difficulty_spec().order <= LEVEL_TERMS_ORDER
+        g.difficulty_spec().order <= LEVEL_TERMS_ORDER()
     }
 
     /// The race this lobby favours with Religion left out of it.

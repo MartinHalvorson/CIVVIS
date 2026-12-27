@@ -62,7 +62,9 @@ use crate::game::{Action, Game};
 /// the pair can trade places every turn without either becoming fit to
 /// fight, which is the failure mode `arrival-waves` was removed for in a
 /// different shape.
-pub(super) const ROTATION_HP_MARGIN: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROTATION_HP_MARGIN() -> i32 { crate::ai::knobs::i(1401, 25) }
 
 impl AdvancedAi {
     /// The relief this unit should trade places with, if the gene is on and
@@ -120,7 +122,7 @@ impl AdvancedAi {
                 if spec.class != "military" || !spec.is_melee_capable() {
                     continue;
                 }
-                if other.hp < unit.hp + ROTATION_HP_MARGIN {
+                if other.hp < unit.hp + ROTATION_HP_MARGIN() {
                     continue;
                 }
                 let within_ours = has_hostile_military_at(other.pos)
@@ -302,7 +304,7 @@ mod tests {
         let line = ai.base.w.withdraw_hp.round() as i32;
         wound(&mut g, hurt, line + 1);
         assert!(
-            line + 1 + ROTATION_HP_MARGIN <= 100,
+            line + 1 + ROTATION_HP_MARGIN() <= 100,
             "the relief is still fresher"
         );
         assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);

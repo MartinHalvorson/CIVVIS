@@ -64,16 +64,22 @@ use super::*;
 /// The slowest anti-air unit started for a city a hostile bomber reaches,
 /// in turns at its Production. `192041Z`'s Angkor Thom quoted 8 for a Mobile
 /// SAM; its siege lasted 6.
-pub(super) const ANTI_AIR_REACHED_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ANTI_AIR_REACHED_TURNS() -> f64 { crate::ai::knobs::f(51, 10.0) }
 
 /// The slowest anti-air unit started for the original capital before a
 /// bomber is seen. Wider: the war's bombers arrive tens of turns after it
 /// opens (the 12 games: 7 to 130 turns from the declaration to the first
 /// strike).
-pub(super) const ANTI_AIR_CAPITAL_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ANTI_AIR_CAPITAL_TURNS() -> f64 { crate::ai::knobs::f(49, 15.0) }
 
 /// The weakest ground unit that counts as anti-air cover: the Anti-Air Gun.
-pub(super) const ANTI_AIR_MIN_STRENGTH: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ANTI_AIR_MIN_STRENGTH() -> f64 { crate::ai::knobs::f(50, 90.0) }
 
 /// The claim's best candidate so far: its rank (not reached, minus its
 /// damage, city id), the unit, its build turns, and whether a bomber reaches
@@ -83,7 +89,7 @@ type AntiAirPick = ((bool, i32, u32), Item, f64, bool);
 /// A ground anti-air unit: not aircraft or ship, with Anti-Air Strength.
 fn ground_anti_air(spec: &crate::rules::UnitSpec) -> bool {
     !matches!(spec.domain.as_deref(), Some("air" | "sea"))
-        && spec.anti_air_strength >= ANTI_AIR_MIN_STRENGTH
+        && spec.anti_air_strength >= ANTI_AIR_MIN_STRENGTH()
 }
 
 /// An item the claim may build: a support anti-air unit that needs no
@@ -180,9 +186,9 @@ impl AdvancedAi {
             return None;
         }
         let max_turns = if reached {
-            ANTI_AIR_REACHED_TURNS
+            ANTI_AIR_REACHED_TURNS()
         } else {
-            ANTI_AIR_CAPITAL_TURNS
+            ANTI_AIR_CAPITAL_TURNS()
         };
         let left = g
             .turn_limit()
@@ -303,7 +309,7 @@ impl AdvancedAi {
                 }
             }
             let city = &g.cities[&cid];
-            let damage = CITY_MAX_HP.saturating_sub(city.hp)
+            let damage = CITY_MAX_HP().saturating_sub(city.hp)
                 + g.city_max_wall_hp(city).saturating_sub(city.wall_hp);
             let rank = (!reached, -damage, cid);
             if best.as_ref().is_none_or(|(old, ..)| rank < *old) {

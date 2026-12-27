@@ -47,10 +47,14 @@ use std::collections::BTreeSet;
 /// Tourism per turn from which a grant pays for itself: a grant lasts the
 /// standard deal length, so at this rate it adds roughly a quarter of a
 /// visitor's pressure against that rival for a quote of about 20–40 Gold.
-pub(super) const OPEN_BORDERS_TOURISM_FLOOR: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OPEN_BORDERS_TOURISM_FLOOR() -> f64 { crate::ai::knobs::f(1133, 15.0) }
 
 /// Gold kept back when the treasury is falling.
-const DEFICIT_RESERVE: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DEFICIT_RESERVE() -> f64 { crate::ai::knobs::f(429, 100.0) }
 
 impl AdvancedAi {
     /// Buy every allowed Open Borders grant this turn. Returns how many closed.
@@ -64,7 +68,7 @@ impl AdvancedAi {
     ) -> usize {
         if !(self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
             || self.lane_lost
-            || g.tourism_per_turn(pid) < OPEN_BORDERS_TOURISM_FLOOR
+            || g.tourism_per_turn(pid) < OPEN_BORDERS_TOURISM_FLOOR()
         {
             return 0;
         }
@@ -209,7 +213,7 @@ impl AdvancedAi {
     pub(super) fn open_borders_affordable(g: &Game, pid: usize, deal: &QuickDeal) -> bool {
         let player = &g.players[pid];
         let reserve = if player.gold_per_turn < 0.0 {
-            DEFICIT_RESERVE
+            DEFICIT_RESERVE()
         } else {
             0.0
         };

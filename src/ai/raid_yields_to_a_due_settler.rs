@@ -45,10 +45,14 @@
 use super::*;
 
 /// Local bodies `garrison-under-fire` lets a raid ask of one city.
-pub(super) const RAID_BODIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RAID_BODIES() -> usize { crate::ai::knobs::z(1308, 4) }
 
 /// Local bodies a raid asks of a city whose Settler is due or in its queue.
-pub(super) const RAID_BODIES_BESIDE_A_DUE_SETTLER: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RAID_BODIES_BESIDE_A_DUE_SETTLER() -> usize { crate::ai::knobs::z(1309, 2) }
 
 impl BasicAi {
     /// The most local bodies a raid of `raiders` asks of `cid` under
@@ -60,15 +64,15 @@ impl BasicAi {
         cid: u32,
         raiders: usize,
     ) -> usize {
-        if !self.raid_yields_to_a_due_settler || raiders <= RAID_BODIES_BESIDE_A_DUE_SETTLER {
-            return RAID_BODIES;
+        if !self.raid_yields_to_a_due_settler || raiders <= RAID_BODIES_BESIDE_A_DUE_SETTLER() {
+            return RAID_BODIES();
         }
         let is_settler = |item: &Item| matches!(item, Item::Unit { unit } if unit == "settler");
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
-            return RAID_BODIES;
+            return RAID_BODIES();
         };
         if city.queue.first().is_some_and(is_settler) {
-            return RAID_BODIES_BESIDE_A_DUE_SETTLER;
+            return RAID_BODIES_BESIDE_A_DUE_SETTLER();
         }
         // Counted as the production pass counts them: every Settler in the
         // field and every one at the head of a queue.
@@ -85,9 +89,9 @@ impl BasicAi {
         if self.settler_due(g, pid, cid, city_ids.len(), walking + queued)
             && self.has_practical_settle_site(g, pid)
         {
-            RAID_BODIES_BESIDE_A_DUE_SETTLER
+            RAID_BODIES_BESIDE_A_DUE_SETTLER()
         } else {
-            RAID_BODIES
+            RAID_BODIES()
         }
     }
 }

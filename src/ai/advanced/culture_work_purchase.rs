@@ -5,6 +5,8 @@
 //! for that race. The host supplies the actual tradeable work and price;
 //! this policy owns the objective, timing, counterparty and spending ceiling.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -61,10 +63,10 @@ impl AdvancedAi {
         let cash_reserve =
             (60.0 + 5.0 * g.player_city_ids(pid).len() as f64 - 2.0 * income).max(30.0);
         let max_gold = (player.gold.min(remaining_gold) - cash_reserve)
-            .clamp(0.0, 500.0)
+            .kclamp(0.0, 500.0)
             .floor() as i32;
         // Preserve the existing 5 GPT floor and 20% income headroom.
-        let max_gpt = ((income - 5.0) * 0.8).clamp(0.0, 20.0).floor() as i32;
+        let max_gpt = ((income - 5.0) * 0.8).kclamp(0.0, 20.0).floor() as i32;
         // Native 223717Z t117/t123 quoted 138 Gold + 17 GPT (563)
         // and 167 Gold + 19 GPT (642). Both components fit their limits;
         // a separate 500-equivalent cap rejected funded offers. The sum

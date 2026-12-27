@@ -70,7 +70,7 @@ impl AdvancedAi {
         Some((
             anchor,
             g.wdist(unit.pos, anchor)
-                .max(super::defenders_hold_the_walls::WALL_DEFENDER_REACH),
+                .max(super::defenders_hold_the_walls::WALL_DEFENDER_REACH()),
         ))
     }
 }

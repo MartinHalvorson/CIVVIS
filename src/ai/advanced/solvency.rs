@@ -44,21 +44,31 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// Surplus sales a drained turn adds to the ordinary pass.
-pub(crate) const DRAIN_SALES_PER_TURN: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DRAIN_SALES_PER_TURN() -> usize { crate::ai::knobs::z(487, 2) }
 
 /// Units the drain may disband in one turn; the next turn re-reads income.
-pub(crate) const DRAIN_DISBANDS_PER_TURN: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DRAIN_DISBANDS_PER_TURN() -> usize { crate::ai::knobs::z(484, 3) }
 
 /// A gold card estimated below this many Gold a turn is not slotted for the drain.
-pub(crate) const DRAIN_CARD_MIN_GOLD: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DRAIN_CARD_MIN_GOLD() -> f64 { crate::ai::knobs::f(483, 2.0) }
 
 /// `bankruptcy-exits-the-drain-2`: turns of the deficit the treasury must
 /// cover before the drain stands down. Version one is one turn.
-pub(crate) const DRAIN_RUNWAY_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DRAIN_RUNWAY_TURNS() -> f64 { crate::ai::knobs::f(486, 5.0) }
 
 /// `bankruptcy-exits-the-drain-2`: tiles from a visible soldier of an empire
 /// at war with us inside which no unit is disbanded.
-pub(crate) const DRAIN_FRONT_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DRAIN_FRONT_RADIUS() -> i32 { crate::ai::knobs::i(485, 6) }
 
 impl AdvancedAi {
     /// `solvent-or-hold`: income is not positive.
@@ -130,7 +140,7 @@ impl AdvancedAi {
         }
         let gold = priced.unwrap_or_else(|| Self::card_gold_estimate(g, pid, incoming));
         match kind {
-            "amenity" => gold < DRAIN_CARD_MIN_GOLD.max(-g.players[pid].gold_per_turn),
+            "amenity" => gold < DRAIN_CARD_MIN_GOLD().max(-g.players[pid].gold_per_turn),
             _ => gold <= Self::upkeep_card_value(g, pid, current),
         }
     }
@@ -264,7 +274,7 @@ impl AdvancedAi {
     pub(super) fn drained(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
         let runway = if self.bankruptcy_exits_the_drain_2 {
-            DRAIN_RUNWAY_TURNS
+            DRAIN_RUNWAY_TURNS()
         } else {
             1.0
         };
@@ -286,7 +296,7 @@ impl AdvancedAi {
                 && g.is_at_war(pid, other.owner)
                 && g.rules.units[other.kind].class == "military"
                 && g.unit_visible_to(other.id, pid)
-                && g.wdist(other.pos, at) <= DRAIN_FRONT_RADIUS
+                && g.wdist(other.pos, at) <= DRAIN_FRONT_RADIUS()
         })
     }
 
@@ -322,7 +332,7 @@ impl AdvancedAi {
                         + Self::upkeep_card_saving(g, pid, name.as_str()),
                 )
             })
-            .filter(|(_, gold)| *gold >= DRAIN_CARD_MIN_GOLD)
+            .filter(|(_, gold)| *gold >= DRAIN_CARD_MIN_GOLD())
             .collect();
         cards.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
         cards
@@ -366,7 +376,7 @@ impl AdvancedAi {
         }
         let culture_threats = self.culture_trade_threats(g, pid);
         let science_threats = self.science_threat_seats(g, pid);
-        for _ in 0..DRAIN_SALES_PER_TURN {
+        for _ in 0..DRAIN_SALES_PER_TURN() {
             if !self.drained(g, pid) {
                 break;
             }
@@ -454,7 +464,7 @@ impl AdvancedAi {
             })
             .collect();
         candidates.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, uid, upkeep) in candidates.into_iter().take(DRAIN_DISBANDS_PER_TURN) {
+        for (_, uid, upkeep) in candidates.into_iter().take(DRAIN_DISBANDS_PER_TURN()) {
             if income >= 0.0 {
                 break;
             }

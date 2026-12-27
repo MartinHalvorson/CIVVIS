@@ -56,11 +56,15 @@ use super::*;
 /// The points a Congress session adds to ours on the way to the Statue.
 /// Live 2026-12-11..13: the Emperor-and-above losses gained exactly two a
 /// session from t50 to the end; the wins two or more.
-pub(super) const STATUE_SESSION_POINTS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_SESSION_POINTS() -> f64 { crate::ai::knobs::f(1674, 2.0) }
 
 /// Standard turns between Congress sessions (20 on Online, as live, where
 /// they fell at t59, 79, 99, ...). The same span `capital_moves_on` reads.
-pub(super) const STATUE_SESSION_STANDARD_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_SESSION_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1675, 30) }
 
 impl AdvancedAi {
     /// Our points when a wonder worth `points` lands in `turns`: those held
@@ -73,9 +77,9 @@ impl AdvancedAi {
         points: f64,
         turns: f64,
     ) -> f64 {
-        let session = g.standard_duration(STATUE_SESSION_STANDARD_TURNS).max(1) as f64;
+        let session = g.standard_duration(STATUE_SESSION_STANDARD_TURNS()).max(1) as f64;
         let sessions = (turns.max(0.0) / session).floor();
-        g.players[pid].dvp as f64 + points + sessions * STATUE_SESSION_POINTS
+        g.players[pid].dvp as f64 + points + sessions * STATUE_SESSION_POINTS()
     }
 
     /// Whether the wonder claim takes a wonder worth `points`, `turns` from
@@ -92,7 +96,7 @@ impl AdvancedAi {
     ) -> bool {
         self.statue_claim_counts_to_twenty
             && g.victory_conditions.diplomatic
-            && points >= DIPLO_FINISHER_POINTS
+            && points >= DIPLO_FINISHER_POINTS()
             && turns <= clock
             && self.statue_points_at_landing(g, pid, points, turns)
                 >= crate::game::DIPLOMATIC_VICTORY_POINTS as f64

@@ -121,11 +121,15 @@ use super::*;
 /// before the Walls): every declaration before turn 30 on 2026-11-15 came at
 /// 3.4 or more, and the neighbours met by turn 15 that never declared stood
 /// at 1.1-3.1 in five of nine.
-pub(crate) const CAPITAL_ARCHERS_RATIO: f64 = 3.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_RATIO() -> f64 { crate::ai::knobs::f(236, 3.5) }
 
 /// The bar for the cheap legs: a waiting Slinger's upgrade, and the keeper
 /// behind Walls while the watched major is at war with us.
-pub(crate) const CAPITAL_ARCHERS_WATCH_RATIO: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_WATCH_RATIO() -> f64 { crate::ai::knobs::f(237, 2.5) }
 
 /// Tiles from the original capital within which a Slinger of ours is one of
 /// its shooters for the research, the upgrade and the held Gold: the watch's
@@ -140,19 +144,27 @@ pub(crate) const CAPITAL_ARCHERS_HOME_TILES: i32 = 3;
 /// Land shooters the empire may hold before the production leg stops: the
 /// board may walk one away, and the capital does not answer that with a
 /// fourth.
-pub(crate) const CAPITAL_ARCHERS_MAX_OWNED: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_MAX_OWNED() -> usize { crate::ai::knobs::z(234, 3) }
 
 /// Upgrades the Gold leg holds a bill for.
-pub(crate) const CAPITAL_ARCHERS_HELD_BILLS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_HELD_BILLS() -> usize { crate::ai::knobs::z(233, 2) }
 
 /// Version two's door: a watched major's soldier this near the original
 /// capital in the watch's window arms the spending legs at
 /// [`CAPITAL_ARCHERS_WATCH_RATIO`].
-pub(crate) const CAPITAL_ARCHERS_DOOR_TILES: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_DOOR_TILES() -> i32 { crate::ai::knobs::i(232, 6) }
 
 /// Version two's door reads only in the opening: standard turns, 45 on
 /// Online.
-pub(crate) const CAPITAL_ARCHERS_OPENING_STANDARD: u32 = 67;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_ARCHERS_OPENING_STANDARD() -> u32 { crate::ai::knobs::u(235, 67) }
 
 impl AdvancedAi {
     /// The watched major the gene answers and its power over ours: the gene
@@ -170,7 +182,7 @@ impl AdvancedAi {
         // the door arms the spending legs at the watch bar.
         self.capital_archers_watched(g, pid)
             .filter(|(rival, ratio)| {
-                *ratio >= CAPITAL_ARCHERS_RATIO || self.capital_archers_opening_door(g, *rival)
+                *ratio >= CAPITAL_ARCHERS_RATIO() || self.capital_archers_opening_door(g, *rival)
             })
     }
 
@@ -185,7 +197,7 @@ impl AdvancedAi {
     /// off.
     pub(super) fn capital_archers_opening_door(&self, g: &Game, rival: usize) -> bool {
         self.capital_archers_before_the_surprise_2
-            && g.turn <= g.standard_duration(CAPITAL_ARCHERS_OPENING_STANDARD)
+            && g.turn <= g.standard_duration(CAPITAL_ARCHERS_OPENING_STANDARD())
             && self
                 .capital_archers_door_sightings
                 .get(&rival)
@@ -193,7 +205,7 @@ impl AdvancedAi {
                     *seen <= g.turn
                         && g.turn - *seen
                             <= g.standard_duration(
-                                capital_walls_before_the_surprise::CAPITAL_WATCH_STANDARD,
+                                capital_walls_before_the_surprise::CAPITAL_WATCH_STANDARD(),
                             )
                 })
     }
@@ -215,7 +227,7 @@ impl AdvancedAi {
         for unit in g.units.values() {
             if Self::capital_watch_suspect(g, pid, unit.owner)
                 && g.rules.units[unit.kind].is_land_soldier()
-                && g.wdist(unit.pos, at) <= CAPITAL_ARCHERS_DOOR_TILES
+                && g.wdist(unit.pos, at) <= CAPITAL_ARCHERS_DOOR_TILES()
             {
                 let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
                 if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
@@ -229,7 +241,7 @@ impl AdvancedAi {
     /// What the journal adds when version two's door, not the 3.5x bar,
     /// armed a spending leg.
     fn capital_archers_bar_note(ratio: f64) -> &'static str {
-        if ratio < CAPITAL_ARCHERS_RATIO {
+        if ratio < CAPITAL_ARCHERS_RATIO() {
             " (opening door: its soldier stood within six tiles)"
         } else {
             ""
@@ -244,7 +256,7 @@ impl AdvancedAi {
             return None;
         }
         self.capital_watched_major_power(g, pid)
-            .filter(|(_, ratio)| *ratio >= CAPITAL_ARCHERS_WATCH_RATIO)
+            .filter(|(_, ratio)| *ratio >= CAPITAL_ARCHERS_WATCH_RATIO())
     }
 
     /// A land shooter that is no siege engine: a Slinger, an Archer and the
@@ -261,7 +273,7 @@ impl AdvancedAi {
     fn capital_archers_waits_for_its_upgrade(g: &Game, pid: usize, kind: Name) -> bool {
         let spec = &g.rules.units[kind];
         Self::capital_archers_shooter(spec)
-            && spec.range < super::early_archers::EARLY_ARCHERS_MIN_RANGE
+            && spec.range < super::early_archers::EARLY_ARCHERS_MIN_RANGE()
             && spec.upgrade_to.is_some_and(|target| {
                 Self::early_archers_shooter(&g.rules.units[g.player_unit_replacement(pid, target)])
             })
@@ -355,7 +367,7 @@ impl AdvancedAi {
         };
         Self::capital_archers_slingers(g, pid, capital)
             .into_iter()
-            .take(CAPITAL_ARCHERS_HELD_BILLS)
+            .take(CAPITAL_ARCHERS_HELD_BILLS())
             .filter_map(|uid| {
                 let unit = &g.units[&uid];
                 let target = g.rules.units[unit.kind].upgrade_to?;
@@ -458,7 +470,7 @@ impl AdvancedAi {
             .iter()
             .filter(|(name, spec)| {
                 Self::capital_archers_shooter(spec)
-                    && spec.range >= super::early_archers::EARLY_ARCHERS_MIN_RANGE
+                    && spec.range >= super::early_archers::EARLY_ARCHERS_MIN_RANGE()
                     && g.can_produce(pid, capital, &Item::Unit { unit: **name })
             })
             .max_by(|(a_name, a), (b_name, b)| {
@@ -492,7 +504,7 @@ impl AdvancedAi {
             return false;
         }
         let (near, owned) = Self::capital_archers_census(g, pid, cid);
-        near < CAPITAL_ARCHERS_WANTED && owned < CAPITAL_ARCHERS_MAX_OWNED
+        near < CAPITAL_ARCHERS_WANTED && owned < CAPITAL_ARCHERS_MAX_OWNED()
     }
 
     /// Whether the capital's queue head is a land shooter: the one in
@@ -553,7 +565,7 @@ impl AdvancedAi {
         };
         let (near, owned) = Self::capital_archers_census(g, pid, capital);
         let training = usize::from(Self::capital_archers_shooter_in_training(g, capital));
-        if near + training >= CAPITAL_ARCHERS_WANTED || owned >= CAPITAL_ARCHERS_MAX_OWNED {
+        if near + training >= CAPITAL_ARCHERS_WANTED || owned >= CAPITAL_ARCHERS_MAX_OWNED() {
             return false;
         }
         let floor = self.purchase_upkeep_floor(g, pid, 0.0);
@@ -764,13 +776,13 @@ impl AdvancedAi {
                 .unwrap_or(remaining / production);
             if remaining <= production + f64::EPSILON
                 || (matches!(head, Item::Unit { unit } if unit == "settler")
-                    && turns <= CAPITAL_WALLS_SETTLER_TURNS)
+                    && turns <= CAPITAL_WALLS_SETTLER_TURNS())
             {
                 return;
             }
         }
         let (near, owned) = Self::capital_archers_census(g, pid, capital);
-        if near >= CAPITAL_ARCHERS_WANTED || owned >= CAPITAL_ARCHERS_MAX_OWNED {
+        if near >= CAPITAL_ARCHERS_WANTED || owned >= CAPITAL_ARCHERS_MAX_OWNED() {
             return;
         }
         let Some(unit) = Self::capital_archers_trainee(g, pid, capital) else {

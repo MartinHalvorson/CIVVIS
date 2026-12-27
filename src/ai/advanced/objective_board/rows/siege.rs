@@ -1,5 +1,7 @@
 //! Siege: the plan's target city and the campaign's, or an arena's flag.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::super::super::siege_train::SiegeStage;
 use super::*;
 
@@ -56,7 +58,7 @@ impl AdvancedAi {
             let value = survey.city_value(cid);
             let value = rates
                 .get(&cid)
-                .map_or(value, |rate| value * rate * NO_DEADLINE_HORIZON);
+                .map_or(value, |rate| value * rate * NO_DEADLINE_HORIZON());
             rows.push(Objective {
                 requirement,
                 state: self.siege_state(cid),
@@ -246,7 +248,7 @@ impl AdvancedAi {
         };
         let bill = self.campaign_city_requirement(g, pid, cid, &appraisal, average_body);
         ForceNeed {
-            strength: bill.strength * SIEGE_MARGIN,
+            strength: bill.strength * SIEGE_MARGIN(),
             melee: 1,
             ranged: 0,
             siege: if self.siege_needs_a_breaker {
@@ -291,5 +293,5 @@ pub(in crate::ai::advanced) fn breaker_guns_wanted(city: &City) -> usize {
     }
     (city.wall_hp as usize)
         .div_ceil(100)
-        .clamp(1, BREAKER_GUNS_MAX)
+        .kclamp(1, BREAKER_GUNS_MAX())
 }

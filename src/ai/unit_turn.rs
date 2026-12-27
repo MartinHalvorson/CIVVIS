@@ -15,6 +15,8 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use std::cell::RefCell;
 
@@ -856,7 +858,7 @@ impl BasicAi {
             None => city.owner == pid || g.suzerain_of(city.owner) == Some(pid),
         });
         if !any_friendly_city && !self.envelope_cache_across_own_moves && Self::measures_reach(g) {
-            let first_depth = max_r.clamp(4, 12);
+            let first_depth = max_r.kclamp(4, 12);
             let depths: &[i32] = if first_depth < 12 {
                 &[first_depth, 12]
             } else {
@@ -1114,7 +1116,7 @@ impl BasicAi {
         };
 
         if lethal {
-            let expected_damage = incoming_total.ceil().clamp(1.0, 100.0) as u32;
+            let expected_damage = incoming_total.ceil().kclamp(1.0, 100.0) as u32;
             let until = g.turn.saturating_add(UNIT_RETREAT_TURNS);
             let mut memories = self.unit_memories.borrow_mut();
             let memory = memories.entry(uid).or_default();

@@ -73,7 +73,9 @@ use crate::Pos;
 /// stands; against the shipped ring-1 quote of 50 Gold that is four rings'
 /// worth of ground, and the quote climbs to five times that as the game
 /// runs on (`tile_purchase_cost`), which is where the rule starts refusing.
-pub(super) const CAMP_STANDING_COST: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_STANDING_COST() -> f64 { crate::ai::knobs::f(228, 240.0) }
 
 /// The share of that a ring-one, ring-two and ring-three outpost carries.
 /// Distance is priced rather than gated, the way `border_influence_cost`
@@ -83,14 +85,20 @@ pub(super) const CAMP_RING_SHARE: [f64; 3] = [1.0, 0.75, 0.5];
 
 /// A Barbarian standing this close to the outpost is part of what the
 /// outpost is about to do to us.
-pub(super) const CAMP_PARTY_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_PARTY_RADIUS() -> i32 { crate::ai::knobs::i(222, 2) }
 
 /// What each of those we can see is worth on top of the standing cost …
-pub(super) const CAMP_PARTY_UNIT: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_PARTY_UNIT() -> f64 { crate::ai::knobs::f(223, 60.0) }
 
 /// … up to a raid party's worth of them. Past this the answer is soldiers,
 /// not a deed.
-pub(super) const CAMP_PARTY_CAP: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_PARTY_CAP() -> usize { crate::ai::knobs::z(221, 3) }
 
 /// How far a soldier may be from the outpost and still count as able to
 /// disperse it: the camp errand's own home-ground radius
@@ -101,7 +109,9 @@ pub(super) const CAMP_CLEAR_REACH: i32 = crate::ai::HOME_THREAT_RADIUS;
 /// The headroom every Gold purchase in `advanced_gold_spending` leaves above
 /// the strategy's reserve, matched here so a buyout cannot empty a treasury
 /// the ordinary spender was protecting.
-pub(super) const CAMP_BUY_HEADROOM: f64 = 200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_BUY_HEADROOM() -> f64 { crate::ai::knobs::f(217, 200.0) }
 
 impl AdvancedAi {
     /// Whether a unit of ours could walk into the outpost at `pos` and
@@ -156,13 +166,13 @@ impl AdvancedAi {
             .values()
             .filter(|unit| {
                 Some(unit.owner) == g.barb_pid
-                    && g.wdist(unit.pos, pos) <= CAMP_PARTY_RADIUS
+                    && g.wdist(unit.pos, pos) <= CAMP_PARTY_RADIUS()
                     && g.sees(&visible, unit.pos)
             })
             .count()
-            .min(CAMP_PARTY_CAP) as f64
-            * CAMP_PARTY_UNIT;
-        Some(CAMP_STANDING_COST * share + party)
+            .min(CAMP_PARTY_CAP()) as f64
+            * CAMP_PARTY_UNIT();
+        Some(CAMP_STANDING_COST() * share + party)
     }
 
     /// Buy out the one outpost worth the most over its quote, if any is.
@@ -182,7 +192,7 @@ impl AdvancedAi {
                 let Some(cost) = g.plot_purchase_cost(pid, city, *pos) else {
                     continue;
                 };
-                if bank + f64::EPSILON < reserve + CAMP_BUY_HEADROOM + cost {
+                if bank + f64::EPSILON < reserve + CAMP_BUY_HEADROOM() + cost {
                     continue;
                 }
                 let Some(clearance) = self.camp_buyout_clearance(g, pid, city, *pos) else {

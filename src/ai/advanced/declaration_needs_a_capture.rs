@@ -64,16 +64,24 @@ use crate::Pos;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Calibrated P(capture within the window) a declaration needs.
-pub(crate) const DECLARE_P: f32 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DECLARE_P() -> f32 { crate::ai::knobs::f32k(416, 0.5) }
 /// The window for a city with no walls standing: the owner raised walls 7
 /// turns into the war in a replayed live game (100, then 200 ten turns on).
-pub(crate) const OPEN_WINDOW: usize = 7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_WINDOW() -> usize { crate::ai::knobs::z(1145, 7) }
 /// The window for a walled city: the forecast's own go horizon.
 pub(crate) const WALLED_WINDOW: usize = 10;
 /// A pool member stands within this many turns of its moves of the city.
-pub(crate) const POOL_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POOL_TURNS() -> f64 { crate::ai::knobs::f(1218, 5.0) }
 /// The target's cities read, the ones with the most pool members first.
-pub(crate) const MAX_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAX_CITIES() -> usize { crate::ai::knobs::z(967, 2) }
 
 /// One city's reading at the gate.
 #[derive(Clone, Debug, PartialEq)]
@@ -96,7 +104,7 @@ pub(crate) struct CaptureReading {
 
 impl CaptureReading {
     fn passes(&self) -> bool {
-        self.chance >= DECLARE_P && !self.needs_breaker
+        self.chance >= DECLARE_P() && !self.needs_breaker
     }
 }
 
@@ -118,7 +126,7 @@ pub(crate) struct CaptureMemo {
 
 /// The raw reading whose calibrated value is `bar` against `walls`.
 fn raw_for(bar: f32, walls: i32) -> f32 {
-    if bar <= CALIBRATED_FROM {
+    if bar <= CALIBRATED_FROM() {
         return bar;
     }
     let tier = if walls < 50 {
@@ -132,7 +140,7 @@ fn raw_for(bar: f32, walls: i32) -> f32 {
     };
     let (_, read_high, taken) = HIGH_BIN_TAKEN[tier];
     let top = taken as f32 / read_high as f32;
-    (CALIBRATED_FROM + (bar - CALIBRATED_FROM) * (1.0 - CALIBRATED_FROM) / (top - CALIBRATED_FROM))
+    (CALIBRATED_FROM() + (bar - CALIBRATED_FROM()) * (1.0 - CALIBRATED_FROM()) / (top - CALIBRATED_FROM()))
         .min(1.0)
 }
 
@@ -295,7 +303,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| pool_member(g, pid, *uid))
             .map(|uid| {
-                let reach = (POOL_TURNS * g.unit_max_moves(uid).max(1.0)).ceil() as i32;
+                let reach = (POOL_TURNS() * g.unit_max_moves(uid).max(1.0)).ceil() as i32;
                 (uid, reach)
             })
             .collect();
@@ -323,7 +331,7 @@ impl AdvancedAi {
             })
             .collect();
         cities.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        cities.truncate(MAX_CITIES);
+        cities.truncate(MAX_CITIES());
         let mut best: Option<CaptureReading> = None;
         for (_, _, cid, pool) in cities {
             let Some(reading) = self.capture_reading_inner(g, pid, cid, &pool, need_hold_details)
@@ -373,7 +381,7 @@ impl AdvancedAi {
             .player_unit_ids(pid)
             .into_iter()
             .filter(|uid| {
-                let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
+                let reach = (POOL_TURNS() * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
                 pool_member(g, pid, *uid) && g.wdist(g.units[uid].pos, city.pos) <= reach
             })
             .collect();
@@ -382,7 +390,7 @@ impl AdvancedAi {
             pid,
             cid,
             &pool,
-            raw_for(DECLARE_P, original_walls),
+            raw_for(DECLARE_P(), original_walls),
             WALLED_WINDOW,
             air_volleys,
         )
@@ -393,7 +401,7 @@ impl AdvancedAi {
                    "{:.1}% calibrated (raw {:.1}%) within {WALLED_WINDOW} turns; {} corps, {} available",
                    100.0 * chance, 100.0 * corps.forecast.within(WALLED_WINDOW),
                    corps.members.len(), pool.len(); city.pos);
-            chance >= DECLARE_P
+            chance >= DECLARE_P()
         })
     }
 
@@ -426,9 +434,9 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let window = if open { OPEN_WINDOW } else { WALLED_WINDOW };
+        let window = if open { OPEN_WINDOW() } else { WALLED_WINDOW };
         let AssaultCorps { members, forecast } =
-            self.assault_corps_best(g, pid, cid, pool, raw_for(DECLARE_P, walls), window)?;
+            self.assault_corps_best(g, pid, cid, pool, raw_for(DECLARE_P(), walls), window)?;
         let needs_breaker = !open && !pool.iter().any(|uid| opens_walls(g, *uid, cid));
         Some(CaptureReading {
             city: cid,
@@ -451,7 +459,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| pool_member(g, pid, *uid))
             .filter(|uid| {
-                let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
+                let reach = (POOL_TURNS() * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
                 g.wdist(g.units[uid].pos, reading.pos) <= reach
             })
             .collect();
@@ -482,7 +490,7 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                        "Holding the war on {} for a capture", civ;
                        "declaration-needs-a-capture: no soldier of ours stands within {} turns of any of its cities; short of: bodies",
-                       POOL_TURNS);
+                       POOL_TURNS());
             }
             CaptureVerdict::Hold(Some(reading)) => {
                 let short = reading.short_of.map_or("unread", ShortOf::as_str);
@@ -495,7 +503,7 @@ impl AdvancedAi {
                        "Holding the war on {} for a capture", civ;
                        "declaration-needs-a-capture: the best city, {}, reads {:.0}% within {} turns (calibrated; raw {:.0}%; needs {:.0}%), walls {}, a corps of {} of the {} within reach{breaker}; short of: {short}",
                        name(reading.city), reading.chance * 100.0, reading.window, reading.raw * 100.0,
-                       DECLARE_P * 100.0, reading.walls, reading.corps, reading.pool;
+                       DECLARE_P() * 100.0, reading.walls, reading.corps, reading.pool;
                        reading.pos);
             }
         }

@@ -66,22 +66,28 @@ use crate::Pos;
 
 /// The longest trip, in turns at full movement, a band takes past a stage at
 /// hand that plays at the same level as the trip's stage (or higher).
-pub(crate) const SAME_LEVEL_TRIP_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SAME_LEVEL_TRIP_TURNS() -> f64 { crate::ai::knobs::f(1415, 2.0) }
 
 /// The longest trip a band takes past a stage at hand one level below the
 /// trip's stage. `band-plays-at-level-three` calls a level-3 stage within the
 /// same four turns near.
-pub(crate) const ONE_LEVEL_TRIP_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_LEVEL_TRIP_TURNS() -> f64 { crate::ai::knobs::f(1121, 4.0) }
 
 /// How far a stage at hand may be: one turn at full movement.
-const AT_HAND_TURNS: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AT_HAND_TURNS() -> f64 { crate::ai::knobs::f(73, 1.0) }
 
 /// Whether a stage at hand at `level` stands in for the tour's stage at
 /// `target_level`, `target_trip` turns away.
 pub(crate) fn stands_in(level: i32, target_level: i32, target_trip: f64) -> bool {
     match target_level - level {
-        gain if gain <= 0 => target_trip > SAME_LEVEL_TRIP_TURNS,
-        1 => target_trip > ONE_LEVEL_TRIP_TURNS,
+        gain if gain <= 0 => target_trip > SAME_LEVEL_TRIP_TURNS(),
+        1 => target_trip > ONE_LEVEL_TRIP_TURNS(),
         _ => false,
     }
 }
@@ -121,7 +127,7 @@ impl BasicAi {
         if self.rock_band_native_short_tour(g, pid, uid, here, target, target_trip, ranked) {
             return Some(true);
         }
-        if target_trip <= SAME_LEVEL_TRIP_TURNS {
+        if target_trip <= SAME_LEVEL_TRIP_TURNS() {
             return None;
         }
         let target_level = g.rock_concert_performance_level(pid, uid, target)?;
@@ -140,7 +146,7 @@ impl BasicAi {
             .copied()
             .filter(|pos| *pos != here && !held.contains(pos))
         {
-            if self.band_host_barred(g, pos) || trip(g, pos).is_none_or(|t| t > AT_HAND_TURNS) {
+            if self.band_host_barred(g, pos) || trip(g, pos).is_none_or(|t| t > AT_HAND_TURNS()) {
                 continue;
             }
             let Some(level) = g
@@ -199,7 +205,7 @@ impl BasicAi {
         trip_turns: f64,
         ranked: &[Pos],
     ) -> bool {
-        if trip_turns > SAME_LEVEL_TRIP_TURNS
+        if trip_turns > SAME_LEVEL_TRIP_TURNS()
             || g.host_observed.is_empty()
             || g.host_unit_facts
                 .get(&uid)

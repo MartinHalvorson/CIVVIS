@@ -5,13 +5,19 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 
 /// How far, in land steps, a siege rally is searched for from its force.
-pub(super) const SIEGE_RALLY_LAND_REACH: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SIEGE_RALLY_LAND_REACH() -> i32 { crate::ai::knobs::i(1607, 60) }
 /// Land steps past the nearest reachable ring tile still on the near side.
-pub(super) const SIEGE_RALLY_LAND_SLACK: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SIEGE_RALLY_LAND_SLACK() -> i32 { crate::ai::knobs::i(1608, 2) }
 /// `siege-rally-holds`: how much better, in tiles, a fresh siege rally must
 /// score before the force abandons the one it is marching to. See
 /// [`AdvancedAi::held_siege_rally`].
-const SIEGE_RALLY_SWITCH_MARGIN: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_RALLY_SWITCH_MARGIN() -> i32 { crate::ai::knobs::i(1609, 2) }
 
 /// Reusable generation-stamped BFS buffers for [`best_siege_rally_by_land_steps`].
 struct LandStepBfs {
@@ -220,8 +226,8 @@ impl AdvancedAi {
             if let Some(pos) = best_siege_rally_by_land_steps(
                 g,
                 force_medoid,
-                SIEGE_RALLY_LAND_REACH,
-                SIEGE_RALLY_LAND_SLACK,
+                SIEGE_RALLY_LAND_REACH(),
+                SIEGE_RALLY_LAND_SLACK(),
                 &candidates,
                 enemy,
             ) {
@@ -249,7 +255,7 @@ impl AdvancedAi {
     /// The medoid of the hostile soldiers we can see around `objective`.
     fn rally_enemy(&self, g: &Game, pid: usize, objective: Pos, visible: &TileBits) -> Option<Pos> {
         let hostile: Vec<Pos> = self
-            .hostiles_near(g, pid, objective, THREAT_RELIEF_RADIUS + 2, visible)
+            .hostiles_near(g, pid, objective, THREAT_RELIEF_RADIUS() + 2, visible)
             .map(|unit| unit.pos)
             .collect();
         medoid(g, &hostile)
@@ -288,7 +294,7 @@ impl AdvancedAi {
         let enemy = self.rally_enemy(g, pid, objective, visible);
         let score =
             |pos: Pos| enemy.map_or(0, |enemy| g.wdist(pos, enemy)) - g.wdist(pos, force_medoid);
-        if score(fresh) >= score(prior) + SIEGE_RALLY_SWITCH_MARGIN {
+        if score(fresh) >= score(prior) + SIEGE_RALLY_SWITCH_MARGIN() {
             fresh
         } else {
             prior

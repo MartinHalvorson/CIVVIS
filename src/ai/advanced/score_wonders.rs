@@ -91,44 +91,68 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// The first lane opens on this turn, in Standard turns (40 at Online).
-pub(super) const SCORE_WONDER_FIRST_LANE_STANDARD: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_FIRST_LANE_STANDARD() -> u32 { crate::ai::knobs::u(1509, 60) }
 
 /// The second lane opens on this turn, in Standard turns (90 at Online).
-pub(super) const SCORE_WONDER_SECOND_LANE_STANDARD: u32 = 135;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_SECOND_LANE_STANDARD() -> u32 { crate::ai::knobs::u(1516, 135) }
 
 /// Cities held before the first lane opens: the first Settlers come first.
-pub(super) const SCORE_WONDER_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_MIN_CITIES() -> usize { crate::ai::knobs::z(1513, 3) }
 
 /// Cities held before the second lane opens.
-pub(super) const SCORE_WONDER_SECOND_LANE_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_SECOND_LANE_CITIES() -> usize { crate::ai::knobs::z(1515, 6) }
 
 /// A race longer than this many turns is not started.
-pub(super) const SCORE_WONDER_MAX_TURNS: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_MAX_TURNS() -> f64 { crate::ai::knobs::f(1511, 25.0) }
 
 /// A race whose chance of finishing first is below this is not started.
-pub(super) const SCORE_WONDER_MIN_CHANCE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_MIN_CHANCE() -> f64 { crate::ai::knobs::f(1512, 0.5) }
 
 /// Turns a wonder of the world's era stays on offer once it appears (see the
 /// module). One era behind it lasts twice as long, older four times.
-pub(super) const SCORE_WONDER_PACE_THIS_ERA: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_PACE_THIS_ERA() -> f64 { crate::ai::knobs::f(1514, 25.0) }
 
 /// A head finishing within this many turns is left to finish.
-pub(super) const SCORE_WONDER_LET_FINISH_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_LET_FINISH_TURNS() -> f64 { crate::ai::knobs::f(1510, 2.0) }
 
 /// Turns since a city was last attacked under which it races nothing.
-const SCORE_WONDER_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_WONDER_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1508, 4) }
 
 /// Version 2: before this turn, in Standard turns (80 at Online), the lanes
 /// hold while the empire is under its city target or a Settler is queued.
-pub(super) const SCORE_WONDER_V2_EXPANSION_STANDARD: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_V2_EXPANSION_STANDARD() -> u32 { crate::ai::knobs::u(1517, 120) }
 
 /// A major with a known city this close to one of ours is a neighbour
 /// (`near-rival-deterrence`'s radius).
-const SCORE_NEIGHBOUR_TILES: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_NEIGHBOUR_TILES() -> i32 { crate::ai::knobs::i(1483, 10) }
 
 /// Version 2: the lanes hold while a neighbour fields this many times our
 /// military.
-pub(super) const SCORE_WONDER_V2_THREAT_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCORE_WONDER_V2_THREAT_RATIO() -> f64 { crate::ai::knobs::f(1518, 1.5) }
 
 /// Points at the tally for a finished wonder (`Game::score_parts`).
 const SCORE_WONDER_POINTS: f64 = super::WONDER_TALLY_SCORE_POINTS;
@@ -171,7 +195,7 @@ impl AdvancedAi {
                 let near = known.any(|city| {
                     any = true;
                     ours.iter()
-                        .any(|home| g.wdist(*home, city.pos) <= SCORE_NEIGHBOUR_TILES)
+                        .any(|home| g.wdist(*home, city.pos) <= SCORE_NEIGHBOUR_TILES())
                 });
                 near || !any
             })
@@ -201,7 +225,7 @@ impl AdvancedAi {
             return None;
         }
         let city_ids = g.player_city_ids(pid);
-        if g.turn < g.standard_duration(SCORE_WONDER_V2_EXPANSION_STANDARD) {
+        if g.turn < g.standard_duration(SCORE_WONDER_V2_EXPANSION_STANDARD()) {
             if city_ids.len() < plan.desired_cities {
                 return Some(format!(
                     "expansion first: {} cities of the {} the plan wants",
@@ -221,7 +245,7 @@ impl AdvancedAi {
         }
         let ours = g.military_power(pid);
         if let Some((rival, theirs)) = self.score_seat_neighbour(g, pid) {
-            if theirs >= SCORE_WONDER_V2_THREAT_RATIO * ours {
+            if theirs >= SCORE_WONDER_V2_THREAT_RATIO() * ours {
                 return Some(format!(
                     "safety first: {} fields {theirs:.0} military to our {ours:.0}",
                     g.players[rival].civ
@@ -269,7 +293,7 @@ impl AdvancedAi {
     /// pace the Rome games measured for a wonder `world_era - wonder_era` eras
     /// old.
     pub(super) fn score_wonder_chance(wonder_era: usize, world_era: usize, turns: f64) -> f64 {
-        let pace = SCORE_WONDER_PACE_THIS_ERA
+        let pace = SCORE_WONDER_PACE_THIS_ERA()
             * match world_era.saturating_sub(wonder_era) {
                 0 => 1.0,
                 1 => 2.0,
@@ -280,12 +304,12 @@ impl AdvancedAi {
 
     /// How many lanes are open this turn.
     pub(super) fn score_wonder_lanes(g: &Game, city_count: usize) -> usize {
-        if city_count < SCORE_WONDER_MIN_CITIES
-            || g.turn < g.standard_duration(SCORE_WONDER_FIRST_LANE_STANDARD)
+        if city_count < SCORE_WONDER_MIN_CITIES()
+            || g.turn < g.standard_duration(SCORE_WONDER_FIRST_LANE_STANDARD())
         {
             0
-        } else if city_count >= SCORE_WONDER_SECOND_LANE_CITIES
-            && g.turn >= g.standard_duration(SCORE_WONDER_SECOND_LANE_STANDARD)
+        } else if city_count >= SCORE_WONDER_SECOND_LANE_CITIES()
+            && g.turn >= g.standard_duration(SCORE_WONDER_SECOND_LANE_STANDARD())
         {
             2
         } else {
@@ -298,7 +322,7 @@ impl AdvancedAi {
     fn score_wonder_city_safe(g: &Game, plan: &StrategicPlan, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= SCORE_WONDER_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= SCORE_WONDER_ATTACK_MEMORY();
         plan.threatened_city != Some(cid) && !attacked
     }
 
@@ -309,7 +333,7 @@ impl AdvancedAi {
         let Some(head) = city.queue.first() else {
             return true;
         };
-        if self.production_build_turns(g, pid, cid, head) <= SCORE_WONDER_LET_FINISH_TURNS {
+        if self.production_build_turns(g, pid, cid, head) <= SCORE_WONDER_LET_FINISH_TURNS() {
             return false;
         }
         match head {
@@ -394,12 +418,12 @@ impl AdvancedAi {
                     return None;
                 }
                 let turns = self.production_build_turns(g, pid, cid, &item);
-                if !turns.is_finite() || turns > SCORE_WONDER_MAX_TURNS || turns > left {
+                if !turns.is_finite() || turns > SCORE_WONDER_MAX_TURNS() || turns > left {
                     return None;
                 }
                 let era = Self::score_wonder_era(g, wonder);
                 let chance = Self::score_wonder_chance(era, g.world_era, turns);
-                if chance < SCORE_WONDER_MIN_CHANCE {
+                if chance < SCORE_WONDER_MIN_CHANCE() {
                     return None;
                 }
                 let moment = Self::score_wonder_moment(era, g.world_era);

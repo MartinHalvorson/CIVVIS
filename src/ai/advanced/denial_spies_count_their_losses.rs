@@ -30,9 +30,13 @@
 use super::*;
 
 /// Losses inside this many standard turns count.
-pub(crate) const SPY_LOSS_WINDOW_STANDARD: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SPY_LOSS_WINDOW_STANDARD() -> u32 { crate::ai::knobs::u(1650, 30) }
 /// This many recent losses pause Spy training.
-pub(crate) const SPY_LOSS_PAUSE_COUNT: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SPY_LOSS_PAUSE_COUNT() -> usize { crate::ai::knobs::z(1649, 3) }
 
 impl AdvancedAi {
     /// Whether `denial-spies-count-their-losses` is on.
@@ -48,7 +52,7 @@ impl AdvancedAi {
 
     /// How many of our Spies were lost inside the window ending this turn.
     pub(crate) fn recent_spy_losses(&self, g: &Game) -> usize {
-        let window = g.standard_duration(SPY_LOSS_WINDOW_STANDARD);
+        let window = g.standard_duration(SPY_LOSS_WINDOW_STANDARD());
         self.spy_loss_turns
             .iter()
             .filter(|lost| **lost <= g.turn && g.turn - **lost < window)
@@ -58,7 +62,7 @@ impl AdvancedAi {
     /// Whether Spy training stands down this turn. Always false with the
     /// gene off.
     pub(crate) fn spy_losses_pause_training(&self, g: &Game) -> bool {
-        self.denial_spies_count_their_losses && self.recent_spy_losses(g) >= SPY_LOSS_PAUSE_COUNT
+        self.denial_spies_count_their_losses && self.recent_spy_losses(g) >= SPY_LOSS_PAUSE_COUNT()
     }
 }
 

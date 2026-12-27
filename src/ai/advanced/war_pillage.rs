@@ -29,45 +29,95 @@ use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
 /// Minimum HP for an ordinary yield/district raid step.
-const STEP_RAID_MIN_HP: i32 = 70;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STEP_RAID_MIN_HP() -> i32 { crate::ai::knobs::i(1683, 70) }
 /// Minimum HP when stepping onto a healing improvement that lifts HP to `HEAL_POST_MIN_HP`.
-const HEAL_STEP_MIN_HP: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAL_STEP_MIN_HP() -> i32 { crate::ai::knobs::i(803, 40) }
 /// Minimum post-heal HP required to step onto a healing improvement below `STEP_RAID_MIN_HP`.
-const HEAL_POST_MIN_HP: i32 = 85;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAL_POST_MIN_HP() -> i32 { crate::ai::knobs::i(801, 85) }
 /// Above this HP, a heal-only tile (e.g. Farm with no bonus yields) is saved
 /// for wounded units rather than burned at full health.
-const HEAL_NEEDED_CEILING: i32 = 85;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAL_NEEDED_CEILING() -> i32 { crate::ai::knobs::i(800, 85) }
 /// Maximum expected incoming danger share of HP for an in-place yield pillage.
-const IN_PLACE_DANGER_SHARE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IN_PLACE_DANGER_SHARE() -> f64 { crate::ai::knobs::f(876, 0.25) }
 /// Maximum upper-bound danger share of HP for an in-place non-heal pillage.
-const IN_PLACE_UPPER_SHARE: f64 = 0.65;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn IN_PLACE_UPPER_SHARE() -> f64 { crate::ai::knobs::f(877, 0.65) }
 /// Maximum expected incoming danger share of post-heal HP for a healing pillage.
-const HEAL_DANGER_SHARE: f64 = 0.50;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEAL_DANGER_SHARE() -> f64 { crate::ai::knobs::f(799, 0.50) }
 /// Maximum expected incoming danger share of HP for a same-turn step-and-pillage.
-const SAME_TURN_STEP_DANGER_SHARE: f64 = 0.20;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SAME_TURN_STEP_DANGER_SHARE() -> f64 { crate::ai::knobs::f(1416, 0.20) }
 /// Maximum upper-bound danger share of HP for a same-turn step-and-pillage.
-const SAME_TURN_STEP_UPPER_SHARE: f64 = 0.50;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SAME_TURN_STEP_UPPER_SHARE() -> f64 { crate::ai::knobs::f(1417, 0.50) }
 /// Minimum prize score to hold position or wait a turn on an unguarded tile.
-const HOLD_PRIZE_MIN_VALUE: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLD_PRIZE_MIN_VALUE() -> f64 { crate::ai::knobs::f(827, 100.0) }
 /// Minimum net score (after distance penalty) to step onto a reachable tile to raid it.
-const STEP_RAID_MIN_SCORE: f64 = 65.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STEP_RAID_MIN_SCORE() -> f64 { crate::ai::knobs::f(1684, 65.0) }
 /// Maximum reachable pillageable tiles evaluated per candidate unit.
-const MAX_STEP_TILES: usize = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_STEP_TILES() -> usize { crate::ai::knobs::z(998, 16) }
 
 /// Relative weights for instant era-scaled pillage yields and tactical denial.
-const WEIGHT_SCIENCE: f64 = 2.2;
-const WEIGHT_CULTURE: f64 = 1.6;
-const WEIGHT_GOLD: f64 = 1.2;
-const WEIGHT_FAITH: f64 = 1.0;
-const WEIGHT_FAITH_LANE: f64 = 1.6;
-const WEIGHT_HEAL: f64 = 1.4;
-const BONUS_DISTRICT_DENIAL: f64 = 55.0;
-const BONUS_RACE_DISTRICT_DENIAL: f64 = 80.0;
-const BONUS_STRATEGIC_RESOURCE: f64 = 35.0;
-const BONUS_IMPROVEMENT_DENIAL: f64 = 10.0;
-const BONUS_SAME_TURN_PILLAGE: f64 = 25.0;
-const PENALTY_WAIT_ONE_TURN: f64 = 10.0;
-const PENALTY_STEP_DISTANCE: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_SCIENCE() -> f64 { crate::ai::knobs::f(1867, 2.2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_CULTURE() -> f64 { crate::ai::knobs::f(1862, 1.6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_GOLD() -> f64 { crate::ai::knobs::f(1865, 1.2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_FAITH() -> f64 { crate::ai::knobs::f(1863, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_FAITH_LANE() -> f64 { crate::ai::knobs::f(1864, 1.6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WEIGHT_HEAL() -> f64 { crate::ai::knobs::f(1866, 1.4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BONUS_DISTRICT_DENIAL() -> f64 { crate::ai::knobs::f(104, 55.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BONUS_RACE_DISTRICT_DENIAL() -> f64 { crate::ai::knobs::f(106, 80.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BONUS_STRATEGIC_RESOURCE() -> f64 { crate::ai::knobs::f(108, 35.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BONUS_IMPROVEMENT_DENIAL() -> f64 { crate::ai::knobs::f(105, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BONUS_SAME_TURN_PILLAGE() -> f64 { crate::ai::knobs::f(107, 25.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PENALTY_WAIT_ONE_TURN() -> f64 { crate::ai::knobs::f(1190, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PENALTY_STEP_DISTANCE() -> f64 { crate::ai::knobs::f(1189, 6.0) }
 
 #[derive(Clone, Copy, Debug)]
 struct PillageScore {
@@ -175,13 +225,13 @@ impl AdvancedAi {
                         let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
                         let here = danger_field.danger(origin, uid);
                         let upper = danger_field.upper_danger(origin, uid);
-                        let is_heal = score.heal > 0 && unit.hp <= HEAL_NEEDED_CEILING;
+                        let is_heal = score.heal > 0 && unit.hp <= HEAL_NEEDED_CEILING();
                         let share = if is_heal {
-                            HEAL_DANGER_SHARE
+                            HEAL_DANGER_SHARE()
                         } else {
-                            IN_PLACE_DANGER_SHARE
+                            IN_PLACE_DANGER_SHARE()
                         };
-                        let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE };
+                        let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE() };
                         let safe = here < f64::from(post_hp) * share
                             && upper < f64::from(post_hp) * upper_share;
                         let lifesaver =
@@ -207,7 +257,7 @@ impl AdvancedAi {
                     } else if allow_step_raids
                         && !g.rules.units[unit.kind].has_ranged_attack()
                         && !self.active_siege_member(g, pid, uid)
-                        && score.value >= HOLD_PRIZE_MIN_VALUE
+                        && score.value >= HOLD_PRIZE_MIN_VALUE()
                         && !Self::near_enemy_fortification(g, pid, origin, 2)
                     {
                         let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
@@ -235,7 +285,7 @@ impl AdvancedAi {
                 && !self.active_siege_member(g, pid, uid)
                 && !self.base.move_refusal_blocked(g, uid)
                 && unit.moves_left > 0.0
-                && unit.hp >= HEAL_STEP_MIN_HP
+                && unit.hp >= HEAL_STEP_MIN_HP()
             {
                 step_candidates.push(uid);
             }
@@ -317,7 +367,7 @@ impl AdvancedAi {
                 let danger_field = self.ensure_war_pillage_field(g, pid, field);
                 let here = danger_field.danger(origin, uid);
                 let upper = danger_field.upper_danger(origin, uid);
-                if here >= f64::from(post_hp) * IN_PLACE_DANGER_SHARE || upper >= f64::from(post_hp)
+                if here >= f64::from(post_hp) * IN_PLACE_DANGER_SHARE() || upper >= f64::from(post_hp)
                 {
                     break;
                 }
@@ -373,7 +423,7 @@ impl AdvancedAi {
             return;
         }
         tiles.sort_by_key_shared(|pos| (g.wdist(origin, *pos), *pos));
-        tiles.truncate(MAX_STEP_TILES);
+        tiles.truncate(MAX_STEP_TILES());
 
         let mut best: Option<(f64, Pos)> = None;
         for tile in tiles {
@@ -381,8 +431,8 @@ impl AdvancedAi {
             if score.value <= 0.0 {
                 continue;
             }
-            if hp < STEP_RAID_MIN_HP
-                && !(score.heal >= 25 && (hp + score.heal).min(100) >= HEAL_POST_MIN_HP)
+            if hp < STEP_RAID_MIN_HP()
+                && !(score.heal >= 25 && (hp + score.heal).min(100) >= HEAL_POST_MIN_HP())
             {
                 continue;
             }
@@ -394,19 +444,19 @@ impl AdvancedAi {
             };
             let likely_same_turn = unit.moves_left - move_spent + 1e-9 >= pillage_cost;
             if !likely_same_turn
-                && (score.value < HOLD_PRIZE_MIN_VALUE
+                && (score.value < HOLD_PRIZE_MIN_VALUE()
                     || Self::near_enemy_fortification(g, pid, tile, 2))
             {
                 continue;
             }
             let net = score.value
                 + if likely_same_turn {
-                    BONUS_SAME_TURN_PILLAGE
+                    BONUS_SAME_TURN_PILLAGE()
                 } else {
-                    -PENALTY_WAIT_ONE_TURN
+                    -PENALTY_WAIT_ONE_TURN()
                 }
-                - f64::from(dist) * PENALTY_STEP_DISTANCE;
-            if net < STEP_RAID_MIN_SCORE {
+                - f64::from(dist) * PENALTY_STEP_DISTANCE();
+            if net < STEP_RAID_MIN_SCORE() {
                 continue;
             }
             let danger_field = self.ensure_war_pillage_field(g, pid, field);
@@ -414,8 +464,8 @@ impl AdvancedAi {
             let upper = danger_field.upper_danger(tile, uid);
             let safe = if likely_same_turn {
                 let post_hp = (hp + score.heal).min(100);
-                danger < f64::from(post_hp) * SAME_TURN_STEP_DANGER_SHARE
-                    && upper < f64::from(post_hp) * SAME_TURN_STEP_UPPER_SHARE
+                danger < f64::from(post_hp) * SAME_TURN_STEP_DANGER_SHARE()
+                    && upper < f64::from(post_hp) * SAME_TURN_STEP_UPPER_SHARE()
             } else {
                 danger <= 0.01 && upper <= 0.01
             };
@@ -518,8 +568,8 @@ impl AdvancedAi {
             };
         };
         let faith_weight = match self.active_victory_target(g) {
-            Some(VictoryTarget::Religion | VictoryTarget::Culture) => WEIGHT_FAITH_LANE,
-            _ => WEIGHT_FAITH,
+            Some(VictoryTarget::Religion | VictoryTarget::Culture) => WEIGHT_FAITH_LANE(),
+            _ => WEIGHT_FAITH(),
         };
         let mut value = 0.0;
         let mut heal = 0i32;
@@ -531,17 +581,17 @@ impl AdvancedAi {
             if kind == "heal" {
                 let raw = base.round() as i32;
                 heal = heal.saturating_add(raw);
-                if unit.hp <= HEAL_NEEDED_CEILING {
+                if unit.hp <= HEAL_NEEDED_CEILING() {
                     let gained = ((unit.hp + raw).min(100) - unit.hp).max(0);
-                    value += f64::from(gained) * WEIGHT_HEAL;
+                    value += f64::from(gained) * WEIGHT_HEAL();
                 }
                 return;
             }
             let amount = g.scaled_pillage_amount(pid, kind, base);
             value += match kind {
-                "science" => amount * WEIGHT_SCIENCE,
-                "culture" => amount * WEIGHT_CULTURE,
-                "gold" => amount * WEIGHT_GOLD,
+                "science" => amount * WEIGHT_SCIENCE(),
+                "culture" => amount * WEIGHT_CULTURE(),
+                "gold" => amount * WEIGHT_GOLD(),
                 "faith" => amount * faith_weight,
                 _ => 0.0,
             };
@@ -573,9 +623,9 @@ impl AdvancedAi {
             // also carries a strategic resource or bonus yield.
             if value > 0.0 || strategic {
                 value += if strategic {
-                    BONUS_STRATEGIC_RESOURCE
+                    BONUS_STRATEGIC_RESOURCE()
                 } else {
-                    BONUS_IMPROVEMENT_DENIAL
+                    BONUS_IMPROVEMENT_DENIAL()
                 };
             }
         } else if let Some(district) = tile.district {
@@ -592,14 +642,14 @@ impl AdvancedAi {
             // Pillaging a specialty district denies its yields, forces repair,
             // and drops city defense strength once the district tile itself
             // is pillaged.
-            value += BONUS_DISTRICT_DENIAL;
+            value += BONUS_DISTRICT_DENIAL();
             if let Some(rival) = owner {
                 let family_str = family.as_str();
                 if (matches!(family_str, "spaceport" | "campus")
                     && self.science_clock_rival(g, rival))
                     || (family_str == "theater_square" && self.culture_clock_rival(g, rival))
                 {
-                    value += BONUS_RACE_DISTRICT_DENIAL;
+                    value += BONUS_RACE_DISTRICT_DENIAL();
                 }
             }
         }

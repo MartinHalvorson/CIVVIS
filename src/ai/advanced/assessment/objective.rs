@@ -156,7 +156,7 @@ impl AdvancedAi {
                     committed == *capital
                         || g.cities
                             .get(&committed)
-                            .is_none_or(|city| city.hp >= CITY_MAX_HP)
+                            .is_none_or(|city| city.hp >= CITY_MAX_HP())
                 })
             });
         // `unbreachable-capital-yields-the-front`: a finishing capital our
@@ -384,7 +384,7 @@ impl AdvancedAi {
                     city.owner == rival
                         && city.id != capital
                         && city.wall_hp <= 0
-                        && g.wdist(city.pos, capital_pos) <= city_campaign::CAMPAIGN_HOP
+                        && g.wdist(city.pos, capital_pos) <= city_campaign::CAMPAIGN_HOP()
                         && ours.iter().any(|from| {
                             let distance = g.wdist(*from, city.pos);
                             distance <= DOMINATION_FIRST_CAPTURE_MARCH

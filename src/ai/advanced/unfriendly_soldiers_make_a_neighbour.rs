@@ -37,7 +37,9 @@ use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
 use super::*;
 
 /// How close to one of our cities the unfriendly major's soldier must stand.
-pub(crate) const UNFRIENDLY_DOOR_TILES: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn UNFRIENDLY_DOOR_TILES() -> i32 { crate::ai::knobs::i(1776, 5) }
 
 impl AdvancedAi {
     /// The soldier of `rival` the seat sees nearest one of `ours` within
@@ -73,9 +75,9 @@ impl AdvancedAi {
             .filter_map(|unit| {
                 let gap = ours
                     .iter()
-                    .map(|home| g.wdist_capped(*home, unit.pos, UNFRIENDLY_DOOR_TILES + 1))
+                    .map(|home| g.wdist_capped(*home, unit.pos, UNFRIENDLY_DOOR_TILES() + 1))
                     .min()?;
-                (gap <= UNFRIENDLY_DOOR_TILES
+                (gap <= UNFRIENDLY_DOOR_TILES()
                     && g.sees(&visible, unit.pos)
                     && g.unit_visible_to(unit.id, pid))
                 .then_some((unit.id, gap))

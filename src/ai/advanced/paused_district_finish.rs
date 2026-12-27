@@ -46,7 +46,9 @@ use crate::game::{Action, Game, Item};
 use crate::think;
 
 /// Host turns within which a paused foundation is finished first.
-pub(super) const PAUSED_DISTRICT_FINISH_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PAUSED_DISTRICT_FINISH_TURNS() -> f64 { crate::ai::knobs::f(1182, 2.0) }
 
 impl AdvancedAi {
     /// The paused district foundation this city finishes first, with the
@@ -64,7 +66,7 @@ impl AdvancedAi {
             return None;
         }
         let city = g.cities.get(&cid)?;
-        if city.owner != pid || city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city) {
+        if city.owner != pid || city.hp < CITY_MAX_HP() || city.wall_hp < g.city_max_wall_hp(city) {
             return None;
         }
         if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
@@ -101,7 +103,7 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if turns > PAUSED_DISTRICT_FINISH_TURNS || !g.can_produce(pid, cid, &item) {
+            if turns > PAUSED_DISTRICT_FINISH_TURNS() || !g.can_produce(pid, cid, &item) {
                 continue;
             }
             let better = best.as_ref().is_none_or(|(old, old_turns, _)| {

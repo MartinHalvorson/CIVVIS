@@ -61,7 +61,9 @@ use super::*;
 
 /// Turns since the city was last attacked under which the writer leaves its
 /// queue to the defence: the space holds' memory.
-pub(super) const STATUE_RACE_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_RACE_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1671, 4) }
 
 impl AdvancedAi {
     /// Whether a met major rival is ahead of our space race: more space
@@ -126,7 +128,7 @@ impl AdvancedAi {
                 continue;
             }
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= STATUE_RACE_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= STATUE_RACE_ATTACK_MEMORY();
             if plan.threatened_city == Some(cid)
                 || attacked
                 || Self::imminent_city_attack(g, pid, cid, &visible)
@@ -143,7 +145,7 @@ impl AdvancedAi {
             let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
                 continue;
             };
-            if points < SCIENCE_SEAT_WONDER_POINTS {
+            if points < SCIENCE_SEAT_WONDER_POINTS() {
                 continue;
             }
             let production = g.city_yields(cid).production;

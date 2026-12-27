@@ -164,54 +164,74 @@ pub(super) const STATUE_OF_LIBERTY: &str = "statue_of_liberty";
 /// The slowest a claimed Diplomatic-point wonder may be, in turns at the
 /// claiming city's Production. The Statue of Liberty (1,240) at Modern-era
 /// Production of 45-60 is 21-28.
-pub(super) const DIPLO_WONDER_MAX_TURNS: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_WONDER_MAX_TURNS() -> f64 { crate::ai::knobs::f(464, 30.0) }
 
 /// The fewest cities a seat holds before it claims one.
-pub(super) const DIPLO_WONDER_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_WONDER_MIN_CITIES() -> usize { crate::ai::knobs::z(465, 3) }
 
 /// The fewest points a wonder pays before a Science seat claims it
 /// (`science-seat-builds-the-statue`): the Statue of Liberty's four.
-pub(super) const SCIENCE_SEAT_WONDER_POINTS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_SEAT_WONDER_POINTS() -> f64 { crate::ai::knobs::f(1466, 4.0) }
 
 /// The points from which a Science, Culture or Religious seat's claim takes a
 /// wonder worth less than the Statue ([`AdvancedAi::lesser_wonder_counts`]).
 /// Rivals vote points away from a seat that enters a session on 15 or more
 /// (21 of 21 such sessions, 1 of 76 from 13 or fewer: live Immortal and Deity,
 /// 2026-12-12..22), so from here a wonder's point costs no session.
-pub(super) const LESSER_WONDER_FROM_POINTS: i64 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LESSER_WONDER_FROM_POINTS() -> i64 { crate::ai::knobs::i6(920, 15) }
 
 /// The slowest such a wonder may be. The rival Science victories that end
 /// these games come at a median t164 on Online.
-pub(super) const LESSER_WONDER_MAX_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LESSER_WONDER_MAX_TURNS() -> f64 { crate::ai::knobs::f(921, 15.0) }
 
 /// `diplo-seat-statue-is-the-finisher`: the fewest points a wonder pays to be
 /// held as the finishing move: the Statue of Liberty's four.
-pub(super) const DIPLO_FINISHER_POINTS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_FINISHER_POINTS() -> f64 { crate::ai::knobs::f(457, 4.0) }
 
 /// `diplo-seat-statue-is-the-finisher`: a finisher this many turns or fewer
 /// from done is held until its points win. One: it would land at the end of
 /// this turn.
-pub(super) const DIPLO_FINISHER_HOLD_TURNS: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_FINISHER_HOLD_TURNS() -> f64 { crate::ai::knobs::f(455, 1.0) }
 
 /// `diplo-seat-statue-is-the-finisher`: with a rival's expedition or the turn
 /// limit this many turns or fewer away the game is ending anyway and a held
 /// finisher is completed. Short on purpose: sessions come twenty turns apart
 /// on Online, and a wider window would put the points on the board for the
 /// session that votes them away.
-pub(super) const DIPLO_FINISHER_LAST_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_FINISHER_LAST_TURNS() -> f64 { crate::ai::knobs::f(456, 3.0) }
 
 /// `diplo-seat-statue-is-the-finisher`: with the next regular session this
 /// many turns off or fewer (at Standard's pace) a finisher waits for it. Any
 /// longer and a rival may complete the wonder first, which costs all four of
 /// its points where the session costs two.
-pub(super) const DIPLO_FINISHER_SESSION_NEAR: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_FINISHER_SESSION_NEAR() -> u32 { crate::ai::knobs::u(458, 10) }
 
 /// `diplo-seat-statue-is-the-finisher`: a finisher past the 30-turn bar is
 /// started in a city only if it needs at most this many times the turns of
 /// our quickest city for it. Live Gaul 2026-11-18, replayed at t181: with
 /// Ratumacos (32 turns) finishing a Shipyard that turn, the claim placed the
 /// Statue in Divodurum at 50.
-pub(super) const DIPLO_FINISHER_START_SLACK: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_FINISHER_START_SLACK() -> f64 { crate::ai::knobs::f(459, 1.25) }
 
 /// Whether a candidate `(points, turns, production, city)` claims ahead of
 /// `other`: the most points, then the soonest finish, then the most
@@ -242,8 +262,8 @@ fn same_wonder(first: &Item, second: &Item) -> bool {
 /// under the 30-turn bar always, past it only within
 /// [`DIPLO_FINISHER_START_SLACK`] of the quickest.
 pub(super) fn diplo_finisher_starts_here(turns: f64, soonest: Option<f64>) -> bool {
-    turns <= DIPLO_WONDER_MAX_TURNS
-        || soonest.is_none_or(|soonest| turns <= soonest * DIPLO_FINISHER_START_SLACK)
+    turns <= DIPLO_WONDER_MAX_TURNS()
+        || soonest.is_none_or(|soonest| turns <= soonest * DIPLO_FINISHER_START_SLACK())
 }
 
 pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
@@ -328,7 +348,7 @@ impl AdvancedAi {
         g.victory_conditions.diplomatic
             && points > 0.0
             && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
-                || points >= SCIENCE_SEAT_WONDER_POINTS)
+                || points >= SCIENCE_SEAT_WONDER_POINTS())
     }
 
     /// Whether a seat on another lane takes a wonder worth less than the
@@ -339,12 +359,12 @@ impl AdvancedAi {
     pub(super) fn lesser_wonder_counts(&self, g: &Game, pid: usize, points: f64) -> bool {
         g.victory_conditions.diplomatic
             && points > 0.0
-            && points < SCIENCE_SEAT_WONDER_POINTS
+            && points < SCIENCE_SEAT_WONDER_POINTS()
             && matches!(
                 self.active_victory_target(g),
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
             )
-            && g.players[pid].dvp >= LESSER_WONDER_FROM_POINTS
+            && g.players[pid].dvp >= LESSER_WONDER_FROM_POINTS()
     }
 
     /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
@@ -421,7 +441,7 @@ impl AdvancedAi {
         }
         // `statue-starts-the-day-it-can`: the four points alone are claimed
         // in a smaller empire too.
-        let small = g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES;
+        let small = g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES();
         if small && !self.statue_starts_the_day_it_can {
             return None;
         }
@@ -457,7 +477,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|(item, points)| {
                 if held.iter().any(|kept| same_wonder(kept, &item))
-                    || (small && points < DIPLO_FINISHER_POINTS)
+                    || (small && points < DIPLO_FINISHER_POINTS())
                 {
                     return None;
                 }
@@ -469,13 +489,13 @@ impl AdvancedAi {
                 // `statue-claim-counts-to-twenty`: the same start past the
                 // bar for every seat the claim serves, when the wonder's
                 // points make twenty as it lands. False with the gene off.
-                let early = (finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock)
+                let early = (finisher_on && points >= DIPLO_FINISHER_POINTS() && turns <= clock)
                     || self.statue_counts_to_twenty(g, pid, points, turns, clock)
                     || self.statue_starts_today(g, points, turns, clock);
                 let bar = if self.lesser_wonder_counts(g, pid, points) {
-                    LESSER_WONDER_MAX_TURNS
+                    LESSER_WONDER_MAX_TURNS()
                 } else {
-                    DIPLO_WONDER_MAX_TURNS
+                    DIPLO_WONDER_MAX_TURNS()
                 };
                 (early || turns <= bar).then_some((item, points, turns))
             })
@@ -553,7 +573,7 @@ impl AdvancedAi {
             return None;
         }
         let candidates =
-            Self::diplo_wonder_items(g, pid, cid, |_, points| points >= DIPLO_FINISHER_POINTS);
+            Self::diplo_wonder_items(g, pid, cid, |_, points| points >= DIPLO_FINISHER_POINTS());
         if candidates.is_empty() {
             return None;
         }
@@ -566,7 +586,7 @@ impl AdvancedAi {
                     g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
                 remaining.max(0.0) / production
             });
-            (turns <= DIPLO_FINISHER_HOLD_TURNS).then_some((item, points))
+            (turns <= DIPLO_FINISHER_HOLD_TURNS()).then_some((item, points))
         })
     }
 
@@ -640,16 +660,16 @@ impl AdvancedAi {
         if have + points >= crate::game::DIPLOMATIC_VICTORY_POINTS as f64 {
             return Some("its points make twenty");
         }
-        if have + points < LESSER_WONDER_FROM_POINTS as f64 {
+        if have + points < LESSER_WONDER_FROM_POINTS() as f64 {
             return Some("rivals leave a seat on so few points alone");
         }
         if Self::turns_to_the_next_session(g)
-            .is_some_and(|turns| turns > g.standard_duration(DIPLO_FINISHER_SESSION_NEAR))
+            .is_some_and(|turns| turns > g.standard_duration(DIPLO_FINISHER_SESSION_NEAR()))
         {
             return Some("no session is near, and a rival may complete it first");
         }
         if g.turn_limit()
-            .is_some_and(|limit| limit.saturating_sub(g.turn) as f64 <= DIPLO_FINISHER_LAST_TURNS)
+            .is_some_and(|limit| limit.saturating_sub(g.turn) as f64 <= DIPLO_FINISHER_LAST_TURNS())
         {
             return Some("the turn limit is here");
         }
@@ -662,7 +682,7 @@ impl AdvancedAi {
                 && (g.science_victory_points_needed(rival.id) - g.science_victory_points(rival.id))
                     .max(0.0)
                     / speed
-                    <= DIPLO_FINISHER_LAST_TURNS
+                    <= DIPLO_FINISHER_LAST_TURNS()
         });
         arriving.then_some("a rival's expedition is arriving")
     }
@@ -715,13 +735,13 @@ impl AdvancedAi {
             return false;
         }
         let one_turn =
-            |turns: f64| turns.is_finite() && turns > 0.0 && turns <= DIPLO_FINISHER_HOLD_TURNS;
+            |turns: f64| turns.is_finite() && turns > 0.0 && turns <= DIPLO_FINISHER_HOLD_TURNS();
         let production = || g.city_yields(cid).production.max(0.5);
         let modeled_turns =
             |work: &Item| g.item_remaining_cost_for_city(pid, cid, work) / production();
         let finishes = if g.host_observed.is_empty() {
             g.item_invested_production(cid, item) > 0.0
-                && modeled_turns(item) <= DIPLO_FINISHER_HOLD_TURNS
+                && modeled_turns(item) <= DIPLO_FINISHER_HOLD_TURNS()
         } else {
             g.host_production_turns(cid, item).is_some_and(one_turn)
         };
@@ -743,7 +763,7 @@ impl AdvancedAi {
         !defensive
             || g.host_production_turns(cid, head)
                 .unwrap_or_else(|| modeled_turns(head))
-                > DIPLO_FINISHER_HOLD_TURNS
+                > DIPLO_FINISHER_HOLD_TURNS()
     }
 
     /// `diplo-seat-statue-is-the-finisher`, the turn's last production
@@ -928,7 +948,7 @@ impl AdvancedAi {
         // is started only where it finishes soonest. A city whose head must
         // not wait this turn is passed over above, and the plot a slower city
         // places is the one the wonder is then built on.
-        if turns > DIPLO_WONDER_MAX_TURNS
+        if turns > DIPLO_WONDER_MAX_TURNS()
             && !diplo_finisher_starts_here(turns, self.diplo_finisher_soonest(g, pid, &item))
         {
             return;
@@ -941,7 +961,7 @@ impl AdvancedAi {
             && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")
-        } else if turns > DIPLO_WONDER_MAX_TURNS && !self.diplo_finisher_on(g) {
+        } else if turns > DIPLO_WONDER_MAX_TURNS() && !self.diplo_finisher_on(g) {
             // `statue-claim-counts-to-twenty`: only it starts a wonder past
             // the bar for a seat the finisher does not serve, or
             // `statue-starts-the-day-it-can` whatever the points.

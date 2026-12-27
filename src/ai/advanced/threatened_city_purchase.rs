@@ -30,7 +30,9 @@ use super::*;
 pub(super) const THREATENED_PURCHASE_REACH: i32 = 3;
 
 /// Standard turns between two defenders bought for one city.
-pub(super) const THREATENED_PURCHASE_COOLDOWN: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn THREATENED_PURCHASE_COOLDOWN() -> u32 { crate::ai::knobs::u(1746, 4) }
 
 /// `threatened-city-buys-its-defender-2`: the least share of the strongest
 /// land defender the city could train that a bought defender must reach.
@@ -42,12 +44,22 @@ pub(super) const THREATENED_PURCHASE_COOLDOWN: u32 = 4;
 /// the field army as the melee a siege cannot use. A 160-game live-shaped
 /// screen read v1 at -17.3 pp (z -2.55). Short of the bar the Gold is kept
 /// for the next purchase or the queue.
-pub(super) const DEFENDER_ERA_SHARE: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DEFENDER_ERA_SHARE() -> f64 { crate::ai::knobs::f(420, 0.8) }
 
-const WARNING_GUN_REACH: i32 = 4;
-const WARNING_CAPTURE_REACH: i32 = 3;
-const WARNING_SHOOTER_REACH: i32 = 2;
-const WARNING_POWER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARNING_GUN_REACH() -> i32 { crate::ai::knobs::i(1833, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARNING_CAPTURE_REACH() -> i32 { crate::ai::knobs::i(1832, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARNING_SHOOTER_REACH() -> i32 { crate::ai::knobs::i(1835, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WARNING_POWER_RATIO() -> f64 { crate::ai::knobs::f(1834, 2.0) }
 
 impl AdvancedAi {
     /// See the module. True when a defender was bought. Exact no-op with the
@@ -102,7 +114,7 @@ impl AdvancedAi {
         }
         // `threatened-city-buys-its-defender-2`: a body of its era or none.
         let era_floor = if self.threatened_city_buys_its_defender_2 {
-            DEFENDER_ERA_SHARE * Self::best_land_defender_power(g, pid, cid)
+            DEFENDER_ERA_SHARE() * Self::best_land_defender_power(g, pid, cid)
         } else {
             0.0
         };
@@ -180,7 +192,7 @@ impl AdvancedAi {
         self.threatened_defender_bought
             .get(&cid)
             .is_some_and(|bought| {
-                g.turn.saturating_sub(*bought) < g.standard_duration(THREATENED_PURCHASE_COOLDOWN)
+                g.turn.saturating_sub(*bought) < g.standard_duration(THREATENED_PURCHASE_COOLDOWN())
             })
     }
 
@@ -287,7 +299,7 @@ impl AdvancedAi {
                     && !g.are_friends(pid, rival)
                     && !g.are_allied(pid, rival)
                     && g.peace_treaty_until(pid, rival).is_none()
-                    && g.military_power(rival) >= WARNING_POWER_RATIO * power
+                    && g.military_power(rival) >= WARNING_POWER_RATIO() * power
             })
             .collect();
         if eligible.is_empty() {
@@ -328,15 +340,15 @@ impl AdvancedAi {
             let mut groups = BTreeMap::<usize,(u32,u32,u32)>::new();
             for unit in &foreign {
                 let spec = &g.rules.units[unit.kind];
-                let distance = g.wdist_capped(at, unit.pos, WARNING_GUN_REACH);
-                if distance > WARNING_GUN_REACH {
+                let distance = g.wdist_capped(at, unit.pos, WARNING_GUN_REACH());
+                if distance > WARNING_GUN_REACH() {
                     continue;
                 }
                 let (guns, close, takers) = groups.entry(unit.owner).or_default();
                 if spec.siege {
                     *guns += 1;
-                    *close += u32::from(distance <= WARNING_CAPTURE_REACH);
-                } else if distance <= WARNING_CAPTURE_REACH && spec.is_melee_capable() {
+                    *close += u32::from(distance <= WARNING_CAPTURE_REACH());
+                } else if distance <= WARNING_CAPTURE_REACH() && spec.is_melee_capable() {
                     *takers += 1;
                 }
             }
@@ -344,7 +356,7 @@ impl AdvancedAi {
                 .map(|(guns, close, takers)| (*close,*guns,*takers)).max()?;
             let local_shooter = g.units.values().any(|u| {
                 if u.owner != pid || u.hp < 60 || g.is_embarked(u) || u.linked_to.is_some()
-                    || g.wdist_capped(at,u.pos,WARNING_SHOOTER_REACH) > WARNING_SHOOTER_REACH
+                    || g.wdist_capped(at,u.pos,WARNING_SHOOTER_REACH()) > WARNING_SHOOTER_REACH()
                 {
                     return false;
                 }

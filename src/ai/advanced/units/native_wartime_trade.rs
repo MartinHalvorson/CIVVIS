@@ -4,8 +4,12 @@ use super::*;
 use crate::game::{Unit, MIRRORED_SEAT};
 use crate::setup::{GameSpeed, MapScript};
 
-const THREATENED_ENDPOINT: i32 = 3;
-const REAR_ENDPOINT_BUFFER: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn THREATENED_ENDPOINT() -> i32 { crate::ai::knobs::i(1745, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REAR_ENDPOINT_BUFFER() -> i32 { crate::ai::knobs::i(1341, 5) }
 
 #[derive(Debug, Eq, PartialEq)]
 pub(super) enum TraderDeparture {
@@ -224,8 +228,8 @@ impl AdvancedAi {
             .collect();
         if !war_contact.iter().any(|u| {
             (check_majors || g.barb_pid == Some(u.owner))
-                && g.wdist_capped(u.pos, chosen_city.pos, THREATENED_ENDPOINT)
-                    <= THREATENED_ENDPOINT
+                && g.wdist_capped(u.pos, chosen_city.pos, THREATENED_ENDPOINT())
+                    <= THREATENED_ENDPOINT()
         }) {
             return None;
         }
@@ -248,7 +252,7 @@ impl AdvancedAi {
                 let alternative = g.observed_route_options.get(&(origin, cid))?;
                 let room = nearest_war(city.pos);
                 let travel = g.wdist(from, city.pos);
-                if room < REAR_ENDPOINT_BUFFER
+                if room < REAR_ENDPOINT_BUFFER()
                     || room <= origin_room
                     || travel > reference_distance + 2
                     || !g.can_establish_trade_route(pid, origin, cid)

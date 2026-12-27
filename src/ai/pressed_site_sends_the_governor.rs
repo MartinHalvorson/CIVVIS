@@ -49,18 +49,28 @@ use super::*;
 
 /// What an established Governor adds to its city's Loyalty a turn. See the
 /// module.
-pub(crate) const PRESSED_SITE_GOVERNOR_LOYALTY: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRESSED_SITE_GOVERNOR_LOYALTY() -> f64 { crate::ai::knobs::f(1244, 8.0) }
 /// The Loyalty a turn a site must keep once the Governor's is added, for the
 /// rival cities that grow beside it: a forecast loss of 6 a turn or less is
 /// held.
-pub(crate) const PRESSED_SITE_MARGIN: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRESSED_SITE_MARGIN() -> f64 { crate::ai::knobs::f(1245, 2.0) }
 /// A city this small that is losing Loyalty is a colony under press.
-pub(crate) const PRESSED_CITY_MAX_POP: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRESSED_CITY_MAX_POP() -> i32 { crate::ai::knobs::i(1242, 4) }
 /// The Loyalty a city must hold to give its Governor up to a pressed colony;
 /// the same 90 the ordinary reassignment asks.
-pub(crate) const PRESSED_SITE_SOURCE_LOYALTY: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRESSED_SITE_SOURCE_LOYALTY() -> f64 { crate::ai::knobs::f(1246, 90.0) }
 /// A pressed colony is one losing at least this much Loyalty a turn.
-pub(crate) const PRESSED_CITY_MIN_LOSS: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRESSED_CITY_MIN_LOSS() -> f64 { crate::ai::knobs::f(1243, 1.0) }
 
 impl BasicAi {
     /// Whether a site forecast at `rate` Loyalty a turn (negative: losing) is
@@ -68,7 +78,7 @@ impl BasicAi {
     pub(crate) fn pressed_site_held_by_a_governor(&self, g: &Game, pid: usize, rate: f64) -> bool {
         self.pressed_site_sends_the_governor
             && rate < 0.0
-            && rate + PRESSED_SITE_GOVERNOR_LOYALTY >= PRESSED_SITE_MARGIN
+            && rate + PRESSED_SITE_GOVERNOR_LOYALTY() >= PRESSED_SITE_MARGIN()
             && self.pressed_site_free_governors(g, pid) > self.pressed_cities_waiting(g, pid)
     }
 
@@ -114,8 +124,8 @@ impl BasicAi {
     fn pressed_site_source_gives_up(&self, g: &Game, pid: usize, source: u32) -> bool {
         g.cities.get(&source).is_some_and(|city| {
             city.owner == pid
-                && city.loyalty >= PRESSED_SITE_SOURCE_LOYALTY
-                && g.city_loyalty_per_turn(city) >= PRESSED_SITE_GOVERNOR_LOYALTY
+                && city.loyalty >= PRESSED_SITE_SOURCE_LOYALTY()
+                && g.city_loyalty_per_turn(city) >= PRESSED_SITE_GOVERNOR_LOYALTY()
         })
     }
 
@@ -138,8 +148,8 @@ impl BasicAi {
         };
         g.cities.get(&target).is_some_and(|city| {
             city.owner == pid
-                && city.pop <= PRESSED_CITY_MAX_POP
-                && g.city_loyalty_per_turn(city) <= -PRESSED_CITY_MIN_LOSS
+                && city.pop <= PRESSED_CITY_MAX_POP()
+                && g.city_loyalty_per_turn(city) <= -PRESSED_CITY_MIN_LOSS()
         }) && self.pressed_site_source_gives_up(g, pid, source)
     }
 }

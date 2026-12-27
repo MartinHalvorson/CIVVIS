@@ -213,7 +213,7 @@ impl AdvancedAi {
                 think!(self.journal(), Diplomacy, Decision,
                        "Holding the peace offer to {}", g.players[rival].civ;
                        "peace-waits-for-the-host-minimum: their war on us is {age} turn(s) old and the host signs none before {}; an ask now would hold the next one five turns",
-                       g.standard_duration(super::unchosen_war_peace::PEACE_HOST_MINIMUM_STANDARD));
+                       g.standard_duration(super::unchosen_war_peace::PEACE_HOST_MINIMUM_STANDARD()));
             }
             return true;
         }

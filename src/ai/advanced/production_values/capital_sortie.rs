@@ -2,9 +2,15 @@
 
 use super::*;
 
-const ARMOR_SCREEN_TILES: i32 = 6;
-const MAX_SORTIE_TURNS: f64 = 5.0;
-const MIN_ARMORED_STRENGTH: f64 = 75.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ARMOR_SCREEN_TILES() -> i32 { crate::ai::knobs::i(64, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_SORTIE_TURNS() -> f64 { crate::ai::knobs::f(995, 5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_ARMORED_STRENGTH() -> f64 { crate::ai::knobs::f(1017, 75.0) }
 
 impl AdvancedAi {
     /// Qaraqorum had a paid Bomber in a working Aerodrome behind full walls.
@@ -42,7 +48,7 @@ impl AdvancedAi {
             || center.owner != pid
             || center.original_owner != pid
             || !center.is_capital
-            || center.hp != CITY_MAX_HP
+            || center.hp != CITY_MAX_HP()
             || center.wall_hp <= 0
             || g.observed_city_max_wall_hp.get(&cid) != Some(&center.wall_hp)
             || !Self::air_surge_is_bomber(g, *bomber)
@@ -53,7 +59,7 @@ impl AdvancedAi {
         }
         let Some(turns) = g
             .host_production_turns(cid, head)
-            .filter(|turns| *turns > 0.0 && *turns <= MAX_SORTIE_TURNS)
+            .filter(|turns| *turns > 0.0 && *turns <= MAX_SORTIE_TURNS())
         else {
             return false;
         };
@@ -79,7 +85,7 @@ impl AdvancedAi {
                 && unit.hp >= 40
                 && g.host_observed.contains(&unit.pos)
                 && !g.is_embarked(unit)
-                && g.wdist_capped(center.pos, unit.pos, ARMOR_SCREEN_TILES) <= ARMOR_SCREEN_TILES
+                && g.wdist_capped(center.pos, unit.pos, ARMOR_SCREEN_TILES()) <= ARMOR_SCREEN_TILES()
         }) {
             let spec = &g.rules.units[enemy.kind];
             // A gun already in range can change the siege clock before the
@@ -88,7 +94,7 @@ impl AdvancedAi {
                 return false;
             }
             if spec.promotion_class != "heavy_cavalry"
-                || spec.strength < MIN_ARMORED_STRENGTH
+                || spec.strength < MIN_ARMORED_STRENGTH()
                 || g.wdist(home, enemy.pos) > airframe.range
             {
                 continue;

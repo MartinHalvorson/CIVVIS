@@ -12,6 +12,8 @@
 //! (2026-11-04). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::OnceCell;
@@ -70,9 +72,9 @@ impl BuilderCityCtx {
         let val = if ai.active_victory_target(g).is_none() {
             0.0
         } else {
-            ((PRODUCTION_CITY_FOUNDATION_FLOOR - self.city_yields(g).production.max(0.0))
-                / PRODUCTION_CITY_FOUNDATION_FLOOR)
-                .clamp(0.0, 1.0)
+            ((PRODUCTION_CITY_FOUNDATION_FLOOR() - self.city_yields(g).production.max(0.0))
+                / PRODUCTION_CITY_FOUNDATION_FLOOR())
+                .kclamp(0.0, 1.0)
         };
         self.shortfall = Some(val);
         val
@@ -346,9 +348,9 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        ((PRODUCTION_CITY_FOUNDATION_FLOOR - g.city_yields(cid).production.max(0.0))
-            / PRODUCTION_CITY_FOUNDATION_FLOOR)
-            .clamp(0.0, 1.0)
+        ((PRODUCTION_CITY_FOUNDATION_FLOOR() - g.city_yields(cid).production.max(0.0))
+            / PRODUCTION_CITY_FOUNDATION_FLOOR())
+            .kclamp(0.0, 1.0)
     }
 
     /// The extra value of an improvement that raises production in a city
@@ -381,7 +383,7 @@ impl AdvancedAi {
             },
             strategy,
         ) * city_shortfall
-            * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER
+            * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER()
     }
 
     /// The Builder's normal improvement score, plus a bounded local
@@ -1046,7 +1048,7 @@ impl AdvancedAi {
         // A job tile a raider could stand on next turn is not assigned.
         let reach = self
             .builder_reach_safety_on()
-            .then(|| self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS));
+            .then(|| self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS()));
         let job_out_of_reach = |pos: Pos| {
             reach
                 .as_ref()

@@ -74,21 +74,31 @@ use super::*;
 
 /// The longest the claimed district may take, in standard turns (12 at
 /// Online): a city too small to finish it by then grows first.
-pub(crate) const SCORE_BATH_MAX_STANDARD: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_BATH_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1476, 18) }
 
 /// The smallest city that takes it.
-pub(crate) const SCORE_BATH_MIN_POP: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_BATH_MIN_POP() -> i32 { crate::ai::knobs::i(1477, 2) }
 
 /// The most of a Settler's cost that may already be paid for the district to
 /// go ahead of it.
-pub(crate) const SCORE_BATH_OVER_SETTLER_SHARE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_BATH_OVER_SETTLER_SHARE() -> f64 { crate::ai::knobs::f(1479, 0.25) }
 
 /// The most of another district's cost that may already be paid for this one
 /// to go ahead of it.
-pub(crate) const SCORE_BATH_OVER_DISTRICT_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_BATH_OVER_DISTRICT_SHARE() -> f64 { crate::ai::knobs::f(1478, 0.5) }
 
 /// A city attacked within this many turns keeps its queue.
-const SCORE_BATH_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_BATH_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1475, 4) }
 
 impl AdvancedAi {
     /// The seats the gene acts on: a Score, Science or Diplomatic target. See
@@ -127,10 +137,10 @@ impl AdvancedAi {
         let bath = Self::score_bath_district(g, pid)?;
         let city = g.cities.get(&cid)?;
         if city.owner != pid
-            || city.pop < SCORE_BATH_MIN_POP
+            || city.pop < SCORE_BATH_MIN_POP()
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= SCORE_BATH_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= SCORE_BATH_ATTACK_MEMORY())
             || g.city_has_district_family(city, crate::name!("aqueduct"))
         {
             return None;
@@ -158,7 +168,7 @@ impl AdvancedAi {
                 g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(SCORE_BATH_MAX_STANDARD) as f64).then_some((item, turns))
+        (turns <= g.standard_duration(SCORE_BATH_MAX_STANDARD()) as f64).then_some((item, turns))
     }
 
     /// Whether the head of `cid`'s queue is the seat's Bath under the gene:
@@ -182,7 +192,7 @@ impl AdvancedAi {
         }
         match item {
             Item::Unit { unit } if *unit == "settler" => {
-                invested <= SCORE_BATH_OVER_SETTLER_SHARE * cost
+                invested <= SCORE_BATH_OVER_SETTLER_SHARE() * cost
             }
             Item::Unit { unit } => g
                 .rules
@@ -190,7 +200,7 @@ impl AdvancedAi {
                 .get(unit)
                 .is_some_and(|spec| spec.class != "military"),
             Item::Building { building } => !g.rules.is_wall(*building),
-            Item::District { .. } => invested <= SCORE_BATH_OVER_DISTRICT_SHARE * cost,
+            Item::District { .. } => invested <= SCORE_BATH_OVER_DISTRICT_SHARE() * cost,
             _ => false,
         }
     }

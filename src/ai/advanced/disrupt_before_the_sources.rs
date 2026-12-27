@@ -38,7 +38,9 @@ use super::*;
 /// Sources levels the Spy; a 12-game Immortal sim probe of the ungated rule
 /// (green Spies disrupting from the first offer, capture risk and all) read
 /// win -17.5 pp and share -3.6 pp against the training step.
-pub(crate) const DISRUPT_FROM_STAGES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DISRUPT_FROM_STAGES() -> usize { crate::ai::knobs::z(466, 1) }
 
 impl AdvancedAi {
     /// `disrupt-before-the-sources`: whether `spy`'s Gain Sources training
@@ -115,7 +117,7 @@ impl AdvancedAi {
                 if *id == spy && mission == kind && *target == pos)
             })
         };
-        Self::science_denial_stages(g, city.owner) >= DISRUPT_FROM_STAGES
+        Self::science_denial_stages(g, city.owner) >= DISRUPT_FROM_STAGES()
             && !reached_mars(completed)
             && !completed.contains("exoplanet_expedition")
             && offered("gain_sources", sources.pos)

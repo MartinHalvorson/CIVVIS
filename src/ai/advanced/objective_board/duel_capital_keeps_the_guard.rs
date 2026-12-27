@@ -46,17 +46,27 @@
 //!
 //! Off, nothing changes. Grep the journal for `duel-capital-keeps-the-guard:`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// How near the capital a guard member stands at peace.
-const GUARD_POST_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUARD_POST_RADIUS() -> i32 { crate::ai::knobs::i(777, 2) }
 
 /// The fewest bodies the guard asks for.
-pub(crate) const GUARD_MIN_BODIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GUARD_MIN_BODIES() -> usize { crate::ai::knobs::z(775, 2) }
 /// The most bodies the guard asks for.
-pub(crate) const GUARD_MAX_BODIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GUARD_MAX_BODIES() -> usize { crate::ai::knobs::z(774, 4) }
 /// The share of the board's pool the guard asks for, as a divisor.
-const GUARD_POOL_DIVISOR: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUARD_POOL_DIVISOR() -> usize { crate::ai::knobs::z(776, 3) }
 
 impl AdvancedAi {
     /// Our original capital, when the duel guard holds it: the gene is on,
@@ -87,7 +97,7 @@ impl AdvancedAi {
 
     /// The bodies the guard asks for out of a board pool of `pool` units.
     pub(super) fn duel_capital_guard_bodies(pool: usize) -> usize {
-        (pool / GUARD_POOL_DIVISOR).clamp(GUARD_MIN_BODIES, GUARD_MAX_BODIES)
+        (pool / GUARD_POOL_DIVISOR()).kclamp(GUARD_MIN_BODIES(), GUARD_MAX_BODIES())
     }
 
     /// At peace, a member of the guard's force walks to within
@@ -119,8 +129,8 @@ impl AdvancedAi {
         }
         let center = g.cities.get(&capital)?.pos;
         let distance = g.wdist(unit.pos, center);
-        let next = (distance > GUARD_POST_RADIUS)
-            .then(|| g.route_step(uid, center, GUARD_POST_RADIUS))
+        let next = (distance > GUARD_POST_RADIUS())
+            .then(|| g.route_step(uid, center, GUARD_POST_RADIUS()))
             .flatten()
             .filter(|&next| g.can_move(uid, next));
         // A guard that cannot advance this frame still holds, rather than

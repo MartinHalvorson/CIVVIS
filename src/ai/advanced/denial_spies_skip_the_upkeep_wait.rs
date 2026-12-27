@@ -89,7 +89,7 @@ impl AdvancedAi {
             return None;
         }
         let upkeep = Self::item_added_upkeep(g, item);
-        if g.players[pid].gold < UPKEEP_RUNWAY_TURNS * upkeep {
+        if g.players[pid].gold < UPKEEP_RUNWAY_TURNS() * upkeep {
             return None;
         }
         let racers = self.denial_training_racers(g, pid);
@@ -113,7 +113,7 @@ impl AdvancedAi {
         let launching: BTreeSet<usize> = racers
             .into_iter()
             .filter(|rival| {
-                Self::science_denial_stages(g, *rival) >= LAUNCHER_WAR_STAGES
+                Self::science_denial_stages(g, *rival) >= LAUNCHER_WAR_STAGES()
                     && !g.players[*rival]
                         .science_projects
                         .contains("exoplanet_expedition")
@@ -155,7 +155,7 @@ impl AdvancedAi {
              launched; {:.0} Gold a turn of upkeep on {:.1} income with {:.0} more committed \
              in other queues, and {:.0} Gold banked carries this Spy {:.0} turns",
             civ, Self::science_denial_stages(g, racer), upkeep, player.gold_per_turn,
-            committed, player.gold, UPKEEP_RUNWAY_TURNS);
+            committed, player.gold, UPKEEP_RUNWAY_TURNS());
     }
 }
 

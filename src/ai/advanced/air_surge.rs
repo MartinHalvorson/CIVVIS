@@ -72,7 +72,9 @@ use crate::Pos;
 /// Our military power over the surge target's at which the ground campaign
 /// declares without waiting for the wing. Three is the line the opening and
 /// the denial layers already treat as decisive.
-pub(crate) const AIR_SURGE_GROUND_RELEASE_RATIO: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_GROUND_RELEASE_RATIO() -> f64 { crate::ai::knobs::f(28, 3.0) }
 
 pub(crate) const AIR_SURGE_GOAL_TECH: &str = "advanced_flight";
 /// How far out the beeline may open, counted in technologies still missing on
@@ -99,40 +101,56 @@ pub(crate) const AIR_SURGE_GOAL_TECH: &str = "advanced_flight";
 /// twenty-five technologies; the binding gate is
 /// [`AdvancedAi::air_surge_affordable`], which asks the question that actually
 /// matters — whether the chain and the wing fit in the turns that remain.
-pub(crate) const AIR_SURGE_TECH_HORIZON: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_TECH_HORIZON() -> usize { crate::ai::knobs::z(35, 12) }
 /// The sustainable wing ceiling. A Bomber consumes one Aluminum each turn, so
 /// an empire making four Aluminum per turn can keep four in the air. The
 /// actual target is capped by the income available after other Aluminum users;
 /// see [`AdvancedAi::air_surge_bomber_goal`].
-pub(crate) const AIR_SURGE_BOMBERS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_BOMBERS() -> usize { crate::ai::knobs::z(20, 4) }
 /// `air-wing-grows-with-the-aluminum`: the wing ceiling while the Aluminum
 /// income and bank sustain more than [`AIR_SURGE_BOMBERS`]. Live Emperor
 /// civvis-20261018T052256Z held 25 Aluminum (the cap) on +4 to +8 a turn from
 /// turn 150 with a four-Bomber wing, and Sydney's 400 walls fell to that wing
 /// in about six turns; the cap, not the metal, held the wing at four.
-pub(crate) const AIR_WING_GROWN_BOMBERS: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_WING_GROWN_BOMBERS() -> usize { crate::ai::knobs::z(37, 8) }
 /// The first two Bombers are enough to empty a defended city in a turn. The
 /// other two make the campaign resilient to interception and able to clear a
 /// continent, but are not a reason to leave a vulnerable neighbour at peace.
 pub(crate) const AIR_SURGE_LAUNCH_BOMBERS: usize = 2;
 /// Cavalry bodies that walk in and take the cities the wing empties. Four are
 /// the sustained campaign package, so a captured continent can be held.
-pub(crate) const AIR_SURGE_BODIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_BODIES() -> usize { crate::ai::knobs::z(18, 4) }
 /// The cavalry capture body is preferred while it has at least this share
 /// of the strongest buildable land melee body's strength.
-pub(crate) const AIR_SURGE_CAVALRY_FLOOR: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_CAVALRY_FLOOR() -> f64 { crate::ai::knobs::f(24, 0.8) }
 /// Two fast capture bodies are enough to begin the campaign. The remaining
 /// bodies continue to build behind the opening captures.
-pub(crate) const AIR_SURGE_LAUNCH_BODIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_LAUNCH_BODIES() -> usize { crate::ai::knobs::z(29, 2) }
 /// Standard turns that must remain after the estimated launch, or the
 /// appointment is not made and a live one stands down. The timed war's melee
 /// package (since removed) reserved forty; the wing needs less because it
 /// does not march.
-pub(crate) const AIR_SURGE_ENDGAME_RESERVE: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_ENDGAME_RESERVE() -> u32 { crate::ai::knobs::u(26, 30) }
 /// Standard turns the appointment waits for Aluminum after the breakthrough
 /// before it gives the wing up. `radio` reveals the deposits one tech
 /// earlier, so a Builder has had that long to reach one.
-pub(crate) const AIR_SURGE_ALUMINUM_GRACE: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_ALUMINUM_GRACE() -> u32 { crate::ai::knobs::u(17, 20) }
 /// `bombers-fly-on-a-small-stock`: the standard turns of the launch wing's
 /// unpaid upkeep a stockpile must cover, besides the wing's training cost,
 /// before the goal counts the wing. The host's shortage rule is mild: every
@@ -140,29 +158,45 @@ pub(crate) const AIR_SURGE_ALUMINUM_GRACE: u32 = 20;
 /// (`UNIT_MAX_STR_REDUCTION_INSUFFICIENT_RESOURCES` in
 /// `Expansion2_GlobalParameters.xml`; `Game::process_strategic_resources`),
 /// so a Bomber that runs dry still bombards at 90 or better against its 110.
-pub(crate) const AIR_WING_SMALL_STOCK_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_WING_SMALL_STOCK_TURNS() -> u32 { crate::ai::knobs::u(39, 3) }
 /// The share of the ground ranking's wall terms a Domination wing does not
 /// pay. See [`AdvancedAi::air_surge_objective_value`].
-pub(crate) const AIR_SURGE_WALL_DISCOUNT: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_WALL_DISCOUNT() -> f64 { crate::ai::knobs::f(36, 0.75) }
 /// What an unconquered original capital is worth to a Domination wing on top
 /// of the ground ranking's own capital credit.
-pub(crate) const AIR_SURGE_CAPITAL_VALUE: f64 = 160.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_CAPITAL_VALUE() -> f64 { crate::ai::knobs::f(23, 160.0) }
 /// A capital earns [`AIR_SURGE_CAPITAL_VALUE`] only within this many tiles of
 /// one of our cities.
-pub(crate) const AIR_SURGE_CAPITAL_REACH: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_CAPITAL_REACH() -> i32 { crate::ai::knobs::i(22, 12) }
 /// What a city holding the wing's metal is worth to a surge starved of it:
 /// more than any capital, because without the metal there is no wing at all.
 /// See [`AdvancedAi::air_surge_metal_starved`].
-pub(crate) const AIR_SURGE_METAL_CITY_VALUE: f64 = 1_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_METAL_CITY_VALUE() -> f64 { crate::ai::knobs::f(30, 1_000.0) }
 /// What a city of the rival whose victory must be denied is worth to the
 /// surge. See [`AdvancedAi::air_surge_denial_rival`].
-pub(crate) const AIR_SURGE_DENIAL_VALUE: f64 = 600.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_DENIAL_VALUE() -> f64 { crate::ai::knobs::f(25, 600.0) }
 /// Technologies from the Bomber within which the surge's own war is held
 /// against a stalled-war peace offer. See
 /// [`AdvancedAi::air_surge_holds_front`].
-pub(crate) const AIR_SURGE_FRONT_HOLD_TECHS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_FRONT_HOLD_TECHS() -> usize { crate::ai::knobs::z(27, 2) }
 /// How often the appointment re-reads the home situation, in standard turns.
-pub(crate) const AIR_SURGE_REVIEW_CADENCE: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_REVIEW_CADENCE() -> u32 { crate::ai::knobs::u(31, 5) }
 /// After a surge stands down, no new one is appointed for this many standard
 /// turns.
 ///
@@ -172,26 +206,40 @@ pub(crate) const AIR_SURGE_REVIEW_CADENCE: u32 = 5;
 /// immediately and re-recorded every turn. The abort census would then count
 /// hundreds of stand-downs for one situation, and the empire would hold its
 /// research and its queues for a wing it can never build.
-pub(crate) const AIR_SURGE_ABORT_COOLDOWN: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_ABORT_COOLDOWN() -> u32 { crate::ai::knobs::u(15, 15) }
 /// Consecutive reviews finding a threatened home city before the appointment
 /// stands down.
 pub(crate) const AIR_SURGE_RECOVERY_LIMIT: u8 = 2;
 /// What a claimed package item is worth against the ordinary production
 /// ranking. The values sat between the timed war's (since removed) breach
 /// element at 8_500 and its bodies at 8_000.
-pub(crate) const AIR_SURGE_AERODROME_VALUE: f64 = 8_400.0;
-pub(crate) const AIR_SURGE_BOMBER_VALUE: f64 = 8_200.0;
-pub(crate) const AIR_SURGE_BODY_VALUE: f64 = 7_900.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_AERODROME_VALUE() -> f64 { crate::ai::knobs::f(16, 8_400.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_BOMBER_VALUE() -> f64 { crate::ai::knobs::f(21, 8_200.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_BODY_VALUE() -> f64 { crate::ai::knobs::f(19, 7_900.0) }
 /// A city this many times slower than the empire's fastest at an airfield or
 /// a Bomber (plus [`AIR_SURGE_SLOW_SLACK`] turns) does not take that item:
 /// the fastest city is switched to it instead. See
 /// [`AdvancedAi::air_surge_fast_claim`].
-pub(crate) const AIR_SURGE_SLOW_FACTOR: f64 = 1.6;
-pub(crate) const AIR_SURGE_SLOW_SLACK: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_SLOW_FACTOR() -> f64 { crate::ai::knobs::f(33, 1.6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_SLOW_SLACK() -> f64 { crate::ai::knobs::f(34, 3.0) }
 /// Each still-missing member of the package is worth this much more than the
 /// last, so a city that can finish one now outbids a city that would start a
 /// second copy of what is already coming.
-pub(crate) const AIR_SURGE_SCARCITY_STEP: f64 = 250.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_SURGE_SCARCITY_STEP() -> f64 { crate::ai::knobs::f(32, 250.0) }
 
 /// Where the appointment has got to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -286,7 +334,7 @@ impl AirSurgeStatus {
 
     /// The initial escort that takes the city the wing empties.
     pub(crate) fn escort_ready(&self) -> bool {
-        self.bodies >= AIR_SURGE_LAUNCH_BODIES
+        self.bodies >= AIR_SURGE_LAUNCH_BODIES()
     }
 }
 
@@ -432,7 +480,7 @@ impl AdvancedAi {
         };
         plan.target_player == other
             && (self.air_surge_status.bombers > 0
-                || Self::air_surge_missing_techs(g, pid) <= AIR_SURGE_FRONT_HOLD_TECHS)
+                || Self::air_surge_missing_techs(g, pid) <= AIR_SURGE_FRONT_HOLD_TECHS())
     }
 
     /// How many technologies still stand between the empire and the Bomber.
@@ -554,7 +602,7 @@ impl AdvancedAi {
         match (cavalry, melee) {
             (Some(cav), Some(best))
                 if g.rules.units[cav].strength
-                    < g.rules.units[best].strength * AIR_SURGE_CAVALRY_FLOOR =>
+                    < g.rules.units[best].strength * AIR_SURGE_CAVALRY_FLOOR() =>
             {
                 let is_cavalry = matches!(
                     g.rules.units[best].promotion_class.as_str(),
@@ -636,7 +684,7 @@ impl AdvancedAi {
                 0.0,
                 0.0,
                 self.bombers_fly_on_a_small_stock,
-                AIR_WING_GROWN_BOMBERS,
+                AIR_WING_GROWN_BOMBERS(),
             );
         }
         if self.bombers_fly_on_a_small_stock {
@@ -663,7 +711,7 @@ impl AdvancedAi {
             extra_demand,
             resource_cost,
             small_stock,
-            AIR_SURGE_BOMBERS,
+            AIR_SURGE_BOMBERS(),
         )
     }
 
@@ -698,7 +746,7 @@ impl AdvancedAi {
             // what the income sustains is paid for out of the bank: its
             // training cost and its upkeep for the whole Aluminum grace
             // window, so the extra wing outlasts the campaign it is built for.
-            let grace = g.standard_duration(AIR_SURGE_ALUMINUM_GRACE) as f64;
+            let grace = g.standard_duration(AIR_SURGE_ALUMINUM_GRACE()) as f64;
             let per_extra = spec.resource_cost + spec.resource_maintenance * grace;
             let spare = g.strategic_stockpile(pid, resource) - resource_cost;
             let extra = if per_extra > f64::EPSILON && spare > 0.0 {
@@ -798,9 +846,9 @@ impl AdvancedAi {
     /// `bombers-fly-on-a-small-stock`.
     fn air_wing_stock_window(g: &Game, small_stock: bool) -> f64 {
         g.standard_duration(if small_stock {
-            AIR_WING_SMALL_STOCK_TURNS
+            AIR_WING_SMALL_STOCK_TURNS()
         } else {
-            AIR_SURGE_ALUMINUM_GRACE
+            AIR_SURGE_ALUMINUM_GRACE()
         }) as f64
     }
 
@@ -937,7 +985,7 @@ impl AdvancedAi {
         let denial = self.air_surge_denial_rival(g, pid);
         status.denial_elsewhere = denial.is_some_and(|rival| rival != plan.target_player);
         status.metal_grab_ready =
-            metal_grab && status.bodies >= AIR_SURGE_BODIES && !status.denial_elsewhere;
+            metal_grab && status.bodies >= AIR_SURGE_BODIES() && !status.denial_elsewhere;
         status
     }
 
@@ -1009,13 +1057,13 @@ impl AdvancedAi {
         {
             return false;
         }
-        let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE);
+        let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE());
         if g.turn.saturating_add(reserve) >= g.max_turns {
             return false;
         }
         // The homeland is asked about last: that weighs every enemy in sight
         // against every city, and most turns the technologies already say no.
-        if Self::air_surge_missing_techs(g, pid) > AIR_SURGE_TECH_HORIZON
+        if Self::air_surge_missing_techs(g, pid) > AIR_SURGE_TECH_HORIZON()
             || self.threatened_city(g, pid).is_some()
             || !self.air_surge_affordable(g, pid)
         {
@@ -1086,10 +1134,10 @@ impl AdvancedAi {
             (
                 usize::from(standing.0 == 0),
                 AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(standing.1),
-                AIR_SURGE_LAUNCH_BODIES.saturating_sub(standing.2),
+                AIR_SURGE_LAUNCH_BODIES().saturating_sub(standing.2),
             )
         } else {
-            (1, AIR_SURGE_LAUNCH_BOMBERS, AIR_SURGE_LAUNCH_BODIES)
+            (1, AIR_SURGE_LAUNCH_BOMBERS, AIR_SURGE_LAUNCH_BODIES())
         };
         let field_cost = Self::air_surge_field(g, pid)
             .map(|field| g.rules.districts[field].cost)
@@ -1153,7 +1201,7 @@ impl AdvancedAi {
     /// those and admits the games where the wing can genuinely fly.
     pub(crate) fn air_surge_affordable(&self, g: &Game, pid: usize) -> bool {
         let (research, production) = self.air_surge_launch_estimate(g, pid);
-        let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE);
+        let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE());
         g.turn
             .saturating_add(research)
             .saturating_add(production)
@@ -1318,11 +1366,11 @@ impl AdvancedAi {
         let near_core = g
             .player_city_ids(pid)
             .into_iter()
-            .any(|cid| g.wdist(g.cities[&cid].pos, city.pos) <= AIR_SURGE_CAPITAL_REACH);
+            .any(|cid| g.wdist(g.cities[&cid].pos, city.pos) <= AIR_SURGE_CAPITAL_REACH());
         // `is_capital` marks the founding capital for good, whoever holds it
         // now, and every one of them must be held for the victory.
         let capital = if city.is_capital && city.owner != pid && near_core {
-            AIR_SURGE_CAPITAL_VALUE
+            AIR_SURGE_CAPITAL_VALUE()
         } else {
             0.0
         };
@@ -1330,16 +1378,16 @@ impl AdvancedAi {
             .starved_metal
             .is_some_and(|metal| Self::air_surge_city_holds_metal(g, pid, city, metal))
         {
-            AIR_SURGE_METAL_CITY_VALUE
+            AIR_SURGE_METAL_CITY_VALUE()
         } else {
             0.0
         };
         let denial = if context.denial == Some(city.owner) {
-            AIR_SURGE_DENIAL_VALUE
+            AIR_SURGE_DENIAL_VALUE()
         } else {
             0.0
         };
-        ground - wall_terms * AIR_SURGE_WALL_DISCOUNT - capital - metal - denial
+        ground - wall_terms * AIR_SURGE_WALL_DISCOUNT() - capital - metal - denial
     }
 
     /// Whether the surge plays by Domination's rules: the seat's own lane, or
@@ -1379,7 +1427,7 @@ impl AdvancedAi {
         *self.air_surge_census.aborts.entry(reason).or_default() += 1;
         self.air_surge_cooldown_until = g
             .turn
-            .saturating_add(g.standard_duration(AIR_SURGE_ABORT_COOLDOWN));
+            .saturating_add(g.standard_duration(AIR_SURGE_ABORT_COOLDOWN()));
         if self.journal().wants(crate::reasoning::Level::Strategy) {
             think!(self.journal(), Military, Strategy, "Standing down the air surge"; "{reason}");
         }
@@ -1639,8 +1687,8 @@ impl AdvancedAi {
                 (plan.body_unit, plan.body_is_cavalry) =
                     self.air_resource_capture_body(g, pid, (plan.body_unit, plan.body_is_cavalry));
                 let status = self.air_surge_status(g, pid, &plan);
-                let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE);
-                let grace = g.standard_duration(AIR_SURGE_ALUMINUM_GRACE);
+                let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE());
+                let grace = g.standard_duration(AIR_SURGE_ALUMINUM_GRACE());
                 let fighting = plan.declared_turn.is_some() || plan.opened_at_war;
                 if !fighting && g.turn.saturating_add(reserve) >= g.max_turns {
                     self.record_air_surge_abort(g, "the surge slipped past the endgame reserve");
@@ -1660,7 +1708,7 @@ impl AdvancedAi {
                     self.record_air_surge_abort(g, "no Aluminum for the wing");
                     ended = true;
                 } else {
-                    let cadence = g.standard_duration(AIR_SURGE_REVIEW_CADENCE).max(1);
+                    let cadence = g.standard_duration(AIR_SURGE_REVIEW_CADENCE()).max(1);
                     if g.turn.saturating_sub(plan.last_reviewed_turn) >= cadence {
                         plan.last_reviewed_turn = g.turn;
                         if self.threatened_city(g, pid).is_some() {
@@ -1722,7 +1770,7 @@ impl AdvancedAi {
                            Self::air_surge_bomber(g, pid)
                                .map(|unit| plain(unit.as_str()))
                                .unwrap_or_else(|| "bomber".to_string()),
-                           AIR_SURGE_BODIES,
+                           AIR_SURGE_BODIES(),
                            plain(plan.body_unit.as_str()),
                            if plan.body_is_cavalry { "" } else { " (no cavalry available)" });
                 }
@@ -1817,7 +1865,7 @@ impl AdvancedAi {
                 .contains(&Name::new(AIR_SURGE_GOAL_TECH))
             && g.player_city_ids(pid).len() >= 2
             && Self::air_surge_bomber(g, pid).is_some()
-            && Self::air_surge_missing_techs(g, pid) <= AIR_SURGE_TECH_HORIZON
+            && Self::air_surge_missing_techs(g, pid) <= AIR_SURGE_TECH_HORIZON()
             && self.air_surge_affordable(g, pid)
     }
 
@@ -1914,8 +1962,8 @@ impl AdvancedAi {
                             && g.rules.is_passable(tile)
                             && (g.cities.values().any(|city| {
                                 city.owner == pid
-                                    && g.wdist_capped(city.pos, *pos, FRONTIER_LOYALTY_RADIUS)
-                                        <= FRONTIER_LOYALTY_RADIUS
+                                    && g.wdist_capped(city.pos, *pos, FRONTIER_LOYALTY_RADIUS())
+                                        <= FRONTIER_LOYALTY_RADIUS()
                             }) || self.settler_targets.iter().any(|(&uid, &site)| {
                                 g.wdist_capped(site, *pos, 3) <= 3
                                     && g.units.get(&uid).is_some_and(|unit| {
@@ -1924,11 +1972,11 @@ impl AdvancedAi {
                                             && g.wdist_capped(
                                                 unit.pos,
                                                 site,
-                                                FRONTIER_LOYALTY_RADIUS,
-                                            ) <= FRONTIER_LOYALTY_RADIUS
+                                                FRONTIER_LOYALTY_RADIUS(),
+                                            ) <= FRONTIER_LOYALTY_RADIUS()
                                     })
                                     && g.route_distance(uid, site, 0).is_some_and(|steps| {
-                                        steps <= FRONTIER_LOYALTY_RADIUS as usize
+                                        steps <= FRONTIER_LOYALTY_RADIUS() as usize
                                     })
                             }))
                     }
@@ -1982,7 +2030,7 @@ impl AdvancedAi {
             return (g
                 .turn
                 .saturating_add(research)
-                .saturating_add(g.standard_duration(AIR_SURGE_ENDGAME_RESERVE))
+                .saturating_add(g.standard_duration(AIR_SURGE_ENDGAME_RESERVE()))
                 < g.max_turns)
                 .then_some("industrialization");
         }
@@ -2303,7 +2351,7 @@ impl AdvancedAi {
                         && status.metal_ready
                         && status.bombers_committed < AIR_SURGE_LAUNCH_BOMBERS;
                     if status.aerodromes_committed == 1 || launch_base {
-                        return Some(AIR_SURGE_AERODROME_VALUE - turns * 8.0);
+                        return Some(AIR_SURGE_AERODROME_VALUE() - turns * 8.0);
                     }
                 }
                 Item::Unit { unit } | Item::Formation { unit, .. } => {
@@ -2432,21 +2480,21 @@ impl AdvancedAi {
                 // in the city that holds it and rebases from there at twice
                 // its movement.
                 (status.aerodromes_committed == 0)
-                    .then_some(AIR_SURGE_AERODROME_VALUE - turns * 8.0)
+                    .then_some(AIR_SURGE_AERODROME_VALUE() - turns * 8.0)
             }
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 if Self::air_surge_is_bomber(g, *unit) {
                     let missing = bomber_goal.saturating_sub(status.bombers_committed);
                     (missing > 0).then_some(
-                        AIR_SURGE_BOMBER_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64
+                        AIR_SURGE_BOMBER_VALUE() + AIR_SURGE_SCARCITY_STEP() * missing as f64
                             - turns * 8.0,
                     )
                 } else if (status.metal_ready || self.air_surge_metal_grab(g, pid, plan))
                     && Self::air_surge_body_ready_kind(g, pid, *unit, plan.body_unit)
                 {
-                    let missing = AIR_SURGE_BODIES.saturating_sub(status.bodies_committed);
+                    let missing = AIR_SURGE_BODIES().saturating_sub(status.bodies_committed);
                     (missing > 0).then_some(
-                        AIR_SURGE_BODY_VALUE + AIR_SURGE_SCARCITY_STEP * missing as f64
+                        AIR_SURGE_BODY_VALUE() + AIR_SURGE_SCARCITY_STEP() * missing as f64
                             - turns * 8.0,
                     )
                 } else {
@@ -2547,7 +2595,7 @@ impl AdvancedAi {
         let cost = g.item_remaining_cost_for_city(pid, cid, item);
         let here = cost / rate.max(0.1);
         let there = g.item_cost_for_city(pid, cid, item) / fastest.max(0.1);
-        here > there * AIR_SURGE_SLOW_FACTOR + AIR_SURGE_SLOW_SLACK
+        here > there * AIR_SURGE_SLOW_FACTOR() + AIR_SURGE_SLOW_SLACK()
     }
 
     /// Bogotá's first T9 Emperor Aerodrome went on one-metre lowland at t130,
@@ -2769,7 +2817,7 @@ impl AdvancedAi {
                 let city = &g.cities[&cid];
                 let recently_struck =
                     city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3;
-                let damaged = city.hp < super::CITY_MAX_HP
+                let damaged = city.hp < super::CITY_MAX_HP()
                     || (recently_struck && city.wall_hp < g.city_max_wall_hp(city));
                 let besieged = (self.base.garrison_under_fire
                     && self.base.besieged_city_item(g, pid, cid).is_some())
@@ -2791,9 +2839,9 @@ impl AdvancedAi {
         // A metal grab is taken by the ground package alone, so it trains
         // its bodies before any metal arrives.
         let wants_body = (status.metal_ready || self.air_surge_metal_grab(g, pid, &plan))
-            && status.bodies_committed < AIR_SURGE_BODIES;
+            && status.bodies_committed < AIR_SURGE_BODIES();
         let launch_wing_committed = status.bombers_committed >= AIR_SURGE_LAUNCH_BOMBERS;
-        let launch_escort_missing = status.bodies_committed < AIR_SURGE_LAUNCH_BODIES;
+        let launch_escort_missing = status.bodies_committed < AIR_SURGE_LAUNCH_BODIES();
         if !wants_field && !wants_bomber && !wants_body {
             return false;
         }
@@ -2981,8 +3029,8 @@ impl AdvancedAi {
                    build_turns,
                    self.air_surge_status.bombers, self.air_wing_bomber_goal(g, pid),
                    AIR_SURGE_LAUNCH_BOMBERS,
-                   self.air_surge_status.bodies, AIR_SURGE_BODIES,
-                   plain(plan.body_unit.as_str()), AIR_SURGE_LAUNCH_BODIES,
+                   self.air_surge_status.bodies, AIR_SURGE_BODIES(),
+                   plain(plan.body_unit.as_str()), AIR_SURGE_LAUNCH_BODIES(),
                    plan.phase.as_str());
         }
         self.air_surge_status = self.air_surge_status(g, pid, &plan);
@@ -3077,7 +3125,7 @@ impl AdvancedAi {
     /// [`AIR_SURGE_GROUND_RELEASE_RATIO`] times the target's, so the ground
     /// campaign need not wait for the wing.
     pub(crate) fn air_surge_ground_overwhelms(g: &Game, pid: usize, target: usize) -> bool {
-        g.military_power(pid) >= AIR_SURGE_GROUND_RELEASE_RATIO * g.military_power(target).max(1.0)
+        g.military_power(pid) >= AIR_SURGE_GROUND_RELEASE_RATIO() * g.military_power(target).max(1.0)
     }
 
     pub(crate) fn air_surge_opening(&mut self, g: &mut Game, pid: usize, target: usize) -> bool {

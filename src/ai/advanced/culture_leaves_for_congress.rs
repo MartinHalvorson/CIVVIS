@@ -27,7 +27,7 @@ impl AdvancedAi {
             return;
         }
         let clock = g.game_speed.turn_limit();
-        if !(FROM_PERCENT * clock..=UNTIL_PERCENT * clock).contains(&(100 * g.turn)) {
+        if !(FROM_PERCENT() * clock..=UNTIL_PERCENT() * clock).contains(&(100 * g.turn)) {
             return;
         }
         let ours = Self::empire_culture(g, pid);

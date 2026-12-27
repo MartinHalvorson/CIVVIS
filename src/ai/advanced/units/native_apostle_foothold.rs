@@ -5,9 +5,15 @@ use super::*;
 
 mod coverage;
 
-const RETARGET_DISTANCE: i32 = 9;
-const MAX_LOCAL_DISTANCE: i32 = 6;
-const MAX_LOCAL_CASTS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RETARGET_DISTANCE() -> i32 { crate::ai::knobs::i(1381, 9) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_LOCAL_DISTANCE() -> i32 { crate::ai::knobs::i(981, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_LOCAL_CASTS() -> u32 { crate::ai::knobs::u(980, 3) }
 
 /// Two nearby spreaders can each spend up to two charges while keeping a
 /// final charge for the existing escort or scouting policy. This estimates a
@@ -135,14 +141,14 @@ impl AdvancedAi {
         let current = unit.pos;
         let (spread, eviction) = Self::spreader_strength(g, uid);
         let missionary = unit.kind == "missionary";
-        let budget = (unit.charges as u32 - u32::from(missionary)).min(MAX_LOCAL_CASTS);
+        let budget = (unit.charges as u32 - u32::from(missionary)).min(MAX_LOCAL_CASTS());
         let _memo = g.query_memo();
         let (pair, needed, distance, cid, index) = ranked
             .enumerate()
             .filter_map(|(index, pos)| {
                 let distance = g.wdist(current, pos);
-                if distance > MAX_LOCAL_DISTANCE
-                    || (trip < RETARGET_DISTANCE && distance > 2)
+                if distance > MAX_LOCAL_DISTANCE()
+                    || (trip < RETARGET_DISTANCE() && distance > 2)
                     || !g.host_observed.contains(&pos)
                 {
                     return None;

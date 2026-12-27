@@ -89,28 +89,44 @@ use crate::think;
 /// uses to call a rival attackable at all.
 pub(crate) const COALITION_NEIGHBOUR_REACH: i32 = super::city_campaign::CAMPAIGN_REACH;
 /// A city-state this close to a city of the target is a front against it.
-pub(crate) const COALITION_CITY_STATE_RADIUS: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_CITY_STATE_RADIUS() -> i32 { crate::ai::knobs::i(318, 9) }
 /// Envoy score per tile of proximity inside the radius.
-pub(crate) const COALITION_CITY_STATE_PER_TILE: i64 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_CITY_STATE_PER_TILE() -> i64 { crate::ai::knobs::i6(317, 10) }
 /// Envoy score for unseating the target as suzerain: its client, our front.
-pub(crate) const COALITION_TARGET_CLIENT: i64 = 200;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_TARGET_CLIENT() -> i64 { crate::ai::knobs::i6(323, 200) }
 /// Envoy score for a city-state near the target that nobody holds.
-pub(crate) const COALITION_OPEN_CITY_STATE: i64 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_OPEN_CITY_STATE() -> i64 { crate::ai::knobs::i6(321, 60) }
 /// A neighbour who refused, or has not answered, is asked again after this.
-pub(crate) const COALITION_REASK_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_REASK_TURNS() -> u32 { crate::ai::knobs::u(322, 10) }
 /// The declaration is held this many turns at most for a joint-war answer.
 /// Every empire answers its incoming deals on its own turn, so one full
 /// round is enough; the second turn covers a partner seated before us.
-pub(crate) const COALITION_JOINT_WAR_PATIENCE: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_JOINT_WAR_PATIENCE() -> u32 { crate::ai::knobs::u(320, 2) }
 /// Alliance kinds in the order the coalition asks for them: military first.
 pub(crate) const COALITION_ALLIANCE_KINDS: [&str; 5] =
     ["military", "economic", "cultural", "religious", "research"];
 /// A neighbour not bound to the target by friendship or alliance can still
 /// join a joint war against it, and ranks this much higher as a partner.
-pub(crate) const COALITION_UNBOUND_BONUS: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_UNBOUND_BONUS() -> f64 { crate::ai::knobs::f(324, 60.0) }
 /// Our grievances against a neighbour above this and it is no partner (the
 /// stock alliance filter's ceiling).
-pub(crate) const COALITION_GRIEVANCE_CEILING: f64 = 75.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COALITION_GRIEVANCE_CEILING() -> f64 { crate::ai::knobs::f(319, 75.0) }
 
 /// The coalition being built for one target, carried from the turn the war
 /// desk first holds the target until the war starts or the target changes.
@@ -242,7 +258,7 @@ impl AdvancedAi {
             self.coalition
                 .as_ref()
                 .and_then(|c| c.alliance_asked.get(&partner))
-                .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS)
+                .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS())
         };
         let kind_taken = |who: usize, kind: &str| g.alliance_kind_taken(pid, who, kind);
         let free_kind = |partner: usize| {
@@ -268,7 +284,7 @@ impl AdvancedAi {
             let unbound = if g.are_friends(partner, target) || g.are_allied(partner, target) {
                 0.0
             } else {
-                COALITION_UNBOUND_BONUS
+                COALITION_UNBOUND_BONUS()
             };
             g.military_power(partner).min(250.0) * 0.25
                 + friendship
@@ -290,7 +306,7 @@ impl AdvancedAi {
                     && !self.alliance_refusal_barred(g, pid, *partner)
                     && !self.culture_leader_bars_pact(g, pid, *partner)
                     && !self.only_opposing_team(g, pid, *partner)
-                    && grievance(pid, *partner) < COALITION_GRIEVANCE_CEILING
+                    && grievance(pid, *partner) < COALITION_GRIEVANCE_CEILING()
                     && self.rival_victory_pressure(g, *partner).progress < 82
                     && (!self.coalition_before_war_2
                         || self.coalition_credible_partner(g, pid, *partner, target))
@@ -374,7 +390,7 @@ impl AdvancedAi {
         else {
             return 0;
         };
-        if near > COALITION_CITY_STATE_RADIUS {
+        if near > COALITION_CITY_STATE_RADIUS() {
             return 0;
         }
         let holder = g.suzerain_of(minor);
@@ -395,10 +411,10 @@ impl AdvancedAi {
             }
         }
         let proximity =
-            i64::from(COALITION_CITY_STATE_RADIUS + 1 - near) * COALITION_CITY_STATE_PER_TILE;
+            i64::from(COALITION_CITY_STATE_RADIUS() + 1 - near) * COALITION_CITY_STATE_PER_TILE();
         let side = match holder {
-            Some(leader) if leader == target => COALITION_TARGET_CLIENT,
-            None => COALITION_OPEN_CITY_STATE,
+            Some(leader) if leader == target => COALITION_TARGET_CLIENT(),
+            None => COALITION_OPEN_CITY_STATE(),
             _ => 0,
         };
         (proximity + side) / needed.max(1)
@@ -485,7 +501,7 @@ impl AdvancedAi {
                 // extending the wait.
                 return pending && turn == sent;
             }
-            if pending && turn < sent + COALITION_JOINT_WAR_PATIENCE {
+            if pending && turn < sent + COALITION_JOINT_WAR_PATIENCE() {
                 *g.players[pid]
                     .counters
                     .entry("coalition:held_declarations".to_string())
@@ -498,7 +514,7 @@ impl AdvancedAi {
                 }
                 return true;
             }
-            if turn < sent + COALITION_REASK_TURNS {
+            if turn < sent + COALITION_REASK_TURNS() {
                 return false;
             }
         }
@@ -512,7 +528,7 @@ impl AdvancedAi {
                         && !coalition
                             .joint_war_asked
                             .get(partner)
-                            .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS)
+                            .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS())
                         && !g.pending_deals.iter().any(|deal| {
                             deal.expires >= turn && deal.from == pid && deal.to == *partner
                         })

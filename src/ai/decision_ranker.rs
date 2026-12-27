@@ -31,6 +31,8 @@
 //! collection attach them explicitly through `AdvancedAi::set_city_site_ranker`,
 //! `AdvancedAi::set_war_decision_ranker`, and `AdvancedAi::set_early_prod_ranker`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use std::fs;
 use std::path::Path;
 
@@ -55,13 +57,17 @@ pub const WAR_DECISION_RANKER_SCHEMA: &str = "civvis-war-decision-ranker-v2";
 pub const EARLY_PROD_RANKER_SCHEMA: &str = "civvis-early-prod-ranker-v2";
 
 /// Inclusive upper raw turn bound for the early production queue domain (`1..=60`).
-pub const EARLY_PROD_MAX_TURN: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EARLY_PROD_MAX_TURN() -> u32 { crate::ai::knobs::u(542, 60) }
 
 /// Stack-allocated pool limit for allocation-free softmax ranking on the hot path.
 const STACK_POOL_CAP: usize = 64;
 
 /// Analytical lookahead horizon (in turns) for [`bounded_city_horizon_payoff`].
-pub const HORIZON_TURNS: usize = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn HORIZON_TURNS() -> usize { crate::ai::knobs::z(845, 40) }
 
 /// Number of fog-honest features per candidate city site.
 pub const FEATURE_COUNT: usize = 26;
@@ -511,7 +517,7 @@ pub fn bounded_city_horizon_payoff(
     best_campus_adj: f64,
     best_iz_adj: f64,
 ) -> f64 {
-    let delay = walk_turns.clamp(0.0, 20.0).round() as usize;
+    let delay = walk_turns.kclamp(0.0, 20.0).round() as usize;
     let housing = if fresh_water >= 0.9 {
         5.0
     } else if fresh_water >= 0.4 {
@@ -553,7 +559,7 @@ pub fn bounded_city_horizon_payoff(
         );
     }
 
-    for turn in 0..HORIZON_TURNS {
+    for turn in 0..HORIZON_TURNS() {
         if turn >= delay {
             let age = turn - delay;
             let mut worked_food = center_food;
@@ -977,7 +983,7 @@ pub fn extract_city_site_features_with_visibility(
         0.0
     };
 
-    let clamped_walk = walk_turns.clamp(0.0, 20.0);
+    let clamped_walk = walk_turns.kclamp(0.0, 20.0);
     let horizon_payoff = bounded_city_horizon_payoff(
         center_food,
         center_prod,
@@ -1003,46 +1009,46 @@ pub fn extract_city_site_features_with_visibility(
     let own_city_dist = if own_cities == 0 || nearest_own_dist == i32::MAX {
         0.0
     } else {
-        (nearest_own_dist as f64 / 12.0).clamp(0.0, 2.0)
+        (nearest_own_dist as f64 / 12.0).kclamp(0.0, 2.0)
     };
     let rival_city_proximity = if nearest_rival_dist == i32::MAX {
         0.0
     } else {
-        (1.0 - nearest_rival_dist as f64 / 12.0).clamp(0.0, 1.0)
+        (1.0 - nearest_rival_dist as f64 / 12.0).kclamp(0.0, 1.0)
     };
-    let foreign_border_pressure = (foreign_border_tiles as f64 / 12.0).clamp(0.0, 1.5);
-    let loyalty_balance = ((own_loyalty_pressure - rival_loyalty_pressure) / 50.0).clamp(-1.0, 1.0);
-    let visible_hostile_threat = (visible_threat / 100.0).clamp(0.0, 2.0);
-    let walk_norm = (clamped_walk / 10.0).clamp(0.0, 2.0);
+    let foreign_border_pressure = (foreign_border_tiles as f64 / 12.0).kclamp(0.0, 1.5);
+    let loyalty_balance = ((own_loyalty_pressure - rival_loyalty_pressure) / 50.0).kclamp(-1.0, 1.0);
+    let visible_hostile_threat = (visible_threat / 100.0).kclamp(0.0, 2.0);
+    let walk_norm = (clamped_walk / 10.0).kclamp(0.0, 2.0);
     let is_capital = if own_cities == 0 { 1.0 } else { 0.0 };
-    let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).clamp(0.0, 1.0);
+    let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).kclamp(0.0, 1.0);
 
-    let norm_ring1_prod = (ring1_top3_prod / 4.0).clamp(0.0, 2.0);
+    let norm_ring1_prod = (ring1_top3_prod / 4.0).kclamp(0.0, 2.0);
     let defensibility =
-        (0.5 * on_hills + 0.3 * shield_ring1_share + 0.2 * river_edges).clamp(0.0, 1.0);
+        (0.5 * on_hills + 0.3 * shield_ring1_share + 0.2 * river_edges).kclamp(0.0, 1.0);
     let ix_capital_walk = is_capital * walk_norm;
     let ix_border_exposed = foreign_border_pressure * (1.0 - defensibility);
     let ix_early_growth = (1.0 - turn_fraction) * fresh_water * norm_ring1_prod;
 
     CitySiteFeatures {
         values: [
-            (heuristic_score / 100.0).clamp(-5.0, 5.0),
-            (horizon_payoff / 250.0).clamp(0.0, 4.0),
-            (center_food / 4.0).clamp(0.0, 2.0),
-            (center_prod / 4.0).clamp(0.0, 2.0),
-            (ring1_top3_food / 4.0).clamp(0.0, 2.0),
+            (heuristic_score / 100.0).kclamp(-5.0, 5.0),
+            (horizon_payoff / 250.0).kclamp(0.0, 4.0),
+            (center_food / 4.0).kclamp(0.0, 2.0),
+            (center_prod / 4.0).kclamp(0.0, 2.0),
+            (ring1_top3_food / 4.0).kclamp(0.0, 2.0),
             norm_ring1_prod,
-            (ring2_top6_yield / 6.0).clamp(0.0, 2.0),
+            (ring2_top6_yield / 6.0).kclamp(0.0, 2.0),
             fresh_water,
             if is_coastal { 1.0 } else { 0.0 },
             on_hills,
             river_edges,
             rough_ring1_share,
             shield_ring1_share,
-            (best_campus_adj / 5.0).clamp(0.0, 2.0),
-            (best_iz_adj / 5.0).clamp(0.0, 2.0),
-            (luxury_count as f64 / 3.0).clamp(0.0, 1.0),
-            (strategic_bonus_count as f64 / 4.0).clamp(0.0, 1.0),
+            (best_campus_adj / 5.0).kclamp(0.0, 2.0),
+            (best_iz_adj / 5.0).kclamp(0.0, 2.0),
+            (luxury_count as f64 / 3.0).kclamp(0.0, 1.0),
+            (strategic_bonus_count as f64 / 4.0).kclamp(0.0, 1.0),
             walk_norm,
             own_city_dist,
             foreign_border_pressure,
@@ -1325,11 +1331,11 @@ pub fn extract_war_target_features_with_visibility(
     // 1. Public HUD military power & scoreboard ratio.
     let own_power = g.military_power(pid).max(0.0);
     let rival_power = g.military_power(target).max(0.0);
-    let ln_power_ratio = libm::log((own_power + 10.0) / (rival_power + 10.0)).clamp(-2.5, 2.5);
+    let ln_power_ratio = libm::log((own_power + 10.0) / (rival_power + 10.0)).kclamp(-2.5, 2.5);
 
     let own_score = g.score(pid).max(0) as f64;
     let target_score = g.score(target).max(0) as f64;
-    let score_ratio_ln = libm::log((own_score + 20.0) / (target_score + 20.0)).clamp(-2.0, 2.0);
+    let score_ratio_ln = libm::log((own_score + 20.0) / (target_score + 20.0)).kclamp(-2.0, 2.0);
 
     // 2. Own cities and explored rival cities (fog-honest geometry & defense).
     let own_city_positions: Vec<Pos> = g
@@ -1395,10 +1401,10 @@ pub fn extract_war_target_features_with_visibility(
     let nearest_city_proximity = if nearest_city_dist == i32::MAX {
         0.0
     } else {
-        (1.0 - nearest_city_dist as f64 / 20.0).clamp(0.0, 1.0)
+        (1.0 - nearest_city_dist as f64 / 20.0).kclamp(0.0, 1.0)
     };
     let border_contact_share = if own_cities > 0 {
-        (border_contact_own as f64 / own_cities as f64).clamp(0.0, 1.0)
+        (border_contact_own as f64 / own_cities as f64).kclamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -1468,14 +1474,14 @@ pub fn extract_war_target_features_with_visibility(
     }
 
     let ln_visible_front_ratio =
-        libm::log((own_staged_mil + 15.0) / (visible_rival_front + 15.0)).clamp(-2.5, 2.5);
+        libm::log((own_staged_mil + 15.0) / (visible_rival_front + 15.0)).kclamp(-2.5, 2.5);
     let staged_force_share = if own_total_mil > 0.0 {
-        (own_staged_mil / own_total_mil).clamp(0.0, 1.0)
+        (own_staged_mil / own_total_mil).kclamp(0.0, 1.0)
     } else {
         0.0
     };
-    let target_city_defense_gap = ((target_defense - own_best_attacker) / 30.0).clamp(-1.5, 1.5);
-    let own_siege_readiness = (own_siege_score / 3.0).clamp(0.0, 1.5);
+    let target_city_defense_gap = ((target_defense - own_best_attacker) / 30.0).kclamp(-1.5, 1.5);
+    let own_siege_readiness = (own_siege_score / 3.0).kclamp(0.0, 1.5);
 
     // 4. Active wars (ours and target's wars against OTHER met majors).
     let mut own_active_wars = 0usize;
@@ -1491,8 +1497,8 @@ pub fn extract_war_target_features_with_visibility(
             target_active_wars += 1;
         }
     }
-    let own_active_major_wars = (own_active_wars as f64 / 3.0).clamp(0.0, 2.0);
-    let target_active_major_wars = (target_active_wars as f64 / 3.0).clamp(0.0, 2.0);
+    let own_active_major_wars = (own_active_wars as f64 / 3.0).kclamp(0.0, 2.0);
+    let target_active_major_wars = (target_active_wars as f64 / 3.0).kclamp(0.0, 2.0);
 
     // 5. Economy, tech lead, and public victory progress.
     let own_techs = player.techs.len() as f64;
@@ -1507,15 +1513,15 @@ pub fn extract_war_target_features_with_visibility(
                 0
             }
         }) as f64;
-    let tech_lead = ((own_techs - target_techs) / 15.0).clamp(-2.0, 2.0);
+    let tech_lead = ((own_techs - target_techs) / 15.0).kclamp(-2.0, 2.0);
 
     let own_prod_pt: f64 = g
         .player_city_ids(pid)
         .into_iter()
         .map(|cid| g.city_yields(cid).production)
         .sum();
-    let own_economy_strength = (own_prod_pt / 100.0).clamp(0.0, 2.0) * 0.6
-        + (player.gold.max(0.0) / 500.0).clamp(0.0, 2.0) * 0.4;
+    let own_economy_strength = (own_prod_pt / 100.0).kclamp(0.0, 2.0) * 0.6
+        + (player.gold.max(0.0) / 500.0).kclamp(0.0, 2.0) * 0.4;
 
     let sci_progress = g
         .observed_public_empire_stats
@@ -1523,10 +1529,10 @@ pub fn extract_war_target_features_with_visibility(
         .and_then(|s| {
             let pts = s.science_victory_points?;
             let need = s.science_victory_points_needed?.max(1.0);
-            Some((pts / need).clamp(0.0, 1.0))
+            Some((pts / need).kclamp(0.0, 1.0))
         })
-        .unwrap_or_else(|| (target_player.science_projects.len() as f64 / 5.0).clamp(0.0, 1.0));
-    let diplo_progress = (target_player.dvp as f64 / 20.0).clamp(0.0, 1.0);
+        .unwrap_or_else(|| (target_player.science_projects.len() as f64 / 5.0).kclamp(0.0, 1.0));
+    let diplo_progress = (target_player.dvp as f64 / 20.0).kclamp(0.0, 1.0);
     let culture_progress = g
         .observed_public_empire_stats
         .get(&target)
@@ -1539,7 +1545,7 @@ pub fn extract_war_target_features_with_visibility(
                 .filter_map(|(_, st)| st.domestic_tourists)
                 .max()
                 .unwrap_or(0) as f64;
-            Some((foreign / (max_dom + 1.0)).clamp(0.0, 1.0))
+            Some((foreign / (max_dom + 1.0)).kclamp(0.0, 1.0))
         })
         .unwrap_or(0.0);
     let target_victory_threat = sci_progress.max(diplo_progress).max(culture_progress);
@@ -1571,9 +1577,9 @@ pub fn extract_war_target_features_with_visibility(
         observed_hostility
     };
 
-    let own_cities_norm = (own_cities as f64 / 8.0).clamp(0.0, 2.0);
-    let target_known_cities = (explored_target_cities as f64 / 8.0).clamp(0.0, 2.0);
-    let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).clamp(0.0, 1.0);
+    let own_cities_norm = (own_cities as f64 / 8.0).kclamp(0.0, 2.0);
+    let target_known_cities = (explored_target_cities as f64 / 8.0).kclamp(0.0, 2.0);
+    let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).kclamp(0.0, 1.0);
     let ix_power_x_proximity = ln_power_ratio * nearest_city_proximity;
     let ix_power_x_unwalled =
         ln_power_ratio * (1.0 - target_wall_tier) - 0.5 * own_active_major_wars;
@@ -1906,7 +1912,7 @@ impl EarlyProdContext {
         }
         let own_power = public_hud_military_power(g, pid, pid, &is_visible);
         let ln_military_power_ratio = if max_met_rival_power > 0.0 {
-            libm::log((own_power + 10.0) / (max_met_rival_power + 10.0)).clamp(-2.5, 2.5)
+            libm::log((own_power + 10.0) / (max_met_rival_power + 10.0)).kclamp(-2.5, 2.5)
         } else {
             0.0
         };
@@ -1942,21 +1948,21 @@ impl EarlyProdContext {
         });
         let worker_tile_pressure = (unimproved_score
             / ((city.pop.max(1) as f64 + 1.0) * (1.0 + own_builders as f64)))
-            .clamp(0.0, 2.0);
+            .kclamp(0.0, 2.0);
 
         Self {
-            turn_norm: (g.turn as f64 / EARLY_PROD_MAX_TURN as f64).clamp(0.0, 1.5),
-            own_cities_norm: (own_city_positions.len() as f64 / 6.0).clamp(0.0, 2.0),
+            turn_norm: (g.turn as f64 / EARLY_PROD_MAX_TURN() as f64).kclamp(0.0, 1.5),
+            own_cities_norm: (own_city_positions.len() as f64 / 6.0).kclamp(0.0, 2.0),
             is_capital: if city.is_capital { 1.0 } else { 0.0 },
-            city_pop_norm: (city.pop.max(1) as f64 / 8.0).clamp(0.0, 2.0),
-            visible_enemy_near_city: (enemy_near_city / 100.0).clamp(0.0, 2.5),
-            visible_enemy_near_empire: (enemy_near_empire / 150.0).clamp(0.0, 2.5),
+            city_pop_norm: (city.pop.max(1) as f64 / 8.0).kclamp(0.0, 2.0),
+            visible_enemy_near_city: (enemy_near_city / 100.0).kclamp(0.0, 2.5),
+            visible_enemy_near_empire: (enemy_near_empire / 150.0).kclamp(0.0, 2.5),
             nearest_foreign_city_prox: if nearest_foreign_dist == i32::MAX {
                 0.0
             } else {
-                (1.0 - nearest_foreign_dist as f64 / 16.0).clamp(0.0, 1.0)
+                (1.0 - nearest_foreign_dist as f64 / 16.0).kclamp(0.0, 1.0)
             },
-            active_major_wars: (active_wars as f64 / 3.0).clamp(0.0, 1.5),
+            active_major_wars: (active_wars as f64 / 3.0).kclamp(0.0, 1.5),
             ln_military_power_ratio,
             city_has_walls: if g.city_max_wall_hp(city) > 0 {
                 1.0
@@ -1964,7 +1970,7 @@ impl EarlyProdContext {
                 0.0
             },
             city_infra_density: ((city.districts.len() + city.buildings.len()) as f64 / 6.0)
-                .clamp(0.0, 2.0),
+                .kclamp(0.0, 2.0),
             worker_tile_pressure,
         }
     }
@@ -2045,27 +2051,27 @@ pub fn extract_early_prod_features_with_context(
 
     let remaining_cost = g.item_remaining_cost_for_city(pid, cid, item).max(0.0);
     let city_prod = g.city_production_for_item(cid, item).max(1.0);
-    let turns_to_complete = ((remaining_cost / city_prod) / 15.0).clamp(0.0, 2.0);
-    let item_cost_norm = (remaining_cost / 120.0).clamp(0.0, 2.5);
+    let turns_to_complete = ((remaining_cost / city_prod) / 15.0).kclamp(0.0, 2.0);
+    let item_cost_norm = (remaining_cost / 120.0).kclamp(0.0, 2.5);
 
     let war_pressure = ctx.active_major_wars.min(1.0);
     let threat_local =
         (ctx.visible_enemy_near_city + 0.75 * war_pressure + 0.5 * ctx.nearest_foreign_city_prox)
-            .clamp(0.0, 2.5);
+            .kclamp(0.0, 2.5);
     let threat_empire = (ctx.visible_enemy_near_empire
         + 0.75 * war_pressure
         + 0.5 * (-ctx.ln_military_power_ratio).max(0.0))
-    .clamp(0.0, 2.5);
+    .kclamp(0.0, 2.5);
     let peace_safe = ((1.0 - war_pressure)
-        * (1.0 - (ctx.visible_enemy_near_empire / 1.5).clamp(0.0, 1.0)))
-    .clamp(0.0, 1.0);
-    let low_infra = (1.0 - (ctx.city_infra_density / 1.5).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        * (1.0 - (ctx.visible_enemy_near_empire / 1.5).kclamp(0.0, 1.0)))
+    .kclamp(0.0, 1.0);
+    let low_infra = (1.0 - (ctx.city_infra_density / 1.5).kclamp(0.0, 1.0)).kclamp(0.0, 1.0);
 
     let ix_walls_x_threat = bucket_walls * threat_local * (1.0 - ctx.city_has_walls);
     let ix_walls_x_frontier =
         bucket_walls * ctx.nearest_foreign_city_prox * (1.0 - ctx.city_has_walls);
     let ix_military_x_threat = bucket_military * threat_empire;
-    let ix_military_x_power_gap = bucket_military * (-ctx.ln_military_power_ratio).clamp(-1.5, 2.0);
+    let ix_military_x_power_gap = bucket_military * (-ctx.ln_military_power_ratio).kclamp(-1.5, 2.0);
     let ix_military_x_early = bucket_military * (1.0 - ctx.turn_norm.min(1.0));
     let ix_settler_x_safe_early =
         bucket_settler * peace_safe * (1.0 - ctx.own_cities_norm.min(1.0));

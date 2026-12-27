@@ -2,10 +2,18 @@
 
 use super::*;
 
-const FIRST_CAMPUS_CITIES: usize = 4;
-const CAMPUS_DEBT_RATIO: f64 = 1.5;
-const MAX_NATIVE_CAMPUS_TURNS: f64 = 8.0;
-const CAMPUS_BEFORE_SETTLER_TURNS: f64 = 7.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIRST_CAMPUS_CITIES() -> usize { crate::ai::knobs::z(694, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAMPUS_DEBT_RATIO() -> f64 { crate::ai::knobs::f(208, 1.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_NATIVE_CAMPUS_TURNS() -> f64 { crate::ai::knobs::f(985, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAMPUS_BEFORE_SETTLER_TURNS() -> f64 { crate::ai::knobs::f(206, 7.0) }
 const RESEARCH_PAYBACK_TURNS: i64 = 32;
 
 #[derive(Default)]
@@ -55,7 +63,7 @@ impl AdvancedAi {
             return NativeDuelFirstCampusQueues::default();
         };
         let cities = g.player_city_ids(pid);
-        if cities.len() < FIRST_CAMPUS_CITIES
+        if cities.len() < FIRST_CAMPUS_CITIES()
             || !g.has_met(pid, rival.id)
             || g.is_at_war(pid, rival.id)
             || !g.observed_yield_adjustments.contains_key(&rival.id)
@@ -89,7 +97,7 @@ impl AdvancedAi {
         if !ours.is_finite()
             || ours <= 0.0
             || !theirs.is_finite()
-            || theirs < ours * CAMPUS_DEBT_RATIO
+            || theirs < ours * CAMPUS_DEBT_RATIO()
         {
             return NativeDuelFirstCampusQueues::default();
         }
@@ -108,7 +116,7 @@ impl AdvancedAi {
                         return None;
                     }
                     let turns = g.host_production_turns(cid, item)?;
-                    (turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
+                    (turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS())
                         .then_some((turns, cid, item.clone()))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
@@ -178,7 +186,7 @@ impl AdvancedAi {
             && head == &Self::early_settler_item()
             && g.item_invested_production(cid, head) == 0.0
             && campus_turns.is_finite()
-            && (0.0 < campus_turns && campus_turns <= CAMPUS_BEFORE_SETTLER_TURNS)
+            && (0.0 < campus_turns && campus_turns <= CAMPUS_BEFORE_SETTLER_TURNS())
             && g.host_production_turns(cid, head)
                 .is_some_and(|turns| turns.is_finite() && turns > 2.0 && turns > campus_turns)
             && Self::early_settler_census(g, pid).0 > 0
@@ -253,9 +261,9 @@ impl AdvancedAi {
                     return None;
                 }
                 let item =
-                    BasicAi::first_campus_item_with_budget(g, pid, cid, MAX_NATIVE_CAMPUS_TURNS)?;
+                    BasicAi::first_campus_item_with_budget(g, pid, cid, MAX_NATIVE_CAMPUS_TURNS())?;
                 let turns = g.host_production_turns(cid, &item)?;
-                ((turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
+                ((turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS())
                     && (monument
                         || (self
                             .native_duel_first_campus_defers_settler(g, pid, cid, head, turns)

@@ -71,7 +71,7 @@ impl AdvancedAi {
             .map(|cid| &g.cities[cid])
             .find(|city| city.is_capital && city.original_owner == pid)?;
         if plan.threatened_city == Some(city.id)
-            || city.hp < CITY_MAX_HP
+            || city.hp < CITY_MAX_HP()
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || city.queue.first().is_some_and(|item| {
                 !Self::unpaid_foundation_yields_to_builder(g, city.id, item, 0.0)
@@ -366,7 +366,7 @@ impl AdvancedAi {
             return false;
         }
         let city = &g.cities[&cid];
-        if city.hp < CITY_MAX_HP
+        if city.hp < CITY_MAX_HP()
             || city.wall_hp < 100
             || city.wall_hp < g.city_max_wall_hp(city)
             || !g

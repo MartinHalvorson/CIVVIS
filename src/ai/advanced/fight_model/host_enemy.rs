@@ -9,6 +9,8 @@
 //! reads that document back, so a refit that changes one and not the other
 //! fails. The tables are plain data and need no gene.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 /// The four kinds of land fighter the fit tells apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum HostClass {
@@ -33,7 +35,9 @@ pub enum Owner {
 
 /// P(strike) is a logistic: `STRIKE_INTERCEPT` plus one term from each table,
 /// the first entry of each being the reference level.
-pub const STRIKE_INTERCEPT: f32 = -4.1300;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STRIKE_INTERCEPT() -> f32 { crate::ai::knobs::f32k(1703, -4.1300) }
 /// By [`HostClass`].
 pub const STRIKE_CLASS: [f32; 4] = [0.0000, 0.4178, -0.0926, 0.0615];
 /// By [`Owner`].
@@ -70,9 +74,15 @@ pub const ADVANCE: [[f32; 4]; 2] = [
 /// The plain rate at which a visible at-war enemy unit with one of ours in
 /// reach struck one of ours on its turn, by owner: the summary rows of
 /// `docs/HOST_ENEMY_MODEL.md`, which the tests below hold these to.
-pub const STRIKE_RATE_MAJOR: f32 = 0.2047;
-pub const STRIKE_RATE_CITY_STATE: f32 = 0.3138;
-pub const STRIKE_RATE_BARBARIAN: f32 = 0.2804;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STRIKE_RATE_MAJOR() -> f32 { crate::ai::knobs::f32k(1706, 0.2047) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STRIKE_RATE_CITY_STATE() -> f32 { crate::ai::knobs::f32k(1705, 0.3138) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STRIKE_RATE_BARBARIAN() -> f32 { crate::ai::knobs::f32k(1704, 0.2804) }
 
 /// What the strike decision is read from, each computable on the
 /// own board.
@@ -116,13 +126,13 @@ fn edge_band(edge: f32) -> usize {
 
 /// The chance the host's unit strikes one of ours this turn.
 pub fn strike_probability(f: &StrikeFeatures) -> f32 {
-    let z = STRIKE_INTERCEPT
+    let z = STRIKE_INTERCEPT()
         + STRIKE_CLASS[f.class as usize]
         + STRIKE_OWNER[f.owner as usize]
         + STRIKE_HP[hp_band(f.hp)]
         + STRIKE_HOME[f.home as usize]
         + STRIKE_EDGE[edge_band(f.edge)]
-        + STRIKE_TARGETS[f.targets.clamp(1, 3) - 1]
+        + STRIKE_TARGETS[f.targets.kclamp(1, 3) - 1]
         + STRIKE_STILL[f.still as usize];
     1.0 / (1.0 + crate::math::exp_f32(-z))
 }
@@ -205,7 +215,7 @@ mod tests {
 
     #[test]
     fn the_tables_are_the_documents_tables() {
-        close(STRIKE_INTERCEPT, doc_value("intercept"), "intercept");
+        close(STRIKE_INTERCEPT(), doc_value("intercept"), "intercept");
         let factors: [(&str, &[&str], &[f32]); 7] = [
             (
                 "class",
@@ -251,9 +261,9 @@ mod tests {
             }
         }
         for (owner, value) in [
-            ("major", STRIKE_RATE_MAJOR),
-            ("city_state", STRIKE_RATE_CITY_STATE),
-            ("barbarian", STRIKE_RATE_BARBARIAN),
+            ("major", STRIKE_RATE_MAJOR()),
+            ("city_state", STRIKE_RATE_CITY_STATE()),
+            ("barbarian", STRIKE_RATE_BARBARIAN()),
         ] {
             let row = doc_row(owner);
             close(value, *row.last().unwrap(), owner);
@@ -291,7 +301,7 @@ mod tests {
             ..still
         };
         assert!(strike_probability(&best) < 0.8);
-        const { assert!(STRIKE_RATE_MAJOR < STRIKE_RATE_BARBARIAN) };
+        const { assert!(STRIKE_RATE_MAJOR() < STRIKE_RATE_BARBARIAN()) };
     }
 
     #[test]

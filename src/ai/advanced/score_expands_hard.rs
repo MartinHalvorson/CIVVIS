@@ -105,7 +105,9 @@ use super::*;
 /// A charted rival major's city this near one of ours makes it a frontier
 /// city: past the band turn its queue is left to the stock rules, so the
 /// garrison and the deterrent are not held behind a Settler.
-pub(crate) const SCORE_EXPANDS_FRONTIER_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_EXPANDS_FRONTIER_TILES() -> i32 { crate::ai::knobs::i(1480, 8) }
 
 impl AdvancedAi {
     /// Whether a city at `pos` stands within [`SCORE_EXPANDS_FRONTIER_TILES`]
@@ -113,7 +115,7 @@ impl AdvancedAi {
     pub(super) fn score_expands_on_the_frontier(g: &Game, rival_cities: &[Pos], pos: Pos) -> bool {
         rival_cities
             .iter()
-            .any(|rival| g.wdist(*rival, pos) <= SCORE_EXPANDS_FRONTIER_TILES)
+            .any(|rival| g.wdist(*rival, pos) <= SCORE_EXPANDS_FRONTIER_TILES())
     }
 }
 

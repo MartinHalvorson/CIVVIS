@@ -49,7 +49,9 @@ use super::*;
 
 /// Turns since the pad city was last attacked under which the hold leaves the
 /// queue to the defence. The Spy claim's memory.
-pub(super) const PAD_HOLD_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PAD_HOLD_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1164, 4) }
 
 impl AdvancedAi {
     /// Whether `cid` carries a first pad that the Spy trainers leave alone.
@@ -168,7 +170,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             let displaced = city.queue.first().cloned();
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY();
             let finishing = displaced.as_ref().is_some_and(|head| {
                 g.host_production_turns(cid, head)
                     .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
@@ -283,7 +285,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             if plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY)
+                    && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY())
             {
                 continue;
             }

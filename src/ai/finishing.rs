@@ -1,4 +1,6 @@
 //! Shared tactical finishing pass used by native and externally executed players.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use crate::game::Action;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -851,7 +853,7 @@ fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
     // Roll before rounding and clamping, like `game::damage`. Scaling its
     // already-clamped mean turns some guaranteed kills into an 80-HP floor.
     let damage = crate::game::blow_centre(att, def) * roll;
-    (damage.round() as i32).clamp(1, 100)
+    (damage.round() as i32).kclamp(1, 100)
 }
 
 mod native_capital_wall_finish;

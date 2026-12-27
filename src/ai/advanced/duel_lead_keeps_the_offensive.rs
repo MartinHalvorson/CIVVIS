@@ -64,7 +64,9 @@ use super::*;
 /// Our army over the one rival's from which a threatened city no longer
 /// pulls a two-civilization war into Recovery. The same 1.25 at which the
 /// power-gap arm of `assess` already stops calling a war lost.
-pub(super) const DUEL_LEAD_POWER_RATIO: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DUEL_LEAD_POWER_RATIO() -> f64 { crate::ai::knobs::f(515, 1.25) }
 
 /// Whether `pid` plays in a two-civilization world: the roster holds exactly
 /// two majors, alive or not, and `pid` is one of them.
@@ -86,7 +88,7 @@ impl AdvancedAi {
     ) -> bool {
         self.duel_lead_keeps_the_offensive
             && two_major_world(g, pid)
-            && my_power >= DUEL_LEAD_POWER_RATIO * opponent_power.max(1.0)
+            && my_power >= DUEL_LEAD_POWER_RATIO() * opponent_power.max(1.0)
     }
 }
 

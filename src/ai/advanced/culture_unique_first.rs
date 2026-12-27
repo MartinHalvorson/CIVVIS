@@ -53,11 +53,15 @@ use crate::think;
 
 /// Policy slots the government must hold before the unlock goes first: the
 /// tier-2 rung. A four-slot government still climbs to it.
-pub(super) const UNIQUE_FIRST_SLOTS: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_FIRST_SLOTS() -> i64 { crate::ai::knobs::i6(1779, 6) }
 
 /// How long before the unlock civic completes, in standard turns, the
 /// Builders are queued: a Builder takes two to four Online turns to build.
-pub(super) const UNIQUE_BUILDER_LEAD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_BUILDER_LEAD() -> u32 { crate::ai::knobs::u(1777, 10) }
 
 /// The civic whose prerequisite closure is the road.
 const ROAD_GOAL: &str = "cold_war";
@@ -155,7 +159,7 @@ impl AdvancedAi {
         }
         let slots = g.gov_slots(pid);
         let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
-        (capacity >= UNIQUE_FIRST_SLOTS).then_some(civic.as_str())
+        (capacity >= UNIQUE_FIRST_SLOTS()).then_some(civic.as_str())
     }
 
     /// See the module: one Builder a turn while charges fall short of the
@@ -188,7 +192,7 @@ impl AdvancedAi {
             }
             let left = (g.civic_cost(civic.as_str()) - player.civic_progress).max(0.0)
                 / Self::research_rate(g, pid, false);
-            if left > g.standard_duration(UNIQUE_BUILDER_LEAD) as f64 {
+            if left > g.standard_duration(UNIQUE_BUILDER_LEAD()) as f64 {
                 return;
             }
         }

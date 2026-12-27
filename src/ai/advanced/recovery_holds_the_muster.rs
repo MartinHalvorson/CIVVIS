@@ -41,7 +41,9 @@ use std::sync::Arc;
 /// Turns a Recovery reading holds the muster: the reading's own turn and
 /// the next two, so a plan that flips to its lane for a turn or two between
 /// Recovery readings does not send the army back out.
-pub(crate) const HOLD_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLD_TURNS() -> u32 { crate::ai::knobs::u(829, 3) }
 
 /// A falling city's health ceiling: walls gone and at most half of its 200.
 const FALLING_CITY_HP: i32 = 100;
@@ -356,7 +358,7 @@ impl AdvancedAi {
             && !g.is_arena()
             && self
                 .recovery_muster_held_turn
-                .is_some_and(|turn| g.turn >= turn && g.turn - turn < HOLD_TURNS)
+                .is_some_and(|turn| g.turn >= turn && g.turn - turn < HOLD_TURNS())
     }
 
     /// Whether the siege of `cid` is held this turn: the muster is held and

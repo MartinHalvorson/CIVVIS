@@ -11,7 +11,9 @@
 use super::*;
 use crate::game::{CongressResolution, DIPLOMATIC_VICTORY_POINTS};
 
-const MATCH_POINT_VOTE_CAP: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MATCH_POINT_VOTE_CAP() -> u32 { crate::ai::knobs::u(963, 6) }
 
 impl AdvancedAi {
     /// The winning target can take two points from World Leader plus one
@@ -67,7 +69,7 @@ impl AdvancedAi {
             }
             Self::votes_against_the_finish(g, leader.id, world).min(affordable)
         } else {
-            affordable.min(MATCH_POINT_VOTE_CAP)
+            affordable.min(MATCH_POINT_VOTE_CAP())
         };
         if !world.choices.contains(&choice) || votes < 2 {
             return;

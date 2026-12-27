@@ -37,10 +37,14 @@ use crate::game::Game;
 use crate::think;
 
 /// Turns one promise of a capture may keep the war.
-pub(super) const LANDING_PATIENCE: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LANDING_PATIENCE() -> u32 { crate::ai::knobs::u(883, 12) }
 /// Turns a promise outlives the last forecast that made it. One silent for
 /// longer no longer keeps the war, and the next starts a new promise.
-const LANDING_GAP: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LANDING_GAP() -> u32 { crate::ai::knobs::u(882, 5) }
 
 /// The turns the forecast has sent the train at one city.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +60,7 @@ impl AdvancedAi {
             first: turn,
             last: turn,
         });
-        if run.last + LANDING_GAP < turn {
+        if run.last + LANDING_GAP() < turn {
             run.first = turn;
         }
         run.last = turn;
@@ -74,9 +78,9 @@ impl AdvancedAi {
         self.siege_forecast_lands.iter().find_map(|(pos, run)| {
             let city = g.city_at(*pos)?;
             (g.cities[&city].owner == rival
-                && run.last + LANDING_GAP >= g.turn
+                && run.last + LANDING_GAP() >= g.turn
                 && !self.forecast_stood_down_at(g, *pos)
-                && g.turn.saturating_sub(run.first) < LANDING_PATIENCE)
+                && g.turn.saturating_sub(run.first) < LANDING_PATIENCE())
                 .then_some((city, run.first))
         })
     }

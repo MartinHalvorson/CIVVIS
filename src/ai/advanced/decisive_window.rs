@@ -62,7 +62,9 @@ use std::collections::BTreeSet;
 
 /// Standard-speed turn before which the window never takes the research slot:
 /// the ancient opening has its own archery/conquest research.
-pub(super) const DECISIVE_WINDOW_OPENS: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECISIVE_WINDOW_OPENS() -> u32 { crate::ai::knobs::u(407, 60) }
 /// Standard-speed turns of research a package may cost and still be a window
 /// rather than a wish: 25 Online turns. Frame-0 replays of live King G45-G47
 /// priced the packages that matter well inside it — Masonry for rams against
@@ -70,13 +72,19 @@ pub(super) const DECISIVE_WINDOW_OPENS: u32 = 60;
 /// Bombards at t90 (5), Line Infantry or Llaneros and Bombards at t100 (19) —
 /// while every package past t115 (Tanks and Artillery, Modern Armor and
 /// Bombers: 30-52 turns) is a long modernization the air surge prices better.
-pub(super) const DECISIVE_RESEARCH_HORIZON: u32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECISIVE_RESEARCH_HORIZON() -> u32 { crate::ai::knobs::u(406, 50) }
 /// The assault must out-strength the defender by this much: 29.5·1.04^5 ≈ 36
 /// damage a blow against ≈ 24 taken — the first margin that wins trades.
-pub(super) const DECISIVE_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DECISIVE_MARGIN() -> f64 { crate::ai::knobs::f(405, 5.0) }
 /// Military power over the target at which the assault only has to match
 /// its best defender (margin 0) rather than beat it by [`DECISIVE_MARGIN`].
-pub(super) const DOMINANT_POWER: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DOMINANT_POWER() -> f64 { crate::ai::knobs::f(469, 2.0) }
 /// Military power over the target at which numbers carry the assault and the
 /// package is a breaker alone: any assault this civilization can field
 /// counts. Live King G94 (civvis-20261005T024614Z) fought Portugal at 5-8x
@@ -84,28 +92,46 @@ pub(super) const DOMINANT_POWER: f64 = 2.0;
 /// because no unit outclassed Portugal's best defender, so Military
 /// Engineering (Trebuchets, the breaker for the 200-HP walls Lisbon raised
 /// at t86) waited until t111 while Catapults could not open them.
-pub(super) const OVERWHELMING_POWER: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OVERWHELMING_POWER() -> f64 { crate::ai::knobs::f(1157, 3.0) }
 /// `breaker-research-first`: the price premium on a package whose unit needs a
 /// strategic resource we cannot see yet. Its revealing technology joins the
 /// path; whether we will hold any is unknown, so a breaker that needs no
 /// resource wins a close call. Live King G136 (civvis-20261005T143823Z)
 /// took Military Engineering at t87 for "bombard opens tier-3 walls" and had
 /// no Niter income until t142.
-pub(super) const UNREVEALED_RESOURCE_PREMIUM: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNREVEALED_RESOURCE_PREMIUM() -> f64 { crate::ai::knobs::f(1786, 1.5) }
 /// Strength credited to the civilization's own unique unit for the abilities
 /// the strength column omits.
-pub(super) const UNIQUE_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_MARGIN() -> f64 { crate::ai::knobs::f(1782, 5.0) }
 /// A unique unit's package is priced at this share of its research.
-pub(super) const UNIQUE_COST_SHARE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_COST_SHARE() -> f64 { crate::ai::knobs::f(1778, 0.75) }
 /// Guns a land breaker package is sized for. An air breaker is sized as the
 /// air surge's wing (`air_surge::AIR_SURGE_BOMBERS`).
-pub(super) const BREACH_GUNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREACH_GUNS() -> f64 { crate::ai::knobs::f(140, 2.0) }
 /// Turns those guns are given to empty the wall pool.
-pub(super) const BREACH_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREACH_TURNS() -> f64 { crate::ai::knobs::f(152, 6.0) }
 
-const WALL_TIER_HP: i32 = 100;
-const ANTI_CAVALRY_BONUS: f64 = 10.0;
-const MELEE_VS_SPEAR_BONUS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_TIER_HP() -> i32 { crate::ai::knobs::i(1829, 100) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ANTI_CAVALRY_BONUS() -> f64 { crate::ai::knobs::f(52, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MELEE_VS_SPEAR_BONUS() -> f64 { crate::ai::knobs::f(1014, 5.0) }
 
 /// The civic that unlocks Corps (`corps_fleets`): +10 strength on a merged body.
 const CORPS_CIVIC: &str = "nationalism";
@@ -246,7 +272,7 @@ impl AdvancedAi {
             .max()
             .unwrap_or(0);
         let held = from_techs
-            .max((seen + WALL_TIER_HP - 1) / WALL_TIER_HP)
+            .max((seen + WALL_TIER_HP() - 1) / WALL_TIER_HP())
             .min(4);
         let next = (held < 4
             && tech_within_reach(g, target, Name::new(WALL_TIER_TECHS[held as usize]), true))
@@ -291,9 +317,9 @@ impl AdvancedAi {
                 let mut strength = spec.strength;
                 if spec.promotion_class == "anti_cavalry" {
                     if is_cavalry(assault) {
-                        strength += ANTI_CAVALRY_BONUS;
+                        strength += ANTI_CAVALRY_BONUS();
                     } else if assault.promotion_class == "melee" {
-                        strength -= MELEE_VS_SPEAR_BONUS;
+                        strength -= MELEE_VS_SPEAR_BONUS();
                     }
                 }
                 strength
@@ -470,7 +496,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<DecisiveWindow> {
-        let horizon = g.standard_duration(DECISIVE_RESEARCH_HORIZON) as f64;
+        let horizon = g.standard_duration(DECISIVE_RESEARCH_HORIZON()) as f64;
         self.decisive_window_within(g, pid, plan, horizon)
     }
 
@@ -485,22 +511,22 @@ impl AdvancedAi {
         if !self.decisive_window
             || !(self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || plan.strategy == GrandStrategy::Conquest)
-            || g.turn < g.standard_duration(DECISIVE_WINDOW_OPENS)
+            || g.turn < g.standard_duration(DECISIVE_WINDOW_OPENS())
             || g.player_city_ids(pid).len() < 2
         {
             return None;
         }
         let target = self.decisive_window_target(g, pid, plan)?;
         let power_ratio = g.military_power(pid) / g.military_power(target).max(1.0);
-        let required_margin = if power_ratio >= OVERWHELMING_POWER {
+        let required_margin = if power_ratio >= OVERWHELMING_POWER() {
             f64::NEG_INFINITY
-        } else if power_ratio >= DOMINANT_POWER {
+        } else if power_ratio >= DOMINANT_POWER() {
             0.0
         } else {
-            DECISIVE_MARGIN
+            DECISIVE_MARGIN()
         };
         let (_, tier) = self.decisive_wall_tier(g, target);
-        let wall_pool = (tier * WALL_TIER_HP) as f64;
+        let wall_pool = (tier * WALL_TIER_HP()) as f64;
         let city_strength = self.decisive_city_strength(g, target, tier);
         let civ = g.players[pid].civ.as_str();
         let own_design = |kind: Name, spec: &UnitSpec| {
@@ -558,11 +584,11 @@ impl AdvancedAi {
                     // Jet Bombers (Stealth Technology) because two Bombers
                     // fell short of Sparta's 400-HP walls.
                     let guns = if spec.domain.as_deref() == Some("air") {
-                        super::air_surge::AIR_SURGE_BOMBERS as f64
+                        super::air_surge::AIR_SURGE_BOMBERS() as f64
                     } else {
-                        BREACH_GUNS
+                        BREACH_GUNS()
                     };
-                    guns * BREACH_TURNS * expected_damage(spec.bombard_strength, city_strength)
+                    guns * BREACH_TURNS() * expected_damage(spec.bombard_strength, city_strength)
                         + f64::EPSILON
                         >= wall_pool
                 }
@@ -572,7 +598,7 @@ impl AdvancedAi {
         for (kind, spec) in &assaults {
             let is_unique = unique(spec);
             let defender = Self::decisive_defender(g, target, spec);
-            let margin = spec.strength + if is_unique { UNIQUE_MARGIN } else { 0.0 } - defender;
+            let margin = spec.strength + if is_unique { UNIQUE_MARGIN() } else { 0.0 } - defender;
             if margin + f64::EPSILON < required_margin {
                 continue;
             }
@@ -641,11 +667,11 @@ impl AdvancedAi {
                 .flatten()
                 .next();
                 let price = turns
-                    * if is_unique { UNIQUE_COST_SHARE } else { 1.0 }
+                    * if is_unique { UNIQUE_COST_SHARE() } else { 1.0 }
                     * if hidden.is_empty() {
                         1.0
                     } else {
-                        UNREVEALED_RESOURCE_PREMIUM
+                        UNREVEALED_RESOURCE_PREMIUM()
                     };
                 let window = DecisiveWindow {
                     target,
@@ -723,7 +749,7 @@ impl AdvancedAi {
             return AIR_SURGE_LAUNCH_BOMBERS;
         };
         match self.decisive_window_target(g, pid, plan) {
-            Some(target) if self.decisive_wall_tier(g, target).1 >= 4 => AIR_SURGE_BOMBERS,
+            Some(target) if self.decisive_wall_tier(g, target).1 >= 4 => AIR_SURGE_BOMBERS(),
             _ => AIR_SURGE_LAUNCH_BOMBERS,
         }
     }
@@ -753,7 +779,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<Name> {
-        let horizon = g.standard_duration(DECISIVE_RESEARCH_HORIZON) as f64;
+        let horizon = g.standard_duration(DECISIVE_RESEARCH_HORIZON()) as f64;
         self.decisive_window_civic_goal_within(g, pid, plan, horizon)
     }
 

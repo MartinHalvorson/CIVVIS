@@ -141,16 +141,22 @@ use super::*;
 /// The longest University, in Online turns, that goes ahead of the claims.
 /// A Library is 45 Production at Online and always qualifies; a University is
 /// 125, so a city making less than about 12 a turn keeps the old order.
-pub(crate) const CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS() -> f64 { crate::ai::knobs::f(205, 10.0) }
 
 /// Founded cities plus Settlers walking from which the Library goes ahead of
 /// a Settler (45 Production at Online). Below it the Settler stays first.
-pub(crate) const CAMPUS_AND_LIBRARY_SETTLER_MIN_CITIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPUS_AND_LIBRARY_SETTLER_MIN_CITIES() -> usize { crate::ai::knobs::z(204, 4) }
 
 /// Founded cities plus Settlers walking from which the first Campus goes
 /// ahead of a Settler. At four the paired simulation read twice the
 /// Production cost of the gene without it.
-pub(crate) const FIRST_CAMPUS_SETTLER_MIN_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_CAMPUS_SETTLER_MIN_CITIES() -> usize { crate::ai::knobs::z(695, 6) }
 
 /// What the gene puts first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +192,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY();
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
@@ -202,7 +208,7 @@ impl AdvancedAi {
     /// [`CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS`] at this game's speed:
     /// production quotes scale with the speed's costs.
     pub(super) fn campus_and_library_university_turns(g: &Game) -> f64 {
-        CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS * g.game_speed.cost_percent() as f64
+        CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS() * g.game_speed.cost_percent() as f64
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
@@ -217,8 +223,8 @@ impl AdvancedAi {
         what: ScienceFirstItem,
     ) -> bool {
         let floor = match what {
-            ScienceFirstItem::FirstCampus => FIRST_CAMPUS_SETTLER_MIN_CITIES,
-            ScienceFirstItem::Library => CAMPUS_AND_LIBRARY_SETTLER_MIN_CITIES,
+            ScienceFirstItem::FirstCampus => FIRST_CAMPUS_SETTLER_MIN_CITIES(),
+            ScienceFirstItem::Library => CAMPUS_AND_LIBRARY_SETTLER_MIN_CITIES(),
             ScienceFirstItem::University => return false,
         };
         g.player_city_ids(pid).len() + Self::early_settler_census(g, pid).0 >= floor
@@ -260,7 +266,7 @@ impl AdvancedAi {
         if self.near_done_work_finishes
             && g.item_invested_production(cid, item) > 0.0
             && self.production_build_turns(g, pid, cid, item)
-                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
         {
             return None;
         }

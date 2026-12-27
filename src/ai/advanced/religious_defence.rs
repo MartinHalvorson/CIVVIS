@@ -68,6 +68,8 @@
 //! stake; the deployment genome pins it on after its +0.93 pp displayed pooled
 //! Diff, while the standard screen can still price it like every other opt-in.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::AdvancedAi;
 use crate::game::{Action, City, Game};
 use crate::Pos;
@@ -75,28 +77,40 @@ use crate::Pos;
 /// Below this share of a rival's religious victory the gene stands aside.
 /// In a six-player game with one holdout beside us this is "the others have
 /// fallen and the rival has not yet reached our cities".
-pub(super) const RELIGIOUS_VETO_STAKE_FLOOR: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RELIGIOUS_VETO_STAKE_FLOOR() -> f64 { crate::ai::knobs::f(1367, 0.5) }
 
 /// The stake from which the levers that spend Faith engage: match point.
-pub(super) const RELIGIOUS_VETO_SPEND_STAKE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RELIGIOUS_VETO_SPEND_STAKE() -> f64 { crate::ai::knobs::f(1366, 0.75) }
 
 /// Extra defensive spreaders at a stake of one; the extras grow linearly
 /// from the floor and round up, so match point buys one and a whole
 /// victory two.
-pub(super) const RELIGIOUS_VETO_EXTRA_SPREADERS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RELIGIOUS_VETO_EXTRA_SPREADERS() -> f64 { crate::ai::knobs::f(1365, 2.0) }
 
 /// A rival faith worth a `RemoveHeresy` charge holds at least this share of
 /// the city's strongest pressure. `RemoveHeresy` quarters every foreign
 /// faith, so below this a charge buys a rounding error.
-pub(super) const HERESY_WORTH_A_CHARGE: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HERESY_WORTH_A_CHARGE() -> f64 { crate::ai::knobs::f(810, 0.3) }
 
 /// A city the threat faith holds already: the veto count moves when it flips
 /// back, so it outranks everything but a slipping own-faith city.
-const VETO_HELD_BONUS: f64 = 160.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn VETO_HELD_BONUS() -> f64 { crate::ai::knobs::f(1800, 160.0) }
 
 /// A city the threat faith is closing on (at least 60% of the top pressure,
 /// the shipped early-warning bar).
-const VETO_THREATENED_BONUS: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn VETO_THREATENED_BONUS() -> f64 { crate::ai::knobs::f(1801, 100.0) }
 
 /// The rival founder whose religious victory we are a veto on.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,12 +204,12 @@ impl AdvancedAi {
     /// levers read this and nothing below it.
     pub(super) fn religious_veto_engaged(&self, g: &Game, pid: usize) -> Option<ReligiousStakes> {
         self.religious_veto_stakes(g, pid)
-            .filter(|stakes| stakes.stake >= RELIGIOUS_VETO_STAKE_FLOOR)
+            .filter(|stakes| stakes.stake >= RELIGIOUS_VETO_STAKE_FLOOR())
     }
 
     /// Whether the stake is high enough to spend Faith on.
     pub(super) fn religious_veto_spends(stakes: Option<&ReligiousStakes>) -> bool {
-        stakes.is_some_and(|stakes| stakes.stake >= RELIGIOUS_VETO_SPEND_STAKE)
+        stakes.is_some_and(|stakes| stakes.stake >= RELIGIOUS_VETO_SPEND_STAKE())
     }
 
     /// The defensive spreaders the stake buys on top of the shipped cap:
@@ -205,8 +219,8 @@ impl AdvancedAi {
             return 0;
         }
         let stake = stakes.map_or(0.0, |stakes| stakes.stake);
-        ((stake - RELIGIOUS_VETO_STAKE_FLOOR) / (1.0 - RELIGIOUS_VETO_STAKE_FLOOR)
-            * RELIGIOUS_VETO_EXTRA_SPREADERS)
+        ((stake - RELIGIOUS_VETO_STAKE_FLOOR()) / (1.0 - RELIGIOUS_VETO_STAKE_FLOOR())
+            * RELIGIOUS_VETO_EXTRA_SPREADERS())
             .ceil()
             .max(0.0) as usize
     }
@@ -264,10 +278,10 @@ impl AdvancedAi {
                 .filter(|(faith, _)| faith.as_str() != stakes.religion)
                 .map(|(_, pressure)| *pressure)
                 .fold(0.0_f64, f64::max);
-            let flip_cost = ((threat - runner_up) / 40.0).clamp(0.0, 60.0);
-            (stakes.stake * VETO_HELD_BONUS - flip_cost).round() as i32
+            let flip_cost = ((threat - runner_up) / 40.0).kclamp(0.0, 60.0);
+            (stakes.stake * VETO_HELD_BONUS() - flip_cost).round() as i32
         } else if threat >= top * 0.6 {
-            (stakes.stake * VETO_THREATENED_BONUS).round() as i32
+            (stakes.stake * VETO_THREATENED_BONUS()).round() as i32
         } else {
             0
         }
@@ -407,7 +421,7 @@ impl AdvancedAi {
             .map(|city| &g.cities[&city])
             .filter(|city| city.owner == pid);
         if standing_in
-            .is_some_and(|city| Self::heresy_share(city, &religion) >= HERESY_WORTH_A_CHARGE)
+            .is_some_and(|city| Self::heresy_share(city, &religion) >= HERESY_WORTH_A_CHARGE())
         {
             if let Some(action) = legal
                 .iter()
@@ -427,7 +441,7 @@ impl AdvancedAi {
             .map(|city| &g.cities[&city])
             .filter(|city| city.pos != here)
             .map(|city| (Self::heresy_share(city, &religion), city.pos))
-            .filter(|(share, _)| *share >= HERESY_WORTH_A_CHARGE)
+            .filter(|(share, _)| *share >= HERESY_WORTH_A_CHARGE())
             .max_by(|left, right| {
                 left.0
                     .total_cmp(&right.0)

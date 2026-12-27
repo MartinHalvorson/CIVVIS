@@ -70,43 +70,65 @@ use std::collections::BTreeSet;
 
 /// The window, in standard turns before the turn limit: 30 standard is 20
 /// at Online (`GameSpeed::scale_turns`), turn 160 of a 180-turn game.
-pub(crate) const TALLY_SPRINT_STANDARD_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1740, 30) }
 
 /// Gold the purchase pass leaves in the bank: one emergency defender's
 /// worth of the 2026-11-16 game's late prices was 330-540.
-pub(crate) const TALLY_SPRINT_GOLD_RESERVE: f64 = 150.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_GOLD_RESERVE() -> f64 { crate::ai::knobs::f(1734, 150.0) }
 
 /// Faith the purchase pass leaves in the bank.
-pub(crate) const TALLY_SPRINT_FAITH_RESERVE: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_FAITH_RESERVE() -> f64 { crate::ai::knobs::f(1733, 50.0) }
 
 /// A head that scores keeps its place unless the best offer pays this many
 /// times its points per Production: a switch that gains less churns.
-pub(crate) const TALLY_SPRINT_KEEP_SLACK: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_KEEP_SLACK() -> f64 { crate::ai::knobs::f(1736, 1.25) }
 
 /// A wonder's points before its Era Score moment.
 pub(crate) const TALLY_SPRINT_WONDER_POINTS: f64 = super::WONDER_TALLY_SCORE_POINTS;
 
 /// A Settler founds a city (five points); its first citizen replaces the
 /// one it took from its city.
-pub(crate) const TALLY_SPRINT_SETTLER_POINTS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_SETTLER_POINTS() -> f64 { crate::ai::knobs::f(1738, 5.0) }
 
 /// A Settler pays only with a site this many tiles from its city.
-pub(crate) const TALLY_SPRINT_SETTLER_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_SETTLER_REACH() -> i32 { crate::ai::knobs::i(1739, 8) }
 
 /// A Great Person is five points on the tally.
-pub(crate) const TALLY_SPRINT_GREAT_PERSON_POINTS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_GREAT_PERSON_POINTS() -> f64 { crate::ai::knobs::f(1735, 5.0) }
 
 /// A city attacked this many turns ago or fewer belongs to the defence.
-pub(crate) const TALLY_SPRINT_ATTACK_MEMORY: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TALLY_SPRINT_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1732, 3) }
 
 /// Outside a competitive margin, a short sprint is not a credible second route.
-const CLOSE_NATIVE_SCORE_GAP: u64 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLOSE_NATIVE_SCORE_GAP() -> u64 { crate::ai::knobs::u6(310, 60) }
 
 /// Turns a finished Settler is allowed to walk to its site before the tally.
-const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_SPRINT_SETTLER_WALK() -> f64 { crate::ai::knobs::f(1490, 4.0) }
 
 /// At most this many purchases per currency a turn.
-const TALLY_SPRINT_MAX_BUYS: usize = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TALLY_SPRINT_MAX_BUYS() -> usize { crate::ai::knobs::z(1737, 16) }
 
 /// What an item pays at the tally: its points, the Production it still owes
 /// (with the follow-up building for a district) and the turns to finish.
@@ -155,7 +177,7 @@ impl AdvancedAi {
             return None;
         }
         let left = g.max_turns.checked_sub(g.turn)?.saturating_add(1);
-        if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1 {
+        if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS()) + 1 {
             return None;
         }
         let rival = g
@@ -164,7 +186,7 @@ impl AdvancedAi {
             .find(|other| other.id != pid && other.alive && other.is_major())?;
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
-        (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
+        (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP()).then_some(left)
     }
 
     /// Production a turn in `cid`, never zero.
@@ -261,12 +283,12 @@ impl AdvancedAi {
             }
             Item::Unit { unit } if unit.as_str() == "settler" => {
                 let home = g.cities.get(&cid)?.pos;
-                if (turns.ceil() + SCORE_SPRINT_SETTLER_WALK) > left
-                    || !self.settle_site_exists(g, pid, home, TALLY_SPRINT_SETTLER_REACH)
+                if (turns.ceil() + SCORE_SPRINT_SETTLER_WALK()) > left
+                    || !self.settle_site_exists(g, pid, home, TALLY_SPRINT_SETTLER_REACH())
                 {
                     return None;
                 }
-                (TALLY_SPRINT_SETTLER_POINTS, cost)
+                (TALLY_SPRINT_SETTLER_POINTS(), cost)
             }
             _ => return None,
         };
@@ -327,7 +349,7 @@ impl AdvancedAi {
             return false;
         };
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= TALLY_SPRINT_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= TALLY_SPRINT_ATTACK_MEMORY();
         let head_held = match city.queue.first() {
             Some(Item::Repair { .. }) => true,
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
@@ -402,7 +424,7 @@ impl AdvancedAi {
             };
             if held
                 .as_ref()
-                .is_some_and(|held| best.rate() <= TALLY_SPRINT_KEEP_SLACK * held.rate())
+                .is_some_and(|held| best.rate() <= TALLY_SPRINT_KEEP_SLACK() * held.rate())
             {
                 continue;
             }
@@ -517,7 +539,7 @@ impl AdvancedAi {
                         kind: kind.to_string(),
                         currency: currency.to_string(),
                     },
-                    points: TALLY_SPRINT_GREAT_PERSON_POINTS,
+                    points: TALLY_SPRINT_GREAT_PERSON_POINTS(),
                     price,
                 });
             }
@@ -535,10 +557,10 @@ impl AdvancedAi {
         left: u32,
     ) -> f64 {
         if currency == "faith" {
-            return TALLY_SPRINT_FAITH_RESERVE;
+            return TALLY_SPRINT_FAITH_RESERVE();
         }
         let deficit = (-g.players[pid].gold_per_turn).max(0.0) * left as f64;
-        let reserve = TALLY_SPRINT_GOLD_RESERVE.max(deficit);
+        let reserve = TALLY_SPRINT_GOLD_RESERVE().max(deficit);
         // `stock` comes back unchanged while those genes are off.
         let reserve = self.purchase_upkeep_floor(g, pid, reserve);
         self.reserve_for_the_threatened_city(g, pid, plan, reserve)
@@ -584,7 +606,7 @@ impl AdvancedAi {
             let income = Self::score_sprint_income(g, pid, currency);
             // Income still to come before the tally's last purchase.
             let coming = income * left.saturating_sub(1) as f64;
-            for _ in 0..TALLY_SPRINT_MAX_BUYS {
+            for _ in 0..TALLY_SPRINT_MAX_BUYS() {
                 let bank = Self::score_sprint_bank(g, pid, currency);
                 let mut buys = Self::score_sprint_buys(g, pid, currency);
                 buys.sort_by_shared(|a, b| a.per_point().total_cmp(&b.per_point()));

@@ -86,7 +86,7 @@ impl AdvancedAi {
         let here = unit.pos;
         let first = *self.capital_founds_clock.get_or_insert(g.turn);
         let visible = self.battlefront_visibility(g, pid);
-        let reach = self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS());
         let raiders = if self.civilian_safe_at(g, pid, uid, here, &reach) {
             0
         } else {

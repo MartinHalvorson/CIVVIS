@@ -35,22 +35,42 @@
 use super::*;
 
 const FRONTIER_WATCH_TILES: i32 = 8;
-const FRONTIER_WATCH_STANDARD: u32 = 15;
-const FRONTIER_WALLS_RATIO: f64 = 2.0;
-const FRONTIER_SETTLER_FINISH_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTIER_WATCH_STANDARD() -> u32 { crate::ai::knobs::u(742, 15) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTIER_WALLS_RATIO() -> f64 { crate::ai::knobs::f(741, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTIER_SETTLER_FINISH_TURNS() -> f64 { crate::ai::knobs::f(739, 2.0) }
 
 /// Land soldiers of one rival, in view together, that make a column.
 const MASSING_SOLDIERS: u32 = 3;
 /// How near a city a column counts.
 const MASSING_TILES: i32 = 6;
 
-const SCIENCE_HUB_THREAT_TILES: i32 = 4;
-const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
-const SCIENCE_HUB_MIN_SCIENCE: f64 = 12.0;
-const SCIENCE_HUB_FAST_WALL_TURNS: f64 = 2.0;
-const NATIVE_APPROACH_TILES: i32 = 6;
-const NATIVE_APPROACH_MAX_WALL_TURNS: f64 = 4.0;
-const NATIVE_APPROACH_CITY_MARGIN: f64 = 7.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_HUB_THREAT_TILES() -> i32 { crate::ai::knobs::i(1454, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_HUB_WARNING_TURNS() -> u32 { crate::ai::knobs::u(1455, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_HUB_MIN_SCIENCE() -> f64 { crate::ai::knobs::f(1453, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_HUB_FAST_WALL_TURNS() -> f64 { crate::ai::knobs::f(1452, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_APPROACH_TILES() -> i32 { crate::ai::knobs::i(1065, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_APPROACH_MAX_WALL_TURNS() -> f64 { crate::ai::knobs::f(1064, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_APPROACH_CITY_MARGIN() -> f64 { crate::ai::knobs::f(1063, 7.0) }
 
 impl AdvancedAi {
     fn native_frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
@@ -94,7 +114,7 @@ impl AdvancedAi {
             }
         }
         let Some((cid, _)) = largest.filter(|(cid, science)| {
-            *science >= SCIENCE_HUB_MIN_SCIENCE
+            *science >= SCIENCE_HUB_MIN_SCIENCE()
                 && *science * 3.0 >= total
                 && Self::frontier_watch_city(g, pid, *cid)
                 && g.city_has_district_family(&g.cities[cid], crate::name!("campus"))
@@ -111,7 +131,7 @@ impl AdvancedAi {
         };
         if let Some(rival) = self
             .base
-            .native_wall_frontage(g, pid, cid, SCIENCE_HUB_THREAT_TILES)
+            .native_wall_frontage(g, pid, cid, SCIENCE_HUB_THREAT_TILES())
             .filter(|other| eligible(*other))
         {
             self.native_frontier_wall_warning = Some((at, rival, g.turn));
@@ -122,7 +142,7 @@ impl AdvancedAi {
                         *city == at
                             && eligible(*rival)
                             && *seen <= g.turn
-                            && g.turn - *seen <= SCIENCE_HUB_WARNING_TURNS
+                            && g.turn - *seen <= SCIENCE_HUB_WARNING_TURNS()
                     });
         }
     }
@@ -135,7 +155,7 @@ impl AdvancedAi {
             || !Self::frontier_watch_suspect(g, pid, rival)
             || g.peace_treaty_until(pid, rival).is_some()
             || seen > g.turn
-            || g.turn - seen > SCIENCE_HUB_WARNING_TURNS
+            || g.turn - seen > SCIENCE_HUB_WARNING_TURNS()
         {
             return;
         }
@@ -150,7 +170,7 @@ impl AdvancedAi {
         };
         let Some(turns) = g
             .host_production_turns(cid, &walls)
-            .filter(|t| *t > 0.0 && *t <= SCIENCE_HUB_FAST_WALL_TURNS)
+            .filter(|t| *t > 0.0 && *t <= SCIENCE_HUB_FAST_WALL_TURNS())
         else {
             return;
         };
@@ -170,7 +190,7 @@ impl AdvancedAi {
                 });
             if head_turns <= 1.0
                 || (matches!(head, Item::Unit { unit } if unit == "settler")
-                    && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
+                    && head_turns <= FRONTIER_SETTLER_FINISH_TURNS())
             {
                 return;
             }
@@ -209,7 +229,7 @@ impl AdvancedAi {
                         .map(String::as_str),
                     Some("UNFRIENDLY" | "DENOUNCED")
                 )
-                && g.military_power(other.id) >= FRONTIER_WALLS_RATIO * ours)
+                && g.military_power(other.id) >= FRONTIER_WALLS_RATIO() * ours)
                 .then_some(other.id)
         }) else {
             return;
@@ -251,8 +271,8 @@ impl AdvancedAi {
             let mut nearest_taker = i32::MAX;
             for (pos, strength, taker) in &column {
                 let distance = g.wdist(city.pos, *pos);
-                if distance > NATIVE_APPROACH_TILES
-                    || *strength < defense + NATIVE_APPROACH_CITY_MARGIN
+                if distance > NATIVE_APPROACH_TILES()
+                    || *strength < defense + NATIVE_APPROACH_CITY_MARGIN()
                 {
                     continue;
                 }
@@ -271,7 +291,7 @@ impl AdvancedAi {
             }
             let Some(turns) = g
                 .host_production_turns(cid, &walls)
-                .filter(|t| *t > 0.0 && *t <= NATIVE_APPROACH_MAX_WALL_TURNS)
+                .filter(|t| *t > 0.0 && *t <= NATIVE_APPROACH_MAX_WALL_TURNS())
             else {
                 continue;
             };
@@ -286,7 +306,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| remaining / g.city_yields(cid).production.max(0.1));
                 if head_turns <= 1.0
                     || (matches!(head, Item::Unit { unit } if unit == "settler")
-                        && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
+                        && head_turns <= FRONTIER_SETTLER_FINISH_TURNS())
                 {
                     continue;
                 }
@@ -348,7 +368,7 @@ impl AdvancedAi {
         if !self.frontier_walls_before_the_surprise {
             return;
         }
-        let window = g.standard_duration(FRONTIER_WATCH_STANDARD);
+        let window = g.standard_duration(FRONTIER_WATCH_STANDARD());
         self.frontier_watch_sightings.retain(|(cid, _), seen| {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
@@ -406,7 +426,7 @@ impl AdvancedAi {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
-        let window = g.standard_duration(FRONTIER_WATCH_STANDARD);
+        let window = g.standard_duration(FRONTIER_WATCH_STANDARD());
         self.frontier_watch_sightings
             .iter()
             .filter(|((city, rival), seen)| {
@@ -420,7 +440,7 @@ impl AdvancedAi {
             })
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
             .filter(|(rival, ratio)| {
-                *ratio >= FRONTIER_WALLS_RATIO
+                *ratio >= FRONTIER_WALLS_RATIO()
                     || self.frontier_massings.contains_key(&(cid, *rival))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -484,7 +504,7 @@ impl AdvancedAi {
                     .unwrap_or(remaining / production);
                 if remaining <= production + f64::EPSILON
                     || (matches!(item, Item::Unit { unit } if unit == "settler")
-                        && turns <= FRONTIER_SETTLER_FINISH_TURNS)
+                        && turns <= FRONTIER_SETTLER_FINISH_TURNS())
                 {
                     continue;
                 }
@@ -511,7 +531,7 @@ impl AdvancedAi {
                 || "the already invested wall finishes".to_string(),
                 |(rival, ratio)| {
                     let civ = &g.players[rival].civ;
-                    if ratio >= FRONTIER_WALLS_RATIO {
+                    if ratio >= FRONTIER_WALLS_RATIO() {
                         format!("{civ} fields {ratio:.1}x our power and a soldier was seen within {FRONTIER_WATCH_TILES} tiles")
                     } else {
                         format!("{civ} showed {MASSING_SOLDIERS} or more soldiers within {MASSING_TILES} tiles at {ratio:.1}x our power")

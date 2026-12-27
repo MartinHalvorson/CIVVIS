@@ -67,7 +67,9 @@ use super::*;
 use crate::think;
 
 /// The earliest turn any harvest is named (Online speed): a rebel Free City.
-pub(crate) const HARVEST_FROM_TURN: u32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_FROM_TURN() -> u32 { crate::ai::knobs::u(790, 40) }
 /// The earliest turn a CITY-STATE city is named. The paired Immortal read of
 /// version two (2026-11-03, live genome ± the gene, seeds 43540000+) fired
 /// in three of thirteen pairs and took a city in each, but where it fired
@@ -75,7 +77,9 @@ pub(crate) const HARVEST_FROM_TURN: u32 = 40;
 /// science at turn 150 169 -> 132 and score share .159 -> .140 (the city
 /// count fell behind from turn 60); at turn 80, science at 100 76 -> 45 and
 /// share .119 -> .112; at turn 125, science 45 -> 49 and share .092 -> .094.
-pub(crate) const HARVEST_CITY_STATE_FROM_TURN: u32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_CITY_STATE_FROM_TURN() -> u32 { crate::ai::knobs::u(787, 100) }
 
 /// The two turn floors above were read on Online games (250 turns). The live
 /// lane moved to Standard on 2026-11-03 (500 turns; the operator doubled the
@@ -96,25 +100,43 @@ pub(crate) fn harvest_floor(g: &Game, online_turns: u32) -> u32 {
     online_turns * budget / 250
 }
 /// Tiles from the nearest of our cities to the city-state city.
-pub(crate) const HARVEST_REACH_TILES: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_REACH_TILES() -> i32 { crate::ai::knobs::i(796, 6) }
 /// The city-state city's least population worth a war.
-pub(crate) const HARVEST_MIN_POP: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_MIN_POP() -> i32 { crate::ai::knobs::i(794, 4) }
 /// Our envoys at the city-state above which its suzerainty is kept.
-pub(crate) const HARVEST_MAX_OUR_ENVOYS: i64 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_MAX_OUR_ENVOYS() -> i64 { crate::ai::knobs::i6(792, 1) }
 /// The city-state's public military as a share of ours.
-pub(crate) const HARVEST_MAX_POWER_SHARE: f64 = 0.35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_MAX_POWER_SHARE() -> f64 { crate::ai::knobs::f(793, 0.35) }
 /// Turns from the name to the declaration before the name is released.
-pub(crate) const HARVEST_DECLARE_PATIENCE: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_DECLARE_PATIENCE() -> u32 { crate::ai::knobs::u(789, 10) }
 /// Our land units that must stand near the city before we declare.
-pub(crate) const HARVEST_MUSTER_BODIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_MUSTER_BODIES() -> usize { crate::ai::knobs::z(795, 3) }
 /// Tiles from the city within which a land unit counts toward the muster.
 pub(crate) const HARVEST_MUSTER_TILES: i32 = 6;
 /// The muster's strength as a multiple of the owner's public power.
-pub(crate) const HARVEST_LOCAL_EDGE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_LOCAL_EDGE() -> f64 { crate::ai::knobs::f(791, 2.0) }
 /// Turns from the declaration to the capture before the name is released.
-pub(crate) const HARVEST_SIEGE_PATIENCE: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_SIEGE_PATIENCE() -> u32 { crate::ai::knobs::u(797, 20) }
 /// Turns after a release without a capture before another name.
-pub(crate) const HARVEST_COOLDOWN: u32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HARVEST_COOLDOWN() -> u32 { crate::ai::knobs::u(788, 25) }
 
 /// The city-state city the harvest is aimed at.
 #[derive(Clone, Debug, PartialEq)]
@@ -213,7 +235,7 @@ impl AdvancedAi {
         // A city-state waits for the expansion window to close, and a Science
         // seat (the lane of the first Lv 7 non-Diplomatic win, 025902Z) never
         // opens a city-state war: a Campus plan is where the war costs most.
-        let city_states_open = g.turn >= harvest_floor(g, HARVEST_CITY_STATE_FROM_TURN)
+        let city_states_open = g.turn >= harvest_floor(g, HARVEST_CITY_STATE_FROM_TURN())
             && self.active_victory_target(g) != Some(VictoryTarget::Science)
             && !g.league_city_state_kept(pid);
         // A Free Cities seat carries `is_barbarian` and is always at war; a
@@ -232,10 +254,10 @@ impl AdvancedAi {
             if g.suzerain_of(m).is_some_and(|suzerain| suzerain != pid) {
                 continue;
             }
-            if g.envoys_at(pid, m) > HARVEST_MAX_OUR_ENVOYS {
+            if g.envoys_at(pid, m) > HARVEST_MAX_OUR_ENVOYS() {
                 continue;
             }
-            if g.military_power(m) > HARVEST_MAX_POWER_SHARE * our_power {
+            if g.military_power(m) > HARVEST_MAX_POWER_SHARE() * our_power {
                 continue;
             }
             if !g.is_at_war(pid, m) && !self.campaign_target_legal(g, pid, m) {
@@ -243,7 +265,7 @@ impl AdvancedAi {
             }
             for cid in g.player_city_ids(m) {
                 let city = &g.cities[&cid];
-                if city.pop < HARVEST_MIN_POP || !g.players[pid].explored.contains(&city.pos) {
+                if city.pop < HARVEST_MIN_POP() || !g.players[pid].explored.contains(&city.pos) {
                     continue;
                 }
                 // An army the city's own field out-classes cannot take it:
@@ -259,7 +281,7 @@ impl AdvancedAi {
                     .map(|own| g.wdist(g.cities[own].pos, city.pos))
                     .min()
                     .unwrap_or(i32::MAX);
-                if distance > HARVEST_REACH_TILES {
+                if distance > HARVEST_REACH_TILES() {
                     continue;
                 }
                 // Population is the prize; distance and walls are the bill.
@@ -325,7 +347,7 @@ impl AdvancedAi {
             {
                 let (bodies, power) = Self::harvest_muster(g, pid, target.city);
                 let theirs = g.military_power(target.player).max(1.0);
-                if bodies >= HARVEST_MUSTER_BODIES && power >= HARVEST_LOCAL_EDGE * theirs {
+                if bodies >= HARVEST_MUSTER_BODIES() && power >= HARVEST_LOCAL_EDGE() * theirs {
                     if let Some(opening) = self.preferred_war_opening(g, pid, target.player) {
                         if g.apply(pid, &opening).is_ok() && g.is_at_war(pid, target.player) {
                             target.declared_turn = Some(g.turn);
@@ -352,7 +374,7 @@ impl AdvancedAi {
             } else if refused {
                 Self::harvest_count(g, pid, "refused");
                 Some("the host refused the war")
-            } else if target.outclassed_turns >= STREAK_TURNS {
+            } else if target.outclassed_turns >= STREAK_TURNS() {
                 // A streak, as the siege board's own stand-down reads it: one
                 // reading would have forfeited 7 of 13 live captures there.
                 Self::harvest_count(g, pid, "outclassed");
@@ -360,12 +382,12 @@ impl AdvancedAi {
             } else if g.at_war_with_a_major(pid) {
                 Some("a major is at war with us")
             } else if target.declared_turn.is_none()
-                && g.turn >= target.named_turn + HARVEST_DECLARE_PATIENCE
+                && g.turn >= target.named_turn + HARVEST_DECLARE_PATIENCE()
             {
                 Some("no muster formed within the patience")
             } else if target
                 .declared_turn
-                .is_some_and(|declared| g.turn >= declared + HARVEST_SIEGE_PATIENCE)
+                .is_some_and(|declared| g.turn >= declared + HARVEST_SIEGE_PATIENCE())
             {
                 Some("the siege ran out of patience")
             } else {
@@ -374,7 +396,7 @@ impl AdvancedAi {
             if let Some(why) = release {
                 if owner != Some(pid) {
                     Self::harvest_count(g, pid, "released");
-                    self.city_state_harvest_cooldown = g.turn + HARVEST_COOLDOWN;
+                    self.city_state_harvest_cooldown = g.turn + HARVEST_COOLDOWN();
                 }
                 if self.journal().wants(crate::reasoning::Level::Strategy) {
                     let name = g
@@ -392,7 +414,7 @@ impl AdvancedAi {
             }
             return;
         }
-        if g.turn < harvest_floor(g, HARVEST_FROM_TURN)
+        if g.turn < harvest_floor(g, HARVEST_FROM_TURN())
             || g.turn < self.city_state_harvest_cooldown
             || g.at_war_with_a_major(pid)
             || g.emergency_objective(pid).is_some()

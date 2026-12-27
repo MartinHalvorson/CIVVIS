@@ -4,8 +4,12 @@ use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
-const MAX_GROUND_RESEARCH_TURNS: f64 = 14.0;
-const MIN_RIVAL_POWER_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_GROUND_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(975, 14.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_RIVAL_POWER_RATIO() -> f64 { crate::ai::knobs::f(1040, 1.5) }
 
 impl AdvancedAi {
     /// Genghis versus Vietnam (native Deity T9 035110Z-cont1, t138): the
@@ -49,7 +53,7 @@ impl AdvancedAi {
                     && rival.alive
                     && rival.is_major()
                     && g.is_at_war(pid, rival.id)
-                    && g.military_power(rival.id) >= our_power * MIN_RIVAL_POWER_RATIO
+                    && g.military_power(rival.id) >= our_power * MIN_RIVAL_POWER_RATIO()
             })
         {
             return None;
@@ -97,7 +101,7 @@ impl AdvancedAi {
                 continue;
             };
             let turns = (cost / science).ceil().max(1.0);
-            if turns > MAX_GROUND_RESEARCH_TURNS
+            if turns > MAX_GROUND_RESEARCH_TURNS()
                 || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
                 || 2.0 * cost > industry_cost
             {

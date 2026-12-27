@@ -1482,13 +1482,13 @@ fn a_site_inside_a_rivals_border_is_priced_as_a_provocation() {
             game.map.get(*pos).is_some_and(|t| {
                 !game.rules.is_water(t) && game.rules.is_passable(t) && t.owner_city.is_none()
             }) && game
-                .wdisk(*pos, FOREIGN_BORDER_RADIUS)
+                .wdisk(*pos, FOREIGN_BORDER_RADIUS())
                 .iter()
                 .any(|near| game.map.get(*near).and_then(|t| t.owner_city) == Some(theirs))
         })
         .expect("some open plot near the rival's border");
     let owned_near = game
-        .wdisk(pressed, FOREIGN_BORDER_RADIUS)
+        .wdisk(pressed, FOREIGN_BORDER_RADIUS())
         .iter()
         .filter(|near| game.map.get(**near).and_then(|t| t.owner_city) == Some(theirs))
         .count();
@@ -1505,7 +1505,7 @@ fn a_site_inside_a_rivals_border_is_priced_as_a_provocation() {
                 .get(*pos)
                 .is_some_and(|t| !game.rules.is_water(t) && game.rules.is_passable(t))
                 && game
-                    .wdisk(*pos, FOREIGN_BORDER_RADIUS)
+                    .wdisk(*pos, FOREIGN_BORDER_RADIUS())
                     .iter()
                     .all(|near| game.map.get(*near).and_then(|t| t.owner_city).is_none())
         })
@@ -1518,7 +1518,7 @@ fn a_site_inside_a_rivals_border_is_priced_as_a_provocation() {
     let pressure = live.foreign_border_pressure(&game, 0, pressed);
     assert!(
         (pressure
-            - (owned_near as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP))
+            - (owned_near as f64 * FOREIGN_BORDER_TILE_PENALTY()).min(FOREIGN_BORDER_PENALTY_CAP()))
         .abs()
             < 1e-9,
         "priced per rival-owned tile within {FOREIGN_BORDER_RADIUS}, capped"
@@ -1676,7 +1676,7 @@ fn wartime_reinforcement_marches_the_standing_rear_to_the_objective() {
     let soldier = game.spawn_test_unit("warrior", 0, home);
     let start = game.units[&soldier].pos;
     assert!(
-        game.wdist(start, objective) > REINFORCEMENT_FRONT_RADIUS,
+        game.wdist(start, objective) > REINFORCEMENT_FRONT_RADIUS(),
         "precondition: the unit starts in the rear"
     );
 

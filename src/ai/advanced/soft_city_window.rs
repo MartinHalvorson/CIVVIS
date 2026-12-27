@@ -46,4 +46,6 @@
 /// What a garrisoned soldier's strength gains in a capital behind one wall
 /// level (`game/city.rs`: +3 each); charged to the strongest defender near
 /// an ungarrisoned city, because it walks in when the war opens.
-pub(crate) const SOFT_CITY_GARRISON_BONUS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SOFT_CITY_GARRISON_BONUS() -> f64 { crate::ai::knobs::f(1628, 6.0) }

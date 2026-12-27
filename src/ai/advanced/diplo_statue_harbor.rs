@@ -82,16 +82,22 @@ use super::*;
 
 /// A Harbor in a city with at least this share of the best candidate's
 /// Production already serves the Statue.
-pub(super) const STATUE_HARBOR_PRODUCTION_SHARE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_HARBOR_PRODUCTION_SHARE() -> f64 { crate::ai::knobs::f(1669, 0.75) }
 
 /// Build turns past which a city does not start the Statue's Harbor: the
 /// first-district horizon (`FIRST_CAMPUS_MAX_TURNS`).
-pub(super) const STATUE_HARBOR_MAX_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_HARBOR_MAX_TURNS() -> f64 { crate::ai::knobs::f(1668, 15.0) }
 
 /// The first turn a Science seat starts the Statue's Harbor. Civil Engineering
 /// landed at a median t152 (t140-159) across 51 Deity Online games, and the
 /// Harbor needs up to [`STATUE_HARBOR_MAX_TURNS`] of that lead.
-pub(super) const SCIENCE_STATUE_HARBOR_TURN: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_STATUE_HARBOR_TURN() -> u32 { crate::ai::knobs::u(1468, 120) }
 
 impl AdvancedAi {
     /// Whether this seat reaches for the Statue this turn: a Diplomacy seat,
@@ -107,11 +113,11 @@ impl AdvancedAi {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Science) => {
-                (self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                (self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN())
                     || every_lane
             }
             Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
-                (self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                (self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN())
                     || every_lane
             }
             _ => false,
@@ -247,7 +253,7 @@ impl AdvancedAi {
                     .unwrap_or_else(|| g.item_cost_for(pid, &item) / production);
                 (item, turns)
             })
-            .filter(|(_, turns)| *turns <= STATUE_HARBOR_MAX_TURNS)
+            .filter(|(_, turns)| *turns <= STATUE_HARBOR_MAX_TURNS())
     }
 
     /// The city that should build the Statue's Harbor and the Harbor item,
@@ -284,7 +290,7 @@ impl AdvancedAi {
             let city = &g.cities[other];
             Self::has_statue_harbor(g, city)
                 && g.city_yields(*other).production
-                    >= STATUE_HARBOR_PRODUCTION_SHARE * best_production
+                    >= STATUE_HARBOR_PRODUCTION_SHARE() * best_production
         });
         if served {
             return None;
@@ -345,7 +351,7 @@ impl AdvancedAi {
                 && {
                     let rem_turns = self.production_build_turns(g, pid, cid, item);
                     rem_turns.is_finite()
-                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
                 };
             if near_done_head
                 || self.early_settler_floor_holds(g, pid, cid, plan)

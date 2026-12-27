@@ -9,7 +9,9 @@
 
 use super::*;
 
-const LOCAL_THREAT_STEPS: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LOCAL_THREAT_STEPS() -> usize { crate::ai::knobs::z(937, 6) }
 
 /// Class modifiers used by `Game::matchup_bonus` in game/actions.rs. War
 /// Carts are explicitly immune; ranged cavalry also receive the spear bonus.
@@ -102,11 +104,11 @@ impl AdvancedAi {
                     && spec.is_melee_capable()
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && !g.is_embarked(enemy)
-                    && g.wdist(center, enemy.pos) <= LOCAL_THREAT_STEPS as i32
+                    && g.wdist(center, enemy.pos) <= LOCAL_THREAT_STEPS() as i32
                     && g.sees(&visible, enemy.pos)
                     && g.unit_visible_to(enemy.id, pid)
                     && g.route_distance(enemy.id, center, 1)
-                        .is_some_and(|steps| steps <= LOCAL_THREAT_STEPS)
+                        .is_some_and(|steps| steps <= LOCAL_THREAT_STEPS())
             })
             .collect();
         if !enemies
@@ -196,7 +198,7 @@ impl AdvancedAi {
             return false;
         };
         let threatened = plan.threatened_city == Some(cid)
-            || city.hp < CITY_MAX_HP
+            || city.hp < CITY_MAX_HP()
             || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city))
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
         if !threatened || !Self::production_commitment_is_legal(g, pid, cid, item) {
@@ -229,7 +231,7 @@ impl AdvancedAi {
                 && !matches!(espec.domain.as_deref(), Some("sea" | "air"))
                 && !g.is_embarked(enemy)
                 && class_bonus(g, *unit, enemy.kind) > 0.0
-                && g.wdist(city.pos, enemy.pos) <= LOCAL_THREAT_STEPS as i32
+                && g.wdist(city.pos, enemy.pos) <= LOCAL_THREAT_STEPS() as i32
                 && g.sees(&visible, enemy.pos)
                 && g.unit_visible_to(enemy.id, pid)
         })

@@ -62,15 +62,21 @@ use super::*;
 /// Commercial Hubs (standing, founded or queued) below which the claim opens
 /// one. Further Hubs are left to the step's idle queue, so the claim's draw
 /// on the army's Production stays one city's Hub and Market.
-pub(crate) const PEACE_HUB_CLAIMS: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PEACE_HUB_CLAIMS() -> usize { crate::ai::knobs::z(1188, 1) }
 
 /// Turns after a hit on a city during which it keeps its queue: the
 /// production scorer's four-turn `threatened` window.
-const PEACE_HUB_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PEACE_HUB_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1186, 4) }
 
 /// Unimproved worked tiles past the Builder charges in hand at which a queued
 /// Builder is left alone (the same test the worked-backlog Builder gene uses).
-const PEACE_HUB_BUILDER_BACKLOG: i64 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PEACE_HUB_BUILDER_BACKLOG() -> i64 { crate::ai::knobs::i6(1187, 2) }
 
 /// Buildings that keep their queue, as walls do: housing and the faith defence's.
 const PEACE_HUB_KEPT_BUILDINGS: [&str; 5] = ["granary", "water_mill", "sewer", "shrine", "temple"];
@@ -94,7 +100,7 @@ impl AdvancedAi {
                 let backlog_builder = *unit == "builder"
                     && BasicAi::unimproved_worked_tiles(g, pid) as i64
                         - i64::from(BasicAi::builder_charge_cover(g, pid))
-                        >= PEACE_HUB_BUILDER_BACKLOG;
+                        >= PEACE_HUB_BUILDER_BACKLOG();
                 *unit != "settler"
                     && !backlog_builder
                     && (matches!(unit.as_str(), "builder" | "scout")
@@ -142,7 +148,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             let safe = plan.threatened_city != Some(cid)
                 && !(city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= PEACE_HUB_ATTACK_MEMORY);
+                    && g.turn.saturating_sub(city.last_attacked) <= PEACE_HUB_ATTACK_MEMORY());
             if !safe || !at_major_war {
                 return safe;
             }
@@ -175,7 +181,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| BasicAi::commercial_hub_held_or_queued(g, **cid))
             .count();
-        if held >= PEACE_HUB_CLAIMS {
+        if held >= PEACE_HUB_CLAIMS() {
             return None;
         }
         let n_cities = city_ids.len();

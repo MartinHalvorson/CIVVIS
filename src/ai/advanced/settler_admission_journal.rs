@@ -20,7 +20,9 @@ use super::*;
 
 /// Turns between one city's diagnostic lines, so the census reads a sample
 /// of every game without a line per city per review.
-pub(crate) const SETTLER_ADMISSION_JOURNAL_STRIDE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SETTLER_ADMISSION_JOURNAL_STRIDE() -> u32 { crate::ai::knobs::u(1543, 3) }
 
 impl AdvancedAi {
     /// Journal why `cid`'s production menu did not put a Settler first while
@@ -37,7 +39,7 @@ impl AdvancedAi {
         items: &[Item],
         scores: &[f64],
     ) {
-        if !g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+        if !g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
             || !self.journal().wants(crate::reasoning::Level::Detail)
         {
             return;

@@ -41,32 +41,48 @@ mod native_contact_archer;
 use super::*;
 
 /// A watched major's military power over ours that arms the walls.
-pub(crate) const CAPITAL_WALLS_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_WALLS_RATIO() -> f64 { crate::ai::knobs::f(257, 2.0) }
 
 /// Tiles from the original capital within which a watched major's land
 /// soldier counts as seen at our door.
 pub(crate) const CAPITAL_WATCH_TILES: i32 = 8;
 
 /// Standard turns a sighting keeps the walls armed: ten at Online speed.
-pub(crate) const CAPITAL_WATCH_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_WATCH_STANDARD() -> u32 { crate::ai::knobs::u(261, 15) }
 
 /// A Settler this many turns or fewer from done finishes before the walls.
-pub(crate) const CAPITAL_WALLS_SETTLER_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_WALLS_SETTLER_TURNS() -> f64 { crate::ai::knobs::f(258, 2.0) }
 
 /// The defender leg: a major with this power ratio and this many soldiers
 /// within this many tiles of the capital.
-pub(crate) const CAPITAL_DOOR_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_DOOR_RATIO() -> f64 { crate::ai::knobs::f(240, 2.0) }
 pub(crate) const CAPITAL_DOOR_TILES: i32 = 6;
-pub(crate) const CAPITAL_DOOR_UNITS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_DOOR_UNITS() -> usize { crate::ai::knobs::z(241, 2) }
 
 /// Our land soldiers within [`CAPITAL_GARRISON_TILES`] the defender leg wants.
 pub(crate) const CAPITAL_GARRISON: usize = 2;
 pub(crate) const CAPITAL_GARRISON_TILES: i32 = 2;
 
 /// A denounced relationship with the only rival can precede a visible column.
-const NATIVE_DENOUNCED_RATIO: f64 = 2.5;
-const NATIVE_NEXT_WALL_MAX_TURNS: f64 = 4.0;
-const NATIVE_RECRUIT_MAX_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_DENOUNCED_RATIO() -> f64 { crate::ai::knobs::f(1067, 2.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_NEXT_WALL_MAX_TURNS() -> f64 { crate::ai::knobs::f(1074, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_RECRUIT_MAX_TURNS() -> f64 { crate::ai::knobs::f(1079, 4.0) }
 
 #[derive(Clone, Copy)]
 struct CapitalWallWarning {
@@ -195,7 +211,7 @@ impl AdvancedAi {
 
     /// Shared observation, without enabling either policy's spending or research.
     pub(super) fn capital_watched_major_power(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
-        let window = g.standard_duration(CAPITAL_WATCH_STANDARD);
+        let window = g.standard_duration(CAPITAL_WATCH_STANDARD());
         let ours = g.military_power(pid).max(1.0);
         self.capital_watch_sightings
             .iter()
@@ -261,17 +277,17 @@ impl AdvancedAi {
             200 => "renaissance_walls",
             _ => return None,
         };
-        if city.hp < CITY_MAX_HP || city.wall_hp < max {
+        if city.hp < CITY_MAX_HP() || city.wall_hp < max {
             return None;
         }
         let (rival, ratio) = self.capital_walls_threat(g, pid)?;
-        if !g.is_at_war(pid, rival) || ratio < CAPITAL_DOOR_RATIO {
+        if !g.is_at_war(pid, rival) || ratio < CAPITAL_DOOR_RATIO() {
             return None;
         }
         let item = BasicAi::civ_building(g, pid, capital, family)?;
         let turns = g.host_production_turns(capital, &item)?;
         (turns > 0.0
-            && turns <= NATIVE_NEXT_WALL_MAX_TURNS
+            && turns <= NATIVE_NEXT_WALL_MAX_TURNS()
             && turns <= f64::from(g.max_turns.saturating_sub(g.turn)))
         .then_some(item)
     }
@@ -352,9 +368,9 @@ impl AdvancedAi {
             // `four-faces-bars-the-surprise`: see
             // `advanced/four_faces_bars_the_surprise.rs`.
             .filter(|(other, _)| !self.four_faces_spares(g, pid, *other))
-            .filter(|(_, soldiers)| *soldiers >= CAPITAL_DOOR_UNITS)
+            .filter(|(_, soldiers)| *soldiers >= CAPITAL_DOOR_UNITS())
             .map(|(other, soldiers)| (other, g.military_power(other) / ours, soldiers))
-            .filter(|(_, ratio, _)| *ratio >= CAPITAL_DOOR_RATIO)
+            .filter(|(_, ratio, _)| *ratio >= CAPITAL_DOOR_RATIO())
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
@@ -396,7 +412,7 @@ impl AdvancedAi {
                     == Some("DENOUNCED")
         })?;
         let ratio = g.military_power(rival.id) / g.military_power(pid).max(1.0);
-        (ratio >= NATIVE_DENOUNCED_RATIO).then_some((rival.id, ratio))
+        (ratio >= NATIVE_DENOUNCED_RATIO()).then_some((rival.id, ratio))
     }
 
     fn native_capital_line_minimum(city_strength: f64) -> f64 {
@@ -632,7 +648,7 @@ impl AdvancedAi {
             .filter_map(|(key, entry)| {
                 let turns = entry.turns?;
                 if !(0.0 < turns
-                    && turns <= NATIVE_RECRUIT_MAX_TURNS
+                    && turns <= NATIVE_RECRUIT_MAX_TURNS()
                     && turns <= f64::from(g.max_turns.saturating_sub(g.turn)))
                 {
                     return None;
@@ -655,7 +671,7 @@ impl AdvancedAi {
         // Reject a sale only when it is below both the usual capital line
         // and the threatened-city policy's share of a real local recruit.
         threatened.then_some(
-            line.min(super::threatened_city_purchase::DEFENDER_ERA_SHARE * best_trainable),
+            line.min(super::threatened_city_purchase::DEFENDER_ERA_SHARE() * best_trainable),
         )
     }
 
@@ -740,7 +756,7 @@ impl AdvancedAi {
                 .unwrap_or(remaining / production);
             if remaining <= production + f64::EPSILON
                 || (matches!(head, Item::Unit { unit } if unit == "settler")
-                    && turns <= CAPITAL_WALLS_SETTLER_TURNS)
+                    && turns <= CAPITAL_WALLS_SETTLER_TURNS())
             {
                 return;
             }

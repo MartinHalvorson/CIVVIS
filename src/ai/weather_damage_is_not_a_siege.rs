@@ -43,7 +43,9 @@ use crate::think;
 /// whatever the war state says: three tiles is the longest direct-fire reach
 /// on the board (Artillery, Rocket Artillery, a Battleship), and every Ancient
 /// and Classical attacker strikes from one or two.
-pub(crate) const DAMAGE_WITNESS_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DAMAGE_WITNESS_RADIUS() -> i32 { crate::ai::knobs::i(400, 3) }
 
 impl BasicAi {
     /// `weather-damage-is-not-a-siege`: whether the board holds anybody who
@@ -82,7 +84,7 @@ impl BasicAi {
             let reach = if always_hostile {
                 HOME_THREAT_RADIUS
             } else {
-                DAMAGE_WITNESS_RADIUS
+                DAMAGE_WITNESS_RADIUS()
             };
             g.wdist(unit.pos, city.pos) <= reach
         });
@@ -103,7 +105,7 @@ impl BasicAi {
                 with no major or city-state, no foreign soldier stands within {} tiles, no \
                 barbarian or Free Cities soldier within {} and no barbarian camp is known within \
                 {}; the queue keeps its item",
-               200 - city.hp, DAMAGE_WITNESS_RADIUS, HOME_THREAT_RADIUS, HOME_CAMP_RADIUS);
+               200 - city.hp, DAMAGE_WITNESS_RADIUS(), HOME_THREAT_RADIUS, HOME_CAMP_RADIUS);
         false
     }
 }

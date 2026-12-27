@@ -103,6 +103,8 @@
 //! rows in `genes.rs`, byte-identical when off, and priced apart so the
 //! screen says which half pays.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{effective_strength, Action, City, Game};
 use crate::think;
@@ -113,7 +115,9 @@ use crate::Pos;
 pub(crate) const CAMPAIGN_REACH: i32 = 18;
 /// The next city of a plan lies within this many tiles of the one before
 /// it: the army walks on, it does not re-deploy.
-pub(crate) const CAMPAIGN_HOP: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_HOP() -> i32 { crate::ai::knobs::i(185, 8) }
 /// Our military power over the neighbour's, both public, for the neighbour
 /// to count as weaker.
 ///
@@ -157,17 +161,27 @@ pub(crate) const CAMPAIGN_HOP: i32 = 8;
 /// ⚠ And the gene's own ranking is a Prince number. Every standard screen runs
 /// at `difficulty: "prince"`, so +9/+26/+21 wins per 10k were earned at the
 /// one rung where this bar is sometimes reachable. See #3427 and #3430.
-pub(crate) const CAMPAIGN_POWER_RATIO: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_POWER_RATIO() -> f64 { crate::ai::knobs::f(192, 1.25) }
 /// At this ratio the neighbour is weaker whatever its science says.
-pub(crate) const CAMPAIGN_OVERWHELMING_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_OVERWHELMING_RATIO() -> f64 { crate::ai::knobs::f(189, 2.0) }
 /// A neighbour ahead of us by more techs than this is not weaker, whatever
 /// its army counts today: its next units out-tier ours.
-pub(crate) const CAMPAIGN_TECH_DEFICIT_MAX: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_TECH_DEFICIT_MAX() -> usize { crate::ai::knobs::z(200, 3) }
 /// What a tech of lead is worth on every defender's strength: a unit tier
 /// is ten points and six to eight techs apart.
-pub(crate) const TECH_STRENGTH_PER_TECH: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TECH_STRENGTH_PER_TECH() -> f64 { crate::ai::knobs::f(1742, 1.5) }
 /// The tech edge saturates at a tier and a half.
-pub(crate) const TECH_STRENGTH_CAP: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TECH_STRENGTH_CAP() -> f64 { crate::ai::knobs::f(1741, 15.0) }
 /// A hundred points of wall count as this much defending strength: melee
 /// blows land at 15% through walls and the city shoots back while they
 /// stand.
@@ -175,50 +189,78 @@ pub(crate) const WALL_STRENGTH_PER_100_HP: f64 = 10.0;
 /// ⭐ THE SPARE. The force at the city carries this much of the strength
 /// against it: the bodies it can lose to the garrison and the walls and
 /// still take the city.
-pub(crate) const CAMPAIGN_SUPERIORITY: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_SUPERIORITY() -> f64 { crate::ai::knobs::f(197, 1.5) }
 /// One body above what the strength arithmetic asks, so a loss on the
 /// march does not send the force back to the ring.
-pub(crate) const CAMPAIGN_SPARE_BODIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_SPARE_BODIES() -> usize { crate::ai::knobs::z(196, 1) }
 /// Never fewer bodies than the shipped formation floor.
-pub(crate) const CAMPAIGN_MIN_BODIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_MIN_BODIES() -> usize { crate::ai::knobs::z(187, 3) }
 /// A captured city whose projected loyalty per turn is at least this holds:
 /// from 100 that is twenty-five turns before a flip, time enough for the
 /// pressure of the cities we take beside it.
-pub(crate) const CAMPAIGN_HOLD_LOYALTY_FLOOR: f64 = -4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_HOLD_LOYALTY_FLOOR() -> f64 { crate::ai::knobs::f(184, -4.0) }
 /// A plan names at most this many cities.
-pub(crate) const CAMPAIGN_MAX_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_MAX_CITIES() -> usize { crate::ai::knobs::z(186, 3) }
 /// The field army must already carry this fraction of the first city's
 /// bill for a plan to be drawn. ⚠ At one half the first probe parked the
 /// empire in Conquest posture waiting for the other half — on-seats finished
 /// with 0.56 fewer cities and a fifth less army (the war-freezes-expansion
 /// trap); three quarters keeps the wait short.
-pub(crate) const CAMPAIGN_PLAN_FRACTION: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_PLAN_FRACTION() -> f64 { crate::ai::knobs::f(191, 0.75) }
 /// A later city of the plan must fit inside this fraction of the army the
 /// plan was drawn with — the first city costs bodies.
-pub(crate) const CAMPAIGN_SEQUEL_FRACTION: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_SEQUEL_FRACTION() -> f64 { crate::ai::knobs::f(194, 0.8) }
 /// Version two is a finishable opportunity, not a fresh expedition: its sole
 /// objective must be this close to the nearest city of ours. The original's
 /// eighteen tiles is a sound outer campaign reach, but it lets a new plan pull
 /// the whole field army across a frontier before the city is actually staged.
-pub(crate) const CAMPAIGN_V2_REACH: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_V2_REACH() -> i32 { crate::ai::knobs::i(202, 12) }
 /// No plan before this standard turn, matching the declaration's own floor.
-pub(crate) const CAMPAIGN_MIN_TURN: u32 = 35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_MIN_TURN() -> u32 { crate::ai::knobs::u(188, 35) }
 /// A plan not launched within this many standard turns is dropped.
-pub(crate) const CAMPAIGN_PATIENCE: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_PATIENCE() -> u32 { crate::ai::knobs::u(190, 20) }
 /// The staged version has no reason to hold Conquest for a full expedition's
 /// twenty turns: five turns cover a Formal War preparation and the force is
 /// already on the ring. Ten gives that clock room while bounding a failed
 /// opportunity before it freezes ordinary development.
-pub(crate) const CAMPAIGN_V2_PATIENCE: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_V2_PATIENCE() -> u32 { crate::ai::knobs::u(201, 10) }
 /// `city-campaign-3`: a plan drawn in a war already open takes its city
 /// within this many standard turns of the war, or the war reads no-go. The
 /// operator's own horizon: "are we pushing in the next 20 turns?"
-pub(crate) const CAMPAIGN_V3_CLOCK: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_V3_CLOCK() -> u32 { crate::ai::knobs::u(203, 20) }
 /// After a campaign closes in peace — or a plan expires unlaunched — no plan
 /// for this many standard turns (`campaign_retry_after`).
-pub(crate) const CAMPAIGN_REPEAT_COOLDOWN: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_REPEAT_COOLDOWN() -> u32 { crate::ai::knobs::u(193, 15) }
 /// Defenders this close to a city are the city's.
-pub(crate) const CAMPAIGN_DEFENDER_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPAIGN_DEFENDER_RADIUS() -> i32 { crate::ai::knobs::i(183, 6) }
 /// A body with no army to average has this strength: a Warrior's.
 const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// `war-bill-prices-the-tier-gap`: a unit tier ahead on the field multiplies
@@ -226,16 +268,22 @@ const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// which the rival's best land unit outclasses ours (melee against melee,
 /// ranged against ranged). Twenty-five strength is roughly one era of land
 /// units: Archer 25 to Crossbowman 40, Swordsman 36 to Musketman 55.
-pub(crate) const TIER_GAP_SCALE: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TIER_GAP_SCALE() -> f64 { crate::ai::knobs::f(1753, 25.0) }
 /// `war-bill-prices-the-tier-gap`: the bill is never raised more than this
 /// many times over, so a gap read from a stale or partial roster cannot make
 /// every city of a rival unaffordable forever.
-pub(crate) const TIER_GAP_FACTOR_CAP: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TIER_GAP_FACTOR_CAP() -> f64 { crate::ai::knobs::f(1751, 3.0) }
 /// `war-bill-prices-the-tier-gap`: from this gap on, out-muscling a rival
 /// [`CAMPAIGN_OVERWHELMING_RATIO`] times no longer waives its tech lead.
 /// Fifteen strength is a Crossbowman over an Archer, a Musketman over a
 /// Man-at-Arms: the margin by which one side one-shots the other's line.
-pub(crate) const TIER_GAP_NO_WAIVER: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TIER_GAP_NO_WAIVER() -> f64 { crate::ai::knobs::f(1752, 15.0) }
 
 /// The campaign this controller has drawn against one neighbour.
 #[derive(Clone, Debug, PartialEq)]
@@ -275,15 +323,15 @@ impl NeighbourAppraisal {
     /// out-teching us — or out-muscled outright.
     pub(crate) fn weak_enough(&self) -> bool {
         self.distance <= CAMPAIGN_REACH
-            && (self.power_ratio >= CAMPAIGN_OVERWHELMING_RATIO
-                || (self.power_ratio >= CAMPAIGN_POWER_RATIO
-                    && self.tech_lead >= -(CAMPAIGN_TECH_DEFICIT_MAX as i64)))
+            && (self.power_ratio >= CAMPAIGN_OVERWHELMING_RATIO()
+                || (self.power_ratio >= CAMPAIGN_POWER_RATIO()
+                    && self.tech_lead >= -(CAMPAIGN_TECH_DEFICIT_MAX() as i64)))
     }
 
     /// The strength the tech gap takes off (or adds to) every defender.
     pub(crate) fn tech_strength_edge(&self) -> f64 {
-        (self.tech_lead as f64 * TECH_STRENGTH_PER_TECH)
-            .clamp(-TECH_STRENGTH_CAP, TECH_STRENGTH_CAP)
+        (self.tech_lead as f64 * TECH_STRENGTH_PER_TECH())
+            .kclamp(-TECH_STRENGTH_CAP(), TECH_STRENGTH_CAP())
     }
 }
 
@@ -503,7 +551,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[kind];
             spec.class == "military" && spec.domain.as_deref() != Some("air")
         };
-        let near = |pos: Pos| g.wdist(pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS;
+        let near = |pos: Pos| g.wdist(pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS();
         let seen_defenders: f64 = g
             .units
             .values()
@@ -536,15 +584,15 @@ impl AdvancedAi {
         let walls = wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
         let at_city = (city_strength - edge).max(0.0) + walls;
         let strength = if once {
-            (defenders * factor + at_city) * CAMPAIGN_SUPERIORITY
+            (defenders * factor + at_city) * CAMPAIGN_SUPERIORITY()
         } else {
-            (defenders + at_city) * CAMPAIGN_SUPERIORITY * factor
+            (defenders + at_city) * CAMPAIGN_SUPERIORITY() * factor
         };
-        let bodies = ((strength / average_body.max(1.0)).ceil() as usize).max(CAMPAIGN_MIN_BODIES)
-            + CAMPAIGN_SPARE_BODIES;
+        let bodies = ((strength / average_body.max(1.0)).ceil() as usize).max(CAMPAIGN_MIN_BODIES())
+            + CAMPAIGN_SPARE_BODIES();
         let holdable = !Self::should_defer_city_capture(g, pid, city_id)
             && Self::population_loyalty_delta_with_capture(g, pid, city_id, true)
-                >= CAMPAIGN_HOLD_LOYALTY_FLOOR;
+                >= CAMPAIGN_HOLD_LOYALTY_FLOOR();
         CityRequirement {
             strength,
             bodies,
@@ -647,7 +695,7 @@ impl AdvancedAi {
         if gap <= 0.0 {
             return 1.0;
         }
-        crate::math::exp(gap / TIER_GAP_SCALE).min(TIER_GAP_FACTOR_CAP)
+        crate::math::exp(gap / TIER_GAP_SCALE()).min(TIER_GAP_FACTOR_CAP())
     }
 
     /// [`NeighbourAppraisal::weak_enough`], except that under
@@ -663,11 +711,11 @@ impl AdvancedAi {
         if !appraisal.weak_enough() {
             return false;
         }
-        if self.war_bill_tier_gap(g, pid, appraisal.rival) < TIER_GAP_NO_WAIVER {
+        if self.war_bill_tier_gap(g, pid, appraisal.rival) < TIER_GAP_NO_WAIVER() {
             return true;
         }
-        appraisal.power_ratio >= CAMPAIGN_POWER_RATIO
-            && appraisal.tech_lead >= -(CAMPAIGN_TECH_DEFICIT_MAX as i64)
+        appraisal.power_ratio >= CAMPAIGN_POWER_RATIO()
+            && appraisal.tech_lead >= -(CAMPAIGN_TECH_DEFICIT_MAX() as i64)
     }
 
     /// The nearest of our cities to `pos`.
@@ -686,7 +734,7 @@ impl AdvancedAi {
     /// city, with no weaker neighbour, or with no holdable city the army can
     /// already afford three quarters of.
     pub(crate) fn plan_city_campaign(&self, g: &Game, pid: usize) -> Option<CampaignPlan> {
-        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN) || g.player_city_ids(pid).len() < 2 {
+        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN()) || g.player_city_ids(pid).len() < 2 {
             return None;
         }
         let army = self.campaign_field_army(g, pid);
@@ -712,7 +760,7 @@ impl AdvancedAi {
                 let requirement =
                     self.campaign_city_requirement(g, pid, city.id, &appraisal, average_body);
                 if !requirement.holdable
-                    || army_strength < requirement.strength * CAMPAIGN_PLAN_FRACTION
+                    || army_strength < requirement.strength * CAMPAIGN_PLAN_FRACTION()
                 {
                     continue;
                 }
@@ -734,15 +782,15 @@ impl AdvancedAi {
             .values()
             .filter(|city| city.owner == appraisal.rival && city.id != first)
             .collect();
-        while cities.len() < CAMPAIGN_MAX_CITIES {
+        while cities.len() < CAMPAIGN_MAX_CITIES() {
             let next = remaining
                 .iter()
                 .enumerate()
-                .filter(|(_, city)| g.wdist(last, city.pos) <= CAMPAIGN_HOP)
+                .filter(|(_, city)| g.wdist(last, city.pos) <= CAMPAIGN_HOP())
                 .filter(|(_, city)| {
                     let bill =
                         self.campaign_city_requirement(g, pid, city.id, &appraisal, average_body);
-                    bill.holdable && bill.strength <= army_strength * CAMPAIGN_SEQUEL_FRACTION
+                    bill.holdable && bill.strength <= army_strength * CAMPAIGN_SEQUEL_FRACTION()
                 })
                 .min_by_key(|(_, city)| (g.wdist(last, city.pos), city.id))
                 .map(|(index, _)| index);
@@ -786,7 +834,7 @@ impl AdvancedAi {
     /// paid is the boundary of the operation rather than permission to extend
     /// it.
     pub(crate) fn plan_city_campaign_2(&self, g: &Game, pid: usize) -> Option<CampaignPlan> {
-        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN) || g.player_city_ids(pid).len() < 2 {
+        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN()) || g.player_city_ids(pid).len() < 2 {
             return None;
         }
         let strategic = self
@@ -796,7 +844,7 @@ impl AdvancedAi {
         let target = strategic.target_player?;
         let city_id = strategic.target_city?;
         let city = g.cities.get(&city_id).filter(|city| city.owner == target)?;
-        if Self::campaign_core_distance(g, pid, city.pos) > CAMPAIGN_V2_REACH {
+        if Self::campaign_core_distance(g, pid, city.pos) > CAMPAIGN_V2_REACH() {
             return None;
         }
         let appraisal = self.appraise_neighbour(g, pid, target)?;
@@ -850,7 +898,7 @@ impl AdvancedAi {
         else {
             return false;
         };
-        if Self::campaign_core_distance(g, pid, city.pos) > CAMPAIGN_V2_REACH {
+        if Self::campaign_core_distance(g, pid, city.pos) > CAMPAIGN_V2_REACH() {
             return false;
         }
         let Some(appraisal) = self.appraise_neighbour(g, pid, plan.target) else {
@@ -942,7 +990,7 @@ impl AdvancedAi {
         let mut best: Option<((f64, i32, u32), CityRequirement)> = None;
         for city in g.cities.values().filter(|city| city.owner == rival) {
             let core_distance = Self::campaign_core_distance(g, pid, city.pos);
-            if core_distance > CAMPAIGN_V2_REACH {
+            if core_distance > CAMPAIGN_V2_REACH() {
                 continue;
             }
             let bill = self.campaign_city_requirement(g, pid, city.id, &appraisal, average_body);
@@ -967,7 +1015,7 @@ impl AdvancedAi {
     /// gets a city to take. This draws the one city the field army can take
     /// and hold against the best of those wars, already declared.
     pub(crate) fn plan_city_campaign_3(&self, g: &Game, pid: usize) -> Option<CampaignPlan> {
-        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN) || g.player_city_ids(pid).len() < 2 {
+        if g.turn < g.standard_duration(CAMPAIGN_MIN_TURN()) || g.player_city_ids(pid).len() < 2 {
             return None;
         }
         let army_strength = Self::campaign_strength_of(g, &self.campaign_field_army(g, pid));
@@ -1086,7 +1134,7 @@ impl AdvancedAi {
         };
         let cooldown = g
             .turn
-            .saturating_add(g.standard_duration(CAMPAIGN_REPEAT_COOLDOWN));
+            .saturating_add(g.standard_duration(CAMPAIGN_REPEAT_COOLDOWN()));
         // `city-campaign-3`: a plan whose city fell on an earlier turn has
         // had its peace offer (`city_campaign_diplomacy` runs the turn the
         // capture is counted). A war that goes on after it is a war in hand
@@ -1107,7 +1155,7 @@ impl AdvancedAi {
             let clock_out = self.city_campaign_3
                 && plan.taken == 0
                 && plan.declared.is_some_and(|declared| {
-                    g.turn.saturating_sub(declared) >= g.standard_duration(CAMPAIGN_V3_CLOCK)
+                    g.turn.saturating_sub(declared) >= g.standard_duration(CAMPAIGN_V3_CLOCK())
                 });
             if clock_out {
                 let target = plan.target;
@@ -1162,7 +1210,7 @@ impl AdvancedAi {
                     think!(self.journal(), Military, Strategy,
                            "Planning the war in hand against {}", g.players[plan.target].civ;
                            "city-campaign-3: {name} asks {:.0} strength in {} bodies with the spare, and the field army carries it; taken within {} turns or the war is a no-go, then peace",
-                           plan.requirement, plan.bodies, g.standard_duration(CAMPAIGN_V3_CLOCK));
+                           plan.requirement, plan.bodies, g.standard_duration(CAMPAIGN_V3_CLOCK()));
                 }
             }
             self.record_war_no_go(g, pid);
@@ -1176,7 +1224,7 @@ impl AdvancedAi {
             if let Some(mut plan) = previous.take() {
                 if self.refresh_city_campaign_2(g, pid, &mut plan) {
                     if g.turn.saturating_sub(plan.planned)
-                        >= g.standard_duration(CAMPAIGN_V2_PATIENCE)
+                        >= g.standard_duration(CAMPAIGN_V2_PATIENCE())
                     {
                         self.campaign_retry_after = self.campaign_retry_after.max(cooldown);
                         self.campaign = None;
@@ -1201,9 +1249,9 @@ impl AdvancedAi {
             }
         }
         let patience = if self.campaign_staged_only() {
-            CAMPAIGN_V2_PATIENCE
+            CAMPAIGN_V2_PATIENCE()
         } else {
-            CAMPAIGN_PATIENCE
+            CAMPAIGN_PATIENCE()
         };
         if g.turn.saturating_sub(fresh.planned) >= g.standard_duration(patience) {
             // The opportunity did not launch before its version's patience
@@ -1286,9 +1334,9 @@ impl AdvancedAi {
         g.players.get(target).is_some_and(|rival| {
             rival.alive
                 && rival.is_major()
-                && rival.dvp >= super::one_war::ELIMINATION_CONTENDER_DVP
+                && rival.dvp >= super::one_war::ELIMINATION_CONTENDER_DVP()
         }) && g.military_power(pid)
-            >= super::one_war::ELIMINATION_POWER_RATIO * self.steady_rival_power(g, target).max(1.0)
+            >= super::one_war::ELIMINATION_POWER_RATIO() * self.steady_rival_power(g, target).max(1.0)
     }
 
     /// The peace desk: a completed campaign offers peace until it is
@@ -1402,8 +1450,8 @@ mod tests {
         );
         assert!(!read(1.3, 0, 19).weak_enough(), "out of reach");
         assert_eq!(read(1.0, 4, 1).tech_strength_edge(), 6.0);
-        assert_eq!(read(1.0, 40, 1).tech_strength_edge(), TECH_STRENGTH_CAP);
-        assert_eq!(read(1.0, -40, 1).tech_strength_edge(), -TECH_STRENGTH_CAP);
+        assert_eq!(read(1.0, 40, 1).tech_strength_edge(), TECH_STRENGTH_CAP());
+        assert_eq!(read(1.0, -40, 1).tech_strength_edge(), -TECH_STRENGTH_CAP());
     }
 
     /// A flat board of `majors` empires, every starting unit cleared, the
@@ -1583,7 +1631,7 @@ mod tests {
         let mut ai = AdvancedAi::new();
         let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
         assert!(
-            appraisal.power_ratio >= CAMPAIGN_OVERWHELMING_RATIO,
+            appraisal.power_ratio >= CAMPAIGN_OVERWHELMING_RATIO(),
             "the fixture out-muscles the rival: {appraisal:?}"
         );
         assert_eq!(appraisal.tech_lead, -10);
@@ -1597,10 +1645,10 @@ mod tests {
 
         ai.enable_war_bill_prices_the_tier_gap();
         assert_eq!(ai.war_bill_tier_gap(&game, 0, 1), 55.0 - 20.0);
-        assert_eq!(ai.war_bill_tier_factor(&game, 0, 1), TIER_GAP_FACTOR_CAP);
+        assert_eq!(ai.war_bill_tier_factor(&game, 0, 1), TIER_GAP_FACTOR_CAP());
         let on = ai.campaign_city_requirement(&game, 0, target, &appraisal, 20.0);
         assert!(
-            (on.strength - off.strength * TIER_GAP_FACTOR_CAP).abs() < 1e-9,
+            (on.strength - off.strength * TIER_GAP_FACTOR_CAP()).abs() < 1e-9,
             "{} vs {}",
             on.strength,
             off.strength
@@ -1659,7 +1707,7 @@ mod tests {
         let city = &game.cities[&target];
         let expected = (game.city_strength(target)
             + city.wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP)
-            * CAMPAIGN_SUPERIORITY;
+            * CAMPAIGN_SUPERIORITY();
         assert!(
             (once.strength - expected).abs() < 1e-9,
             "{once:?} vs {expected}"
@@ -1687,7 +1735,7 @@ mod tests {
         ai.enable_war_bill_prices_the_tier_gap();
         assert_eq!(ai.war_bill_tier_gap(&game, 0, 1), 5.0);
         let factor = ai.war_bill_tier_factor(&game, 0, 1);
-        assert!((factor - crate::math::exp(5.0f64 / TIER_GAP_SCALE)).abs() < 1e-12);
+        assert!((factor - crate::math::exp(5.0f64 / TIER_GAP_SCALE())).abs() < 1e-12);
         let on = ai.campaign_city_requirement(&game, 0, target, &appraisal, 20.0);
         assert!((on.strength - off.strength * factor).abs() < 1e-9);
         assert_eq!(
@@ -1948,7 +1996,7 @@ mod tests {
         ai.maintain_city_campaign(&mut game, 0);
         assert!(ai.campaign.is_some());
 
-        game.turn = 60 + game.standard_duration(CAMPAIGN_V3_CLOCK) - 1;
+        game.turn = 60 + game.standard_duration(CAMPAIGN_V3_CLOCK()) - 1;
         ai.maintain_city_campaign(&mut game, 0);
         assert!(ai.campaign.is_some(), "inside the clock the plan holds");
         game.turn += 1;
@@ -2021,7 +2069,7 @@ mod tests {
         let mut game = war_in_hand_board(80_335);
         let theirs = game.player_city_ids(1)[0];
         game.cities.get_mut(&theirs).unwrap().owner = 0;
-        game.players[1].dvp = super::super::one_war::ELIMINATION_CONTENDER_DVP + 2;
+        game.players[1].dvp = super::super::one_war::ELIMINATION_CONTENDER_DVP() + 2;
         let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
         sci.enable_city_campaign_3();
         sci.campaign = Some(CampaignPlan {

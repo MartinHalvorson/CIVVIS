@@ -6,7 +6,9 @@ use super::*;
 mod native_land_siege;
 
 /// Frigate or better, measured at the lowest useful naval ranged strength.
-const MIN_NAVAL_FIRE: f64 = 55.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_NAVAL_FIRE() -> f64 { crate::ai::knobs::f(1032, 55.0) }
 
 impl AdvancedAi {
     /// Native Pella (T9 20261203T123511Z t125) lost 8.63 defense when its only
@@ -63,7 +65,7 @@ impl AdvancedAi {
             match spec.domain.as_deref() {
                 Some("sea") => {
                     if spec.has_ranged_attack()
-                        && spec.ranged_attack_strength() >= MIN_NAVAL_FIRE
+                        && spec.ranged_attack_strength() >= MIN_NAVAL_FIRE()
                         && distance <= spec.range
                     {
                         batteries += 1;

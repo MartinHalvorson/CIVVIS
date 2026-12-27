@@ -26,7 +26,7 @@ impl AdvancedAi {
             .map(|other| other.id)?;
         if group.domain != ForceDomain::Land
             || group.id != nearest
-            || g.wdist(group.anchor, city.pos) > THREAT_RELIEF_RADIUS
+            || g.wdist(group.anchor, city.pos) > THREAT_RELIEF_RADIUS()
         {
             return None;
         }
@@ -49,7 +49,7 @@ impl AdvancedAi {
             return None;
         }
         let city = g.cities.get(&cid).filter(|city| city.owner == pid)?;
-        (g.wdist(group.anchor, city.pos) <= THREAT_RELIEF_RADIUS).then_some(cid)
+        (g.wdist(group.anchor, city.pos) <= THREAT_RELIEF_RADIUS()).then_some(cid)
     }
 }
 

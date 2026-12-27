@@ -221,25 +221,35 @@ use crate::Pos;
 /// `fire_plan` chose, and the same reason.
 pub(super) const KILL_MARGIN: f64 = 1.15;
 /// States kept at each depth of the sequence search.
-pub(super) const BEAM_WIDTH: usize = 32;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BEAM_WIDTH() -> usize { crate::ai::knobs::z(91, 32) }
 /// Shooters a plan may spend, and the search depth.
 pub(super) const MAX_SHOOTERS: usize = 12;
 /// Targets a plan considers at once.
 pub(super) const MAX_TARGETS: usize = 8;
 /// `battle-planner-3`: candidate pairs asked of the host a frame, by
 /// closed-form damage.
-pub(super) const MAX_WANTED_PREVIEWS: usize = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MAX_WANTED_PREVIEWS() -> usize { crate::ai::knobs::z(1003, 24) }
 /// A pair the plan wants the host to price: `(unit, target tile, ranged)`.
 pub type WantedPreview = (u32, Pos, bool);
 /// Stands kept per (shooter, target): the unit's own tile, then the safest.
-const FROM_TILES_PER_PAIR: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FROM_TILES_PER_PAIR() -> usize { crate::ai::knobs::z(735, 3) }
 /// How much of next turn's expected damage a striker's end tile costs, on
 /// the ladder's attacker-loss scale. Half: the enemy has to choose to spend
 /// its blows there, and the ladder's own reply search prices a forcing reply
 /// at `trade_caution`, not at par.
-const DANGER_WEIGHT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DANGER_WEIGHT() -> f64 { crate::ai::knobs::f(403, 0.5) }
 /// A unit under this strikes only to finish a kill, and only from safety.
-pub(super) const WOUNDED_STRIKER_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WOUNDED_STRIKER_HP() -> i32 { crate::ai::knobs::i(1889, 50) }
 /// `falling-city-outranks-the-heal`: a hostile city with no walls standing
 /// at or under this health is falling.
 pub(super) const FALLING_CITY_HP: i32 = 50;
@@ -250,71 +260,111 @@ pub(super) const FALLING_CITY_REACH: i32 = 8;
 /// A unit under this is rotated out to heal where the board heals.
 pub(super) const ROTATE_HP: i32 = 50;
 /// A rotated unit rejoins the kill plan at this.
-pub(super) const RETURN_HP: i32 = 80;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RETURN_HP() -> i32 { crate::ai::knobs::i(1383, 80) }
 /// Danger above `hp - this` rotates a unit whatever its hit points.
-pub(super) const ROTATE_DANGER_MARGIN: i32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROTATE_DANGER_MARGIN() -> i32 { crate::ai::knobs::i(1400, 20) }
 /// A target left at or under this, with a finisher to spare, is a plan that
 /// chipped: the penalty says finish it or leave it whole.
-const UNFINISHED_HP: f64 = 30.0;
-const UNFINISHED_PENALTY_SHARE: f64 = 0.35;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNFINISHED_HP() -> f64 { crate::ai::knobs::f(1774, 30.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNFINISHED_PENALTY_SHARE() -> f64 { crate::ai::knobs::f(1775, 0.35) }
 /// The relief in a swap has to be this much healthier; `swap_rotation`'s
 /// `ROTATION_HP_MARGIN`, for the same reason.
-const RELIEF_HP_MARGIN: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RELIEF_HP_MARGIN() -> i32 { crate::ai::knobs::i(1360, 25) }
 /// Danger this small is none: the field sums exact blows, so zero is zero.
 const NO_DANGER: f64 = 1e-9;
 /// `battle-planner-2`: a visible hostile within this many tiles of a member
 /// is a contact, and the slots are laid against the contacts rather than
 /// the objective.
-pub(super) const CONTACT_BAND: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CONTACT_BAND() -> i32 { crate::ai::knobs::i(348, 3) }
 /// `battle-planner-2`: a member under this, where the board heals, takes a
 /// heal slot instead of a role slot and enters the recovery. Above
 /// `ROTATE_HP`, which the rotation already handles, and below the return.
-pub(super) const HEAL_SLOT_HP: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HEAL_SLOT_HP() -> i32 { crate::ai::knobs::i(802, 60) }
 /// `battle-planner-2`: hit points a unit keeps in hand before the danger at
 /// a slot starts to cost it turns in the assignment.
-const DANGER_FREE_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DANGER_FREE_HP() -> i32 { crate::ai::knobs::i(402, 30) }
 /// `battle-planner-2`: route turns one hit point of danger past the spare
 /// hit points costs. Twenty points past them weigh a turn of marching.
-const DANGER_COST_PER_HP: f64 = 0.05;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DANGER_COST_PER_HP() -> f64 { crate::ai::knobs::f(401, 0.05) }
 /// `battle-planner-2`: members one plan places; the rest keep today's step.
-const MAX_PLANNED_UNITS: usize = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_PLANNED_UNITS() -> usize { crate::ai::knobs::z(987, 20) }
 /// `battle-planner-2`: a river between a front slot and the enemy it faces,
 /// on `tile_defense_bonus`'s scale, where a hill is three.
-const RIVER_SLOT_BONUS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RIVER_SLOT_BONUS() -> f64 { crate::ai::knobs::f(1390, 5.0) }
 /// `battle-planner-2`: slot tiles are sought this far around each contact,
 /// or around the objective.
-const SLOT_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SLOT_RADIUS() -> i32 { crate::ai::knobs::i(1620, 4) }
 /// `battle-planner-2`: the most finishable contacts shooter slots are laid
 /// against.
-const SHOOTER_TARGETS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHOOTER_TARGETS() -> usize { crate::ai::knobs::z(1596, 3) }
 /// `battle-planner-2`: a pairing the assignment must not make — unreachable,
 /// or lethal. Finite so the potentials stay finite.
 const UNASSIGNABLE: f64 = 1.0e6;
 /// `battle-planner-2`: maximum distance behind the group's median distance to
 /// the target before a trailing reinforcement is treated as a straggler rather
 /// than anchoring the approach `pace_floor`.
-const PACE_STRAGGLER_GAP: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PACE_STRAGGLER_GAP() -> i32 { crate::ai::knobs::i(1161, 8) }
 /// `battle-planner-2`: maximum local strength ratio for a land force near a
 /// friendly walled city to anchor defensively behind its walls instead of
 /// sallying out to `depth == 1` of the besiegers.
-const WALL_DEFENSE_RATIO_CEILING: f64 = 1.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_DEFENSE_RATIO_CEILING() -> f64 { crate::ai::knobs::f(1816, 1.15) }
 /// `battle-planner-2`: how close a land force's anchor must stand to a
 /// friendly walled city to anchor its defensive formation there.
-const WALL_ANCHOR_FORCE_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_ANCHOR_FORCE_RADIUS() -> i32 { crate::ai::knobs::i(1810, 4) }
 /// `battle-planner-2`: how close a visible hostile land soldier must stand to
 /// a friendly walled city to count as approaching or besieging it.
-const WALL_BESIEGER_APPROACH_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_BESIEGER_APPROACH_RADIUS() -> i32 { crate::ai::knobs::i(1811, 8) }
 /// `battle-planner-2`: outer defense HP at or below which a walled city's
 /// breach is imminent (or already open), shifting one melee defender onto the
 /// best enemy capture approach tile.
-const WALL_BREACH_IMMINENT_HP: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_BREACH_IMMINENT_HP() -> i32 { crate::ai::knobs::i(1813, 40) }
 /// `battle-planner-2`: fractional threshold denominator (`wall_hp * 3 <=
 /// max_wall_hp`) for higher wall tiers whose breach is imminent before outer
 /// defense HP drops all the way to `WALL_BREACH_IMMINENT_HP`.
-const WALL_BREACH_IMMINENT_RATIO_DEN: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_BREACH_IMMINENT_RATIO_DEN() -> i32 { crate::ai::knobs::i(1814, 3) }
 /// `battle-planner-2`: maximum distance from a walled city for a visible
 /// hostile melee capturer to trigger breach ring-blocking.
-const WALL_BREACH_CAPTURER_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALL_BREACH_CAPTURER_RADIUS() -> i32 { crate::ai::knobs::i(1812, 5) }
 
 /// Effective combat threat of a unit for kill/damage prioritization: uses the
 /// strongest of its defending melee strength, ranged attack strength, and
@@ -2145,7 +2195,7 @@ impl BeamState {
                 target.siege,
                 target.captures,
                 target.ranged,
-            ) + super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM
+            ) + super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM()
                 * target.wall_threat
                 * damage.min(remaining)
                 + target.hostage * damage.min(remaining) / f64::from(target.hp.max(1))
@@ -2199,13 +2249,13 @@ impl BeamState {
             own_reply_cost = if danger >= f64::from(shooter.hp) - returned {
                 death_value(shooter.cost)
             } else {
-                DANGER_WEIGHT * loss_value(danger, shooter.cost)
+                DANGER_WEIGHT() * loss_value(danger, shooter.cost)
             };
             cost += own_reply_cost;
         }
         // A wounded unit strikes only to finish, only from safety, and
         // never as a trade of itself.
-        if shooter.hp < WOUNDED_STRIKER_HP
+        if shooter.hp < WOUNDED_STRIKER_HP()
             && !candidate.kill_only
             && (dies || !(kill && (survival_after_sequence || danger <= NO_DANGER)))
         {
@@ -2263,11 +2313,11 @@ impl BeamState {
                 // `defenders-hold-the-walls`: a city's defender may be
                 // answered where it strikes.
                 next.survives &= striker.holds_walls
-                    || (!lethal && (striker.hp >= WOUNDED_STRIKER_HP || incoming <= NO_DANGER));
+                    || (!lethal && (striker.hp >= WOUNDED_STRIKER_HP() || incoming <= NO_DANGER));
                 next.reply_cost += if lethal {
                     death_value(striker.cost)
                 } else {
-                    DANGER_WEIGHT * loss_value(incoming, striker.cost)
+                    DANGER_WEIGHT() * loss_value(incoming, striker.cost)
                 };
             }
             // A later kill can remove an earlier striker's only reply. Keep
@@ -2300,7 +2350,7 @@ impl BeamState {
                     repriced += if incoming >= hp {
                         death_value(striker.cost)
                     } else {
-                        DANGER_WEIGHT * loss_value(incoming, striker.cost)
+                        DANGER_WEIGHT() * loss_value(incoming, striker.cost)
                     };
                 }
                 next.score += next.reply_cost - repriced;
@@ -2332,16 +2382,16 @@ impl BeamState {
                 continue;
             }
             let remaining = f64::from(target.hp) - self.dealt[index];
-            if remaining <= 0.0 || remaining > UNFINISHED_HP {
+            if remaining <= 0.0 || remaining > UNFINISHED_HP() {
                 continue;
             }
             let finisher_spare = candidates.iter().any(|candidate| {
                 candidate.target == index
                     && self.spent & (1 << candidate.shooter) == 0
-                    && shooters[candidate.shooter].hp >= WOUNDED_STRIKER_HP
+                    && shooters[candidate.shooter].hp >= WOUNDED_STRIKER_HP()
             });
             if finisher_spare {
-                score -= UNFINISHED_PENALTY_SHARE * target.kill_value;
+                score -= UNFINISHED_PENALTY_SHARE() * target.kill_value;
             }
         }
         score
@@ -2357,10 +2407,10 @@ fn search_kill_sequence(
     field: &mut DangerField,
     survival_after_sequence: bool,
 ) -> (Vec<usize>, f64) {
-    let mut beam = Vec::with_capacity(BEAM_WIDTH);
+    let mut beam = Vec::with_capacity(BEAM_WIDTH());
     beam.push(BeamState::empty(targets.len()));
     let mut next: Vec<BeamState> =
-        Vec::with_capacity(BEAM_WIDTH.saturating_mul(candidates.len().min(32)));
+        Vec::with_capacity(BEAM_WIDTH().saturating_mul(candidates.len().min(32)));
     let mut best: (Vec<usize>, f64) = (Vec::new(), 0.0);
     for _depth in 0..MAX_SHOOTERS.min(shooters.len()) {
         next.clear();
@@ -2388,7 +2438,7 @@ fn search_kill_sequence(
                 .total_cmp(&a.score)
                 .then_with(|| a.blows().cmp(b.blows()))
         });
-        next.truncate(BEAM_WIDTH);
+        next.truncate(BEAM_WIDTH());
         for state in &next {
             let terminal = state.terminal(shooters, targets, candidates);
             if terminal > best.1 + 1e-9
@@ -2828,7 +2878,7 @@ impl AdvancedAi {
                 let started_healthy = before
                     .units
                     .get(&uid)
-                    .is_some_and(|unit| unit.hp >= WOUNDED_STRIKER_HP);
+                    .is_some_and(|unit| unit.hp >= WOUNDED_STRIKER_HP());
                 incoming < f64::from(unit.hp) && (started_healthy || incoming <= NO_DANGER)
             })
         })
@@ -2853,7 +2903,7 @@ impl AdvancedAi {
         self.battle_planner_recovering.retain(|uid| {
             g.units
                 .get(uid)
-                .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
+                .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP())
         });
         self.prune_stale_siege_reservations(g, pid);
         let mut field = self.danger_field(g, pid, self.strike_reach);
@@ -2977,7 +3027,7 @@ impl AdvancedAi {
         });
         let mut wanted: Vec<WantedPreview> = Vec::new();
         for (_, uid, pos, ranged) in ranked {
-            if wanted.len() >= MAX_WANTED_PREVIEWS {
+            if wanted.len() >= MAX_WANTED_PREVIEWS() {
                 break;
             }
             if !wanted.contains(&(uid, pos, ranged)) {
@@ -3138,7 +3188,7 @@ impl AdvancedAi {
                         spec.siege,
                         spec.is_melee_capable(),
                         spec.has_ranged_attack(),
-                    ) + super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM
+                    ) + super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM()
                         * wall_threat
                         + escort_kill_prize,
                     siege: spec.siege,
@@ -3163,8 +3213,8 @@ impl AdvancedAi {
             think!(self.journal(), Military, Detail,
                 "Wall threats: {} gun(s) or taker(s) at our walls are the kill plan's first targets", wall_threats;
                 "siege-at-the-walls-dies-first: a kill adds {:.0}, a point of damage {:.0}",
-                super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM,
-                super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM);
+                super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM(),
+                super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM());
         }
         let enemy_city_near = |pos: Pos, range: i32| {
             g.cities.values().any(|city| {
@@ -3424,7 +3474,7 @@ impl AdvancedAi {
                 let mut stands_kept: Vec<Pos> = Vec::new();
                 for (_, _, _, _, from, _, candidate) in keyed {
                     if !stands_kept.contains(&from) {
-                        if stands_kept.len() >= FROM_TILES_PER_PAIR {
+                        if stands_kept.len() >= FROM_TILES_PER_PAIR() {
                             continue;
                         }
                         stands_kept.push(from);
@@ -3666,7 +3716,7 @@ impl AdvancedAi {
             let survives = after.units.get(&blow.unit).is_some_and(|unit| {
                 let incoming = field.upper_danger_without(unit.pos, unit.id, unit.hp, &[]);
                 incoming < f64::from(unit.hp)
-                    && (g.units[&blow.unit].hp >= WOUNDED_STRIKER_HP || incoming <= NO_DANGER)
+                    && (g.units[&blow.unit].hp >= WOUNDED_STRIKER_HP() || incoming <= NO_DANGER)
             });
             // `defenders-hold-the-walls`: see `holds_the_walls`.
             if !survives && !self.holds_the_walls(g, pid, blow.unit) {
@@ -3800,7 +3850,7 @@ impl AdvancedAi {
                     || other.moves_left <= 0.0
                     || spec.class != "military"
                     || !spec.is_melee_capable()
-                    || other.hp < unit.hp + RELIEF_HP_MARGIN
+                    || other.hp < unit.hp + RELIEF_HP_MARGIN()
                     || self.battle_planner_ordered.contains(other_id)
                     || self.battle_planner_recovering.contains(other_id)
                 {
@@ -3835,7 +3885,7 @@ impl AdvancedAi {
             return false;
         }
         let unit = &g.units[&uid];
-        if unit.hp < RETURN_HP || g.is_embarked(unit) {
+        if unit.hp < RETURN_HP() || g.is_embarked(unit) {
             return false;
         }
         let Some(target) = self.force_groups.iter().find_map(|group| {
@@ -4082,7 +4132,7 @@ impl AdvancedAi {
             // Where nothing heals, a unit is pulled out only when it would
             // otherwise be removed: without a recovery to remember, a margin
             // would walk it out of reach one turn and back into it the next.
-            let margin = if heals { ROTATE_DANGER_MARGIN } else { 0 };
+            let margin = if heals { ROTATE_DANGER_MARGIN() } else { 0 };
             let exposed = here > f64::from(unit.hp - margin);
             // `doomed-blow-veto`: a unit with no blow it would survive that is
             // neither wounded nor exposed may take a safe siege approach
@@ -4243,7 +4293,7 @@ impl AdvancedAi {
                     unit.hp);
                 continue;
             }
-            if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP {
+            if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP() {
                 let heal_amount = g
                     .pillageable_at(pid, unit.pos)
                     .then(|| {
@@ -4265,7 +4315,7 @@ impl AdvancedAi {
                     {
                         self.base.fortify_or_stop(g, pid, uid);
                         self.claim_recovery_formation(g, uid);
-                        if g.units.get(&uid).is_some_and(|now| now.hp < RETURN_HP) {
+                        if g.units.get(&uid).is_some_and(|now| now.hp < RETURN_HP()) {
                             self.battle_planner_recovering.insert(uid);
                         }
                         if let Some(now) = g.units.get(&uid) {
@@ -4388,7 +4438,7 @@ impl AdvancedAi {
         if least >= f64::from(unit.hp) {
             return None;
         }
-        if !wounded && here - least < f64::from(ROTATE_DANGER_MARGIN) {
+        if !wounded && here - least < f64::from(ROTATE_DANGER_MARGIN()) {
             return None;
         }
         Some(best)
@@ -4622,7 +4672,7 @@ impl AdvancedAi {
             })
             .collect();
         members.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
-        members.truncate(MAX_PLANNED_UNITS);
+        members.truncate(MAX_PLANNED_UNITS());
         members.sort_unstable();
         members
     }
@@ -4667,8 +4717,8 @@ impl AdvancedAi {
         if city.wall_hp <= 0 {
             return !self.defend_force_holds_the_city_2;
         }
-        let wall_thin = city.wall_hp <= WALL_BREACH_IMMINENT_HP
-            || city.wall_hp.saturating_mul(WALL_BREACH_IMMINENT_RATIO_DEN) <= max_wall_hp;
+        let wall_thin = city.wall_hp <= WALL_BREACH_IMMINENT_HP()
+            || city.wall_hp.saturating_mul(WALL_BREACH_IMMINENT_RATIO_DEN()) <= max_wall_hp;
         (city.wall_hp <= 25 && city.hp <= 170) || (wall_thin && city.hp <= 150)
     }
 
@@ -4699,7 +4749,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        if group.local_strength_ratio >= WALL_DEFENSE_RATIO_CEILING {
+        if group.local_strength_ratio >= WALL_DEFENSE_RATIO_CEILING() {
             return None;
         }
         g.cities
@@ -4709,7 +4759,7 @@ impl AdvancedAi {
                     || (!self.defend_force_holds_the_city_2 && g.city_max_wall_hp(city) > 0);
                 city.owner == pid
                     && walled_for_anchor
-                    && g.wdist(group.anchor, city.pos) <= WALL_ANCHOR_FORCE_RADIUS
+                    && g.wdist(group.anchor, city.pos) <= WALL_ANCHOR_FORCE_RADIUS()
                     && g.units.values().any(|enemy| {
                         let spec = &g.rules.units[enemy.kind];
                         enemy.owner != pid
@@ -4719,7 +4769,7 @@ impl AdvancedAi {
                             && spec.class == "military"
                             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                             && g.unit_visible_to(enemy.id, pid)
-                            && g.wdist(enemy.pos, city.pos) <= WALL_BESIEGER_APPROACH_RADIUS
+                            && g.wdist(enemy.pos, city.pos) <= WALL_BESIEGER_APPROACH_RADIUS()
                     })
             })
             .min_by_key(|city| (city.wall_hp <= 0, g.wdist(group.anchor, city.pos), city.id))
@@ -4749,7 +4799,7 @@ impl AdvancedAi {
         taken: &mut BTreeSet<Pos>,
     ) {
         let on_post =
-            |tile| g.wdist(tile, city_pos) <= super::defenders_hold_the_walls::WALL_DEFENDER_REACH;
+            |tile| g.wdist(tile, city_pos) <= super::defenders_hold_the_walls::WALL_DEFENDER_REACH();
         let mut besiegers: Vec<Pos> = Vec::new();
         let mut capturers: Vec<Pos> = Vec::new();
         for enemy in g.units.values() {
@@ -4761,11 +4811,11 @@ impl AdvancedAi {
                 && spec.class == "military"
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 && g.unit_visible_to(enemy.id, pid)
-                && g.wdist(enemy.pos, city_pos) <= WALL_BESIEGER_APPROACH_RADIUS
+                && g.wdist(enemy.pos, city_pos) <= WALL_BESIEGER_APPROACH_RADIUS()
             {
                 besiegers.push(enemy.pos);
                 if spec.is_melee_capable()
-                    && g.wdist(enemy.pos, city_pos) <= WALL_BREACH_CAPTURER_RADIUS
+                    && g.wdist(enemy.pos, city_pos) <= WALL_BREACH_CAPTURER_RADIUS()
                 {
                     capturers.push(enemy.pos);
                 }
@@ -4915,7 +4965,7 @@ impl AdvancedAi {
                             .min_by_key(|pos| (g.wdist(tile, *pos), *pos))
                         {
                             if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
-                                score += RIVER_SLOT_BONUS;
+                                score += RIVER_SLOT_BONUS();
                             }
                         }
                         Some((
@@ -4964,7 +5014,7 @@ impl AdvancedAi {
                         let mut score = g.tile_defense_bonus(tile);
                         if let Some(facing) = nearest_besieger(tile) {
                             if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
-                                score += RIVER_SLOT_BONUS;
+                                score += RIVER_SLOT_BONUS();
                             }
                         }
                         Some((tier, score, g.wdist(tile, group.anchor), tile))
@@ -5045,7 +5095,7 @@ impl AdvancedAi {
         let body: Vec<u32> = members
             .iter()
             .copied()
-            .filter(|uid| g.wdist(g.units[uid].pos, target) <= median_dist + PACE_STRAGGLER_GAP)
+            .filter(|uid| g.wdist(g.units[uid].pos, target) <= median_dist + PACE_STRAGGLER_GAP())
             .collect();
         let body = if body.is_empty() {
             members
@@ -5072,7 +5122,7 @@ impl AdvancedAi {
         } else {
             *slow_dists.last().unwrap()
         };
-        (rear - (pace + BODY_PACE_SLACK), pace)
+        (rear - (pace + BODY_PACE_SLACK()), pace)
     }
 
     /// Clean route-step advance goal for a trailing straggler more than
@@ -5188,7 +5238,7 @@ impl AdvancedAi {
         };
         let defense_anchor = explicit_defense.or(walled_fallback);
         let walled_garrison = defense_anchor.filter(|&anchor| {
-            group.local_strength_ratio < WALL_DEFENSE_RATIO_CEILING
+            group.local_strength_ratio < WALL_DEFENSE_RATIO_CEILING()
                 && g.city_at(anchor).is_some_and(|cid| {
                     let city = &g.cities[&cid];
                     city.owner == pid
@@ -5203,7 +5253,7 @@ impl AdvancedAi {
         });
         let on_post = |tile| {
             defense_anchor.is_none_or(|anchor| {
-                g.wdist(tile, anchor) <= super::defenders_hold_the_walls::WALL_DEFENDER_REACH
+                g.wdist(tile, anchor) <= super::defenders_hold_the_walls::WALL_DEFENDER_REACH()
             })
         };
         // A force of one is not a formation and keeps today's step; a force
@@ -5218,7 +5268,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             city.owner != pid && g.is_at_war(pid, city.owner)
         });
-        let mut contacts = Self::contacts(g, pid, &members, CONTACT_BAND);
+        let mut contacts = Self::contacts(g, pid, &members, CONTACT_BAND());
         // `siege-at-the-walls-dies-first`: the shooters are laid at range of
         // the guns at our walls before the most finishable contacts, so the
         // next turn's shot is from where they stand. A stable sort; nothing
@@ -5228,7 +5278,7 @@ impl AdvancedAi {
         }
         if let Some(anchor) = defense_anchor {
             contacts.retain(|contact| {
-                g.wdist(contact.pos, anchor) <= super::defenders_hold_the_walls::WALL_THREAT_REACH
+                g.wdist(contact.pos, anchor) <= super::defenders_hold_the_walls::WALL_THREAT_REACH()
             });
         }
         let in_contact = !Self::contacts(g, pid, &members, CONTACT_RANGE).is_empty();
@@ -5246,7 +5296,7 @@ impl AdvancedAi {
                 .collect();
             all_dists.sort_unstable();
             let median_dist = all_dists[(all_dists.len() - 1) / 2];
-            let cutoff = median_dist + PACE_STRAGGLER_GAP;
+            let cutoff = median_dist + PACE_STRAGGLER_GAP();
             let rally = members
                 .iter()
                 .copied()
@@ -5265,7 +5315,7 @@ impl AdvancedAi {
         let mut rally_stragglers: Vec<(u32, SlotRole)> = Vec::new();
         for uid in &members {
             let unit = &g.units[uid];
-            if heals && unit.hp < HEAL_SLOT_HP && !self.falling_city_calls(g, pid, *uid) {
+            if heals && unit.hp < HEAL_SLOT_HP() && !self.falling_city_calls(g, pid, *uid) {
                 wounded.push(*uid);
                 continue;
             }
@@ -5275,7 +5325,7 @@ impl AdvancedAi {
                         && g.wdist(unit.pos, target) > cutoff
                         && !contacts
                             .iter()
-                            .any(|contact| g.wdist(unit.pos, contact.pos) <= CONTACT_BAND)
+                            .any(|contact| g.wdist(unit.pos, contact.pos) <= CONTACT_BAND())
                 });
                 if is_straggler {
                     rally_stragglers.push((*uid, role));
@@ -5301,7 +5351,7 @@ impl AdvancedAi {
         }
         let mut pool: BTreeSet<Pos> = BTreeSet::new();
         for centre in &centres {
-            for tile in g.wdisk(*centre, SLOT_RADIUS) {
+            for tile in g.wdisk(*centre, SLOT_RADIUS()) {
                 let Some(t) = g.map.get(tile) else {
                     continue;
                 };
@@ -5356,7 +5406,7 @@ impl AdvancedAi {
                         let facing = nearest_contact(tile).unwrap_or(target);
                         let mut score = g.tile_defense_bonus(tile);
                         if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
-                            score += RIVER_SLOT_BONUS;
+                            score += RIVER_SLOT_BONUS();
                         }
                         (score, g.wdist(tile, group.anchor), tile)
                     })
@@ -5402,7 +5452,7 @@ impl AdvancedAi {
                 } else {
                     contacts
                         .iter()
-                        .take(SHOOTER_TARGETS)
+                        .take(SHOOTER_TARGETS())
                         .map(|contact| contact.pos)
                         .collect()
                 };
@@ -5670,7 +5720,7 @@ impl AdvancedAi {
                 None => return UNASSIGNABLE,
             }
         };
-        turns + (danger - f64::from(unit.hp - DANGER_FREE_HP)).max(0.0) * DANGER_COST_PER_HP
+        turns + (danger - f64::from(unit.hp - DANGER_FREE_HP())).max(0.0) * DANGER_COST_PER_HP()
     }
 
     /// Where a placed unit ends this turn: its slot if it can reach it, else

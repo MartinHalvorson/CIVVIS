@@ -31,10 +31,14 @@ use crate::game::Game;
 
 /// The share of the price a pass costs us, and by which the person gets
 /// cheaper for everyone else: 1,225 to 980 in `rhai5-ffa-20261225T042810Z`.
-const PASS_SHARE: f64 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PASS_SHARE() -> f64 { crate::ai::knobs::f(1179, 0.2) }
 
 /// The longest wait for a rival's claim that a pass is still worth, in turns.
-const PATIENCE: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PATIENCE() -> f64 { crate::ai::knobs::f(1180, 10.0) }
 
 /// What to do about a person on offer the seat does not want.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +62,7 @@ impl AdvancedAi {
         let price = g.gp_cost(pid, kind);
         if points + f64::EPSILON < price {
             UnwantedPerson::Hold
-        } else if Self::a_rival_can_claim(g, pid, kind, price * (1.0 - PASS_SHARE)) {
+        } else if Self::a_rival_can_claim(g, pid, kind, price * (1.0 - PASS_SHARE())) {
             UnwantedPerson::Pass
         } else {
             UnwantedPerson::Claim
@@ -77,9 +81,9 @@ impl AdvancedAi {
             .copied()
             .unwrap_or(0.0);
         let wait = if ours > 0.0 {
-            (price / ours).min(PATIENCE)
+            (price / ours).min(PATIENCE())
         } else {
-            PATIENCE
+            PATIENCE()
         };
         rivals.get(kind).is_some_and(|banks| {
             banks

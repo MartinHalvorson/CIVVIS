@@ -23,7 +23,9 @@
 use super::*;
 
 /// A rival at this multiple of our military power is a giant.
-pub(super) const GIANT_PEACE_RATIO: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn GIANT_PEACE_RATIO() -> f64 { crate::ai::knobs::f(755, 2.5) }
 
 impl AdvancedAi {
     /// Whether `rival` is a giant the peace gate offers peace: see the
@@ -39,7 +41,7 @@ impl AdvancedAi {
                 .get(rival)
                 .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
-            && g.military_power(rival) >= GIANT_PEACE_RATIO * g.military_power(pid).max(1.0)
+            && g.military_power(rival) >= GIANT_PEACE_RATIO() * g.military_power(pid).max(1.0)
             && (Self::our_cities_falling(g, pid)
                 || g.cities
                     .values()

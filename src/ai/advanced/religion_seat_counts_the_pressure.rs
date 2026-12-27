@@ -65,37 +65,57 @@ mod planned_spreads;
 pub(super) use planned_spreads::spread_target;
 
 /// Charges past which a city reads as out of one corps' reach.
-pub(super) const CHARGE_CAP: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARGE_CAP() -> u32 { crate::ai::knobs::u(278, 12) }
 
 /// The spreader a rival's cities are ranked for: an unpromoted Apostle at full
 /// health (`data/units.json` `religious_spread` 220, eviction 25%).
-const REFERENCE_SPREAD: f64 = 220.0;
-const REFERENCE_EVICTION: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REFERENCE_SPREAD() -> f64 { crate::ai::knobs::f(1354, 220.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REFERENCE_EVICTION() -> f64 { crate::ai::knobs::f(1353, 0.25) }
 
 /// Cities beyond the majority still owed that stay in a rival's campaign, so
 /// one that slips back does not leave the corps without a target there.
-pub(super) const CAMPAIGN_SPARE: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMPAIGN_SPARE() -> usize { crate::ai::knobs::z(195, 1) }
 
 /// Paid to a campaign city.
-pub(super) const CAMPAIGN_BONUS: i32 = 200;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMPAIGN_BONUS() -> i32 { crate::ai::knobs::i(182, 200) }
 
 /// Paid against each charge this spreader still needs in a campaign city.
-pub(super) const CHARGE_COST: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARGE_COST() -> i32 { crate::ai::knobs::i(279, 30) }
 
 /// Paid when this spreader's own remaining charges finish the flip.
-pub(super) const SOLO_FLIP_BONUS: i32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SOLO_FLIP_BONUS() -> i32 { crate::ai::knobs::i(1630, 45) }
 
 /// Paid for each charge this spreader saves in a campaign city against an
 /// unpromoted Apostle: a Translator or Proselytizer goes where its promotion
 /// counts, and leaves the cheap cities to the rest.
-pub(super) const ADVANTAGE_BONUS: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ADVANTAGE_BONUS() -> i32 { crate::ai::knobs::i(4, 25) }
 
 /// Paid against a major's city outside its campaign.
-pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OUTSIDE_CAMPAIGN() -> i32 { crate::ai::knobs::i(1153, 180) }
 
 /// Count only quick completions, not a distant campaign whose route or
 /// pressure will have changed before the first spread.
-const QUICK_FLIP_HORIZON: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn QUICK_FLIP_HORIZON() -> i32 { crate::ai::knobs::i(1292, 4) }
 
 /// Travel and spreading use the same unit's time. Take an optimistic lower
 /// bound on walking, with enough movement left to execute the first spread.
@@ -113,13 +133,17 @@ fn quick_flip_value(
     let walking = f64::from((distance - 1).max(0));
     let travel_turns =
         ((walking + 1.0 - moves_now.max(0.0)) / moves_each_turn.max(1.0)).ceil() as i32;
-    (QUICK_FLIP_HORIZON - travel_turns.max(0) - charges_needed as i32).max(0) * CHARGE_COST
+    (QUICK_FLIP_HORIZON() - travel_turns.max(0) - charges_needed as i32).max(0) * CHARGE_COST()
 }
 
 /// The shipped target score's weights on population and on a capital
 /// (`advanced_missionary_step`), taken back for a city the plan prices.
-const SHIPPED_POP_WEIGHT: i32 = 12;
-const SHIPPED_CAPITAL_BONUS: i32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHIPPED_POP_WEIGHT() -> i32 { crate::ai::knobs::i(1592, 12) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHIPPED_CAPITAL_BONUS() -> i32 { crate::ai::knobs::i(1591, 18) }
 
 /// A city's banner rows as a flip forecast reads them: lifetime pressure of
 /// our faith, of each other faith, and of the Citizens following none.
@@ -267,13 +291,13 @@ impl FlipRows {
     /// does not reach it.
     pub(super) fn charges(&self, spread: f64, eviction: f64) -> u32 {
         let mut rows = self.clone();
-        for used in 0..=CHARGE_CAP {
+        for used in 0..=CHARGE_CAP() {
             if rows.holds() {
                 return used;
             }
             rows.add_spread((spread, eviction));
         }
-        CHARGE_CAP + 1
+        CHARGE_CAP() + 1
     }
 }
 
@@ -311,9 +335,9 @@ impl AdvancedAi {
                     if rival.id == pid {
                         rows.charges(200.0, 0.10)
                     } else {
-                        rows.charges(REFERENCE_SPREAD, REFERENCE_EVICTION)
+                        rows.charges(REFERENCE_SPREAD(), REFERENCE_EVICTION())
                     }
-                    .min(CHARGE_CAP)
+                    .min(CHARGE_CAP())
                 })
                 .collect();
             if rival.id == pid {
@@ -334,7 +358,7 @@ impl AdvancedAi {
                 .map_or(cities.len(), |count| count.max(cities.len()));
             let owed = (count / 2 + 1).saturating_sub(held);
             open.sort_unstable();
-            demand += open.iter().take(owed + CAMPAIGN_SPARE).sum::<u32>();
+            demand += open.iter().take(owed + CAMPAIGN_SPARE()).sum::<u32>();
         }
         Some(demand)
     }
@@ -626,7 +650,7 @@ impl AdvancedAi {
                 .filter_map(|city| {
                     let rows = FlipRows::read(g, city, religion)?;
                     Some((
-                        rows.charges(REFERENCE_SPREAD, REFERENCE_EVICTION),
+                        rows.charges(REFERENCE_SPREAD(), REFERENCE_EVICTION()),
                         city.id,
                         rows,
                     ))
@@ -635,10 +659,10 @@ impl AdvancedAi {
             open.sort_by_key_shared(|row| (row.0, row.1));
             for (rank, (reference, cid, rows)) in open.iter().enumerate() {
                 let city = &g.cities[cid];
-                let shipped = city.pop.max(0) * SHIPPED_POP_WEIGHT
-                    + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS;
-                let adjustment = if rank < owed + CAMPAIGN_SPARE {
-                    let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
+                let shipped = city.pop.max(0) * SHIPPED_POP_WEIGHT()
+                    + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS();
+                let adjustment = if rank < owed + CAMPAIGN_SPARE() {
+                    let needed = if (spread, eviction) == (REFERENCE_SPREAD(), REFERENCE_EVICTION()) {
                         *reference
                     } else {
                         rows.charges(spread, eviction)
@@ -656,16 +680,16 @@ impl AdvancedAi {
                         charges_left,
                         true,
                     );
-                    CAMPAIGN_BONUS - needed.min(CHARGE_CAP) as i32 * CHARGE_COST
+                    CAMPAIGN_BONUS() - needed.min(CHARGE_CAP()) as i32 * CHARGE_COST()
                         + if (1..=charges_left).contains(&needed) {
-                            SOLO_FLIP_BONUS
+                            SOLO_FLIP_BONUS()
                         } else {
                             0
                         }
-                        + reference.saturating_sub(needed) as i32 * ADVANTAGE_BONUS
+                        + reference.saturating_sub(needed) as i32 * ADVANTAGE_BONUS()
                         + travel
                 } else {
-                    -OUTSIDE_CAMPAIGN
+                    -OUTSIDE_CAMPAIGN()
                 };
                 plan.insert(*cid, adjustment - shipped);
             }

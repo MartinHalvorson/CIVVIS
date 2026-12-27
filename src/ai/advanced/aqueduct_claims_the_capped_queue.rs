@@ -45,11 +45,15 @@ use super::*;
 /// turns at the seat's speed): a city at its housing grows at a quarter to a
 /// half of its rate, so the district pays for its own turns there; the cap
 /// keeps a tiny city from spending half the game on it.
-pub(crate) const CAPPED_AQUEDUCT_MAX_STANDARD: u32 = 36;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPPED_AQUEDUCT_MAX_STANDARD() -> u32 { crate::ai::knobs::u(262, 36) }
 
 /// The smallest city the claim builds for: a newly founded one reaches its
 /// housing on its first improvements.
-pub(crate) const CAPPED_AQUEDUCT_MIN_POP: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPPED_AQUEDUCT_MIN_POP() -> i32 { crate::ai::knobs::i(263, 3) }
 
 impl AdvancedAi {
     /// Housing-side admission without repeating district-site selection.
@@ -69,7 +73,7 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || city.pop < CAPPED_AQUEDUCT_MIN_POP
+            || city.pop < CAPPED_AQUEDUCT_MIN_POP()
         {
             return None;
         }
@@ -121,7 +125,7 @@ impl AdvancedAi {
                 g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
             remaining.max(0.0) / production.max(0.5)
         });
-        (turns <= g.standard_duration(CAPPED_AQUEDUCT_MAX_STANDARD) as f64)
+        (turns <= g.standard_duration(CAPPED_AQUEDUCT_MAX_STANDARD()) as f64)
             .then_some((item, turns, over))
     }
 

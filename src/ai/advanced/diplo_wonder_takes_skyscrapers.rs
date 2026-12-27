@@ -72,7 +72,9 @@ pub(super) const DIPLO_WONDER_CARD: &str = "skyscrapers";
 
 /// Turns left on the wonder below which the card is not worth a seat: the
 /// swap would speed at most a turn of building.
-pub(super) const DIPLO_WONDER_CARD_MIN_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_WONDER_CARD_MIN_TURNS() -> f64 { crate::ai::knobs::f(462, 3.0) }
 
 impl AdvancedAi {
     /// The city building a Diplomatic Victory point wonder that the card would
@@ -104,7 +106,7 @@ impl AdvancedAi {
                         - g.item_invested_production(cid, &item);
                     left.max(0.0) / g.city_yields(cid).production.max(0.5)
                 });
-                (turns >= DIPLO_WONDER_CARD_MIN_TURNS).then_some((points, cid, item, turns))
+                (turns >= DIPLO_WONDER_CARD_MIN_TURNS()).then_some((points, cid, item, turns))
             })
             .max_by(|a, b| {
                 a.0.total_cmp(&b.0)

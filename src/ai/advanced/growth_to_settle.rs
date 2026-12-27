@@ -56,10 +56,14 @@ use crate::game::Game;
 /// governor's shipped weight of 1.25. Deliberately below the 1.15 production
 /// bump an in-progress Settler already applies, so a city that *can* build one
 /// still builds it rather than growing instead.
-pub const GROWTH_TO_SETTLE_BIAS: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn GROWTH_TO_SETTLE_BIAS() -> f64 { crate::ai::knobs::f(773, 0.75) }
 
 /// The population a city needs before it may start a Settler.
-pub const SETTLER_POPULATION_FLOOR: i64 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SETTLER_POPULATION_FLOOR() -> i64 { crate::ai::knobs::i6(1557, 2) }
 
 impl AdvancedAi {
     /// The food appetite the opening asks for this turn: the bias while the
@@ -79,9 +83,9 @@ impl AdvancedAi {
         }
         let below_floor = city_ids
             .iter()
-            .any(|cid| (g.cities[cid].pop as i64) < SETTLER_POPULATION_FLOOR);
+            .any(|cid| (g.cities[cid].pop as i64) < SETTLER_POPULATION_FLOOR());
         if below_floor {
-            GROWTH_TO_SETTLE_BIAS
+            GROWTH_TO_SETTLE_BIAS()
         } else {
             0.0
         }
@@ -142,9 +146,9 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_growth_to_settle();
         // One city, no walker, at t40: the pace wants three.
-        assert_eq!(ai.growth_to_settle_bias(&g, pid), GROWTH_TO_SETTLE_BIAS);
+        assert_eq!(ai.growth_to_settle_bias(&g, pid), GROWTH_TO_SETTLE_BIAS());
         ai.maintain_growth_to_settle(&mut g, pid);
-        assert_eq!(g.players[pid].citizen_food_bias, GROWTH_TO_SETTLE_BIAS);
+        assert_eq!(g.players[pid].citizen_food_bias, GROWTH_TO_SETTLE_BIAS());
     }
 
     #[test]
@@ -152,7 +156,7 @@ mod tests {
         let (mut g, pid) = board();
         g.turn = 40;
         let city = g.player_city_ids(pid)[0];
-        g.cities.get_mut(&city).unwrap().pop = SETTLER_POPULATION_FLOOR as i32;
+        g.cities.get_mut(&city).unwrap().pop = SETTLER_POPULATION_FLOOR() as i32;
         let mut ai = AdvancedAi::new();
         ai.enable_growth_to_settle();
         assert_eq!(
@@ -183,7 +187,7 @@ mod tests {
         ai.enable_growth_to_settle();
         g.turn = 40;
         ai.maintain_growth_to_settle(&mut g, pid);
-        assert_eq!(g.players[pid].citizen_food_bias, GROWTH_TO_SETTLE_BIAS);
+        assert_eq!(g.players[pid].citizen_food_bias, GROWTH_TO_SETTLE_BIAS());
         g.turn = 61;
         ai.maintain_growth_to_settle(&mut g, pid);
         assert_eq!(

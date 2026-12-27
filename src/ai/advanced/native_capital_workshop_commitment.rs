@@ -4,10 +4,18 @@ use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
-const MAX_WORKSHOP_TURNS: f64 = 5.0;
-const MIN_INVESTED_SHARE: f64 = 0.25;
-const BUILDER_WALK: i32 = 4;
-const MIN_NEARBY_CHARGES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_WORKSHOP_TURNS() -> f64 { crate::ai::knobs::f(1004, 5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_INVESTED_SHARE() -> f64 { crate::ai::knobs::f(1030, 0.25) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BUILDER_WALK() -> i32 { crate::ai::knobs::i(174, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_NEARBY_CHARGES() -> i32 { crate::ai::knobs::i(1033, 2) }
 
 #[derive(Clone)]
 pub(super) struct NativeCapitalWorkshop {
@@ -75,8 +83,8 @@ impl AdvancedAi {
             || cost <= 0.0
             || !turns.is_finite()
             || turns <= 0.0
-            || turns > MAX_WORKSHOP_TURNS
-            || invested < cost * MIN_INVESTED_SHARE
+            || turns > MAX_WORKSHOP_TURNS()
+            || invested < cost * MIN_INVESTED_SHARE()
         {
             return None;
         }
@@ -88,11 +96,11 @@ impl AdvancedAi {
                     && unit.kind == "builder"
                     && unit.charges > 0
                     && !g.is_embarked(unit)
-                    && g.wdist_capped(unit.pos, capital.pos, BUILDER_WALK) <= BUILDER_WALK
+                    && g.wdist_capped(unit.pos, capital.pos, BUILDER_WALK()) <= BUILDER_WALK()
             })
             .map(|unit| unit.charges)
             .sum();
-        (charges >= MIN_NEARBY_CHARGES).then(|| NativeCapitalWorkshop {
+        (charges >= MIN_NEARBY_CHARGES()).then(|| NativeCapitalWorkshop {
             city,
             item: item.clone(),
             turns,

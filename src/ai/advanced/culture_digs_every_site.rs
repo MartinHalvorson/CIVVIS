@@ -55,21 +55,35 @@
 //!
 //! Off, or for another target, nothing changes.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// At most this many Archaeological Museums.
-pub(super) const DIG_MUSEUM_CAP: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIG_MUSEUM_CAP() -> usize { crate::ai::knobs::z(450, 2) }
 /// The Artifact slots one Archaeological Museum holds.
-pub(super) const SITES_PER_MUSEUM: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SITES_PER_MUSEUM() -> usize { crate::ai::knobs::z(1615, 3) }
 /// Reachable sites counted at most. The map generator buries about six
 /// Antiquity Sites per civilization.
-pub(super) const SITES_COUNTED: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SITES_COUNTED() -> usize { crate::ai::knobs::z(1614, 6) }
 /// The longest Archaeologist build the claim takes, in standard turns.
-pub(super) const ARCHAEOLOGIST_MAX_STANDARD: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ARCHAEOLOGIST_MAX_STANDARD() -> u32 { crate::ai::knobs::u(59, 20) }
 /// Production turns above which the treasury buys the Archaeologist.
-pub(super) const ARCHAEOLOGIST_BUY_AFTER_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ARCHAEOLOGIST_BUY_AFTER_TURNS() -> f64 { crate::ai::knobs::f(58, 4.0) }
 /// Standard turns a site stays barred after a failed step toward it.
-pub(super) const DEAD_SITE_STANDARD_TURNS: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DEAD_SITE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(404, 8) }
 
 impl AdvancedAi {
     /// Whether the gene acts for this seat now: on, an active Culture target,
@@ -99,9 +113,9 @@ impl AdvancedAi {
             return 1;
         }
         Self::reachable_dig_sites(g, pid)
-            .min(SITES_COUNTED)
-            .div_ceil(SITES_PER_MUSEUM)
-            .clamp(1, DIG_MUSEUM_CAP)
+            .min(SITES_COUNTED())
+            .div_ceil(SITES_PER_MUSEUM())
+            .kclamp(1, DIG_MUSEUM_CAP())
     }
 
     /// Whether `cid` holds a standing, unpillaged Archaeological Museum.
@@ -171,7 +185,7 @@ impl AdvancedAi {
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_remaining_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
         });
-        (turns.is_finite() && turns <= g.standard_duration(ARCHAEOLOGIST_MAX_STANDARD) as f64)
+        (turns.is_finite() && turns <= g.standard_duration(ARCHAEOLOGIST_MAX_STANDARD()) as f64)
             .then_some((item, turns))
     }
 
@@ -293,7 +307,7 @@ impl AdvancedAi {
             let Some((digger, turns)) = self.dig_archaeologist_item(g, pid, cid, plan) else {
                 continue;
             };
-            if turns <= ARCHAEOLOGIST_BUY_AFTER_TURNS || g.purchase_is_blocked(cid, &digger) {
+            if turns <= ARCHAEOLOGIST_BUY_AFTER_TURNS() || g.purchase_is_blocked(cid, &digger) {
                 continue;
             }
             let Some(price) = g.unit_purchase_cost(pid, cid, "archaeologist", "gold") else {
@@ -390,7 +404,7 @@ impl AdvancedAi {
                 .collect()
         };
         sites.sort_unstable();
-        let barred_for = g.standard_duration(DEAD_SITE_STANDARD_TURNS).max(1);
+        let barred_for = g.standard_duration(DEAD_SITE_STANDARD_TURNS()).max(1);
         for (_, _, site) in sites {
             // A road is planned only to the site whose turn it is: the first one mostly is the
             // one it goes to. A site no road leads to is passed over and not barred.

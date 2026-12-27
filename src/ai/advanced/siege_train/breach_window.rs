@@ -3,18 +3,24 @@
 //! today's orders. A new wall, relief army, lost sight or retarget cancels
 //! the forecast automatically.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::ai::advanced::GrandStrategy;
 
 /// Limit the expensive movement forecasts to a small number of choices.
-const BODIES: usize = 4;
-const LANDINGS: usize = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BODIES() -> usize { crate::ai::knobs::z(101, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LANDINGS() -> usize { crate::ai::knobs::z(881, 5) }
 
 impl AdvancedAi {
     // The centre and the roll limits have to come from the same rules.
     fn breach_mean(g: &Game, attack: f64, defence: f64) -> f64 {
         (g.rules.parameters.blow_mean() * crate::game::blow_scale(attack, defence))
-            .clamp(1.0, 100.0)
+            .kclamp(1.0, 100.0)
     }
 
     pub(in crate::ai::advanced) fn breach_rolls(g: &Game, attack: f64, defence: f64) -> (i32, i32) {
@@ -27,7 +33,7 @@ impl AdvancedAi {
     fn breach_taker_available(&self, g: &Game, pid: usize, cid: u32, uid: u32) -> bool {
         let u = &g.units[&uid];
         let target = g.cities[&cid].pos;
-        u.hp >= super::super::air_city_assault::AIR_ASSAULT_BREACH_TAKER_HP
+        u.hp >= super::super::air_city_assault::AIR_ASSAULT_BREACH_TAKER_HP()
             && u.moves_left > 0.0
             && u.attacks_left > 0
             && !u.acted
@@ -162,7 +168,7 @@ impl AdvancedAi {
                         .iter()
                         .any(|&(p, left)| left > 0.0 && g.wdist(p, target) == 1)
             })
-            .take(BODIES)
+            .take(BODIES())
             .collect();
         if let Some((uid, actions)) = self.ground_breach(g, pid, cid, &ready, claimed) {
             let contingent = self.batch_capture_is_contingent(g, cid, &actions);
@@ -186,18 +192,18 @@ impl AdvancedAi {
         claimed?;
         // The assault can use a wounded taker only for a verified capture.
         // Marching into a reply still requires a fit unit.
-        bodies.retain(|uid| g.units[uid].hp >= ASSAULT_MIN_HP);
+        bodies.retain(|uid| g.units[uid].hp >= ASSAULT_MIN_HP());
         if bodies.is_empty() {
             return None;
         }
         let support = self
             .breach_support_fire(g, pid, cid)
-            .min(f64::from(city.hp) + ASSAULT_HEAL - 1.0);
+            .min(f64::from(city.hp) + ASSAULT_HEAL() - 1.0);
         // A taker already beside the city can finish after the guns. Leave
         // it to the ordinary siege and spend no extra body.
         if bodies.iter().any(|&uid| {
             g.wdist(g.units[&uid].pos, target) == 1
-                && taker_blow(g, pid, uid, cid) + support >= f64::from(city.hp) + ASSAULT_HEAL
+                && taker_blow(g, pid, uid, cid) + support >= f64::from(city.hp) + ASSAULT_HEAL()
         }) {
             return None;
         }
@@ -206,7 +212,7 @@ impl AdvancedAi {
         for uid in bodies
             .into_iter()
             .filter(|uid| g.wdist(g.units[uid].pos, target) > 1)
-            .take(BODIES)
+            .take(BODIES())
         {
             let u = &g.units[&uid];
             if taker_blow(g, pid, uid, cid) + support < f64::from(city.hp) {
@@ -227,11 +233,11 @@ impl AdvancedAi {
                         return None;
                     }
                     let reply = replies.danger(to, uid).ceil() as i32;
-                    (u.hp - reply >= ASSAULT_MIN_HP).then_some((reply, d, to))
+                    (u.hp - reply >= ASSAULT_MIN_HP()).then_some((reply, d, to))
                 })
                 .collect();
             posts.sort_unstable();
-            for (reply, d, to) in posts.into_iter().take(LANDINGS) {
+            for (reply, d, to) in posts.into_iter().take(LANDINGS()) {
                 let Some(survives) =
                     Self::finishes_after_landing(g, pid, uid, cid, to, reply, support)
                 else {
@@ -296,7 +302,7 @@ impl AdvancedAi {
                 if !spec.has_ranged_attack()
                     || spec.domain.as_deref() == Some("air")
                     || u.acted
-                    || u.hp < ASSAULT_MIN_HP
+                    || u.hp < ASSAULT_MIN_HP()
                     || u.linked_to.is_some()
                     || g.is_embarked(u)
                     || g.city_at(u.pos).is_some()
@@ -352,7 +358,7 @@ impl AdvancedAi {
                 let spec = &g.rules.units[unit.kind];
                 if !spec.has_ranged_attack()
                     || spec.domain.as_deref() == Some("air")
-                    || unit.hp < ASSAULT_MIN_HP
+                    || unit.hp < ASSAULT_MIN_HP()
                     || g.is_embarked(unit)
                     || g.wdist(unit.pos, at) > g.unit_attack_range(uid)
                     || g.strike_blocked(uid, at)
@@ -398,7 +404,7 @@ impl AdvancedAi {
         let heal = if sealed == total || after.cities[&cid].center_pillaged {
             0.0
         } else {
-            ASSAULT_HEAL
+            ASSAULT_HEAL()
         };
         let health = (f64::from(after.cities[&cid].hp) + heal - support).max(1.0);
         if after.wdist(to, target) > 1 {
@@ -429,7 +435,7 @@ impl AdvancedAi {
         let high = parameters.blow_high() / parameters.blow_mean();
         let remaining = after.units[&uid].hp
             - (Self::breach_mean(&after, defence, attack) * high).ceil() as i32;
-        (remaining >= ASSAULT_SURVIVOR_HP && Self::breach_mean(&after, attack, defence) >= health)
+        (remaining >= ASSAULT_SURVIVOR_HP() && Self::breach_mean(&after, attack, defence) >= health)
             .then_some(remaining)
     }
 }
@@ -496,7 +502,7 @@ mod tests {
         assert_eq!(g.units[&uid].moves_left, 0.0);
         g.turn += 1;
         fresh(&mut g, uid);
-        g.cities.get_mut(&cid).unwrap().hp += ASSAULT_HEAL as i32;
+        g.cities.get_mut(&cid).unwrap().hp += ASSAULT_HEAL() as i32;
         assert_eq!(
             ai.close_breach_window(&mut g, 0, &plan, Some(&free)),
             Some(uid)

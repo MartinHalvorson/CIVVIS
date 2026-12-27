@@ -49,7 +49,9 @@ use super::*;
 /// Beliefs a fully enhanced religion holds: its founder and follower beliefs
 /// and the enhancer and worship beliefs Evangelize Belief adds (the cap
 /// `Game::do_evangelize_belief` enforces).
-pub(super) const FULL_RELIGION_BELIEFS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FULL_RELIGION_BELIEFS() -> usize { crate::ai::knobs::z(749, 4) }
 
 impl AdvancedAi {
     /// Whether the Apostle `uid` evangelizes before any Inquisition: the gene
@@ -65,7 +67,7 @@ impl AdvancedAi {
     ) -> bool {
         if !self.religion_seat_enhances_before_the_inquisition
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            || g.religion_belief_count(pid) >= FULL_RELIGION_BELIEFS
+            || g.religion_belief_count(pid) >= FULL_RELIGION_BELIEFS()
             || !self.apostle_may_evangelize(g, uid)
             || !legal.iter().any(
                 |action| matches!(action, Action::EvangelizeBelief { unit, .. } if *unit == uid),

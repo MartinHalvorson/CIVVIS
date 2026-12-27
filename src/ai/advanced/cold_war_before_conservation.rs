@@ -29,7 +29,9 @@
 use super::*;
 
 /// Policy slots of a tier-2 government; below this the ladder climbs first.
-const COLD_WAR_FIRST_SLOTS: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLD_WAR_FIRST_SLOTS() -> i64 { crate::ai::knobs::i6(333, 6) }
 
 impl AdvancedAi {
     /// `Some("cold_war")` while the gene drives the civic slot. See the module
@@ -45,7 +47,7 @@ impl AdvancedAi {
         }
         let slots = g.gov_slots(pid);
         let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
-        (capacity >= COLD_WAR_FIRST_SLOTS).then_some("cold_war")
+        (capacity >= COLD_WAR_FIRST_SLOTS()).then_some("cold_war")
     }
 }
 

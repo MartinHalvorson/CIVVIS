@@ -28,7 +28,9 @@ use super::capital_walls_before_the_surprise::CAPITAL_WALLS_RATIO;
 use super::*;
 
 /// The arming bar at Immortal and Deity: any watched major stronger than us.
-pub(super) const CAPITAL_WALLS_HIGH_TIER_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAPITAL_WALLS_HIGH_TIER_RATIO() -> f64 { crate::ai::knobs::f(256, 1.0) }
 
 impl AdvancedAi {
     /// The power ratio over ours at which a watched major arms the capital's
@@ -36,9 +38,9 @@ impl AdvancedAi {
     pub(super) fn capital_walls_ratio(&self, g: &Game) -> f64 {
         if self.capital_walls_at_any_ratio && matches!(g.difficulty.as_str(), "immortal" | "deity")
         {
-            CAPITAL_WALLS_HIGH_TIER_RATIO
+            CAPITAL_WALLS_HIGH_TIER_RATIO()
         } else {
-            CAPITAL_WALLS_RATIO
+            CAPITAL_WALLS_RATIO()
         }
     }
 }

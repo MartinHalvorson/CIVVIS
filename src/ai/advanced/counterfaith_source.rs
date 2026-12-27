@@ -2,6 +2,8 @@
 //! remaining spreaders reopen recruitment before spending themselves on
 //! ordinary targets.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 impl AdvancedAi {
@@ -52,7 +54,7 @@ impl AdvancedAi {
                     return (ours, theirs);
                 }
                 let (hit, eviction) = g.religious_spread_effect(u, u.owner != city.owner);
-                (ours * (1.0 - eviction.clamp(0.0, 1.0)), theirs + hit)
+                (ours * (1.0 - eviction.kclamp(0.0, 1.0)), theirs + hit)
             });
         own_after > other_after
     }

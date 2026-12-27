@@ -187,7 +187,7 @@ impl AdvancedAi {
             think!(self.journal(), Military, Detail,
                    "Holding the urgent denial on {}", g.players[target].civ;
                    "our {my_power:.0} against their {:.0} steady (< {:.1}×): an urgent war short of the edge was routed in G175 and staged wars under 1.5 times routed 13 of 17 on October 4-5",
-                   self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO);
+                   self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO());
         }
         let raids_a_launcher =
             has_launched || (!below_floor && self.launcher_war_opens(g, pid, target));
@@ -290,7 +290,7 @@ impl AdvancedAi {
             think!(self.journal(), Military, Detail,
                    "Holding the faith counter on {}", g.players[war.target].civ;
                    "{:.0} power against their steady {:.0}: a counter war short of {:.1} times their power took no city in October 4-5's three",
-                   war.my_power, self.steady_rival_power(g, war.target), one_war::DECLARATION_EDGE_RATIO);
+                   war.my_power, self.steady_rival_power(g, war.target), one_war::DECLARATION_EDGE_RATIO());
         }
         at_match_point && edge || war.faith_counter
     }
@@ -308,7 +308,7 @@ impl AdvancedAi {
             .filter(|_| self.declaration_waits_for_the_breach)
             .and_then(|city| self.declaration_breach_reading(g, pid, city));
         let breach_short = breach.is_some_and(|(turns, endurance, _)| {
-            turns > endurance * siege_train::DECLARATION_BREACH_SHARE
+            turns > endurance * siege_train::DECLARATION_BREACH_SHARE()
         });
         let holdable = (no_breaker || breach_short)
             && war.staged
@@ -366,7 +366,7 @@ impl AdvancedAi {
         let short = war.objective.filter(|_| could_open).and_then(|(city, _)| {
             let health = f64::from(g.cities.get(&city)?.hp);
             let blows = self.first_strike_blows(g, pid, city)?;
-            (blows < health * siege_train::FIRST_STRIKE_SHARE).then_some((city, blows, health))
+            (blows < health * siege_train::FIRST_STRIKE_SHARE()).then_some((city, blows, health))
         });
         let at = war.objective.map(|(_, position)| position);
         let waits = self.first_strike_hold_patience(g, at, short.is_some());
@@ -376,7 +376,7 @@ impl AdvancedAi {
                    "Holding the declaration on {} for a first-turn strike", g.players[war.target].civ;
                    "{} has no walls; the units that can strike it this turn bring {blows:.0} of its \
                     {health:.0} health, under {:.0}% — a war opened now gives it a turn to buy walls",
-                   city.name, siege_train::FIRST_STRIKE_SHARE * 100.0;
+                   city.name, siege_train::FIRST_STRIKE_SHARE() * 100.0;
                    city.pos);
         }
         waits
@@ -505,7 +505,7 @@ impl AdvancedAi {
         } else if war.below_floor {
             format!(
                 "the counter-war floor requires {:.0}% of the leader's power",
-                one_war::COUNTER_WAR_POWER_FLOOR * 100.0
+                one_war::COUNTER_WAR_POWER_FLOOR() * 100.0
             )
         } else if !war.ready {
             match &war.board {

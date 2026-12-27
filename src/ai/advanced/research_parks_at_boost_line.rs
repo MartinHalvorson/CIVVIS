@@ -39,11 +39,15 @@ use super::*;
 
 /// Maximum standard-speed turns to wait for a visibly imminent boost trigger
 /// (scales to 8 turns at Quick and 6 turns at Online).
-const BOOST_PARK_WAIT_STANDARD: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BOOST_PARK_WAIT_STANDARD() -> u32 { crate::ai::knobs::u(113, 12) }
 
 /// Minimum boost value relative to one turn of output before parking is worth
 /// deferring the node (avoids delaying trivial 1-turn backfilled nodes).
-const MIN_BOOST_TURNS_SAVED: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_BOOST_TURNS_SAVED() -> f64 { crate::ai::knobs::f(1020, 0.5) }
 
 impl AdvancedAi {
     /// If `node` is sitting at its boost line with a visibly imminent boost,
@@ -168,7 +172,7 @@ impl AdvancedAi {
             return None;
         }
         let credit = g.node_boost_credit(pid, node, techs);
-        if !credit.is_finite() || credit < MIN_BOOST_TURNS_SAVED * rate {
+        if !credit.is_finite() || credit < MIN_BOOST_TURNS_SAVED() * rate {
             return None;
         }
         let left = if techs {
@@ -237,7 +241,7 @@ impl AdvancedAi {
             return None;
         }
         let remaining = need - have;
-        let max_wait = g.standard_duration(BOOST_PARK_WAIT_STANDARD) as f64;
+        let max_wait = g.standard_duration(BOOST_PARK_WAIT_STANDARD()) as f64;
         let trigger = boost.trigger.as_str();
         let active_builders = || -> i64 {
             g.units

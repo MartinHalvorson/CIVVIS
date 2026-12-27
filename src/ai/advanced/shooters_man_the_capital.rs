@@ -122,27 +122,39 @@ pub(crate) const MAN_PARTY_TILES: i32 = 6;
 /// Soldiers of one major at peace that make a party. One is a passer-by: the
 /// 2026-11-18 census read a single soldier within four tiles as often as two
 /// within six, before fewer declarations.
-pub(crate) const MAN_PEACE_PARTY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAN_PEACE_PARTY() -> usize { crate::ai::knobs::z(950, 2) }
 
 /// The farthest a shooter is called from: four turns' walk.
-pub(crate) const MAN_CALL_RANGE: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAN_CALL_RANGE() -> i32 { crate::ai::knobs::i(947, 12) }
 
 /// The shortest reach that mans the capital: an Archer's. From the centre it
 /// reaches a gun shelling the centre from two tiles; a Slinger's does not.
-pub(crate) const MAN_SHOOTER_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAN_SHOOTER_REACH() -> i32 { crate::ai::knobs::i(951, 2) }
 
 /// A capturer can finish the city before the shooters get a second turn.
 /// Above this point keep suppressing the siege engines.
-const MAN_LAST_STAND_HP: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAN_LAST_STAND_HP() -> i32 { crate::ai::knobs::i(949, 40) }
 
 /// The fewest shooters a watched party calls.
-pub(crate) const MAN_GUARD_MIN: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAN_GUARD_MIN() -> usize { crate::ai::knobs::z(948, 2) }
 
 /// How far from the City Center a shooter takes a stand to reach a siege
 /// gun. The ring beside the centre is six tiles, some of them water and some
 /// held by our own soldiers: on Beijing's turn-70 board seven shooters were
 /// called and two found a tile beside the centre.
-pub(crate) const MAN_STAND_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MAN_STAND_TILES() -> i32 { crate::ai::knobs::i(952, 2) }
 
 /// What the watch reads at the original capital this turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,7 +268,7 @@ impl AdvancedAi {
         // A power at war is watched from its first unit; one at peace from an
         // engine or a party.
         seen.retain(|other, (engines, soldiers, _)| {
-            *engines > 0 || *soldiers >= MAN_PEACE_PARTY || g.is_at_war(pid, *other)
+            *engines > 0 || *soldiers >= MAN_PEACE_PARTY() || g.is_at_war(pid, *other)
         });
         let (owner, (_, soldiers, _)) = seen
             .iter()
@@ -277,7 +289,7 @@ impl AdvancedAi {
         let wanted = if engines > 0 {
             usize::MAX
         } else {
-            (soldiers + 1).max(MAN_GUARD_MIN)
+            (soldiers + 1).max(MAN_GUARD_MIN())
         };
         Some(ManReading {
             home,
@@ -302,7 +314,7 @@ impl AdvancedAi {
                 && spec.has_ranged_attack()
                 && !spec.siege
                 && !g.is_embarked(unit)
-                && g.unit_attack_range(uid) >= MAN_SHOOTER_REACH
+                && g.unit_attack_range(uid) >= MAN_SHOOTER_REACH()
         })
     }
 
@@ -323,7 +335,7 @@ impl AdvancedAi {
             return false;
         }
         let unit = &g.units[&uid];
-        g.wdist(unit.pos, home) <= MAN_CALL_RANGE
+        g.wdist(unit.pos, home) <= MAN_CALL_RANGE()
             && (unit.pos == home
                 || !g
                     .city_at(unit.pos)
@@ -407,7 +419,7 @@ impl AdvancedAi {
             return None;
         }
         let capital = &g.cities[&g.city_at(home)?];
-        if capital.hp < CITY_MAX_HP || capital.wall_hp < g.city_max_wall_hp(capital) {
+        if capital.hp < CITY_MAX_HP() || capital.wall_hp < g.city_max_wall_hp(capital) {
             return None;
         }
         // A second enemy can be two tiles beyond the watched party,
@@ -486,7 +498,7 @@ impl AdvancedAi {
         };
         if let Some(cid) = g.city_at(reading.home) {
             let city = &g.cities[&cid];
-            if city.wall_hp <= 0 && city.hp <= MAN_LAST_STAND_HP {
+            if city.wall_hp <= 0 && city.hp <= MAN_LAST_STAND_HP() {
                 let (exposed, capturers) = self.breach_relief_capturers_at(g, pid, cid);
                 if exposed {
                     if let Some(id) = capturers
@@ -545,7 +557,7 @@ impl AdvancedAi {
         g.reachable(uid)
             .into_iter()
             .filter(|stand| {
-                g.wdist(*stand, reading.home) <= MAN_STAND_TILES && Self::man_dry(g, *stand)
+                g.wdist(*stand, reading.home) <= MAN_STAND_TILES() && Self::man_dry(g, *stand)
             })
             .filter(|stand| {
                 reading.guns.iter().any(|gun| {

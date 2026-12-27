@@ -41,14 +41,18 @@ use super::*;
 
 /// Standard turns before the gene acts: turn 40 Online, after the opening's
 /// first army and Settlers and before the turn-80 Cartography it aims at.
-pub(super) const CHARTING_FROM_STANDARD: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTING_FROM_STANDARD() -> u32 { crate::ai::knobs::u(284, 60) }
 
 /// Standard turns before Cartography's road is worth more: turn 60 Online.
 /// The credit outranks every other technology (a replay of live Kristina
 /// civvis-20261110T205256Z at turn 62 took Buttress over Iron Working), so it
 /// waits until the opening army's technologies (Bronze Working, Iron Working,
 /// Horseback Riding) are normally in, and Cartography lands about turn 80.
-pub(super) const CHARTING_RESEARCH_FROM_STANDARD: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTING_RESEARCH_FROM_STANDARD() -> u32 { crate::ai::knobs::u(286, 90) }
 
 impl AdvancedAi {
     /// Whether `pid` has seen `rival`'s original capital: on the board on a
@@ -86,7 +90,7 @@ impl AdvancedAi {
     pub(super) fn domination_charts_every_capital_active(&self, g: &Game, pid: usize) -> bool {
         self.domination_charts_every_capital
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && g.turn >= g.standard_duration(CHARTING_FROM_STANDARD)
+            && g.turn >= g.standard_duration(CHARTING_FROM_STANDARD())
             && Self::uncharted_rival_capitals(g, pid) > 0
     }
 
@@ -115,11 +119,11 @@ impl AdvancedAi {
             return credit;
         }
         if (self.domination_charts_every_capital_active(g, pid)
-            && g.turn >= g.standard_duration(CHARTING_RESEARCH_FROM_STANDARD))
+            && g.turn >= g.standard_duration(CHARTING_RESEARCH_FROM_STANDARD()))
             || self.denial_racer(g, pid).is_some()
             || self.congress_seat_charting_research_due(g, pid)
         {
-            super::religion_seat_charts_the_rivals::CARTOGRAPHY_VALUE
+            super::religion_seat_charts_the_rivals::CARTOGRAPHY_VALUE()
         } else {
             0.0
         }

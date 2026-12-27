@@ -90,37 +90,55 @@ use super::*;
 /// Standard turns a new city must have left before the game ends for the
 /// floor to queue its Settler: 50 turns at Online. A city founded later rarely
 /// repays its Settler and the citizen it costs.
-pub(crate) const HOLDABLE_LAND_PAYBACK_STANDARD_TURNS: u32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_PAYBACK_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(819, 100) }
 
 /// The smallest city the floor trains a Settler in. The Settler costs one
 /// citizen, and a city at the host's floor of two would be left at one.
-pub(crate) const HOLDABLE_LAND_MIN_POP: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_MIN_POP() -> i32 { crate::ai::knobs::i(817, 3) }
 
 /// A charted rival major's city this near a seat makes it not holdable.
-pub(crate) const HOLDABLE_LAND_RIVAL_CITY_TILES: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_RIVAL_CITY_TILES() -> i32 { crate::ai::knobs::i(821, 9) }
 
 /// A stronger major's visible soldier this near a seat makes it not holdable.
-pub(crate) const HOLDABLE_LAND_STRONG_SOLDIER_TILES: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_STRONG_SOLDIER_TILES() -> i32 { crate::ai::knobs::i(824, 6) }
 
 /// How much stronger than us a major must be for its soldiers to count. The
 /// `garrison-before-the-surprise` bar.
-pub(crate) const HOLDABLE_LAND_STRONG_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_STRONG_RATIO() -> f64 { crate::ai::knobs::f(823, 1.5) }
 
 /// A visible barbarian or Free City soldier this near a seat makes it not
 /// holdable.
-pub(crate) const HOLDABLE_LAND_RAIDER_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_RAIDER_TILES() -> i32 { crate::ai::knobs::i(820, 3) }
 
 /// A city attacked within this many turns keeps its queue.
-const HOLDABLE_LAND_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLDABLE_LAND_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(815, 4) }
 
 /// The most of a district's cost that may already be paid for the floor's
 /// Settler to take its queue. The host keeps a switched item's progress and
 /// `paused-district-finishes` resumes it, so a young district loses only
 /// time; one past half built finishes first.
-pub(crate) const HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE() -> f64 { crate::ai::knobs::f(816, 0.5) }
 
 /// The site-list radius, the one `settler_site_gate` reads.
-const HOLDABLE_LAND_SITE_RADIUS: i32 = 11;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLDABLE_LAND_SITE_RADIUS() -> i32 { crate::ai::knobs::i(822, 11) }
 
 /// See [`AdvancedAi::holdable_land_threats`].
 #[derive(Debug, Default, Clone)]
@@ -138,8 +156,8 @@ impl AdvancedAi {
         // floor; the pay test closes it. See `advanced/no_city_limit.rs`.
         (self.no_city_limit
             || (self.holdable_land_keeps_settling
-                && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)))
-            && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) < g.max_turns
+                && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN())))
+            && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS()) < g.max_turns
     }
 
     /// Whether `cid`'s queued Settler is the floor's and should be kept: the
@@ -207,9 +225,9 @@ impl AdvancedAi {
         // and the Settler claim is spent for nothing (3 of 75 census claims).
         let per_turn = g.city_yields(cid).production.max(0.5);
         cost > 0.0
-            && invested <= HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE * cost
+            && invested <= HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE() * cost
             && (cost - invested) / per_turn
-                > super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS
+                > super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS()
     }
 
     /// What the seat can see that makes land unholdable: charted cities of
@@ -241,7 +259,7 @@ impl AdvancedAi {
             .filter(|player| {
                 player.id != pid
                     && major(player.id)
-                    && g.military_power(player.id) >= HOLDABLE_LAND_STRONG_RATIO * ours
+                    && g.military_power(player.id) >= HOLDABLE_LAND_STRONG_RATIO() * ours
             })
             .map(|player| player.id)
             .collect();
@@ -278,11 +296,11 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         let near =
             |positions: &[Pos], tiles: i32| positions.iter().any(|at| g.wdist(*at, site) <= tiles);
-        if near(&threats.rival_cities, HOLDABLE_LAND_RIVAL_CITY_TILES - 1) {
+        if near(&threats.rival_cities, HOLDABLE_LAND_RIVAL_CITY_TILES() - 1) {
             Some("a rival city is near")
-        } else if near(&threats.strong_soldiers, HOLDABLE_LAND_STRONG_SOLDIER_TILES) {
+        } else if near(&threats.strong_soldiers, HOLDABLE_LAND_STRONG_SOLDIER_TILES()) {
             Some("a stronger major's soldier is near")
-        } else if near(&threats.raiders, HOLDABLE_LAND_RAIDER_TILES) {
+        } else if near(&threats.raiders, HOLDABLE_LAND_RAIDER_TILES()) {
             Some("a raider is near")
         } else {
             None
@@ -316,7 +334,7 @@ impl AdvancedAi {
         walkers: usize,
         threats: &HoldableLandThreats,
     ) -> Result<(Pos, f64), String> {
-        self.holdable_land_seat_within(g, pid, from, walkers, threats, HOLDABLE_LAND_SITE_RADIUS)
+        self.holdable_land_seat_within(g, pid, from, walkers, threats, HOLDABLE_LAND_SITE_RADIUS())
     }
 
     /// [`Self::holdable_land_seat`] over the city's site list at `radius`.
@@ -418,7 +436,7 @@ impl AdvancedAi {
             let spaced = claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
-                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING);
+                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING());
             if !spaced {
                 continue;
             }
@@ -441,7 +459,7 @@ impl AdvancedAi {
     /// Journal why the floor queued nothing this turn, every
     /// [`SETTLER_ADMISSION_JOURNAL_STRIDE`] turns. Reads only.
     fn journal_holdable_land_decline(&self, g: &Game, why: &str) {
-        if g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+        if g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
             && self.journal().wants(crate::reasoning::Level::Detail)
         {
             think!(self.journal(), Expansion, Detail,
@@ -466,7 +484,7 @@ impl AdvancedAi {
             && self.wanderer_brake_on()
             && cities >= BasicAi::SETTLER_BACKLOG_MIN_CITIES
             && self.settlers_out_since.is_some_and(|(since, counted)| {
-                counted == cities && g.turn.saturating_sub(since) >= WANDERER_TURNS
+                counted == cities && g.turn.saturating_sub(since) >= WANDERER_TURNS()
             })
             // The claim can also restore paid production. Knossos had
             // already invested 92 when its queue was reconsidered.
@@ -527,7 +545,7 @@ impl AdvancedAi {
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
-        let want_journal = g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+        let want_journal = g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE())
             && self.journal().wants(crate::reasoning::Level::Detail);
         // `no-city-limit`: Recovery is a war like any other. The soldier for
         // every city, the threatened city's neighbourhood and the enemy
@@ -588,7 +606,7 @@ impl AdvancedAi {
         // Each Settler in flight takes a seat ahead of the one queued now.
         let seated = if wide.is_some() { in_flight } else { walkers };
         let item = Self::early_settler_item();
-        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD()) as f64;
         let mut best: Option<(f64, u32, Pos, f64)> = None;
         // Why each city was passed over, for the decline line.
         let mut any_queue_kept = false;
@@ -607,10 +625,10 @@ impl AdvancedAi {
                 )
             {
                 Some("already training a Settler")
-            } else if city.pop < HOLDABLE_LAND_MIN_POP {
+            } else if city.pop < HOLDABLE_LAND_MIN_POP() {
                 Some("too small")
             } else if city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= HOLDABLE_LAND_ATTACK_MEMORY
+                && g.turn.saturating_sub(city.last_attacked) <= HOLDABLE_LAND_ATTACK_MEMORY()
             {
                 Some("recently attacked")
             } else if match wide {
@@ -704,7 +722,7 @@ impl AdvancedAi {
                         city.pos,
                         seated,
                         threats,
-                        HOLDABLE_LAND_SITE_RADIUS,
+                        HOLDABLE_LAND_SITE_RADIUS(),
                         claimed,
                         gate_floor,
                     )
@@ -716,7 +734,7 @@ impl AdvancedAi {
                                 city.pos,
                                 seated,
                                 threats,
-                                super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                                super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS(),
                                 claimed,
                                 gate_floor,
                             )
@@ -740,7 +758,7 @@ impl AdvancedAi {
                         city.pos,
                         seated,
                         threats,
-                        super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                        super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS(),
                     )
                     .map_err(|_| near),
                 (seat, _) => seat,

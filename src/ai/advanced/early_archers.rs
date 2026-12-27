@@ -82,27 +82,41 @@ use crate::Pos;
 
 /// The last era index on `rules::ERA_NAMES` the window is open in:
 /// Classical. The first Medieval technology closes it.
-pub(crate) const EARLY_ARCHERS_LAST_ERA: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_LAST_ERA() -> usize { crate::ai::knobs::z(532, 1) }
 /// A shooter's reach for it to count: range two covers a city's ring from
 /// the centre; a Slinger's one does not.
-pub(crate) const EARLY_ARCHERS_MIN_RANGE: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_MIN_RANGE() -> i32 { crate::ai::knobs::i(533, 2) }
 /// What the first missing shooter is worth to a city that can train it:
 /// above a Builder's 260–295 and an early Monument's 240 once the ranking
 /// has divided every arm by `7 + turns` (an Archer's 60 Production pays more
 /// of that divisor than a Builder's 50, so 300 lands just under the Builder
 /// at four Production a turn — 14.4 against 15.1), and far below any Settler
 /// with a site (920 and up).
-pub(crate) const EARLY_ARCHERS_BASE: f64 = 360.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_BASE() -> f64 { crate::ai::knobs::f(529, 360.0) }
 /// For every further shooter the empire is short.
-pub(crate) const EARLY_ARCHERS_PER_MISSING: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_PER_MISSING() -> f64 { crate::ai::knobs::f(534, 60.0) }
 /// On top, for a frontier city with no shooter on or beside it — the same
 /// credit `contested-land-first` pays that city's first Walls.
-pub(crate) const EARLY_ARCHERS_FRONTIER: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_FRONTIER() -> f64 { crate::ai::knobs::f(530, 240.0) }
 /// An own city within this of a met major's city is a frontier city.
-const EARLY_ARCHERS_FRONTIER_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_ARCHERS_FRONTIER_RADIUS() -> i32 { crate::ai::knobs::i(531, 8) }
 /// Paid to the node that unlocks the cheapest shooter and to every node on
 /// the way, while the empire lacks it.
-pub(crate) const EARLY_ARCHERS_RESEARCH: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_ARCHERS_RESEARCH() -> f64 { crate::ai::knobs::f(535, 90.0) }
 
 impl AdvancedAi {
     /// A land, non-siege unit with a ranged attack that reaches
@@ -112,7 +126,7 @@ impl AdvancedAi {
             && matches!(spec.domain.as_deref(), None | Some("land"))
             && !spec.siege
             && spec.has_ranged_attack()
-            && spec.range >= EARLY_ARCHERS_MIN_RANGE
+            && spec.range >= EARLY_ARCHERS_MIN_RANGE()
     }
 
     /// Whether the empire is still in the Archer's eras: it holds no
@@ -124,7 +138,7 @@ impl AdvancedAi {
             .techs
             .iter()
             .filter_map(|tech| g.rules.techs.get(tech))
-            .all(|spec| spec.era <= EARLY_ARCHERS_LAST_ERA)
+            .all(|spec| spec.era <= EARLY_ARCHERS_LAST_ERA())
     }
 
     /// Whether a shooter of ours stands on `city` or beside it.
@@ -162,10 +176,10 @@ impl AdvancedAi {
         let city = g.cities[&cid].pos;
         let frontier = Self::early_archers_on_the_frontier(g, pid, city)
             && !Self::early_archers_shooter_near(g, pid, city);
-        EARLY_ARCHERS_BASE
-            + EARLY_ARCHERS_PER_MISSING * (missing - 1) as f64
+        EARLY_ARCHERS_BASE()
+            + EARLY_ARCHERS_PER_MISSING() * (missing - 1) as f64
             + if frontier {
-                EARLY_ARCHERS_FRONTIER
+                EARLY_ARCHERS_FRONTIER()
             } else {
                 0.0
             }
@@ -184,7 +198,7 @@ impl AdvancedAi {
                     && g.has_met(pid, other.owner)
                     && !g.same_team(pid, other.owner)
             })
-            .any(|other| g.wdist(other.pos, city) <= EARLY_ARCHERS_FRONTIER_RADIUS)
+            .any(|other| g.wdist(other.pos, city) <= EARLY_ARCHERS_FRONTIER_RADIUS())
     }
 
     /// The technology that unlocks the cheapest shooter this civilization
@@ -238,7 +252,7 @@ impl AdvancedAi {
         let waiting = g.units.values().any(|unit| {
             unit.owner == pid
                 && g.rules.units[unit.kind].has_ranged_attack()
-                && g.rules.units[unit.kind].range < EARLY_ARCHERS_MIN_RANGE
+                && g.rules.units[unit.kind].range < EARLY_ARCHERS_MIN_RANGE()
                 && g.rules.units[unit.kind].upgrade_to.is_some_and(|target| {
                     let target = &g.rules.units[g.player_unit_replacement(pid, target)];
                     Self::early_archers_shooter(target) && target.tech == Some(node)
@@ -260,7 +274,7 @@ impl AdvancedAi {
         if g.players[pid].techs.contains(&node) || !self.tech_leads_to(g, tech, &node) {
             return 0.0;
         }
-        EARLY_ARCHERS_RESEARCH
+        EARLY_ARCHERS_RESEARCH()
     }
 }
 
@@ -377,17 +391,17 @@ mod tests {
         );
         assert_eq!(
             on.early_archers_value(&g, 0, capital, archer, &short(0), 2),
-            EARLY_ARCHERS_BASE + EARLY_ARCHERS_PER_MISSING,
+            EARLY_ARCHERS_BASE() + EARLY_ARCHERS_PER_MISSING(),
             "two cities, no shooter: the base and one more missing"
         );
         assert_eq!(
             on.early_archers_value(&g, 0, frontier, archer, &short(0), 2),
-            EARLY_ARCHERS_BASE + EARLY_ARCHERS_PER_MISSING + EARLY_ARCHERS_FRONTIER,
+            EARLY_ARCHERS_BASE() + EARLY_ARCHERS_PER_MISSING() + EARLY_ARCHERS_FRONTIER(),
             "six tiles from a met neighbour's city, and unguarded"
         );
         assert_eq!(
             on.early_archers_value(&g, 0, frontier, archer, &short(1), 2),
-            EARLY_ARCHERS_BASE + EARLY_ARCHERS_FRONTIER,
+            EARLY_ARCHERS_BASE() + EARLY_ARCHERS_FRONTIER(),
             "one shooter held somewhere: one still missing"
         );
         assert_eq!(
@@ -416,7 +430,7 @@ mod tests {
         g.spawn_unit("archer", 0, (16, 11));
         assert_eq!(
             on.early_archers_value(&g, 0, frontier, spec(&g, "archer"), &short(1), 2),
-            EARLY_ARCHERS_BASE,
+            EARLY_ARCHERS_BASE(),
             "guarded: the empire is still one short, the frontier is not"
         );
         let mut g = board();
@@ -424,7 +438,7 @@ mod tests {
         g.players[1].met.remove(&0);
         assert_eq!(
             on.early_archers_value(&g, 0, frontier, spec(&g, "archer"), &short(0), 2),
-            EARLY_ARCHERS_BASE + EARLY_ARCHERS_PER_MISSING,
+            EARLY_ARCHERS_BASE() + EARLY_ARCHERS_PER_MISSING(),
             "a neighbour we have not met is no frontier"
         );
         let mut g = board();
@@ -447,11 +461,11 @@ mod tests {
         assert_eq!(off.early_archers_research_value(&g, 0, "archery"), 0.0);
         assert_eq!(
             on.early_archers_research_value(&g, 0, "archery"),
-            EARLY_ARCHERS_RESEARCH
+            EARLY_ARCHERS_RESEARCH()
         );
         assert_eq!(
             on.early_archers_research_value(&g, 0, "animal_husbandry"),
-            EARLY_ARCHERS_RESEARCH,
+            EARLY_ARCHERS_RESEARCH(),
             "the node on the way is credited the same"
         );
         assert_eq!(on.early_archers_research_value(&g, 0, "mining"), 0.0);

@@ -88,10 +88,10 @@ impl AdvancedAi {
         if !self.science_suppression_hits_the_pads || !g.victory_conditions.science {
             return None;
         }
-        let decisive = Self::science_denial_stages(g, rival) >= EVERY_PAD_MIN_STAGES || {
+        let decisive = Self::science_denial_stages(g, rival) >= EVERY_PAD_MIN_STAGES() || {
             let pressure = self.rival_victory_pressure(g, rival);
             pressure.strategy == GrandStrategy::Science
-                && pressure.progress >= EVERY_PAD_MIN_PRESSURE
+                && pressure.progress >= EVERY_PAD_MIN_PRESSURE()
         };
         if !decisive {
             return None;

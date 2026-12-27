@@ -45,13 +45,17 @@ const UNIQUE_IMPROVEMENT_MOMENT: &str = "MOMENT_IMPROVEMENT_CONSTRUCTED_FIRST_UN
 /// Standard turns before the era closes inside which the premium applies
 /// (eight on Online). A Builder walks two tiles a turn and places the
 /// improvement the turn it arrives.
-pub(super) const UNIQUE_IMPROVEMENT_WINDOW_STANDARD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_IMPROVEMENT_WINDOW_STANDARD() -> u32 { crate::ai::knobs::u(1781, 10) }
 
 /// What the closing improvement adds to its tile's price in the Builder's
 /// ranking. Live Builder jobs of 12-13 were worth a median 10.9, 39.9 at the
 /// 90th percentile and 127.7 at the 99th, so this outranks nearly every
 /// ordinary job without making a far tile beat a near one by travel alone.
-pub(super) const UNIQUE_IMPROVEMENT_AGE_PREMIUM: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNIQUE_IMPROVEMENT_AGE_PREMIUM() -> f64 { crate::ai::knobs::f(1780, 120.0) }
 
 impl AdvancedAi {
     /// `unique-improvement-closes-the-dark-age`: Era Score short and turns
@@ -82,7 +86,7 @@ impl AdvancedAi {
             return None;
         }
         let left = Self::unique_unit_era_end(g).checked_sub(g.turn)?;
-        (left > 0 && left <= g.standard_duration(UNIQUE_IMPROVEMENT_WINDOW_STANDARD))
+        (left > 0 && left <= g.standard_duration(UNIQUE_IMPROVEMENT_WINDOW_STANDARD()))
             .then_some((short, left))
     }
 
@@ -115,7 +119,7 @@ impl AdvancedAi {
         if self.unique_improvement_age_short(g, pid).is_none() {
             return 0.0;
         }
-        UNIQUE_IMPROVEMENT_AGE_PREMIUM
+        UNIQUE_IMPROVEMENT_AGE_PREMIUM()
     }
 
     /// Journal an improvement the premium decided, after the engine accepted

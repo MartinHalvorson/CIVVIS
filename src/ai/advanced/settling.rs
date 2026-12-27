@@ -16,6 +16,8 @@
 //! the code is otherwise unchanged. The scoring behind `settle_value` is in
 //! `settlement_value.rs`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::settlement_value::SiteThreats;
 use super::*;
 use crate::game::adjacency::PlotAdjacencies;
@@ -1326,7 +1328,7 @@ impl SettlerDecisionCache {
             let mut near = TileBits::with_capacity(g.map.tiles.len());
             for &border in g.unseen_major_borders.iter() {
                 g.map
-                    .for_each_disk(border, UNRESOLVED_MAJOR_BORDER_RADIUS, |pos| {
+                    .for_each_disk(border, UNRESOLVED_MAJOR_BORDER_RADIUS(), |pos| {
                         if let Some(idx) = g.map.tiles.index_of(pos) {
                             near.insert(idx);
                         }
@@ -1365,7 +1367,7 @@ impl SettlerDecisionCache {
             .as_ref()
             .unwrap()
             .iter()
-            .any(|&(cpos, _)| g.wdist(cpos, site) <= FRONTIER_LOYALTY_RADIUS)
+            .any(|&(cpos, _)| g.wdist(cpos, site) <= FRONTIER_LOYALTY_RADIUS())
         {
             return false;
         }
@@ -1422,7 +1424,7 @@ impl SettlerDecisionCache {
             .as_ref()
             .unwrap()
             .iter()
-            .any(|&cpos| g.wdist(cpos, site) <= UNRESOLVED_MAJOR_BORDER_RADIUS)
+            .any(|&cpos| g.wdist(cpos, site) <= UNRESOLVED_MAJOR_BORDER_RADIUS())
     }
 
     pub(super) fn loyalty_ctx_for(&mut self, g: &Game, pid: usize) -> &LoyaltyEmpireCtx {
@@ -1459,7 +1461,7 @@ impl SettlerDecisionCache {
                         g.speculative_settlement_loyalty_per_turn(pid, site, Some(ctx));
                     (loyalty_per_turn < -f64::EPSILON)
                         .then(|| 100.0 / -loyalty_per_turn)
-                        .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS)
+                        .filter(|turns_to_flip| *turns_to_flip <= SETTLE_TARGET_LOYALTY_RISK_TURNS())
                         .map(|turns_to_flip| (loyalty_per_turn, turns_to_flip))
                 }
             }
@@ -1736,7 +1738,7 @@ impl AdvancedAi {
                 && explored.contains(&city.pos)
             {
                 g.map
-                    .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
+                    .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER(), |pos| {
                         if let Some(index) = g.map.tiles.index_of(pos) {
                             bits.insert(index);
                             any = true;
@@ -2017,7 +2019,7 @@ impl AdvancedAi {
         } else if radius > 12 {
             0.45
         } else {
-            SETTLE_DISTANCE_PENALTY
+            SETTLE_DISTANCE_PENALTY()
         };
         // Materialize the union of city exclusions once. This avoids a
         // scan of every city for each tile in the local, production and
@@ -2353,7 +2355,7 @@ impl AdvancedAi {
             };
             let distance = ruler.to(pos);
             let overreach = if self.settlement_safety {
-                distance.saturating_sub(8) as f64 * SETTLE_DISTANCE_PENALTY
+                distance.saturating_sub(8) as f64 * SETTLE_DISTANCE_PENALTY()
             } else {
                 0.0
             };
@@ -2362,7 +2364,7 @@ impl AdvancedAi {
                 Some((pos, value, true))
             } else if self.settlement_safety
                 && radius > 12
-                && value >= SETTLEMENT_EMERGENCY_SITE_MIN
+                && value >= SETTLEMENT_EMERGENCY_SITE_MIN()
             {
                 Some((pos, value, false))
             } else {
@@ -2446,12 +2448,12 @@ impl AdvancedAi {
     /// the plot the district pricing later finds or does not find. Never
     /// lowers a site.
     fn campus_threshold_boost_sorted(g: &Game, sites: &mut [(Pos, f64)]) -> bool {
-        let top = sites.len().min(CAMPUS_THRESHOLD_SETTLE_CANDIDATES);
+        let top = sites.len().min(CAMPUS_THRESHOLD_SETTLE_CANDIDATES());
         let mut plots = StrongCampusPlots::new(g);
         let mut changed = false;
         for site in sites.iter_mut().take(top) {
             if site.1 > 0.0 && plots.any_near(site.0) {
-                site.1 += site.1 * CAMPUS_THRESHOLD_SETTLE_SHARE;
+                site.1 += site.1 * CAMPUS_THRESHOLD_SETTLE_SHARE();
                 changed = true;
             }
         }
@@ -2553,7 +2555,7 @@ impl AdvancedAi {
     ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
         let prefilter_limit =
-            (self.settlement_safety && radius > 12).then_some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT);
+            (self.settlement_safety && radius > 12).then_some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT());
         let scanned = self.settle_sites_scanned_in(g, pid, from, radius, prefilter_limit, cache);
         let mut candidates = scanned
             .iter()
@@ -2694,7 +2696,7 @@ impl AdvancedAi {
             let paths = cache.paths_for(g, uid);
             let mut routed = candidates
                 .iter()
-                .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT)
+                .take(SETTLEMENT_ROUTE_CANDIDATE_LIMIT())
                 .filter_map(|(position, site_value)| {
                     let path = paths.get(position)?;
                     let threats =
@@ -2963,10 +2965,10 @@ impl AdvancedAi {
             .settler_walk_started
             .get(&uid)
             .map_or(0, |started| g.turn.saturating_sub(*started));
-        let patience = g.standard_duration(SETTLE_SOONER_PATIENCE).max(1) as f64;
+        let patience = g.standard_duration(SETTLE_SOONER_PATIENCE()).max(1) as f64;
         let moves = g.unit_max_moves(uid).max(1.0);
         Some((
-            SETTLE_SOONER_TURN_PRICE * (1.0 + waited as f64 / patience),
+            SETTLE_SOONER_TURN_PRICE() * (1.0 + waited as f64 / patience),
             moves,
         ))
     }
@@ -3538,7 +3540,7 @@ impl AdvancedAi {
         let global_radius = if g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
             g.map.width + g.map.height
         } else {
-            SETTLER_LAND_FALLBACK_RADIUS.max(local_radius)
+            SETTLER_LAND_FALLBACK_RADIUS().max(local_radius)
         };
         if global_radius <= local_radius {
             return local;
@@ -3557,7 +3559,7 @@ impl AdvancedAi {
             (Some(local), Some(global)) if global.0 != local.0 => {
                 let from = g.units[&uid].pos;
                 let extra = (g.wdist(from, global.0) - g.wdist(from, local.0)).max(0) as f64;
-                let premium = SETTLER_GLOBAL_PREMIUM + extra * SETTLER_EXTRA_TRAVEL_PRICE;
+                let premium = SETTLER_GLOBAL_PREMIUM() + extra * SETTLER_EXTRA_TRAVEL_PRICE();
                 if global.1 > local.1 + premium {
                     Some(global)
                 } else {
@@ -3747,8 +3749,8 @@ impl AdvancedAi {
         // the one being left. See `SETTLER_DETOUR_NEAR_SLACK`.
         let near_limit = self.settler_detour_stays_near.then(|| {
             let current = g.units[&uid].pos;
-            (g.wdist(current, target) + SETTLER_DETOUR_NEAR_SLACK)
-                .clamp(SETTLER_DETOUR_NEAR_FLOOR, SETTLER_DETOUR_NEAR_CEILING)
+            (g.wdist(current, target) + SETTLER_DETOUR_NEAR_SLACK())
+                .kclamp(SETTLER_DETOUR_NEAR_FLOOR(), SETTLER_DETOUR_NEAR_CEILING())
         });
         // An embarked native Settler needs a surveyed destination for its
         // safety detour. Scythia's t58 alternate was unrevealed coast; the
@@ -3761,7 +3763,7 @@ impl AdvancedAi {
                 .get(g.units[&uid].pos)
                 .is_some_and(|tile| g.rules.is_water(tile));
         let mut decision_cache = SettlerDecisionCache::default();
-        for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
+        for _ in 0..SETTLER_THREAT_DETOUR_RETRIES() {
             let ranked = match near_limit {
                 Some(limit) => self.rank_reachable_settle_site_with_cache(
                     g,
@@ -3908,7 +3910,7 @@ impl AdvancedAi {
             self.clear_settler_guard_bindings(uid);
         }
         let distance = g.route_distance(uid, target, 0)?;
-        if distance < SETTLER_ESCORT_DISTANCE as usize {
+        if distance < SETTLER_ESCORT_DISTANCE() as usize {
             return None;
         }
         let journey = SettlerEscortJourney {
@@ -3953,7 +3955,7 @@ impl AdvancedAi {
             unit.owner == pid
                 && Self::guard_matches_escort_layer(g, unit, sea)
                 && (!self.settler_guard_holds_on()
-                    || (unit.hp >= STACKED_GUARD_MIN_HP
+                    || (unit.hp >= STACKED_GUARD_MIN_HP()
                         && visible.is_some_and(|visible| {
                             !self.guard_outmatched_at(g, pid, unit, pos, visible)
                         })))
@@ -4148,7 +4150,7 @@ impl AdvancedAi {
                         && charting_ship != Some(*candidate)
                         && Self::guard_matches_escort_layer(g, unit, true)
                         && (!self.settler_guard_holds_on()
-                            || (unit.hp >= STACKED_GUARD_MIN_HP
+                            || (unit.hp >= STACKED_GUARD_MIN_HP()
                                 && !self.guard_outmatched_at(
                                     g,
                                     pid,
@@ -4203,7 +4205,7 @@ impl AdvancedAi {
                         && g.wdist(unit.pos, current) <= SETTLER_ESCORT_SEARCH_RADIUS
                         && !holds_threatened_city(unit.pos)
                         && (!self.settler_guard_holds_on()
-                            || (unit.hp >= STACKED_GUARD_MIN_HP
+                            || (unit.hp >= STACKED_GUARD_MIN_HP()
                                 && !self.guard_outmatched_at(
                                     g,
                                     pid,
@@ -4330,7 +4332,7 @@ impl AdvancedAi {
                 if self.settler_step_toward_safe(g, pid, uid, guard_pos) {
                     return Some(true);
                 }
-            } else if g.wdist(current, guard_pos) <= ADJACENT_GUARD_MARCH_DISTANCE {
+            } else if g.wdist(current, guard_pos) <= ADJACENT_GUARD_MARCH_DISTANCE() {
                 // ★★★★ QUIET GROUND, GUARD ONE STEP BEHIND: MARCH. The wait
                 // exists so a civilian is never left alone in reach of a
                 // threat, and `settlement_tile_risk` has just said nothing
@@ -4639,7 +4641,7 @@ impl AdvancedAi {
         // case the watchdog must handle — see `settler_frontier_step`.
         if unit.owner != pid
             || unit.moves_left <= 0.0
-            || self.settler_idle_streak(uid) < settler_never_idles::SETTLER_IDLE_PATIENCE
+            || self.settler_idle_streak(uid) < settler_never_idles::SETTLER_IDLE_PATIENCE()
         {
             return acted;
         }
@@ -4951,7 +4953,7 @@ impl AdvancedAi {
                     && g.map
                         .get(civilian.pos)
                         .is_some_and(|tile| !g.rules.is_water(tile))
-                    && (g.wdist(civilian.pos, *target) >= SETTLER_ESCORT_DISTANCE
+                    && (g.wdist(civilian.pos, *target) >= SETTLER_ESCORT_DISTANCE()
                         || self
                             .settler_blocked_turns
                             .get(settler)

@@ -31,7 +31,7 @@ impl AdvancedAi {
         }
         let archer = g.player_unit_replacement(pid, crate::name!("archer"));
         let (_, existing_ranged) = Self::city_lift_basis(g, pid);
-        if g.rules.units[archer].ranged_strength - existing_ranged < CITY_LIFT_MIN {
+        if g.rules.units[archer].ranged_strength - existing_ranged < CITY_LIFT_MIN() {
             return false;
         }
         let player = &g.players[pid];

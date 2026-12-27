@@ -45,17 +45,27 @@ use crate::Pos;
 /// by 26 points and the gap by 13. That alone does not lift the dry plains
 /// beyond them (the early-city water rule holds them 20 points down), which
 /// is why the gene also LOOKS before founding — see `frost_capital_look`.
-pub(super) const FROST_CAPITAL_TILE_PRICE: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FROST_CAPITAL_TILE_PRICE() -> f64 { crate::ai::knobs::f(743, 4.0) }
 /// The second ring is worked later and partly by districts; half weight.
-const FROST_RING_TWO_WEIGHT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FROST_RING_TWO_WEIGHT() -> f64 { crate::ai::knobs::f(747, 0.5) }
 /// A stand whose own tile is warm still counts as frozen ground when its
 /// footprint holds this many frozen tiles (a plains tile in a snow field).
-const FROST_LOOK_FOOTPRINT: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FROST_LOOK_FOOTPRINT() -> f64 { crate::ai::knobs::f(744, 4.0) }
 /// A look step must cut the footprint's frost by at least this much, so
 /// successive looks strictly warm and can never cycle.
-const FROST_LOOK_MIN_GAIN: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FROST_LOOK_MIN_GAIN() -> f64 { crate::ai::knobs::f(745, 1.0) }
 /// How far a look step may go: the opening's own local radius.
-const FROST_LOOK_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FROST_LOOK_RADIUS() -> i32 { crate::ai::knobs::i(746, 2) }
 
 impl AdvancedAi {
     /// Whether the gene prices this player's site: on, and still cityless.
@@ -73,7 +83,7 @@ impl AdvancedAi {
         if !self.frost_capital_applies(g, pid) {
             return 0.0;
         }
-        Self::frozen_footprint(g, pos) * FROST_CAPITAL_TILE_PRICE
+        Self::frozen_footprint(g, pos) * FROST_CAPITAL_TILE_PRICE()
     }
 
     /// Frozen tiles in `pos`'s radius-two footprint, center and first ring at
@@ -85,7 +95,7 @@ impl AdvancedAi {
                 let ring = if g.wdist(pos, at) <= 1 {
                     1.0
                 } else {
-                    FROST_RING_TWO_WEIGHT
+                    FROST_RING_TWO_WEIGHT()
                 };
                 ring * g
                     .map
@@ -125,7 +135,7 @@ impl AdvancedAi {
         g.map
             .get(pos)
             .is_some_and(|tile| tile.terrain == "snow" || tile.terrain == "tundra")
-            || Self::frozen_footprint(g, pos) >= FROST_LOOK_FOOTPRINT
+            || Self::frozen_footprint(g, pos) >= FROST_LOOK_FOOTPRINT()
     }
 
     /// Opening turns on which the first Settler may still look rather than
@@ -172,7 +182,7 @@ impl AdvancedAi {
         }
         let stand_frost = Self::frozen_footprint(g, current);
         let visible = self.battlefront_visibility(g, pid);
-        let costs = Self::settle_sooner_walk_costs(g, uid, FROST_LOOK_RADIUS);
+        let costs = Self::settle_sooner_walk_costs(g, uid, FROST_LOOK_RADIUS());
         let mut steps = costs
             .iter()
             .filter(|(pos, _)| **pos != current && !self.capital_frost_looks.contains(pos))
@@ -189,7 +199,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let frost = Self::frozen_footprint(g, *pos);
-                if frost > stand_frost - FROST_LOOK_MIN_GAIN {
+                if frost > stand_frost - FROST_LOOK_MIN_GAIN() {
                     return None;
                 }
                 if self.settlement_safety
@@ -287,7 +297,7 @@ mod tests {
         ai.enable_capital_leaves_the_frost();
         assert_eq!(
             ai.frost_capital_penalty(&game, 0, center),
-            FROST_CAPITAL_TILE_PRICE
+            FROST_CAPITAL_TILE_PRICE()
         );
         let civ = game.players[0].civ.clone();
         game.players[0].civ = "Russia".to_string();

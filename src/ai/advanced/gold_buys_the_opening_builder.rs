@@ -42,10 +42,14 @@ use super::*;
 
 /// The window, in standard turns: 120 standard turns is live turn 80 at the
 /// seat's Online speed.
-pub(crate) const OPENING_BUILDER_END_STANDARD: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPENING_BUILDER_END_STANDARD() -> u32 { crate::ai::knobs::u(1129, 120) }
 
 /// A city attacked within this many turns is not where the Builder is bought.
-const OPENING_BUILDER_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OPENING_BUILDER_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1128, 4) }
 
 impl AdvancedAi {
     /// Whether the window is open for `pid` this turn: the gene, the opening,
@@ -63,7 +67,7 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()
-            || g.turn >= g.standard_duration(OPENING_BUILDER_END_STANDARD)
+            || g.turn >= g.standard_duration(OPENING_BUILDER_END_STANDARD())
         {
             return false;
         }
@@ -172,7 +176,7 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= OPENING_BUILDER_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= OPENING_BUILDER_ATTACK_MEMORY();
             let raided = g.units.values().any(|unit| {
                 BasicAi::is_barbarian_raider(g, unit)
                     && g.sees(&visible, unit.pos)

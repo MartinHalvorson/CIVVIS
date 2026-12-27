@@ -62,39 +62,69 @@ use crate::think;
 use crate::Pos;
 
 /// A rival whose nearest city is this close is a neighbour.
-pub(crate) const NEIGHBOUR_RADIUS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NEIGHBOUR_RADIUS() -> i32 { crate::ai::knobs::i(1091, 10) }
 /// I: rivals no closer than this leave the frontier to the ground.
-pub(crate) const FAR_FRONTIER: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAR_FRONTIER() -> i32 { crate::ai::knobs::i(669, 10) }
 /// I: water or mountain tiles on the way to the nearest rival city that make
 /// the frontier a natural one.
-pub(crate) const BARRIER_TILES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BARRIER_TILES() -> usize { crate::ai::knobs::z(86, 2) }
 /// I, LIX: the share of the game in which they act.
 pub(crate) const OPENING_SHARE: f64 = 0.6;
 /// LIX: Builders wanted for every city.
-pub(crate) const BUILDERS_PER_CITY: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BUILDERS_PER_CITY() -> f64 { crate::ai::knobs::f(170, 1.0) }
 /// The field: how near a hostile soldier stands to a city or soldier of ours.
 pub(crate) const FIELD_RADIUS: i32 = 6;
 /// X: the strength over ours that outmatches us.
-pub(crate) const OUTMATCHED: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OUTMATCHED() -> f64 { crate::ai::knobs::f(1150, 1.25) }
 /// XLII: the strength over ours that keeps us inside the lines.
-pub(crate) const BESIEGED_TOO_WELL: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BESIEGED_TOO_WELL() -> f64 { crate::ai::knobs::f(94, 2.0) }
 /// VI: our strength over the enemy's that sustains an offensive.
-pub(crate) const OFFENSIVE_RATIO: f64 = 1.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OFFENSIVE_RATIO() -> f64 { crate::ai::knobs::f(1120, 1.3) }
 /// LVI, LXXVIII: how much more a policy card's production and science count.
-pub(crate) const ESTABLISHMENT_SHARE: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ESTABLISHMENT_SHARE() -> f64 { crate::ai::knobs::f(630, 1.5) }
 /// XXIV: how near an unfriendly city makes a site a surprise waiting to happen.
-pub(crate) const SURPRISE_RADIUS: i32 = 7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURPRISE_RADIUS() -> i32 { crate::ai::knobs::i(1717, 7) }
 /// XXIV: how near a hostile soldier in the field does.
-pub(crate) const RAID_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_RADIUS() -> i32 { crate::ai::knobs::i(1329, 4) }
 /// XXXI: our power over the target's before we declare.
-pub(crate) const EVERY_CHANCE_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EVERY_CHANCE_RATIO() -> f64 { crate::ai::knobs::f(635, 1.5) }
 /// XVIII: our soldiers near the city over the hostile ones.
-pub(crate) const MEET_IT_RATIO: f64 = 1.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MEET_IT_RATIO() -> f64 { crate::ai::knobs::f(1013, 1.3) }
 /// XVIII: how near the city counts.
-pub(crate) const MEET_IT_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MEET_IT_RADIUS() -> i32 { crate::ai::knobs::i(1012, 4) }
 /// XIX and XII: Standard-speed turns, scaled by `Game::standard_duration`.
-pub(crate) const RECENT_BLOW_TURNS: u32 = 16;
-pub(crate) const LINE_TURNS: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RECENT_BLOW_TURNS() -> u32 { crate::ai::knobs::u(1342, 16) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LINE_TURNS() -> u32 { crate::ai::knobs::u(927, 24) }
 
 /// One turn's reading of the campaign, from the seat's own observed board.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -143,10 +173,10 @@ impl CampaignRead {
     /// We hold [`OFFENSIVE_RATIO`] times the hostile soldiers in the field, or
     /// the power of the plan's target, at war with us.
     fn on_the_offensive(&self) -> bool {
-        (self.in_the_field() && self.field_ours >= OFFENSIVE_RATIO * self.field_hostile)
+        (self.in_the_field() && self.field_ours >= OFFENSIVE_RATIO() * self.field_hostile)
             || self
                 .target_power
-                .is_some_and(|theirs| self.power >= OFFENSIVE_RATIO * theirs)
+                .is_some_and(|theirs| self.power >= OFFENSIVE_RATIO() * theirs)
     }
 
     fn opening(&self) -> bool {
@@ -245,7 +275,7 @@ impl AdvancedAi {
                 && g.sees(visible, unit.pos)
                 && g.unit_visible_to(unit.id, pid)
                 && own_positions.iter().any(|ours| {
-                    g.wdist_capped(*ours, unit.pos, NEIGHBOUR_RADIUS + 1) <= NEIGHBOUR_RADIUS
+                    g.wdist_capped(*ours, unit.pos, NEIGHBOUR_RADIUS() + 1) <= NEIGHBOUR_RADIUS()
                 })
         })
     }
@@ -330,10 +360,10 @@ impl AdvancedAi {
                 }
                 continue;
             };
-            if distance <= NEIGHBOUR_RADIUS && !at_war && !friendly {
+            if distance <= NEIGHBOUR_RADIUS() && !at_war && !friendly {
                 read.neighbour_power = read.neighbour_power.max(power);
             }
-            if distance < FAR_FRONTIER && Self::barrier_tiles(g, ours, theirs) < BARRIER_TILES {
+            if distance < FAR_FRONTIER() && Self::barrier_tiles(g, ours, theirs) < BARRIER_TILES() {
                 read.natural_frontier = false;
             }
         }
@@ -418,20 +448,20 @@ impl AdvancedAi {
         if self.napoleon_carries_the_entrenching_tool
             && read.at_peace()
             && read.opening()
-            && w.builder_per_city < BUILDERS_PER_CITY
+            && w.builder_per_city < BUILDERS_PER_CITY()
         {
-            w.builder_per_city = BUILDERS_PER_CITY;
+            w.builder_per_city = BUILDERS_PER_CITY();
             spoke.push("LIX");
         }
         // LVI: a good general, a well-organised system, effective
         // establishments.
         if self.napoleon_a_well_organised_system {
-            w.pol_production *= ESTABLISHMENT_SHARE;
+            w.pol_production *= ESTABLISHMENT_SHARE();
             spoke.push("LVI");
         }
         // LXXVIII: read again and again the campaigns of the great captains.
         if self.napoleon_studies_the_great_captains {
-            w.pol_science *= ESTABLISHMENT_SHARE;
+            w.pol_science *= ESTABLISHMENT_SHARE();
             spoke.push("LXXVIII");
         }
         // VI: an offensive begun is kept up.
@@ -444,8 +474,8 @@ impl AdvancedAi {
         // X: the weaker army declines the general action. Victory-planning seats
         // guard this with `!read.threatened` so outmatched field armies preserve
         // strength without cancelling Maxim XLII's city-sally defense under siege.
-        if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED))
-            || (self.plays_planning_rules() && read.outmatched(OUTMATCHED) && !read.threatened)
+        if (self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED()))
+            || (self.plays_planning_rules() && read.outmatched(OUTMATCHED()) && !read.threatened)
         {
             w.trade_caution *= 1.6;
             w.mv_threat *= 2.0;
@@ -455,7 +485,7 @@ impl AdvancedAi {
         if self.napoleon_reserves_every_chance
             && read.in_the_field()
             && !read.on_the_offensive()
-            && !read.outmatched(OUTMATCHED)
+            && !read.outmatched(OUTMATCHED())
         {
             w.mv_support *= 3.0;
             w.trade_caution *= 1.3;
@@ -486,7 +516,7 @@ impl AdvancedAi {
         // XLII: do not wait for the besieger inside the lines.
         if self.napoleon_sallies_from_the_lines
             && read.threatened
-            && !read.outmatched(BESIEGED_TOO_WELL)
+            && !read.outmatched(BESIEGED_TOO_WELL())
         {
             w.local_superiority *= 0.3;
             w.mv_threat *= 0.5;
@@ -521,7 +551,7 @@ impl AdvancedAi {
             self.napoleon_campaign.threatened_at = Some(g.turn);
         }
         read.lately_threatened = self.napoleon_campaign.threatened_at.is_some_and(|turn| {
-            turn <= g.turn && g.turn - turn <= g.standard_duration(RECENT_BLOW_TURNS)
+            turn <= g.turn && g.turn - turn <= g.standard_duration(RECENT_BLOW_TURNS())
         });
         self.napoleon_campaign.hostile_posts = std::mem::take(&mut read.hostile_posts);
         let mut lent = self.base.w.clone();
@@ -601,8 +631,8 @@ impl AdvancedAi {
             credit -= unfriendly_cities
                 .iter()
                 .map(|&(city_pos, tile)| {
-                    let away = g.wdist_capped(pos, city_pos, SURPRISE_RADIUS + 1);
-                    tile * f64::from(SURPRISE_RADIUS + 1 - away.min(SURPRISE_RADIUS + 1))
+                    let away = g.wdist_capped(pos, city_pos, SURPRISE_RADIUS() + 1);
+                    tile * f64::from(SURPRISE_RADIUS() + 1 - away.min(SURPRISE_RADIUS() + 1))
                 })
                 .fold(0.0, f64::max);
             credit -= self
@@ -610,8 +640,8 @@ impl AdvancedAi {
                 .hostile_posts
                 .iter()
                 .map(|post| {
-                    let away = g.wdist_capped(pos, *post, RAID_RADIUS + 1);
-                    6.0 * f64::from(RAID_RADIUS + 1 - away.min(RAID_RADIUS + 1))
+                    let away = g.wdist_capped(pos, *post, RAID_RADIUS() + 1);
+                    6.0 * f64::from(RAID_RADIUS() + 1 - away.min(RAID_RADIUS() + 1))
                 })
                 .fold(0.0, f64::max);
         }
@@ -644,8 +674,8 @@ impl AdvancedAi {
                         .values()
                         .filter(move |city| city.owner == other)
                         .map(move |city| {
-                            let away = g.wdist_capped(pos, city.pos, SURPRISE_RADIUS + 1);
-                            tile * f64::from(SURPRISE_RADIUS + 1 - away.min(SURPRISE_RADIUS + 1))
+                            let away = g.wdist_capped(pos, city.pos, SURPRISE_RADIUS() + 1);
+                            tile * f64::from(SURPRISE_RADIUS() + 1 - away.min(SURPRISE_RADIUS() + 1))
                         })
                 })
                 .fold(0.0, f64::max);
@@ -654,8 +684,8 @@ impl AdvancedAi {
                 .hostile_posts
                 .iter()
                 .map(|post| {
-                    let away = g.wdist_capped(pos, *post, RAID_RADIUS + 1);
-                    6.0 * f64::from(RAID_RADIUS + 1 - away.min(RAID_RADIUS + 1))
+                    let away = g.wdist_capped(pos, *post, RAID_RADIUS() + 1);
+                    6.0 * f64::from(RAID_RADIUS() + 1 - away.min(RAID_RADIUS() + 1))
                 })
                 .fold(0.0, f64::max);
         }
@@ -674,7 +704,7 @@ impl AdvancedAi {
         }
         let power = g.military_power(pid);
         let reason = if self.napoleon_reserves_every_chance
-            && (power < EVERY_CHANCE_RATIO * g.military_power(target)
+            && (power < EVERY_CHANCE_RATIO() * g.military_power(target)
                 || Self::rival_majors(g, pid)
                     .any(|other| other != target && g.is_at_war(pid, other)))
         {
@@ -683,7 +713,7 @@ impl AdvancedAi {
             && (self.planned_threatened_city(g, pid).is_some()
                 || g.player_city_ids(pid).into_iter().any(|cid| {
                     let hit = g.cities[&cid].last_attacked;
-                    hit > 0 && g.turn.saturating_sub(hit) <= g.standard_duration(RECENT_BLOW_TURNS)
+                    hit > 0 && g.turn.saturating_sub(hit) <= g.standard_duration(RECENT_BLOW_TURNS())
                 }))
         {
             Some("XIX: we are still on the defensive")
@@ -715,7 +745,7 @@ impl AdvancedAi {
                 }
                 if !urgent(next.strategy)
                     && !urgent(line)
-                    && g.turn - since < g.standard_duration(LINE_TURNS)
+                    && g.turn - since < g.standard_duration(LINE_TURNS())
                 {
                     think!(self.journal(), Strategy, Decision,
                            "Keeping to {}", line.as_str();
@@ -743,7 +773,7 @@ impl AdvancedAi {
         let (mut ours, mut theirs) = (0.0, 0.0);
         for unit in g.units.values() {
             if !Self::napoleon_land_soldier(g, unit)
-                || g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS + 1) > MEET_IT_RADIUS
+                || g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS() + 1) > MEET_IT_RADIUS()
             {
                 continue;
             }
@@ -757,7 +787,7 @@ impl AdvancedAi {
                 theirs += strength;
             }
         }
-        if theirs <= 0.0 || ours < MEET_IT_RATIO * theirs {
+        if theirs <= 0.0 || ours < MEET_IT_RATIO() * theirs {
             return false;
         }
         // A fleet alone never passes the land comparison. Seeing one enemy
@@ -769,7 +799,7 @@ impl AdvancedAi {
             spec.domain.as_deref() == Some("sea")
                 && spec.class == "military"
                 && unit.owner != pid
-                && g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS + 1) <= MEET_IT_RADIUS
+                && g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS() + 1) <= MEET_IT_RADIUS()
                 && g.is_at_war(pid, unit.owner)
                 && g.sees(&visible, unit.pos)
                 && g.unit_visible_to(unit.id, pid)

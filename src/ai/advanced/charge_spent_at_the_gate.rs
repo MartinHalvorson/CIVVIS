@@ -44,11 +44,15 @@
 use super::*;
 
 /// The dearest city, in this unit's own charges, a passing spreader opens.
-const GATE_CHARGES: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GATE_CHARGES() -> u32 { crate::ai::knobs::u(754, 5) }
 
 /// From this many spreaders the last charge of one of them is no longer worth
 /// more as a scout or an escort than as a spread.
-const CORPS_WITH_SPARE_CHARGES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CORPS_WITH_SPARE_CHARGES() -> usize { crate::ai::knobs::z(357, 6) }
 
 impl AdvancedAi {
     /// The city `uid` spends a charge on from where it stands, or `None` when
@@ -91,7 +95,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        if unit.charges > 1 && unit.hp <= apostle_army::RETREAT_FLOOR {
+        if unit.charges > 1 && unit.hp <= apostle_army::RETREAT_FLOOR() {
             let threats = self.theological_threats(g, pid, uid);
             if Self::theological_threats_reaching(g, uid, unit.pos, &threats) > 0 {
                 return None;
@@ -100,10 +104,10 @@ impl AdvancedAi {
         let (spread, eviction) = Self::spreader_strength(g, uid);
         let needed = religion_seat_counts_the_pressure::FlipRows::read(g, city, faith)?
             .charges(spread, eviction);
-        if needed > GATE_CHARGES
+        if needed > GATE_CHARGES()
             || (unit.charges == 1
                 && needed > 1
-                && Self::own_faith_spreaders(g, pid, faith) < CORPS_WITH_SPARE_CHARGES)
+                && Self::own_faith_spreaders(g, pid, faith) < CORPS_WITH_SPARE_CHARGES())
         {
             return None;
         }

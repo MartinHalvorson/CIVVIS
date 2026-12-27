@@ -175,29 +175,41 @@ pub(super) struct NativeSpaceChop {
 
 /// A district or wonder is a long build when its city needs at least this
 /// many more turns of its own Production to finish it.
-pub(super) const LONG_BUILD_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LONG_BUILD_TURNS() -> f64 { crate::ai::knobs::f(940, 8.0) }
 
 /// A clearing for a district or wonder must save at least this many turns of
 /// the city's own Production.
-pub(super) const LONG_BUILD_TURNS_SAVED: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LONG_BUILD_TURNS_SAVED() -> f64 { crate::ai::knobs::f(941, 2.0) }
 
 /// How far a Builder walks to clear for a district or wonder, in tiles. The
 /// Settler errand's radius.
-pub(super) const LONG_BUILD_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LONG_BUILD_RADIUS() -> i32 { crate::ai::knobs::i(939, 3) }
 
 /// How far a Builder walks to clear for the space race, in tiles. The whole
 /// workable radius of the project city and a turn of walking beyond it.
-pub(super) const SPACE_RACE_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SPACE_RACE_RADIUS() -> i32 { crate::ai::knobs::i(1639, 6) }
 
 /// `first-pad-calls-the-builders`: a Builder walks for the launch city only
 /// while the build still needs this many turns of the city's own Production.
-pub(super) const FIRST_PAD_WALK_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FIRST_PAD_WALK_TURNS() -> f64 { crate::ai::knobs::f(702, 4.0) }
 
 /// `diplo-wonder-takes-the-chops`: the fewest turns of the city's own
 /// Production a clearing must replace to be worth a trip for a Diplomatic
 /// Victory point wonder. A rainforest pays about half a forest, and the
 /// Statue is often built in a small city where one turn is all it saves.
-pub(super) const DIPLO_WONDER_CHOP_TURNS_SAVED: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_WONDER_CHOP_TURNS_SAVED() -> f64 { crate::ai::knobs::f(463, 1.0) }
 
 /// The long build at the head of one city's queue.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -266,7 +278,7 @@ impl AdvancedAi {
         if remaining <= per_turn {
             return None;
         }
-        if !space_race && remaining < LONG_BUILD_TURNS * per_turn.max(1.0) {
+        if !space_race && remaining < LONG_BUILD_TURNS() * per_turn.max(1.0) {
             return None;
         }
         Some(LongBuild {
@@ -327,9 +339,9 @@ impl AdvancedAi {
                 continue;
             }
             let radius = if build.space_race || build.diplo_wonder {
-                SPACE_RACE_RADIUS
+                SPACE_RACE_RADIUS()
             } else {
-                LONG_BUILD_RADIUS
+                LONG_BUILD_RADIUS()
             };
             for pos in &g.cities[&cid].owned_tiles {
                 let distance = g.wdist(from, *pos);
@@ -350,9 +362,9 @@ impl AdvancedAi {
                 // A clearing cannot save more turns than the item has left.
                 let turns_saved = payout.min(build.remaining) / build.per_turn.max(1.0);
                 let least_saved = if build.diplo_wonder {
-                    DIPLO_WONDER_CHOP_TURNS_SAVED
+                    DIPLO_WONDER_CHOP_TURNS_SAVED()
                 } else {
-                    LONG_BUILD_TURNS_SAVED
+                    LONG_BUILD_TURNS_SAVED()
                 };
                 if !build.space_race && turns_saved < least_saved {
                     continue;
@@ -432,7 +444,7 @@ impl AdvancedAi {
         };
         if city.owner != pid
             || city.hp != 200
-            || build.remaining < FIRST_PAD_WALK_TURNS * build.per_turn.max(1.0)
+            || build.remaining < FIRST_PAD_WALK_TURNS() * build.per_turn.max(1.0)
         {
             return false;
         }
@@ -443,7 +455,7 @@ impl AdvancedAi {
         // Production left at 69 per turn, but the Expedition took only two
         // more turns. Keep the base estimate when there is no usable quote.
         if g.host_production_turns(cid, head)
-            .is_some_and(|turns| turns > 0.0 && turns < FIRST_PAD_WALK_TURNS)
+            .is_some_and(|turns| turns > 0.0 && turns < FIRST_PAD_WALK_TURNS())
         {
             return false;
         }
@@ -910,7 +922,7 @@ mod tests {
         g.victory_conditions.diplomatic = true;
         let statue = statue(&g, city);
         let per_turn = g.city_yields(city).production.max(1.0);
-        build(&mut g, city, statue, per_turn * (LONG_BUILD_TURNS - 1.0));
+        build(&mut g, city, statue, per_turn * (LONG_BUILD_TURNS() - 1.0));
         assert_eq!(ai.chop_long_build(&g, 0, city), None);
         assert_eq!(
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
@@ -965,8 +977,8 @@ mod tests {
         let (mut g, mut ai, city, _, wood) = fixture();
         build(&mut g, city, satellite(), 10_000.0);
         let away = (10, 5);
-        assert!(g.wdist(away, wood) > LONG_BUILD_RADIUS);
-        assert!(g.wdist(away, wood) <= SPACE_RACE_RADIUS);
+        assert!(g.wdist(away, wood) > LONG_BUILD_RADIUS());
+        assert!(g.wdist(away, wood) <= SPACE_RACE_RADIUS());
         let builder = g.spawn_test_unit("builder", 0, away);
         assert_eq!(
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
@@ -995,13 +1007,13 @@ mod tests {
         // enough turns of this city's own output.
         build(&mut g, city, campus(), 10_000.0);
         let per_turn = g.city_yields(city).production.max(1.0);
-        owe(&mut g, city, LONG_BUILD_TURNS * per_turn + 1.0);
+        owe(&mut g, city, LONG_BUILD_TURNS() * per_turn + 1.0);
         let long = ai.chop_long_build(&g, 0, city).expect("a long build");
         assert!(!long.space_race);
         assert_eq!(
             ai.best_long_build_chop(&g, 0, from, GrandStrategy::Science)
                 .is_some(),
-            payout / per_turn >= LONG_BUILD_TURNS_SAVED
+            payout / per_turn >= LONG_BUILD_TURNS_SAVED()
         );
 
         // A district this city finishes in two turns keeps its Forest.
@@ -1093,7 +1105,7 @@ mod tests {
     fn native_walk() -> (Game, AdvancedAi, u32, u32, Pos) {
         let (mut g, ai, city, builder, woods) = native_launch();
         let away = (10, 5);
-        assert!(g.wdist(away, woods) > 1 && g.wdist(away, woods) <= SPACE_RACE_RADIUS);
+        assert!(g.wdist(away, woods) > 1 && g.wdist(away, woods) <= SPACE_RACE_RADIUS());
         g.units.get_mut(&builder).unwrap().pos = away;
         build(&mut g, city, satellite(), 10_000.0);
         (g, ai, city, builder, woods)
@@ -1184,7 +1196,7 @@ mod tests {
         let (mut g, mut ai, city, builder, _) = native_walk();
         ai.enable_first_pad_calls_the_builders();
         let per_turn = g.city_yields(city).production.max(1.0);
-        owe(&mut g, city, (FIRST_PAD_WALK_TURNS - 1.0) * per_turn);
+        owe(&mut g, city, (FIRST_PAD_WALK_TURNS() - 1.0) * per_turn);
         assert_eq!(
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
             None

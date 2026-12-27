@@ -60,7 +60,9 @@ use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 
 /// Turns a partner that did not ally is left unasked.
-pub(super) const ALLIANCE_REFUSAL_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ALLIANCE_REFUSAL_TURNS() -> u32 { crate::ai::knobs::u(40, 30) }
 
 /// Turns after a friendship step before the alliance itself is asked: the
 /// agent's own retry floor for an alliance ask to one rival
@@ -94,7 +96,7 @@ impl AdvancedAi {
         let bar = if !friend_when_asked && g.are_friends(pid, partner) {
             ALLIANCE_FRIENDSHIP_STEP_TURNS
         } else {
-            ALLIANCE_REFUSAL_TURNS
+            ALLIANCE_REFUSAL_TURNS()
         };
         g.turn < asked.saturating_add(bar)
     }

@@ -5,13 +5,21 @@ use super::*;
 mod ground;
 
 /// Covers the host's seven-turn Bogotá offer without consuming a slow queue.
-const MAX_FIGHTER_TURNS: f64 = 8.0;
-const MIN_FIGHTER_STRENGTH: f64 = 95.0;
-const HOME_GOLD_FLOOR: f64 = 25.0;
-const PATROL_RUNWAY: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_FIGHTER_TURNS() -> f64 { crate::ai::knobs::f(972, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_FIGHTER_STRENGTH() -> f64 { crate::ai::knobs::f(1025, 95.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOME_GOLD_FLOOR() -> f64 { crate::ai::knobs::f(839, 25.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PATROL_RUNWAY() -> f64 { crate::ai::knobs::f(1181, 3.0) }
 
 fn fighter_spec(spec: &crate::rules::UnitSpec) -> bool {
-    spec.promotion_class == "air_fighter" && spec.strength >= MIN_FIGHTER_STRENGTH
+    spec.promotion_class == "air_fighter" && spec.strength >= MIN_FIGHTER_STRENGTH()
 }
 
 fn bomber_spec(spec: &crate::rules::UnitSpec) -> bool {
@@ -100,9 +108,9 @@ impl AdvancedAi {
                 0.0
             };
         p.gold
-            >= HOME_GOLD_FLOOR
+            >= HOME_GOLD_FLOOR()
                 + (-income).max(0.0) * turns.ceil()
-                + (Self::item_added_upkeep(g, item) - income).max(0.0) * PATROL_RUNWAY
+                + (Self::item_added_upkeep(g, item) - income).max(0.0) * PATROL_RUNWAY()
     }
 
     pub(super) fn reserve_native_capital_fighter(
@@ -148,14 +156,14 @@ impl AdvancedAi {
                             .get(&resource)
                             .copied()
                             .unwrap_or(0.0)
-                            < spec.resource_cost + spec.resource_maintenance * PATROL_RUNWAY
+                            < spec.resource_cost + spec.resource_maintenance * PATROL_RUNWAY()
                     })
                 {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item)?;
-                if !(0.0 < turns && turns <= MAX_FIGHTER_TURNS)
-                    || turns + PATROL_RUNWAY >= f64::from(g.max_turns.saturating_sub(g.turn))
+                if !(0.0 < turns && turns <= MAX_FIGHTER_TURNS())
+                    || turns + PATROL_RUNWAY() >= f64::from(g.max_turns.saturating_sub(g.turn))
                     || !Self::native_capital_interceptor_runway(g, pid, cid, &item, turns, true)
                 {
                     return None;
@@ -217,7 +225,7 @@ impl AdvancedAi {
         }
         g.host_production_turns(cid, item).is_some_and(|turns| {
             0.0 < turns
-                && turns <= MAX_FIGHTER_TURNS
+                && turns <= MAX_FIGHTER_TURNS()
                 && Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
         })
     }

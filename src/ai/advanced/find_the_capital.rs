@@ -37,20 +37,34 @@ use crate::Pos;
 /// worth, in Gold. The border-buy lane still bounds its ask by the treasury
 /// (less its reserve) and its own cap, so this only lifts the book above the
 /// lane's minimum and to a price a reluctant AI may take.
-pub const FIND_CAPITAL_PASSAGE_GOLD: f64 = 150.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn FIND_CAPITAL_PASSAGE_GOLD() -> f64 { crate::ai::knobs::f(688, 150.0) }
 /// The hunt row's value, against a sector Recon row's (a Scout's cost):
 /// finding the last capital is worth more than any one sector.
-const FIND_CAPITAL_ROW_VALUE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIND_CAPITAL_ROW_VALUE() -> f64 { crate::ai::knobs::f(689, 300.0) }
 /// Fog this close to a rival's known ground can hold one of its cities.
-const FIND_CAPITAL_FOG_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIND_CAPITAL_FOG_REACH() -> i32 { crate::ai::knobs::i(686, 4) }
 /// Unattributed foreign ground this close to a rival's known city is read as
 /// that rival's; a city owns plots out to five rings.
-const FIND_CAPITAL_GROUND_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIND_CAPITAL_GROUND_REACH() -> i32 { crate::ai::knobs::i(687, 6) }
 /// Reserve a spotter while there is still time to reduce walls and move a taker.
 pub(super) const NATIVE_FINISH_SIGHT_WINDOW: std::ops::RangeInclusive<u32> = 4..=40;
-const NATIVE_SPOTTER_HP: i32 = 55;
-const NATIVE_SPOTTER_POSTS: usize = 4;
-const NATIVE_SPOTTER_CANDIDATES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_SPOTTER_HP() -> i32 { crate::ai::knobs::i(1083, 55) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_SPOTTER_POSTS() -> usize { crate::ai::knobs::z(1084, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_SPOTTER_CANDIDATES() -> usize { crate::ai::knobs::z(1082, 3) }
 
 impl AdvancedAi {
     /// `unseen-capital-is-unseen`: whether the decider re-takes the seat's
@@ -104,7 +118,7 @@ impl AdvancedAi {
     /// the engine's own book).
     pub fn find_the_capital_passage_gold(&self, g: &Game, pid: usize, seat: usize) -> Option<f64> {
         (!g.is_at_war(pid, seat) && self.hunted_rivals(g, pid).contains(&seat))
-            .then_some(FIND_CAPITAL_PASSAGE_GOLD)
+            .then_some(FIND_CAPITAL_PASSAGE_GOLD())
     }
 
     /// The rivals the hunt aims at: those [`Self::unfound_capital_rivals`]
@@ -162,7 +176,7 @@ impl AdvancedAi {
             if cities.is_empty()
                 || cities
                     .iter()
-                    .any(|city| g.wdist(*city, *pos) <= FIND_CAPITAL_GROUND_REACH)
+                    .any(|city| g.wdist(*city, *pos) <= FIND_CAPITAL_GROUND_REACH())
             {
                 ground.push(*pos);
             }
@@ -205,7 +219,7 @@ impl AdvancedAi {
             }
             if ground
                 .iter()
-                .any(|known| g.wdist(*known, pos) <= FIND_CAPITAL_FOG_REACH)
+                .any(|known| g.wdist(*known, pos) <= FIND_CAPITAL_FOG_REACH())
             {
                 best = Some((dist, pos));
             }
@@ -259,7 +273,7 @@ impl AdvancedAi {
                 let spec = &g.rules.units[unit.kind];
                 let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
                 spec.promotion_class == "air_bomber"
-                    && unit.hp >= NATIVE_SPOTTER_HP
+                    && unit.hp >= NATIVE_SPOTTER_HP()
                     && g.wdist(origin, city.pos) <= g.unit_attack_range(uid)
             })
             .then_some(*cid)
@@ -318,7 +332,7 @@ impl AdvancedAi {
         };
         let spec = &g.rules.units[unit.kind];
         unit.owner == pid
-            && unit.hp >= NATIVE_SPOTTER_HP
+            && unit.hp >= NATIVE_SPOTTER_HP()
             && unit.linked_to.is_none()
             && !g.is_embarked(unit)
             && spec.class == "military"
@@ -342,7 +356,7 @@ impl AdvancedAi {
             .collect();
         units.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut best = None;
-        for (_, uid) in units.into_iter().take(NATIVE_SPOTTER_CANDIDATES) {
+        for (_, uid) in units.into_iter().take(NATIVE_SPOTTER_CANDIDATES()) {
             let origin = g.units[&uid].pos;
             let sight = g.unit_sight(uid);
             let mut posts: Vec<_> = g
@@ -364,7 +378,7 @@ impl AdvancedAi {
             posts.sort_unstable_by_key_shared(|pos| {
                 (g.wdist(origin, *pos), g.wdist(*pos, at) <= 2, *pos)
             });
-            for post in posts.into_iter().take(NATIVE_SPOTTER_POSTS) {
+            for post in posts.into_iter().take(NATIVE_SPOTTER_POSTS()) {
                 let Some(steps) = g.route_distance(uid, post, 0) else {
                     continue;
                 };
@@ -453,7 +467,7 @@ impl AdvancedAi {
                 ObjectiveKind::Recon,
                 key,
                 goal,
-                FIND_CAPITAL_ROW_VALUE,
+                FIND_CAPITAL_ROW_VALUE(),
                 label,
             )
         }

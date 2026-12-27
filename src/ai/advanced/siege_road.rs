@@ -11,7 +11,9 @@ mod tests;
 /// `closed-border-blocker-declares`: our military over a blocker's steady
 /// reading (and its suzerain's, for a city-state) at or over which its
 /// closed borders are declared on: the blocker at half our power or under.
-pub(super) const BLOCKER_POWER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BLOCKER_POWER_RATIO() -> f64 { crate::ai::knobs::f(98, 2.0) }
 
 impl AdvancedAi {
     /// `closed-border-blocker-declares`: whether `blocker` may be declared on
@@ -40,9 +42,9 @@ impl AdvancedAi {
         }
         let ours = g.military_power(pid);
         let weak = |rival: usize| {
-            ours >= BLOCKER_POWER_RATIO * self.steady_rival_power(g, rival).max(1.0)
+            ours >= BLOCKER_POWER_RATIO() * self.steady_rival_power(g, rival).max(1.0)
                 && ours
-                    >= super::one_war::CRUSHING_PEAK_FLOOR
+                    >= super::one_war::CRUSHING_PEAK_FLOOR()
                         * self.peak_rival_power(g, rival).max(1.0)
         };
         weak(blocker)

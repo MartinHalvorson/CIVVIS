@@ -9,10 +9,18 @@ use super::*;
 use crate::setup::MapScript;
 
 const CONTACT: i32 = 1;
-const SHOT_RADIUS: i32 = 3;
-const MIN_HP: i32 = 60;
-const CAPTURE_STRENGTH_EDGE: f64 = 15.0;
-const SIEGE_STRENGTH_EDGE: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHOT_RADIUS() -> i32 { crate::ai::knobs::i(1599, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_HP() -> i32 { crate::ai::knobs::i(1029, 60) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPTURE_STRENGTH_EDGE() -> f64 { crate::ai::knobs::f(271, 15.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_STRENGTH_EDGE() -> f64 { crate::ai::knobs::f(1611, 12.0) }
 
 impl AdvancedAi {
     /// A healthy, stronger melee unit and a stronger siege gun are visible
@@ -42,7 +50,7 @@ impl AdvancedAi {
         }
         let mut taker_owner = None;
         let mut gun_owner = None;
-        for pos in g.wdisk(city.pos, SHOT_RADIUS) {
+        for pos in g.wdisk(city.pos, SHOT_RADIUS()) {
             if pos == city.pos
                 || !g.host_observed.contains(&pos)
                 || !g.map.get(pos).is_some_and(|tile| {
@@ -62,7 +70,7 @@ impl AdvancedAi {
                     || !owner.alive
                     || !owner.is_major()
                     || !g.is_at_war(pid, unit.owner)
-                    || unit.hp < MIN_HP
+                    || unit.hp < MIN_HP()
                     || spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || g.is_embarked(unit)
@@ -77,7 +85,7 @@ impl AdvancedAi {
                 if distance == CONTACT && spec.is_melee_capable() {
                     let river = g.battle_crosses_river(pos, city.pos)
                         && g.promotion_effect(unit, crate::name!("amphibious")) <= 0.0;
-                    let edge = CAPTURE_STRENGTH_EDGE + if river { 5.0 } else { 0.0 };
+                    let edge = CAPTURE_STRENGTH_EDGE() + if river { 5.0 } else { 0.0 };
                     if effective_strength(melee, unit.hp) >= defense + edge {
                         taker_owner = Some(unit.owner);
                     }
@@ -85,7 +93,7 @@ impl AdvancedAi {
                     && spec.bombard_strength > 0.0
                     && distance <= g.unit_attack_range(uid)
                     && g.unit_has_line_of_sight(uid, city.pos)
-                    && effective_strength(ranged, unit.hp) >= defense + SIEGE_STRENGTH_EDGE
+                    && effective_strength(ranged, unit.hp) >= defense + SIEGE_STRENGTH_EDGE()
                 {
                     gun_owner = Some(unit.owner);
                 }

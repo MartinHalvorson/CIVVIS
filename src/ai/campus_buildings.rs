@@ -26,7 +26,9 @@ use crate::think;
 /// University is 125 production and a Research Lab 220 at the live seat's
 /// Online speed, so a city making fewer than about 6 (11) a turn keeps the
 /// stock pick.
-pub(crate) const CAMPUS_BUILDING_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAMPUS_BUILDING_MAX_TURNS() -> f64 { crate::ai::knobs::f(207, 20.0) }
 
 impl BasicAi {
     /// The next building of the Campus `cid` holds -- the Library, else the
@@ -44,7 +46,7 @@ impl BasicAi {
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= CAMPUS_BUILDING_MAX_TURNS).then_some(item)
+        (turns <= CAMPUS_BUILDING_MAX_TURNS()).then_some(item)
     }
 
     /// `campus-buildings-first`: this city's next Campus building, at the

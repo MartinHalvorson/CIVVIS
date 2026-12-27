@@ -120,7 +120,7 @@ impl AdvancedAi {
             let rate = g.strategic_resource_rate(pid, resource.as_str());
             let required = material.upfront
                 + bill
-                + (material.upkeep + fuel - rate).max(0.0) * GUN_RESOURCE_FUEL_TURNS;
+                + (material.upkeep + fuel - rate).max(0.0) * GUN_RESOURCE_FUEL_TURNS();
             if material.gold + gold + floor > gold_budget || required > capacity {
                 continue;
             }
@@ -142,9 +142,9 @@ impl AdvancedAi {
                 continue;
             }
             let burn = (material.upkeep - rate).max(0.0);
-            let low = material.upfront + burn * GUN_RESOURCE_FUEL_LOW_TURNS;
+            let low = material.upfront + burn * GUN_RESOURCE_FUEL_LOW_TURNS();
             reserves.insert(resource, low);
-            let amount = (material.upfront + burn * GUN_RESOURCE_FUEL_TURNS - stock).ceil();
+            let amount = (material.upfront + burn * GUN_RESOURCE_FUEL_TURNS() - stock).ceil();
             if stock + rate >= low
                 || amount < 1.0
                 || stock + amount > capacity

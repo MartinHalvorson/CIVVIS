@@ -21,7 +21,7 @@ impl AdvancedAi {
             return None;
         }
         let capital = &g.cities[&g.city_at(home)?];
-        if capital.hp < CITY_MAX_HP || capital.wall_hp < g.city_max_wall_hp(capital) {
+        if capital.hp < CITY_MAX_HP() || capital.wall_hp < g.city_max_wall_hp(capital) {
             return None;
         }
         let nearby = called
@@ -38,7 +38,7 @@ impl AdvancedAi {
                 let c = &g.cities[cid];
                 c.pos != home
                     && g.wdist(c.pos, home) <= 5
-                    && (c.hp < CITY_MAX_HP || c.wall_hp < g.city_max_wall_hp(c))
+                    && (c.hp < CITY_MAX_HP() || c.wall_hp < g.city_max_wall_hp(c))
             })
             .collect();
         if towns.is_empty() {
@@ -85,7 +85,7 @@ impl AdvancedAi {
             let distance = g.wdist(from, home);
             if from == home
                 || (distance <= 1 && nearby == 2)
-                || distance > MAN_STAND_TILES
+                || distance > MAN_STAND_TILES()
                 || unit.moves_left <= 0.0
                 || unit.attacks_left == 0
                 || self.centre_keeper_shot(g, pid, uid).is_some()
@@ -97,7 +97,7 @@ impl AdvancedAi {
                 if left <= 0.0
                     || !Self::man_dry(g, stand)
                     || g.city_at(stand).is_some()
-                    || g.wdist(stand, home) > MAN_STAND_TILES
+                    || g.wdist(stand, home) > MAN_STAND_TILES()
                     || targets.iter().any(|&(_, at)| g.wdist(stand, at) <= 1)
                 {
                     continue;

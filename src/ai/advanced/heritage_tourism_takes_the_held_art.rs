@@ -34,7 +34,9 @@ use super::*;
 
 /// Base Tourism a turn the card must double before it pays for a slot: four
 /// works of Art (2 each) or three Artifacts (3 each).
-const HERITAGE_MIN_TOURISM: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HERITAGE_MIN_TOURISM() -> f64 { crate::ai::knobs::f(811, 8.0) }
 
 impl AdvancedAi {
     /// `Some("heritage_tourism")` while the gene wants the card first.
@@ -50,7 +52,7 @@ impl AdvancedAi {
             return None;
         }
         let doubled = Self::heritage_tourism_gain(g, pid);
-        if doubled < HERITAGE_MIN_TOURISM {
+        if doubled < HERITAGE_MIN_TOURISM() {
             return None;
         }
         think!(self.journal(), Policies, Detail,

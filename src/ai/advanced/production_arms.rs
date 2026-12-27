@@ -14,6 +14,8 @@
 //!
 //! Many of the helpers these arms call are in `advanced/production_values.rs`.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::game::adjacency::PlanAssumption;
 
@@ -468,7 +470,7 @@ impl AdvancedAi {
             let seats_short = self
                 .settlement_target(plan)
                 .saturating_sub(city_count + counts.settlers) as f64;
-            let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
+            let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL()).kclamp(0.0, 1.0);
             scale * Self::hosted_expansion_path(g, pid, &family)
         } else {
             0.0
@@ -510,7 +512,7 @@ impl AdvancedAi {
                 * if plan.strategy == GrandStrategy::Diplomacy {
                     300.0
                 } else {
-                    ENVOY_PRODUCTION_VALUE
+                    ENVOY_PRODUCTION_VALUE()
                 }
             + effects
                 .get("envoy_if_adjacent_city_center")
@@ -520,7 +522,7 @@ impl AdvancedAi {
                     if plan.strategy == GrandStrategy::Diplomacy {
                         300.0
                     } else {
-                        ENVOY_PRODUCTION_VALUE
+                        ENVOY_PRODUCTION_VALUE()
                     }
                 } else {
                     0.0
@@ -619,10 +621,10 @@ impl AdvancedAi {
             // See `trade_route_network`: the second and every later
             // Hub or Harbor, beside a Campus, is trade capacity.
             (GrandStrategy::Science, "commercial_hub" | "harbor") if trade_network_district => {
-                TRADE_NETWORK_DISTRICT
+                TRADE_NETWORK_DISTRICT()
             }
             (GrandStrategy::Conquest, "commercial_hub") if self.trade_route_network => {
-                TRADE_NETWORK_CONQUEST_DISTRICT
+                TRADE_NETWORK_CONQUEST_DISTRICT()
             }
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
@@ -652,10 +654,10 @@ impl AdvancedAi {
             // See `campus_through_expansion`: the Science lane's
             // Campus arm while the Science seat's plan still expands.
             (GrandStrategy::Expansion, "campus") if pricing_lane == GrandStrategy::Science => {
-                CAMPUS_THROUGH_EXPANSION_DISTRICT
+                CAMPUS_THROUGH_EXPANSION_DISTRICT()
             }
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") if trade_network_district => {
-                TRADE_NETWORK_DISTRICT
+                TRADE_NETWORK_DISTRICT()
             }
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") => 90.0,
             (GrandStrategy::Expansion, "aqueduct" | "neighborhood") => 110.0,
@@ -710,7 +712,7 @@ impl AdvancedAi {
             // `RESEARCH_CAMPUS_PAYBACK`: the old scaling priced this at
             // 0.40 with a hundred turns of compounding left, while every
             // rival term is a flat constant that never decays.
-            RESEARCH_CAMPUS_COVERAGE * self.chain_horizon(g, ChainRung::District)
+            RESEARCH_CAMPUS_COVERAGE() * self.chain_horizon(g, ChainRung::District)
         } else {
             0.0
         };
@@ -939,7 +941,7 @@ impl AdvancedAi {
             && self.live_wonder_race
             && !lane_opens
             && plan.strategy != GrandStrategy::Recovery
-            && turns <= CHEAPEST_WONDER_TURNS
+            && turns <= CHEAPEST_WONDER_TURNS()
             && (wonder_era + 2 >= g.world_era
                 || (duel_bargain && g.host_production_turns(cid, item).is_some()))
             && wonders_in_flight < Self::live_wonder_race_lanes(city_count).max(1)
@@ -974,8 +976,8 @@ impl AdvancedAi {
         // qualification, used for both.
         let strategic_value = if self.strategic_wonders {
             let value = self.strategic_wonder_value(g, pid, cid, spec, strategic_lane);
-            if value >= STRATEGIC_WONDER_MIN_VALUE
-                && value >= spec.cost * STRATEGIC_WONDER_VALUE_PER_COST
+            if value >= STRATEGIC_WONDER_MIN_VALUE()
+                && value >= spec.cost * STRATEGIC_WONDER_VALUE_PER_COST()
             {
                 value
             } else {
@@ -1019,7 +1021,7 @@ impl AdvancedAi {
             && Self::wonder_tally_value()
                 + strategic_value
                 + self.wonder_ordinary_value(spec, plan.strategy)
-                >= spec.cost * WONDER_TALLY_MIN_DENSITY;
+                >= spec.cost * WONDER_TALLY_MIN_DENSITY();
         if already_queued
             || threatened
             || spent_religion_founding_site
@@ -1067,10 +1069,10 @@ impl AdvancedAi {
                     // midpoint, ×3 at the tally. The completion guards
                     // above (a wonder that cannot finish, or would take
                     // most of what is left) still refuse.
-                    LIVE_WONDER_RACE_BONUS
+                    LIVE_WONDER_RACE_BONUS()
                         * Self::live_wonder_race_scale(g)
                         * if bargain_race {
-                            (CHEAPEST_WONDER_TURNS / turns.max(1.0)).min(4.0)
+                            (CHEAPEST_WONDER_TURNS() / turns.max(1.0)).min(4.0)
                         } else {
                             1.0
                         }

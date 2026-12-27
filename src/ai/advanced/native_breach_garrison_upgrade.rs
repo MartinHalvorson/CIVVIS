@@ -2,9 +2,15 @@
 
 use super::*;
 
-const OUTER_RING: i32 = 4;
-const MIN_GARRISON_HP: i32 = 60;
-const MIN_RANGED_GAIN: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OUTER_RING() -> i32 { crate::ai::knobs::i(1149, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_GARRISON_HP() -> i32 { crate::ai::knobs::i(1026, 60) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_RANGED_GAIN() -> f64 { crate::ai::knobs::f(1037, 10.0) }
 
 impl AdvancedAi {
     pub(super) fn upgrade_native_breach_garrison(
@@ -48,7 +54,7 @@ impl AdvancedAi {
         let reserve = upkeep.max(10.0);
         let Some((uid, to, gold)) = g.unit_ids_at(center).iter().find_map(|&uid| {
             let unit = &g.units[&uid];
-            if unit.owner != pid || unit.hp < MIN_GARRISON_HP || g.is_embarked(unit) {
+            if unit.owner != pid || unit.hp < MIN_GARRISON_HP() || g.is_embarked(unit) {
                 return None;
             }
             let from = &g.rules.units[unit.kind];
@@ -70,7 +76,7 @@ impl AdvancedAi {
                 && left >= reserve
                 && left < ordinary_floor
                 && Self::breach_field_shooter(successor)
-                && successor.ranged_strength >= from.ranged_strength + MIN_RANGED_GAIN
+                && successor.ranged_strength >= from.ranged_strength + MIN_RANGED_GAIN()
                 && income > (successor.maintenance - from.maintenance).max(0.0))
             .then_some((uid, to, gold))
         }) else {
@@ -80,11 +86,11 @@ impl AdvancedAi {
         // Preserve a potentially lethal shot from the garrison this turn.
         let mut contacts = [(0_u8, false); 6];
         let range = g.unit_attack_range(uid);
-        for pos in g.wdisk(center, OUTER_RING) {
+        for pos in g.wdisk(center, OUTER_RING()) {
             if !g.host_observed.contains(&pos) {
                 continue;
             }
-            let distance = g.wdist_capped(center, pos, OUTER_RING);
+            let distance = g.wdist_capped(center, pos, OUTER_RING());
             for &enemy_id in g.unit_ids_at(pos) {
                 let enemy = &g.units[&enemy_id];
                 if enemy.owner == pid

@@ -83,20 +83,26 @@ use crate::Pos;
 /// plain grassland prices 2.0 under Expansion, so 26 puts an unopened luxury
 /// clear of ordinary ground — and just clear of the +30 a strategic deposit
 /// earns — without reordering anything a duplicate copy competes with.
-pub(crate) const FIRST_COPY_BASE: f64 = 26.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_COPY_BASE() -> f64 { crate::ai::knobs::f(697, 26.0) }
 /// Per Amenity the empire is short. One Amenity is a satisfaction band and a
 /// band is a multiplier on every yield a city makes (`-1` → 0.9), so the
 /// slope is deliberately steeper than the base: at the measured King deficit
 /// of one to four short Amenities this pays 46 to 106 on top of the shipped
 /// +14, which is what it takes to clear an unopened Iron deposit's 32.2 and
 /// the distance to a tile a few rings out.
-pub(crate) const FIRST_COPY_PER_AMENITY: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_COPY_PER_AMENITY() -> f64 { crate::ai::knobs::f(699, 20.0) }
 /// The deficit is capped here. A single luxury supplies at most four cities
 /// (`Game::luxury_amenity_allocations`; six for the Aztecs), so an empire
 /// eight Amenities short is not twice as well served by this one plantation
 /// as one that is four short — and an uncapped deficit would let a
 /// Revolt-band empire pay hundreds for a tile that cannot fix it.
-pub(crate) const FIRST_COPY_DEFICIT_CAP: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FIRST_COPY_DEFICIT_CAP() -> f64 { crate::ai::knobs::f(698, 4.0) }
 
 /// The empire's Amenity deficit for one seat-turn.
 ///
@@ -193,14 +199,14 @@ impl AdvancedAi {
         }
         let deficit = self
             .empire_amenity_deficit(g, pid)
-            .min(FIRST_COPY_DEFICIT_CAP);
+            .min(FIRST_COPY_DEFICIT_CAP());
         // `first-luxury-first-2`: a content empire (by the host-calibrated
         // ledger `Game::city_amenities` carries on a live board) keeps the
         // shipped flat +14 for its first copy too; only a real shortfall pays.
         if deficit <= 0.0 {
             return 0.0;
         }
-        FIRST_COPY_BASE + FIRST_COPY_PER_AMENITY * deficit
+        FIRST_COPY_BASE() + FIRST_COPY_PER_AMENITY() * deficit
     }
 
     /// `improvement_value` plus the first-copy premium. With the gene off the

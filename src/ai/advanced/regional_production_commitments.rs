@@ -97,7 +97,7 @@ impl AdvancedAi {
             },
             strategy,
         ) * 42.0
-            * REGIONAL_PRODUCTION_REACH_DISCOUNT
+            * REGIONAL_PRODUCTION_REACH_DISCOUNT()
     }
 }
 

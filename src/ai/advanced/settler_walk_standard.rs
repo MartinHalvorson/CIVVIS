@@ -133,7 +133,7 @@ impl AdvancedAi {
             (Some(plan), Some(standard)) => plan.max(standard),
             (plan, standard) => plan.or(standard)?,
         };
-        Some(held * SETTLER_WALK_DEADLINE_VALUE_SHARE)
+        Some(held * SETTLER_WALK_DEADLINE_VALUE_SHARE())
     }
 
     /// Journal a takeover whose floor the standard set above the plan's.
@@ -146,7 +146,7 @@ impl AdvancedAi {
         if plan_worth.is_some_and(|worth| worth >= standard) {
             return;
         }
-        let floor = standard * SETTLER_WALK_DEADLINE_VALUE_SHARE;
+        let floor = standard * SETTLER_WALK_DEADLINE_VALUE_SHARE();
         let held = match (plan, plan_worth) {
             (Some(target), Some(worth)) => {
                 format!("the plan it holds, {target:?}, is worth {worth:.1}")

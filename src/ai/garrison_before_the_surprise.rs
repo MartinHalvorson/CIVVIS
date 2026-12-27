@@ -42,8 +42,12 @@ use super::BasicAi;
 use crate::game::{Game, Unit};
 use std::collections::{BTreeMap, BTreeSet};
 
-const FRONTAGE_CITY_MARGIN: f64 = 7.0;
-const FRONTAGE_FRIENDLY_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTAGE_CITY_MARGIN() -> f64 { crate::ai::knobs::f(736, 7.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FRONTAGE_FRIENDLY_MARGIN() -> f64 { crate::ai::knobs::f(737, 5.0) }
 
 /// The civilization whose ability is Four Faces of Peace
 /// (`four-faces-bars-the-surprise`).
@@ -144,7 +148,7 @@ impl BasicAi {
         let mut columns = BTreeMap::new();
         for u in soldiers {
             let strength = Self::frontage_strength(g, u);
-            if g.wdist(u.pos, at) > radius || strength < defense + FRONTAGE_CITY_MARGIN {
+            if g.wdist(u.pos, at) > radius || strength < defense + FRONTAGE_CITY_MARGIN() {
                 continue;
             }
             let (count, taker, max) = columns.entry(u.owner).or_insert((0, false, 0.0_f64));
@@ -169,7 +173,7 @@ impl BasicAi {
         columns
             .into_iter()
             .filter(|(_, (count, taker, max))| {
-                *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN
+                *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN()
             })
             .max_by(|(left, (_, _, a)), (right, (_, _, b))| a.total_cmp(b).then(right.cmp(left)))
             .map(|(rival, _)| rival)

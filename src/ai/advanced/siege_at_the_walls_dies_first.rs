@@ -101,30 +101,48 @@
 //! last hit and for troops with a Ram or Tower.
 //! Off, the old siege-and-taker rule reads exactly as before.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// A siege gun this many tiles beyond its own range of one of our City
 /// Centers is one move from firing on the walls.
-pub(super) const WALL_GUN_MARGIN: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_GUN_MARGIN() -> i32 { crate::ai::knobs::i(1817, 1) }
 /// A City Center of ours with its walls down and its health at or under this
 /// falls to the next melee blow that empties it (cities hold 200).
-pub(super) const OPEN_CITY_HP: i32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn OPEN_CITY_HP() -> i32 { crate::ai::knobs::i(1135, 100) }
 /// What a kill of a wall threat adds, on `tactical_attack_result_in`'s scale
 /// (a full-health Warrior's kill is worth about 270, a Catapult's 350): two
 /// to three turns of a gun's fire on the walls, at the scale a city's
 /// capture is priced.
-pub(super) const WALL_THREAT_KILL_PREMIUM: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_THREAT_KILL_PREMIUM() -> f64 { crate::ai::knobs::f(1827, 400.0) }
 /// What each point of damage on a wall threat adds when it survives the blow.
-pub(super) const WALL_THREAT_DAMAGE_PREMIUM: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_THREAT_DAMAGE_PREMIUM() -> f64 { crate::ai::knobs::f(1826, 4.0) }
 /// `every-shooter-at-the-walls`: the walls-and-city damage the premiums
 /// above are priced at — a Catapult's blow on Ancient Walls at full health.
-pub(super) const REFERENCE_WALL_DAMAGE: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn REFERENCE_WALL_DAMAGE() -> f64 { crate::ai::knobs::f(1355, 40.0) }
 /// `every-shooter-at-the-walls`: a shooter whose next blow on our walls
 /// would remove less than this is no wall threat.
-pub(super) const MIN_WALL_DAMAGE: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MIN_WALL_DAMAGE() -> f64 { crate::ai::knobs::f(1047, 10.0) }
 /// `every-shooter-at-the-walls`: the bounds of a threat's premium scale.
-const SCALE_FLOOR: f64 = 0.25;
-const SCALE_CEILING: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCALE_FLOOR() -> f64 { crate::ai::knobs::f(1420, 0.25) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCALE_CEILING() -> f64 { crate::ai::knobs::f(1419, 2.5) }
 
 /// Price an approaching melee unit in units of one even-strength blow
 /// (30 HP). Its underlying strength measures the danger over the next
@@ -169,7 +187,7 @@ fn open_city_pressure(g: &Game, pid: usize, enemy: u32) -> f64 {
             continue;
         }
         let blow = crate::game::expected_damage(g.unit_strength(unit, false), g.city_strength(cid));
-        pressure = pressure.max((blow / 30.0).clamp(0.5, 3.0));
+        pressure = pressure.max((blow / 30.0).kclamp(0.5, 3.0));
     }
     pressure
 }
@@ -194,7 +212,7 @@ pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
     {
         return 0.0;
     }
-    let reach = g.unit_attack_range(enemy).max(1) + WALL_GUN_MARGIN;
+    let reach = g.unit_attack_range(enemy).max(1) + WALL_GUN_MARGIN();
     g.player_city_ids(pid)
         .into_iter()
         .filter(|cid| g.wdist(g.cities[cid].pos, unit.pos) <= reach)
@@ -225,7 +243,7 @@ pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
     }
     let cities = g.player_city_ids(pid);
     if spec.siege {
-        let reach = g.unit_attack_range(enemy).max(1) + WALL_GUN_MARGIN;
+        let reach = g.unit_attack_range(enemy).max(1) + WALL_GUN_MARGIN();
         return cities
             .iter()
             .any(|cid| g.wdist(g.cities[cid].pos, unit.pos) <= reach);
@@ -234,7 +252,7 @@ pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
         && cities.iter().any(|cid| {
             let city = &g.cities[cid];
             let dist = g.wdist(city.pos, unit.pos);
-            if city.wall_hp <= 0 && city.hp <= OPEN_CITY_HP {
+            if city.wall_hp <= 0 && city.hp <= OPEN_CITY_HP() {
                 dist == 1 || (dist <= 2 && g.unit_max_moves(enemy) >= 3.0)
             } else if dist == 1 && city.wall_hp > 0 {
                 let (ram, tower) =
@@ -267,8 +285,8 @@ impl AdvancedAi {
             };
         }
         let shot = shooter_wall_damage(g, pid, enemy);
-        let scale = if shot >= MIN_WALL_DAMAGE {
-            (shot / REFERENCE_WALL_DAMAGE).clamp(SCALE_FLOOR, SCALE_CEILING)
+        let scale = if shot >= MIN_WALL_DAMAGE() {
+            (shot / REFERENCE_WALL_DAMAGE()).kclamp(SCALE_FLOOR(), SCALE_CEILING())
         } else {
             0.0
         };
@@ -309,9 +327,9 @@ impl AdvancedAi {
         }
         let scale = self.wall_threat_scale(g, pid, enemy);
         if killed {
-            WALL_THREAT_KILL_PREMIUM * scale
+            WALL_THREAT_KILL_PREMIUM() * scale
         } else {
-            WALL_THREAT_DAMAGE_PREMIUM * scale * damage.max(0.0)
+            WALL_THREAT_DAMAGE_PREMIUM() * scale * damage.max(0.0)
         }
     }
 
@@ -347,8 +365,8 @@ impl AdvancedAi {
         threats
             .into_iter()
             .map(|(uid, hp, scale)| match after.units.get(&uid) {
-                None => WALL_THREAT_KILL_PREMIUM * scale,
-                Some(left) => WALL_THREAT_DAMAGE_PREMIUM * scale * f64::from((hp - left.hp).max(0)),
+                None => WALL_THREAT_KILL_PREMIUM() * scale,
+                Some(left) => WALL_THREAT_DAMAGE_PREMIUM() * scale * f64::from((hp - left.hp).max(0)),
             })
             .sum()
     }

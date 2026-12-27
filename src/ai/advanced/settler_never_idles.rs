@@ -82,7 +82,9 @@ use std::collections::HashSet;
 /// the exact-reach rule alone. Two: one turn is the ordinary weather of a
 /// guard arriving or a raider passing; the census's idle-in-city streaks
 /// run to 185.
-pub(super) const SETTLER_IDLE_PATIENCE: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_IDLE_PATIENCE() -> u32 { crate::ai::knobs::u(1555, 2) }
 /// A site the engine's own Loyalty calculation says would revolt inside
 /// this many turns is doomed however stranded the Settler is; anything
 /// slower is a city for a while, which beats a Settler for ever. Half the
@@ -90,7 +92,9 @@ pub(super) const SETTLER_IDLE_PATIENCE: u32 = 2;
 /// (`SETTLE_TARGET_LOYALTY_RISK_TURNS`): a city that holds twenty turns has
 /// grown and built before it is lost, and it is only ever chosen when no
 /// site passes the preferred verdict at all.
-pub(super) const STRANDED_SITE_MIN_HOLD_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STRANDED_SITE_MIN_HOLD_TURNS() -> f64 { crate::ai::knobs::f(1691, 20.0) }
 /// How far a stranded Settler looks for any legal site before Shipbuilding.
 const STRANDED_SITE_RADIUS: i32 = 14;
 /// The bounded reveal radius used when no legal city target survives. Reusing
@@ -99,7 +103,9 @@ const STRANDED_SITE_RADIUS: i32 = 14;
 const STRANDED_FRONTIER_RADIUS: i32 = STRANDED_SITE_RADIUS;
 /// How many forecast refusals the exhaustion search pays before it stops
 /// asking the forecast; each is a speculative founding on a cloned board.
-const STRANDED_FORECAST_RETRIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRANDED_FORECAST_RETRIES() -> usize { crate::ai::knobs::z(1690, 4) }
 /// Turns a Settler found stranded on a tile waits before the exhaustion
 /// search is asked again from that tile. The board that stranded it changes
 /// slowly — a razed rival city, a border that recedes — and the search is
@@ -184,7 +190,7 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<(f64, f64)> {
         Self::site_forecast_revolt(g, pid, site, forecast)
-            .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+            .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS())
             // `pressed-site-sends-the-governor`: less a revolt the Governor we
             // can send would stop. Unchanged with the gene off.
             .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
@@ -301,7 +307,7 @@ impl AdvancedAi {
                 let revolt =
                     if let Some(&cached) = cache.site_forecasts.get(&site) {
                         cached.is_some_and(|(rate, turns)| {
-                            (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                            (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS())
                                 && !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0)
                         })
                     } else {
@@ -336,7 +342,7 @@ impl AdvancedAi {
                             }
                             _ => cache.site_forecast_revolt(g, pid, site).is_some_and(
                                 |(rate, turns)| {
-                                    (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                                    (science_targeted || turns < STRANDED_SITE_MIN_HOLD_TURNS())
                                         && !(spare_gov && rate < 0.0 && rate + 8.0 >= 2.0)
                                 },
                             ),
@@ -347,7 +353,7 @@ impl AdvancedAi {
                 }
             } else if let Some((rate, turns)) = cache
                 .site_forecast_revolt(g, pid, site)
-                .filter(|(_, turns)| science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+                .filter(|(_, turns)| science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS())
                 .filter(|(rate, _)| !self.base.pressed_site_held_by_a_governor(g, pid, *rate))
             {
                 return Some(format!(
@@ -448,7 +454,7 @@ impl AdvancedAi {
                 pid,
                 from,
                 radius,
-                Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
+                Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT()),
                 cache,
             )
             .iter()
@@ -547,7 +553,7 @@ impl AdvancedAi {
         ranked: &mut Vec<(Pos, f64)>,
         cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
-        for _ in 0..=STRANDED_FORECAST_RETRIES {
+        for _ in 0..=STRANDED_FORECAST_RETRIES() {
             let Some((site, value)) = cache.first_reachable_settle_site(g, uid, ranked) else {
                 break;
             };
@@ -794,7 +800,7 @@ impl AdvancedAi {
         let price_present = science_targeted;
         let mut remaining = legal.as_slice();
         let mut retries = 0usize;
-        while retries <= STRANDED_FORECAST_RETRIES {
+        while retries <= STRANDED_FORECAST_RETRIES() {
             let (site, _) = if prefilter_reachable {
                 *remaining.first()?
             } else {
@@ -955,7 +961,7 @@ impl AdvancedAi {
         else {
             return false;
         };
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS());
         if !self.watchdog_tile_is_safe(g, pid, uid, next, &reach) {
             if let Some((end, guard)) = self.stranded_inland_walk(g, pid, uid, &goals, &reach) {
                 // Both walks were priced on the same board. Different
@@ -1231,7 +1237,7 @@ impl AdvancedAi {
         if g.units[&uid].linked_to.is_some() {
             let _ = g.apply(pid, &Action::UnlinkUnits { unit: uid });
         }
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS());
         let distance = g.wdist(current, target);
         let mut steps: Vec<Pos> = Vec::new();
         if let Some(next) = g.route_step(uid, target, 0) {

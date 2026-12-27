@@ -54,12 +54,14 @@ use crate::shared_sort::SharedSort;
 
 /// The slowest Market or Lighthouse, in Online turns, that retakes the head.
 /// Both are 60 Production at Online; eight turns opens a 7.5-Production city.
-pub(crate) const STUCK_MARKET_ONLINE_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STUCK_MARKET_ONLINE_TURNS() -> f64 { crate::ai::knobs::f(1707, 8.0) }
 
 impl AdvancedAi {
     /// [`STUCK_MARKET_ONLINE_TURNS`] at this game's speed.
     fn stuck_market_max_turns(g: &Game) -> f64 {
-        STUCK_MARKET_ONLINE_TURNS * g.game_speed.cost_percent() as f64
+        STUCK_MARKET_ONLINE_TURNS() * g.game_speed.cost_percent() as f64
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
@@ -82,7 +84,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY();
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
@@ -111,7 +113,7 @@ impl AdvancedAi {
         if self.near_done_work_finishes
             && invested > 0.0
             && self.production_build_turns(g, pid, cid, head)
-                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
         {
             return false;
         }

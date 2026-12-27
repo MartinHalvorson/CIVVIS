@@ -14,13 +14,13 @@ pub(super) fn sector_rows(survey: &Survey) -> Vec<Objective> {
         .filter(|uid| BasicAi::unit_doctrine(g, *uid) == UnitDoctrine::Recon)
         .map(|uid| g.units[&uid].pos)
         .collect();
-    let columns = (g.map.width + SECTOR - 1) / SECTOR;
+    let columns = (g.map.width + SECTOR() - 1) / SECTOR();
     let mut sectors: Vec<(i32, u32, Pos)> = Vec::new();
-    for row in 0..(g.map.height + SECTOR - 1) / SECTOR {
+    for row in 0..(g.map.height + SECTOR() - 1) / SECTOR() {
         for column in 0..columns {
             let centre = crate::hex::offset_to_axial(
-                (column * SECTOR + SECTOR / 2).min(g.map.width - 1),
-                (row * SECTOR + SECTOR / 2).min(g.map.height - 1),
+                (column * SECTOR() + SECTOR() / 2).min(g.map.width - 1),
+                (row * SECTOR() + SECTOR() / 2).min(g.map.height - 1),
             );
             let home = survey
                 .cities
@@ -31,9 +31,9 @@ pub(super) fn sector_rows(survey: &Survey) -> Vec<Objective> {
             let held = || {
                 scouts
                     .iter()
-                    .any(|pos| g.wdist(*pos, centre) <= RECON_HOLD_RADIUS)
+                    .any(|pos| g.wdist(*pos, centre) <= RECON_HOLD_RADIUS())
             };
-            if home <= RECON_REACH && !held() && worth_a_look(survey, column, row) {
+            if home <= RECON_REACH() && !held() && worth_a_look(survey, column, row) {
                 sectors.push((home, (row * columns + column) as u32, centre));
             }
         }
@@ -42,7 +42,7 @@ pub(super) fn sector_rows(survey: &Survey) -> Vec<Objective> {
     let scout_cost = g.rules.units.get("scout").map_or(30.0, |spec| spec.cost);
     sectors
         .into_iter()
-        .take(RECON_ROWS_MAX)
+        .take(RECON_ROWS_MAX())
         .map(|(_, index, centre)| Objective {
             requirement: ForceNeed {
                 bodies: 1,
@@ -64,8 +64,8 @@ fn worth_a_look(survey: &Survey, column: i32, row: i32) -> bool {
     let g = survey.g;
     let explored = &g.players[survey.pid].explored;
     let (mut tiles, mut land, mut seen) = (0usize, 0usize, 0usize);
-    for r in row * SECTOR..((row + 1) * SECTOR).min(g.map.height) {
-        for c in column * SECTOR..((column + 1) * SECTOR).min(g.map.width) {
+    for r in row * SECTOR()..((row + 1) * SECTOR()).min(g.map.height) {
+        for c in column * SECTOR()..((column + 1) * SECTOR()).min(g.map.width) {
             let pos = crate::hex::offset_to_axial(c, r);
             let Some(tile) = g.map.get(pos) else {
                 continue;
@@ -75,5 +75,5 @@ fn worth_a_look(survey: &Survey, column: i32, row: i32) -> bool {
             seen += usize::from(explored.contains(&pos));
         }
     }
-    tiles > 0 && land * 3 >= tiles && (seen as f64) < SECTOR_EXPLORED_SHARE * tiles as f64
+    tiles > 0 && land * 3 >= tiles && (seen as f64) < SECTOR_EXPLORED_SHARE() * tiles as f64
 }

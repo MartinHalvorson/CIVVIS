@@ -66,7 +66,9 @@ pub(super) const SCIENCE_ROAD_GOAL: &str = "rocketry";
 /// technologies take (a median 2 to 4 Online turns each at t60-t130), and the
 /// time The Enlightenment (360 Online Culture) takes at the seat's 35-55
 /// Culture a turn when it is taken next.
-pub(super) const SCIENCE_ROAD_HORIZON: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_ROAD_HORIZON() -> u32 { crate::ai::knobs::u(1460, 24) }
 
 /// A Eureka landing on the turn its technology finishes is lost (the host
 /// completes the research first: civvis-t7-20261125T052420Z finished
@@ -74,12 +76,16 @@ pub(super) const SCIENCE_ROAD_HORIZON: u32 = 24;
 /// is read off our own estimates (the model's civic cost, the city yields), so
 /// a step waits for a Eureka read as landing up to this many turns before it
 /// would finish. Waiting one turn too many only reorders the road.
-pub(super) const SCIENCE_ROAD_LANDING_MARGIN: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_ROAD_LANDING_MARGIN() -> f64 { crate::ai::knobs::f(1463, 1.0) }
 
 /// An improvement count is waited for only this many short: Apprenticeship's
 /// third Mine stood 3 to 31 turns after the technology in 17 of 20 misses,
 /// and a Builder lays one a turn.
-pub(super) const SCIENCE_ROAD_IMPROVEMENTS_SHORT: i64 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCIENCE_ROAD_IMPROVEMENTS_SHORT() -> i64 { crate::ai::knobs::i6(1461, 2) }
 
 impl AdvancedAi {
     /// On, an active Science target, the lane still open, Rocketry unknown.
@@ -154,7 +160,7 @@ impl AdvancedAi {
             let remaining = Game::boost_shortfall(have, need)?;
             Self::science_road_count_eta(g, pid, trigger, remaining)
         }?;
-        (eta <= g.standard_duration(SCIENCE_ROAD_HORIZON) as f64)
+        (eta <= g.standard_duration(SCIENCE_ROAD_HORIZON()) as f64)
             .then(|| (eta, trigger.replace(['_', ':'], " ")))
     }
 
@@ -241,7 +247,7 @@ impl AdvancedAi {
                     .map(|imp| (imp, true))
             });
         let (improvement, on_resource) = improvement?;
-        if remaining > SCIENCE_ROAD_IMPROVEMENTS_SHORT {
+        if remaining > SCIENCE_ROAD_IMPROVEMENTS_SHORT() {
             return None;
         }
         let crews = g
@@ -319,7 +325,7 @@ impl AdvancedAi {
         tech: &str,
     ) -> Option<(f64, String)> {
         let (eta, trigger) = self.science_road_eureka_eta(g, pid, tech)?;
-        (eta + SCIENCE_ROAD_LANDING_MARGIN >= Self::science_road_finish_turns(g, pid, tech))
+        (eta + SCIENCE_ROAD_LANDING_MARGIN() >= Self::science_road_finish_turns(g, pid, tech))
             .then_some((eta, trigger))
     }
 

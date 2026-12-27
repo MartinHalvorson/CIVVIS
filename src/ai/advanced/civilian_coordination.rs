@@ -45,7 +45,7 @@ impl AdvancedAi {
             if unit.kind != "builder" || g.city_at(current).is_some() {
                 continue;
             }
-            let reach = self.barbarian_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS);
+            let reach = self.barbarian_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS());
             if !reach.covers(g, current) {
                 continue;
             }
@@ -74,7 +74,7 @@ impl AdvancedAi {
                 let soldier = &g.units[&guard];
                 if soldier.owner != pid
                     || !Self::guard_matches_escort_layer(g, soldier, false)
-                    || soldier.hp < STACKED_GUARD_MIN_HP
+                    || soldier.hp < STACKED_GUARD_MIN_HP()
                     || soldier.linked_to.is_some()
                     || self.guard_is_reserved_for_civilian(guard)
                 {
@@ -207,7 +207,7 @@ impl AdvancedAi {
                 && g.units.get(&support.guard).is_some_and(|guard| {
                     guard.owner == pid
                         && guard.pos == pos
-                        && guard.hp >= STACKED_GUARD_MIN_HP
+                        && guard.hp >= STACKED_GUARD_MIN_HP()
                         && battle_planner::strike_danger(g, pid, pos, guard.id) + 5.0
                             < f64::from(guard.hp)
                 })

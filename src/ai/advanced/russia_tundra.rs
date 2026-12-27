@@ -33,8 +33,12 @@ use crate::world::Tile;
 use crate::Pos;
 
 /// What Mother Russia adds to a Tundra plot, flat or hills.
-const MOTHER_RUSSIA_TUNDRA_FAITH: f64 = 1.0;
-const MOTHER_RUSSIA_TUNDRA_PRODUCTION: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MOTHER_RUSSIA_TUNDRA_FAITH() -> f64 { crate::ai::knobs::f(1058, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MOTHER_RUSSIA_TUNDRA_PRODUCTION() -> f64 { crate::ai::knobs::f(1059, 1.0) }
 
 impl AdvancedAi {
     /// What this seat's Mother Russia pays on `tile`. Zero with the gene off,
@@ -47,8 +51,8 @@ impl AdvancedAi {
             return Yields::default();
         }
         Yields {
-            faith: MOTHER_RUSSIA_TUNDRA_FAITH,
-            production: MOTHER_RUSSIA_TUNDRA_PRODUCTION,
+            faith: MOTHER_RUSSIA_TUNDRA_FAITH(),
+            production: MOTHER_RUSSIA_TUNDRA_PRODUCTION(),
             ..Yields::default()
         }
     }

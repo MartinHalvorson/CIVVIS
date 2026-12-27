@@ -48,7 +48,9 @@ thread_local! {
 /// The charge one owned, unworked tile with Food asks for when a production
 /// improvement fits it: half a worked tile's, so the cities' growth ground
 /// waits behind the ground they already work.
-pub(crate) const IDLE_PRODUCTION_TILE_CHARGE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn IDLE_PRODUCTION_TILE_CHARGE() -> f64 { crate::ai::knobs::f(862, 0.5) }
 
 /// A city works its own tiles out to this many rings; tiles its border holds
 /// beyond them are no city's growth ground.
@@ -153,7 +155,7 @@ impl BasicAi {
         let worked = production.worked.min(backlog);
         let wanted = worked as f64
             + (backlog - worked) as f64 * Self::WORKED_BACKLOG_COVER
-            + production.idle as f64 * IDLE_PRODUCTION_TILE_CHARGE;
+            + production.idle as f64 * IDLE_PRODUCTION_TILE_CHARGE();
         (wanted.max(stock), Some(production))
     }
 

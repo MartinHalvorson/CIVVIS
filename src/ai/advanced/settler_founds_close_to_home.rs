@@ -72,20 +72,30 @@ use std::collections::BTreeSet;
 
 /// Standard turns after its first one before a Settler turns to the sites
 /// near home: three on Online speed.
-pub(super) const CLOSE_TO_HOME_STANDARD_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CLOSE_TO_HOME_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(314, 6) }
 
 /// How far from a city of ours the rule looks for a site.
-pub(super) const CLOSE_TO_HOME_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CLOSE_TO_HOME_RADIUS() -> i32 { crate::ai::knobs::i(313, 5) }
 
 /// What a tile of the walk takes off a site's worth. The ordinary search
 /// charges 1.25, against sites that differ by tens of points.
-pub(super) const CLOSE_TO_HOME_WALK_PRICE: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CLOSE_TO_HOME_WALK_PRICE() -> f64 { crate::ai::knobs::f(315, 4.0) }
 
 /// A Settler this near to the site it already walks to keeps that one.
-pub(super) const CLOSE_TO_HOME_KEEPS_ITS_SITE: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CLOSE_TO_HOME_KEEPS_ITS_SITE() -> i32 { crate::ai::knobs::i(312, 3) }
 
 /// Steps in one turn at the most: a bound for the loop, not a rule.
-const STEPS_IN_A_TURN: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STEPS_IN_A_TURN() -> usize { crate::ai::knobs::z(1677, 6) }
 
 impl AdvancedAi {
     /// Whether a hostile soldier this seat can see stands beside `pos` or on it.
@@ -120,7 +130,7 @@ impl AdvancedAi {
             && (g.units[&uid].pos == site || g.route_step(uid, site, 0).is_some())
             && self
                 .unheld_site_revolt(g, pid, site, &SiteForecast::new())
-                .is_none_or(|(_, turns)| turns >= STRANDED_SITE_MIN_HOLD_TURNS)
+                .is_none_or(|(_, turns)| turns >= STRANDED_SITE_MIN_HOLD_TURNS())
     }
 
     /// The best site near our cities and its worth, net of the walk.
@@ -134,14 +144,14 @@ impl AdvancedAi {
         let here = g.units[&uid].pos;
         let mut plots = BTreeSet::new();
         for cid in g.player_city_ids(pid) {
-            plots.extend(g.wdisk(g.cities[&cid].pos, CLOSE_TO_HOME_RADIUS));
+            plots.extend(g.wdisk(g.cities[&cid].pos, CLOSE_TO_HOME_RADIUS()));
         }
         plots
             .into_iter()
             .filter(|pos| g.players[pid].explored.contains(pos))
             .filter(|pos| self.close_to_home_site_stands(g, pid, uid, *pos, visible))
             .map(|pos| {
-                let walk = f64::from(g.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE;
+                let walk = f64::from(g.wdist(here, pos)) * CLOSE_TO_HOME_WALK_PRICE();
                 (pos, self.settle_value(g, pid, pos) - walk)
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
@@ -207,7 +217,7 @@ impl AdvancedAi {
         let at_once = self.settler_turns_home_at_once && !self.plays_as_a_live_seat(g, pid);
         let patience = match at_once {
             true => 0,
-            false => g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS).max(1),
+            false => g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS()).max(1),
         };
         if g.turn.saturating_sub(began) < patience {
             return None;
@@ -219,7 +229,7 @@ impl AdvancedAi {
             .settler_home_sites
             .get(&uid)
             .copied()
-            .or(named.filter(|site| g.wdist(here, *site) <= CLOSE_TO_HOME_KEEPS_ITS_SITE))
+            .or(named.filter(|site| g.wdist(here, *site) <= CLOSE_TO_HOME_KEEPS_ITS_SITE()))
             .filter(|site| self.close_to_home_site_stands(g, pid, uid, *site, &visible));
         let site = match kept {
             Some(site) => site,
@@ -240,7 +250,7 @@ impl AdvancedAi {
         self.settler_stalls.remove(&uid);
         self.settler_closest.remove(&uid);
         let mut walked = false;
-        for _ in 0..STEPS_IN_A_TURN {
+        for _ in 0..STEPS_IN_A_TURN() {
             let Some(at) = g.units.get(&uid).map(|unit| unit.pos) else {
                 return Some(true);
             };
@@ -250,7 +260,7 @@ impl AdvancedAi {
             let visible = self.battlefront_visibility(g, pid);
             let reach = self
                 .near_home_walk_keeps_out_of_reach
-                .then(|| self.barbarian_reach(g, pid, at, REACH_SCAN_RADIUS));
+                .then(|| self.barbarian_reach(g, pid, at, REACH_SCAN_RADIUS()));
             let allowed = |to: Pos| {
                 reach.as_ref().is_none_or(|reach| {
                     self.close_to_home_step_keeps_out_of_reach(g, pid, uid, (at, to, site), reach)

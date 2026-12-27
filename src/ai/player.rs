@@ -18,7 +18,9 @@ pub const CONTRACT: &str = "observed-player-v1";
 pub const TRAINING_TARGETS: &str =
     "civvis,science,culture,religion,diplomatic,domination,score,production";
 /// Opening frame plus the live launcher's two default observation refreshes.
-pub const REPLAN_FRAMES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn REPLAN_FRAMES() -> usize { crate::ai::knobs::z(1371, 2) }
 
 /// How a production player's planning view answers for a city yield it has
 /// already derived in the same frame.
@@ -290,7 +292,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    for frame in 0..=REPLAN_FRAMES {
+    for frame in 0..=REPLAN_FRAMES() {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -310,7 +312,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // reads what the volley did, not what the view expected of it. Planned
         // first, as it was until 2026-12-22, that plan was dropped unread
         // every time, and dropped plans were 4% of all planning time.
-        if frame < REPLAN_FRAMES && finishing.fires_on(game) {
+        if frame < REPLAN_FRAMES() && finishing.fires_on(game) {
             ai.view_yields.count(&view);
             let notes = view.players[pid].counters.clone();
             drop(view);

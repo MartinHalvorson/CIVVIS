@@ -32,7 +32,9 @@ use crate::world::Tile;
 use crate::Pos;
 
 /// Civilization VI's outer citizen-work ring.
-const CITY_WORK_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITY_WORK_RADIUS() -> i32 { crate::ai::knobs::i(302, 3) }
 
 impl AdvancedAi {
     /// Science a known water natural wonder projects onto `pos`. Galápagos
@@ -94,8 +96,8 @@ impl AdvancedAi {
             .any(|&nb| {
                 let bridge = &tiles[nb as usize];
                 bridge.owner_city.is_none()
-                    && g.wdist_capped(city_pos, bridge.pos, CITY_WORK_RADIUS)
-                        == CITY_WORK_RADIUS - 1
+                    && g.wdist_capped(city_pos, bridge.pos, CITY_WORK_RADIUS())
+                        == CITY_WORK_RADIUS() - 1
                     && explored.contains(&bridge.pos)
             })
     }
@@ -140,7 +142,7 @@ impl AdvancedAi {
         let explored = &g.players[pid].explored;
         let mut science = Vec::new();
         let mut visit = |pos: Pos| {
-            if g.wdist_capped(city_pos, pos, CITY_WORK_RADIUS) != CITY_WORK_RADIUS {
+            if g.wdist_capped(city_pos, pos, CITY_WORK_RADIUS()) != CITY_WORK_RADIUS() {
                 return;
             }
             let Some(index) = g.map.tiles.index_of(pos) else {
@@ -160,10 +162,10 @@ impl AdvancedAi {
                 science.push(proj);
             }
         };
-        if g.map.sphere().is_none() && g.map.width > CITY_WORK_RADIUS * 2 {
-            g.map.for_each_disk(city_pos, CITY_WORK_RADIUS, visit);
+        if g.map.sphere().is_none() && g.map.width > CITY_WORK_RADIUS() * 2 {
+            g.map.for_each_disk(city_pos, CITY_WORK_RADIUS(), visit);
         } else {
-            for pos in g.wdisk(city_pos, CITY_WORK_RADIUS) {
+            for pos in g.wdisk(city_pos, CITY_WORK_RADIUS()) {
                 visit(pos);
             }
         }
@@ -277,7 +279,7 @@ mod tests {
             .tiles
             .keys()
             .copied()
-            .find(|position| game.wdisk(*position, CITY_WORK_RADIUS).len() == 37)
+            .find(|position| game.wdisk(*position, CITY_WORK_RADIUS()).len() == 37)
             .expect("the test map has an interior tile");
         (game, center)
     }
@@ -287,19 +289,19 @@ mod tests {
     fn galapagos_ring_three_board() -> (Game, Pos, Pos) {
         let (mut game, center) = flat_board();
         let target = game
-            .wdisk(center, CITY_WORK_RADIUS)
+            .wdisk(center, CITY_WORK_RADIUS())
             .into_iter()
-            .filter(|position| game.wdist(center, *position) == CITY_WORK_RADIUS)
+            .filter(|position| game.wdist(center, *position) == CITY_WORK_RADIUS())
             .find(|position| {
                 game.nbrs(*position)
                     .iter()
-                    .any(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS - 1)
+                    .any(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS() - 1)
             })
             .expect("a third-ring target with a second-ring neighbour");
         let wonder = game
             .nbrs(target)
             .into_iter()
-            .find(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS - 1)
+            .find(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS() - 1)
             .expect("the target has a second-ring neighbour");
         game.map.tiles.get_mut(&target).unwrap().terrain = Name::new("coast");
         let wonder_tile = game.map.tiles.get_mut(&wonder).unwrap();
@@ -363,7 +365,7 @@ mod tests {
 
         let mut fenced = game.clone();
         for bridge in fenced.nbrs(target) {
-            if fenced.wdist(center, bridge) == CITY_WORK_RADIUS - 1 {
+            if fenced.wdist(center, bridge) == CITY_WORK_RADIUS() - 1 {
                 fenced.map.tiles.get_mut(&bridge).unwrap().owner_city = Some(999);
             }
         }
@@ -399,16 +401,16 @@ mod tests {
     fn bermudas_passable_triangle_tiles_are_priced_by_their_actual_science() {
         let (mut game, center) = flat_board();
         let (outer, inner, side) = game
-            .wdisk(center, CITY_WORK_RADIUS)
+            .wdisk(center, CITY_WORK_RADIUS())
             .into_iter()
-            .filter(|outer| game.wdist(center, *outer) == CITY_WORK_RADIUS)
+            .filter(|outer| game.wdist(center, *outer) == CITY_WORK_RADIUS())
             .find_map(|outer| {
                 let inner = game
                     .nbrs(outer)
                     .into_iter()
-                    .find(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS - 1)?;
+                    .find(|neighbor| game.wdist(center, *neighbor) == CITY_WORK_RADIUS() - 1)?;
                 let side = game.nbrs(outer).into_iter().find(|side| {
-                    game.wdist(center, *side) == CITY_WORK_RADIUS && game.wdist(inner, *side) == 1
+                    game.wdist(center, *side) == CITY_WORK_RADIUS() && game.wdist(inner, *side) == 1
                 })?;
                 Some((outer, inner, side))
             })

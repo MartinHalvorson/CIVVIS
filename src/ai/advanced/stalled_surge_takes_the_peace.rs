@@ -46,11 +46,15 @@ use super::*;
 
 /// Turns of war, from the surge's declaration, before a surge front can
 /// read stalled: the fatigue clause's 24.
-pub(crate) const SURGE_STALL_WAR_TURNS: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURGE_STALL_WAR_TURNS() -> u32 { crate::ai::knobs::u(1710, 24) }
 
 /// Turns since the campaign's last progress before a surge front reads
 /// stalled: the fatigue clause's 12.
-pub(crate) const SURGE_STALL_PROGRESS_TURNS: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SURGE_STALL_PROGRESS_TURNS() -> u32 { crate::ai::knobs::u(1709, 12) }
 
 impl AdvancedAi {
     /// `stalled-surge-takes-the-peace`: the age of the wing's war against
@@ -72,8 +76,8 @@ impl AdvancedAi {
         // wing was about to win (see `air_surge_holds_front`).
         let started = self.air_surge_plan.as_ref()?.declared_turn?;
         let age = g.turn.saturating_sub(started);
-        if age < SURGE_STALL_WAR_TURNS
-            || g.turn.saturating_sub(self.last_campaign_progress) < SURGE_STALL_PROGRESS_TURNS
+        if age < SURGE_STALL_WAR_TURNS()
+            || g.turn.saturating_sub(self.last_campaign_progress) < SURGE_STALL_PROGRESS_TURNS()
             || self.domination_siege_is_progressing(g, pid, other, plan)
             || self.domination_siege_train_mobilizing(g, pid, other, plan)
             || self.domination_siege_has_grace(g, pid, other)

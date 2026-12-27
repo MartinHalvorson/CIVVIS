@@ -87,7 +87,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD()) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene opens

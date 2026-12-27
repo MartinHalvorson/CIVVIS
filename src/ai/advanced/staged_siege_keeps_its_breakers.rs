@@ -55,7 +55,9 @@ use super::*;
 /// readings, and a turn's production can be decided before the turn's own
 /// reading. Six covered 11 of the 19 breakers the one-turn window let go in
 /// the first armed live games.
-pub(super) const BREAKER_WANTED_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_WANTED_TURNS() -> u32 { crate::ai::knobs::u(169, 6) }
 
 impl AdvancedAi {
     /// `staged-siege-keeps-its-breakers`: a siege's breach reading left the
@@ -81,7 +83,7 @@ impl AdvancedAi {
         let Some(wanted) = self.siege_breaker_wanted_turn else {
             return false;
         };
-        if g.turn.saturating_sub(wanted) > BREAKER_WANTED_TURNS {
+        if g.turn.saturating_sub(wanted) > BREAKER_WANTED_TURNS() {
             return false;
         }
         let Item::Unit { unit } = current else {

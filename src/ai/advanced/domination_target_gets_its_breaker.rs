@@ -68,22 +68,32 @@ use crate::game::expected_damage;
 /// Standard turns before a land capital the plan does not target yet is named
 /// the breach target: turn 35 Online. Rival capitals read 100 walls or less
 /// on 38 of 40 at turn 50 and 41 of 47 at turn 60 (Deity census).
-pub(super) const BREACH_TARGET_FROM_STANDARD: u32 = 52;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREACH_TARGET_FROM_STANDARD() -> u32 { crate::ai::knobs::u(150, 52) }
 
 /// The farthest an unplanned land capital may stand from a city of ours to be
 /// named. The nearest same-land rival capital stands a median 15 tiles away
 /// (IQR 13-17), all of them 18 (14-22).
-pub(super) const BREACH_TARGET_REACH: i32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREACH_TARGET_REACH() -> i32 { crate::ai::knobs::i(151, 24) }
 
 /// A queued breaker that reaches the target later than this, in standard
 /// turns (build plus march), is bought rather than waited for.
-pub(super) const BREAKER_BUY_ARRIVAL: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_BUY_ARRIVAL() -> u32 { crate::ai::knobs::u(155, 8) }
 
 /// The farthest a buying city may stand from the target.
-pub(super) const BREAKER_BUY_REACH: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_BUY_REACH() -> i32 { crate::ai::knobs::i(157, 12) }
 
 /// Standard turns before a second breaker is bought for the same target.
-pub(super) const BREAKER_BUY_COOLDOWN: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BREAKER_BUY_COOLDOWN() -> u32 { crate::ai::knobs::u(156, 8) }
 
 /// One breaker a purchase or a claim may lay down: whether it is a Ram or
 /// Tower, then its arrival or distance, then the city and unit.
@@ -135,7 +145,7 @@ impl AdvancedAi {
         if self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery {
             return None;
         }
-        if g.turn < g.standard_duration(BREACH_TARGET_FROM_STANDARD) {
+        if g.turn < g.standard_duration(BREACH_TARGET_FROM_STANDARD()) {
             return None;
         }
         let ours: Vec<Pos> = g
@@ -154,7 +164,7 @@ impl AdvancedAi {
             })
             .filter_map(|city| {
                 let reach = ours.iter().map(|pos| g.wdist(*pos, city.pos)).min()?;
-                (reach <= BREACH_TARGET_REACH).then_some((reach, city.id, city.pos))
+                (reach <= BREACH_TARGET_REACH()).then_some((reach, city.id, city.pos))
             })
             .collect();
         if capitals.is_empty() {
@@ -186,7 +196,7 @@ impl AdvancedAi {
             && spec.has_ranged_attack()
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && expected_damage(spec.ranged_attack_strength(), g.city_strength(cid))
-                > super::siege_production::BREAKER_MATCH_MIN_HIT
+                > super::siege_production::BREAKER_MATCH_MIN_HIT()
     }
 
     /// Whether `cid` stands behind walls a breaker is wanted for: walls now,
@@ -456,7 +466,7 @@ impl AdvancedAi {
             .domination_breaker_bought
             .get(&objective)
             .is_some_and(|bought| {
-                turn.saturating_sub(*bought) < g.standard_duration(BREAKER_BUY_COOLDOWN)
+                turn.saturating_sub(*bought) < g.standard_duration(BREAKER_BUY_COOLDOWN())
             })
         {
             return false;
@@ -468,7 +478,7 @@ impl AdvancedAi {
         let (held, queued) = self.domination_breaker_in_hand(g, pid, target, &kinds);
         if held
             || queued
-                .is_some_and(|arrival| arrival <= g.standard_duration(BREAKER_BUY_ARRIVAL) as f64)
+                .is_some_and(|arrival| arrival <= g.standard_duration(BREAKER_BUY_ARRIVAL()) as f64)
         {
             return false;
         }
@@ -504,7 +514,7 @@ impl AdvancedAi {
         let mut best: Option<BreakerChoice> = None;
         for own in g.player_city_ids(pid) {
             let distance = g.wdist(g.cities[&own].pos, objective);
-            if distance > BREAKER_BUY_REACH {
+            if distance > BREAKER_BUY_REACH() {
                 continue;
             }
             for (support, kind) in &kinds {
@@ -557,7 +567,7 @@ impl AdvancedAi {
             "domination-target-gets-its-breaker: walls {}/{}, {}, no breaker alive and none queued within {} turns; {distance:.0} tiles out, {:.0} Gold",
             city.wall_hp, g.city_max_wall_hp(city),
             if declaration_held { "the declaration waits on it" } else { "the army stands at war before them" },
-            g.standard_duration(BREAKER_BUY_ARRIVAL),
+            g.standard_duration(BREAKER_BUY_ARRIVAL()),
             (before - g.players[pid].gold).max(0.0);
             objective);
         true

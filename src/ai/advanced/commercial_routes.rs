@@ -20,7 +20,9 @@ use super::*;
 /// Value added per Gold a turn of a route to a city-state or an untargeted
 /// rival while we are at peace with every major: lifts Gold from the
 /// posture's 0.9-1.4 to about 2.4-2.9, level with Production.
-pub(super) const INTERNATIONAL_ROUTE_GOLD_PREMIUM: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn INTERNATIONAL_ROUTE_GOLD_PREMIUM() -> f64 { crate::ai::knobs::f(874, 1.5) }
 
 impl AdvancedAi {
     /// `commercial-hub-and-traders`: the Gold premium of a route to a city of
@@ -51,7 +53,7 @@ impl AdvancedAi {
         if !player.is_minor && targeted {
             return 0.0;
         }
-        INTERNATIONAL_ROUTE_GOLD_PREMIUM * yields.gold.max(0.0)
+        INTERNATIONAL_ROUTE_GOLD_PREMIUM() * yields.gold.max(0.0)
     }
 }
 

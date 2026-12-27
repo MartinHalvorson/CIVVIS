@@ -10,10 +10,14 @@ use super::*;
 /// ones still being built left out of the count, three of six empires stood
 /// at 0 Gold with no army and up to 12 devices nobody could fire (seed 14,
 /// 100 turns in).
-pub(super) const FINAL_WAR_STOCKPILE: i64 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FINAL_WAR_STOCKPILE() -> i64 { crate::ai::knobs::i6(682, 5) }
 
 /// Launchers a seat wants once it can build a device.
-pub(super) const FINAL_WAR_CARRIERS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FINAL_WAR_CARRIERS() -> usize { crate::ai::knobs::z(679, 3) }
 
 /// What builds the Giant Death Robot and what gives it its jump.
 const ROBOT_TECHS: [&str; 2] = ["robotics", "cybernetics"];
@@ -137,7 +141,7 @@ impl AdvancedAi {
                 .then(|| project("manhattan_project"))
                 .flatten();
         }
-        if arsenal.carriers < FINAL_WAR_CARRIERS {
+        if arsenal.carriers < FINAL_WAR_CARRIERS() {
             if let Some(boat) = unit("nuclear_submarine") {
                 return Some(boat);
             }
@@ -233,14 +237,14 @@ impl AdvancedAi {
             })
             .count() as i64;
         let launchers = (arsenal.carriers + 2 * arsenal.silos) as i64;
-        arsenal.devices + coming < FINAL_WAR_STOCKPILE + 2 * launchers
+        arsenal.devices + coming < FINAL_WAR_STOCKPILE() + 2 * launchers
             && Self::final_war_keeps_devices(g, pid, arsenal)
     }
 
     /// Whether a device already being built is still worth finishing.
     fn final_war_keeps_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
         arsenal.carriers + arsenal.silos > 0
-            && arsenal.devices < FINAL_WAR_STOCKPILE
+            && arsenal.devices < FINAL_WAR_STOCKPILE()
             && (arsenal.devices == 0
                 || Self::final_war_treasury_carries(
                     g,

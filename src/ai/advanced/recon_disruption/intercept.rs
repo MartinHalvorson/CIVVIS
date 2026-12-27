@@ -37,7 +37,7 @@ impl AdvancedAi {
         let free = |uid: u32| !plan.blocks.contains_key(&uid);
         if !available
             .iter()
-            .any(|&uid| free(uid) && g.wdist(g.units[&uid].pos, from) <= 2 * SETTLER_BLOCK_REACH)
+            .any(|&uid| free(uid) && g.wdist(g.units[&uid].pos, from) <= 2 * SETTLER_BLOCK_REACH())
         {
             return;
         }
@@ -60,7 +60,7 @@ impl AdvancedAi {
             for &uid in available {
                 let here = g.units[&uid].pos;
                 let steps = g.wdist(here, at);
-                if !free(uid) || steps > SETTLER_BLOCK_REACH {
+                if !free(uid) || steps > SETTLER_BLOCK_REACH() {
                     continue;
                 }
                 if here != at {
@@ -86,7 +86,7 @@ impl AdvancedAi {
             .values()
             .copied()
             .filter(|&at| {
-                at != from && reach.contains(&at) && g.wdist(from, at) <= SETTLER_BLOCK_REACH
+                at != from && reach.contains(&at) && g.wdist(from, at) <= SETTLER_BLOCK_REACH()
             })
             .filter_map(|at| {
                 let &(steps, uid) = candidates(at).first()?;
@@ -127,7 +127,7 @@ impl AdvancedAi {
             .iter()
             .copied()
             .filter(|&at| {
-                (distance <= FRONTIER_SETTLER_RANGE || at_pass)
+                (distance <= FRONTIER_SETTLER_RANGE() || at_pass)
                     && match g.wdist(at, home).cmp(&distance) {
                         std::cmp::Ordering::Less => true,
                         std::cmp::Ordering::Equal => held_beside(at),

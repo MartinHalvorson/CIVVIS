@@ -45,11 +45,15 @@ use crate::Pos;
 /// Tiles a marcher may end the turn ahead of the pace before the term
 /// charges it. One: a body is not a parade, and the tile beside the line is
 /// still the line.
-pub(super) const BODY_PACE_SLACK: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BODY_PACE_SLACK() -> i32 { crate::ai::knobs::i(103, 1) }
 /// Per tile beyond the slack, in units of the role's own objective-progress
 /// term. Two, so that ahead of the body a tile further forward always costs
 /// more than it pays, and the unit prefers the tile that keeps station.
-const BODY_PACE_PENALTY: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BODY_PACE_PENALTY() -> f64 { crate::ai::knobs::f(102, 2.0) }
 /// A unit with an enemy this close is in contact, and the pace no longer
 /// applies to it — the same two tiles the contact zone and the arrival
 /// profile use.
@@ -120,11 +124,11 @@ impl AdvancedAi {
         progress: f64,
     ) -> f64 {
         let ahead = pace.anchor_distance - g.wdist(tile, target);
-        let excess = ahead - (pace.pace + BODY_PACE_SLACK);
+        let excess = ahead - (pace.pace + BODY_PACE_SLACK());
         if excess <= 0 {
             return 0.0;
         }
-        BODY_PACE_PENALTY * self.base.w.objective_progress * progress * f64::from(excess)
+        BODY_PACE_PENALTY() * self.base.w.objective_progress * progress * f64::from(excess)
     }
 }
 

@@ -7,7 +7,9 @@ use super::{
 use std::collections::BTreeSet;
 
 /// A late government must leave twenty Standard turns to use its extra slots.
-const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOVERNMENT_USE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(764, 20) }
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
@@ -79,9 +81,9 @@ impl AdvancedAi {
         // Preserve v2's initiation window. The extra check below asks when the
         // path will finish, rather than treating today's date as completion.
         let window = if behind || science_tier3 {
-            GOVERNMENT_LADDER_BEHIND_WINDOW
+            GOVERNMENT_LADDER_BEHIND_WINDOW()
         } else {
-            GOVERNMENT_LADDER_WINDOW
+            GOVERNMENT_LADDER_WINDOW()
         };
         if g.turn as f64 > g.max_turns.max(1) as f64 * window {
             return None;
@@ -101,7 +103,7 @@ impl AdvancedAi {
         let research_turns = g
             .max_turns
             .saturating_sub(g.turn)
-            .saturating_sub(g.standard_duration(GOVERNMENT_USE_STANDARD_TURNS));
+            .saturating_sub(g.standard_duration(GOVERNMENT_USE_STANDARD_TURNS()));
         // Mid-game Science Culture ramps substantially from t85..t145, so
         // project modest growth on the tier-3 Communism climb rather than
         // dropping off the ladder at t95 and detouring into unrelated civics.

@@ -35,7 +35,9 @@
 use super::*;
 
 /// The city count at which the opening book has done its work.
-pub(crate) const BOOK_CLOSING_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BOOK_CLOSING_CITIES() -> usize { crate::ai::knobs::z(109, 2) }
 
 /// The opening book's length, `BasicAi::cities`' `book_pos < 4`.
 const BOOK_SLOTS: usize = 4;
@@ -52,7 +54,7 @@ impl AdvancedAi {
             return;
         }
         let cities = g.player_city_ids(pid).len();
-        if cities < BOOK_CLOSING_CITIES {
+        if cities < BOOK_CLOSING_CITIES() {
             return;
         }
         let played = self.base.book_pos.min(BOOK_SLOTS);

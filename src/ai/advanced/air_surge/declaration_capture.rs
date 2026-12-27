@@ -7,12 +7,24 @@ use crate::ai::advanced::{
 };
 use std::collections::BTreeMap;
 
-const MAX_AIR_BREACH_TURNS: usize = 4;
-const MAX_PROOF_BOMBERS: usize = 4;
-const MIN_SORTIE_HP: i32 = 75;
-const MIN_RETURN_HP: i32 = 60;
-const TAKER_REACH: i32 = 8;
-const TAKER_TRAVEL_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_AIR_BREACH_TURNS() -> usize { crate::ai::knobs::z(964, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_PROOF_BOMBERS() -> usize { crate::ai::knobs::z(990, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_SORTIE_HP() -> i32 { crate::ai::knobs::i(1044, 75) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_RETURN_HP() -> i32 { crate::ai::knobs::i(1039, 60) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TAKER_REACH() -> i32 { crate::ai::knobs::i(1729, 8) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TAKER_TRAVEL_TURNS() -> f64 { crate::ai::knobs::f(1730, 3.0) }
 
 impl AdvancedAi {
     /// Gran Colombia's wing entered Strike on turn 159 against Sumeria.
@@ -75,7 +87,7 @@ impl AdvancedAi {
             .filter(|uid| {
                 let unit = &g.units[uid];
                 Self::air_surge_is_bomber(g, unit.kind)
-                    && unit.hp >= MIN_SORTIE_HP
+                    && unit.hp >= MIN_SORTIE_HP()
                     && unit.moves_left > 0.0
                     && unit.attacks_left > 0
                     && !unit.acted
@@ -95,7 +107,7 @@ impl AdvancedAi {
                 .total_cmp(&strength(left))
                 .then(left.cmp(right))
         });
-        wing.truncate(MAX_PROOF_BOMBERS);
+        wing.truncate(MAX_PROOF_BOMBERS());
 
         let mut board = g.speculative_clone();
         if board.apply(pid, opening).is_err()
@@ -107,15 +119,15 @@ impl AdvancedAi {
         if !board.player_unit_ids(pid).into_iter().any(|uid| {
             let unit = &board.units[&uid];
             let spec = &board.rules.units[unit.kind];
-            unit.hp >= MIN_SORTIE_HP
+            unit.hp >= MIN_SORTIE_HP()
                 && spec.class == "military"
                 && spec.is_melee_capable()
                 && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
                 && !board.is_embarked(unit)
                 && unit.linked_to.is_none()
-                && board.wdist(unit.pos, target) <= TAKER_REACH
+                && board.wdist(unit.pos, target) <= TAKER_REACH()
                 && board.route_distance(uid, target, 1).is_some_and(|steps| {
-                    steps as f64 <= TAKER_TRAVEL_TURNS * board.unit_max_moves(uid).max(1.0)
+                    steps as f64 <= TAKER_TRAVEL_TURNS() * board.unit_max_moves(uid).max(1.0)
                 })
         }) {
             return decline("no healthy taker has a short road after the border opens");
@@ -145,8 +157,8 @@ impl AdvancedAi {
             }
         }
         let ground = board.speculative_clone();
-        let mut air_volleys = Vec::with_capacity(MAX_AIR_BREACH_TURNS);
-        for rounds in 1..=MAX_AIR_BREACH_TURNS {
+        let mut air_volleys = Vec::with_capacity(MAX_AIR_BREACH_TURNS());
+        for rounds in 1..=MAX_AIR_BREACH_TURNS() {
             if rounds > 1 {
                 // The present turn's aircraft already paid their upkeep.
                 // A later sortie needs fuel after all our other consumers.
@@ -165,7 +177,7 @@ impl AdvancedAi {
                 // Do not conjure reinforcements, moves on the real board, or
                 // fresh health for the squadron.
                 let city = board.cities.get_mut(&cid).unwrap();
-                city.hp = (city.hp + 20).min(CITY_MAX_HP);
+                city.hp = (city.hp + 20).min(CITY_MAX_HP());
                 for uid in &wing {
                     let unit = board.units.get_mut(uid).unwrap();
                     unit.moves_left = 1.0;
@@ -181,7 +193,7 @@ impl AdvancedAi {
                     || board
                         .units
                         .get(&unit)
-                        .is_none_or(|plane| plane.hp < MIN_RETURN_HP)
+                        .is_none_or(|plane| plane.hp < MIN_RETURN_HP())
                 {
                     return decline(&format!("a sortie was refused or the aircraft could not return fit on volley {rounds}"));
                 }

@@ -16,24 +16,38 @@ use super::*;
 
 /// `elimination-waits-on-the-clock`: the religion lane's early warning, as
 /// progress on the victory screen (half the majors).
-pub(crate) const ELIMINATION_FAITH_BAR: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ELIMINATION_FAITH_BAR() -> i32 { crate::ai::knobs::i(608, 50) }
 /// `elimination-waits-on-the-clock`: at most this many holdouts, the victim
 /// among them, before an elimination is held.
-pub(crate) const ELIMINATION_FAITH_HOLDOUTS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ELIMINATION_FAITH_HOLDOUTS() -> usize { crate::ai::knobs::z(609, 3) }
 
 /// The ring holds on the capture turn and this many turns after it.
-pub(super) const CAPTURE_HOLD_TURNS: u32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAPTURE_HOLD_TURNS() -> u32 { crate::ai::knobs::u(266, 1) }
 /// The ring holds only while the captured city's loyalty lasts this many
 /// turns at its current rate; under it the force marches on the pressure.
-pub(super) const CAPTURE_RUNWAY_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAPTURE_RUNWAY_TURNS() -> f64 { crate::ai::knobs::f(268, 6.0) }
 /// How far a city's loyalty pressure reaches (Civilization VI: nine tiles).
-pub(super) const LOYALTY_REACH: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LOYALTY_REACH() -> i32 { crate::ai::knobs::i(943, 9) }
 /// A city with no walls standing at or under this health (a quarter of 200)
 /// is a breach any body can finish: its siege never reads Stage.
-pub(super) const DYING_CITY_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DYING_CITY_HP() -> i32 { crate::ai::knobs::i(528, 50) }
 /// How many of our units, besides the taker, must be able to end the turn
 /// beside a capture that a hostile could retake.
-pub(super) const CAPTURE_ESCORTS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAPTURE_ESCORTS() -> usize { crate::ai::knobs::z(264, 2) }
 
 impl AdvancedAi {
     /// `elimination-waits-on-the-clock`: whether taking city `cid` is held
@@ -54,7 +68,7 @@ impl AdvancedAi {
         think!(self.journal(), Military, Decision,
             "Holding the capture of {}, {}'s last city", g.cities[&cid].name, g.players[owner].civ;
             "{} still holds out against {}'s faith, among its last {} holdouts; taking it would leave that faith one conversion short of a Religious Victory",
-            g.players[owner].civ, g.players[rival].civ, ELIMINATION_FAITH_HOLDOUTS;
+            g.players[owner].civ, g.players[rival].civ, ELIMINATION_FAITH_HOLDOUTS();
             g.cities[&cid].pos);
         true
     }
@@ -104,7 +118,7 @@ impl AdvancedAi {
             {
                 return false;
             }
-            let warned = self.lane_progress_table(g, *rival)[2] >= ELIMINATION_FAITH_BAR
+            let warned = self.lane_progress_table(g, *rival)[2] >= ELIMINATION_FAITH_BAR()
                 || self.faith_at_match_point(g, *rival);
             if !warned {
                 return false;
@@ -114,7 +128,7 @@ impl AdvancedAi {
                 .copied()
                 .filter(|other| *other != *rival && !g.civ_follows_religion(*other, faith))
                 .collect();
-            holdouts.len() <= ELIMINATION_FAITH_HOLDOUTS && holdouts.contains(&victim)
+            holdouts.len() <= ELIMINATION_FAITH_HOLDOUTS() && holdouts.contains(&victim)
         })
     }
 
@@ -169,7 +183,7 @@ impl AdvancedAi {
                     })
             })
             .count();
-        escorts >= CAPTURE_ESCORTS
+        escorts >= CAPTURE_ESCORTS()
     }
 
     /// `capture-holds-the-ring`: the turns the captured city at `cid` holds
@@ -195,11 +209,11 @@ impl AdvancedAi {
             .filter(|city| {
                 city.owner != pid
                     && g.is_at_war(pid, city.owner)
-                    && g.wdist(city.pos, at) <= LOYALTY_REACH
+                    && g.wdist(city.pos, at) <= LOYALTY_REACH()
             })
             .max_by_key(|city| {
                 (
-                    city.pop * (LOYALTY_REACH + 1 - g.wdist(city.pos, at)),
+                    city.pop * (LOYALTY_REACH() + 1 - g.wdist(city.pos, at)),
                     Reverse(city.id),
                 )
             })
@@ -226,7 +240,7 @@ impl AdvancedAi {
             .retain(|pos, _| held.iter().any(|(at, _)| at == pos));
         self.capture_loyalty_prey.clear();
         for (pos, cid) in held {
-            if self.capture_runway(g, cid) >= CAPTURE_RUNWAY_TURNS {
+            if self.capture_runway(g, cid) >= CAPTURE_RUNWAY_TURNS() {
                 continue;
             }
             if let Some(prey) = self.loyalty_pressure_source(g, pid, cid) {
@@ -243,7 +257,7 @@ impl AdvancedAi {
         }
         self.capture_loyalty_prey
             .iter()
-            .filter(|(pos, _)| g.wdist(anchor, **pos) <= OBJECTIVE_REACH)
+            .filter(|(pos, _)| g.wdist(anchor, **pos) <= OBJECTIVE_REACH())
             .map(|(_, cid)| *cid)
             .find(|cid| {
                 g.cities
@@ -270,7 +284,7 @@ impl AdvancedAi {
             .capture_hold_seen
             .iter()
             .filter(|(pos, seen)| {
-                turn <= **seen + CAPTURE_HOLD_TURNS
+                turn <= **seen + CAPTURE_HOLD_TURNS()
                     && !self.capture_loyalty_prey.contains_key(*pos)
                     && g.wdist(unit.pos, **pos) <= STAGING_FAR
             })
@@ -351,6 +365,6 @@ impl AdvancedAi {
     /// `capture-holds-the-ring` (d): a city with no walls standing at or under
     /// [`DYING_CITY_HP`] is a breach to finish, never a train to stage for.
     pub(super) fn dying_open_city(&self, city: &CityView) -> bool {
-        self.capture_holds_the_ring && city.wall_hp <= 0 && city.hp <= DYING_CITY_HP
+        self.capture_holds_the_ring && city.wall_hp <= 0 && city.hp <= DYING_CITY_HP()
     }
 }

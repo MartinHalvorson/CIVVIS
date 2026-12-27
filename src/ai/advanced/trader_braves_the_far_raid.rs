@@ -61,10 +61,14 @@ pub(crate) const FAR_RAID_UNIT_TILES: i32 = 3;
 
 /// A barbarian camp this close holds the Trader too: a raider it spawns is
 /// at the gates in a turn.
-pub(crate) const FAR_RAID_CAMP_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAR_RAID_CAMP_TILES() -> i32 { crate::ai::knobs::i(670, 3) }
 
 /// A barbarian Scout counts only when it stands next to the city.
-const FAR_RAID_SCOUT_TILES: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FAR_RAID_SCOUT_TILES() -> i32 { crate::ai::knobs::i(671, 1) }
 
 impl AdvancedAi {
     /// Whether `cid` may train or buy the Trader for an empty route slot.
@@ -95,7 +99,7 @@ impl AdvancedAi {
         if let Some(camp) = g
             .barb_camps
             .keys()
-            .filter(|camp| g.wdist(**camp, at) <= FAR_RAID_CAMP_TILES)
+            .filter(|camp| g.wdist(**camp, at) <= FAR_RAID_CAMP_TILES())
             .min_by_key(|camp| (g.wdist(**camp, at), **camp))
         {
             return Some(format!("a camp {} tiles away", g.wdist(*camp, at)));
@@ -109,7 +113,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let reach = if spec.promotion_class == "recon" {
-                    FAR_RAID_SCOUT_TILES
+                    FAR_RAID_SCOUT_TILES()
                 } else {
                     FAR_RAID_UNIT_TILES
                 };

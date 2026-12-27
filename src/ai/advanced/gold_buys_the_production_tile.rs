@@ -40,13 +40,19 @@
 use super::*;
 
 /// The window, in standard turns (live turn 100 at Online, 150 at Standard).
-pub(crate) const PRODUCTION_TILE_END_STANDARD: u32 = 150;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRODUCTION_TILE_END_STANDARD() -> u32 { crate::ai::knobs::u(1268, 150) }
 
 /// The least Production a bought tile pays.
-pub(crate) const PRODUCTION_TILE_MIN_PRODUCTION: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PRODUCTION_TILE_MIN_PRODUCTION() -> f64 { crate::ai::knobs::f(1269, 2.0) }
 
 /// A city attacked within this many turns is not where the tile is bought.
-const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCTION_TILE_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1267, 4) }
 
 /// One candidate: (production, food, cheaper-first price, city, tile).
 type Candidate = (i64, i64, i64, u32, Pos);
@@ -60,7 +66,7 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
     };
     let tile = g.workable_tile_yields(pos);
     if tile.food >= 2.0
-        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
+        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION()
         || tile.gold > 0.0
         || tile.science > 0.0
         || tile.culture > 0.0
@@ -128,7 +134,7 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()
-            || g.turn >= g.standard_duration(PRODUCTION_TILE_END_STANDARD)
+            || g.turn >= g.standard_duration(PRODUCTION_TILE_END_STANDARD())
         {
             return None;
         }
@@ -151,7 +157,7 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PRODUCTION_TILE_ATTACK_MEMORY
+                && g.turn.saturating_sub(city.last_attacked) <= PRODUCTION_TILE_ATTACK_MEMORY()
             {
                 continue;
             }
@@ -172,7 +178,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let yields = g.modeled_tile_yields(pos);
-                if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
+                if yields.production < PRODUCTION_TILE_MIN_PRODUCTION()
                     || yields.food < 1.0
                     || poorest.is_none_or(|poorest| yields.production < poorest + 1.0)
                     || plain_tile_lacks_upgrade(g, pid, cid, pos)

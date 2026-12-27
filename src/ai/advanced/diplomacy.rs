@@ -11,6 +11,8 @@
 //! (2026-11-04). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 use crate::game::EmergencyProposal;
 
@@ -102,10 +104,10 @@ impl AdvancedAi {
         self.denial_nearest_finish
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.urgent_victory_threat(g, target)
-            && g.military_power(pid) >= DENIAL_FAR_REACH_RATIO * g.military_power(target).max(1.0)
+            && g.military_power(pid) >= DENIAL_FAR_REACH_RATIO() * g.military_power(target).max(1.0)
             && g.player_city_ids(pid)
                 .iter()
-                .any(|city| g.wdist(g.cities[city].pos, objective) <= DENIAL_FAR_REACH_TILES)
+                .any(|city| g.wdist(g.cities[city].pos, objective) <= DENIAL_FAR_REACH_TILES())
     }
 
     /// How many votes to put behind this turn's Congress choice.
@@ -1064,8 +1066,8 @@ impl AdvancedAi {
                         && !g.same_team(pid, *rival)
                         && g.has_met(pid, *rival)
                         && g.foreign_tourists(*rival)
-                            >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
-                        && *pressure >= super::culture_strategy::CULTURE_OPEN_BORDERS_PRESSURE
+                            >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS()
+                        && *pressure >= super::culture_strategy::CULTURE_OPEN_BORDERS_PRESSURE()
                 })
                 .max_by_key(|(rival, pressure)| (*pressure, std::cmp::Reverse(*rival)))
                 .map(|(rival, _)| rival);
@@ -1964,7 +1966,7 @@ impl AdvancedAi {
             })
             .min()
             .unwrap_or_default();
-        BANKED_ENVOY_LIQUIDITY_RESERVE.max(reclaim)
+        BANKED_ENVOY_LIQUIDITY_RESERVE().max(reclaim)
     }
 
     /// Nobel Peace scores Favor generated while its host clock is live. A
@@ -2086,7 +2088,7 @@ impl AdvancedAi {
                     // 180 at one away) instead of falling.
                     let suzerain_prize =
                         if self.price_the_suzerainty && g.suzerain_of(minor.id) != Some(pid) {
-                            SUZERAIN_PRIZE / needed
+                            SUZERAIN_PRIZE() / needed
                         } else {
                             0
                         };
@@ -2106,7 +2108,7 @@ impl AdvancedAi {
                         + coalition
                         - needed * 7
                         - if overfunded_uncontested {
-                            UNCONTESTED_POST_TIER_ENVOY_PENALTY
+                            UNCONTESTED_POST_TIER_ENVOY_PENALTY()
                         } else {
                             already_secure as i64 * 80
                         }
@@ -2524,7 +2526,7 @@ impl AdvancedAi {
                     let _ = g.apply(pid, action);
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2551,7 +2553,7 @@ impl AdvancedAi {
                 }
                 self.spy_orders_until.insert(
                     spy_id,
-                    g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                    g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                 );
                 continue;
             }
@@ -2562,7 +2564,7 @@ impl AdvancedAi {
                 if g.apply(pid, &action).is_ok() {
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                     );
                     *g.players[pid]
                         .counters
@@ -2614,7 +2616,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2644,7 +2646,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2676,7 +2678,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2693,9 +2695,9 @@ impl AdvancedAi {
                 if g.apply(pid, &action).is_ok() {
                     let travel = matches!(action, Action::AssignSpy { .. });
                     let patience = if travel {
-                        SPY_TRAVEL_ORDER_PATIENCE
+                        SPY_TRAVEL_ORDER_PATIENCE()
                     } else {
-                        SPY_MISSION_ORDER_PATIENCE
+                        SPY_MISSION_ORDER_PATIENCE()
                     };
                     self.spy_orders_until
                         .insert(spy_id, g.turn + g.standard_duration(patience));
@@ -2757,7 +2759,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2843,7 +2845,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2876,7 +2878,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2901,7 +2903,7 @@ impl AdvancedAi {
                         let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,
-                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                         );
                         continue;
                     }
@@ -2924,7 +2926,7 @@ impl AdvancedAi {
                     }
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -2938,7 +2940,7 @@ impl AdvancedAi {
                         let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,
-                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                            g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                         );
                     }
                     continue;
@@ -2951,7 +2953,7 @@ impl AdvancedAi {
                         }
                         let pressure = self.rival_victory_pressure(g, city.owner);
                         pressure.strategy == GrandStrategy::Science
-                            && pressure.progress >= SCIENCE_ROCKETRY_DENIAL_PROGRESS
+                            && pressure.progress >= SCIENCE_ROCKETRY_DENIAL_PROGRESS()
                     });
                 let operation = legal
                     .iter()
@@ -2990,7 +2992,7 @@ impl AdvancedAi {
                             (GrandStrategy::Science, "disrupt_rocketry") => {
                                 290.0
                                     + if science_denial_pressure {
-                                        SCIENCE_ROCKETRY_DENIAL_PRIORITY
+                                        SCIENCE_ROCKETRY_DENIAL_PRIORITY()
                                     } else {
                                         0.0
                                     }
@@ -3052,7 +3054,7 @@ impl AdvancedAi {
                     let _ = g.apply(pid, action);
                     self.spy_orders_until.insert(
                         spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE()),
                     );
                     continue;
                 }
@@ -3166,7 +3168,7 @@ impl AdvancedAi {
                 }
                 self.spy_orders_until.insert(
                     spy_id,
-                    g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                    g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE()),
                 );
             }
         }
@@ -3264,7 +3266,7 @@ impl AdvancedAi {
         if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
             return (0.0, 0.0);
         }
-        let lump = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
+        let lump = (g.players[pid].gold * 0.25).floor().kclamp(0.0, 300.0);
         if !self.battlefront_observation {
             return if lump >= 25.0 {
                 (lump, 0.0)
@@ -3283,7 +3285,7 @@ impl AdvancedAi {
         let max_gpt = avail_gpt.min(max_gpt_by_budget).min(max_gpt_by_cash);
         if max_gpt >= 1.0 {
             let shortfall = (target - lump).max(0.0);
-            let gpt = (shortfall / deal_turns).ceil().clamp(1.0, max_gpt);
+            let gpt = (shortfall / deal_turns).ceil().kclamp(1.0, max_gpt);
             let needed_lump = (target - gpt * deal_turns).max(0.0).ceil();
             let final_lump = lump.min(needed_lump);
             return (final_lump, gpt);

@@ -1,6 +1,8 @@
 //! Aluminum held for the launch wing: capture cavalry and other discretionary
 //! land units may spend only what the wing does not need.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 mod defender_upgrades;
@@ -27,7 +29,7 @@ impl AdvancedAi {
                         && Self::war_unit_is_at_least(g, pid, unit.kind, kind)
                 })
                 .count()
-                >= air_surge::AIR_SURGE_LAUNCH_BODIES
+                >= air_surge::AIR_SURGE_LAUNCH_BODIES()
         };
         let spec = &g.rules.units[preferred.0];
         let Some(resource) = spec.requires_resource else {
@@ -100,7 +102,7 @@ impl AdvancedAi {
         (fields > 0 || bombers > 0)
             && (bombers >= air_surge::AIR_SURGE_LAUNCH_BOMBERS
                 || g.turn
-                    .saturating_add(g.standard_duration(air_surge::AIR_SURGE_ENDGAME_RESERVE))
+                    .saturating_add(g.standard_duration(air_surge::AIR_SURGE_ENDGAME_RESERVE()))
                     < g.max_turns)
             && self.air_wing_bomber_goal(g, pid) >= air_surge::AIR_SURGE_LAUNCH_BOMBERS
             // Last: it prices every city's pressure; every gate above is a
@@ -197,7 +199,7 @@ impl AdvancedAi {
         };
         let discount = g
             .governor_effect(pid, cid, "strategic_resource_discount_pct")
-            .clamp(0.0, 100.0);
+            .kclamp(0.0, 100.0);
         self.air_resource_spending_preserves_wing(
             g,
             pid,

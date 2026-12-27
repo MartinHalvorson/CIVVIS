@@ -66,17 +66,23 @@ use crate::Pos;
 
 /// How far version one of the exploring gene looks for fog. Ten tiles is
 /// two and a half turns of Missionary movement on open ground.
-pub(super) const MISSIONARY_EXPLORE_RADIUS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MISSIONARY_EXPLORE_RADIUS() -> i32 { crate::ai::knobs::i(1049, 10) }
 
 /// How far version two of the exploring gene searches for fog. Thirty-six
 /// tiles is nine turns of Missionary movement on open ground: enough to cross
 /// a normal ocean gap or the far side of a continent while the last charge is
 /// still expendable.
-pub(super) const MISSIONARY_EXPEDITION_RADIUS: i32 = 36;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MISSIONARY_EXPEDITION_RADIUS() -> i32 { crate::ai::knobs::i(1048, 36) }
 
 /// How many turns a last-charge Missionary may explore before the charge is
 /// owed to a city whatever the horizon still hides.
-pub(super) const MISSIONARY_EXPLORE_TURNS: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn MISSIONARY_EXPLORE_TURNS() -> u32 { crate::ai::knobs::u(1050, 12) }
 
 /// The exploring gene's memory of one Missionary.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -415,7 +421,7 @@ impl AdvancedAi {
             return None;
         }
         let sight = g.unit_sight(uid);
-        g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS)
+        g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS())
             .into_iter()
             .filter(|position| {
                 *position != origin
@@ -462,7 +468,7 @@ impl AdvancedAi {
         let tile_count = tiles_slice.len();
         let ruler = g.map.ruler(origin);
         let tables = g.movement_tables();
-        let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
+        let max_radius = MISSIONARY_EXPEDITION_RADIUS() as usize;
         // Collect candidates into exact distance buckets while walking
         // `tiles_slice` (already in ascending `Pos` order). Iterating
         // `dist` descending and each bucket forward yields the exact
@@ -479,7 +485,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS) else {
+            let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS()) else {
                 continue;
             };
             if !g.class_can_enter_index(tables, class, idx, tile)
@@ -673,13 +679,13 @@ impl AdvancedAi {
             let mut memory = self.missionary_explore.borrow_mut();
             memory.retain(|other, _| g.units.contains_key(other));
             let entry = memory.entry(uid).or_default();
-            if entry.turns >= MISSIONARY_EXPLORE_TURNS {
+            if entry.turns >= MISSIONARY_EXPLORE_TURNS() {
                 return None;
             }
             let explored = &g.players[pid].explored;
             let held = entry.goal.filter(|goal| {
                 !explored.contains(goal)
-                    && g.wdist(current, *goal) <= MISSIONARY_EXPLORE_RADIUS
+                    && g.wdist(current, *goal) <= MISSIONARY_EXPLORE_RADIUS()
                     && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
             });
             let Some(goal) = held.or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))

@@ -122,6 +122,8 @@
 //! It is an exact no-op while off: the reserve helper returns the stock
 //! value untouched and the ladder is not consulted.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 pub(super) mod native_library_fund;
 
 use super::{AdvancedAi, StrategicPlan, CITY_MAX_HP};
@@ -133,30 +135,42 @@ use crate::think;
 
 /// Share of a card's Production bonus the governor turns into item value: a
 /// +50% card raises a positive value by 25%.
-pub const BUILD_BOOST_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn BUILD_BOOST_SHARE() -> f64 { crate::ai::knobs::f(176, 0.5) }
 /// The most card bonus the governor prices. Limes and a Maritime Industries
 /// Galley reach +100%; nothing is priced past a doubling.
-pub const BUILD_BOOST_CAP: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn BUILD_BOOST_CAP() -> f64 { crate::ai::knobs::f(175, 1.0) }
 /// Version two only reacts while the damage is still fresh: this turn or the
 /// immediately preceding turn. A longer-lived scar belongs to version one's
 /// deliberately broader experiment.
-pub const EMERGENCY_V2_FRESH_TURNS: u32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn EMERGENCY_V2_FRESH_TURNS() -> u32 { crate::ai::knobs::u(612, 1) }
 /// `treasury-at-work-2`: turns of a recurring deficit the working reserve
 /// keeps in the bank, so a purchase never turns a deficit into bankruptcy
 /// before the deck or the army can be corrected.
-pub const DEFICIT_COVER_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DEFICIT_COVER_TURNS() -> f64 { crate::ai::knobs::f(428, 10.0) }
 /// `treasury-at-work-2`: the Standard-speed Gold price of one emergency
 /// defender when no city can name one — an Archer's 60 Production at the
 /// shipped ×4 Gold purchase rate. Scaled by the game speed where it is used.
-pub const FALLBACK_DEFENDER_PRICE: f64 = 240.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn FALLBACK_DEFENDER_PRICE() -> f64 { crate::ai::knobs::f(665, 240.0) }
 /// The Gold purchase rate per point of Production, the shipped
 /// `GOLD_PURCHASE_MULTIPLIER` `unit_purchase_cost_for_formation` applies.
-const GOLD_PER_PRODUCTION: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOLD_PER_PRODUCTION() -> f64 { crate::ai::knobs::f(758, 4.0) }
 
 /// The working reserve: one emergency defender at `defender` Gold plus
 /// [`DEFICIT_COVER_TURNS`] turns of any recurring deficit in `gold_per_turn`.
 pub fn working_treasury_reserve_from(defender: f64, gold_per_turn: f64) -> f64 {
-    defender + DEFICIT_COVER_TURNS * (-gold_per_turn).max(0.0)
+    defender + DEFICIT_COVER_TURNS() * (-gold_per_turn).max(0.0)
 }
 
 /// Whether a unit costing `maintenance` a turn leaves a recurring budget of
@@ -200,11 +214,11 @@ impl AdvancedAi {
         if !self.build_what_cards_boost || value <= 0.0 {
             return value;
         }
-        let bonus = (g.item_prod_mult(pid, cid, Some(item)) - 1.0).clamp(0.0, BUILD_BOOST_CAP);
+        let bonus = (g.item_prod_mult(pid, cid, Some(item)) - 1.0).kclamp(0.0, BUILD_BOOST_CAP());
         if bonus <= 0.0 {
             return value;
         }
-        value * (1.0 + BUILD_BOOST_SHARE * bonus)
+        value * (1.0 + BUILD_BOOST_SHARE() * bonus)
     }
 
     /// Whether either native emergency-purchase family member is armed.
@@ -229,10 +243,10 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return false;
         };
-        if city.hp >= CITY_MAX_HP
+        if city.hp >= CITY_MAX_HP()
             || city.last_attacked == 0
             || city.last_attacked > g.turn
-            || g.turn - city.last_attacked > EMERGENCY_V2_FRESH_TURNS
+            || g.turn - city.last_attacked > EMERGENCY_V2_FRESH_TURNS()
         {
             return false;
         }
@@ -312,7 +326,7 @@ impl AdvancedAi {
         }
         let defender = self
             .emergency_defender_price(g, pid)
-            .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE));
+            .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE()));
         working_treasury_reserve_from(defender, g.players[pid].gold_per_turn)
     }
 
@@ -362,7 +376,7 @@ impl AdvancedAi {
             return 0.0;
         }
         self.emergency_defender_price(g, pid)
-            .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE))
+            .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE()))
     }
 
     /// The reserve `advanced_gold_spending` keeps, lifted to
@@ -406,7 +420,7 @@ impl AdvancedAi {
             })
             .map(|(name, spec)| {
                 let item = Item::Unit { unit: *name };
-                let price = g.item_cost_for(pid, &item) * GOLD_PER_PRODUCTION;
+                let price = g.item_cost_for(pid, &item) * GOLD_PER_PRODUCTION();
                 (spec.has_ranged_attack(), price, item)
             })
             .collect();

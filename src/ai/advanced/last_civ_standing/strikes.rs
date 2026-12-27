@@ -4,11 +4,15 @@
 use super::*;
 
 /// Launches a seat orders in one turn.
-const FINAL_WAR_STRIKES_A_TURN: usize = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FINAL_WAR_STRIKES_A_TURN() -> usize { crate::ai::knobs::z(683, 12) }
 
 /// Production a strike must be worth before it is ordered. A device costs 400
 /// to 500, but one kept pays upkeep and wins nothing.
-const FINAL_WAR_STRIKE_FLOOR: f64 = 200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FINAL_WAR_STRIKE_FLOOR() -> f64 { crate::ai::knobs::f(684, 200.0) }
 
 impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
@@ -153,7 +157,7 @@ impl AdvancedAi {
         if !fights_the_final_war(g, pid) {
             return false;
         }
-        for _ in 0..FINAL_WAR_STRIKES_A_TURN {
+        for _ in 0..FINAL_WAR_STRIKES_A_TURN() {
             if Self::final_war_devices(g, pid) == 0 {
                 break;
             }
@@ -189,11 +193,11 @@ impl AdvancedAi {
             // and so is one more than the stockpile holds.
             let stock = Self::final_war_devices(g, pid);
             let floor = if !Self::final_war_treasury_carries(g, pid, 0.0)
-                || stock > arsenal::FINAL_WAR_STOCKPILE
+                || stock > arsenal::FINAL_WAR_STOCKPILE()
             {
-                FINAL_WAR_STRIKE_FLOOR * 0.25
+                FINAL_WAR_STRIKE_FLOOR() * 0.25
             } else {
-                FINAL_WAR_STRIKE_FLOOR
+                FINAL_WAR_STRIKE_FLOOR()
             };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;

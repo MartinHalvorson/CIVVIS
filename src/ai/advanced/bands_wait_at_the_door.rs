@@ -37,11 +37,17 @@ use crate::shared_sort::SharedSort;
 use crate::Pos;
 
 /// How far from a closed rival's stage a band looks for its waiting tile.
-const DOOR_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOR_RADIUS() -> i32 { crate::ai::knobs::i(480, 6) }
 /// Stages, best first, a band tries before it finds no door at all.
-const DOOR_STAGE_TRIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOR_STAGE_TRIES() -> usize { crate::ai::knobs::z(481, 4) }
 /// Waiting tiles per stage, nearest first, tried for a route.
-const DOOR_TILE_TRIES: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DOOR_TILE_TRIES() -> usize { crate::ai::knobs::z(482, 8) }
 
 impl BasicAi {
     /// `bands-wait-at-the-door`: step toward the waiting tile, or hold there.
@@ -115,9 +121,9 @@ impl BasicAi {
                 .then(left.2.cmp(&right.2))
                 .then(left.3.cmp(&right.3))
         });
-        for (_, _, _, stage) in stages.into_iter().take(DOOR_STAGE_TRIES) {
+        for (_, _, _, stage) in stages.into_iter().take(DOOR_STAGE_TRIES()) {
             let mut doors: Vec<(i32, Pos)> =
-                g.wdisk(stage, DOOR_RADIUS)
+                g.wdisk(stage, DOOR_RADIUS())
                     .into_iter()
                     .filter(|pos| {
                         g.map.get(*pos).is_some_and(|tile| {
@@ -129,7 +135,7 @@ impl BasicAi {
                     .map(|pos| (g.wdist(pos, stage), pos))
                     .collect();
             doors.sort();
-            for (_, door) in doors.into_iter().take(DOOR_TILE_TRIES) {
+            for (_, door) in doors.into_iter().take(DOOR_TILE_TRIES()) {
                 if door == here || g.route_distance(uid, door, 0).is_some() {
                     return Some(door);
                 }

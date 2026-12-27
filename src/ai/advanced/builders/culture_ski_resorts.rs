@@ -6,7 +6,9 @@
 use super::*;
 use std::collections::{BTreeSet, VecDeque};
 
-const MAX_STAGING_STEPS: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_STAGING_STEPS() -> usize { crate::ai::knobs::z(996, 6) }
 
 impl AdvancedAi {
     /// Jobs for spare live Builders: (board unit, mountain, next land step).
@@ -75,7 +77,7 @@ impl AdvancedAi {
                     .get(u.pos)
                     .is_some_and(|t| !g.rules.is_water(t) && t.terrain != "mountain")
         }) {
-            let reach = self.barbarian_reach(g, pid, unit.pos, MAX_STAGING_STEPS as i32 + 8);
+            let reach = self.barbarian_reach(g, pid, unit.pos, MAX_STAGING_STEPS() as i32 + 8);
             let safe = |pos| {
                 self.civilian_safe_at(g, pid, unit.id, pos, &reach)
                     && !hostiles
@@ -124,7 +126,7 @@ impl AdvancedAi {
                         best = Some((value, site, first));
                     }
                 }
-                if steps == MAX_STAGING_STEPS {
+                if steps == MAX_STAGING_STEPS() {
                     continue;
                 }
                 for next in g.nbrs(staging) {

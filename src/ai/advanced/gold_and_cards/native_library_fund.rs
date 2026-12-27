@@ -6,7 +6,9 @@ const FIRST_TURN: u32 = 40;
 const LAST_TURN: u32 = 112;
 const MIN_CITIES: usize = 5;
 const SCIENCE_GAP: f64 = 2.5;
-const MAX_SAVING_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_SAVING_TURNS() -> f64 { crate::ai::knobs::f(994, 4.0) }
 const ATTACK_MEMORY: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,7 +84,7 @@ impl AdvancedAi {
             || !bank.is_finite()
             || !income.is_finite()
             || income <= 0.0
-            || bank + income * MAX_SAVING_TURNS < fund
+            || bank + income * MAX_SAVING_TURNS() < fund
             || g.purchase_is_blocked(capital, &item)
             || g.player_city_ids(pid).len() < MIN_CITIES
             || !g

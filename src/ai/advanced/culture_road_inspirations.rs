@@ -65,15 +65,21 @@ use crate::think;
 /// The furthest an Inspiration may be, in standard turns, and still hold its
 /// civic back: 20 Online turns, about the time the road's open frontier (two
 /// to four civics of five to eight turns each) takes to research.
-pub(super) const ROAD_TRIGGER_HORIZON: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROAD_TRIGGER_HORIZON() -> u32 { crate::ai::knobs::u(1395, 30) }
 
 /// The longest the trigger technology may take, in standard turns of the
 /// empire's Science (10 Online turns). Astronomy took 7.5 at 140731Z's rate.
-pub(super) const ROAD_TECH_TURNS: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROAD_TECH_TURNS() -> u32 { crate::ai::knobs::u(1393, 15) }
 
 /// Off the lane's beeline, the Inspiration's Culture must reach this share of
 /// the technology's Science before the research slot pays for it.
-pub(super) const ROAD_TECH_VALUE_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROAD_TECH_VALUE_SHARE() -> f64 { crate::ai::knobs::f(1394, 0.5) }
 
 /// Live turns per Corps still to form while matched pairs stand ready. The
 /// command phase forms them when a pair stands together with its moves, which
@@ -81,7 +87,9 @@ pub(super) const ROAD_TECH_VALUE_SHARE: f64 = 0.5;
 /// 152217Z from two to three in t137-142, 144009Z from none to three in
 /// t148-158. A high reading only holds the civic back behind another step the
 /// road pays for anyway.
-const CORPS_TURNS_EACH: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CORPS_TURNS_EACH() -> f64 { crate::ai::knobs::f(356, 4.0) }
 
 /// The civic whose prerequisite closure is the road.
 const ROAD_GOAL: &str = "cold_war";
@@ -121,7 +129,7 @@ impl AdvancedAi {
         } else {
             self.culture_road_trigger_eta(g, pid, civic, boost)
         }?;
-        (eta <= g.standard_duration(ROAD_TRIGGER_HORIZON) as f64)
+        (eta <= g.standard_duration(ROAD_TRIGGER_HORIZON()) as f64)
             .then(|| (eta, trigger.replace(['_', ':'], " ")))
     }
 
@@ -143,7 +151,7 @@ impl AdvancedAi {
         match trigger {
             "corps" => (g.players[pid].civics.contains(&Name::new(CORPS_CIVIC))
                 && Self::corps_pairs(g, pid) >= remaining)
-                .then_some(CORPS_TURNS_EACH * remaining as f64),
+                .then_some(CORPS_TURNS_EACH() * remaining as f64),
             "pop" if remaining == 1 => g
                 .player_city_ids(pid)
                 .into_iter()
@@ -250,7 +258,7 @@ impl AdvancedAi {
             return false;
         }
         let rate = Self::research_rate(g, pid, true);
-        if g.tech_cost(tech) / rate > g.standard_duration(ROAD_TECH_TURNS) as f64 {
+        if g.tech_cost(tech) / rate > g.standard_duration(ROAD_TECH_TURNS()) as f64 {
             return false;
         }
         let on_lane = CULTURE_LANE_TECHS
@@ -259,7 +267,7 @@ impl AdvancedAi {
             .any(|goal| self.tech_leads_to(g, tech, goal));
         on_lane
             || Self::boost_frac(g, civic, false) * g.civic_cost(civic)
-                >= ROAD_TECH_VALUE_SHARE * g.tech_cost(tech)
+                >= ROAD_TECH_VALUE_SHARE() * g.tech_cost(tech)
     }
 
     /// Is `civic` on the road and open now, or opening when the civic in

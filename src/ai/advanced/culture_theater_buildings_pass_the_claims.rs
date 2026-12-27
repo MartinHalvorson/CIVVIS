@@ -63,12 +63,14 @@ use super::*;
 /// Museum is 145 Production at Online; the Museum-ready cities made a median
 /// 15 Production (quartiles 12 and 21), so 15 turns opens about four in five
 /// of those city-turns and leaves the slowest to the old order.
-pub(crate) const CULTURE_THEATER_BUILDING_ONLINE_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_THEATER_BUILDING_ONLINE_TURNS() -> f64 { crate::ai::knobs::f(395, 15.0) }
 
 impl AdvancedAi {
     /// [`CULTURE_THEATER_BUILDING_ONLINE_TURNS`] at this game's speed.
     fn culture_theater_building_turns(g: &Game) -> f64 {
-        CULTURE_THEATER_BUILDING_ONLINE_TURNS * g.game_speed.cost_percent() as f64
+        CULTURE_THEATER_BUILDING_ONLINE_TURNS() * g.game_speed.cost_percent() as f64
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
@@ -131,7 +133,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY();
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
@@ -165,7 +167,7 @@ impl AdvancedAi {
         if self.near_done_work_finishes
             && invested > 0.0
             && self.production_build_turns(g, pid, cid, item)
-                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
         {
             return None;
         }
@@ -236,12 +238,12 @@ impl AdvancedAi {
         if !g.host_production_turns(cid, head).is_some_and(|turns| {
             turns.is_finite()
                 && turns
-                    > amphitheater.max(super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS)
+                    > amphitheater.max(super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS())
         }) {
             return false;
         }
         let intact = |city: &crate::game::City| {
-            city.hp >= CITY_MAX_HP && city.wall_hp >= g.city_max_wall_hp(city)
+            city.hp >= CITY_MAX_HP() && city.wall_hp >= g.city_max_wall_hp(city)
         };
         let city = &g.cities[&cid];
         if !intact(city) {

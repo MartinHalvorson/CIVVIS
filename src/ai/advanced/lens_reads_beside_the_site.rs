@@ -69,16 +69,24 @@
 use super::*;
 
 /// A reading this low one plot from an unread site condemns it.
-pub(super) const LENS_BESIDE_FLOOR: f64 = -15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LENS_BESIDE_FLOOR() -> f64 { crate::ai::knobs::f(916, -15.0) }
 /// The lowest value the lens reports; a plot on it two away condemns an
 /// unread site.
-pub(super) const LENS_FLOOR: f64 = -20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LENS_FLOOR() -> f64 { crate::ai::knobs::f(918, -20.0) }
 /// Inside `settle-sooner`: a reading this low on the site itself refuses it.
 /// The lens lists only plots it warns about, so this is any warning at all.
-pub(super) const LENS_SITE_WARNING: f64 = -1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LENS_SITE_WARNING() -> f64 { crate::ai::knobs::f(919, -1.0) }
 /// Inside `settle-sooner`: a reading this low one plot from an unread site
 /// refuses it. See the table in the module notes.
-pub(super) const LENS_BESIDE_WARNING: f64 = -3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LENS_BESIDE_WARNING() -> f64 { crate::ai::knobs::f(917, -3.0) }
 /// The cached-target drop reason of [`AdvancedAi::lens_refuses_the_march`].
 pub(super) const LENS_REFUSES_THE_MARCH: &str =
     "the game's Settler lens reads a revolt at or beside the site";
@@ -102,7 +110,7 @@ impl AdvancedAi {
             return None;
         }
         if let Some(own) = g.native_settlement_pressure(pid, site) {
-            return (self.settle_sooner && own <= LENS_SITE_WARNING).then(|| {
+            return (self.settle_sooner && own <= LENS_SITE_WARNING()).then(|| {
                 format!(
                     "the game's Settler lens warns of {own:+.0} Loyalty a turn on the plot \
                      itself, before a city stands there"
@@ -110,9 +118,9 @@ impl AdvancedAi {
             });
         }
         let beside_floor = if self.settle_sooner {
-            LENS_BESIDE_WARNING
+            LENS_BESIDE_WARNING()
         } else {
-            LENS_BESIDE_FLOOR
+            LENS_BESIDE_FLOOR()
         };
         let reading = g
             .observed_settlement_loyalty
@@ -125,7 +133,7 @@ impl AdvancedAi {
             .filter_map(|(plot, pressure)| {
                 let distance = g.wdist(*plot, site);
                 ((distance == 1 && *pressure <= beside_floor)
-                    || (distance == 2 && *pressure <= LENS_FLOOR))
+                    || (distance == 2 && *pressure <= LENS_FLOOR()))
                     .then_some((distance, *pressure))
             })
             .min_by(|left, right| left.0.cmp(&right.0).then(left.1.total_cmp(&right.1)))

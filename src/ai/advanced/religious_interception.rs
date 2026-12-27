@@ -25,7 +25,9 @@ pub(super) fn visible_home_spreaders(g: &Game, pid: usize, rival: usize, faith: 
 /// declared on Phoenicia at turn 50 with 228 power against their 317. The
 /// next turn the plan read "at war and losing ground at home", and the war
 /// ended in our own peace offer at turn 80 ("the last window was a rout").
-pub(crate) const RELIGIOUS_INTERCEPTION_POWER_FLOOR: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RELIGIOUS_INTERCEPTION_POWER_FLOOR() -> f64 { crate::ai::knobs::f(1363, 1.0) }
 
 /// `religious-match-point-defence`: the interception beside a running war
 /// needs this many times the faith's steady power (`steady_rival_power`),
@@ -36,7 +38,9 @@ pub(crate) const RELIGIOUS_INTERCEPTION_POWER_FLOOR: f64 = 1.0;
 /// need. Live Emperor G186 at turn 69: 300 power against Indonesia's steady
 /// 211 (1.42 times) and 295 with Sweden's 112, a Hindu Apostle beside our
 /// archers; replayed with the turns' power memory, the 1.5 edge held it.
-pub(crate) const MATCH_POINT_DEFENCE_EDGE: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MATCH_POINT_DEFENCE_EDGE() -> f64 { crate::ai::knobs::f(959, 1.2) }
 
 impl AdvancedAi {
     /// `religious-match-point-defence`: whether `rival`'s founded faith is
@@ -83,7 +87,7 @@ impl AdvancedAi {
         enemies: &[usize],
     ) -> bool {
         let ours = g.military_power(pid);
-        let edge = MATCH_POINT_DEFENCE_EDGE * self.steady_rival_power(g, rival).max(1.0);
+        let edge = MATCH_POINT_DEFENCE_EDGE() * self.steady_rival_power(g, rival).max(1.0);
         let together = g.military_power(rival)
             + enemies
                 .iter()
@@ -200,7 +204,7 @@ impl AdvancedAi {
                 self.last_holdout_power_suffices(g, pid, rival)
             } else {
                 g.military_power(pid)
-                    >= RELIGIOUS_INTERCEPTION_POWER_FLOOR * g.military_power(rival)
+                    >= RELIGIOUS_INTERCEPTION_POWER_FLOOR() * g.military_power(rival)
             };
             if !at_match_point || !self.campaign_target_legal(g, pid, rival) || !enough_power {
                 continue;
@@ -225,7 +229,7 @@ impl AdvancedAi {
                             "Holding the religious interception on {}", g.players[rival].civ;
                             "religious-match-point-defence: their faith holds every major but one and its spreader is at home, but beside the running war we have {:.0} power against their steady {:.0} (needs {:.1}x) and {:.0} with every enemy",
                             g.military_power(pid), self.steady_rival_power(g, rival),
-                            MATCH_POINT_DEFENCE_EDGE, together);
+                            MATCH_POINT_DEFENCE_EDGE(), together);
                     }
                     continue;
                 }
@@ -293,7 +297,7 @@ impl AdvancedAi {
                             "Opening a religious interception against {} as its last holdout", g.players[rival].civ;
                             "match-point-interception-ignores-power: their faith holds every other major and its spreader is in our borders; {:.0} power against their steady {:.0} clears the {:.1}x floor; condemnation executed: {condemned}",
                             g.military_power(pid), self.steady_rival_power(g, rival),
-                            super::match_point_last_holdout::LAST_HOLDOUT_INTERCEPTION_FLOOR);
+                            super::match_point_last_holdout::LAST_HOLDOUT_INTERCEPTION_FLOOR());
                     } else if enemies.is_empty() {
                         think!(self.journal(), Military, Strategy,
                             "Opening a religious interception against {}", g.players[rival].civ;

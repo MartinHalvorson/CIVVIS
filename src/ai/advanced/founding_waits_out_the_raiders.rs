@@ -42,11 +42,15 @@ use super::*;
 
 /// Tiles from the site within which a visible barbarian warship holds the
 /// founding. Every sampled loss had its first Galley at one or two tiles.
-pub(crate) const RAIDER_DOORSTEP_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAIDER_DOORSTEP_TILES() -> i32 { crate::ai::knobs::i(1304, 3) }
 
 /// Standard turns a Settler waits at its site for the fleet to sail before
 /// it retires the site.
-pub(crate) const FOUNDING_RAIDER_HOLD_TURNS: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FOUNDING_RAIDER_HOLD_TURNS() -> u32 { crate::ai::knobs::u(719, 4) }
 
 impl AdvancedAi {
     /// The nearest visible barbarian warship within [`RAIDER_DOORSTEP_TILES`]
@@ -80,7 +84,7 @@ impl AdvancedAi {
                     && spec.class == "military"
                     && spec.domain.as_deref() == Some("sea")
                     && g.unit_visible_to(unit.id, pid)
-                    && g.wdist(unit.pos, site) <= RAIDER_DOORSTEP_TILES
+                    && g.wdist(unit.pos, site) <= RAIDER_DOORSTEP_TILES()
             })
             .map(|unit| unit.pos)
             .min_by_key(|pos| (g.wdist(*pos, site), *pos))
@@ -109,7 +113,7 @@ impl AdvancedAi {
             }
         };
         let waited = g.turn.saturating_sub(since);
-        if waited >= g.standard_duration(FOUNDING_RAIDER_HOLD_TURNS) {
+        if waited >= g.standard_duration(FOUNDING_RAIDER_HOLD_TURNS()) {
             self.retire_the_raided_site(g, uid, site);
             think!(self.journal(), Expansion, Detail,
                    "Settler gives up the raided coast at {site:?}";

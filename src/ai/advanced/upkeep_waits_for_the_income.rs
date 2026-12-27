@@ -54,7 +54,9 @@ use super::*;
 /// to start anyway. Fifteen turns is the decisive window of a war (the host's
 /// target mobilises ×1.76 within twenty), so a bank that outlasts it may
 /// still pay for the army that wins it.
-pub(crate) const UPKEEP_RUNWAY_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn UPKEEP_RUNWAY_TURNS() -> f64 { crate::ai::knobs::f(1793, 15.0) }
 
 /// The gate acts only from this standard turn (live Online turn 120). Live
 /// bankruptcy came at turns 155-195 (two games at 100); before this turn the
@@ -62,11 +64,15 @@ pub(crate) const UPKEEP_RUNWAY_TURNS: f64 = 15.0;
 /// Live 052705Z (v1, 10-29): at war with Arabia from t40, a Recovery seat
 /// at 0-1 income and 7-19 Gold set aside 18 Spearman and Archer queues in five
 /// cities at t45-50 and retired at t104 with 3 cities.
-pub(crate) const UPKEEP_FROM_STANDARD_TURN: u32 = 240;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn UPKEEP_FROM_STANDARD_TURN() -> u32 { crate::ai::knobs::u(1791, 240) }
 
 /// A queued upkeep item paid at least this share of its cost finishes: its
 /// hammers are nearly spent and the unit is nearly in the field.
-pub(crate) const UPKEEP_PREEMPT_PAID_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn UPKEEP_PREEMPT_PAID_SHARE() -> f64 { crate::ai::knobs::f(1792, 0.5) }
 
 /// Formation sizes in units: a Corps/Fleet costs two units' upkeep, an
 /// Army/Armada three.
@@ -207,7 +213,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let projected =
             player.gold_per_turn - Self::committed_queue_upkeep(g, pid, Some(cid)) - added;
-        projected < 0.0 && player.gold < UPKEEP_RUNWAY_TURNS * -projected
+        projected < 0.0 && player.gold < UPKEEP_RUNWAY_TURNS() * -projected
     }
 
     /// Whether the gate is on for this seat and turn: the gene, a Domination
@@ -217,7 +223,7 @@ impl AdvancedAi {
     fn upkeep_gate_open_season(&self, g: &Game, pid: usize) -> bool {
         self.upkeep_waits_for_the_income
             && self.conquest_or_duel_tally_seat(g, pid)
-            && g.turn >= g.standard_duration(UPKEEP_FROM_STANDARD_TURN)
+            && g.turn >= g.standard_duration(UPKEEP_FROM_STANDARD_TURN())
     }
 
     /// The threat reading [`Self::upkeep_waits_for`] takes for a city's own
@@ -249,7 +255,7 @@ impl AdvancedAi {
     /// `item`'s cost; such an item finishes whatever its upkeep.
     pub(super) fn upkeep_item_mostly_paid(g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
         let cost = g.item_cost_for_city(pid, cid, item).max(1.0);
-        g.item_invested_production(cid, item) >= UPKEEP_PREEMPT_PAID_SHARE * cost
+        g.item_invested_production(cid, item) >= UPKEEP_PREEMPT_PAID_SHARE() * cost
     }
 
     fn upkeep_wait_holds(
@@ -283,7 +289,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         let committed = Self::committed_queue_upkeep(g, pid, None);
         let deficit = 1.0 - (player.gold_per_turn - committed);
-        if deficit <= 0.0 || player.gold >= UPKEEP_RUNWAY_TURNS * deficit {
+        if deficit <= 0.0 || player.gold >= UPKEEP_RUNWAY_TURNS() * deficit {
             return;
         }
         think!(self.journal(), Economy, Decision,
@@ -291,7 +297,7 @@ impl AdvancedAi {
             "upkeep-waits-for-the-income: {:.1} income against {committed:.0} committed in \
              queues and {:.0} Gold banked; an item adding upkeep starts only within what \
              that carries for {:.0} turns",
-            player.gold_per_turn, player.gold, UPKEEP_RUNWAY_TURNS);
+            player.gold_per_turn, player.gold, UPKEEP_RUNWAY_TURNS());
     }
 
     /// Journal the preemption the governor is about to make.
@@ -312,7 +318,7 @@ impl AdvancedAi {
             "upkeep-waits-for-the-income: {added:.0} Gold a turn of upkeep on {:.1} income with \
              {committed:.0} more committed in other queues, and {:.0} Gold banked under {:.0} turns \
              of that deficit",
-            player.gold_per_turn, player.gold, UPKEEP_RUNWAY_TURNS);
+            player.gold_per_turn, player.gold, UPKEEP_RUNWAY_TURNS());
     }
 }
 

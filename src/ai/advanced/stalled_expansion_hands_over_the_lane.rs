@@ -39,11 +39,15 @@ use super::*;
 
 /// Standard-speed turns without a new city after which settling counts as
 /// stalled: 20 turns on Online, where the reviewed games sat 24-48.
-pub(super) const EXPANSION_STALL_TURNS: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EXPANSION_STALL_TURNS() -> u32 { crate::ai::knobs::u(649, 30) }
 
 /// The cities a lane holds before a stall hands the plan over: the smallest
 /// core the reviewed stalls sat on.
-pub(super) const EXPANSION_STALL_CORE_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn EXPANSION_STALL_CORE_CITIES() -> usize { crate::ai::knobs::z(648, 3) }
 
 impl AdvancedAi {
     /// See the module: an assigned lane other than Domination, holding its
@@ -57,12 +61,12 @@ impl AdvancedAi {
     ) -> bool {
         self.stalled_expansion_hands_over_the_lane
             && target != VictoryTarget::Domination
-            && cities >= EXPANSION_STALL_CORE_CITIES
+            && cities >= EXPANSION_STALL_CORE_CITIES()
             && self
                 .stalled_expansion_clock
                 .get()
                 .is_some_and(|(_, since)| {
-                    g.turn.saturating_sub(since) >= g.standard_duration(EXPANSION_STALL_TURNS)
+                    g.turn.saturating_sub(since) >= g.standard_duration(EXPANSION_STALL_TURNS())
                 })
     }
 

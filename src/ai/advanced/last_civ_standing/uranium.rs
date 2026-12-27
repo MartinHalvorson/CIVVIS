@@ -10,7 +10,9 @@ fn uranium() -> Name {
 
 /// Uranium a turn that must be left over, beyond what a unit burns, before
 /// the unit is built: one deposit's worth goes to devices.
-const URANIUM_FOR_DEVICES: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn URANIUM_FOR_DEVICES() -> f64 { crate::ai::knobs::f(1794, 3.0) }
 
 impl AdvancedAi {
     /// Whether the final war refuses `item` its uranium. A Giant Death Robot
@@ -39,7 +41,7 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|uid| g.units[uid].kind == *unit)
                 .count();
-            return boats >= arsenal::FINAL_WAR_CARRIERS
+            return boats >= arsenal::FINAL_WAR_CARRIERS()
                 || g.strategic_resource_rate(pid, "uranium") <= 0.0
                     && g.strategic_stockpile(pid, uranium()) < 5.0
                     && Self::final_war_devices(g, pid) == 0;
@@ -57,7 +59,7 @@ impl AdvancedAi {
             .map(|held| held.resource_maintenance)
             .sum();
         g.strategic_resource_rate(pid, "uranium") - burned - spec.resource_maintenance
-            < URANIUM_FOR_DEVICES
+            < URANIUM_FOR_DEVICES()
     }
 
     /// Scrap the robots that eat the bomb: with the stock empty and less than
@@ -97,7 +99,7 @@ impl AdvancedAi {
             robots.remove(best);
         }
         for (_, uid, burn) in robots {
-            if income - burned >= URANIUM_FOR_DEVICES {
+            if income - burned >= URANIUM_FOR_DEVICES() {
                 break;
             }
             if g.apply(pid, &Action::DisbandUnit { unit: uid }).is_ok() {

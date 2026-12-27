@@ -62,7 +62,9 @@ use super::*;
 /// it to shelter. Six covered the captor on the turn before 11 of the 13
 /// wartime captures. Cavalry-class units move four or five tiles, and the
 /// capture is the step after the move.
-pub(super) const WAR_SHELTER_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WAR_SHELTER_RADIUS() -> i32 { crate::ai::knobs::i(1853, 6) }
 
 impl AdvancedAi {
     /// The nearest visible soldier of a living major at war with `pid`
@@ -81,7 +83,7 @@ impl AdvancedAi {
                     && g.unit_visible_to(unit.id, pid)
             })
             .map(|unit| (unit.owner, g.wdist(unit.pos, at)))
-            .filter(|(_, distance)| *distance <= WAR_SHELTER_RADIUS)
+            .filter(|(_, distance)| *distance <= WAR_SHELTER_RADIUS())
             .min_by_key(|(owner, distance)| (*distance, *owner))
     }
 
@@ -209,7 +211,7 @@ impl AdvancedAi {
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                     && g.unit_visible_to(unit.id, pid)
-                    && g.wdist(unit.pos, from) <= WAR_SHELTER_RADIUS
+                    && g.wdist(unit.pos, from) <= WAR_SHELTER_RADIUS()
             })
             .filter(|unit| {
                 let moves = g.unit_max_moves(unit.id).ceil().max(1.0) as i32;

@@ -72,7 +72,7 @@ impl AdvancedAi {
                         g.players[city.owner].alive
                             && g.players[city.owner].is_minor
                             && g.players[pid].explored.contains(&city.pos)
-                            && g.wdist(city.pos, *site) <= CITY_STATE_SETTLEMENT_BUFFER
+                            && g.wdist(city.pos, *site) <= CITY_STATE_SETTLEMENT_BUFFER()
                     })
                     .all(|city| {
                         g.suzerain_of(city.owner) == Some(pid) && !g.is_at_war(pid, city.owner)
@@ -129,7 +129,7 @@ impl AdvancedAi {
                 g.players[city.owner].alive
                     && g.players[city.owner].is_minor
                     && g.players[pid].explored.contains(&city.pos)
-                    && g.wdist(city.pos, site) <= CITY_STATE_SETTLEMENT_BUFFER
+                    && g.wdist(city.pos, site) <= CITY_STATE_SETTLEMENT_BUFFER()
             })
         {
             return false;

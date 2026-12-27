@@ -60,10 +60,14 @@ use crate::think;
 /// How many turns ahead of a class reaching its price the gene starts the
 /// building that lifts the claim's blocker. An Amphitheater costs 150
 /// production; a mid-game city at ten a turn finishes one in fifteen.
-pub(super) const GREAT_PERSON_HOUSING_LEAD_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn GREAT_PERSON_HOUSING_LEAD_TURNS() -> f64 { crate::ai::knobs::f(767, 15.0) }
 
 /// A rival this far along any victory is never sold a Great Work.
-const GREAT_WORK_SALE_RIVAL_PROGRESS: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GREAT_WORK_SALE_RIVAL_PROGRESS() -> i32 { crate::ai::knobs::i(768, 60) }
 
 /// The classes the gene watches, in the order ties are broken.
 const WATCHED_CLASSES: [&str; 9] = [
@@ -143,7 +147,7 @@ impl AdvancedAi {
             } else {
                 f64::INFINITY
             };
-            if turns_to_due > GREAT_PERSON_HOUSING_LEAD_TURNS {
+            if turns_to_due > GREAT_PERSON_HOUSING_LEAD_TURNS() {
                 continue;
             }
             let Some(remedy) = Self::great_person_remedy(kind, &spec.effects) else {
@@ -479,7 +483,7 @@ impl AdvancedAi {
                         && deal.partner_value >= 2.0
                         && Some(deal.partner) != plan.target_player
                         && self.rival_victory_pressure(g, deal.partner).progress
-                            < GREAT_WORK_SALE_RIVAL_PROGRESS
+                            < GREAT_WORK_SALE_RIVAL_PROGRESS()
                 })
                 .max_by(|left, right| {
                     left.my_value

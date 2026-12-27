@@ -51,11 +51,17 @@ use crate::think;
 use crate::Pos;
 
 /// A hunter keeps at least this much health.
-const BAND_HUNTER_MIN_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BAND_HUNTER_MIN_HP() -> i32 { crate::ai::knobs::i(80, 30) }
 /// How much of its health a hunter may be left exposed to after the kill.
-const BAND_HUNTER_DANGER_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BAND_HUNTER_DANGER_SHARE() -> f64 { crate::ai::knobs::f(79, 0.5) }
 /// A land siege's ring: bodies this close to the campaign objective stay.
-const BAND_HUNT_RING: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BAND_HUNT_RING() -> i32 { crate::ai::knobs::i(81, 2) }
 
 impl AdvancedAi {
     /// Plan and apply this frame's band kills. Returns the hunters, which the
@@ -108,12 +114,12 @@ impl AdvancedAi {
                         && (!melee_only || (spec.is_melee_capable() && !spec.siege))
                         && !reserved.contains(uid)
                         && !hunters.contains(uid)
-                        && unit.hp >= BAND_HUNTER_MIN_HP
+                        && unit.hp >= BAND_HUNTER_MIN_HP()
                         && unit.moves_left > 0.0
                         && !unit.acted
                         && unit.linked_to.is_none()
                         && !g.is_embarked(unit)
-                        && objective.is_none_or(|ring| g.wdist(unit.pos, ring) > BAND_HUNT_RING)
+                        && objective.is_none_or(|ring| g.wdist(unit.pos, ring) > BAND_HUNT_RING())
                         && g.wdist(unit.pos, at) <= spec.moves.max(1.0) as i32
                 })
                 .map(|uid| (g.wdist(g.units[&uid].pos, at), uid))
@@ -159,7 +165,7 @@ impl AdvancedAi {
             return None;
         }
         let hp = f64::from(board.units.get(&uid)?.hp);
-        (super::battle_planner::strike_danger(&board, pid, at, uid) < hp * BAND_HUNTER_DANGER_SHARE)
+        (super::battle_planner::strike_danger(&board, pid, at, uid) < hp * BAND_HUNTER_DANGER_SHARE())
             .then_some(step)
     }
 }

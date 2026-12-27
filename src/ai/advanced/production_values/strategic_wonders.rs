@@ -13,6 +13,8 @@
 //! Every board lookup is gated behind a non-zero effect key check so wonders
 //! that carry none of these keys pay zero hot-path overhead.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 fn effect(spec: &crate::rules::WonderSpec, key: &str) -> f64 {
@@ -205,9 +207,9 @@ impl AdvancedAi {
                 .any(|m| m == "kilwa_three_influence_tokens")
         {
             let envoy_value = if lane == GrandStrategy::Diplomacy {
-                DIPLOMATIC_ENVOY_PRODUCTION_VALUE
+                DIPLOMATIC_ENVOY_PRODUCTION_VALUE()
             } else {
-                ENVOY_PRODUCTION_VALUE
+                ENVOY_PRODUCTION_VALUE()
             };
             *direct += 3.0 * envoy_value;
         }
@@ -246,10 +248,10 @@ impl AdvancedAi {
         if ge_charges != 0.0 {
             match lane {
                 GrandStrategy::Science => {
-                    *direct += ge_charges * STRATEGIC_WONDER_FREE_UNIT * 2.0;
+                    *direct += ge_charges * STRATEGIC_WONDER_FREE_UNIT() * 2.0;
                 }
                 GrandStrategy::Culture => {
-                    *direct += ge_charges * STRATEGIC_WONDER_FREE_UNIT * 1.5;
+                    *direct += ge_charges * STRATEGIC_WONDER_FREE_UNIT() * 1.5;
                 }
                 _ => {}
             }
@@ -269,10 +271,10 @@ impl AdvancedAi {
         if free_builder != 0.0 || extra_charges != 0.0 {
             let remaining_share = (g.max_turns.saturating_sub(g.turn) as f64
                 / g.max_turns.max(1) as f64)
-                .clamp(0.0, 1.0);
+                .kclamp(0.0, 1.0);
             let cities = (g.player_city_ids(pid).len() as f64).min(10.0);
-            *direct += free_builder * STRATEGIC_WONDER_FREE_UNIT
-                + extra_charges * STRATEGIC_WONDER_FREE_UNIT * 0.55 * cities * remaining_share;
+            *direct += free_builder * STRATEGIC_WONDER_FREE_UNIT()
+                + extra_charges * STRATEGIC_WONDER_FREE_UNIT() * 0.55 * cities * remaining_share;
         }
         if matches!(
             lane,
@@ -311,19 +313,19 @@ impl AdvancedAi {
         let wildcard = effect(spec, "wildcard_policy_slots");
         if wildcard != 0.0 {
             let cities = (g.player_city_ids(pid).len() as f64).min(12.0);
-            *direct += wildcard * STRATEGIC_WONDER_POLICY_SLOT * (1.0 + 0.35 * cities);
+            *direct += wildcard * STRATEGIC_WONDER_POLICY_SLOT() * (1.0 + 0.35 * cities);
         }
         let econ_slot = effect(spec, "economic_policy_slots");
         let treasury_pct = effect(spec, "treasury_gold_pct");
         if econ_slot != 0.0 || treasury_pct != 0.0 {
             let cities = (g.player_city_ids(pid).len() as f64).min(12.0);
-            *direct += econ_slot * STRATEGIC_WONDER_POLICY_SLOT * (0.85 + 0.30 * cities);
+            *direct += econ_slot * STRATEGIC_WONDER_POLICY_SLOT() * (0.85 + 0.30 * cities);
             *direct += (treasury_pct / 100.0) * g.players[pid].gold.max(0.0) * 0.75;
         }
         let gov_titles = effect(spec, "governor_titles");
         let abroad_pct = effect(spec, "governor_foreign_continent_yields_pct");
         if gov_titles != 0.0 || abroad_pct != 0.0 {
-            *direct += gov_titles * STRATEGIC_WONDER_POLICY_SLOT;
+            *direct += gov_titles * STRATEGIC_WONDER_POLICY_SLOT();
             if abroad_pct != 0.0 && !g.players[pid].governor_roster.is_empty() {
                 if let Some(home) = g.home_continent(pid) {
                     for other_cid in g.player_city_ids(pid) {

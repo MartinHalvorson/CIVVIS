@@ -165,7 +165,9 @@ use crate::game::{Game, Item};
 /// rung above it hands the rival majors a fixed percentage of every yield and,
 /// from Emperor, free Settlers — which is why distance above *this* row, and
 /// not the raw order, is what the target scales with.
-pub const PRINCE_ORDER: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn PRINCE_ORDER() -> usize { crate::ai::knobs::z(1257, 3) }
 
 /// The measured opening band's own target, five cities — the middle of the
 /// 4–6 band that every recorded win came from. Kept as an alias of
@@ -179,7 +181,9 @@ pub const OPENING_BAND_CITIES: usize = EXPANSION_BAND_FLOOR;
 /// the top of the human answer's own quoted range (eight to twelve by turn
 /// 100) minus the two seats that range assumes are conquered rather than
 /// settled. Every land-aware cap downstream still applies on top of it.
-pub const WIDE_CAP: usize = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_CAP() -> usize { crate::ai::knobs::z(1869, 10) }
 
 /// Standard turns the opening deadline gains per rung above Prince.
 ///
@@ -189,22 +193,30 @@ pub const WIDE_CAP: usize = 10;
 /// live turns, and the deadline is deliberately *tighter* than that: the
 /// cadence has to compress, not merely extend, or the extra cities arrive
 /// after the window in which they compound. Speed-scaled at the call site.
-pub const WIDE_DEADLINE_TURNS_PER_LEVEL: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_DEADLINE_TURNS_PER_LEVEL() -> u32 { crate::ai::knobs::u(1870, 10) }
 
 /// Cities the second, post-deadline cadence adds on top of [`city_target`].
-pub const WIDE_SECOND_TARGET_BONUS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_SECOND_TARGET_BONUS() -> usize { crate::ai::knobs::z(1874, 2) }
 
 /// Where the second target sits on the clock, as a share — turn 100 of the
 /// ladder's 250-turn game, the horizon the human answer ("eight to twelve
 /// cities by turn 100") is quoted at. Expressed as a share for the same reason
 /// [`super::expansion_schedule::EXPANSION_BAND_SHARE`] is: a different turn limit scales with it.
-pub const WIDE_SECOND_SHARE: f64 = 0.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_SECOND_SHARE() -> f64 { crate::ai::knobs::f(1872, 0.4) }
 
 /// The second target's turn in standard turns, for a game with no turn limit.
 /// The same 2:1 ratio to its share that `EXPANSION_BAND_SHARE` 0.24 has to
 /// `EXPANSION_BAND_STANDARD` 120, so the two horizons stay in proportion on an
 /// unlimited board.
-pub const WIDE_SECOND_STANDARD: u32 = 200;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_SECOND_STANDARD() -> u32 { crate::ai::knobs::u(1873, 200) }
 
 /// The most Settlers the widened cadence will have open at once.
 ///
@@ -215,7 +227,9 @@ pub const WIDE_SECOND_STANDARD: u32 = 200;
 /// capital, not to open a settler factory. The pipeline width itself is still
 /// capped by `EXPANSION_PIPELINE_CEILING`, and the city target is still the
 /// hard cap above both.
-pub const WIDE_PARALLEL_SETTLERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn WIDE_PARALLEL_SETTLERS() -> usize { crate::ai::knobs::z(1871, 2) }
 
 /// How far above Prince this game's rung sits; zero at Prince and below.
 ///
@@ -224,26 +238,26 @@ pub const WIDE_PARALLEL_SETTLERS: usize = 2;
 /// the rivals keep the rung's bonuses, which is exactly the field this gene
 /// exists to answer: the number to beat is set by what the rivals get.
 pub(super) fn level_above_prince(g: &Game) -> usize {
-    g.difficulty_spec().order.saturating_sub(PRINCE_ORDER)
+    g.difficulty_spec().order.saturating_sub(PRINCE_ORDER())
 }
 
 /// The opening target at this rung: the measured band plus one city per rung
 /// above Prince, capped at [`WIDE_CAP`].
 pub(super) fn city_target(level: usize) -> usize {
-    (OPENING_BAND_CITIES + level).min(WIDE_CAP)
+    (OPENING_BAND_CITIES + level).min(WIDE_CAP())
 }
 
 /// The second target the cadence runs on to after the opening deadline.
 /// Capped at [`WIDE_CAP`] as well, so the cap is a ceiling on the gene as a
 /// whole rather than on one of its two horizons.
 pub(super) fn cities_by_hundred(level: usize) -> usize {
-    (city_target(level) + WIDE_SECOND_TARGET_BONUS).min(WIDE_CAP)
+    (city_target(level) + WIDE_SECOND_TARGET_BONUS()).min(WIDE_CAP())
 }
 
 /// The extended opening deadline: the measured band turn plus
 /// [`WIDE_DEADLINE_TURNS_PER_LEVEL`] speed-scaled turns per rung.
 pub(super) fn deadline_turn(g: &Game, band: u32, level: usize) -> u32 {
-    let extra = WIDE_DEADLINE_TURNS_PER_LEVEL.saturating_mul(level as u32);
+    let extra = WIDE_DEADLINE_TURNS_PER_LEVEL().saturating_mul(level as u32);
     band.saturating_add(g.standard_duration(extra)).max(1)
 }
 
@@ -251,8 +265,8 @@ pub(super) fn deadline_turn(g: &Game, band: u32, level: usize) -> u32 {
 /// the ramp between them always has a positive width to divide by.
 pub(super) fn second_horizon_turn(g: &Game, deadline: u32) -> u32 {
     g.turn_limit()
-        .map(|limit| ((limit as f64) * WIDE_SECOND_SHARE) as u32)
-        .unwrap_or_else(|| g.standard_duration(WIDE_SECOND_STANDARD))
+        .map(|limit| ((limit as f64) * WIDE_SECOND_SHARE()) as u32)
+        .unwrap_or_else(|| g.standard_duration(WIDE_SECOND_STANDARD()))
         .max(deadline.saturating_add(1))
 }
 
@@ -352,7 +366,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        Some(WIDE_PARALLEL_SETTLERS.min(desired_cities - city_count))
+        Some(WIDE_PARALLEL_SETTLERS().min(desired_cities - city_count))
     }
 
     /// Whether the capital's queue head is a Settler or a district.
@@ -391,7 +405,7 @@ impl AdvancedAi {
             return true;
         }
         self.expansion_wide_level(g).is_some()
-            && settlers < WIDE_PARALLEL_SETTLERS
+            && settlers < WIDE_PARALLEL_SETTLERS()
             && Self::expansion_wide_capital_is_busy(g, pid)
     }
 }

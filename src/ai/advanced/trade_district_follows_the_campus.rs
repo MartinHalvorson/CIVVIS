@@ -175,11 +175,15 @@ pub(super) const CULTURE_TRADE_ANCHOR: (&str, &str) = ("theater_square", "amphit
 pub(super) const TRADE_FLOOR_CITIES_PER_DISTRICT: usize = 3;
 
 /// The slowest a city may build the claimed district or building.
-pub(crate) const TRADE_CLAIM_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn TRADE_CLAIM_MAX_TURNS() -> f64 { crate::ai::knobs::f(1762, 20.0) }
 
 /// Turns after a hit on a city during which it keeps its queue: the
 /// production scorer's four-turn `threatened` window.
-const TRADE_CLAIM_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRADE_CLAIM_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1761, 4) }
 
 /// Buildings the Market or Lighthouse never passes, beside walls: faith, housing,
 /// the Monument and the Library.
@@ -212,7 +216,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY();
         let visible = g.player_vision_frame(pid);
         let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
         g.player_city_ids(pid)
@@ -396,7 +400,7 @@ impl AdvancedAi {
                 pid,
                 cid,
                 family,
-                TRADE_CLAIM_MAX_TURNS,
+                TRADE_CLAIM_MAX_TURNS(),
             )?;
             let Item::District { district, pos } = &item else {
                 return None;
@@ -447,7 +451,7 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= TRADE_CLAIM_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= TRADE_CLAIM_ATTACK_MEMORY())
         {
             return None;
         }
@@ -496,7 +500,7 @@ impl AdvancedAi {
             return None;
         }
         let turns = Self::trade_claim_turns(g, pid, cid, &item);
-        (turns <= TRADE_CLAIM_MAX_TURNS).then_some((item, kind, turns))
+        (turns <= TRADE_CLAIM_MAX_TURNS()).then_some((item, kind, turns))
     }
 
     /// Whether `item` at the head of `cid` is the district or building this

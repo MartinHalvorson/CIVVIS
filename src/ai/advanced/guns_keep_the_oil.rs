@@ -154,7 +154,7 @@ impl AdvancedAi {
         let burn = (guns + gun_upkeep).max(walls as f64 * gun_upkeep);
         let stock = g.strategic_stockpile(pid, fuel);
         let income = g.strategic_resource_rate(pid, fuel.as_str());
-        let turns = GUN_RESOURCE_FUEL_TURNS;
+        let turns = GUN_RESOURCE_FUEL_TURNS();
         let carried = stock - cost + turns * (income - others - upkeep);
         let needed = gun_cost + turns * burn;
         (carried - needed, [stock, income, others, needed])
@@ -246,7 +246,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        if city.hp < CITY_MAX_HP || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city)) {
+        if city.hp < CITY_MAX_HP() || (city.wall_hp > 0 && city.wall_hp < g.city_max_wall_hp(city)) {
             return true;
         }
         g.units.values().any(|unit| {
@@ -256,7 +256,7 @@ impl AdvancedAi {
                 && spec.class == "military"
                 && matches!(spec.domain.as_deref(), None | Some("land"))
                 && g.is_at_war(pid, unit.owner)
-                && g.wdist(unit.pos, city.pos) <= super::defence_holds::DEFENCE_HOLD_TILES
+                && g.wdist(unit.pos, city.pos) <= super::defence_holds::DEFENCE_HOLD_TILES()
                 && self.battlefront_unit_visible(g, pid, unit.id)
         })
     }
@@ -346,7 +346,7 @@ impl AdvancedAi {
             "guns-keep-the-oil: {stock:.0} {fuel} and {income:+.0} a turn, less {others:.0} a turn \
              for the units already burning it, fall short of the {needed:.0} the guns fielded and \
              queued and one more need for {:.0} turns; a unit that burns {fuel} and is no gun \
-             waits", GUN_RESOURCE_FUEL_TURNS);
+             waits", GUN_RESOURCE_FUEL_TURNS());
     }
 }
 

@@ -63,6 +63,8 @@
 //! −2.80. The shortfall is computed once a seat-turn and cached in
 //! [`YieldFloorFrame`], so the per-item price reads a number.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::AdvancedAi;
 use crate::game::Game;
 use crate::name::Name;
@@ -71,7 +73,9 @@ use crate::rules::BuildingSpec;
 /// The culture floor: our culture a turn against this share of the strongest
 /// major's. 0.7 puts the measured 0.30–0.50 King ratios at a shortfall of
 /// 0.29–0.57 and a seat at parity at zero.
-pub(crate) const CULTURE_FLOOR_RATIO: f64 = 0.7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_FLOOR_RATIO() -> f64 { crate::ai::knobs::f(378, 0.7) }
 /// A Theatre Square's bonus at a full shortfall. What it has to beat is not
 /// a lane row but the Campus's `RESEARCH_CAMPUS_COVERAGE` (300 × the research
 /// horizon) and an Industrial Zone's adjacency yields (≈260 for +2 under
@@ -79,13 +83,17 @@ pub(crate) const CULTURE_FLOOR_RATIO: f64 = 0.7;
 /// 0.29–0.57 this pays 175–340, level with a mid-game Campus and above the
 /// lane's pet district outside Recovery. At 360 the square bound once in
 /// nineteen sampled turns of the studied game.
-pub(crate) const CULTURE_FLOOR_DISTRICT: f64 = 600.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_FLOOR_DISTRICT() -> f64 { crate::ai::knobs::f(377, 600.0) }
 /// A +2-culture building's bonus at a full shortfall. An Amphitheatre's own
 /// price under Expansion is `2 × 1.2 × 42 ≈ 101` plus 50 for its slots; a
 /// Library with `research_economy` carries a 190-point debt on top of its
 /// yield. The floor puts the Amphitheatre level with the Library at the
 /// measured ratios and above it below them.
-pub(crate) const CULTURE_FLOOR_BUILDING: f64 = 420.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_FLOOR_BUILDING() -> f64 { crate::ai::knobs::f(376, 420.0) }
 
 /// The culture shortfall for one seat-turn. `production_value` is called once
 /// per item per city; the culture shortfall walks every major's cities, so
@@ -102,11 +110,11 @@ pub(crate) struct YieldFloorFrame {
 /// `1 − ours / (ratio × best)`, clamped to `0..=1`; zero when nobody sets a
 /// bar.
 pub(crate) fn culture_shortfall_from(ours: f64, best: f64) -> f64 {
-    let floor = best * CULTURE_FLOOR_RATIO;
+    let floor = best * CULTURE_FLOOR_RATIO();
     if floor <= 0.0 {
         return 0.0;
     }
-    (1.0 - ours / floor).clamp(0.0, 1.0)
+    (1.0 - ours / floor).kclamp(0.0, 1.0)
 }
 
 impl AdvancedAi {
@@ -186,9 +194,9 @@ impl AdvancedAi {
         if !self.culture_floor || spec.yields.culture <= 0.0 {
             return 0.0;
         }
-        CULTURE_FLOOR_BUILDING
+        CULTURE_FLOOR_BUILDING()
             * self.culture_floor_shortfall(g, pid)
-            * (spec.yields.culture / 2.0).clamp(0.0, 1.0)
+            * (spec.yields.culture / 2.0).kclamp(0.0, 1.0)
     }
 
     /// `culture-floor`: the bonus for a Theatre Square.
@@ -196,7 +204,7 @@ impl AdvancedAi {
         if !self.culture_floor || family != "theater_square" {
             return 0.0;
         }
-        CULTURE_FLOOR_DISTRICT * self.culture_floor_shortfall(g, pid)
+        CULTURE_FLOOR_DISTRICT() * self.culture_floor_shortfall(g, pid)
     }
 }
 
@@ -292,12 +300,12 @@ mod tests {
         );
         assert_eq!(
             ai.culture_floor_building_bonus(&g, 0, amphitheater),
-            CULTURE_FLOOR_BUILDING
+            CULTURE_FLOOR_BUILDING()
         );
         let monument = &g.rules.buildings["monument"];
         assert_eq!(
             ai.culture_floor_building_bonus(&g, 0, monument),
-            CULTURE_FLOOR_BUILDING / 2.0,
+            CULTURE_FLOOR_BUILDING() / 2.0,
             "a +1 building earns half"
         );
         let library = &g.rules.buildings["library"];
@@ -308,7 +316,7 @@ mod tests {
         assert_eq!(ai.culture_floor_building_bonus(&g, 0, library), 0.0);
         assert_eq!(
             ai.culture_floor_district_bonus(&g, 0, crate::name!("theater_square")),
-            CULTURE_FLOOR_DISTRICT
+            CULTURE_FLOOR_DISTRICT()
         );
         assert_eq!(
             ai.culture_floor_district_bonus(&g, 0, crate::name!("campus")),

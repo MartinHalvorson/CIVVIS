@@ -42,11 +42,15 @@
 use super::*;
 
 /// Tiles within which a visible hostile counts toward the threat.
-pub(crate) const RAIDER_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAIDER_REACH() -> i32 { crate::ai::knobs::i(1307, 3) }
 
 /// The raiders' summed upper-roll damage must stay under this share of the
 /// projected city's health: the shelter fallback's bar.
-pub(crate) const RAIDER_CITY_HP_MARGIN: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAIDER_CITY_HP_MARGIN() -> f64 { crate::ai::knobs::f(1303, 0.75) }
 
 impl AdvancedAi {
     /// Whether the threat at `here` is barbarians alone: the gene is on, a
@@ -68,7 +72,7 @@ impl AdvancedAi {
                 || !g.is_at_war(pid, unit.owner)
                 || !g.sees(visible, unit.pos)
                 || !g.unit_visible_to(unit.id, pid)
-                || g.wdist(unit.pos, here) > RAIDER_REACH
+                || g.wdist(unit.pos, here) > RAIDER_REACH()
             {
                 continue;
             }
@@ -134,7 +138,7 @@ impl AdvancedAi {
                 * crate::game::expected_damage(attack, defense))
             .min(100.0);
         }
-        pressure < hp * RAIDER_CITY_HP_MARGIN
+        pressure < hp * RAIDER_CITY_HP_MARGIN()
     }
 
     /// The safe-step guard's hold, answered: a Settler that has made no

@@ -87,7 +87,9 @@ use crate::game::Game;
 /// which a seated Pingala still answers the emergency (about eight Online
 /// turns). A Governor needs five turns to establish, so a longer runway can
 /// wait for another Governor's title.
-const PINGALA_LOYALTY_RUNWAY_STANDARD: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PINGALA_LOYALTY_RUNWAY_STANDARD() -> u32 { crate::ai::knobs::u(1197, 12) }
 
 impl AdvancedAi {
     fn culture_seat_titles_pingala_first(&self, g: &Game) -> bool {
@@ -115,7 +117,7 @@ impl AdvancedAi {
         .then(|| {
             (
                 "pingala",
-                g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64,
+                g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD()) as f64,
             )
         })
     }

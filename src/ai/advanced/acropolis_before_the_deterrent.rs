@@ -21,14 +21,16 @@ use super::*;
 
 /// The longest build, in Standard turns (four at Online), that may go ahead
 /// of a deterrent.
-const QUICK_THEATER_STANDARD_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn QUICK_THEATER_STANDARD_TURNS() -> f64 { crate::ai::knobs::f(1293, 8.0) }
 
 impl AdvancedAi {
     /// Whether a first Theater Square of `turns` build time passes a deterrent
     /// at the head of its city's queue. False with the gene off.
     pub(super) fn quick_theater_passes_the_deterrent(&self, g: &Game, turns: f64) -> bool {
         self.acropolis_before_the_deterrent
-            && turns <= g.game_speed.scale(QUICK_THEATER_STANDARD_TURNS)
+            && turns <= g.game_speed.scale(QUICK_THEATER_STANDARD_TURNS())
     }
 }
 
@@ -51,7 +53,7 @@ mod tests {
         let g = game();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
         ai.enable_acropolis_before_the_deterrent();
-        let limit = g.game_speed.scale(QUICK_THEATER_STANDARD_TURNS);
+        let limit = g.game_speed.scale(QUICK_THEATER_STANDARD_TURNS());
         assert!(ai.quick_theater_passes_the_deterrent(&g, limit));
         assert!(!ai.quick_theater_passes_the_deterrent(&g, limit + 0.5));
     }

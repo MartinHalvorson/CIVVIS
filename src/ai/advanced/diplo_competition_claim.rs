@@ -107,7 +107,9 @@ use crate::game::HostCompetition;
 
 /// The fewest cities a seat holds before one of them is lent to a
 /// competition (the wonder claim's own floor).
-pub(super) const DIPLO_COMPETITION_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DIPLO_COMPETITION_MIN_CITIES() -> usize { crate::ai::knobs::z(454, 3) }
 
 /// The competition projects the claim takes: Production in, score out, and
 /// nothing of ours given up.
@@ -116,7 +118,9 @@ const DIPLO_COMPETITION_PROJECTS: [&str; 3] = ["send_aid", "train_athletes", "tr
 /// The most projects a racer seat shares between its cities for each
 /// Diplomatic point first place pays: 600 Production at Online speed, about
 /// what a wonder of the era with points of its own costs.
-const SHARED_PROJECTS_A_POINT: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHARED_PROJECTS_A_POINT() -> f64 { crate::ai::knobs::f(1581, 6.0) }
 
 /// The projects of `per_project` score that put us alone in first place; zero
 /// when we lead. A rival whose score is not known is taken as level only while
@@ -202,7 +206,7 @@ impl AdvancedAi {
         let projects = projects_to_first(competition, per_project);
         projects > 0.0
             && (projects <= finished_in(left, turns_each)
-                || (projects <= SHARED_PROJECTS_A_POINT * points && projects <= together()))
+                || (projects <= SHARED_PROJECTS_A_POINT() * points && projects <= together()))
     }
 
     /// The projects our calm cities (those `item` can be built in) finish
@@ -263,7 +267,7 @@ impl AdvancedAi {
                 let left = competition.ends.saturating_sub(g.turn) as f64;
                 let projects = projects_to_first(&competition, spec.competition_score);
                 points > 0.0
-                    && projects <= SHARED_PROJECTS_A_POINT * points
+                    && projects <= SHARED_PROJECTS_A_POINT() * points
                     && projects > Self::projects_together(g, pid, plan, heads[0], left, true)
             })
     }
@@ -294,7 +298,7 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || g.player_city_ids(pid).len() < DIPLO_COMPETITION_MIN_CITIES
+            || g.player_city_ids(pid).len() < DIPLO_COMPETITION_MIN_CITIES()
         {
             return None;
         }

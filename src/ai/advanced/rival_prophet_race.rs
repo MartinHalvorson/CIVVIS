@@ -44,6 +44,8 @@
 //! ([`LIVE_DEITY_PROPHETS`], [`LIVE_PROPHETS`]) and enters the race
 //! [`RACE_LEAD`] turns before it.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// When the live rivals found their religions: the share of rivals done by an
@@ -75,7 +77,9 @@ const LIVE_PROPHETS: [(f64, f64); 6] = [
 /// Turns a chair enters the race before its Prophet is due. Measured on 119
 /// maps a level: 14, 20 and 26 put the fourth religion at t73, t42 and t39 at
 /// Deity (live t48) and at t56, t52 and t50 at King (live t65).
-const RACE_LEAD: f64 = 17.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RACE_LEAD() -> f64 { crate::ai::knobs::f(1300, 17.0) }
 
 /// Salt for [`race_draw`]'s hash, so it shares no stream with the lanes.
 const RACE_DRAW_SALT: u64 = 0x5EED_9A0F_4E71_0C33;
@@ -98,7 +102,7 @@ fn prophet_turn(difficulty: &str, draw: f64) -> f64 {
     } else {
         &LIVE_PROPHETS
     };
-    let draw = draw.clamp(0.0, 1.0);
+    let draw = draw.kclamp(0.0, 1.0);
     let upper = table
         .iter()
         .position(|(share, _)| draw <= *share)
@@ -119,7 +123,7 @@ impl AdvancedAi {
 
     /// Whether this chair's own race has begun.
     pub(super) fn rival_race_has_opened(&self, g: &Game) -> bool {
-        f64::from(g.turn) + RACE_LEAD >= prophet_turn(&g.difficulty, self.rival_race_draw)
+        f64::from(g.turn) + RACE_LEAD() >= prophet_turn(&g.difficulty, self.rival_race_draw)
     }
 }
 

@@ -58,12 +58,16 @@ use super::*;
 /// Apprenticeship) for its path to go ahead of the wartime modernization
 /// chain. Three short is a Horseback Riding detour first; the gene's own slot
 /// keeps it then.
-pub(crate) const EDUCATION_AHEAD_OF_MODERNIZATION_SHORT: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDUCATION_AHEAD_OF_MODERNIZATION_SHORT() -> usize { crate::ai::knobs::z(605, 2) }
 
 /// The owned cities with a Campus and a Library that open the goal. One is
 /// enough: Education also leads the lane to its later technologies, and the
 /// first University repays its Production in about 30 turns.
-pub(crate) const EDUCATION_READY_CAMPUS_CITIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDUCATION_READY_CAMPUS_CITIES() -> usize { crate::ai::knobs::z(606, 1) }
 
 impl AdvancedAi {
     /// The cities of `pid` with a Campus and a Library standing: the
@@ -95,7 +99,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        (Self::education_ready_campus_cities(g, pid) >= EDUCATION_READY_CAMPUS_CITIES)
+        (Self::education_ready_campus_cities(g, pid) >= EDUCATION_READY_CAMPUS_CITIES())
             .then_some("education")
     }
 
@@ -128,7 +132,7 @@ impl AdvancedAi {
         education.filter(|_| {
             modernization.is_some()
                 && Self::education_missing_prerequisites(g, pid)
-                    <= EDUCATION_AHEAD_OF_MODERNIZATION_SHORT
+                    <= EDUCATION_AHEAD_OF_MODERNIZATION_SHORT()
         })
     }
 }

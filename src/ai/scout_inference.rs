@@ -1,4 +1,6 @@
 //! Soft rival-search priors from the scout's charted terrain only.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 struct FrontierTerrainNames {
@@ -26,12 +28,14 @@ fn frontier_terrain_names() -> &'static FrontierTerrainNames {
 }
 
 /// The most that [`frontier_terrain_value`] gives.
-const BEST_FRONTIER_TERRAIN: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BEST_FRONTIER_TERRAIN() -> i32 { crate::ai::knobs::i(95, 3) }
 
 #[inline]
 fn frontier_terrain_value(t: crate::name::Name, names: &FrontierTerrainNames) -> i32 {
     if t == names.grassland || t == names.plains {
-        BEST_FRONTIER_TERRAIN
+        BEST_FRONTIER_TERRAIN()
     } else if t == names.ocean {
         -4
     } else if t == names.coast {
@@ -166,7 +170,7 @@ impl<'a> RivalFrontierContext<'a> {
 
     fn spacing(&self, g: &Game, target: Pos) -> i32 {
         self.home
-            .map_or(0, |home| (self.dist_to(g, home, target) - 5).clamp(-5, 5))
+            .map_or(0, |home| (self.dist_to(g, home, target) - 5).kclamp(-5, 5))
     }
 
     /// What [`Self::prior`] can come to at the most, found without a look at the ground
@@ -175,7 +179,7 @@ impl<'a> RivalFrontierContext<'a> {
         if self.is_sea {
             return 0;
         }
-        2 * BEST_FRONTIER_TERRAIN + self.spacing(g, target)
+        2 * BEST_FRONTIER_TERRAIN() + self.spacing(g, target)
     }
 
     pub(super) fn prior(&self, g: &Game, pid: usize, target: Pos) -> i32 {
@@ -292,7 +296,7 @@ impl<'a> RivalFrontierContext<'a> {
             } else {
                 0
             };
-        let score = (terrain + spacing + edge - if known_rival { 5 } else { 0 }).clamp(-12, 12);
+        let score = (terrain + spacing + edge - if known_rival { 5 } else { 0 }).kclamp(-12, 12);
         #[cfg(debug_assertions)]
         debug_assert_eq!(
             score,
@@ -344,7 +348,7 @@ impl BasicAi {
         let terrain = if weight > 0 { evidence * 2 / weight } else { 0 };
         // Starts tend to be separated. Prefer searching beyond home and beyond
         // cities we have actually discovered, without consulting hidden owners.
-        let spacing = home.map_or(0, |home| (dist_to(home, target) - 5).clamp(-5, 5));
+        let spacing = home.map_or(0, |home| (dist_to(home, target) - 5).kclamp(-5, 5));
         let known_rival = g.cities.values().any(|city| {
             city.owner != pid && dist_to(city.pos, target) < 6 && explored.contains(&city.pos)
         });
@@ -388,7 +392,7 @@ impl BasicAi {
         } else {
             0
         };
-        (terrain + spacing + edge - if known_rival { 5 } else { 0 }).clamp(-12, 12)
+        (terrain + spacing + edge - if known_rival { 5 } else { 0 }).kclamp(-12, 12)
     }
 }
 

@@ -51,7 +51,9 @@ use super::*;
 /// Unimproved worked tiles beyond the Builder charges in hand and queued
 /// from which the gene wants another Builder: about one charge a tile, with
 /// one tile of slack so that a single newly worked tile calls no Builder.
-pub(crate) const BACKLOG_FIRST_UNCOVERED_TILES: i64 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BACKLOG_FIRST_UNCOVERED_TILES() -> i64 { crate::ai::knobs::i6(76, 2) }
 
 impl BasicAi {
     /// `the-worked-backlog-gets-its-builder-first`: whether `backlog`
@@ -59,7 +61,7 @@ impl BasicAi {
     /// ahead of `cover` charges. Always false with the gene off.
     pub(crate) fn worked_backlog_runs_ahead(&self, backlog: usize, cover: i32) -> bool {
         self.the_worked_backlog_gets_its_builder_first
-            && backlog as i64 - i64::from(cover) >= BACKLOG_FIRST_UNCOVERED_TILES
+            && backlog as i64 - i64::from(cover) >= BACKLOG_FIRST_UNCOVERED_TILES()
     }
 }
 

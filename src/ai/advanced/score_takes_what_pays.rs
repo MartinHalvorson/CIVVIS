@@ -144,11 +144,17 @@ use crate::Pos;
 use std::collections::BTreeMap;
 
 /// Tiles from one of our cities a candidate may stand.
-pub(crate) const SCORE_TAKE_REACH: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_REACH() -> i32 { crate::ai::knobs::i(1503, 12) }
 /// Turns, once the force stands at the city, within which it must fall.
-pub(crate) const SCORE_TAKE_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_TURNS() -> u32 { crate::ai::knobs::u(1507, 5) }
 /// The most bodies a capture may ask.
-pub(crate) const SCORE_TAKE_MAX_BODIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_MAX_BODIES() -> usize { crate::ai::knobs::z(1496, 6) }
 /// The least a city must be worth.
 pub(crate) const SCORE_TAKE_MIN_POINTS: f64 = 15.0;
 /// The most Production the new bodies may cost.
@@ -159,18 +165,28 @@ pub(crate) const SCORE_TAKE_PER_HUNDRED: f64 = 2.0;
 /// The conservative reading of a capture of an open city that the
 /// arithmetic says falls within the turns: the assault forecast's posed
 /// sieges realized a near-certain reading 37% of the time at walls 0.
-pub(crate) const SCORE_TAKE_OPEN_READING: f64 = 0.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_OPEN_READING() -> f64 { crate::ai::knobs::f(1498, 0.4) }
 /// The most turns a taker may stand from the city for the declaration.
-pub(crate) const SCORE_TAKE_MUSTER_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_MUSTER_TURNS() -> u32 { crate::ai::knobs::u(1497, 5) }
 /// Turns after the war begins before an open city's walls stand: the
 /// capture, march included, must land within them.
 pub(crate) const SCORE_TAKE_WALL_WINDOW: u32 = 7;
 /// The most the owner's military may be, as a multiple of ours.
-pub(crate) const SCORE_TAKE_POWER_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_POWER_RATIO() -> f64 { crate::ai::knobs::f(1499, 1.0) }
 /// `-2`: the most the owner's military may be, as a multiple of ours.
-pub(crate) const SCORE_TAKE_POWER_RATIO_2: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_POWER_RATIO_2() -> f64 { crate::ai::knobs::f(1500, 1.5) }
 /// `-3`: the most the owner's military may be, as a multiple of ours.
-pub(crate) const SCORE_TAKE_POWER_RATIO_3: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_POWER_RATIO_3() -> f64 { crate::ai::knobs::f(1501, 2.5) }
 /// The grab (`score-seat-grabs-what-pays`): the turns, from the declaration,
 /// within which the capture lands (march included); no empire-wide cap.
 pub(crate) const SCORE_TAKE_QUICK_TURNS: u32 = 3;
@@ -181,39 +197,63 @@ pub(crate) const SCORE_TAKE_LOCAL_REACH: i32 = 6;
 /// must hold Walls and a garrison.
 pub(crate) const SCORE_TAKE_BORDER_REACH: i32 = 10;
 /// Graded: turns of the corps' upkeep the treasury must carry.
-pub(crate) const SCORE_TAKE_FUNDED_TURNS: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_FUNDED_TURNS() -> f64 { crate::ai::knobs::f(1494, 15.0) }
 /// Graded: the least calibrated P(capture within the window) the assault
 /// forecast must read for the mustered takers at the declaration. Readings
 /// under 0.2 were right (4% realized); this asks a little more than a no.
-pub(crate) const SCORE_TAKE_FORECAST_P: f32 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_FORECAST_P() -> f32 { crate::ai::knobs::f32k(1493, 0.3) }
 /// Graded: the expected-points factor on the forecast's calibrated reading.
 pub(crate) const SCORE_TAKE_FORECAST_FACTOR: f64 = 0.5;
 /// Graded: standard turns a captured city's centre keeps a soldier.
 pub(crate) const SCORE_TAKE_HOLD_TURNS: u32 = 20;
 /// Graded: tiles from a held centre a soldier of ours may come from to fill
 /// it.
-pub(crate) const SCORE_TAKE_FILL_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_FILL_REACH() -> i32 { crate::ai::knobs::i(1492, 3) }
 /// Tiles from the city within which the takers count for the declaration.
-pub(crate) const SCORE_TAKE_STAGE_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_STAGE_REACH() -> i32 { crate::ai::knobs::i(1504, 6) }
 /// Tiles from the city within which the owner's soldiers in sight answer.
-pub(crate) const SCORE_TAKE_DEFENDER_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_DEFENDER_REACH() -> i32 { crate::ai::knobs::i(1491, 4) }
 /// The share of the empire's Production the new bodies are timed at.
-pub(crate) const SCORE_TAKE_PRODUCTION_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_PRODUCTION_SHARE() -> f64 { crate::ai::knobs::f(1502, 0.5) }
 /// Turns the capture must land ahead of the tally.
-pub(crate) const SCORE_TAKE_TALLY_MARGIN: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_TALLY_MARGIN() -> u32 { crate::ai::knobs::u(1506, 2) }
 /// The health a standing taker needs to count.
-pub(crate) const SCORE_TAKE_TAKER_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCORE_TAKE_TAKER_HP() -> i32 { crate::ai::knobs::i(1505, 50) }
 /// How often the board line repeats while it names the same city.
-const SCORE_TAKE_LINE_EVERY: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCORE_TAKE_LINE_EVERY() -> u32 { crate::ai::knobs::u(1495, 10) }
 /// The least a city is worth to an idle army: five and three citizens. A
 /// Settler costs a hundred Production and founds a city of one.
-pub(crate) const IDLE_ARMY_MIN_POINTS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn IDLE_ARMY_MIN_POINTS() -> f64 { crate::ai::knobs::f(859, 8.0) }
 /// The owner's military, as a share of ours, under which an idle army leaves
 /// for its city without asking whether every border city of ours is held.
-pub(crate) const IDLE_ARMY_NO_ANSWER: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn IDLE_ARMY_NO_ANSWER() -> f64 { crate::ai::knobs::f(860, 0.5) }
 /// The owner's military, as a multiple of ours, at which an idle army breaks
 /// off the war it began.
-pub(crate) const IDLE_ARMY_LEAVES_AT: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn IDLE_ARMY_LEAVES_AT() -> f64 { crate::ai::knobs::f(858, 1.25) }
 
 /// A city on the board and what it pays.
 #[derive(Clone, Debug, PartialEq)]
@@ -297,13 +337,13 @@ impl AdvancedAi {
     /// The most the owner's military may be, as a multiple of ours.
     pub(crate) fn score_take_power_ratio(&self) -> f64 {
         if self.idle_army_takes() {
-            return SCORE_TAKE_POWER_RATIO;
+            return SCORE_TAKE_POWER_RATIO();
         }
         match self.score_take_version() {
-            2 => SCORE_TAKE_POWER_RATIO_2,
-            3 => SCORE_TAKE_POWER_RATIO_3,
+            2 => SCORE_TAKE_POWER_RATIO_2(),
+            3 => SCORE_TAKE_POWER_RATIO_3(),
             4 => f64::INFINITY,
-            _ => SCORE_TAKE_POWER_RATIO,
+            _ => SCORE_TAKE_POWER_RATIO(),
         }
     }
 
@@ -436,7 +476,7 @@ impl AdvancedAi {
                 let Some(unit) = g.units.get(&uid) else {
                     continue;
                 };
-                if unit.hp < SCORE_TAKE_TAKER_HP
+                if unit.hp < SCORE_TAKE_TAKER_HP()
                     || g.is_embarked(unit)
                     || !Self::conquest_melee_body(&g.rules.units[unit.kind])
                 {
@@ -506,7 +546,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let dist = g.wdist(unit.pos, city.pos);
-                if dist > SCORE_TAKE_DEFENDER_REACH {
+                if dist > SCORE_TAKE_DEFENDER_REACH() {
                     continue;
                 }
                 if !g.sees(&visible, unit.pos) || !g.unit_visible_to(unit.id, pid) {
@@ -514,7 +554,7 @@ impl AdvancedAi {
                 }
                 let strength = g.unit_strength(unit, true);
                 if dist <= 2 {
-                    garrison = garrison.max(strength + SOFT_CITY_GARRISON_BONUS);
+                    garrison = garrison.max(strength + SOFT_CITY_GARRISON_BONUS());
                 }
                 theirs += effective_strength(strength, unit.hp);
             }
@@ -535,7 +575,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|ours| g.wdist(g.cities[&ours].pos, city.pos))
             .min()?;
-        if near > SCORE_TAKE_REACH {
+        if near > SCORE_TAKE_REACH() {
             return None;
         }
         let points = Self::score_city_points(g, cid);
@@ -545,9 +585,9 @@ impl AdvancedAi {
             points
         };
         let (defence, _) = self.score_take_defence(g, pid, cid);
-        let standing = self.score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH);
+        let standing = self.score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH());
         let trainable = Self::score_take_trainable(g, pid);
-        for bodies in 1..=SCORE_TAKE_MAX_BODIES {
+        for bodies in 1..=SCORE_TAKE_MAX_BODIES() {
             let held = standing.len().min(bodies);
             let new = bodies - held;
             let mut force: Vec<(f64, i32, u32)> = standing
@@ -559,7 +599,7 @@ impl AdvancedAi {
                 let (strength, _, _) = trainable?;
                 force.extend(std::iter::repeat_n((strength, 100, 1), new));
             }
-            if let Some(turns) = Self::score_take_turns(&force, defence, city.hp, SCORE_TAKE_TURNS)
+            if let Some(turns) = Self::score_take_turns(&force, defence, city.hp, SCORE_TAKE_TURNS())
             {
                 let production = new as f64 * trainable.map_or(0.0, |(_, cost, _)| cost);
                 let march = standing
@@ -576,7 +616,7 @@ impl AdvancedAi {
                     standing: held,
                     production,
                     turns,
-                    per_hundred: 100.0 * SCORE_TAKE_OPEN_READING * swing / production.max(1.0),
+                    per_hundred: 100.0 * SCORE_TAKE_OPEN_READING() * swing / production.max(1.0),
                     march,
                     wonders: city.wonders.len(),
                     minor: owner.is_minor,
@@ -600,8 +640,8 @@ impl AdvancedAi {
             .filter_map(|city| self.score_take_price(g, pid, city.id))
             .collect();
         board.sort_by_shared(|a, b| {
-            (a.march > SCORE_TAKE_MUSTER_TURNS)
-                .cmp(&(b.march > SCORE_TAKE_MUSTER_TURNS))
+            (a.march > SCORE_TAKE_MUSTER_TURNS())
+                .cmp(&(b.march > SCORE_TAKE_MUSTER_TURNS()))
                 .then(b.per_hundred.total_cmp(&a.per_hundred))
                 .then(b.wonders.cmp(&a.wonders))
                 .then(a.march.cmp(&b.march))
@@ -616,7 +656,7 @@ impl AdvancedAi {
         if self.idle_army_takes() {
             return !take.minor
                 && take.standing == take.bodies
-                && take.points >= IDLE_ARMY_MIN_POINTS;
+                && take.points >= IDLE_ARMY_MIN_POINTS();
         }
         take.points >= SCORE_TAKE_MIN_POINTS
             && take.production <= SCORE_TAKE_MAX_PRODUCTION
@@ -637,7 +677,7 @@ impl AdvancedAi {
         let ours = g.military_power(pid);
         let ratio = self.score_take_power_ratio();
         if g.military_power(take.rival) > ratio * ours {
-            return Err(if ratio <= SCORE_TAKE_POWER_RATIO {
+            return Err(if ratio <= SCORE_TAKE_POWER_RATIO() {
                 "its owner's military stands above ours".to_string()
             } else {
                 format!("its owner's military stands above {ratio:.1} times ours")
@@ -675,9 +715,9 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.city_yields(cid).production)
             .sum();
-        let build = (take.production / (SCORE_TAKE_PRODUCTION_SHARE * production).max(1.0)).ceil();
+        let build = (take.production / (SCORE_TAKE_PRODUCTION_SHARE() * production).max(1.0)).ceil();
         let march = self
-            .score_take_standing(g, pid, g.cities[&take.city].pos, SCORE_TAKE_REACH)
+            .score_take_standing(g, pid, g.cities[&take.city].pos, SCORE_TAKE_REACH())
             .iter()
             .take(take.standing)
             .map(|(_, _, _, first)| *first)
@@ -690,7 +730,7 @@ impl AdvancedAi {
                     .min()
                     .map_or(0, |tiles| (tiles as u32).div_ceil(2)),
             );
-        let lands = g.turn + build as u32 + march + take.turns + SCORE_TAKE_TALLY_MARGIN;
+        let lands = g.turn + build as u32 + march + take.turns + SCORE_TAKE_TALLY_MARGIN();
         if g.max_turns > 0 && lands > g.max_turns {
             return Err("the capture would land after the tally".to_string());
         }
@@ -715,7 +755,7 @@ impl AdvancedAi {
                 .war_base
                 .as_ref()
                 .is_some_and(|(civ, _)| *civ == g.players[take.rival].civ)
-            && g.military_power(take.rival) <= IDLE_ARMY_LEAVES_AT * g.military_power(pid)
+            && g.military_power(take.rival) <= IDLE_ARMY_LEAVES_AT() * g.military_power(pid)
             && !Self::our_cities_falling(g, pid)
     }
 
@@ -747,7 +787,7 @@ impl AdvancedAi {
             take.standing
         };
         let standing: f64 = self
-            .score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH)
+            .score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH())
             .iter()
             .take(bodies)
             .map(|(_, strength, hp, _)| effective_strength(*strength, *hp))
@@ -776,7 +816,7 @@ impl AdvancedAi {
             .collect();
         // An owner at half our army or less brings no war home with it.
         let no_answer = self.idle_army_takes()
-            && g.military_power(city.owner) <= IDLE_ARMY_NO_ANSWER * g.military_power(pid);
+            && g.military_power(city.owner) <= IDLE_ARMY_NO_ANSWER() * g.military_power(pid);
         for ours in g.player_city_ids(pid) {
             if no_answer {
                 break;
@@ -813,7 +853,7 @@ impl AdvancedAi {
         let gold = g.players[pid].gold;
         let per_turn = g.players[pid].gold_per_turn - upkeep;
         if !self.treasury_can_carry_a_war(g, pid)
-            || (per_turn < 0.0 && gold + per_turn * SCORE_TAKE_FUNDED_TURNS < 0.0)
+            || (per_turn < 0.0 && gold + per_turn * SCORE_TAKE_FUNDED_TURNS() < 0.0)
         {
             return Err(format!(
                 "the treasury would not carry the corps ({gold:.0} Gold at {per_turn:+.0} a turn with its {upkeep:.0} upkeep)"
@@ -1030,7 +1070,7 @@ impl AdvancedAi {
             .copied()
             .filter(|pos| ours(g, *pos) && empty(g, *pos))
             .map(|pos| (g.wdist(at, pos), pos))
-            .filter(|(distance, _)| *distance <= SCORE_TAKE_FILL_REACH)
+            .filter(|(distance, _)| *distance <= SCORE_TAKE_FILL_REACH())
             .collect();
         open.sort();
         let reach = g.reachable(uid);
@@ -1111,7 +1151,7 @@ impl AdvancedAi {
             .as_ref()
             .is_none_or(|(city, reason, turn)| {
                 (*city, reason.as_str()) != (key.0, key.1.as_str())
-                    || g.turn.saturating_sub(*turn) >= SCORE_TAKE_LINE_EVERY
+                    || g.turn.saturating_sub(*turn) >= SCORE_TAKE_LINE_EVERY()
             });
         if !repeat {
             return;
@@ -1167,9 +1207,9 @@ impl AdvancedAi {
         }
         let window = self.score_take_window();
         let takers: Vec<(u32, f64, i32, u32)> = self
-            .score_take_standing(g, pid, city.pos, SCORE_TAKE_STAGE_REACH)
+            .score_take_standing(g, pid, city.pos, SCORE_TAKE_STAGE_REACH())
             .into_iter()
-            .filter(|(_, _, _, first)| *first <= SCORE_TAKE_MUSTER_TURNS.min(window))
+            .filter(|(_, _, _, first)| *first <= SCORE_TAKE_MUSTER_TURNS().min(window))
             .collect();
         let force: Vec<(f64, i32, u32)> = takers
             .iter()
@@ -1197,7 +1237,7 @@ impl AdvancedAi {
         } else {
             None
         };
-        let forecast_short = reading.is_some_and(|(p, _)| p < SCORE_TAKE_FORECAST_P);
+        let forecast_short = reading.is_some_and(|(p, _)| p < SCORE_TAKE_FORECAST_P());
         let Some(turns) = capture.filter(|_| theirs <= ours && !forecast_short) else {
             // Still mustering: say so at most every five turns.
             let due = self
@@ -1213,7 +1253,7 @@ impl AdvancedAi {
                     format!(
                         "read a calibrated {:.0}% within the {window}-turn window, under the {:.0}% the war asks",
                         100.0 * p,
-                        100.0 * SCORE_TAKE_FORECAST_P
+                        100.0 * SCORE_TAKE_FORECAST_P()
                     )
                 } else {
                     format!("do not take it within the {window}-turn window")
@@ -1221,7 +1261,7 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Detail,
                        "Mustering for {} before the war on {civ}", city.name;
                        "score-seat-takes-what-pays: {} taker(s) within {} tiles and {} turns of it ({ours:.0} strength against {theirs:.0} in sight) {why}; the war waits, since its walls come about {SCORE_TAKE_WALL_WINDOW} turns after it begins; the city is named, so the peacetime army cap is lifted while the corps is raised and walks in",
-                       takers.len(), SCORE_TAKE_STAGE_REACH, SCORE_TAKE_MUSTER_TURNS.min(window);
+                       takers.len(), SCORE_TAKE_STAGE_REACH(), SCORE_TAKE_MUSTER_TURNS().min(window);
                        city.pos);
             }
             return false;

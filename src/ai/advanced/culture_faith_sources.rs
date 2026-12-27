@@ -53,6 +53,8 @@
 //! Acropolises at t36 and researched Horseback Riding, Construction and the
 //! war's upgrades until Astrology at t66.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 mod first_university;
@@ -63,7 +65,9 @@ mod first_university;
 /// lower half averaged 0.6 Holy Sites against 2.0. Amphitheaters reach only
 /// 29% of cities by t100, so the original gate opens too late to fund the
 /// Rock Bands that unlock at Cold War.
-const CULTURE_FAITH_OPENING_THEATERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_FAITH_OPENING_THEATERS() -> usize { crate::ai::knobs::z(373, 2) }
 
 /// `culture-faith-site-per-theater`: the most Holy Sites the Culture Faith
 /// claim develops, one per city with a standing Theater Square. Live Deity
@@ -76,7 +80,9 @@ const CULTURE_FAITH_OPENING_THEATERS: usize = 2;
 /// worship building of the faith its city follows and three Holy Site
 /// specialists paid 13-29 Faith a turn (most above 20) in every live
 /// Kristina game that built one (140731Z, 144009Z, 152217Z, 153619Z).
-const CULTURE_FAITH_SITES_PER_THEATER_CAP: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_FAITH_SITES_PER_THEATER_CAP() -> usize { crate::ai::knobs::z(375, 6) }
 
 /// `culture-faith-site-per-theater`: Faith a turn per city, and the empire
 /// ceiling, below which the claim keeps opening sources. Three complete
@@ -90,7 +96,9 @@ const CULTURE_FAITH_PER_THEATER_INCOME: (f64, f64) = (20.0, 160.0);
 /// spent about 9,750 Faith on 15 Rock Bands, yet needed about 2.5 times its
 /// concert Tourism to win; a complete Holy Site there paid 22-35 a turn, so
 /// forty a city is about one complete site in every city.
-const CULTURE_FAITH_PER_THEATER_INCOME_3: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_FAITH_PER_THEATER_INCOME_3() -> f64 { crate::ai::knobs::f(374, 40.0) }
 
 /// `culture-gold-buys-the-shrines`: Gold the Shrine or Temple buy leaves in
 /// the treasury on top of `purchase_upkeep_floor`. Live Deity Online Kristina
@@ -98,13 +106,17 @@ const CULTURE_FAITH_PER_THEATER_INCOME_3: f64 = 40.0;
 /// +81 a turn when each Holy Site finished, yet waited 2-38 turns for the
 /// Shrine and 5-53 for the Temple (Online prices 140 and 240); a reserve that
 /// grew with the empire (25 a city) would have kept most Temples unaffordable.
-const CULTURE_SHRINE_GOLD_RESERVE: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_SHRINE_GOLD_RESERVE() -> f64 { crate::ai::knobs::f(388, 50.0) }
 
 /// `culture-gold-buys-the-shrines`: turns of Gold income within which the
 /// general purchase pass starts saving for a wanted Shrine or Temple. Live
 /// Kristina earned +8 to +81 a turn when its Holy Sites finished, so a
 /// 140-Gold Shrine is in reach within a few turns in most games.
-const CULTURE_SHRINE_FUND_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_SHRINE_FUND_TURNS() -> f64 { crate::ai::knobs::f(387, 6.0) }
 
 impl AdvancedAi {
     fn culture_faith_source_budget(&self, g: &Game, pid: usize) -> Option<usize> {
@@ -125,7 +137,7 @@ impl AdvancedAi {
             })
             .count();
         let opened_by_theaters = self.culture_faith_opens_at_the_theaters
-            && theater_cities >= CULTURE_FAITH_OPENING_THEATERS;
+            && theater_cities >= CULTURE_FAITH_OPENING_THEATERS();
         let per_theater = self.culture_faith_per_theater_on();
         if cities < if per_theater { 2 } else { 3 }
             || !(opened_by_theaters
@@ -147,7 +159,7 @@ impl AdvancedAi {
                 .get(&pid)
                 .map_or(0.0, |yield_| yield_.faith);
         let (per_city, ceiling) = if self.culture_faith_site_per_theater_3 {
-            (CULTURE_FAITH_PER_THEATER_INCOME_3, f64::INFINITY)
+            (CULTURE_FAITH_PER_THEATER_INCOME_3(), f64::INFINITY)
         } else if per_theater {
             CULTURE_FAITH_PER_THEATER_INCOME
         } else {
@@ -163,7 +175,7 @@ impl AdvancedAi {
         Some(if self.culture_faith_site_per_theater_3 {
             theater_cities.max(1)
         } else if per_theater {
-            theater_cities.clamp(1, CULTURE_FAITH_SITES_PER_THEATER_CAP)
+            theater_cities.kclamp(1, CULTURE_FAITH_SITES_PER_THEATER_CAP())
         } else {
             (cities / 3).min(3)
         })
@@ -965,7 +977,7 @@ impl AdvancedAi {
             return None;
         }
         self.culture_faith_source_budget(g, pid)?;
-        let floor = self.purchase_upkeep_floor(g, pid, 0.0) + CULTURE_SHRINE_GOLD_RESERVE;
+        let floor = self.purchase_upkeep_floor(g, pid, 0.0) + CULTURE_SHRINE_GOLD_RESERVE();
         let gold = g.players[pid].gold;
         let mut best: Option<(u32, Name, f64)> = None;
         for (cid, building) in
@@ -1052,8 +1064,8 @@ impl AdvancedAi {
         let Some(price) = cheapest else {
             return 0.0;
         };
-        let fund = price + self.purchase_upkeep_floor(g, pid, 0.0) + CULTURE_SHRINE_GOLD_RESERVE;
-        if fund > g.players[pid].gold + income * CULTURE_SHRINE_FUND_TURNS {
+        let fund = price + self.purchase_upkeep_floor(g, pid, 0.0) + CULTURE_SHRINE_GOLD_RESERVE();
+        if fund > g.players[pid].gold + income * CULTURE_SHRINE_FUND_TURNS() {
             return 0.0;
         }
         fund

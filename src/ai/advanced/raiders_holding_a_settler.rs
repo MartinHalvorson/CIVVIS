@@ -47,7 +47,9 @@ use super::*;
 /// Horseman (four moves on open ground) or an Archer (two moves and range two)
 /// standing within four tiles is what kept the Settlers of the finding still.
 /// It is also the radius in which the last fix session saw raiders hold them.
-pub(super) const SETTLER_HOLD_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SETTLER_HOLD_RADIUS() -> i32 { crate::ai::knobs::i(1554, 4) }
 
 impl AdvancedAi {
     /// The tiles of our Settlers standing outside a city, which a raider can
@@ -69,7 +71,7 @@ impl AdvancedAi {
 pub(super) fn holds_a_settler(g: &Game, at: Pos, settlers: &[Pos]) -> bool {
     settlers
         .iter()
-        .any(|settler| g.wdist(*settler, at) <= SETTLER_HOLD_RADIUS)
+        .any(|settler| g.wdist(*settler, at) <= SETTLER_HOLD_RADIUS())
 }
 
 /// The value the Settlers held by `force` add to its Destroy row: each
@@ -81,12 +83,12 @@ pub(super) fn settler_hostage_value(g: &Game, force: &[u32], settlers: &[Pos]) -
         .filter(|settler| {
             force
                 .iter()
-                .any(|uid| g.wdist(g.units[uid].pos, **settler) <= SETTLER_HOLD_RADIUS)
+                .any(|uid| g.wdist(g.units[uid].pos, **settler) <= SETTLER_HOLD_RADIUS())
         })
         .count();
     if held == 0 {
         return 0.0;
     }
     let cost = g.rules.units.get("settler").map_or(0.0, |spec| spec.cost);
-    held as f64 * (cost + objective_board::SETTLER_PREMIUM)
+    held as f64 * (cost + objective_board::SETTLER_PREMIUM())
 }

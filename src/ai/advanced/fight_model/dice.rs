@@ -12,6 +12,8 @@
 //! directions; [`VolleyDist`] carries the full hit-point distribution through
 //! every blow and applies the wound penalty at each hit-point value.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use crate::game::{BLOW_FACES, BLOW_LOW};
 
 /// The wound penalty as `game::effective_strength` states it.
@@ -29,7 +31,7 @@ pub fn blow_scale(att: f32, def: f32) -> f32 {
 /// The expected damage of a blow, as `game::expected_damage` states it.
 #[inline]
 pub fn mean_damage(att: f32, def: f32) -> f32 {
-    (crate::game::BLOW_MEAN as f32 * blow_scale(att, def)).clamp(1.0, 100.0)
+    (crate::game::BLOW_MEAN as f32 * blow_scale(att, def)).kclamp(1.0, 100.0)
 }
 
 /// The exact distribution of one blow: `(damage, probability)` pairs in
@@ -40,7 +42,7 @@ pub fn roll_pmf(att: f32, def: f32) -> Vec<(i32, f64)> {
     let face = 1.0 / f64::from(BLOW_FACES);
     let mut pmf: Vec<(i32, f64)> = Vec::with_capacity(BLOW_FACES as usize);
     for extra in 0..BLOW_FACES {
-        let dealt = ((scale * (BLOW_LOW + f64::from(extra))).round() as i32).clamp(1, 100);
+        let dealt = ((scale * (BLOW_LOW + f64::from(extra))).round() as i32).kclamp(1, 100);
         match pmf.last_mut() {
             Some((last, chance)) if *last == dealt => *chance += face,
             _ => pmf.push((dealt, face)),
@@ -59,7 +61,7 @@ pub struct VolleyDist {
 impl VolleyDist {
     pub fn new(hp: i32) -> Self {
         let mut dist = [0.0; 101];
-        dist[hp.clamp(0, 100) as usize] = 1.0;
+        dist[hp.kclamp(0, 100) as usize] = 1.0;
         Self { hp: dist }
     }
 
@@ -142,10 +144,10 @@ mod tests {
             let total: f64 = pmf.iter().map(|(_, p)| p).sum();
             assert!((total - 1.0).abs() < 1e-9, "{a} {d} {total}");
             let scale = crate::game::blow_scale(a as f64, d as f64);
-            assert_eq!(pmf[0].0, ((BLOW_LOW * scale).round() as i32).clamp(1, 100));
+            assert_eq!(pmf[0].0, ((BLOW_LOW * scale).round() as i32).kclamp(1, 100));
             assert_eq!(
                 pmf.last().unwrap().0,
-                ((crate::game::BLOW_HIGH * scale).round() as i32).clamp(1, 100)
+                ((crate::game::BLOW_HIGH * scale).round() as i32).kclamp(1, 100)
             );
         }
     }

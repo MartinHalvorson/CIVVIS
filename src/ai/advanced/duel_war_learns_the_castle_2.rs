@@ -54,14 +54,20 @@ use crate::game::Game;
 use crate::name::Name;
 
 /// Most turns of research the watch allows the next wall tier: version 1's.
-pub(crate) const DUEL_CASTLE_2_RESEARCH_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_CASTLE_2_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(508, 8.0) }
 
 /// Most turns the capital may need to build the walls: version 1's.
-pub(crate) const DUEL_CASTLE_2_BUILD_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_CASTLE_2_BUILD_TURNS() -> f64 { crate::ai::knobs::f(505, 8.0) }
 
 /// The rival's observed power, as a share of ours, at which the watch reads.
 /// Georgia stood at 1.0-1.7 in the twelve turns before it declared.
-pub(crate) const DUEL_CASTLE_2_POWER_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_CASTLE_2_POWER_RATIO() -> f64 { crate::ai::knobs::f(507, 1.0) }
 
 /// How near the capital a rival siege engine is read.
 pub(crate) const DUEL_CASTLE_2_ENGINE_TILES: i32 = 8;
@@ -70,10 +76,14 @@ pub(crate) const DUEL_CASTLE_2_ENGINE_TILES: i32 = 8;
 pub(crate) const DUEL_CASTLE_2_PARTY_TILES: i32 = 6;
 
 /// Rival soldiers that make a party.
-pub(crate) const DUEL_CASTLE_2_PARTY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_CASTLE_2_PARTY() -> usize { crate::ai::knobs::z(506, 2) }
 
 /// The duel's rival seat, as the stock duel goal reads it.
-const DUEL_RIVAL: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_RIVAL() -> usize { crate::ai::knobs::z(520, 1) }
 
 impl AdvancedAi {
     /// At peace, the rival's visible engines within
@@ -85,7 +95,7 @@ impl AdvancedAi {
         let visible = g.player_vision_frame(pid);
         let (mut engines, mut soldiers) = (0, 0);
         for unit in g.units.values() {
-            if unit.owner != DUEL_RIVAL || unit.hp <= 0 {
+            if unit.owner != DUEL_RIVAL() || unit.hp <= 0 {
                 continue;
             }
             let distance = g.wdist(unit.pos, home);
@@ -112,7 +122,7 @@ impl AdvancedAi {
                 soldiers += 1;
             }
         }
-        (engines > 0 || soldiers >= DUEL_CASTLE_2_PARTY).then_some((engines, soldiers))
+        (engines > 0 || soldiers >= DUEL_CASTLE_2_PARTY()).then_some((engines, soldiers))
     }
 
     /// The research and build limits for the capital `cid`'s next wall
@@ -138,29 +148,29 @@ impl AdvancedAi {
         }
         let (Some(&ours), Some(&theirs)) = (
             g.observed_military_power.get(&pid),
-            g.observed_military_power.get(&DUEL_RIVAL),
+            g.observed_military_power.get(&DUEL_RIVAL()),
         ) else {
             return None;
         };
         if !(ours.is_finite()
             && theirs.is_finite()
             && ours > 0.0
-            && theirs >= DUEL_CASTLE_2_POWER_RATIO * ours)
+            && theirs >= DUEL_CASTLE_2_POWER_RATIO() * ours)
         {
             return None;
         }
-        (g.is_at_war(pid, DUEL_RIVAL)
+        (g.is_at_war(pid, DUEL_RIVAL())
             || self.duel_war_learns_the_castle_3
             || Self::duel_castle_2_watch(g, pid, cid).is_some())
-        .then_some((DUEL_CASTLE_2_RESEARCH_TURNS, DUEL_CASTLE_2_BUILD_TURNS))
+        .then_some((DUEL_CASTLE_2_RESEARCH_TURNS(), DUEL_CASTLE_2_BUILD_TURNS()))
     }
 
     /// The claim's journal reason while the gene calls for the walls. At
     /// peace with no watch only version 3 calls them.
     pub(super) fn duel_castle_2_warning(g: &Game, pid: usize, cid: u32) -> String {
         let power = |seat: usize| g.observed_military_power.get(&seat).copied().unwrap_or(0.0);
-        let ratio = power(DUEL_RIVAL) / power(pid).max(1.0);
-        let at_war = g.is_at_war(pid, DUEL_RIVAL);
+        let ratio = power(DUEL_RIVAL()) / power(pid).max(1.0);
+        let at_war = g.is_at_war(pid, DUEL_RIVAL());
         match Self::duel_castle_2_watch(g, pid, cid) {
             Some((engines, soldiers)) if !at_war => format!(
                 "duel-war-learns-the-castle-2: at peace the rival fields {ratio:.1}x our power \

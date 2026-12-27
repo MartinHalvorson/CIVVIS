@@ -135,38 +135,56 @@
 //!
 //! Off, for a seat aiming elsewhere, or before the founding, nothing changes.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::*;
 
 /// Cities beyond a strict majority the seat wants to know of each rival, so
 /// one city that will not flip does not end the campaign against its owner.
-pub(crate) const CHARTED_SPARE_CITIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CHARTED_SPARE_CITIES() -> usize { crate::ai::knobs::z(281, 1) }
 
 /// How far from a known city of an under-charted rival its unexplored ground
 /// is searched. Rival cities stand four to six tiles apart and a city's
 /// pressure reaches ten (`RELIGION_SPREAD_ADJACENT_CITY_DISTANCE`).
-pub(super) const CHARTING_RADIUS: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTING_RADIUS() -> i32 { crate::ai::knobs::i(285, 9) }
 
 /// The unexplored tiles tried for a route, nearest the rival's city first.
 /// A unit takes one of them by its id, so a corps fans out instead of
 /// queueing for one tile.
-const CHARTING_ROUTE_TRIES: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CHARTING_ROUTE_TRIES() -> usize { crate::ai::knobs::z(287, 8) }
 
 /// One spreader in this many may be a scout. A corps of three sends none.
-pub(super) const SCOUT_SHARE: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SCOUT_SHARE() -> usize { crate::ai::knobs::z(1522, 4) }
 
 /// The charges the corps keeps for each charge the cities it can see still
 /// ask of it, before the rest chart. Two: a spread can be lost to a death on
 /// the way or undone by a rival's visit.
-pub(super) const SURPLUS_COVER: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SURPLUS_COVER() -> u32 { crate::ai::knobs::u(1711, 2) }
 
 /// Charges a fresh spreader carries, for turning surplus charges into units.
-const CHARGES_PER_SPREADER: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CHARGES_PER_SPREADER() -> u32 { crate::ai::knobs::u(277, 3) }
 
-const CHARTING_SHIP_MIN_HP: i32 = 70;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CHARTING_SHIP_MIN_HP() -> i32 { crate::ai::knobs::i(288, 70) }
 
 /// Added to a technology on the way to Cartography. The shipped water goal
 /// pays 150-230 for the same step when it applies (`research_value`).
-pub(super) const CARTOGRAPHY_VALUE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CARTOGRAPHY_VALUE() -> f64 { crate::ai::knobs::f(273, 300.0) }
 
 impl BasicAi {
     /// The cities of `rival` that `pid` knows: on the board on a tile it has
@@ -197,7 +215,7 @@ impl BasicAi {
             .get(&rival)
             .and_then(|stats| stats.city_count)
             .unwrap_or_else(|| g.player_city_ids(rival).len());
-        let wanted = (count / 2 + 1 + CHARTED_SPARE_CITIES).min(count);
+        let wanted = (count / 2 + 1 + CHARTED_SPARE_CITIES()).min(count);
         Self::rival_cities_known(g, pid, rival) < wanted
     }
 
@@ -274,7 +292,7 @@ impl AdvancedAi {
             return hulls.next();
         }
         hulls.max_by(|left, right| {
-            let healthy = |uid: &u32| g.units[uid].hp >= CHARTING_SHIP_MIN_HP;
+            let healthy = |uid: &u32| g.units[uid].hp >= CHARTING_SHIP_MIN_HP();
             healthy(left)
                 .cmp(&healthy(right))
                 .then_with(|| g.unit_max_moves(*left).total_cmp(&g.unit_max_moves(*right)))
@@ -294,7 +312,7 @@ impl AdvancedAi {
         let unit = &g.units[&uid];
         if !self.religion_seat_charts_the_rivals_active(g, pid)
             || !self.base.contact_fleet
-            || unit.hp < CHARTING_SHIP_MIN_HP
+            || unit.hp < CHARTING_SHIP_MIN_HP()
             || !BasicAi::naval_recon_can_cross_ocean(g, pid)
             || g.at_war_with_a_major(pid)
             || g.player_city_ids(pid)
@@ -337,7 +355,7 @@ impl AdvancedAi {
         // through to combat. If the long route cannot start, search for any
         // reachable fog in a bounded local horizon before spending the hull.
         let next = next.or_else(|| {
-            let radius = g.unit_max_moves(uid).ceil().clamp(1.0, 8.0) as i32 + 3;
+            let radius = g.unit_max_moves(uid).ceil().kclamp(1.0, 8.0) as i32 + 3;
             let frontier: std::collections::HashSet<_> = g
                 .wdisk(unit.pos, radius)
                 .into_iter()
@@ -423,7 +441,7 @@ impl AdvancedAi {
         if unmet + unlocated + BasicAi::under_charted_majors(g, pid) == 0 {
             return 0.0;
         }
-        CARTOGRAPHY_VALUE
+        CARTOGRAPHY_VALUE()
     }
 }
 
@@ -489,8 +507,8 @@ impl AdvancedAi {
     /// The corps is sorted by charges, so reserve from the full end first.
     fn surplus_scouts(&self, corps: &[(i32, u32)], seekers: &[u32], demand: u32) -> usize {
         let supply: u32 = corps.iter().map(|(charges, _)| *charges as u32).sum();
-        let mut reserve = SURPLUS_COVER.saturating_mul(demand);
-        let estimate = (supply.saturating_sub(reserve) / CHARGES_PER_SPREADER) as usize;
+        let mut reserve = SURPLUS_COVER().saturating_mul(demand);
+        let estimate = (supply.saturating_sub(reserve) / CHARGES_PER_SPREADER()) as usize;
         if estimate == 0 {
             return 0;
         }
@@ -551,7 +569,7 @@ impl AdvancedAi {
         let surplus = Self::campaign_charges_known(g, pid, religion)
             .map_or(0, |demand| self.surplus_scouts(&corps, &seekers, demand));
         let scouts = under_charted
-            .min(corps.len() / SCOUT_SHARE)
+            .min(corps.len() / SCOUT_SHARE())
             .saturating_sub(seekers.len())
             .max(surplus);
         let picked = corps.iter().take(scouts).any(|(_, id)| *id == uid);
@@ -620,7 +638,7 @@ impl AdvancedAi {
                 for anchor in anchors {
                     let reach = g.wdist(origin, anchor);
                     candidates.extend(
-                        g.wdisk(anchor, CHARTING_RADIUS)
+                        g.wdisk(anchor, CHARTING_RADIUS())
                             .into_iter()
                             .filter(|position| open(*position))
                             .filter(|position| {
@@ -642,7 +660,7 @@ impl AdvancedAi {
             .map(|(_, _, position)| *position)
             .filter(|position| seen.insert(*position))
             .filter(|position| g.route_step(uid, *position, 0).is_some())
-            .take(CHARTING_ROUTE_TRIES)
+            .take(CHARTING_ROUTE_TRIES())
             .collect();
         let goal = if near.is_empty() {
             unlocated

@@ -24,9 +24,15 @@
 use super::*;
 
 pub(super) const WAR_FRONT_TILES: i32 = 8;
-const WAR_FRONT_STANDARD: u32 = 10;
-pub(super) const WAR_FRONT_RATIO: f64 = 0.5;
-pub(super) const WAR_FRONT_DEFENDER_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WAR_FRONT_STANDARD() -> u32 { crate::ai::knobs::u(1851, 10) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WAR_FRONT_RATIO() -> f64 { crate::ai::knobs::f(1850, 0.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WAR_FRONT_DEFENDER_TURNS() -> f64 { crate::ai::knobs::f(1849, 2.0) }
 
 impl AdvancedAi {
     fn war_front_city(g: &Game, pid: usize, cid: u32) -> bool {
@@ -68,7 +74,7 @@ impl AdvancedAi {
         if !self.walls_for_the_war_front {
             return;
         }
-        let window = g.standard_duration(WAR_FRONT_STANDARD);
+        let window = g.standard_duration(WAR_FRONT_STANDARD());
         self.war_front_sightings.retain(|(_, rival), seen| {
             *seen <= g.turn && g.turn - *seen <= window && Self::war_front_enemy(g, pid, *rival)
         });
@@ -136,7 +142,7 @@ impl AdvancedAi {
         at: Pos,
     ) -> Option<(usize, f64)> {
         let ours = g.military_power(pid).max(1.0);
-        let window = g.standard_duration(WAR_FRONT_STANDARD);
+        let window = g.standard_duration(WAR_FRONT_STANDARD());
         self.war_front_sightings
             .iter()
             .filter(|((pos, rival), seen)| {
@@ -146,7 +152,7 @@ impl AdvancedAi {
                     && Self::war_front_enemy(g, pid, *rival)
             })
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
-            .filter(|(_, ratio)| *ratio >= WAR_FRONT_RATIO)
+            .filter(|(_, ratio)| *ratio >= WAR_FRONT_RATIO())
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
@@ -177,7 +183,7 @@ impl AdvancedAi {
                     .filter(|turns| turns.is_finite() && *turns > 0.0)
                     .unwrap_or(remaining / production);
                 if remaining <= production + f64::EPSILON
-                    || (Self::war_front_defender(g, item) && turns <= WAR_FRONT_DEFENDER_TURNS)
+                    || (Self::war_front_defender(g, item) && turns <= WAR_FRONT_DEFENDER_TURNS())
                 {
                     continue;
                 }

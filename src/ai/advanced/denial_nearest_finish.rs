@@ -15,6 +15,8 @@
 //! turns from 185. Live King civvis-20261003T052455Z lost to Spain's culture
 //! the same way at turn 182.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, VictoryFocus, VictoryTarget};
 use crate::game::Game;
 use std::collections::BTreeMap;
@@ -22,11 +24,15 @@ use std::collections::BTreeMap;
 /// A culture race projected to finish within this many turns is a clock the
 /// Domination army answers: time to reach and take a city. Game turns, not
 /// standard turns: an army marches the same tiles a turn at any speed.
-pub(super) const DENIAL_FINISH_HORIZON: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DENIAL_FINISH_HORIZON() -> f64 { crate::ai::knobs::f(432, 30.0) }
 
 /// A culture race projected to finish within this many game turns is an
 /// urgent threat: the one-war gate opens a second front against it.
-pub(super) const DENIAL_URGENT_FINISH: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DENIAL_URGENT_FINISH() -> f64 { crate::ai::knobs::f(437, 20.0) }
 
 /// A late culture leader whose Tourism runs this many times the next
 /// civilization's compounds faster than its visitor curve shows: Flight,
@@ -36,43 +42,63 @@ pub(super) const DENIAL_URGENT_FINISH: f64 = 20.0;
 /// against a bar of 81, a 60-turn projection; it won at 169. Live King
 /// civvis-20261003T103619Z (game 32): the Maori at turn 150 had 118 against
 /// about 65, and 16 visitors against 71; they won at 178 (diagnosed by -60).
-pub(super) const CULTURE_SURGE_TOURISM_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_SURGE_TOURISM_RATIO() -> f64 { crate::ai::knobs::f(392, 1.5) }
 /// The share of the bar a surging leader's visitors must already hold.
-pub(super) const CULTURE_SURGE_BAR_SHARE: f64 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_SURGE_BAR_SHARE() -> f64 { crate::ai::knobs::f(389, 0.2) }
 /// Visitors at this share of the bar read as a surge whatever the Tourism
 /// ranking: two culture civilizations can run within the ratio of each
 /// other. Live King civvis-20261003T115745Z (game 35): Hungary led Spain on
 /// Tourism by only 1.1-1.5 times, held 23 visitors against a bar of 99 at
 /// turn 180 and 30 against 113 at 190, and won on Culture at 200 while the
 /// army fought Spain (diagnosed by -60).
-pub(super) const CULTURE_SURGE_SHARE_ALONE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_SURGE_SHARE_ALONE() -> f64 { crate::ai::knobs::f(391, 0.25) }
 /// Standard turns before which no surge is read: early Tourism leads are
 /// small numbers.
-pub(super) const CULTURE_SURGE_TURN: u32 = 200;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_SURGE_TURN() -> u32 { crate::ai::knobs::u(393, 200) }
 /// The reading a surging leader's clock takes when its curve projects no
 /// nearer finish: past the urgent bar of the Domination counter.
-pub(super) const CULTURE_SURGE_PROGRESS: i32 = 85;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_SURGE_PROGRESS() -> i32 { crate::ai::knobs::i(390, 85) }
 
 /// Standard turns of foreign-tourist and bar readings the projection reads.
-pub(super) const CULTURE_CURVE_WINDOW: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_CURVE_WINDOW() -> u32 { crate::ai::knobs::u(372, 20) }
 
 /// The fewest standard turns between the first and last reading before a
 /// curve is projected: a few turns of tourism is noise.
-pub(super) const CULTURE_CURVE_MIN_SPAN: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_CURVE_MIN_SPAN() -> u32 { crate::ai::knobs::u(371, 8) }
 
 /// `culture-finish-at-the-observed-bar`: the share of the exported bar at
 /// which a culture race is read as finished. Just under the median (94%) of
 /// the 22 October culture losses' last readings.
-pub(crate) const CULTURE_OBSERVED_BAR: f64 = 0.92;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_OBSERVED_BAR() -> f64 { crate::ai::knobs::f(380, 0.92) }
 
 /// `culture-reads-the-engine-clock`: the culture pressure a rival keeps
 /// when the host reports no path to its Culture Victory, below the urgency
 /// bars.
-pub(crate) const ENGINE_NO_PATH_CULTURE_CAP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINE_NO_PATH_CULTURE_CAP() -> i32 { crate::ai::knobs::i(626, 50) }
 
 /// `culture-reads-the-engine-clock`: the turns over which the earliest
 /// projected finish of the engine's valid readings is kept.
-pub(crate) const ENGINE_CLOCK_WINDOW: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINE_CLOCK_WINDOW() -> u32 { crate::ai::knobs::u(625, 5) }
 
 /// `culture-reads-the-engine-clock`: the visiting tourists under which the
 /// engine's clock reads "no path". The host projects one turn's tourist gain
@@ -83,7 +109,9 @@ pub(crate) const ENGINE_CLOCK_WINDOW: u32 = 5;
 /// that waiting loses it". Of the 66 readings of 0-30 turns in the October
 /// 4-5 runs, every one of the 28 followed by that rival's Culture Victory
 /// came with 20 or more visitors; the floor removes 17 of the 38 others.
-pub(crate) const ENGINE_CLOCK_MIN_TOURISTS: i64 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ENGINE_CLOCK_MIN_TOURISTS() -> i64 { crate::ai::knobs::i6(624, 20) }
 
 impl AdvancedAi {
     /// One reading per living rival per turn: its foreign tourists and the
@@ -104,7 +132,7 @@ impl AdvancedAi {
             .collect();
         let horizon = g
             .turn
-            .saturating_sub(g.standard_duration(CULTURE_CURVE_WINDOW));
+            .saturating_sub(g.standard_duration(CULTURE_CURVE_WINDOW()));
         for rival in living.iter().copied().filter(|rival| *rival != pid) {
             let bar = g
                 .observed_culture_target(rival)
@@ -158,7 +186,7 @@ impl AdvancedAi {
             return None;
         }
         let reading = g.culture_turns_to_victory(rival)?;
-        if g.foreign_tourists(rival) < ENGINE_CLOCK_MIN_TOURISTS {
+        if g.foreign_tourists(rival) < ENGINE_CLOCK_MIN_TOURISTS() {
             return Some(None);
         }
         let mut finishes: Vec<(u32, f64)> = self
@@ -168,7 +196,7 @@ impl AdvancedAi {
             .flatten()
             .copied()
             .filter(|(turn, _)| {
-                *turn != g.turn && g.turn.saturating_sub(*turn) <= ENGINE_CLOCK_WINDOW
+                *turn != g.turn && g.turn.saturating_sub(*turn) <= ENGINE_CLOCK_WINDOW()
             })
             .collect();
         if reading >= 0.0 {
@@ -198,12 +226,12 @@ impl AdvancedAi {
         {
             let history = self.engine_culture_finish.entry(rival).or_default();
             history.retain(|(turn, _)| {
-                *turn != g.turn && g.turn.saturating_sub(*turn) <= ENGINE_CLOCK_WINDOW
+                *turn != g.turn && g.turn.saturating_sub(*turn) <= ENGINE_CLOCK_WINDOW()
             });
             if let Some(turns) = g
                 .culture_turns_to_victory(rival)
                 .filter(|turns| *turns >= 0.0)
-                .filter(|_| g.foreign_tourists(rival) >= ENGINE_CLOCK_MIN_TOURISTS)
+                .filter(|_| g.foreign_tourists(rival) >= ENGINE_CLOCK_MIN_TOURISTS())
             {
                 history.push((g.turn, f64::from(g.turn) + turns));
             }
@@ -218,10 +246,10 @@ impl AdvancedAi {
     pub(crate) fn engine_culture_pressure(&self, g: &Game, rival: usize, raw: i32) -> i32 {
         match self.engine_culture_clock(g, rival) {
             None => raw,
-            Some(None) => raw.min(ENGINE_NO_PATH_CULTURE_CAP),
-            Some(Some(turns)) => (100.0 - turns * 100.0 / (4.0 * DENIAL_FINISH_HORIZON))
+            Some(None) => raw.min(ENGINE_NO_PATH_CULTURE_CAP()),
+            Some(Some(turns)) => (100.0 - turns * 100.0 / (4.0 * DENIAL_FINISH_HORIZON()))
                 .round()
-                .clamp(0.0, 100.0) as i32,
+                .kclamp(0.0, 100.0) as i32,
         }
     }
 
@@ -239,7 +267,7 @@ impl AdvancedAi {
     /// gates keep the exported bar.
     pub(super) fn observed_culture_finish(&self, g: &Game, rival: usize) -> Option<f64> {
         let scale = if self.culture_finish_at_the_observed_bar {
-            CULTURE_OBSERVED_BAR
+            CULTURE_OBSERVED_BAR()
         } else {
             1.0
         };
@@ -257,7 +285,7 @@ impl AdvancedAi {
         let (first_turn, first_foreign, first_bar) = *history.first()?;
         let (last_turn, foreign, bar) = *history.last()?;
         let span = last_turn.saturating_sub(first_turn);
-        if span < g.standard_duration(CULTURE_CURVE_MIN_SPAN).max(2)
+        if span < g.standard_duration(CULTURE_CURVE_MIN_SPAN()).max(2)
             || first_foreign <= 0
             || foreign <= 0
         {
@@ -290,15 +318,15 @@ impl AdvancedAi {
         }
         let projected = self
             .projected_culture_finish(g, rival)
-            .filter(|turns| *turns <= DENIAL_FINISH_HORIZON)
+            .filter(|turns| *turns <= DENIAL_FINISH_HORIZON())
             .map(|turns| {
-                (100.0 - turns * 100.0 / (4.0 * DENIAL_FINISH_HORIZON))
+                (100.0 - turns * 100.0 / (4.0 * DENIAL_FINISH_HORIZON()))
                     .round()
-                    .clamp(0.0, 100.0) as i32
+                    .kclamp(0.0, 100.0) as i32
             });
         let surge = self
             .culture_surge(g, rival)
-            .then_some(CULTURE_SURGE_PROGRESS);
+            .then_some(CULTURE_SURGE_PROGRESS());
         projected.max(surge).map(|progress| VictoryFocus {
             strategy: GrandStrategy::Culture,
             progress,
@@ -310,7 +338,7 @@ impl AdvancedAi {
     /// the bar it must pass, or at [`CULTURE_SURGE_BAR_SHARE`] with Tourism
     /// [`CULTURE_SURGE_TOURISM_RATIO`] times every other living major's.
     pub(super) fn culture_surge(&self, g: &Game, rival: usize) -> bool {
-        if g.turn < g.standard_duration(CULTURE_SURGE_TURN) {
+        if g.turn < g.standard_duration(CULTURE_SURGE_TURN()) {
             return false;
         }
         let living: Vec<usize> = g
@@ -332,9 +360,9 @@ impl AdvancedAi {
             .unwrap_or(1)
             .max(1);
         let share = g.foreign_tourists(rival) as f64 / bar as f64;
-        share >= CULTURE_SURGE_SHARE_ALONE
-            || (g.tourism_per_turn(rival) >= CULTURE_SURGE_TOURISM_RATIO * next.max(1.0)
-                && share >= CULTURE_SURGE_BAR_SHARE)
+        share >= CULTURE_SURGE_SHARE_ALONE()
+            || (g.tourism_per_turn(rival) >= CULTURE_SURGE_TOURISM_RATIO() * next.max(1.0)
+                && share >= CULTURE_SURGE_BAR_SHARE())
     }
 
     /// Whether `rival`'s culture race is projected to finish within
@@ -344,7 +372,7 @@ impl AdvancedAi {
             && self.nearest_finish_culture_clock(g, rival).is_some()
             && (self
                 .projected_culture_finish(g, rival)
-                .is_some_and(|turns| turns <= DENIAL_URGENT_FINISH)
+                .is_some_and(|turns| turns <= DENIAL_URGENT_FINISH())
                 || self.culture_surge(g, rival))
     }
 }
@@ -443,7 +471,7 @@ mod tests {
     fn a_near_finish_outranks_a_higher_reading_and_the_gene_is_opt_in() {
         let mut g = Game::new_full(3, 24, 16, 9302, 300, 0, false);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        let span = g.standard_duration(CULTURE_CURVE_MIN_SPAN);
+        let span = g.standard_duration(CULTURE_CURVE_MIN_SPAN());
         g.turn = 150;
         tourists(&mut g, [0, 20, 0], [100, 50, 100]);
         ai.record_culture_curves(&g, 0);
@@ -487,7 +515,7 @@ mod tests {
             ai.deny_leaders = true;
             (g, ai)
         };
-        let late = |g: &Game| g.standard_duration(super::CULTURE_SURGE_TURN);
+        let late = |g: &Game| g.standard_duration(super::CULTURE_SURGE_TURN());
         let (mut g, ai) = surge_case(0, 146.0);
         g.turn = late(&g);
         assert_eq!(ai.projected_culture_finish(&g, 1), None, "no curve yet");

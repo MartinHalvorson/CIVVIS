@@ -4,7 +4,9 @@ use super::super::capital_crossbow_watch::NATIVE_DUEL_RANGED_RESEARCH_TURNS;
 use super::*;
 
 const WATCH_TILES: i32 = 7;
-const MIN_ARCHERS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_ARCHERS() -> usize { crate::ai::knobs::z(1016, 3) }
 
 impl AdvancedAi {
     /// In Montezuma's native duel with France (20261203T010940Z), Machinery
@@ -46,7 +48,7 @@ impl AdvancedAi {
         let turns = (g.host_remaining_research_cost(pid, tech)? / science)
             .ceil()
             .max(1.0);
-        if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
+        if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS()
             || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
         {
             return None;
@@ -77,7 +79,7 @@ impl AdvancedAi {
                         .is_some_and(|city| city.owner == pid)
             })
             .collect();
-        if archers.len() < MIN_ARCHERS || g.military_power(1) < 0.9 * g.military_power(pid) {
+        if archers.len() < MIN_ARCHERS() || g.military_power(1) < 0.9 * g.military_power(pid) {
             return None;
         }
 

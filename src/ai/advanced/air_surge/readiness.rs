@@ -5,7 +5,9 @@ use super::*;
 /// Minimum empire size at which a threatened frontier city no longer halts
 /// air-readiness preparation in safe interior cities. Two-city survival crises
 /// still keep every queue on immediate home defense.
-const AIR_READINESS_INTERIOR_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AIR_READINESS_INTERIOR_MIN_CITIES() -> usize { crate::ai::knobs::z(14, 3) }
 
 impl AdvancedAi {
     fn city_safe_for_air_readiness(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -31,7 +33,7 @@ impl AdvancedAi {
                 .contains(&crate::name!("industrialization"))
             && cities.len() >= 2
             && g.turn
-                .saturating_add(g.standard_duration(AIR_SURGE_ENDGAME_RESERVE))
+                .saturating_add(g.standard_duration(AIR_SURGE_ENDGAME_RESERVE()))
                 < g.max_turns
             && Self::air_surge_bomber(g, pid).is_some()
             && g.player_unit_ids(pid)
@@ -46,7 +48,7 @@ impl AdvancedAi {
             && match self.threatened_city(g, pid) {
                 None => true,
                 Some(threatened) => {
-                    cities.len() >= AIR_READINESS_INTERIOR_MIN_CITIES
+                    cities.len() >= AIR_READINESS_INTERIOR_MIN_CITIES()
                         && cities
                             .into_iter()
                             .any(|cid| cid != threatened && self.city_safe_for_air_readiness(g, pid, cid))
@@ -121,7 +123,7 @@ impl AdvancedAi {
                     .is_some_and(|field| g.district_family(*district) == field) =>
             {
                 (fields == 0 || (fields == 1 && committed))
-                    .then_some(AIR_SURGE_AERODROME_VALUE - turns * 8.0)
+                    .then_some(AIR_SURGE_AERODROME_VALUE() - turns * 8.0)
             }
             Item::Unit { unit } | Item::Formation { unit, .. }
                 if g.rules.units[*unit].promotion_class == "air_bomber" =>
@@ -134,7 +136,7 @@ impl AdvancedAi {
                 (bombers < self.decisive_air_wing_bombers(g, pid)
                     && self.air_surge_metal_ready(g, pid)
                     && g.players[pid].gold >= 40.0 + deficit * 6.0)
-                    .then_some(AIR_SURGE_BOMBER_VALUE - turns * 8.0)
+                    .then_some(AIR_SURGE_BOMBER_VALUE() - turns * 8.0)
             }
             _ => None,
         }

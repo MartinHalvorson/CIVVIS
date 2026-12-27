@@ -5,45 +5,65 @@
 use super::*;
 
 /// Soldiers sent to one opened city.
-const TAKERS_PER_CITY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TAKERS_PER_CITY() -> usize { crate::ai::knobs::z(1724, 2) }
 
 /// Tiles from an open city at which a soldier takes the shortest way in,
 /// fallout or not: the thermonuclear blast radius and a tile to start from.
-const FALLOUT_CROSSING: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FALLOUT_CROSSING() -> i32 { crate::ai::knobs::i(667, 3) }
 
 /// Turns of marching past which a soldier is left to the campaign. A ruined
 /// city cannot be repaired, or heal, until its fallout is gone: ten turns at
 /// least.
-const TAKER_TURNS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TAKER_TURNS() -> i32 { crate::ai::knobs::i(1731, 8) }
 
 /// Tiles from every rival city past which a soldier is out of the war and is
 /// marched back into it. Nearer, the campaign's own groups have it: marching
 /// everybody past [`MARCH_STAGE`] fed the front one soldier at a time, and
 /// three worlds of twelve did not end in 300 turns where all twelve do
 /// without.
-const MARCH_FROM: i32 = 14;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MARCH_FROM() -> i32 { crate::ai::knobs::i(956, 14) }
 
 /// Rival cities a march tries, nearest first, before it is given up.
-const MARCH_CHOICES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MARCH_CHOICES() -> usize { crate::ai::knobs::z(954, 3) }
 
 /// Tiles from a rival city a marching soldier stops at.
 const MARCH_STAGE: i32 = 5;
 
 /// Tiles from a rival city a launcher stops at, inside a device's range.
-const LAUNCHER_STAGE: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAUNCHER_STAGE() -> i32 { crate::ai::knobs::i(910, 9) }
 
 /// Soldiers sent to look at a city last seen under a civilization that has
 /// since died, while a rival city we do know of still stands.
-const SCOUTS_PER_LOST_CITY: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCOUTS_PER_LOST_CITY() -> usize { crate::ai::knobs::z(1519, 2) }
 
 /// Tiles from which any soldier sees a city: the sight of the shortest-sighted.
-const LOOK_FROM: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LOOK_FROM() -> i32 { crate::ai::knobs::i(942, 2) }
 
 /// Tiles between the places two soldiers search for a rival nobody has found.
-const SEARCH_SPACING: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEARCH_SPACING() -> i32 { crate::ai::knobs::i(1527, 4) }
 
 /// Tiles within which a visible enemy keeps a soldier for the fight at hand.
-const MARCH_CONTACT: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MARCH_CONTACT() -> i32 { crate::ai::knobs::i(955, 4) }
 
 impl AdvancedAi {
     /// Rival cities standing open: no walls, and no health left worth a blow.
@@ -105,7 +125,7 @@ impl AdvancedAi {
             for (cid, pos) in &open {
                 let gap = g.wdist(unit.pos, *pos);
                 let turns = (gap + pace - 1) / pace;
-                if turns <= TAKER_TURNS && Self::final_war_can_take(g, pid, uid, gap) {
+                if turns <= TAKER_TURNS() && Self::final_war_can_take(g, pid, uid, gap) {
                     pairs.push((turns, gap, uid, *cid, *pos));
                 }
             }
@@ -113,7 +133,7 @@ impl AdvancedAi {
         pairs.sort_unstable();
         let mut sent: BTreeMap<u32, usize> = BTreeMap::new();
         for (turns, _, uid, cid, pos) in pairs {
-            if ordered.contains(&uid) || sent.get(&cid).copied().unwrap_or(0) >= TAKERS_PER_CITY {
+            if ordered.contains(&uid) || sent.get(&cid).copied().unwrap_or(0) >= TAKERS_PER_CITY() {
                 continue;
             }
             if g.cities.get(&cid).is_none_or(|city| city.owner == pid) {
@@ -198,17 +218,17 @@ impl AdvancedAi {
                 || unit.hp < 60
                 || hostiles
                     .iter()
-                    .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT)
+                    .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT())
             {
                 continue;
             }
             let stage = if spec.wmd_capable {
-                LAUNCHER_STAGE
+                LAUNCHER_STAGE()
             } else {
                 MARCH_STAGE
             };
             let here = unit.pos;
-            let from = if spec.wmd_capable { stage } else { MARCH_FROM };
+            let from = if spec.wmd_capable { stage } else { MARCH_FROM() };
             let mut targets: Vec<(i32, i32, Pos)> = cities
                 .iter()
                 .filter(|(_, coastal)| !sea || spec.wmd_capable || *coastal)
@@ -216,7 +236,7 @@ impl AdvancedAi {
                     let gap = g.wdist(here, *pos);
                     // The campaign's own objective counts as a little nearer.
                     let lean = if Some(*pos) == objective {
-                        FINAL_WAR_OBJECTIVE_SLACK
+                        FINAL_WAR_OBJECTIVE_SLACK()
                     } else {
                         0
                     };
@@ -229,7 +249,7 @@ impl AdvancedAi {
             }
             // The nearest may be across water a ship of ours cannot reach.
             let mut moved = false;
-            for (_, _, target) in targets.into_iter().take(MARCH_CHOICES) {
+            for (_, _, target) in targets.into_iter().take(MARCH_CHOICES()) {
                 for _ in 0..12 {
                     let Some(unit) = g.units.get(&uid) else { break };
                     if unit.moves_left <= 0.0
@@ -304,7 +324,7 @@ impl AdvancedAi {
                     && unit.hp >= 60
                     && !hostiles
                         .iter()
-                        .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT))
+                        .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT()))
                 .then_some((uid, unit.pos))
             })
             .collect();
@@ -317,7 +337,7 @@ impl AdvancedAi {
         let mut sent: BTreeMap<Pos, usize> = BTreeMap::new();
         for (_, uid, city) in pairs {
             if ordered.contains(&uid)
-                || sent.get(&city).copied().unwrap_or(0) >= SCOUTS_PER_LOST_CITY && !nothing_known
+                || sent.get(&city).copied().unwrap_or(0) >= SCOUTS_PER_LOST_CITY() && !nothing_known
             {
                 continue;
             }
@@ -339,7 +359,7 @@ impl AdvancedAi {
                 let place = unseen
                     .iter()
                     .copied()
-                    .filter(|pos| searched.iter().all(|s| g.wdist(*s, *pos) >= SEARCH_SPACING))
+                    .filter(|pos| searched.iter().all(|s| g.wdist(*s, *pos) >= SEARCH_SPACING()))
                     .min_by_key(|pos| (g.wdist(at, *pos), *pos));
                 if let Some(place) = place {
                     if self.final_war_go_and_look(g, pid, uid, place) {
@@ -363,8 +383,8 @@ impl AdvancedAi {
         for _ in 0..12 {
             let Some(unit) = g.units.get(&uid) else { break };
             if unit.moves_left <= 0.0
-                || g.wdist(unit.pos, place) <= LOOK_FROM
-                || !self.final_war_step(g, pid, uid, place, LOOK_FROM)
+                || g.wdist(unit.pos, place) <= LOOK_FROM()
+                || !self.final_war_step(g, pid, uid, place, LOOK_FROM())
             {
                 break;
             }
@@ -454,7 +474,7 @@ impl AdvancedAi {
             // The ordinary step will not enter fallout at all. The last tiles
             // to an empty city are worth the half of a soldier they cost. No
             // path leads onto a rival's city, so the route ends beside it.
-            let close = g.wdist(here, target) <= FALLOUT_CROSSING;
+            let close = g.wdist(here, target) <= FALLOUT_CROSSING();
             let stepped = close
                 && g.route_step(uid, target, 1)
                     .is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())

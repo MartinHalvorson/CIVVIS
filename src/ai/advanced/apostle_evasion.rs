@@ -63,13 +63,21 @@ use std::collections::BinaryHeap;
 
 /// How far off a rival is read at all: its full turn's reach plus ours, with
 /// slack for roads.
-const THREAT_HORIZON: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn THREAT_HORIZON() -> i32 { crate::ai::knobs::i(1748, 12) }
 
 /// Price a side route only after the direct steps fail. Bound both its
 /// stretch beyond map distance and the amount of map the probe may read.
-const SPREAD_DETOUR_MAX_STEPS: i32 = 20;
-const SPREAD_DETOUR_SLACK: i32 = 4;
-const SPREAD_DETOUR_MAX_VISITS: usize = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPREAD_DETOUR_MAX_STEPS() -> i32 { crate::ai::knobs::i(1645, 20) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPREAD_DETOUR_SLACK() -> i32 { crate::ai::knobs::i(1647, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SPREAD_DETOUR_MAX_VISITS() -> usize { crate::ai::knobs::z(1646, 120) }
 
 /// A rival religious unit able to open a theological fight: every tile it can
 /// strike from on a fresh turn, its own tile included. Whether it wins is read
@@ -94,7 +102,9 @@ pub(super) struct TheologicalThreat {
 /// 90th percentile 56), 63 on a Missionary where it reads 45. The host adds
 /// difficulty and Intel strength, and the model does not see a rival's
 /// Debater.
-const BLOW_AT_THE_QUARTILE: f64 = 1.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BLOW_AT_THE_QUARTILE() -> f64 { crate::ai::knobs::f(100, 1.75) }
 
 /// How many blows on one unit of ours in one turn the corps plans for. Two
 /// such blows kill a full-health Apostle, so a tile two rival Apostles reach
@@ -102,17 +112,23 @@ const BLOW_AT_THE_QUARTILE: f64 = 1.75;
 /// to the mean blow (2026-11-10 07:30Z to 08:30Z) lost 11, 12 and 16 units
 /// and converted 0 to 2 civs of 5; the four before it lost 0, 2, 9 and 13,
 /// won once and reached 3 of 5 once, with as many kills.
-const BLOWS_IN_A_TURN: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BLOWS_IN_A_TURN() -> usize { crate::ai::knobs::z(99, 2) }
 
 /// How far past the modelled reach a pair of rivals is still counted. Three
 /// units traced on 2026-11-10 died at full health on the first tile the
 /// model called out of reach: it misses a rival's roads and rivals it has not
 /// seen.
-const REACH_MARGIN: i32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REACH_MARGIN() -> i32 { crate::ai::knobs::i(1337, 1) }
 
 /// Hit points at which a Religion seat's unit ignores rival Apostles. See the
 /// module note for the live rates on either side of it.
-const FIT_TO_STAND: i32 = 70;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIT_TO_STAND() -> i32 { crate::ai::knobs::i(708, 70) }
 
 impl AdvancedAi {
     /// The visible rival Apostles and Inquisitors of another faith within
@@ -141,7 +157,7 @@ impl AdvancedAi {
             return Vec::new();
         };
         let presses_on = self.religion_seat_presses_on(g, pid);
-        if presses_on && unit.hp >= FIT_TO_STAND {
+        if presses_on && unit.hp >= FIT_TO_STAND() {
             return Vec::new();
         }
         let ours = unit.pos;
@@ -161,7 +177,7 @@ impl AdvancedAi {
                         .religion
                         .as_deref()
                         .is_some_and(|religion| religion != faith)
-                    && g.wdist(rival.pos, ours) <= THREAT_HORIZON
+                    && g.wdist(rival.pos, ours) <= THREAT_HORIZON()
                     && self.battlefront_unit_visible(g, pid, rival.id)
             })
             .map(|rival| {
@@ -174,7 +190,7 @@ impl AdvancedAi {
                 TheologicalThreat {
                     rival: rival.id,
                     strike_from,
-                    margin: if presses_on { 0 } else { REACH_MARGIN },
+                    margin: if presses_on { 0 } else { REACH_MARGIN() },
                     lethal_only,
                     every_blow: self.corps_comes_home_alive,
                 }
@@ -259,10 +275,10 @@ impl AdvancedAi {
                     .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + threat.margin)
             })
             .filter_map(|threat| Self::threat_exchange_at(g, threat, ours, pos))
-            .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE)
+            .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE())
             .collect();
         blows.sort_by_shared(|a, b| b.total_cmp(a));
-        let heaviest: f64 = blows.iter().take(BLOWS_IN_A_TURN).sum();
+        let heaviest: f64 = blows.iter().take(BLOWS_IN_A_TURN()).sum();
         if heaviest >= f64::from(unit.hp) {
             blows.len()
         } else {
@@ -333,7 +349,7 @@ impl AdvancedAi {
         // A kept last charge stays kept while the unit can still fight or
         // scout; wounded and in a rival's reach, it is spent like any other.
         let kept = self.keeps_its_last_charge(g, pid, uid)
-            && g.units[&uid].hp > super::apostle_army::RETREAT_FLOOR;
+            && g.units[&uid].hp > super::apostle_army::RETREAT_FLOOR();
         if self.last_charge_spends_here(g, pid, uid) && !kept {
             crate::think!(self.journal(), Faith, Detail,
                 "{kind} {uid} spends its last charge before a rival Apostle reaches it";
@@ -486,10 +502,10 @@ impl AdvancedAi {
         }
         let start = unit.pos;
         let distance = g.wdist(start, target) - stop_range;
-        if !(1..=SPREAD_DETOUR_MAX_STEPS).contains(&distance) {
+        if !(1..=SPREAD_DETOUR_MAX_STEPS()).contains(&distance) {
             return None;
         }
-        let budget = (distance + SPREAD_DETOUR_SLACK).min(SPREAD_DETOUR_MAX_STEPS);
+        let budget = (distance + SPREAD_DETOUR_SLACK()).min(SPREAD_DETOUR_MAX_STEPS());
         let passable = g.road_plan_passable(uid);
         let mut best = crate::fast_map::FastMap::default();
         let mut refused = crate::fast_map::FastSet::default();
@@ -510,7 +526,7 @@ impl AdvancedAi {
                     return Some(first);
                 }
             }
-            if visits == SPREAD_DETOUR_MAX_VISITS {
+            if visits == SPREAD_DETOUR_MAX_VISITS() {
                 break;
             }
             visits += 1;

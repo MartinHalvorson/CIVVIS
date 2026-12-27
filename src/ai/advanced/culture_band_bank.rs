@@ -62,10 +62,14 @@ use super::*;
 
 /// The first four Rock Bands at Standard speed (600 + 700 + 800 + 900): 1,500
 /// at Online, matching the host's quoted purchase costs.
-const BAND_BANK_STANDARD: f64 = 3_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BAND_BANK_STANDARD() -> f64 { crate::ai::knobs::f(77, 3_000.0) }
 
 /// Turns after an attack on a city during which the bank stands aside.
-const BAND_BANK_UNDER_FIRE_TURNS: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BAND_BANK_UNDER_FIRE_TURNS() -> u32 { crate::ai::knobs::u(78, 4) }
 
 impl AdvancedAi {
     /// Whether the bank is open, so a Naturalist waits for the bands.
@@ -106,12 +110,12 @@ impl AdvancedAi {
         let under_fire = g.player_city_ids(pid).iter().any(|cid| {
             let city = &g.cities[cid];
             city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS
+                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS()
         });
         if !nearing || (under_fire && !through_fire) {
             return 0.0;
         }
-        g.game_speed.scale(BAND_BANK_STANDARD)
+        g.game_speed.scale(BAND_BANK_STANDARD())
     }
 
     /// `culture-bank-opens-at-nationalism`: whether Faith may not buy out the
@@ -228,7 +232,7 @@ mod tests {
         g.players[0].civic = Some("ideology".into());
         assert_eq!(
             seat().culture_band_bank(&g, 0),
-            g.game_speed.scale(BAND_BANK_STANDARD)
+            g.game_speed.scale(BAND_BANK_STANDARD())
         );
     }
 
@@ -324,7 +328,7 @@ mod tests {
         let mut ai = seat();
         assert_eq!(ai.culture_band_bank_for_people(&g, 0), 0.0);
         ai.enable_band_bank_bars_people_under_fire();
-        let held = g.game_speed.scale(BAND_BANK_STANDARD);
+        let held = g.game_speed.scale(BAND_BANK_STANDARD());
         assert_eq!(ai.culture_band_bank_for_people(&g, 0), held);
         // The defence's release is unchanged.
         assert_eq!(ai.culture_band_bank(&g, 0), 0.0);
@@ -355,7 +359,7 @@ mod tests {
         assert_eq!(seat().culture_band_bank(&g, 0), 0.0);
         assert_eq!(
             nationalism_seat().culture_band_bank(&g, 0),
-            g.game_speed.scale(BAND_BANK_STANDARD)
+            g.game_speed.scale(BAND_BANK_STANDARD())
         );
         assert!(nationalism_seat().culture_band_bank_holds_naturalists(&g, 0));
         known(&mut g, "cold_war");

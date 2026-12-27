@@ -46,28 +46,40 @@ use crate::Pos;
 
 /// Space projects a rival must have landed before every pad of theirs is a
 /// target: the Moon landing, so the Mars project is the one being built.
-pub(crate) const EVERY_PAD_MIN_STAGES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EVERY_PAD_MIN_STAGES() -> usize { crate::ai::knobs::z(639, 2) }
 
 /// Or a science race reading this, in `rival_victory_pressure`'s currency.
-pub(crate) const EVERY_PAD_MIN_PRESSURE: i32 = 80;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EVERY_PAD_MIN_PRESSURE() -> i32 { crate::ai::knobs::i(638, 80) }
 
 /// Added to a posting at a free pad city of such a rival. Clears the
 /// leader's [`super::science_threat_denial::DENIAL_LEADER_SPY_ASSIGN_PRIORITY`]
 /// plus the base pad bonus, so a second spy goes to a second pad rather than
 /// to the stock table's favourite.
-pub(crate) const EVERY_PAD_ASSIGN_PRIORITY: i32 = 1_500;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EVERY_PAD_ASSIGN_PRIORITY() -> i32 { crate::ai::knobs::i(637, 1_500) }
 
 /// Civ VI places a district within three tiles of its city.
-const PAD_CITY_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PAD_CITY_REACH() -> i32 { crate::ai::knobs::i(1163, 3) }
 
 /// Turns a pad city stays out of the posting after the host refused a spy of
 /// ours Disrupt Rocketry there with its pad standing.
-pub(crate) const EVERY_PAD_REFUSAL_MEMORY: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EVERY_PAD_REFUSAL_MEMORY() -> u32 { crate::ai::knobs::u(640, 30) }
 
 /// A live disruption with at least even odds can be worth attempting once
 /// the leader is building accelerators; do not risk the Spy on weaker
 /// forecasts merely because the flight is shown.
-const LASER_DISRUPT_MIN_ODDS: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LASER_DISRUPT_MIN_ODDS() -> f64 { crate::ai::knobs::f(895, 0.5) }
 
 impl AdvancedAi {
     /// A legal native Disrupt Rocketry that can still interfere with a
@@ -155,7 +167,7 @@ impl AdvancedAi {
             .as_ref()?
             .get("disrupt_rocketry")?;
         let odds = quote.success?;
-        if !(LASER_DISRUPT_MIN_ODDS..=1.0).contains(&odds)
+        if !(LASER_DISRUPT_MIN_ODDS()..=1.0).contains(&odds)
             || g.spies.values().any(|other| {
                 other.id != spy
                     && other.owner == pid
@@ -236,10 +248,10 @@ impl AdvancedAi {
                     && g.has_met(pid, rival.id)
             })
             .filter(|rival| {
-                Self::science_denial_stages(g, rival.id) >= EVERY_PAD_MIN_STAGES || {
+                Self::science_denial_stages(g, rival.id) >= EVERY_PAD_MIN_STAGES() || {
                     let pressure = self.rival_victory_pressure(g, rival.id);
                     pressure.strategy == GrandStrategy::Science
-                        && pressure.progress >= EVERY_PAD_MIN_PRESSURE
+                        && pressure.progress >= EVERY_PAD_MIN_PRESSURE()
                 }
             })
             .map(|rival| rival.id)
@@ -283,7 +295,7 @@ impl AdvancedAi {
                 continue;
             };
             let pad = quote.pos;
-            if g.wdist(city.pos, pad) > PAD_CITY_REACH
+            if g.wdist(city.pos, pad) > PAD_CITY_REACH()
                 || !g.players[pid].explored.contains(&pad)
                 || !g.map.get(pad).is_some_and(|tile| {
                     !tile.pillaged
@@ -357,7 +369,7 @@ impl AdvancedAi {
                     } else {
                         cities.extend(owned.iter().copied().filter(|other| {
                             let reach = g.wdist(*pad, g.cities[other].pos);
-                            reach == nearest && reach <= PAD_CITY_REACH
+                            reach == nearest && reach <= PAD_CITY_REACH()
                         }));
                         cities.insert(*cid);
                     }
@@ -384,7 +396,7 @@ impl AdvancedAi {
         pads: &mut BTreeSet<u32>,
     ) {
         self.science_denial_refused_pads
-            .retain(|_, turn| g.turn.saturating_sub(*turn) < EVERY_PAD_REFUSAL_MEMORY);
+            .retain(|_, turn| g.turn.saturating_sub(*turn) < EVERY_PAD_REFUSAL_MEMORY());
         // A native quote is a new offer, even if this city had no operation
         // before the launch district completed. France t160 got 62.5%
         // at Istanbul, yet an older no-offer and the ambiguous map tile sent
@@ -441,7 +453,7 @@ impl AdvancedAi {
         pads: &BTreeSet<u32>,
         cid: u32,
     ) -> i32 {
-        Self::unheld_spy_target_bonus(g, pid, spy, pads, cid, EVERY_PAD_ASSIGN_PRIORITY)
+        Self::unheld_spy_target_bonus(g, pid, spy, pads, cid, EVERY_PAD_ASSIGN_PRIORITY())
     }
 
     /// The free pad city an idle `spy` standing in a foreign city should
@@ -463,7 +475,7 @@ impl AdvancedAi {
     /// `None` when every such pad on the board reads pillaged (or there is
     /// none): the board cannot file, and so cannot run, that disruption.
     pub(crate) fn every_pad_refile_pad(g: &Game, owner: usize, centre: Pos) -> Option<Pos> {
-        g.wdisk(centre, PAD_CITY_REACH)
+        g.wdisk(centre, PAD_CITY_REACH())
             .into_iter()
             .filter(|pos| {
                 g.map.get(*pos).is_some_and(|tile| {

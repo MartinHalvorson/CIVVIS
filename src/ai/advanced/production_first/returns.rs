@@ -21,11 +21,17 @@ const ROUTE: f64 = 4.0;
 /// What an Industrial Zone's Great Engineer points are counted at.
 const ENGINEER: f64 = 1.0;
 /// Housing short of which one more point still speeds growth.
-const TIGHT_HOUSING: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TIGHT_HOUSING() -> f64 { crate::ai::knobs::f(1754, 2.0) }
 /// What a point of Science or Culture is worth in Production by default.
-pub(super) const LEARNING: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LEARNING() -> f64 { crate::ai::knobs::f(915, 0.6) }
 /// Fuel in hand short of which a plant would stand dark.
-const PLANT_FUEL: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLANT_FUEL() -> f64 { crate::ai::knobs::f(1199, 2.0) }
 
 /// A yield bundle in Production, a point of Science or Culture counted at
 /// `learning`. Food becomes citizens who work tiles, and Gold buys at about
@@ -158,7 +164,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
                 .into_iter()
                 .filter(|name| g.rules.improvements[name].builder_buildable)
                 .map(|name| {
-                    worth(g.improvement_yield_change(pid, pos, name), LEARNING)
+                    worth(g.improvement_yield_change(pid, pos, name), LEARNING())
                         + 0.5 * g.rules.improvements[name].housing
                 })
                 .fold(0.0, f64::max)
@@ -229,7 +235,7 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
             .sum::<f64>();
         yields.production = 0.0;
     } else if let Some(fuel) = fuel(building) {
-        if g.strategic_stockpile(pid, Name::new(fuel)) < PLANT_FUEL {
+        if g.strategic_stockpile(pid, Name::new(fuel)) < PLANT_FUEL() {
             return None;
         }
         gain += plant_gain(g, city, spec, works)?;
@@ -240,7 +246,7 @@ fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) 
     if spec.amenity > 0.0 {
         gain += cheer(g, cid, spec.amenity, works.learning);
     }
-    if spec.housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING {
+    if spec.housing > 0.0 && g.city_housing_headroom(city) < TIGHT_HOUSING() {
         gain += spec.housing.min(3.0);
     }
     Some(gain)
@@ -305,7 +311,7 @@ fn district_gain(
             building("lighthouse") + trader(),
         )),
         "entertainment_complex" => Some((cheer(g, cid, 3.0, learning), building("arena"))),
-        "aqueduct" if g.city_housing_headroom(&g.cities[&cid]) < TIGHT_HOUSING => Some((3.0, 0.0)),
+        "aqueduct" if g.city_housing_headroom(&g.cities[&cid]) < TIGHT_HOUSING() => Some((3.0, 0.0)),
         _ => None,
     }
 }

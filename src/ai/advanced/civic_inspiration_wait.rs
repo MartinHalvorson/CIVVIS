@@ -49,10 +49,14 @@ use crate::think;
 /// The longest a civic waits for its own inspiration, in live turns. The
 /// opening's civics take four to eight turns each, so a wait inside this is
 /// spent on another civic the empire takes anyway.
-pub(super) const INSPIRATION_WAIT_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn INSPIRATION_WAIT_TURNS() -> f64 { crate::ai::knobs::f(873, 8.0) }
 
 /// Off a beeline, an alternative must be worth this share of the pick.
-pub(super) const INSPIRATION_WAIT_BAND: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn INSPIRATION_WAIT_BAND() -> f64 { crate::ai::knobs::f(872, 0.5) }
 
 impl AdvancedAi {
     /// Live turns until `civic`'s inspiration trigger lands, with the trigger's
@@ -188,7 +192,7 @@ impl AdvancedAi {
     ) -> Option<(f64, String)> {
         let (eta, trigger) = Self::civic_inspiration_eta(g, pid, civic)?;
         let finish = Self::civic_finish_turns(g, pid, civic);
-        (eta > finish && eta <= INSPIRATION_WAIT_TURNS).then_some((eta, trigger))
+        (eta > finish && eta <= INSPIRATION_WAIT_TURNS()).then_some((eta, trigger))
     }
 
     /// Is `civic`'s inspiration still the empire's to earn: a boost not in
@@ -281,7 +285,7 @@ impl AdvancedAi {
             return Some(choice);
         }
         let (eta, trigger) = Self::civic_misses_its_inspiration(g, pid, pick.as_str())?;
-        let floor = self.civic_value(g, pid, pick.as_str(), strategy) * INSPIRATION_WAIT_BAND;
+        let floor = self.civic_value(g, pid, pick.as_str(), strategy) * INSPIRATION_WAIT_BAND();
         let choice = available
             .iter()
             .filter(|civic| *civic != pick)

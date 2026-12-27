@@ -2,10 +2,18 @@
 
 use super::*;
 
-const NATIVE_GARRISON_THREAT_RADIUS: i32 = 3;
-const NATIVE_GARRISON_MAX_TURNS: f64 = 5.0;
-const NATIVE_GARRISON_MIN_TURNS_SAVED: f64 = 2.0;
-const NATIVE_GARRISON_POWER_GAP: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_GARRISON_THREAT_RADIUS() -> i32 { crate::ai::knobs::i(1072, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_GARRISON_MAX_TURNS() -> f64 { crate::ai::knobs::f(1069, 5.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_GARRISON_MIN_TURNS_SAVED() -> f64 { crate::ai::knobs::f(1070, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_GARRISON_POWER_GAP() -> f64 { crate::ai::knobs::f(1071, 10.0) }
 
 fn land_defender(spec: &crate::rules::UnitSpec) -> bool {
     spec.class == "military"
@@ -44,17 +52,17 @@ impl AdvancedAi {
             || city.original_owner != pid
             || !city.is_capital
             || city.hp <= 0
-            || city.hp >= CITY_MAX_HP
+            || city.hp >= CITY_MAX_HP()
         {
             return None;
         }
         let fallback_turns = g.host_production_turns(cid, fallback)?;
         let saved = g.host_saved_work.get(&cid)?;
         let menu = g.host_buildable.get(&cid)?;
-        if !fallback_turns.is_finite() || fallback_turns < 1.0 + NATIVE_GARRISON_MIN_TURNS_SAVED {
+        if !fallback_turns.is_finite() || fallback_turns < 1.0 + NATIVE_GARRISON_MIN_TURNS_SAVED() {
             return None;
         }
-        if !Self::capital_watch_seen(g, pid, city.pos, NATIVE_GARRISON_THREAT_RADIUS).any(|unit| {
+        if !Self::capital_watch_seen(g, pid, city.pos, NATIVE_GARRISON_THREAT_RADIUS()).any(|unit| {
             unit.owner == 1
                 && unit.hp > 0
                 && g.host_observed.contains(&unit.pos)
@@ -72,7 +80,7 @@ impl AdvancedAi {
                 let spec = g.rules.units.get(unit)?;
                 if !land_defender(spec)
                     || !spec.is_melee_capable()
-                    || spec.strength + NATIVE_GARRISON_POWER_GAP < fallback_power
+                    || spec.strength + NATIVE_GARRISON_POWER_GAP() < fallback_power
                 {
                     return None;
                 }
@@ -82,8 +90,8 @@ impl AdvancedAi {
                 let item = Item::Unit { unit };
                 (paid.is_finite()
                     && paid >= cost * 0.25
-                    && (1.0..=NATIVE_GARRISON_MAX_TURNS).contains(&turns)
-                    && turns + NATIVE_GARRISON_MIN_TURNS_SAVED <= fallback_turns
+                    && (1.0..=NATIVE_GARRISON_MAX_TURNS()).contains(&turns)
+                    && turns + NATIVE_GARRISON_MIN_TURNS_SAVED() <= fallback_turns
                     && g.can_produce(pid, cid, &item))
                 .then_some((turns, spec.strength, unit, item))
             })

@@ -113,7 +113,9 @@ use crate::game::{Action, ActionFamilies, Game};
 /// Our military, as a multiple of the neighbour's steady power, at which the
 /// raid needs no capture. Live wars that began at 1.5 times or more lost no
 /// city of ours within 30 turns (0 of 8); at 1.0-1.5, 2 of 7.
-pub(crate) const RAID_EDGE: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_EDGE() -> f64 { crate::ai::knobs::f(1316, 1.5) }
 
 /// The prize total an edge raid must clear (`RAID_WAR_MIN_VALUE` is 120): a
 /// three-charge Builder (42) and one tile, two districts from the Classical
@@ -128,7 +130,7 @@ impl AdvancedAi {
     pub(crate) fn raid_edge_over(&self, g: &Game, pid: usize, target: usize) -> bool {
         self.army_edge_raids_the_neighbour
             && !g.victory_conditions.diplomatic
-            && g.military_power(pid) >= RAID_EDGE * self.steady_rival_power(g, target).max(1.0)
+            && g.military_power(pid) >= RAID_EDGE() * self.steady_rival_power(g, target).max(1.0)
     }
 
     /// The edge raid's declaration: a casus belli already legal, else the

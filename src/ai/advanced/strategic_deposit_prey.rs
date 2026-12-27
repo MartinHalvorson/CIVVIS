@@ -18,10 +18,14 @@ use std::collections::BTreeSet;
 /// What each wanted strategic resource on a rival city's tiles adds to that
 /// city's campaign value: half a capital's 180, about a 13-population city's
 /// development.
-pub(super) const STRATEGIC_DEPOSIT_PREY_VALUE: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STRATEGIC_DEPOSIT_PREY_VALUE() -> f64 { crate::ai::knobs::f(1694, 90.0) }
 
 /// How far from a city its owned tiles are read: a city's working radius.
-const STRATEGIC_DEPOSIT_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STRATEGIC_DEPOSIT_RADIUS() -> i32 { crate::ai::knobs::i(1695, 3) }
 
 impl AdvancedAi {
     /// The campaign value a Domination conquest adds for `city`'s strategic
@@ -47,14 +51,14 @@ impl AdvancedAi {
         }
         let held: BTreeSet<&Name> = g
             .map
-            .disk(city.pos, STRATEGIC_DEPOSIT_RADIUS)
+            .disk(city.pos, STRATEGIC_DEPOSIT_RADIUS())
             .into_iter()
             .filter_map(|pos| g.map.get(pos))
             .filter(|tile| tile.owner_city == Some(city.id))
             .filter_map(|tile| tile.resource.as_ref())
             .filter(|resource| wanted.contains(*resource))
             .collect();
-        held.len() as f64 * STRATEGIC_DEPOSIT_PREY_VALUE
+        held.len() as f64 * STRATEGIC_DEPOSIT_PREY_VALUE()
     }
 
     /// Strategic resources a military unit we have the tech for requires,
@@ -139,7 +143,7 @@ mod tests {
         assert!(ai
             .strategic_deposits_wanted(&g, 0)
             .contains(&crate::name!("oil")));
-        assert_eq!(value(&ai, oil), STRATEGIC_DEPOSIT_PREY_VALUE);
+        assert_eq!(value(&ai, oil), STRATEGIC_DEPOSIT_PREY_VALUE());
         assert_eq!(value(&ai, plain), 0.0);
         assert!(
             ai.campaign_city_value(&g, 0, &g.cities[&oil], GrandStrategy::Conquest)

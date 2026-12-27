@@ -87,26 +87,46 @@ mod safer_steps;
 /// How near a centre an enemy soldier must stand for the stack to break: one
 /// turn's march of a two-move soldier from a shooter's two-tile reach of the
 /// tile beside the centre.
-pub(crate) const STEP_OUT_THREAT_TILES: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STEP_OUT_THREAT_TILES() -> i32 { crate::ai::knobs::i(1682, 4) }
 
 /// The score of a tile from which the stepped-out shooter can fire this turn.
-pub(crate) const STEP_OUT_SHOT: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STEP_OUT_SHOT() -> i64 { crate::ai::knobs::i6(1681, 6) }
 
 /// The cost of each enemy melee soldier standing beside the tile: it strikes
 /// a soldier there next turn without moving.
-pub(crate) const STEP_OUT_BESIDE_ENEMY: i64 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STEP_OUT_BESIDE_ENEMY() -> i64 { crate::ai::knobs::i6(1678, 4) }
 
 /// The cost of each enemy melee soldier two tiles from the tile.
-pub(crate) const STEP_OUT_NEAR_ENEMY: i64 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STEP_OUT_NEAR_ENEMY() -> i64 { crate::ai::knobs::i6(1679, 1) }
 
 /// The score of a tile inside our borders.
-pub(crate) const STEP_OUT_OWN_GROUND: i64 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STEP_OUT_OWN_GROUND() -> i64 { crate::ai::knobs::i6(1680, 1) }
 
-const BREACHED_CAPITAL_GARRISON_HP: i32 = 80;
-const NEAR_BREACH_WALL_HP: i32 = 25;
-const UNWALLED_BREACH_GARRISON_HP: i32 = 120;
-const BREACHED_CAPITAL_GARRISON_MARGIN: f64 = 8.0;
-const BREACHED_CAPITAL_TAKER_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACHED_CAPITAL_GARRISON_HP() -> i32 { crate::ai::knobs::i(134, 80) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NEAR_BREACH_WALL_HP() -> i32 { crate::ai::knobs::i(1088, 25) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn UNWALLED_BREACH_GARRISON_HP() -> i32 { crate::ai::knobs::i(1789, 120) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACHED_CAPITAL_GARRISON_MARGIN() -> f64 { crate::ai::knobs::f(135, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACHED_CAPITAL_TAKER_RADIUS() -> i32 { crate::ai::knobs::i(136, 2) }
 
 /// An enemy soldier read by the pass: its position, and whether it strikes in
 /// melee.
@@ -255,10 +275,10 @@ impl AdvancedAi {
                     .and_then(|ground| ground.owner_city)
                     .and_then(|city| g.cities.get(&city))
                     .is_some_and(|city| city.owner == pid);
-                let shot_score = if shot { STEP_OUT_SHOT } else { 0 };
-                let ground_score = if own { STEP_OUT_OWN_GROUND } else { 0 };
+                let shot_score = if shot { STEP_OUT_SHOT() } else { 0 };
+                let ground_score = if own { STEP_OUT_OWN_GROUND() } else { 0 };
                 let score =
-                    shot_score - STEP_OUT_BESIDE_ENEMY * beside - STEP_OUT_NEAR_ENEMY * near
+                    shot_score - STEP_OUT_BESIDE_ENEMY() * beside - STEP_OUT_NEAR_ENEMY() * near
                         + g.tile_defense_bonus(tile).round() as i64
                         + ground_score;
                 (score, tile, shot)
@@ -310,14 +330,14 @@ impl AdvancedAi {
                 && g.is_at_war(pid, 1)
                 && city.is_capital
                 && city.original_owner == pid
-                && city.hp <= BREACHED_CAPITAL_GARRISON_HP
+                && city.hp <= BREACHED_CAPITAL_GARRISON_HP()
                 && city.wall_hp == 0
                 && has_walls_record
         };
         let multiplayer_breach = self.plays_planning_rules()
             && majors >= 3
-            && ((has_walls_record && city.wall_hp <= NEAR_BREACH_WALL_HP)
-                || (!has_walls_record && city.hp <= UNWALLED_BREACH_GARRISON_HP));
+            && ((has_walls_record && city.wall_hp <= NEAR_BREACH_WALL_HP())
+                || (!has_walls_record && city.hp <= UNWALLED_BREACH_GARRISON_HP()));
         if !duel_breach && !multiplayer_breach {
             return None;
         }
@@ -337,15 +357,15 @@ impl AdvancedAi {
             };
             enemy_owner
                 && unit.hp > 0
-                && g.wdist_capped(unit.pos, city.pos, BREACHED_CAPITAL_TAKER_RADIUS)
-                    <= BREACHED_CAPITAL_TAKER_RADIUS
+                && g.wdist_capped(unit.pos, city.pos, BREACHED_CAPITAL_TAKER_RADIUS())
+                    <= BREACHED_CAPITAL_TAKER_RADIUS()
                 && g.host_observed.contains(&unit.pos)
                 && g.unit_visible_to(unit.id, pid)
                 && land_taker(unit)
         }) {
             return None;
         }
-        let minimum = g.unit_strength(&g.units[&shooter], false) + BREACHED_CAPITAL_GARRISON_MARGIN;
+        let minimum = g.unit_strength(&g.units[&shooter], false) + BREACHED_CAPITAL_GARRISON_MARGIN();
         soldiers
             .iter()
             .filter_map(|&uid| {
@@ -395,10 +415,10 @@ impl AdvancedAi {
             }
             // Read two tiles past the threat radius: a tile beside the centre
             // reaches that far.
-            let enemies = Self::step_out_enemies(g, pid, centre, STEP_OUT_THREAT_TILES + 2);
+            let enemies = Self::step_out_enemies(g, pid, centre, STEP_OUT_THREAT_TILES() + 2);
             if !enemies
                 .iter()
-                .any(|enemy| g.wdist(enemy.pos, centre) <= STEP_OUT_THREAT_TILES)
+                .any(|enemy| g.wdist(enemy.pos, centre) <= STEP_OUT_THREAT_TILES())
             {
                 continue;
             }

@@ -20,12 +20,18 @@ use crate::ai::{measured_worth, DECK_GROWTH_FOOD_SHARE};
 use crate::setup::BaseRuleset;
 
 /// The plan's own yield counts double, and what a treasury holds for less.
-const OWN_YIELD: f64 = 2.0;
-const GOLD: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OWN_YIELD() -> f64 { crate::ai::knobs::f(1160, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GOLD() -> f64 { crate::ai::knobs::f(757, 0.5) }
 const FAITH: f64 = 0.4;
 /// A point of Influence a turn, in yields. The base review leaves it at nothing, which
 /// would let any yield at all outdo Gunboat Diplomacy.
-const INFLUENCE: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn INFLUENCE() -> f64 { crate::ai::knobs::f(869, 1.5) }
 
 impl AdvancedAi {
     /// Measures the cards that `outearns_the_claim` compares.
@@ -58,17 +64,17 @@ impl AdvancedAi {
     ) -> BTreeMap<Name, f64> {
         let mut worth = self.base.w.clone();
         if self.base.deck_prices_growth {
-            worth.pol_growth = worth.pol_food * DECK_GROWTH_FOOD_SHARE;
+            worth.pol_growth = worth.pol_food * DECK_GROWTH_FOOD_SHARE();
         }
-        worth.pol_gold *= GOLD;
-        worth.pol_influence += INFLUENCE;
+        worth.pol_gold *= GOLD();
+        worth.pol_influence += INFLUENCE();
         match now.objective {
-            GrandStrategy::Religion => worth.pol_faith *= OWN_YIELD,
+            GrandStrategy::Religion => worth.pol_faith *= OWN_YIELD(),
             objective => {
                 worth.pol_faith *= FAITH;
                 match objective {
-                    GrandStrategy::Science => worth.pol_science *= OWN_YIELD,
-                    GrandStrategy::Culture => worth.pol_culture *= OWN_YIELD,
+                    GrandStrategy::Science => worth.pol_science *= OWN_YIELD(),
+                    GrandStrategy::Culture => worth.pol_culture *= OWN_YIELD(),
                     _ => {}
                 }
             }

@@ -16,7 +16,9 @@ pub const OVERDUE_SETTLER_RADIUS: i32 = 4;
 
 /// Standard turns the overdue Settler holds one site before it is set aside
 /// for this Settler and another is picked: ten turns on Online speed.
-pub const OVERDUE_SETTLER_HOLD_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn OVERDUE_SETTLER_HOLD_STANDARD() -> u32 { crate::ai::knobs::u(1155, 15) }
 
 impl AdvancedAi {
     /// Turns out of a city past which a walk is overdue: the deadline and
@@ -72,7 +74,7 @@ impl AdvancedAi {
                 let walk = f64::from(g.wdist(here, pos));
                 (
                     pos,
-                    self.settle_value(g, pid, pos) - SETTLER_WALK_DEADLINE_STEP_MARGIN * walk,
+                    self.settle_value(g, pid, pos) - SETTLER_WALK_DEADLINE_STEP_MARGIN() * walk,
                 )
             })
             .max_by(|a, b| {
@@ -134,7 +136,7 @@ impl AdvancedAi {
                 let walk = f64::from(g.wdist(here, site));
                 (
                     site,
-                    self.settle_value(g, pid, site) - SETTLER_WALK_DEADLINE_STEP_MARGIN * walk,
+                    self.settle_value(g, pid, site) - SETTLER_WALK_DEADLINE_STEP_MARGIN() * walk,
                 )
             })
             .filter(|(_, worth)| *worth > 0.0)
@@ -212,7 +214,7 @@ impl AdvancedAi {
             return None;
         }
         let here = g.units[&uid].pos;
-        let limit = g.standard_duration(OVERDUE_SETTLER_HOLD_STANDARD).max(1);
+        let limit = g.standard_duration(OVERDUE_SETTLER_HOLD_STANDARD()).max(1);
         let mut held = self.overdue_settler_sites.get(&uid).copied();
         if let Some((site, since)) = held {
             let expired = g.turn.saturating_sub(since) >= limit;

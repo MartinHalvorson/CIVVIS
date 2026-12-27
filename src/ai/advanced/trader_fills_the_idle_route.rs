@@ -35,7 +35,9 @@ use super::*;
 /// The longest the claimed Trader may take, in standard turns (8 live turns
 /// at the seat's speed): a slot is worth claiming in a city that can fill it
 /// this decade, not in the one that would take the rest of the era.
-pub(crate) const IDLE_ROUTE_TRADER_MAX_STANDARD: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn IDLE_ROUTE_TRADER_MAX_STANDARD() -> u32 { crate::ai::knobs::u(863, 12) }
 
 impl AdvancedAi {
     /// Trade route slots no route, Trader afield or Trader in training
@@ -100,7 +102,7 @@ impl AdvancedAi {
                 g.item_cost_for_city(pid, cid, &trader) - g.item_invested_production(cid, &trader);
             remaining.max(0.0) / production.max(0.5)
         });
-        (turns <= g.standard_duration(IDLE_ROUTE_TRADER_MAX_STANDARD) as f64)
+        (turns <= g.standard_duration(IDLE_ROUTE_TRADER_MAX_STANDARD()) as f64)
             .then_some((trader, turns))
     }
 

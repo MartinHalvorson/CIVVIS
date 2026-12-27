@@ -14,7 +14,9 @@ use super::*;
 /// Adjacency a dry site may give up. A sunken district loses its adjacency,
 /// its buildings and the Production paid for them, so a point or two of
 /// adjacency until then does not pay for it.
-const DRY_GROUND_SLACK: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DRY_GROUND_SLACK() -> f64 { crate::ai::knobs::f(488, 2.0) }
 
 impl AdvancedAi {
     /// The land districts whose plot matters only for yields. An Encampment's
@@ -86,7 +88,7 @@ impl AdvancedAi {
             return None;
         }
 
-        let floor = Self::placed_district_worth(g, cid, district, proposed) - DRY_GROUND_SLACK;
+        let floor = Self::placed_district_worth(g, cid, district, proposed) - DRY_GROUND_SLACK();
         let ground = |pos| g.workable_tile_yields(pos).total();
         menu.iter()
             .copied()

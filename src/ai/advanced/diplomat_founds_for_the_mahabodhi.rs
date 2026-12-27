@@ -94,7 +94,9 @@ use super::*;
 /// The last turn the seat keeps the Religion target. In live Deity games of
 /// 2026-12-08..26 a seat finished the Mahabodhi Temple on turns 68 to 122,
 /// eleven of thirteen by turn 101.
-pub(super) const LOAN_LAST_TURN: u32 = 110;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LOAN_LAST_TURN() -> u32 { crate::ai::knobs::u(933, 110) }
 
 impl AdvancedAi {
     /// Whether this is a lobby the rule plays in. See the module.
@@ -108,7 +110,7 @@ impl AdvancedAi {
     /// module.
     fn founding_still_pays(g: &Game, pid: usize) -> bool {
         Self::founding_lobby(g)
-            && g.turn <= LOAN_LAST_TURN
+            && g.turn <= LOAN_LAST_TURN()
             && !Self::religion_race_lost(g, pid)
             && !Self::mahabodhi_settled(g)
     }

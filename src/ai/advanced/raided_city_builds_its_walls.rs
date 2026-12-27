@@ -30,8 +30,12 @@
 use super::*;
 
 const RAID_TILES: i32 = 2;
-const RAID_STANDARD: u32 = 30;
-const RAID_DEFENDER_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_STANDARD() -> u32 { crate::ai::knobs::u(1334, 30) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_DEFENDER_TURNS() -> f64 { crate::ai::knobs::f(1313, 2.0) }
 
 impl AdvancedAi {
     fn raided_city_unwalled(g: &Game, pid: usize, cid: u32) -> bool {
@@ -76,7 +80,7 @@ impl AdvancedAi {
         if !self.raided_city_builds_its_walls {
             return;
         }
-        let window = g.standard_duration(RAID_STANDARD);
+        let window = g.standard_duration(RAID_STANDARD());
         self.raided_city_strikes
             .retain(|_, struck| *struck <= g.turn && g.turn - *struck <= window);
         let damaged: Vec<Pos> = g
@@ -84,7 +88,7 @@ impl AdvancedAi {
             .values()
             .filter(|city| {
                 city.owner == pid
-                    && city.hp < CITY_MAX_HP
+                    && city.hp < CITY_MAX_HP()
                     && Self::raided_city_unwalled(g, pid, city.id)
             })
             .map(|city| city.pos)
@@ -120,7 +124,7 @@ impl AdvancedAi {
         if !self.raided_city_builds_its_walls || !Self::raided_city_unwalled(g, pid, cid) {
             return None;
         }
-        let window = g.standard_duration(RAID_STANDARD);
+        let window = g.standard_duration(RAID_STANDARD());
         self.raided_city_strikes
             .get(&g.cities[&cid].pos)
             .copied()
@@ -154,7 +158,7 @@ impl AdvancedAi {
                     .filter(|turns| turns.is_finite() && *turns > 0.0)
                     .unwrap_or(remaining / production);
                 if remaining <= production + f64::EPSILON
-                    || (Self::raided_city_defender(g, item) && turns <= RAID_DEFENDER_TURNS)
+                    || (Self::raided_city_defender(g, item) && turns <= RAID_DEFENDER_TURNS())
                 {
                     continue;
                 }

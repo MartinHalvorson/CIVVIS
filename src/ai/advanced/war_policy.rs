@@ -62,7 +62,9 @@ use crate::think;
 
 /// An urgent Defend row unserved for this many turns sues for peace when
 /// no siege is feasible.
-pub const DEFEND_UNSERVED_PATIENCE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DEFEND_UNSERVED_PATIENCE() -> u32 { crate::ai::knobs::u(426, 3) }
 
 /// The exchange with one rival over the tide window: the war ledger's loss
 /// counts at the last observation and the net per observation, newest
@@ -108,7 +110,7 @@ impl AdvancedAi {
         }
         self.war_policy.observed = Some((g.turn, pid));
         let enemies = self.one_war_enemies(g, pid);
-        let window = g.standard_duration(ONE_WAR_TIDE_WINDOW).max(1);
+        let window = g.standard_duration(ONE_WAR_TIDE_WINDOW()).max(1);
         let mut tides = std::mem::take(&mut self.war_policy.tides);
         tides.retain(|rival, _| enemies.contains(rival));
         for rival in enemies {
@@ -124,7 +126,7 @@ impl AdvancedAi {
                 ledger.3.saturating_sub(tide.ledger.3) as i32,
             );
             tide.ledger = ledger;
-            let net = their_units - our_units + ONE_WAR_CITY_WEIGHT * (their_cities - our_cities);
+            let net = their_units - our_units + ONE_WAR_CITY_WEIGHT() * (their_cities - our_cities);
             tide.window.push_back((g.turn, net));
             while tide
                 .window
@@ -433,7 +435,7 @@ impl AdvancedAi {
             .defend_unserved_since
             .iter()
             .map(|(cid, since)| (*cid, g.turn.saturating_sub(*since)))
-            .filter(|(_, turns)| *turns >= DEFEND_UNSERVED_PATIENCE)
+            .filter(|(_, turns)| *turns >= DEFEND_UNSERVED_PATIENCE())
             .max_by_key(|(cid, turns)| (*turns, std::cmp::Reverse(*cid)));
         if let Some((cid, turns)) = stale {
             let name = g

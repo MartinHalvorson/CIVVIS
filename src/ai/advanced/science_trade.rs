@@ -27,7 +27,9 @@ const KEY_TRADER_WONDERS: [&str; 16] = [
     "venetian_arsenal",
 ];
 
-const KEY_WONDER_HORIZON: f64 = 90.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn KEY_WONDER_HORIZON() -> f64 { crate::ai::knobs::f(879, 90.0) }
 
 impl AdvancedAi {
     pub fn enable_trade_production_to_launch(&mut self) {
@@ -101,7 +103,7 @@ impl AdvancedAi {
             }
         }
         if let Some(item) = self.city_building_key_wonder(g, pid, city) {
-            return self.route_turns_saved_premium(g, pid, city, &item, yields, KEY_WONDER_HORIZON);
+            return self.route_turns_saved_premium(g, pid, city, &item, yields, KEY_WONDER_HORIZON());
         }
         0.0
     }

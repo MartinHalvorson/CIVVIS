@@ -85,12 +85,16 @@ use super::*;
 /// The longest the faster hull may take in the launching city, in standard
 /// turns. A Caravel's fourth move saves a few turns of a long voyage; it is
 /// not worth twice the build in a city that makes 2 Production.
-pub(crate) const CONTACT_FLEET_FAST_HULL_MAX_STANDARD: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CONTACT_FLEET_FAST_HULL_MAX_STANDARD() -> u32 { crate::ai::knobs::u(350, 12) }
 
 /// The longest `sea-scout-claims-the-queue` lets the claiming city take, in
 /// standard turns. The soonest city is chosen, so this only stops a seat whose
 /// every coast makes a couple of Production from giving up a district for it.
-const SEA_SCOUT_CLAIM_MAX_STANDARD: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEA_SCOUT_CLAIM_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1528, 24) }
 
 /// This claim's name in [`AdvancedAi::note_queue_claim`].
 const SEA_SCOUT_CLAIM: &str = "sea-scout";
@@ -180,7 +184,7 @@ impl BasicAi {
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_remaining_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(CONTACT_FLEET_FAST_HULL_MAX_STANDARD) as f64).then_some(unit)
+        (turns <= g.standard_duration(CONTACT_FLEET_FAST_HULL_MAX_STANDARD()) as f64).then_some(unit)
     }
 }
 
@@ -428,7 +432,7 @@ impl AdvancedAi {
         let Some((turns, city, item)) = claim else {
             return;
         };
-        if turns > g.standard_duration(SEA_SCOUT_CLAIM_MAX_STANDARD) as f64 {
+        if turns > g.standard_duration(SEA_SCOUT_CLAIM_MAX_STANDARD()) as f64 {
             return;
         }
         let displaced = g.cities[&city]

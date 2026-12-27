@@ -189,6 +189,8 @@
 //! civilization with no such unit, and nothing off a Score or Domination
 //! target.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::city_state_harvest::harvest_floor;
 use super::declaration_needs_a_capture::DECLARE_P;
 use super::*;
@@ -197,86 +199,142 @@ use crate::think;
 use std::collections::{BTreeSet, HashSet};
 
 /// Strength the edge unit must hold over the city's defence to name it.
-pub(crate) const EDGE_MIN: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_MIN() -> f64 { crate::ai::knobs::f(561, 8.0) }
 /// Strength over the next city's defence to go on after a capture.
-pub(crate) const EDGE_CONTINUE_MIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_CONTINUE_MIN() -> f64 { crate::ai::knobs::f(553, 5.0) }
 /// Tiles from the nearest of our cities to a soft city.
-pub(crate) const EDGE_REACH_TILES: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_REACH_TILES() -> i32 { crate::ai::knobs::i(565, 10) }
 /// Technologies the edge unit may still be away.
-pub(crate) const EDGE_TECHS_AHEAD: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_TECHS_AHEAD() -> usize { crate::ai::knobs::z(601, 3) }
 /// The last Online turn the window names a soft city on.
-pub(crate) const EDGE_LAST_TURN: u32 = 55;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_LAST_TURN() -> u32 { crate::ai::knobs::u(560, 55) }
 /// The last Online turn a city named by [`EDGE_LAST_TURN`] is mustered on
 /// and declared on, while it stays soft. Round 0 (16 paired worlds, the Iron
 /// waived): 13 worlds held 3-6 Legions by turn 44-55, none had three at the
 /// city when the window shut at turn 56.
-pub(crate) const EDGE_MUSTER_LAST_TURN: u32 = 70;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_MUSTER_LAST_TURN() -> u32 { crate::ai::knobs::u(563, 70) }
 /// Cities the seat holds before the window opens.
-pub(crate) const EDGE_MIN_CITIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_MIN_CITIES() -> usize { crate::ai::knobs::z(562, 2) }
 /// Edge units owned and queued that the window trains up to.
-pub(crate) const EDGE_FORCE_MAX: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_FORCE_MAX() -> usize { crate::ai::knobs::z(557, 6) }
 /// Edge units that must stand at the city before the declaration.
 pub(crate) const EDGE_MUSTER_BODIES: usize = 3;
 /// Health an edge unit at the city needs to count.
 pub(crate) const EDGE_MUSTER_HP: i32 = 70;
 /// Tiles from the city an edge unit counts at.
-pub(crate) const EDGE_MUSTER_TILES: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_MUSTER_TILES() -> i32 { crate::ai::knobs::i(564, 4) }
 /// The nearest stand the force takes before the war (inside it is the
 /// rival's ring of two, closed at peace).
-pub(crate) const EDGE_STAND_MIN_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_STAND_MIN_TILES() -> i32 { crate::ai::knobs::i(596, 3) }
 /// Turns within which the forecast must read the city taken.
-pub(crate) const EDGE_FORECAST_TURNS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_FORECAST_TURNS() -> usize { crate::ai::knobs::z(558, 4) }
 /// Tiles from one of our cities a resource source may lie and count.
-pub(crate) const EDGE_SOURCE_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_SOURCE_TILES() -> i32 { crate::ai::knobs::i(595, 3) }
 /// Tiles from the force the next city may stand after a capture.
-pub(crate) const EDGE_CONTINUE_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_CONTINUE_TILES() -> i32 { crate::ai::knobs::i(554, 8) }
 /// `edge-unit-opens-from-the-start`: the last Online turn a city is named
 /// on, and the last a muster may form by.
-pub(crate) const EDGE_START_NAME_TURN: u32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_START_NAME_TURN() -> u32 { crate::ai::knobs::u(598, 45) }
 /// See [`EDGE_START_NAME_TURN`].
-pub(crate) const EDGE_START_MUSTER_TURN: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_START_MUSTER_TURN() -> u32 { crate::ai::knobs::u(597, 60) }
 /// Declarations that never reached the board the window asks again.
-pub(crate) const EDGE_REDECLARE_MAX: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_REDECLARE_MAX() -> u32 { crate::ai::knobs::u(566, 3) }
 /// Health below which an edge unit beside the city does not strike it.
-pub(crate) const EDGE_STRIKE_MIN_HP: i32 = 35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_STRIKE_MIN_HP() -> i32 { crate::ai::knobs::i(600, 35) }
 /// War turns without a capture before peace is asked.
-pub(crate) const EDGE_WAR_PATIENCE: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_WAR_PATIENCE() -> u32 { crate::ai::knobs::u(604, 20) }
 /// Edge units below which the war asks for peace.
-pub(crate) const EDGE_FORCE_FLOOR: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_FORCE_FLOOR() -> usize { crate::ai::knobs::z(556, 2) }
 /// Version 2: the edge an unwalled named city may fall to and stay the
 /// target while fewer than [`EDGE_MUSTER_BODIES`] edge units are owned (live
 /// 205538Z: Mbamba went from +23 to +6 while the force was raised).
-pub(crate) const EDGE_UNWALLED_FLOOR: f64 = -4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_UNWALLED_FLOOR() -> f64 { crate::ai::knobs::f(603, -4.0) }
 /// Version 2: cities that train the edge unit at once once it is trainable:
 /// the capital and the two nearest the target.
-pub(crate) const EDGE_TRAINING_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_TRAINING_CITIES() -> usize { crate::ai::knobs::z(602, 3) }
 /// Version 2: edge units owned before the denouncement goes out, so its five
 /// turns run during the muster.
-pub(crate) const EDGE_DENOUNCE_BODIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_DENOUNCE_BODIES() -> usize { crate::ai::knobs::z(555, 1) }
 /// Version 2: an edge unit under this health heals before it marches (live
 /// 205538Z: the upgraded Warrior walked at 50 health from turn 36 to 48).
 pub(crate) const EDGE_HEAL_HP: i32 = EDGE_MUSTER_HP;
 /// Version 2: a wounded edge unit within this many tiles of a city of ours
 /// heals in that city.
-pub(crate) const EDGE_HEAL_CITY_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_HEAL_CITY_TILES() -> i32 { crate::ai::knobs::i(559, 2) }
 /// Version 2, `edge-unit-opens-from-the-start`: Online turns the resource
 /// check repeats after the revealing technology lands with no source in
 /// reach (live 205538Z: none at Bronze Working, turn 19; Iron in stock from
 /// about turn 23).
-pub(crate) const EDGE_START_RECHECK_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_START_RECHECK_TURNS() -> u32 { crate::ai::knobs::u(599, 10) }
 /// `edge-unit-rushes-from-the-capital`: strength the rush unit holds over
 /// the strongest land melee unit every seat trains with no technology (the
 /// Warrior, 20). A city with no stronger unit built defends at that less 10.
-pub(crate) const EDGE_RUSH_OVER_BASIC: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_OVER_BASIC() -> f64 { crate::ai::knobs::f(582, 8.0) }
 /// The rush: the edge over an unwalled city that names it. The capture
 /// forecast at the muster decides the declaration.
-pub(crate) const EDGE_RUSH_MIN: f64 = 0.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_MIN() -> f64 { crate::ai::knobs::f(580, 0.0) }
 /// The rush: turns of the unit's moves a city may lie from our nearest
 /// city, never under [`EDGE_REACH_TILES`] tiles nor over
 /// [`EDGE_RUSH_REACH_MAX`].
-pub(crate) const EDGE_RUSH_REACH_TURNS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_REACH_TURNS() -> i32 { crate::ai::knobs::i(586, 5) }
 /// See [`EDGE_RUSH_REACH_TURNS`].
-pub(crate) const EDGE_RUSH_REACH_MAX: i32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_REACH_MAX() -> i32 { crate::ai::knobs::i(585, 15) }
 /// The rush: edge units the capital trains before anything else once a
 /// rival major is met, and the force's size until a city is named.
 pub(crate) const EDGE_RUSH_FIRST: usize = EDGE_MUSTER_BODIES;
@@ -284,16 +342,22 @@ pub(crate) const EDGE_RUSH_FIRST: usize = EDGE_MUSTER_BODIES;
 /// Score pairs): 8 worlds met a rival by turn 17 and those named a city
 /// within reach; in the worlds that met none by then the third unit bought
 /// nothing and the first Settler came ten turns late.
-pub(crate) const EDGE_RUSH_FIRST_UNMET: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_FIRST_UNMET() -> usize { crate::ai::knobs::z(573, 2) }
 /// The rush: tiles from the force the next city may stand after a capture.
-pub(crate) const EDGE_RUSH_CONTINUE_TILES: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_CONTINUE_TILES() -> i32 { crate::ai::knobs::i(569, 12) }
 /// The rush: turns after its muster forms that the declaration waits for
 /// the mustered units to stand on their stands with a move left; past them
 /// it declares with as many that can move, wherever they stand. Live
 /// 101703Z: the muster formed at turn 31 at an empty city of defence 15,
 /// the declaration waited to turn 34 for the stands, a Scout had walked in
 /// by then, and one blow landed on the turn it declared all the same.
-pub(crate) const EDGE_RUSH_POSITION_TURNS: u32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_POSITION_TURNS() -> u32 { crate::ai::knobs::u(584, 1) }
 /// The rush musters this many edge units, not [`EDGE_MUSTER_BODIES`],
 /// against a city that defends at [`EDGE_RUSH_HARD_DEFENCE`] or more. Live
 /// 101703Z: three War-Carts declared on Esztergom (15, then 26 with a
@@ -301,31 +365,43 @@ pub(crate) const EDGE_RUSH_POSITION_TURNS: u32 = 1;
 /// War-Cart under 35 health does not strike), left the city at 55 of 200,
 /// and Hungary bought walls on the fourth war turn. Three more War-Carts
 /// were 9-12 tiles off.
-pub(crate) const EDGE_RUSH_HARD_BODIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_HARD_BODIES() -> usize { crate::ai::knobs::z(575, 4) }
 /// See [`EDGE_RUSH_HARD_BODIES`].
-pub(crate) const EDGE_RUSH_HARD_DEFENCE: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_HARD_DEFENCE() -> f64 { crate::ai::knobs::f(576, 15.0) }
 /// The rush: the nearest stand its force takes before the war, where the
 /// rival's border leaves one free (a young city owns only its first ring).
 /// From [`EDGE_STAND_MIN_TILES`] the War-Cart spent the declaration turn
 /// walking: round 3 struck no blow on the turn it declared in 11 of 11
 /// wars, and the chairs raised walls one to four turns later.
-pub(crate) const EDGE_RUSH_STAND_MIN_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_STAND_MIN_TILES() -> i32 { crate::ai::knobs::i(590, 2) }
 /// The rush: edge units that scout while no city is named. The others are
 /// the unit pass's (the camps, the escorts, the capital's defence): round 2
 /// sent every one out, and in the worlds that named no city the capital sat
 /// under barbarian pressure and held its Settlers back (one city at turn 50
 /// against three).
-pub(crate) const EDGE_RUSH_SCOUTS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_SCOUTS() -> usize { crate::ai::knobs::z(588, 2) }
 /// The rush: an unexplored tile this near a rival's border we have seen is
 /// scouted first (the city stands beside its border).
-pub(crate) const EDGE_RUSH_BORDER_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_BORDER_TILES() -> i32 { crate::ai::knobs::i(568, 3) }
 /// The rush: tiles from the capital its scouts explore. The naming reach is
 /// the unit's ([`edge_rush_reach`]); the scouts stay nearer, so the force is
 /// home when a city is named. Live 094137Z (Gilgamesh, Deity): Porto was
 /// founded four tiles from the capital at turn 22 with two of the three
 /// War-Carts 15-17 tiles off; the third stood beside it at turn 31, behind
 /// two Warriors, a Slinger and a Scout.
-pub(crate) const EDGE_RUSH_SCOUT_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_SCOUT_TILES() -> i32 { crate::ai::knobs::i(589, 8) }
 /// The rush: turns the capture forecast is read over at the muster
 /// ([`EDGE_FORECAST_TURNS`] for the base rule). Live 094137Z: four
 /// War-Carts stood two tiles from an unwalled Porto (defence 25-27) from
@@ -333,17 +409,23 @@ pub(crate) const EDGE_RUSH_SCOUT_TILES: i32 = 8;
 /// while the same boards read 53%, 83% and 50% within eight turns (three
 /// rival soldiers held the stands beside the city, so the first blows
 /// landed on turn two or three).
-pub(crate) const EDGE_RUSH_FORECAST_TURNS: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_FORECAST_TURNS() -> usize { crate::ai::knobs::z(574, 8) }
 /// The rush: the last Online turn it names a city on
 /// ([`EDGE_START_NAME_TURN`] for the opening from the start). Past it with
 /// none named the rush stands down and the capital has its builds back.
-pub(crate) const EDGE_RUSH_NAME_TURN: u32 = 32;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_NAME_TURN() -> u32 { crate::ai::knobs::u(581, 32) }
 /// The rush names a city only when its force can stand there by this Online
 /// turn, at [`EDGE_RUSH_TILES_PER_TURN`]. Live 094903Z (Gilgamesh, Deity,
 /// Score seat): Đồng Hới was named at turn 27, 14 tiles off, four more
 /// War-Carts were trained for it, and it stood walled at turn 34 with the
 /// nearest of them six tiles away.
-pub(crate) const EDGE_RUSH_ARRIVE_BY: u32 = 34;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_ARRIVE_BY() -> u32 { crate::ai::knobs::u(567, 34) }
 /// The rush names a rival city that is not its owner's capital only this
 /// near a city of ours: past it no citizen of ours presses on the city, and
 /// it leaves on Loyalty within a few turns of its capture. Live 100810Z
@@ -351,26 +433,38 @@ pub(crate) const EDGE_RUSH_ARRIVE_BY: u32 = 34;
 /// Georgia's, was taken at turn 28 at Loyalty 50, lost 10-13 a turn with a
 /// unit inside it, and became a Free City at turn 33; four of six War-Carts
 /// died around it. A capital carries its own citizens' pressure.
-pub(crate) const EDGE_RUSH_LOYAL_TILES: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_LOYAL_TILES() -> i32 { crate::ai::knobs::i(579, 9) }
 /// Tiles a turn the force covers on its march (live 094137Z: a War-Cart
 /// came 14 tiles in nine turns over hills, jungle and rivers).
-pub(crate) const EDGE_RUSH_TILES_PER_TURN: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_TILES_PER_TURN() -> f64 { crate::ai::knobs::f(593, 1.5) }
 /// The rush names the city with the lowest march: its tiles from our
 /// nearest city, less its edge over this (a city this much softer is worth
 /// one more tile).
-pub(crate) const EDGE_RUSH_EDGE_PER_TILE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_EDGE_PER_TILE() -> f64 { crate::ai::knobs::f(571, 2.0) }
 /// The rush: war turns without a capture before it stops (the base window
 /// waits [`EDGE_WAR_PATIENCE`]). Round 1 (24 Sumeria pairs): the one capture
 /// came on war turn 4; the ten assaults that took nothing fought 16-20 turns
 /// and lost 9 more units a game than the control.
-pub(crate) const EDGE_RUSH_WAR_PATIENCE: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_WAR_PATIENCE() -> u32 { crate::ai::knobs::u(594, 10) }
 /// The rush stops when the at-war capture forecast (`assault_forecast`,
 /// P(capture within its 12 turns)) reads under this on
 /// [`EDGE_RUSH_STOP_STREAK`] war turns running. Under 20% the forecast is
 /// right (4% taken on 1,200 posed sieges, `docs/ASSAULT_FORECAST.md`).
-pub(crate) const EDGE_RUSH_STOP_P: f32 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_STOP_P() -> f32 { crate::ai::knobs::f32k(591, 0.2) }
 /// See [`EDGE_RUSH_STOP_P`].
-pub(crate) const EDGE_RUSH_STOP_STREAK: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_STOP_STREAK() -> u32 { crate::ai::knobs::u(592, 2) }
 /// The rush: turns after a capture the force holds the city it took,
 /// heals, and reads the owner's next city again each turn, before the
 /// window closes. Round 6 (24 Sumeria Score pairs): seven worlds took a
@@ -378,26 +472,40 @@ pub(crate) const EDGE_RUSH_STOP_STREAK: u32 = 2;
 /// survivors called home the rival took most of them back by turn 40, and
 /// the seat ended behind the control (score 0.33 of the best rival's
 /// against 0.37).
-pub(crate) const EDGE_RUSH_REGROUP_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_REGROUP_TURNS() -> u32 { crate::ai::knobs::u(587, 20) }
 /// The rush holding a city: a Score seat asks the rival for peace this
 /// often while no next city reads taken (the host refuses a peace for the
 /// first ten turns of a war).
-pub(crate) const EDGE_RUSH_PEACE_EVERY: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_PEACE_EVERY() -> u32 { crate::ai::knobs::u(583, 3) }
 /// The rush goes on to a city the at-war forecast reads taken within this
 /// many turns, with the force where it stands and at the health it has.
-pub(crate) const EDGE_RUSH_CONTINUE_TURNS: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_CONTINUE_TURNS() -> usize { crate::ai::knobs::z(570, 6) }
 /// The rush: health at which an edge unit that cannot reach the city this
 /// turn strikes a hostile soldier beside it (under it, it holds).
-pub(crate) const EDGE_RUSH_ENGAGE_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_ENGAGE_HP() -> i32 { crate::ai::knobs::i(572, 50) }
 /// The rush is over: for this many turns its surviving edge units walk back
 /// to our cities, so a rush that took nothing does not leave the seat
 /// without defenders (live 2026-11-15: Deity rivals declared joint wars on a
 /// seat at 317 military against their 950-1,022).
-pub(crate) const EDGE_RUSH_HOME_TURNS: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_HOME_TURNS() -> u32 { crate::ai::knobs::u(578, 8) }
 /// An edge unit this near a city of ours is home.
-pub(crate) const EDGE_RUSH_HOME_TILES: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EDGE_RUSH_HOME_TILES() -> i32 { crate::ai::knobs::i(577, 2) }
 /// Builders walk this far to a source.
-const EDGE_BUILDER_STEPS: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EDGE_BUILDER_STEPS() -> usize { crate::ai::knobs::z(552, 8) }
 /// Every line's detail starts with this.
 const TAG: &str = "edge-unit-takes-the-soft-city";
 
@@ -570,7 +678,7 @@ pub(crate) fn edge_candidate(g: &Game, pid: usize, unit: Name) -> Option<EdgeUni
         .tech
         .map(|tech| missing_techs(g, pid, tech))
         .unwrap_or_default();
-    if missing.len() > EDGE_TECHS_AHEAD || (missing.is_empty() && g.unit_is_obsolete(pid, unit)) {
+    if missing.len() > EDGE_TECHS_AHEAD() || (missing.is_empty() && g.unit_is_obsolete(pid, unit)) {
         return None;
     }
     Some(EdgeUnit {
@@ -644,7 +752,7 @@ pub(crate) fn edge_basic_strength(g: &Game) -> f64 {
 /// Rome has none (the Legion is three technologies and Iron away), nor Gaul
 /// (the Gaesatae fights at the Warrior's 20).
 pub(crate) fn edge_rush_unit(g: &Game, pid: usize) -> Option<EdgeUnit> {
-    let floor = edge_basic_strength(g) + EDGE_RUSH_OVER_BASIC;
+    let floor = edge_basic_strength(g) + EDGE_RUSH_OVER_BASIC();
     let mut best: Option<(EdgeUnit, f64)> = None;
     for (name, spec) in g.rules.units.iter() {
         if spec.unique_to.is_none()
@@ -680,8 +788,8 @@ pub(crate) fn edge_rush_unit(g: &Game, pid: usize) -> Option<EdgeUnit> {
 /// three moves: 15; the Eagle Warrior's two: 10).
 pub(crate) fn edge_rush_reach(g: &Game, unit: Name) -> i32 {
     let moves = g.rules.units.get(&unit).map_or(2.0, |spec| spec.moves);
-    ((moves * EDGE_RUSH_REACH_TURNS as f64).round() as i32)
-        .clamp(EDGE_REACH_TILES, EDGE_RUSH_REACH_MAX)
+    ((moves * EDGE_RUSH_REACH_TURNS() as f64).round() as i32)
+        .kclamp(EDGE_REACH_TILES(), EDGE_RUSH_REACH_MAX())
 }
 
 /// The strategic resource `unit` costs to train, and how much.
@@ -711,7 +819,7 @@ pub(crate) fn edge_sources(g: &Game, pid: usize, resource: Name) -> Vec<(Pos, bo
     for cid in g.player_city_ids(pid) {
         let city = &g.cities[&cid];
         let tiles = g
-            .wdisk(city.pos, EDGE_SOURCE_TILES)
+            .wdisk(city.pos, EDGE_SOURCE_TILES())
             .into_iter()
             .chain(city.owned_tiles.iter().copied());
         for pos in tiles {
@@ -951,33 +1059,33 @@ impl AdvancedAi {
         reach: i32,
     ) -> Option<SoftCity> {
         let mut best: Option<SoftCity> = None;
-        let arrive_by = harvest_floor(g, EDGE_RUSH_ARRIVE_BY);
+        let arrive_by = harvest_floor(g, EDGE_RUSH_ARRIVE_BY());
         let capital_first = self.victory_target == Some(VictoryTarget::Domination);
         let is_capital = |cid: u32| g.cities.get(&cid).is_some_and(|city| city.is_capital);
         for city in g.cities.values() {
             let Some(soft) = self.edge_read_city(g, pid, strength, city.id, from, reach) else {
                 continue;
             };
-            let floor = if soft.walls { EDGE_MIN } else { EDGE_RUSH_MIN };
+            let floor = if soft.walls { EDGE_MIN() } else { EDGE_RUSH_MIN() };
             if soft.edge + 1e-9 < floor {
                 continue;
             }
             // A city our citizens do not press on is not held once taken.
-            if !city.is_capital && soft.tiles > EDGE_RUSH_LOYAL_TILES {
+            if !city.is_capital && soft.tiles > EDGE_RUSH_LOYAL_TILES() {
                 continue;
             }
             // A city the force cannot stand at in time is not named: it is
             // walled or garrisoned by the turn the march ends.
-            let march = (f64::from(soft.tiles) / EDGE_RUSH_TILES_PER_TURN).ceil() as u32;
+            let march = (f64::from(soft.tiles) / EDGE_RUSH_TILES_PER_TURN()).ceil() as u32;
             if g.turn.saturating_add(march) > arrive_by {
                 continue;
             }
-            let easy = |soft: &SoftCity| soft.edge + 1e-9 >= EDGE_MIN;
+            let easy = |soft: &SoftCity| soft.edge + 1e-9 >= EDGE_MIN();
             // Under the base edge the march decides, not the edge alone
             // (live 094137Z: Biruta at +5 and 15 tiles was named over Porto
             // at +3 and 4 tiles, with four War-Carts standing at Porto).
             let march =
-                |soft: &SoftCity| f64::from(soft.tiles) - soft.edge / EDGE_RUSH_EDGE_PER_TILE;
+                |soft: &SoftCity| f64::from(soft.tiles) - soft.edge / EDGE_RUSH_EDGE_PER_TILE();
             let better = best.as_ref().is_none_or(|held| {
                 if capital_first && city.is_capital != is_capital(held.city) {
                     return city.is_capital;
@@ -1035,7 +1143,7 @@ impl AdvancedAi {
         }
         match item {
             Item::Unit { unit } if *unit == "settler" => {
-                g.cities[&cid].is_capital && g.player_city_ids(pid).len() >= EDGE_MIN_CITIES
+                g.cities[&cid].is_capital && g.player_city_ids(pid).len() >= EDGE_MIN_CITIES()
             }
             Item::Unit { unit } => matches!(unit.as_str(), "builder" | "scout" | "trader"),
             Item::Building { building } => !g.rules.is_wall(*building),
@@ -1067,7 +1175,7 @@ impl AdvancedAi {
                     && board.unit_ids_at(pos).iter().all(|uid| units.contains(uid))
             };
         let mut spots: Vec<Pos> = Vec::new();
-        for ring in 1..=EDGE_STAND_MIN_TILES {
+        for ring in 1..=EDGE_STAND_MIN_TILES() {
             let mut tiles = board.wring(center, ring);
             tiles.sort_unstable();
             spots.extend(tiles.into_iter().filter(|pos| free(&board, *pos)));
@@ -1081,8 +1189,8 @@ impl AdvancedAi {
         let city = &board.cities[&cid];
         let walls = board.city_max_wall_hp(city).max(city.wall_hp);
         Some((
-            forecast.calibrated_within(EDGE_FORECAST_TURNS, walls),
-            forecast.within(EDGE_FORECAST_TURNS),
+            forecast.calibrated_within(EDGE_FORECAST_TURNS(), walls),
+            forecast.within(EDGE_FORECAST_TURNS()),
         ))
     }
 
@@ -1113,10 +1221,10 @@ impl AdvancedAi {
                 soft.edge,
                 owned.len(),
                 EDGE_MUSTER_BODIES,
-                EDGE_UNWALLED_FLOOR,
+                EDGE_UNWALLED_FLOOR(),
                 EDGE_MUSTER_BODIES
             );
-            return if soft.edge + 1e-9 >= EDGE_UNWALLED_FLOOR {
+            return if soft.edge + 1e-9 >= EDGE_UNWALLED_FLOOR() {
                 Ok(("edge", line))
             } else {
                 Err(line)
@@ -1134,13 +1242,13 @@ impl AdvancedAi {
             soft.edge,
             owned.len(),
             chance * 100.0,
-            EDGE_FORECAST_TURNS,
+            EDGE_FORECAST_TURNS(),
             raw * 100.0
         );
-        if chance >= DECLARE_P {
+        if chance >= DECLARE_P() {
             Ok(("forecast", line))
         } else {
-            Err(format!("{line}, short of {:.0}%", DECLARE_P * 100.0))
+            Err(format!("{line}, short of {:.0}%", DECLARE_P() * 100.0))
         }
     }
 
@@ -1210,7 +1318,7 @@ impl AdvancedAi {
                     .iter()
                     .copied()
                     .min_by_key(|pos| (g.wdist(body.pos, *pos), *pos))?;
-                (g.wdist(body.pos, home) > EDGE_RUSH_HOME_TILES).then_some((uid, home))
+                (g.wdist(body.pos, home) > EDGE_RUSH_HOME_TILES()).then_some((uid, home))
             })
             .collect();
         if g.turn == since && !away.is_empty() {
@@ -1218,16 +1326,16 @@ impl AdvancedAi {
             think!(self.journal(), Military, Decision,
                    "Edge unit survivors come home";
                    "{TAG}: home: the rush is over; {} {} walk back to our cities until turn {}",
-                   away.len(), plain(unit.as_str()), since + EDGE_RUSH_HOME_TURNS);
+                   away.len(), plain(unit.as_str()), since + EDGE_RUSH_HOME_TURNS());
         }
         for (uid, home) in away {
-            let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
+            let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES()).into_iter().collect();
             let _ = self.edge_rush_march(g, pid, uid, &goals, None);
             for _ in 0..6 {
                 let Some(body) = g.units.get(&uid) else {
                     break;
                 };
-                if body.moves_left <= 0.0 || g.wdist(body.pos, home) <= EDGE_RUSH_HOME_TILES {
+                if body.moves_left <= 0.0 || g.wdist(body.pos, home) <= EDGE_RUSH_HOME_TILES() {
                     break;
                 }
                 let Some(next) = g
@@ -1268,7 +1376,7 @@ impl AdvancedAi {
             }
         }
         if let (true, Some(since), Some(unit)) = (window.spent, window.rush_home, window.unit) {
-            if g.turn < since + EDGE_RUSH_HOME_TURNS {
+            if g.turn < since + EDGE_RUSH_HOME_TURNS() {
                 self.edge_rush_walk_home(g, pid, unit, since);
             }
         }
@@ -1314,7 +1422,7 @@ impl AdvancedAi {
                        "Edge unit rush from the capital: {}", plain(edge.unit.as_str());
                        "{TAG}: rush: {} ({:.0}) is trainable from turn {} with no technology and no resource, {:+.0} over the basic melee unit; the capital trains {} before anything else ({} once a rival is met), they scout, and an unwalled rival city within {} tiles is named from one city",
                        plain(edge.unit.as_str()), edge.strength, g.turn,
-                       edge.strength - edge_basic_strength(g), EDGE_RUSH_FIRST_UNMET,
+                       edge.strength - edge_basic_strength(g), EDGE_RUSH_FIRST_UNMET(),
                        EDGE_RUSH_FIRST, reach);
             } else {
                 // The rush flag alone and nothing to rush with: the window
@@ -1323,7 +1431,7 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                        "Edge unit rush: no unit";
                        "{TAG}: rush: no unique land melee unit of {} is trainable from the start with no resource at {:.0} or better; nothing runs",
-                       g.players[pid].civ, edge_basic_strength(g) + EDGE_RUSH_OVER_BASIC);
+                       g.players[pid].civ, edge_basic_strength(g) + EDGE_RUSH_OVER_BASIC());
                 return;
             }
         }
@@ -1356,14 +1464,14 @@ impl AdvancedAi {
         let reach = if rush {
             edge_rush_reach(g, edge.unit)
         } else {
-            EDGE_REACH_TILES
+            EDGE_REACH_TILES()
         };
         let (name_by, muster_by) = if rush {
-            (EDGE_RUSH_NAME_TURN, EDGE_START_MUSTER_TURN)
+            (EDGE_RUSH_NAME_TURN(), EDGE_START_MUSTER_TURN())
         } else if start {
-            (EDGE_START_NAME_TURN, EDGE_START_MUSTER_TURN)
+            (EDGE_START_NAME_TURN(), EDGE_START_MUSTER_TURN())
         } else {
-            (EDGE_LAST_TURN, EDGE_MUSTER_LAST_TURN)
+            (EDGE_LAST_TURN(), EDGE_MUSTER_LAST_TURN())
         };
         let naming_last = harvest_floor(g, name_by);
         let muster_last = harvest_floor(g, muster_by);
@@ -1407,7 +1515,7 @@ impl AdvancedAi {
             .map(|cid| g.cities[&cid].pos)
             .collect();
         // The rush names its city from the capital alone.
-        let min_cities = if rush { 1 } else { EDGE_MIN_CITIES };
+        let min_cities = if rush { 1 } else { EDGE_MIN_CITIES() };
         if ours.len() < min_cities {
             self.edge_wait(
                 window,
@@ -1437,7 +1545,7 @@ impl AdvancedAi {
             None => None,
             Some(cid) => {
                 match self.edge_read_city(g, pid, edge.strength, cid, &ours, reach) {
-                    Some(soft) if soft.edge + 1e-9 >= EDGE_MIN => {
+                    Some(soft) if soft.edge + 1e-9 >= EDGE_MIN() => {
                         window.kept = None;
                         Some(soft)
                     }
@@ -1456,12 +1564,12 @@ impl AdvancedAi {
                         let mustered = window.mustered.is_some()
                             && Self::edge_bodies_near(g, pid, edge.unit, g.cities[&cid].pos)
                                 >= EDGE_MUSTER_BODIES;
-                        if soft.edge + 1e-9 >= EDGE_UNWALLED_FLOOR || mustered {
+                        if soft.edge + 1e-9 >= EDGE_UNWALLED_FLOOR() || mustered {
                             Some(soft)
                         } else {
                             lapsed = Some(format!(
                                 "{} unwalled at defence {:.0}, edge {:+.0}, under the rush's floor of {:+.0}",
-                                g.cities[&cid].name, soft.defence, soft.edge, EDGE_UNWALLED_FLOOR
+                                g.cities[&cid].name, soft.defence, soft.edge, EDGE_UNWALLED_FLOOR()
                             ));
                             None
                         }
@@ -1487,7 +1595,7 @@ impl AdvancedAi {
                     Some(soft) => {
                         lapsed = Some(format!(
                             "{} walled at defence {:.0}, edge {:+.0}, under {:+.0}",
-                            g.cities[&cid].name, soft.defence, soft.edge, EDGE_MIN
+                            g.cities[&cid].name, soft.defence, soft.edge, EDGE_MIN()
                         ));
                         None
                     }
@@ -1540,9 +1648,9 @@ impl AdvancedAi {
                             g,
                             pid,
                             edge.strength,
-                            EDGE_MIN,
+                            EDGE_MIN(),
                             &ours,
-                            EDGE_REACH_TILES,
+                            EDGE_REACH_TILES(),
                             None,
                         )
                     }
@@ -1593,7 +1701,7 @@ impl AdvancedAi {
                                 format!(
                                     "no {} source visible inside our borders or within {} tiles of a city of ours",
                                     plain(res.as_str()),
-                                    EDGE_SOURCE_TILES
+                                    EDGE_SOURCE_TILES()
                                 ),
                             );
                             return;
@@ -1645,7 +1753,7 @@ impl AdvancedAi {
             think!(self.journal(), Military, Decision,
                    "Edge unit force: {} owned, {} queued", force.0, force.1;
                    "{TAG}: force: {} {} owned and {} queued of {}",
-                   force.0, plain(edge.unit.as_str()), force.1, EDGE_FORCE_MAX);
+                   force.0, plain(edge.unit.as_str()), force.1, EDGE_FORCE_MAX());
         }
         if edge.missing.is_empty() {
             self.edge_muster(g, pid, window, &soft, edge.unit);
@@ -1726,7 +1834,7 @@ impl AdvancedAi {
             window.start_supplied = false;
             let first = window.recheck_since.is_none();
             let since = *window.recheck_since.get_or_insert(g.turn);
-            let until = since + harvest_floor(g, EDGE_START_RECHECK_TURNS);
+            let until = since + harvest_floor(g, EDGE_START_RECHECK_TURNS());
             if g.turn < until {
                 if first {
                     Self::edge_count(g, pid, "start_recheck");
@@ -1812,7 +1920,7 @@ impl AdvancedAi {
     /// [`EDGE_RUSH_FIRST_UNMET`] with none.
     fn edge_rush_cap(g: &Game, pid: usize, named: bool) -> usize {
         if named {
-            return EDGE_FORCE_MAX;
+            return EDGE_FORCE_MAX();
         }
         let met = g.players.iter().any(|player| {
             player.id != pid && player.alive && player.is_major() && g.has_met(pid, player.id)
@@ -1820,7 +1928,7 @@ impl AdvancedAi {
         if met {
             EDGE_RUSH_FIRST
         } else {
-            EDGE_RUSH_FIRST_UNMET
+            EDGE_RUSH_FIRST_UNMET()
         }
     }
 
@@ -1850,7 +1958,7 @@ impl AdvancedAi {
             .as_ref()
             .map_or(g.cities[&capital].pos, |target| target.pos);
         let item = Item::Unit { unit };
-        Self::edge_training_cities(g, pid, anchor, EDGE_TRAINING_CITIES)
+        Self::edge_training_cities(g, pid, anchor, EDGE_TRAINING_CITIES())
             .into_iter()
             .filter(|cid| !g.purchase_is_blocked(*cid, &item))
             .filter_map(|cid| {
@@ -1933,7 +2041,7 @@ impl AdvancedAi {
             .iter()
             .copied()
             .filter(|pos| {
-                g.wdisk(*pos, EDGE_RUSH_BORDER_TILES)
+                g.wdisk(*pos, EDGE_RUSH_BORDER_TILES())
                     .into_iter()
                     .any(rival_border)
             })
@@ -1979,21 +2087,21 @@ impl AdvancedAi {
                     && !g.is_embarked(body)
                     && body.hp as f64 > withdraw
             })
-            .take(EDGE_RUSH_SCOUTS)
+            .take(EDGE_RUSH_SCOUTS())
             .collect();
         if scouts.is_empty() {
             return;
         }
         // The scouts stay nearer than the naming reach, so the force is home
         // when a city is named.
-        let roam = reach.min(EDGE_RUSH_SCOUT_TILES);
+        let roam = reach.min(EDGE_RUSH_SCOUT_TILES());
         if !window.rush_scouting {
             window.rush_scouting = true;
             Self::edge_count(g, pid, "scouting");
             think!(self.journal(), Military, Decision,
                    "Edge unit scouts for a soft city";
                    "{TAG}: scouting: no rival city is known within {reach} tiles of the capital; up to {} {} explore within {roam} tiles of it until one is",
-                   EDGE_RUSH_SCOUTS, plain(unit.as_str());
+                   EDGE_RUSH_SCOUTS(), plain(unit.as_str());
                    home);
         }
         for uid in scouts {
@@ -2069,7 +2177,7 @@ impl AdvancedAi {
             .collect();
         for cid in cities {
             let Some(soft) =
-                self.edge_read_city(g, pid, strength, cid, &from, EDGE_RUSH_CONTINUE_TILES)
+                self.edge_read_city(g, pid, strength, cid, &from, EDGE_RUSH_CONTINUE_TILES())
             else {
                 continue;
             };
@@ -2078,8 +2186,8 @@ impl AdvancedAi {
             };
             let city = &g.cities[&cid];
             let walls = g.city_max_wall_hp(city).max(city.wall_hp);
-            let chance = forecast.calibrated_within(EDGE_RUSH_CONTINUE_TURNS, walls);
-            if chance < DECLARE_P {
+            let chance = forecast.calibrated_within(EDGE_RUSH_CONTINUE_TURNS(), walls);
+            if chance < DECLARE_P() {
                 continue;
             }
             let better = best.as_ref().is_none_or(|(held, read)| {
@@ -2200,7 +2308,7 @@ impl AdvancedAi {
                 .map_or(0.0, |(_, price)| price);
         }
         let (owned, queued) = Self::edge_force(g, pid, unit);
-        let room = EDGE_FORCE_MAX
+        let room = EDGE_FORCE_MAX()
             .saturating_sub(owned + queued)
             .min(EDGE_MUSTER_BODIES);
         if room == 0 {
@@ -2236,15 +2344,15 @@ impl AdvancedAi {
     /// stand is left 3-4 tiles from `city` (the ring the walk falls back
     /// to).
     fn edge_muster_reach(g: &Game, pid: usize, city: Pos) -> i32 {
-        let open = (EDGE_STAND_MIN_TILES..=EDGE_MUSTER_TILES).any(|tiles| {
+        let open = (EDGE_STAND_MIN_TILES()..=EDGE_MUSTER_TILES()).any(|tiles| {
             g.wring(city, tiles)
                 .into_iter()
                 .any(|pos| edge_stand(g, pid, None, pos))
         });
         if open {
-            EDGE_MUSTER_TILES
+            EDGE_MUSTER_TILES()
         } else {
-            EDGE_MUSTER_TILES + 2
+            EDGE_MUSTER_TILES() + 2
         }
     }
 
@@ -2410,7 +2518,7 @@ impl AdvancedAi {
                 let body = &g.units[uid];
                 body.kind == unit
                     && !g.is_embarked(body)
-                    && g.wdist(body.pos, city) <= EDGE_MUSTER_TILES + 2
+                    && g.wdist(body.pos, city) <= EDGE_MUSTER_TILES() + 2
             })
             .count()
     }
@@ -2438,7 +2546,7 @@ impl AdvancedAi {
         if body.moves_left <= 0.0 {
             return;
         }
-        let near = g.wdist(body.pos, city) <= EDGE_MUSTER_TILES + 2;
+        let near = g.wdist(body.pos, city) <= EDGE_MUSTER_TILES() + 2;
         if !walked && !near {
             let home = g
                 .player_city_ids(pid)
@@ -2446,13 +2554,13 @@ impl AdvancedAi {
                 .map(|cid| g.cities[&cid].pos)
                 .min_by_key(|pos| (g.wdist(*pos, city), *pos));
             if let Some(home) = home {
-                let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES).into_iter().collect();
+                let goals: HashSet<Pos> = g.wdisk(home, EDGE_RUSH_HOME_TILES()).into_iter().collect();
                 walked = self.edge_rush_march(g, pid, uid, &goals, None);
                 for _ in 0..6 {
                     let Some(body) = g.units.get(&uid) else {
                         break;
                     };
-                    if body.moves_left <= 0.0 || g.wdist(body.pos, home) <= EDGE_RUSH_HOME_TILES {
+                    if body.moves_left <= 0.0 || g.wdist(body.pos, home) <= EDGE_RUSH_HOME_TILES() {
                         break;
                     }
                     let stepped = g
@@ -2503,7 +2611,7 @@ impl AdvancedAi {
                 .collect()
         };
         if close {
-            for ring in EDGE_RUSH_STAND_MIN_TILES..=EDGE_MUSTER_TILES {
+            for ring in EDGE_RUSH_STAND_MIN_TILES()..=EDGE_MUSTER_TILES() {
                 let goals = stands(ring, ring);
                 if goals.contains(&here)
                     || (!goals.is_empty() && g.route_step_to_any(uid, &goals).is_some())
@@ -2512,12 +2620,12 @@ impl AdvancedAi {
                 }
             }
         } else {
-            let goals = stands(EDGE_STAND_MIN_TILES, EDGE_MUSTER_TILES);
+            let goals = stands(EDGE_STAND_MIN_TILES(), EDGE_MUSTER_TILES());
             if !goals.is_empty() {
                 return goals;
             }
         }
-        stands(EDGE_STAND_MIN_TILES, EDGE_MUSTER_TILES + 2)
+        stands(EDGE_STAND_MIN_TILES(), EDGE_MUSTER_TILES() + 2)
     }
 
     /// One step of a force body toward a free stand
@@ -2567,7 +2675,7 @@ impl AdvancedAi {
         let haven = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|cid| g.wdist(g.cities[cid].pos, here) <= EDGE_HEAL_CITY_TILES)
+            .filter(|cid| g.wdist(g.cities[cid].pos, here) <= EDGE_HEAL_CITY_TILES())
             .min_by_key(|cid| (g.wdist(g.cities[cid].pos, here), *cid));
         if let Some(cid) = haven {
             let city = g.cities[&cid].pos;
@@ -2652,7 +2760,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| g.units[uid].kind == unit)
             .count()
-            >= EDGE_DENOUNCE_BODIES;
+            >= EDGE_DENOUNCE_BODIES();
         let denounced = g.players[pid]
             .denounced_until
             .get(&soft.rival)
@@ -2672,8 +2780,8 @@ impl AdvancedAi {
         // counted).
         let reach = Self::edge_muster_reach(g, pid, city_pos);
         // The rush wants one more body against a city that defends.
-        let need = if window.rushing() && soft.defence + 1e-9 >= EDGE_RUSH_HARD_DEFENCE {
-            EDGE_RUSH_HARD_BODIES
+        let need = if window.rushing() && soft.defence + 1e-9 >= EDGE_RUSH_HARD_DEFENCE() {
+            EDGE_RUSH_HARD_BODIES()
         } else {
             EDGE_MUSTER_BODIES
         };
@@ -2779,13 +2887,13 @@ impl AdvancedAi {
         // The rush reads the capture over more turns: rival soldiers on the
         // stands beside the city put the first blows a turn or two later.
         let horizon = if window.rushing() {
-            EDGE_RUSH_FORECAST_TURNS
+            EDGE_RUSH_FORECAST_TURNS()
         } else {
-            EDGE_FORECAST_TURNS
+            EDGE_FORECAST_TURNS()
         };
         let chance = forecast.calibrated_within(horizon, walls);
         let raw = forecast.within(horizon);
-        if chance < DECLARE_P {
+        if chance < DECLARE_P() {
             let why = format!(
                 "{bodies} at {} with {} in the pool; the forecast reads {:.0}% within {} turns (raw {:.0}%, {:.0}% within {}), short of {}",
                 city.name,
@@ -2849,7 +2957,7 @@ impl AdvancedAi {
                 .count();
             let waited = window
                 .mustered
-                .is_some_and(|since| g.turn >= since + EDGE_RUSH_POSITION_TURNS);
+                .is_some_and(|since| g.turn >= since + EDGE_RUSH_POSITION_TURNS());
             if movers < need && !(waited && able.len() >= need) {
                 let why = format!(
                     "the forecast reads {:.0}% at {name}; {movers} of the {bodies} {} there stand on their stand with their moves unspent, so the declaration waits for the turn {need} do",
@@ -2983,7 +3091,7 @@ impl AdvancedAi {
                     && ((war.aggressor == pid && war.defender == rival)
                         || (war.aggressor == rival && war.defender == pid))
             });
-            if !began && window.redeclared < EDGE_REDECLARE_MAX {
+            if !began && window.redeclared < EDGE_REDECLARE_MAX() {
                 window.redeclared += 1;
                 window.declared = None;
                 window.held = None;
@@ -2991,7 +3099,7 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Strategy,
                        "Edge unit declaration did not reach the board";
                        "{TAG}: hold: the declaration of turn {declared} on {} is not on the board; asking again ({} of {})",
-                       target.owner_civ, window.redeclared, EDGE_REDECLARE_MAX);
+                       target.owner_civ, window.redeclared, EDGE_REDECLARE_MAX());
                 self.plan = None;
                 return;
             }
@@ -3030,16 +3138,16 @@ impl AdvancedAi {
                 .turn
                 .saturating_sub(window.last_capture.unwrap_or(declared));
             let patience = if rush {
-                EDGE_RUSH_WAR_PATIENCE
+                EDGE_RUSH_WAR_PATIENCE()
             } else {
-                EDGE_WAR_PATIENCE
+                EDGE_WAR_PATIENCE()
             };
             if since >= patience {
                 let why = format!("{since} war turns without a capture at {name}");
                 self.edge_sue(g, pid, window, rival, &why);
                 return;
             }
-            if force.len() + coming < EDGE_FORCE_FLOOR {
+            if force.len() + coming < EDGE_FORCE_FLOOR() {
                 let why = format!("{} {} left", force.len(), plain(unit.as_str()));
                 self.edge_sue(g, pid, window, rival, &why);
                 return;
@@ -3053,12 +3161,12 @@ impl AdvancedAi {
                     let p = forecast.p();
                     // A low reading while most of the force is still on the
                     // march is about the march, not the city.
-                    if p < EDGE_RUSH_STOP_P && forecast.gathered() {
+                    if p < EDGE_RUSH_STOP_P() && forecast.gathered() {
                         window.rush_hopeless += 1;
-                    } else if p >= EDGE_RUSH_STOP_P {
+                    } else if p >= EDGE_RUSH_STOP_P() {
                         window.rush_hopeless = 0;
                     }
-                    if window.rush_hopeless >= EDGE_RUSH_STOP_STREAK {
+                    if window.rush_hopeless >= EDGE_RUSH_STOP_STREAK() {
                         let (health, walls) = g
                             .cities
                             .get(&target.city)
@@ -3105,14 +3213,14 @@ impl AdvancedAi {
                     .filter(|uid| {
                         g.units
                             .get(uid)
-                            .is_some_and(|body| g.wdist(body.pos, target.pos) <= EDGE_MUSTER_TILES)
+                            .is_some_and(|body| g.wdist(body.pos, target.pos) <= EDGE_MUSTER_TILES())
                     })
                     .count();
                 think!(self.journal(), Military, Decision,
                        "Edge unit siege at {}", name;
                        "{TAG}: siege: {} health {} walls {}; {} {} beside it, {} within {}, war turn {}",
                        name, city.hp, city.wall_hp, beside, plain(unit.as_str()), close,
-                       EDGE_MUSTER_TILES, g.turn.saturating_sub(declared);
+                       EDGE_MUSTER_TILES(), g.turn.saturating_sub(declared);
                        target.pos);
             }
             window.target = Some(target);
@@ -3146,7 +3254,7 @@ impl AdvancedAi {
                     format!(
                         ", forecast {:.0}% within {} turns with the {} {} where they stand",
                         chance * 100.0,
-                        EDGE_RUSH_CONTINUE_TURNS,
+                        EDGE_RUSH_CONTINUE_TURNS(),
                         force.len(),
                         plain(unit.as_str())
                     ),
@@ -3159,28 +3267,28 @@ impl AdvancedAi {
                     g,
                     pid,
                     strength,
-                    EDGE_CONTINUE_MIN,
+                    EDGE_CONTINUE_MIN(),
                     &from,
-                    EDGE_CONTINUE_TILES,
+                    EDGE_CONTINUE_TILES(),
                     Some(rival),
                 ),
                 String::new(),
             )
         };
-        let Some(next) = next.filter(|_| force.len() + coming >= EDGE_FORCE_FLOOR) else {
+        let Some(next) = next.filter(|_| force.len() + coming >= EDGE_FORCE_FLOOR()) else {
             // The rush regroups before it gives up: the force heals in what
             // it took, looks for the owner's next city, and the forecast is
             // read again each turn.
-            if rush && owner == Some(pid) && force.len() + coming >= EDGE_FORCE_FLOOR {
+            if rush && owner == Some(pid) && force.len() + coming >= EDGE_FORCE_FLOOR() {
                 let since = *window.rush_regroup.get_or_insert(g.turn);
-                if g.turn < since + EDGE_RUSH_REGROUP_TURNS {
+                if g.turn < since + EDGE_RUSH_REGROUP_TURNS() {
                     if g.turn == since {
                         Self::edge_count(g, pid, "regroup");
                         think!(self.journal(), Military, Decision,
                                "Edge unit force holds {}", name;
                                "{TAG}: regroup: no city of {} within {} tiles reads taken yet; the {} {} hold {name}, heal and read again until turn {}",
-                               target.owner_civ, EDGE_RUSH_CONTINUE_TILES, force.len(),
-                               plain(unit.as_str()), since + EDGE_RUSH_REGROUP_TURNS;
+                               target.owner_civ, EDGE_RUSH_CONTINUE_TILES(), force.len(),
+                               plain(unit.as_str()), since + EDGE_RUSH_REGROUP_TURNS();
                                target.pos);
                     }
                     self.edge_rush_regroup(g, pid, &force, target.pos, rival);
@@ -3188,7 +3296,7 @@ impl AdvancedAi {
                     if self.victory_target != Some(VictoryTarget::Domination)
                         && window
                             .rush_peace_asked
-                            .is_none_or(|asked| g.turn >= asked + EDGE_RUSH_PEACE_EVERY)
+                            .is_none_or(|asked| g.turn >= asked + EDGE_RUSH_PEACE_EVERY())
                     {
                         window.rush_peace_asked = Some(g.turn);
                         let pending = g.pending_deals.iter().any(|deal| {
@@ -3230,8 +3338,8 @@ impl AdvancedAi {
                 format!(
                     "no city of {} within {} tiles of the force that the forecast reads taken at {:.0}% or better ({} {} left)",
                     target.owner_civ,
-                    EDGE_RUSH_CONTINUE_TILES,
-                    DECLARE_P * 100.0,
+                    EDGE_RUSH_CONTINUE_TILES(),
+                    DECLARE_P() * 100.0,
                     force.len(),
                     plain(unit.as_str())
                 )
@@ -3239,8 +3347,8 @@ impl AdvancedAi {
                 format!(
                     "no city of {} within {} tiles of the force with an edge of {:.0} or more ({} {} left)",
                     target.owner_civ,
-                    EDGE_CONTINUE_TILES,
-                    EDGE_CONTINUE_MIN,
+                    EDGE_CONTINUE_TILES(),
+                    EDGE_CONTINUE_MIN(),
                     force.len(),
                     plain(unit.as_str())
                 )
@@ -3342,7 +3450,7 @@ impl AdvancedAi {
         }
         let threatened = g.units.values().any(|other| {
             other.owner == rival
-                && g.wdist(other.pos, held) <= EDGE_MUSTER_TILES
+                && g.wdist(other.pos, held) <= EDGE_MUSTER_TILES()
                 && g.rules
                     .units
                     .get(&other.kind)
@@ -3363,7 +3471,7 @@ impl AdvancedAi {
                 let _ = Self::edge_heal_step(g, pid, uid);
                 continue;
             }
-            if !scouted && g.wdist(body.pos, held) <= EDGE_RUSH_CONTINUE_TILES {
+            if !scouted && g.wdist(body.pos, held) <= EDGE_RUSH_CONTINUE_TILES() {
                 scouted = true;
                 for _ in 0..6 {
                     if !g.units.get(&uid).is_some_and(|body| body.moves_left > 0.0)
@@ -3374,13 +3482,13 @@ impl AdvancedAi {
                 }
                 continue;
             }
-            let goals: HashSet<Pos> = g.wdisk(held, EDGE_RUSH_HOME_TILES).into_iter().collect();
+            let goals: HashSet<Pos> = g.wdisk(held, EDGE_RUSH_HOME_TILES()).into_iter().collect();
             let _ = self.edge_rush_march(g, pid, uid, &goals, None);
             for _ in 0..6 {
                 let Some(body) = g.units.get(&uid) else {
                     break;
                 };
-                if body.moves_left <= 0.0 || g.wdist(body.pos, held) <= EDGE_RUSH_HOME_TILES {
+                if body.moves_left <= 0.0 || g.wdist(body.pos, held) <= EDGE_RUSH_HOME_TILES() {
                     break;
                 }
                 let stepped = g
@@ -3419,7 +3527,7 @@ impl AdvancedAi {
             return;
         }
         let (here, hp) = (body.pos, body.hp);
-        if hp >= EDGE_RUSH_ENGAGE_HP {
+        if hp >= EDGE_RUSH_ENGAGE_HP() {
             let foe = g
                 .wring(here, 1)
                 .into_iter()
@@ -3530,7 +3638,7 @@ impl AdvancedAi {
                         }
                     }
                     if g.wdist(here, pos) <= 1 {
-                        let strikes = striker && body.hp >= EDGE_STRIKE_MIN_HP;
+                        let strikes = striker && body.hp >= EDGE_STRIKE_MIN_HP();
                         if strikes
                             && g.apply(
                                 pid,
@@ -3710,7 +3818,7 @@ impl AdvancedAi {
         }
         loop {
             let (owned, queued) = Self::edge_force(g, pid, unit);
-            if owned + queued >= EDGE_FORCE_MAX {
+            if owned + queued >= EDGE_FORCE_MAX() {
                 return;
             }
             let treasury = g.players[pid].gold;
@@ -3802,7 +3910,7 @@ impl AdvancedAi {
         }
         match window.target.as_ref() {
             Some(target) => {
-                Self::edge_training_cities(g, pid, target.pos, EDGE_TRAINING_CITIES).contains(&cid)
+                Self::edge_training_cities(g, pid, target.pos, EDGE_TRAINING_CITIES()).contains(&cid)
             }
             None => Self::conquest_capital(g, pid) == Some(cid),
         }
@@ -3852,7 +3960,7 @@ impl AdvancedAi {
         let cap = if rush {
             Self::edge_rush_cap(g, pid, target.is_some())
         } else {
-            EDGE_FORCE_MAX
+            EDGE_FORCE_MAX()
         };
         // Before a city is named the force gathers at the capital.
         let Some(anchor) = target
@@ -3879,7 +3987,7 @@ impl AdvancedAi {
             .and_then(|spec| spec.tech)
             .is_none_or(|tech| g.players[pid].techs.contains(&tech));
         let count = if live && trainable {
-            EDGE_TRAINING_CITIES
+            EDGE_TRAINING_CITIES()
         } else {
             2
         };
@@ -4059,7 +4167,7 @@ impl AdvancedAi {
             }
             let Some(steps) = g
                 .route_distance(uid, pos, 0)
-                .filter(|steps| *steps <= EDGE_BUILDER_STEPS)
+                .filter(|steps| *steps <= EDGE_BUILDER_STEPS())
             else {
                 continue;
             };
@@ -4184,10 +4292,10 @@ impl AdvancedAi {
             return None;
         }
         let home = Self::conquest_capital(g, pid).map(|cid| g.cities[&cid].pos)?;
-        g.wdisk(target.pos, EDGE_MUSTER_TILES)
+        g.wdisk(target.pos, EDGE_MUSTER_TILES())
             .into_iter()
             .filter(|pos| {
-                g.wdist(*pos, target.pos) >= EDGE_STAND_MIN_TILES && edge_stand(g, pid, None, *pos)
+                g.wdist(*pos, target.pos) >= EDGE_STAND_MIN_TILES() && edge_stand(g, pid, None, *pos)
             })
             .min_by_key(|pos| (g.wdist(*pos, home), *pos))
     }

@@ -133,7 +133,9 @@ use super::*;
 
 /// Observed war turns before the first offer: 0/74 white offers were taken
 /// at ages 0-7 and 31/44 at ages 8-11.
-pub(super) const UNCHOSEN_WAR_PEACE_AGE: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNCHOSEN_WAR_PEACE_AGE() -> u32 { crate::ai::knobs::u(1772, 8) }
 
 /// A siege that reads feasible keeps a war declared on us only while our
 /// military power is at least this share of the aggressor's: under it the
@@ -143,11 +145,15 @@ pub(super) const UNCHOSEN_SIEGE_KEEP_RATIO: f64 = 0.7;
 
 /// A war this seat declared within this many turns of seeing it begin is
 /// ours: the host can take a frame or a turn to report a declaration.
-pub(super) const UNCHOSEN_WAR_OURS_TURNS: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNCHOSEN_WAR_OURS_TURNS() -> u32 { crate::ai::knobs::u(1771, 2) }
 
 /// `peace-waits-for-the-host-minimum`: the host's minimum war length in
 /// standard turns (`DIPLOMACY_WAR_MIN_TURNS`), 8 at Online.
-pub(super) const PEACE_HOST_MINIMUM_STANDARD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PEACE_HOST_MINIMUM_STANDARD() -> u32 { crate::ai::knobs::u(1185, 10) }
 
 impl AdvancedAi {
     /// Record which majors began a war on us since the last frame. Read
@@ -158,7 +164,7 @@ impl AdvancedAi {
         }
         let turn = g.turn;
         self.unchosen_war_declared
-            .retain(|_, declared| turn.saturating_sub(*declared) <= UNCHOSEN_WAR_OURS_TURNS);
+            .retain(|_, declared| turn.saturating_sub(*declared) <= UNCHOSEN_WAR_OURS_TURNS());
         for other in g
             .players
             .iter()
@@ -220,7 +226,7 @@ impl AdvancedAi {
         // opens one at the current turn; the seat's own record is the clock
         // there. See the module.
         let host_frame = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
-        let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
+        let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD());
         // On a Culture seat not running an intentional counter-war against this
         // rival, every turn at war costs Open Borders, Trade Route Tourism,
         // Rock Band eligibility, and War Weariness Amenities; holding desired
@@ -260,7 +266,7 @@ impl AdvancedAi {
             _ if self.on_a_neighbour_campaign() && plan.target_player == Some(rival) => {
                 Some("the war is our campaign")
             }
-            Some(since) if g.turn.saturating_sub(since) < UNCHOSEN_WAR_PEACE_AGE => {
+            Some(since) if g.turn.saturating_sub(since) < UNCHOSEN_WAR_PEACE_AGE() => {
                 Some("observed war is younger than eight turns")
             }
             Some(since) if host_frame && g.turn.saturating_sub(since) < host_minimum => {
@@ -334,7 +340,7 @@ impl AdvancedAi {
             return None;
         }
         let age = g.turn.saturating_sub(*self.unchosen_war_since.get(&rival)?);
-        (age < g.standard_duration(PEACE_HOST_MINIMUM_STANDARD)).then_some(age)
+        (age < g.standard_duration(PEACE_HOST_MINIMUM_STANDARD())).then_some(age)
     }
 }
 

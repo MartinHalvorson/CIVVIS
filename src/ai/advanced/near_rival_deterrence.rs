@@ -48,25 +48,35 @@ mod native_duel_deterrence_first_campus;
 pub(crate) const DETERRENCE_NEAR_TILES: i32 = 10;
 
 /// Our power against the strongest neighbour's the claim builds toward.
-pub(crate) const DETERRENCE_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DETERRENCE_RATIO() -> f64 { crate::ai::knobs::f(445, 1.0) }
 
 /// The window, in standard turns: 45 and 120 are live turns 30 and 80 at the
 /// seat's Quick speed.
-pub(crate) const DETERRENCE_START_STANDARD: u32 = 45;
-pub(crate) const DETERRENCE_END_STANDARD: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DETERRENCE_START_STANDARD() -> u32 { crate::ai::knobs::u(446, 45) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DETERRENCE_END_STANDARD() -> u32 { crate::ai::knobs::u(442, 120) }
 
 /// Land units in training at once under the claim.
-pub(crate) const DETERRENCE_MAX_QUEUED: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DETERRENCE_MAX_QUEUED() -> usize { crate::ai::knobs::z(444, 2) }
 
 /// The longest unit build, in standard turns, the claim will queue.
-pub(crate) const DETERRENCE_MAX_BUILD: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DETERRENCE_MAX_BUILD() -> u32 { crate::ai::knobs::u(443, 18) }
 
 impl AdvancedAi {
     /// Whether the gene is on and the game is inside its opening window.
     pub(super) fn deterrence_window_open(&self, g: &Game) -> bool {
         self.near_rival_deterrence
             && g.turn >= self.deterrence_window_start(g)
-            && g.turn < g.standard_duration(DETERRENCE_END_STANDARD)
+            && g.turn < g.standard_duration(DETERRENCE_END_STANDARD())
     }
 
     /// The strongest met major at peace with a known city within
@@ -124,7 +134,7 @@ impl AdvancedAi {
             return false;
         }
         self.deterrence_threat(g, pid)
-            .is_some_and(|(_, theirs)| g.military_power(pid) < DETERRENCE_RATIO * theirs)
+            .is_some_and(|(_, theirs)| g.military_power(pid) < DETERRENCE_RATIO() * theirs)
     }
 
     /// A land unit that can fight and is not a siege gun: a siege unit is a
@@ -310,7 +320,7 @@ impl AdvancedAi {
             return;
         };
         let ours = g.military_power(pid);
-        if ours >= DETERRENCE_RATIO * theirs {
+        if ours >= DETERRENCE_RATIO() * theirs {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -323,7 +333,7 @@ impl AdvancedAi {
                 )
             })
             .count();
-        if queued >= DETERRENCE_MAX_QUEUED {
+        if queued >= DETERRENCE_MAX_QUEUED() {
             return;
         }
         let counts = self.counts(g, pid);
@@ -333,7 +343,7 @@ impl AdvancedAi {
             .filter(|city| city.owner == rival)
             .map(|city| city.pos)
             .collect();
-        let max_turns = g.standard_duration(DETERRENCE_MAX_BUILD) as f64;
+        let max_turns = g.standard_duration(DETERRENCE_MAX_BUILD()) as f64;
         let mut best: Option<(f64, i32, u32, String)> = None;
         for &cid in &city_ids {
             if self.deterrence_spares_the_city(g, pid, cid, plan) {

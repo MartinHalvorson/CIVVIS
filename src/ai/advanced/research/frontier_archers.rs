@@ -12,7 +12,9 @@ use crate::ai::advanced::capital_walls_before_the_surprise::{
 /// Price the full path, including Iron Working. An upgrade more than 25
 /// Online turns away is too distant to displace the seat's own plan.
 /// Use the research cost scale. A 50-turn timer would last 33 turns online.
-const MAX_STANDARD_TURNS: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_STANDARD_TURNS() -> f64 { crate::ai::knobs::f(997, 50.0) }
 
 impl AdvancedAi {
     pub(super) fn frontier_archers_goal(&self, g: &Game, pid: usize) -> Option<Name> {
@@ -52,14 +54,14 @@ impl AdvancedAi {
                 && !self.four_faces_spares(g, pid, other)
                 && g.observed_military_power
                     .get(&other)
-                    .is_some_and(|power| power.is_finite() && *power >= CAPITAL_DOOR_RATIO * ours)
+                    .is_some_and(|power| power.is_finite() && *power >= CAPITAL_DOOR_RATIO() * ours)
         };
         let watched = cities.into_iter().any(|cid| {
             let city = &g.cities[&cid];
             if g.city_max_wall_hp(city) == 0 {
                 return false;
             }
-            let near = |pos| g.wdist_capped(city.pos, pos, BORDER_TILES) <= BORDER_TILES;
+            let near = |pos| g.wdist_capped(city.pos, pos, BORDER_TILES()) <= BORDER_TILES();
             g.cities.values().any(|other| {
                 other.owner != pid
                     && near(other.pos)
@@ -87,7 +89,7 @@ impl AdvancedAi {
         }
         let turns = (Self::war_remaining_research_cost(g, pid, goal) / science).ceil();
         (turns > 0.0
-            && turns <= g.game_speed.scale(MAX_STANDARD_TURNS)
+            && turns <= g.game_speed.scale(MAX_STANDARD_TURNS())
             && turns < f64::from(g.max_turns.saturating_sub(g.turn)))
         .then_some(goal)
     }

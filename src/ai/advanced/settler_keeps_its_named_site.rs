@@ -72,7 +72,9 @@ use crate::Pos;
 
 /// The named-site fixtures place both Settlers on the same landmass.
 #[cfg(test)]
-const FOUNDING_SPACING: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOUNDING_SPACING() -> i32 { crate::ai::knobs::i(720, 4) }
 
 impl AdvancedAi {
     /// The Settler's id across the live mirror's per-frame board rebuilds:

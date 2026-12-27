@@ -73,30 +73,46 @@ use crate::Pos;
 /// tier is not. The multiplier on [`super::ENVOY_PRODUCTION_VALUE`] by the
 /// Envoys still needed to lead — the same `needed` the envoy scorer prices
 /// placements with.
-pub(super) const QUEST_NEEDED_ONE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_NEEDED_ONE() -> f64 { crate::ai::knobs::f(1283, 2.0) }
 /// One step behind that: the quest pays the first of two.
-pub(super) const QUEST_NEEDED_TWO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_NEEDED_TWO() -> f64 { crate::ai::knobs::f(1285, 1.5) }
 /// A city-state at the standing three-Envoy floor with nothing invested.
-pub(super) const QUEST_NEEDED_THREE: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_NEEDED_THREE() -> f64 { crate::ai::knobs::f(1284, 1.0) }
 /// A suzerainty this far out is not what the quest is worth chasing for; the
 /// Envoy is still fungible, so this is a floor rather than a refusal.
-pub(super) const QUEST_NEEDED_FAR: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_NEEDED_FAR() -> f64 { crate::ai::knobs::f(1282, 0.6) }
 /// A city-state already ours by more than the tie margin, past the tier its
 /// yields step at: its next Envoy buys almost nothing, and the quest reward
 /// is worth only what banking it is worth.
-pub(super) const QUEST_ALREADY_SECURE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_ALREADY_SECURE() -> f64 { crate::ai::knobs::f(1281, 0.25) }
 /// Envoys at which a secure city-state counts as padded — the tier ladder
 /// (1/3/6) has no step left above it. Mirrors `bank_envoys`' own reading.
-pub(super) const QUEST_PADDED_ENVOYS: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_PADDED_ENVOYS() -> i64 { crate::ai::knobs::i6(1286, 6) }
 
 /// `quest_production`: the ceiling on one item's quest premium, so a quest
 /// can reorder a queue but never dominate it. A district is worth thousands
 /// raw before the turns divisor; a Warrior is worth tens.
-pub(super) const QUEST_PRODUCTION_CAP: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_PRODUCTION_CAP() -> f64 { crate::ai::knobs::f(1287, 400.0) }
 /// `quest_trade_route`: the destination scale is yields-per-turn weighted
 /// (a good route is ~30–60, the alliance premium 45), not the production
 /// scale, so the Envoy is priced against it at this fraction.
-pub(super) const QUEST_TRADE_ROUTE_SCALE: f64 = 0.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn QUEST_TRADE_ROUTE_SCALE() -> f64 { crate::ai::knobs::f(1288, 0.25) }
 
 /// Every city-state currently asking `pid` for `kind`, with its quest. The
 /// engine stores one quest per pair, so this is at most one row per met
@@ -138,14 +154,14 @@ impl AdvancedAi {
             .map(|player| g.envoys_at(player.id, minor))
             .max()
             .unwrap_or(0);
-        if g.suzerain_of(minor) == Some(pid) && mine > rival + 1 && mine >= QUEST_PADDED_ENVOYS {
-            return QUEST_ALREADY_SECURE;
+        if g.suzerain_of(minor) == Some(pid) && mine > rival + 1 && mine >= QUEST_PADDED_ENVOYS() {
+            return QUEST_ALREADY_SECURE();
         }
         match (3_i64.max(rival + 1) - mine).max(1) {
-            1 => QUEST_NEEDED_ONE,
-            2 => QUEST_NEEDED_TWO,
-            3 => QUEST_NEEDED_THREE,
-            _ => QUEST_NEEDED_FAR,
+            1 => QUEST_NEEDED_ONE(),
+            2 => QUEST_NEEDED_TWO(),
+            3 => QUEST_NEEDED_THREE(),
+            _ => QUEST_NEEDED_FAR(),
         }
     }
 
@@ -160,8 +176,8 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         let envoy = match strategy {
-            GrandStrategy::Diplomacy => super::DIPLOMATIC_ENVOY_PRODUCTION_VALUE,
-            _ => super::ENVOY_PRODUCTION_VALUE,
+            GrandStrategy::Diplomacy => super::DIPLOMATIC_ENVOY_PRODUCTION_VALUE(),
+            _ => super::ENVOY_PRODUCTION_VALUE(),
         };
         envoy * self.quest_city_state_multiplier(g, pid, minor)
     }
@@ -200,7 +216,7 @@ impl AdvancedAi {
             .filter(|(_, quest)| quest.target == target)
             .map(|(minor, _)| self.quest_envoy_production_value(g, pid, minor, strategy))
             .sum();
-        premium.min(QUEST_PRODUCTION_CAP)
+        premium.min(QUEST_PRODUCTION_CAP())
     }
 
     /// `quest_trade_route`: the Envoy on a destination whose owner is asking
@@ -226,7 +242,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        self.quest_envoy_production_value(g, pid, owner, strategy) * QUEST_TRADE_ROUTE_SCALE
+        self.quest_envoy_production_value(g, pid, owner, strategy) * QUEST_TRADE_ROUTE_SCALE()
     }
 }
 
@@ -321,7 +337,7 @@ mod tests {
             0.0,
             "a unit nobody asked for carries nothing"
         );
-        assert!(paid <= QUEST_PRODUCTION_CAP);
+        assert!(paid <= QUEST_PRODUCTION_CAP());
     }
 
     /// A Corps of the named unit is the named unit trained: `quest_done`
@@ -397,7 +413,7 @@ mod tests {
         assert!(padded > 0.0, "the Envoy is still fungible");
         assert_eq!(
             ai.quest_city_state_multiplier(&g, 0, minor),
-            QUEST_ALREADY_SECURE
+            QUEST_ALREADY_SECURE()
         );
     }
 

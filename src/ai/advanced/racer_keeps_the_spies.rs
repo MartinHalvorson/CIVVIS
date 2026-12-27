@@ -137,24 +137,34 @@ const RACER_SPY_SAFE_OPERATIONS: &[&str] = &["listening_post", "gain_sources"];
 
 /// A racer one space project behind the leader counts as level with it when
 /// its Science a turn is at least this many times the leader's.
-pub(crate) const RACER_SCIENCE_EDGE: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RACER_SCIENCE_EDGE() -> f64 { crate::ai::knobs::f(1296, 1.25) }
 
 /// Standard turns between two journal notes of slots held by captured agents.
-const RACER_SPY_SLOT_NOTE_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RACER_SPY_SLOT_NOTE_TURNS() -> u32 { crate::ai::knobs::u(1298, 10) }
 
 /// Standard turns the refusal must run before it is noted: a Spy in transit
 /// also leaves the export for a turn or two while it keeps its slot.
-const RACER_SPY_SLOT_PERSIST_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RACER_SPY_SLOT_PERSIST_TURNS() -> u32 { crate::ai::knobs::u(1299, 3) }
 
 /// Twelve Online turns at full base tech costs. In 230 native six-seat Deity
 /// Science losses this screen fired for the winner a median of eight turns
 /// before its observed Rocketry. It is a lead time, not a research ETA.
-const PRE_ROCKETRY_POST_WINDOW: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRE_ROCKETRY_POST_WINDOW() -> u32 { crate::ai::knobs::u(1256, 18) }
 
 /// `racer-spies-search-for-the-pad`: standard turns a racer's city searched
 /// without finding a pad is passed over by the search. A pad the racer
 /// builds there later is found when the memory lapses.
-pub(crate) const RACER_SPY_SEARCH_MEMORY_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RACER_SPY_SEARCH_MEMORY_TURNS() -> u32 { crate::ai::knobs::u(1297, 10) }
 
 /// `racer-spies-search-for-the-pad`: what the search reads, borrowed from
 /// the seat. `None` with the gene off.
@@ -221,7 +231,7 @@ impl AdvancedAi {
     fn racer_spy_next_rocketry(g: &Game, pid: usize, confirmed: &BTreeSet<usize>) -> Option<usize> {
         let _memo = g.query_memo();
         let ours = Self::seat_science_per_turn(g, pid);
-        let window = f64::from(g.standard_duration(PRE_ROCKETRY_POST_WINDOW));
+        let window = f64::from(g.standard_duration(PRE_ROCKETRY_POST_WINDOW()));
         g.players
             .iter()
             .filter(|rival| {
@@ -353,7 +363,7 @@ impl AdvancedAi {
             let landed = stages(rival);
             if landed + 1 == top
                 && top_science > 0.0
-                && science(rival) >= RACER_SCIENCE_EDGE * top_science
+                && science(rival) >= RACER_SCIENCE_EDGE() * top_science
             {
                 top
             } else {
@@ -524,7 +534,7 @@ impl AdvancedAi {
         search
             .searched
             .get(&cid)
-            .is_some_and(|turn| g.turn < turn + g.standard_duration(RACER_SPY_SEARCH_MEMORY_TURNS))
+            .is_some_and(|turn| g.turn < turn + g.standard_duration(RACER_SPY_SEARCH_MEMORY_TURNS()))
     }
 
     /// `racer-spies-search-for-the-pad`: whether `spy`, standing at `city`,
@@ -735,10 +745,10 @@ impl AdvancedAi {
             g.turn
         };
         self.racer_spies_slot_note.set((since, g.turn, last));
-        if g.turn < since + g.standard_duration(RACER_SPY_SLOT_PERSIST_TURNS) {
+        if g.turn < since + g.standard_duration(RACER_SPY_SLOT_PERSIST_TURNS()) {
             return;
         }
-        if last > 0 && g.turn < last + g.standard_duration(RACER_SPY_SLOT_NOTE_TURNS) {
+        if last > 0 && g.turn < last + g.standard_duration(RACER_SPY_SLOT_NOTE_TURNS()) {
             return;
         }
         self.racer_spies_slot_note.set((since, g.turn, g.turn));

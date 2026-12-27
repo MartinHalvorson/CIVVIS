@@ -117,14 +117,14 @@ impl AdvancedAi {
             return false;
         }
         let city_pos = city.pos;
-        let min_strength = g.city_strength(cid).max(1.0) * IMMINENT_ATTACK_STRENGTH_RATIO;
+        let min_strength = g.city_strength(cid).max(1.0) * IMMINENT_ATTACK_STRENGTH_RATIO();
         let mut memo = None;
         let mut threatens = |unit: &crate::game::Unit| -> bool {
             let spec = &g.rules.units[unit.kind];
             if spec.class != "military" || (!spec.is_melee_capable() && !spec.has_ranged_attack()) {
                 return false;
             }
-            if g.wdist_capped(city_pos, unit.pos, THREAT_RELIEF_RADIUS) > THREAT_RELIEF_RADIUS
+            if g.wdist_capped(city_pos, unit.pos, THREAT_RELIEF_RADIUS()) > THREAT_RELIEF_RADIUS()
                 || !g.sees(visible, unit.pos)
                 || !g.unit_visible_to(unit.id, pid)
             {
@@ -185,7 +185,7 @@ impl AdvancedAi {
         match self.remembered_city(cid) {
             Some(sighting) => (sighting.strength, sighting.wall_hp),
             None if self.blind_objective_strength => {
-                (UNKNOWN_OBJECTIVE_STRENGTH, UNKNOWN_OBJECTIVE_WALL_HP)
+                (UNKNOWN_OBJECTIVE_STRENGTH(), UNKNOWN_OBJECTIVE_WALL_HP())
             }
             None => (20.0, 0),
         }

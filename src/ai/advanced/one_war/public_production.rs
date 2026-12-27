@@ -31,18 +31,24 @@ use crate::math::powf;
 /// Production of one city at one Science and one Score, before the bonus of
 /// the rival's difficulty, and the power of each figure.
 const SCALE: f64 = 0.2344;
-const BY_CITIES: f64 = 0.574;
-const BY_SCIENCE: f64 = 0.262;
-const BY_SCORE: f64 = 0.628;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BY_CITIES() -> f64 { crate::ai::knobs::f(177, 0.574) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BY_SCIENCE() -> f64 { crate::ai::knobs::f(178, 0.262) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BY_SCORE() -> f64 { crate::ai::knobs::f(179, 0.628) }
 
 /// The Production a turn of a civilization with these public figures, paid
 /// `bonus_pct` percent on top by its difficulty.
 fn from_figures(bonus_pct: f64, cities: usize, science: f64, score: i64) -> f64 {
     (1.0 + bonus_pct / 100.0)
         * SCALE
-        * powf(cities as f64, BY_CITIES)
-        * powf(science, BY_SCIENCE)
-        * powf(score as f64, BY_SCORE)
+        * powf(cities as f64, BY_CITIES())
+        * powf(science, BY_SCIENCE())
+        * powf(score as f64, BY_SCORE())
 }
 
 /// `rival`'s Production a turn from its public figures. `None` in a game of two

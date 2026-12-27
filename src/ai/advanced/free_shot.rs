@@ -51,10 +51,14 @@ use super::*;
 /// A shooter under this that has neither moved nor struck is resting, and a
 /// shooter under this does not give up its walk for a shot that does not
 /// kill.
-pub(super) const FREE_SHOT_RESTING_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FREE_SHOT_RESTING_HP() -> i32 { crate::ai::knobs::i(723, 50) }
 
 /// A shot under this is not worth a turn's walk: a third of an even blow.
-pub(super) const FREE_SHOT_WALK_DAMAGE: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FREE_SHOT_WALK_DAMAGE() -> i32 { crate::ai::knobs::i(724, 10) }
 
 /// One priced shot.
 struct PricedShot {
@@ -89,14 +93,14 @@ pub(super) struct Standing {
 
 /// Whether the shot is fired. The module comment's three cases.
 pub(super) fn free_shot_verdict(standing: Standing) -> bool {
-    let healthy = standing.hp >= FREE_SHOT_RESTING_HP;
+    let healthy = standing.hp >= FREE_SHOT_RESTING_HP();
     if standing.kills && standing.survives {
         return true;
     }
     if standing.holds {
         return standing.kills || healthy || !standing.rested;
     }
-    !standing.bound && healthy && standing.survives && standing.damage >= FREE_SHOT_WALK_DAMAGE
+    !standing.bound && healthy && standing.survives && standing.damage >= FREE_SHOT_WALK_DAMAGE()
 }
 
 impl AdvancedAi {
@@ -334,7 +338,7 @@ impl AdvancedAi {
         // the shot first avoids cloning `self` and rehearsing the full ladder
         // when no shot can kill.
         let mut precomputed_shot: Option<PricedShot> = None;
-        if hp < FREE_SHOT_RESTING_HP && rested {
+        if hp < FREE_SHOT_RESTING_HP() && rested {
             let shot = Self::best_free_shot(g, pid, shots)?;
             if shot.kills == 0 {
                 return None;

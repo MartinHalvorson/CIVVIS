@@ -25,6 +25,8 @@
 //! The bridge (`append_gun_resource_buy_order` in `civvis_orders`) chooses the
 //! seller and the price.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::siege_production::{matched_guns, BREAKER_MATCH_DEFAULT_TURNS, BREAKER_MATCH_MIN_HIT};
 use super::*;
 use crate::game::expected_damage;
@@ -32,12 +34,18 @@ use crate::shared_sort::SharedSort;
 
 /// A shortfall that our own income makes up for one gun within this many
 /// turns is not bought.
-pub(crate) const GUN_RESOURCE_WAIT_TURNS: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GUN_RESOURCE_WAIT_TURNS() -> f64 { crate::ai::knobs::f(786, 5.0) }
 /// The turns of fuel a purchase carries for each gun it is sized to.
-pub(crate) const GUN_RESOURCE_FUEL_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GUN_RESOURCE_FUEL_TURNS() -> f64 { crate::ai::knobs::f(785, 10.0) }
 /// The turns of fuel under which the fielded and queued guns ask again, and
 /// the fuel the smallest worthwhile block carries.
-pub(crate) const GUN_RESOURCE_FUEL_LOW_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn GUN_RESOURCE_FUEL_LOW_TURNS() -> f64 { crate::ai::knobs::f(784, 3.0) }
 
 /// One strategic purchase the campaign's siege guns ask for.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,11 +71,15 @@ pub struct GunResourceWant {
 
 /// The most technologies the Bomber may still be away for its metal to be
 /// bought ahead of it.
-pub(crate) const AIR_WING_RESOURCE_TECHS: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn AIR_WING_RESOURCE_TECHS() -> usize { crate::ai::knobs::z(38, 3) }
 
 /// The stock of a strategic kept back from any barter beyond what our units
 /// need: power plants and the next build burn it too.
-pub(crate) const BARTER_STRATEGIC_RESERVE: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BARTER_STRATEGIC_RESERVE() -> f64 { crate::ai::knobs::f(87, 10.0) }
 
 /// Something of ours the gun-resource purchase may put on our side of the
 /// deal instead of Gold: a spare copy of a luxury (never the last), or a
@@ -183,7 +195,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[unit.kind];
             if let Some(resource) = spec.requires_resource {
                 *need.entry(resource).or_default() +=
-                    spec.resource_maintenance.max(0.0) * GUN_RESOURCE_FUEL_TURNS;
+                    spec.resource_maintenance.max(0.0) * GUN_RESOURCE_FUEL_TURNS();
             }
             // A host successor can skip an obsolete type. Reserve its bill
             // even where this unit cannot currently issue the command.
@@ -248,8 +260,8 @@ impl AdvancedAi {
                     "strategic" => {
                         let spare = g.strategic_stockpile(pid, *id)
                             - need.get(id).copied().unwrap_or(0.0)
-                            - BARTER_STRATEGIC_RESERVE;
-                        (spare.floor().clamp(0.0, f64::from(i32::MAX)) as i32, false)
+                            - BARTER_STRATEGIC_RESERVE();
+                        (spare.floor().kclamp(0.0, f64::from(i32::MAX)) as i32, false)
                     }
                     _ => return None,
                 };
@@ -317,7 +329,7 @@ impl AdvancedAi {
     fn air_wing_resource_want(&self, g: &Game, pid: usize) -> Option<GunResourceWant> {
         let small_stock = self.bombers_fly_on_a_small_stock;
         if !self.siege_buys_the_gun_resource
-            || Self::air_surge_missing_techs(g, pid) > AIR_WING_RESOURCE_TECHS
+            || Self::air_surge_missing_techs(g, pid) > AIR_WING_RESOURCE_TECHS()
             || Self::air_surge_bomber_goal_after_spending(g, pid, 0.0, 0.0, small_stock)
                 >= super::air_surge::AIR_SURGE_LAUNCH_BOMBERS
             || !self.air_wing_wants_bombers(g, pid)
@@ -400,7 +412,7 @@ impl AdvancedAi {
         let health = f64::from(city.hp.max(0));
         let target_turns = self
             .breakers_matched_to_walls(g, pid, cid)
-            .map_or(BREAKER_MATCH_DEFAULT_TURNS, |matched| matched.target_turns);
+            .map_or(BREAKER_MATCH_DEFAULT_TURNS(), |matched| matched.target_turns);
         let stock_guns = super::objective_board::breaker_guns_wanted(city);
         let player = &g.players[pid];
         let room = g.strategic_stockpile_capacity(pid);
@@ -428,7 +440,7 @@ impl AdvancedAi {
             let guns = if self.breakers_match_the_walls {
                 matched_guns(hit, walls, health, target_turns).map(|(guns, _, _)| guns)
             } else {
-                (hit > BREAKER_MATCH_MIN_HIT).then_some(stock_guns.max(1))
+                (hit > BREAKER_MATCH_MIN_HIT()).then_some(stock_guns.max(1))
             };
             let Some(guns) = guns else {
                 continue;
@@ -452,21 +464,21 @@ impl AdvancedAi {
             let (amount, minimum, renewal, sized) = if fuel > 0.0
                 && have > 0
                 && income < upkeep
-                && stock < upkeep * GUN_RESOURCE_FUEL_LOW_TURNS
+                && stock < upkeep * GUN_RESOURCE_FUEL_LOW_TURNS()
             {
                 (
-                    upkeep * GUN_RESOURCE_FUEL_TURNS - stock,
-                    upkeep * GUN_RESOURCE_FUEL_LOW_TURNS - stock,
+                    upkeep * GUN_RESOURCE_FUEL_TURNS() - stock,
+                    upkeep * GUN_RESOURCE_FUEL_LOW_TURNS() - stock,
                     true,
                     have,
                 )
             } else if spec.ranged_attack_strength() > best_now
-                && stock + income * GUN_RESOURCE_WAIT_TURNS < cost.max(fuel)
+                && stock + income * GUN_RESOURCE_WAIT_TURNS() < cost.max(fuel)
             {
-                let gun = cost + fuel * GUN_RESOURCE_FUEL_TURNS;
+                let gun = cost + fuel * GUN_RESOURCE_FUEL_TURNS();
                 (
                     guns as f64 * gun - stock,
-                    cost + fuel * GUN_RESOURCE_FUEL_LOW_TURNS - stock,
+                    cost + fuel * GUN_RESOURCE_FUEL_LOW_TURNS() - stock,
                     false,
                     guns,
                 )

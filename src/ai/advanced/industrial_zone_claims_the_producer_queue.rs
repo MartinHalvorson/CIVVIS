@@ -49,7 +49,9 @@ use super::*;
 
 /// The fewest cities from which the claim opens a zone: the producer step's
 /// own floor.
-const PRODUCER_CLAIM_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PRODUCER_CLAIM_MIN_CITIES() -> usize { crate::ai::knobs::z(1258, 3) }
 
 impl AdvancedAi {
     /// A foundation spends one of the producers' district slots. A paused one
@@ -132,7 +134,7 @@ impl AdvancedAi {
             return None;
         }
         let n_cities = g.player_city_ids(pid).len();
-        if n_cities < PRODUCER_CLAIM_MIN_CITIES
+        if n_cities < PRODUCER_CLAIM_MIN_CITIES()
             || Self::producer_zone_recovery_due(g, pid, n_cities)
         {
             return None;

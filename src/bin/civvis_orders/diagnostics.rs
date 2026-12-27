@@ -78,7 +78,7 @@ pub(super) fn explain_settler(options: &Options) {
     // still short of the target.
     let seats_short = (w.city_target.ceil().max(0.0) as usize).saturating_sub(n_cities);
     let pipeline = if seats_short > 0 {
-        (civvis::ai::LAND_GRAB_PIPELINE_BASE + n_cities / 3).min(seats_short)
+        (civvis::ai::LAND_GRAB_PIPELINE_BASE() + n_cities / 3).min(seats_short)
     } else if n_cities >= 2 && ((n_cities + settlers + 1) as f64) < w.city_target {
         2
     } else {

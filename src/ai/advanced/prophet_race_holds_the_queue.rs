@@ -60,7 +60,9 @@
 use super::*;
 
 /// A city attacked this recently keeps its queue for defence.
-const PROPHET_RACE_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROPHET_RACE_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1276, 4) }
 
 impl AdvancedAi {
     /// Whether `prophet-race-holds-the-queue` is active for `pid` on this turn.
@@ -99,9 +101,9 @@ impl AdvancedAi {
 
     fn prophet_race_city_under_direct_attack(g: &Game, cid: u32) -> bool {
         let city = &g.cities[&cid];
-        city.hp < CITY_MAX_HP
+        city.hp < CITY_MAX_HP()
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PROPHET_RACE_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= PROPHET_RACE_ATTACK_MEMORY())
     }
 
     fn prophet_race_head_finishes_this_turn(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {

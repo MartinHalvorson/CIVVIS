@@ -66,8 +66,12 @@ use super::last_orders::OrderStep;
 use super::stacked_shooter_steps_out::STEP_OUT_THREAT_TILES;
 use super::*;
 
-const CAPITAL_STACK_STRENGTH_GAP: f64 = 20.0;
-const CAPITAL_STACK_ASSAULT_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_STACK_STRENGTH_GAP() -> f64 { crate::ai::knobs::f(254, 20.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CAPITAL_STACK_ASSAULT_RADIUS() -> i32 { crate::ai::knobs::i(253, 2) }
 
 impl AdvancedAi {
     /// The post-pass: see the module. The number of soldiers stepped off a
@@ -174,13 +178,13 @@ impl AdvancedAi {
                 backup = backup.max(power);
             }
         }
-        if !backup.is_finite() || best_strength - backup < CAPITAL_STACK_STRENGTH_GAP {
+        if !backup.is_finite() || best_strength - backup < CAPITAL_STACK_STRENGTH_GAP() {
             return None;
         }
 
         let mut adjacent = false;
         let mut attackers = 0;
-        for pos in g.wdisk(tile, CAPITAL_STACK_ASSAULT_RADIUS) {
+        for pos in g.wdisk(tile, CAPITAL_STACK_ASSAULT_RADIUS()) {
             if !g.host_observed.contains(&pos) {
                 continue;
             }
@@ -225,7 +229,7 @@ impl AdvancedAi {
             })
             .collect();
         let kept = plain(g.units[&keeper].kind.as_str());
-        let enemies = Self::step_out_enemies(g, pid, tile, STEP_OUT_THREAT_TILES + 2);
+        let enemies = Self::step_out_enemies(g, pid, tile, STEP_OUT_THREAT_TILES() + 2);
         let mut stepped = 0;
         if keeper != usual_keeper {
             think!(self.journal(), Military, Decision,

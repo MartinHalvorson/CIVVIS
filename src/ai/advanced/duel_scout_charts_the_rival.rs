@@ -61,9 +61,13 @@ use super::*;
 pub(super) const DUEL_SCOUT_FROM_STANDARD: u32 = crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS;
 /// Standard turns between two claims (10 Online): a Scout lost on the
 /// rival's border is replaced, not streamed.
-pub(super) const DUEL_SCOUT_CLAIM_GAP_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DUEL_SCOUT_CLAIM_GAP_STANDARD() -> u32 { crate::ai::knobs::u(521, 15) }
 /// The longest a claimed Scout may take, in standard turns (10 Online).
-pub(super) const DUEL_SCOUT_MAX_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DUEL_SCOUT_MAX_STANDARD() -> u32 { crate::ai::knobs::u(522, 15) }
 /// The per-city claim key (`queue_claim_open`).
 const DUEL_SCOUT_CLAIM: &str = "duel-scout";
 
@@ -114,7 +118,7 @@ impl AdvancedAi {
             || self.base.barb
             || g.turn < g.standard_duration(DUEL_SCOUT_FROM_STANDARD)
             || self.duel_scout_claimed_turn.is_some_and(|turn| {
-                g.turn < turn + g.standard_duration(DUEL_SCOUT_CLAIM_GAP_STANDARD)
+                g.turn < turn + g.standard_duration(DUEL_SCOUT_CLAIM_GAP_STANDARD())
             })
         {
             return;
@@ -160,7 +164,7 @@ impl AdvancedAi {
         let Some((turns, city, item)) = claim else {
             return;
         };
-        if turns > g.standard_duration(DUEL_SCOUT_MAX_STANDARD) as f64 {
+        if turns > g.standard_duration(DUEL_SCOUT_MAX_STANDARD()) as f64 {
             return;
         }
         let displaced = g.cities[&city]

@@ -51,12 +51,16 @@ use super::*;
 /// Turns a hopeless run must span before the seat plays Score: long enough
 /// that one frame's siege arithmetic, a march or a pillaged wall does not
 /// flip a lane.
-pub(crate) const HOPELESS_DUEL_RUN: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOPELESS_DUEL_RUN() -> u32 { crate::ai::knobs::u(842, 10) }
 
 /// The most turns between two hopeless readings of one run. The live journal
 /// skips a turn now and then (a peace turn, a frame without the plan's
 /// target).
-pub(crate) const HOPELESS_DUEL_GAP: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOPELESS_DUEL_GAP() -> u32 { crate::ai::knobs::u(841, 3) }
 
 impl AdvancedAi {
     /// Whether one of our cities is our own original capital.
@@ -132,18 +136,18 @@ impl AdvancedAi {
             // spent.
             if self
                 .hopeless_duel_reads
-                .is_some_and(|(_, last)| g.turn > last + HOPELESS_DUEL_GAP)
+                .is_some_and(|(_, last)| g.turn > last + HOPELESS_DUEL_GAP())
             {
                 self.hopeless_duel_reads = None;
             }
             return;
         };
         let (first, _) = match self.hopeless_duel_reads {
-            Some((first, last)) if g.turn <= last + HOPELESS_DUEL_GAP => (first, g.turn),
+            Some((first, last)) if g.turn <= last + HOPELESS_DUEL_GAP() => (first, g.turn),
             _ => (g.turn, g.turn),
         };
         self.hopeless_duel_reads = Some((first, g.turn));
-        if g.turn < first + HOPELESS_DUEL_RUN || g.turn.saturating_mul(2) < g.max_turns {
+        if g.turn < first + HOPELESS_DUEL_RUN() || g.turn.saturating_mul(2) < g.max_turns {
             return;
         }
         let name = g.cities[&city].name.clone();

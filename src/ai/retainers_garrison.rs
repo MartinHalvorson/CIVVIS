@@ -19,7 +19,9 @@ use crate::game::{City, Game, Unit};
 use crate::think;
 
 /// The farthest an idle soldier walks to garrison a short city.
-pub(crate) const RETAINERS_GARRISON_RANGE: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RETAINERS_GARRISON_RANGE() -> i32 { crate::ai::knobs::i(1379, 6) }
 
 impl BasicAi {
     pub(super) fn retainers_garrison_soldier(g: &Game, unit: &Unit) -> bool {
@@ -79,7 +81,7 @@ impl BasicAi {
                             return None;
                         }
                         let dist = g.wdist(upos, city.pos);
-                        (dist <= RETAINERS_GARRISON_RANGE && g.city_amenity_surplus(city) < 0)
+                        (dist <= RETAINERS_GARRISON_RANGE() && g.city_amenity_surplus(city) < 0)
                             .then_some((dist, cid))
                     })
                     .min()?;

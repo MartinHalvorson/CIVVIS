@@ -74,7 +74,7 @@ impl Campaign {
     /// spreader chooses to march elsewhere in the same frame.
     fn support(&self, g: &Game, uid: u32, faith: &str) -> (usize, u32) {
         let actor = &g.units[&uid];
-        let radius = self.distance(g, actor.pos).min(MAX_LOCAL_DISTANCE + 1);
+        let radius = self.distance(g, actor.pos).min(MAX_LOCAL_DISTANCE() + 1);
         let mut units = 0;
         let mut charges = 0;
         for other in g.units.values() {

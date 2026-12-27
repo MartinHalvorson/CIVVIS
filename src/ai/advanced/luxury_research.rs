@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// An Amenity detour should fit within twelve Standard turns of city science.
 /// The actual research bill includes prerequisites, speed, Eurekas and progress.
-const LUXURY_RESEARCH_STANDARD_TURNS: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LUXURY_RESEARCH_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(946, 12) }
 
 impl AdvancedAi {
     pub fn enable_connect_the_luxury_2(&mut self) {
@@ -126,7 +128,7 @@ impl AdvancedAi {
             })
             .collect();
         let science: f64 = cities.iter().map(|cid| g.city_yields(*cid).science).sum();
-        let budget = science * f64::from(g.standard_duration(LUXURY_RESEARCH_STANDARD_TURNS));
+        let budget = science * f64::from(g.standard_duration(LUXURY_RESEARCH_STANDARD_TURNS()));
         let reach: f64 = if g.has_ability(pid, "gifts_for_the_tlatoani") {
             6.0
         } else {

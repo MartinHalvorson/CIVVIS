@@ -59,67 +59,101 @@
 //! displayed pooled Diff; the registry row stays a reversible `Kind::OptIn`
 //! so `gene_screen --genes one-war-at-a-time` can still price it.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 use crate::think;
 use crate::Pos;
 
 /// The tide is read over this many standard turns of observations.
-pub(crate) const ONE_WAR_TIDE_WINDOW: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_WAR_TIDE_WINDOW() -> u32 { crate::ai::knobs::u(1125, 8) }
 /// What a city changing hands weighs against a unit in the exchange.
-pub(crate) const ONE_WAR_CITY_WEIGHT: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_WAR_CITY_WEIGHT() -> i32 { crate::ai::knobs::i(1122, 3) }
 /// `diplomatic-contender-kept`: the Diplomatic Victory points at which a
 /// crushed rival's war is kept. Twenty win; a Congress awards two or more.
 pub(crate) const DIPLOMATIC_CONTENDER_DVP: i64 = 15;
 /// A front we outgun this many times over is not traded away for a
 /// counter-campaign against a rival whose clock is not yet urgent.
-pub(crate) const ONE_WAR_CRUSHED_RATIO: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_WAR_CRUSHED_RATIO() -> f64 { crate::ai::knobs::f(1123, 4.0) }
 /// A front we outgun this many times over is still being won: a bad window
 /// of losses there is the price of a siege, not a rout or a turned tide.
-pub(crate) const ONE_WAR_WINNING_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_WAR_WINNING_RATIO() -> f64 { crate::ai::knobs::f(1126, 2.0) }
 /// The power margin over a second rival at which a Domination seat opens
 /// that war beside the one it is fighting. See `one_war_second_front`.
-pub(crate) const ONE_WAR_SECOND_FRONT_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ONE_WAR_SECOND_FRONT_RATIO() -> f64 { crate::ai::knobs::f(1124, 1.5) }
 
 /// `capital-prey-opens-a-front`: the most military a rival may hold, as a
 /// share of ours, for its original capital to open a front beside the war.
-pub(crate) const CAPITAL_PREY_POWER: f64 = 0.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_POWER() -> f64 { crate::ai::knobs::f(248, 0.15) }
 /// `capital-prey-opens-a-front`: the most wall hit points the prey capital
 /// may stand behind: Ancient Walls, which the army opens in a few turns.
-pub(crate) const CAPITAL_PREY_WALLS: i32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_WALLS() -> i32 { crate::ai::knobs::i(250, 100) }
 /// `capital-prey-scales-the-walls`: the most wall hit points a prey capital
 /// at peace may stand behind however far its army has collapsed: Medieval
 /// Walls, which the guns and the air breach open.
-pub(crate) const CAPITAL_PREY_MAX_WALLS: i32 = 300;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_MAX_WALLS() -> i32 { crate::ai::knobs::i(246, 300) }
 /// `prey-reads-a-steady-power`: the turns of rival military readings the prey
 /// gates take the largest of.
-pub(crate) const PREY_POWER_MEMORY_TURNS: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PREY_POWER_MEMORY_TURNS() -> u32 { crate::ai::knobs::u(1255, 3) }
 /// `recovery-peace-waits`: the turns a Recovery plan stands before its
 /// "not the war the recovery plan is fighting" peace is offered.
-pub(crate) const RECOVERY_PEACE_PATIENCE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RECOVERY_PEACE_PATIENCE() -> u32 { crate::ai::knobs::u(1347, 3) }
 /// `favor-spares-the-surprise-war`: the Diplomatic Victory points at which a
 /// rival makes Favor worth more than the five turns a Formal War costs.
-pub(crate) const FAVOR_SURPRISE_DVP: i64 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAVOR_SURPRISE_DVP() -> i64 { crate::ai::knobs::i6(674, 9) }
 /// `favor-spares-the-surprise-war`: a target's culture finish this many turns
 /// out or nearer still takes the surprise war.
-pub(crate) const FAVOR_SURPRISE_CLOCK_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAVOR_SURPRISE_CLOCK_TURNS() -> f64 { crate::ai::knobs::f(673, 8.0) }
 /// Our military over a target's steady reading at which a war counts as ours
 /// to win.
-pub(crate) const DECLARATION_EDGE_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DECLARATION_EDGE_RATIO() -> f64 { crate::ai::knobs::f(412, 1.5) }
 /// `declaration-needs-the-edge-2`: our military over the target's peak
 /// reading of the last [`DECLARATION_PEAK_TURNS`] turns at which a staged
 /// declaration passes whichever empire out-produces the other.
-pub(crate) const DECLARATION_PEAK_EDGE_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DECLARATION_PEAK_EDGE_RATIO() -> f64 { crate::ai::knobs::f(414, 2.0) }
 /// `crushing-steady-passes-the-edge`: our military over the target's 30-turn
 /// peak under which the crushing steady reading does not pass. Live Emperor
 /// turns 100-130 held 27 such targets at a median 1.64 times the peak.
-pub(crate) const CRUSHING_PEAK_FLOOR: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CRUSHING_PEAK_FLOOR() -> f64 { crate::ai::knobs::f(364, 1.5) }
 /// `declaration-needs-production-parity`: our Production a turn over the
 /// target's under which an offensive declaration on a major holds. Of the 20
 /// declarations on majors in live Emperor G185-G198, the 16 made under 0.8
 /// times the target's Production took one city within 40 turns; the 4 from
 /// 0.8 to 1.2 took three.
-pub(crate) const DECLARATION_PRODUCTION_PARITY: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DECLARATION_PRODUCTION_PARITY() -> f64 { crate::ai::knobs::f(415, 0.8) }
 /// `parity-reads-the-front`: the tiles from our nearest city, or from the
 /// war's objective, within which a target's city counts toward the
 /// Production the parity gate weighs. Its new units are the ones that reach
@@ -133,13 +167,17 @@ pub(crate) const DECLARATION_PRODUCTION_PARITY: f64 = 0.8;
 /// 13, is 11 from Ostia), Macedon's Dion, Alexandroupoli and Pella at 7, 9
 /// and 10 -- and the back country: Georgia's Tbilisi, Kutaisi and Poti at
 /// 20 to 23, Macedon's Pydna and Alexandria in Aria at 15 and 20.
-pub(crate) const PARITY_FRONT_RADIUS: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PARITY_FRONT_RADIUS() -> i32 { crate::ai::knobs::i(1172, 12) }
 /// `declaration-needs-production-parity`: the most military per city a
 /// Domination war lends the delegated governor while no city of ours is
 /// threatened -- the genome's own floor (`mil_per_city`, 1.0), in place of
 /// the two a city that sent 54% of wartime production to the army (32% at
 /// peace) in the same games.
-pub(crate) const UNTHREATENED_WAR_ARMY_PER_CITY: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn UNTHREATENED_WAR_ARMY_PER_CITY() -> f64 { crate::ai::knobs::f(1787, 1.0) }
 
 /// `parity-reads-the-front`: a target's Production at the front. See
 /// `AdvancedAi::rival_front_production`.
@@ -181,53 +219,77 @@ impl DeclarationEdge {
     /// Twice its peak, or version 1's edge against a target that makes less
     /// Production than we do.
     pub fn passes(&self) -> bool {
-        self.peak_ratio() >= DECLARATION_PEAK_EDGE_RATIO
+        self.peak_ratio() >= DECLARATION_PEAK_EDGE_RATIO()
             || (self.their_production < self.our_production
-                && self.steady_ratio() >= DECLARATION_EDGE_RATIO)
+                && self.steady_ratio() >= DECLARATION_EDGE_RATIO())
     }
 }
 /// `diplomatic-contender-eliminated`: the Diplomatic Victory points at which
 /// a rival we are fighting is to be eliminated rather than passed by.
-pub(crate) const ELIMINATION_CONTENDER_DVP: i64 = 14;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ELIMINATION_CONTENDER_DVP() -> i64 { crate::ai::knobs::i6(607, 14) }
 /// `diplomatic-contender-eliminated`: our military over that rival's steady
 /// reading at which the elimination front holds.
-pub(crate) const ELIMINATION_POWER_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ELIMINATION_POWER_RATIO() -> f64 { crate::ai::knobs::f(610, 2.0) }
 /// `overwhelming-power-declares`: our military over the target's steady
 /// reading at which a Domination seat declares without a staged siege.
-pub(crate) const OVERWHELMING_POWER_RATIO: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OVERWHELMING_POWER_RATIO() -> f64 { crate::ai::knobs::f(1158, 4.0) }
 /// `overwhelming-power-declares`: the field army's median distance to the
 /// objective at or under which the overwhelming waiver applies.
-pub(crate) const OVERWHELMING_MARCH_TILES: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OVERWHELMING_MARCH_TILES() -> i32 { crate::ai::knobs::i(1156, 10) }
 
 /// `liberation-funds-the-congress`: the Diplomatic Victory points at which a
 /// rival makes a captured city-state city worth its liberation Favor; the
 /// Congress denial floor.
-pub(crate) const LIBERATION_DVP_FLOOR: i64 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LIBERATION_DVP_FLOOR() -> i64 { crate::ai::knobs::i6(926, 12) }
 /// `liberation-funds-the-congress`: the disposition value of that liberation,
 /// above any small city's keep value.
-pub(crate) const LIBERATION_CONGRESS_VALUE: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn LIBERATION_CONGRESS_VALUE() -> f64 { crate::ai::knobs::f(925, 400.0) }
 
 /// `bleeding-capital-loyalty`: the Loyalty runway, in turns, under which a
 /// captured original capital is bleeding.
-pub(crate) const BLEEDING_CAPITAL_RUNWAY: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BLEEDING_CAPITAL_RUNWAY() -> f64 { crate::ai::knobs::f(97, 6.0) }
 
 /// `capital-prey-opens-a-front-2`: the most military a prey may hold, as a
 /// share of ours, for its original capital to reach past the declaration
 /// range, out to [`CAPITAL_PREY_DEEP_REACH`].
-pub(crate) const CAPITAL_PREY_DEEP_POWER: f64 = 0.10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_DEEP_POWER() -> f64 { crate::ai::knobs::f(243, 0.10) }
 /// `capital-prey-opens-a-front-2`: the deep reach, half again the 18-tile
 /// declaration range.
-pub(crate) const CAPITAL_PREY_DEEP_REACH: i32 = 27;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_DEEP_REACH() -> i32 { crate::ai::knobs::i(244, 27) }
 /// The standard turns between two journal lines for the same capital-prey
 /// near miss failing the same gates.
-pub(crate) const CAPITAL_PREY_NOTE_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_NOTE_TURNS() -> u32 { crate::ai::knobs::u(247, 10) }
 /// `capital-prey-opens-a-front`: the turns a soft capital's siege is
 /// expected to take once the army stands on its ring.
-pub(crate) const CAPITAL_PREY_SIEGE_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_SIEGE_TURNS() -> f64 { crate::ai::knobs::f(249, 4.0) }
 /// `capital-prey-opens-a-front`: a culture finish projected sooner than the
 /// prey's capture plus this many turns is a true match point, and the
 /// counter keeps the army.
-pub(crate) const CAPITAL_PREY_MATCH_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPITAL_PREY_MATCH_MARGIN() -> f64 { crate::ai::knobs::f(245, 5.0) }
 
 /// The least power, against the rival's, at which a counter-war on a rival's
 /// RELIGIOUS clock is worth opening or freeing the army for. Urgency waives
@@ -242,12 +304,16 @@ pub(crate) const CAPITAL_PREY_MATCH_MARGIN: f64 = 5.0;
 /// Persia, whose faith already held five of our six cities, at turn 80 at
 /// 316 against 619. By 109 the army stood at 225 with nothing taken. The
 /// only other urgent declaration in forty live games opened at 0.99.
-pub(crate) const COUNTER_WAR_POWER_FLOOR: f64 = 0.7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn COUNTER_WAR_POWER_FLOOR() -> f64 { crate::ai::knobs::f(360, 0.7) }
 
 /// `culture-counter-declares`: our power over a culture rival at match point
 /// at which the declaration does not wait for a staged siege. See
 /// `culture_counter_due`.
-pub(crate) const CULTURE_COUNTER_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_COUNTER_RATIO() -> f64 { crate::ai::knobs::f(370, 1.5) }
 
 impl AdvancedAi {
     /// The living majors whose cities still form a war front. A defeated
@@ -356,7 +422,7 @@ impl AdvancedAi {
         !self.recovery_peace_waits
             || self
                 .recovery_since
-                .is_some_and(|since| g.turn.saturating_sub(since) >= RECOVERY_PEACE_PATIENCE)
+                .is_some_and(|since| g.turn.saturating_sub(since) >= RECOVERY_PEACE_PATIENCE())
     }
 
     /// `favor-spares-the-surprise-war`: whether a surprise war on `target`
@@ -383,10 +449,10 @@ impl AdvancedAi {
         let contender = g
             .players
             .iter()
-            .any(|p| p.id != pid && p.alive && p.is_major() && p.dvp >= FAVOR_SURPRISE_DVP);
+            .any(|p| p.id != pid && p.alive && p.is_major() && p.dvp >= FAVOR_SURPRISE_DVP());
         let clock_out = self
             .observed_culture_finish(g, target)
-            .is_some_and(|turns| turns <= FAVOR_SURPRISE_CLOCK_TURNS)
+            .is_some_and(|turns| turns <= FAVOR_SURPRISE_CLOCK_TURNS())
             || self.faith_at_match_point(g, target);
         contender && !clock_out
     }
@@ -412,7 +478,7 @@ impl AdvancedAi {
                 .target_player
                 .is_none_or(|target| target == other || !g.is_at_war(pid, target))
             && g.military_power(pid)
-                >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(other).max(1.0)
+                >= ONE_WAR_SECOND_FRONT_RATIO() * g.military_power(other).max(1.0)
     }
 
     /// A front we outgun [`ONE_WAR_CRUSHED_RATIO`] times over. Peace there
@@ -423,7 +489,7 @@ impl AdvancedAi {
     /// its visiting tourists, and won on culture at 206. Only an urgent
     /// clock is worth freeing the army from such a front.
     fn one_war_front_crushed(&self, g: &Game, pid: usize, other: usize) -> bool {
-        g.military_power(pid) >= ONE_WAR_CRUSHED_RATIO * g.military_power(other).max(1.0)
+        g.military_power(pid) >= ONE_WAR_CRUSHED_RATIO() * g.military_power(other).max(1.0)
     }
 
     /// Whether our siege train is reducing or taking one of `other`'s cities.
@@ -463,7 +529,7 @@ impl AdvancedAi {
     pub(crate) fn faith_counter_due(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.faith_counter(g, pid, rival)
             && g.military_power(pid)
-                >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(rival).max(1.0)
+                >= ONE_WAR_SECOND_FRONT_RATIO() * g.military_power(rival).max(1.0)
             // See `faith_counter_has_the_edge`.
             && self.faith_counter_has_the_edge(g, pid, rival)
             // See `faith_at_match_point`.
@@ -510,7 +576,7 @@ impl AdvancedAi {
         (self.culture_counter_declares || self.plays_planning_rules())
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
-            && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
+            && g.military_power(pid) >= CULTURE_COUNTER_RATIO() * g.military_power(rival).max(1.0)
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
@@ -579,7 +645,7 @@ impl AdvancedAi {
         self.engine_culture_pressure(
             g,
             rival,
-            (100 * g.foreign_tourists(rival) / bar).clamp(0, 100) as i32,
+            (100 * g.foreign_tourists(rival) / bar).kclamp(0, 100) as i32,
         )
     }
 
@@ -612,7 +678,7 @@ impl AdvancedAi {
             && lane_ok
             && Self::victory_strategy_enabled(g, GrandStrategy::Culture)
             && self.rival_culture_progress(g, rival)
-                >= super::culture_strategy::CULTURE_THREAT_PRESSURE
+                >= super::culture_strategy::CULTURE_THREAT_PRESSURE()
     }
 
     /// Whether a counter-war on `rival`'s religious clock falls under
@@ -637,7 +703,7 @@ impl AdvancedAi {
                     .religion
                     .as_deref()
                     .is_some_and(|faith| g.civ_follows_religion(pid, faith)));
-        religious.then_some(COUNTER_WAR_POWER_FLOOR)
+        religious.then_some(COUNTER_WAR_POWER_FLOOR())
     }
 
     pub(crate) fn counter_war_hopeless(&self, g: &Game, pid: usize, rival: usize) -> bool {
@@ -741,7 +807,7 @@ impl AdvancedAi {
             };
             let power = self.steady_rival_power(g, rival.id);
             let at_war = g.is_at_war(pid, rival.id);
-            let weak = power <= CAPITAL_PREY_POWER * ours;
+            let weak = power <= CAPITAL_PREY_POWER() * ours;
             let soft = at_war
                 || self.city_defence_as_seen(g, pid, capital.id).1
                     <= self.capital_prey_walls(power, ours);
@@ -783,7 +849,7 @@ impl AdvancedAi {
                         && self.urgent_victory_threat(g, rival)
                         && self
                             .observed_culture_finish(g, rival)
-                            .is_some_and(|finish| finish < eta + CAPITAL_PREY_MATCH_MARGIN)
+                            .is_some_and(|finish| finish < eta + CAPITAL_PREY_MATCH_MARGIN())
                 });
             if match_point {
                 return (None, near_misses);
@@ -804,11 +870,11 @@ impl AdvancedAi {
     /// -60).
     fn capital_prey_walls(&self, power: f64, ours: f64) -> i32 {
         if !self.capital_prey_scales_the_walls || ours <= 0.0 {
-            return CAPITAL_PREY_WALLS;
+            return CAPITAL_PREY_WALLS();
         }
         let share = (power / ours).max(1e-9);
-        let scaled = f64::from(CAPITAL_PREY_WALLS) * CAPITAL_PREY_POWER / share;
-        (scaled.min(f64::from(CAPITAL_PREY_MAX_WALLS)).round() as i32).max(CAPITAL_PREY_WALLS)
+        let scaled = f64::from(CAPITAL_PREY_WALLS()) * CAPITAL_PREY_POWER() / share;
+        (scaled.min(f64::from(CAPITAL_PREY_MAX_WALLS())).round() as i32).max(CAPITAL_PREY_WALLS())
     }
 
     /// The turns until `prey`'s original capital is expected to fall: our
@@ -829,7 +895,7 @@ impl AdvancedAi {
             .map(|pos| g.wdist(pos, capital))
             .min()
             .map_or(f64::INFINITY, |tiles| f64::from(tiles) / 2.0);
-        march + CAPITAL_PREY_SIEGE_TURNS
+        march + CAPITAL_PREY_SIEGE_TURNS()
     }
 
     /// `prey-reads-a-steady-power`: record each living rival's military this
@@ -848,7 +914,7 @@ impl AdvancedAi {
         for rival in rivals {
             let seen = self.rival_power_seen.entry(rival).or_default();
             seen.retain(|(turn, _)| {
-                *turn != g.turn && g.turn.saturating_sub(*turn) < PREY_POWER_MEMORY_TURNS
+                *turn != g.turn && g.turn.saturating_sub(*turn) < PREY_POWER_MEMORY_TURNS()
             });
             seen.push((g.turn, g.military_power(rival)));
         }
@@ -979,10 +1045,10 @@ impl AdvancedAi {
             .filter_map(|city| g.cities.get(&city).map(|city| city.pos))
             .collect();
         let near = |pos: Pos| {
-            objective.is_some_and(|objective| g.wdist(pos, objective) <= PARITY_FRONT_RADIUS)
+            objective.is_some_and(|objective| g.wdist(pos, objective) <= PARITY_FRONT_RADIUS())
                 || ours
                     .iter()
-                    .any(|&city| g.wdist(pos, city) <= PARITY_FRONT_RADIUS)
+                    .any(|&city| g.wdist(pos, city) <= PARITY_FRONT_RADIUS())
         };
         let front: Vec<(u32, i32)> = g
             .player_city_ids(target)
@@ -1054,31 +1120,31 @@ impl AdvancedAi {
         let ours = crate::ai::BasicAi::seat_production_per_turn(g, pid);
         if self.parity_reads_the_front {
             if let Some(front) = Self::rival_front_production(g, pid, target, objective, theirs) {
-                if ours >= DECLARATION_PRODUCTION_PARITY * front.production {
-                    if ours < DECLARATION_PRODUCTION_PARITY * theirs {
+                if ours >= DECLARATION_PRODUCTION_PARITY() * front.production {
+                    if ours < DECLARATION_PRODUCTION_PARITY() * theirs {
                         think!(self.journal(), Military, Detail,
                                "Weighing the front with {}", g.players[target].civ;
                                "our production {ours:.0} vs their {:.0} in the {} of their cities within {} tiles of our cities or the objective ({theirs:.0} empire-wide): the war is weighed on the Production that can reinforce it",
-                               front.production, front.cities, PARITY_FRONT_RADIUS);
+                               front.production, front.cities, PARITY_FRONT_RADIUS());
                     }
                     return true;
                 }
                 think!(self.journal(), Military, Detail,
                        "Holding off war with {}", g.players[target].civ;
                        "our production {ours:.0} vs their {:.0} at the front, {} of their cities within {} tiles of our cities or the objective ({theirs:.0} empire-wide): an offensive war needs {:.1} times the Production that can reinforce it",
-                       front.production, front.cities, PARITY_FRONT_RADIUS,
-                       DECLARATION_PRODUCTION_PARITY);
+                       front.production, front.cities, PARITY_FRONT_RADIUS(),
+                       DECLARATION_PRODUCTION_PARITY());
                 return false;
             }
         }
-        if ours >= DECLARATION_PRODUCTION_PARITY * theirs {
+        if ours >= DECLARATION_PRODUCTION_PARITY() * theirs {
             return true;
         }
         think!(self.journal(), Military, Detail,
                "Holding off war with {}", g.players[target].civ;
                "our production {ours:.0} vs their {theirs:.0}: an offensive war needs {:.1} times \
                 their Production; live Emperor declarations under it took one city in sixteen",
-               DECLARATION_PRODUCTION_PARITY);
+               DECLARATION_PRODUCTION_PARITY());
         false
     }
 
@@ -1099,7 +1165,7 @@ impl AdvancedAi {
     pub(crate) fn faith_counter_has_the_edge(&self, g: &Game, pid: usize, rival: usize) -> bool {
         !self.faith_counter_needs_the_edge
             || g.military_power(pid)
-                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, rival).max(1.0)
+                >= DECLARATION_EDGE_RATIO() * self.steady_rival_power(g, rival).max(1.0)
     }
 
     /// `urgent-denial-needs-the-edge`: whether a rival's urgent victory clock
@@ -1113,7 +1179,7 @@ impl AdvancedAi {
     pub(crate) fn urgent_denial_has_the_edge(&self, g: &Game, pid: usize, rival: usize) -> bool {
         !self.urgent_denial_needs_the_edge
             || g.military_power(pid)
-                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, rival).max(1.0)
+                >= DECLARATION_EDGE_RATIO() * self.steady_rival_power(g, rival).max(1.0)
     }
 
     /// `diplomatic-contender-eliminated`: the rival a Domination seat must
@@ -1150,8 +1216,8 @@ impl AdvancedAi {
         self.one_war_enemies(g, pid)
             .into_iter()
             .filter(|rival| {
-                g.players[*rival].dvp >= ELIMINATION_CONTENDER_DVP
-                    && ours >= ELIMINATION_POWER_RATIO * self.steady_rival_power(g, *rival).max(1.0)
+                g.players[*rival].dvp >= ELIMINATION_CONTENDER_DVP()
+                    && ours >= ELIMINATION_POWER_RATIO() * self.steady_rival_power(g, *rival).max(1.0)
             })
             .max_by_key(|rival| (g.players[*rival].dvp, std::cmp::Reverse(*rival)))
     }
@@ -1186,11 +1252,11 @@ impl AdvancedAi {
                 rival.id != pid
                     && rival.alive
                     && rival.is_major()
-                    && rival.dvp >= ELIMINATION_CONTENDER_DVP
+                    && rival.dvp >= ELIMINATION_CONTENDER_DVP()
                     && !g.is_at_war(pid, rival.id)
                     && self.campaign_target_legal(g, pid, rival.id)
                     && ours
-                        >= ELIMINATION_POWER_RATIO * self.steady_rival_power(g, rival.id).max(1.0)
+                        >= ELIMINATION_POWER_RATIO() * self.steady_rival_power(g, rival.id).max(1.0)
                     && g.player_city_ids(rival.id)
                         .iter()
                         .any(|city| Self::city_within_declaration_range(g, pid, g.cities[city].pos))
@@ -1265,12 +1331,12 @@ impl AdvancedAi {
         if !self.overwhelming_power_declares
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || g.military_power(pid)
-                < OVERWHELMING_POWER_RATIO * self.steady_rival_power(g, target).max(1.0)
+                < OVERWHELMING_POWER_RATIO() * self.steady_rival_power(g, target).max(1.0)
         {
             return false;
         }
         self.field_army_median_distance(g, pid, objective)
-            .is_some_and(|median| median <= OVERWHELMING_MARCH_TILES)
+            .is_some_and(|median| median <= OVERWHELMING_MARCH_TILES())
     }
 
     /// The field army's (`campaign_field_army`) median distance to
@@ -1301,7 +1367,7 @@ impl AdvancedAi {
             .get(&rival)
             .into_iter()
             .flatten()
-            .filter(|(turn, _)| g.turn.saturating_sub(*turn) < PREY_POWER_MEMORY_TURNS)
+            .filter(|(turn, _)| g.turn.saturating_sub(*turn) < PREY_POWER_MEMORY_TURNS())
             .map(|(_, power)| *power)
             .fold(now, f64::max)
     }
@@ -1313,7 +1379,7 @@ impl AdvancedAi {
         self.peace_asks_a_city
             && !self.peace_routed.contains(&other)
             && g.military_power(pid)
-                >= super::PEACE_CITY_ASK_RATIO * g.military_power(other).max(1.0)
+                >= super::PEACE_CITY_ASK_RATIO() * g.military_power(other).max(1.0)
     }
 
     /// Whether a Domination seat holds `rival`'s original capital while the
@@ -1361,7 +1427,7 @@ impl AdvancedAi {
                 rival.id != pid
                     && rival.alive
                     && rival.is_major()
-                    && rival.dvp >= LIBERATION_DVP_FLOOR
+                    && rival.dvp >= LIBERATION_DVP_FLOOR()
             })
     }
 
@@ -1382,7 +1448,7 @@ impl AdvancedAi {
             .find(|city| {
                 self.base
                     .loyalty_emergency(g, city.id)
-                    .is_some_and(|turns| turns < BLEEDING_CAPITAL_RUNWAY)
+                    .is_some_and(|turns| turns < BLEEDING_CAPITAL_RUNWAY())
             })
             .map(|city| city.id)
     }
@@ -1416,7 +1482,7 @@ impl AdvancedAi {
                 .get(other)
                 .is_some_and(|player| player.alive && player.is_major())
             && !g.player_city_ids(other).is_empty()
-            && g.military_power(pid) >= ONE_WAR_WINNING_RATIO * g.military_power(other).max(1.0)
+            && g.military_power(pid) >= ONE_WAR_WINNING_RATIO() * g.military_power(other).max(1.0)
             && !g
                 .cities
                 .values()
@@ -1441,14 +1507,14 @@ impl AdvancedAi {
     ) -> bool {
         self.capital_prey_opens_a_front_2
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && self.steady_rival_power(g, rival) <= CAPITAL_PREY_DEEP_POWER * g.military_power(pid)
+            && self.steady_rival_power(g, rival) <= CAPITAL_PREY_DEEP_POWER() * g.military_power(pid)
             && g.city_at(objective).is_some_and(|cid| {
                 let city = &g.cities[&cid];
                 city.owner == rival && city.is_capital && city.original_owner == rival
             })
             && g.player_city_ids(pid)
                 .into_iter()
-                .any(|cid| g.wdist(g.cities[&cid].pos, objective) <= CAPITAL_PREY_DEEP_REACH)
+                .any(|cid| g.wdist(g.cities[&cid].pos, objective) <= CAPITAL_PREY_DEEP_REACH())
     }
 
     /// `capital-prey-opens-a-front`: the prey, every turn, and each near miss
@@ -1463,9 +1529,9 @@ impl AdvancedAi {
             think!(self.journal(), Military, Detail,
                    "Capital prey beside the front: {}", g.players[prey].civ;
                    "its original capital is within reach behind light walls and its military is \
-                    at most {:.0}% of ours", CAPITAL_PREY_POWER * 100.0);
+                    at most {:.0}% of ours", CAPITAL_PREY_POWER() * 100.0);
         }
-        let every = g.standard_duration(CAPITAL_PREY_NOTE_TURNS);
+        let every = g.standard_duration(CAPITAL_PREY_NOTE_TURNS());
         for (rival, gates) in near {
             let due = self
                 .capital_prey_noted

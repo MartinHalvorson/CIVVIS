@@ -162,7 +162,9 @@ pub(in crate::ai::advanced) mod overdue;
 /// turns with the long tail (over 15) taking 63% of all turns walked; the
 /// median walk is well under this and the walks that cost the band are all
 /// over it.
-pub const SETTLER_WALK_DEADLINE_STANDARD: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SETTLER_WALK_DEADLINE_STANDARD() -> u32 { crate::ai::knobs::u(1570, 24) }
 
 /// How far the deadline looks: two tiles, one turn of a Settler's walk on
 /// open ground. A site farther than that is the walk the deadline ends.
@@ -170,19 +172,23 @@ pub const SETTLER_WALK_DEADLINE_RADIUS: i32 = 2;
 
 /// A site within reach must be worth this much more than the tile the
 /// Settler stands on to be worth another turn out of a city.
-pub const SETTLER_WALK_DEADLINE_STEP_MARGIN: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SETTLER_WALK_DEADLINE_STEP_MARGIN() -> f64 { crate::ai::knobs::f(1571, 3.0) }
 
 /// The least a site within reach may be worth, as a share of the site the
 /// Settler was walking to. Half: the deadline trades a better city for a
 /// nearer one, never a plan for a wasteland. The site it was walking to is
 /// read as the walk standard, the best one it has been sent to that can
 /// still take a city: see `advanced/settler_walk_standard.rs`.
-pub const SETTLER_WALK_DEADLINE_VALUE_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SETTLER_WALK_DEADLINE_VALUE_SHARE() -> f64 { crate::ai::knobs::f(1572, 0.5) }
 
 impl AdvancedAi {
     /// The deadline in this game's turns.
     pub(super) fn settler_walk_deadline_turns(g: &Game) -> u32 {
-        g.standard_duration(SETTLER_WALK_DEADLINE_STANDARD).max(1)
+        g.standard_duration(SETTLER_WALK_DEADLINE_STANDARD()).max(1)
     }
 
     /// Advance this Settler's walk clock, once per turn, and return
@@ -235,7 +241,7 @@ impl AdvancedAi {
                 let margin = if pos == here {
                     0.0
                 } else {
-                    SETTLER_WALK_DEADLINE_STEP_MARGIN
+                    SETTLER_WALK_DEADLINE_STEP_MARGIN()
                 };
                 (pos, self.settle_value(g, pid, pos) - margin)
             })
@@ -304,7 +310,7 @@ impl AdvancedAi {
                     && self
                         .unheld_site_revolt(g, pid, *pos, &forecast)
                         .filter(|(_, turns)| {
-                            science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS
+                            science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS()
                         })
                         .is_none()
             })

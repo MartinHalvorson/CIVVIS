@@ -55,7 +55,9 @@ use crate::name::Name;
 
 /// The standard turn from which an unwalled duel capital takes Ancient Walls:
 /// live turn 30 at Online speed.
-pub(crate) const DUEL_CASTLE_3_ANCIENT_FROM_STANDARD: u32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DUEL_CASTLE_3_ANCIENT_FROM_STANDARD() -> u32 { crate::ai::knobs::u(509, 45) }
 
 impl AdvancedAi {
     /// `duel-war-learns-the-castle-3`: the capital `cid`'s first wall tier,
@@ -68,7 +70,7 @@ impl AdvancedAi {
         cid: u32,
     ) -> Option<(u32, Item, Name)> {
         if !self.duel_war_learns_the_castle_3
-            || g.turn < g.standard_duration(DUEL_CASTLE_3_ANCIENT_FROM_STANDARD)
+            || g.turn < g.standard_duration(DUEL_CASTLE_3_ANCIENT_FROM_STANDARD())
         {
             return None;
         }

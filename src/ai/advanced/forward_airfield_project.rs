@@ -7,10 +7,18 @@
 use super::*;
 use std::collections::VecDeque;
 
-const STAGE_STANDARD_TURNS: u32 = 16;
-const PROJECT_STANDARD_TURNS: u32 = 40;
-const PROJECT_LAND_EDGES: usize = 12;
-const PROJECT_UPKEEP: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn STAGE_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1654, 16) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROJECT_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1273, 40) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROJECT_LAND_EDGES() -> usize { crate::ai::knobs::z(1272, 12) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PROJECT_UPKEEP() -> f64 { crate::ai::knobs::f(1274, 6.0) }
 
 #[derive(Clone)]
 pub(super) struct FieldProject {
@@ -65,7 +73,7 @@ fn land_distances(g: &Game, pid: usize, from: Pos, danger: &BTreeSet<Pos>) -> BT
     let mut queue = VecDeque::from([from]);
     while let Some(pos) = queue.pop_front() {
         let steps = distances[&pos];
-        if steps >= PROJECT_LAND_EDGES {
+        if steps >= PROJECT_LAND_EDGES() {
             continue;
         }
         for next in g.nbrs(pos) {
@@ -126,9 +134,9 @@ impl AdvancedAi {
         if !player.gold.is_finite()
             || !player.gold_per_turn.is_finite()
             || !bill.is_finite()
-            || player.gold_per_turn <= PROJECT_UPKEEP
+            || player.gold_per_turn <= PROJECT_UPKEEP()
             || player.gold
-                < super::gold_and_cards::UPKEEP_RESERVE_TURNS * (bill + PROJECT_UPKEEP).max(0.0)
+                < super::gold_and_cards::UPKEEP_RESERVE_TURNS * (bill + PROJECT_UPKEEP()).max(0.0)
             || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
         {
             return None;
@@ -253,7 +261,7 @@ impl AdvancedAi {
         self.forward_field_capital(g, pid, plan)
             .map(|cid| g.cities[&cid].pos)
             == Some(project.capital)
-            && g.turn.saturating_sub(project.started) <= g.standard_duration(PROJECT_STANDARD_TURNS)
+            && g.turn.saturating_sub(project.started) <= g.standard_duration(PROJECT_STANDARD_TURNS())
             && g.city_at(project.city)
                 .and_then(|cid| g.cities.get(&cid))
                 .is_some_and(|city| {
@@ -280,7 +288,7 @@ impl AdvancedAi {
             };
             if !turns.is_finite()
                 || turns < 0.0
-                || turns > f64::from(g.standard_duration(STAGE_STANDARD_TURNS))
+                || turns > f64::from(g.standard_duration(STAGE_STANDARD_TURNS()))
             {
                 continue;
             }
@@ -544,7 +552,7 @@ impl AdvancedAi {
         let current = unit.pos;
         let danger = self.forward_field_danger(g, pid);
         let remembered =
-            self.barbarian_reach(g, pid, current, super::civilian_safety::REACH_SCAN_RADIUS);
+            self.barbarian_reach(g, pid, current, super::civilian_safety::REACH_SCAN_RADIUS());
         // Let the ordinary handler keep its emergency escape/work authority.
         if danger.contains(&current) || remembered.covers(g, current) {
             return None;

@@ -46,7 +46,9 @@ use crate::think;
 
 /// Turns of Prophet income at which an approaching Prophet asks for its Holy
 /// Site even when no race lever is paying for it.
-pub(crate) const PROPHET_SITE_LEAD_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PROPHET_SITE_LEAD_TURNS() -> f64 { crate::ai::knobs::f(1278, 2.0) }
 
 impl AdvancedAi {
     /// Whether the host lists the Prophet class as exhausted for this seat:
@@ -150,7 +152,7 @@ impl AdvancedAi {
             );
         }
         Self::prophet_eta(g, pid)
-            .filter(|turns| *turns <= PROPHET_SITE_LEAD_TURNS)
+            .filter(|turns| *turns <= PROPHET_SITE_LEAD_TURNS())
             .map(|turns| format!("our Prophet points reach the cost in {turns:.1} turns"))
     }
 
@@ -173,7 +175,7 @@ impl AdvancedAi {
         let at_hand = player.prophet_pending
             || (!Self::prophet_class_exhausted(g, pid)
                 && g.great_person_class_earnable(pid, "prophet")
-                && Self::prophet_eta(g, pid).is_some_and(|turns| turns <= PROPHET_SITE_LEAD_TURNS));
+                && Self::prophet_eta(g, pid).is_some_and(|turns| turns <= PROPHET_SITE_LEAD_TURNS()));
         at_hand.then_some(astrology)
     }
 

@@ -38,7 +38,9 @@ use super::*;
 
 /// Our cities off our faith that keep a founder's spreaders at home. One is
 /// the ordinary churn of a growing empire; two is a count a rival can use.
-pub(crate) const FOUNDER_HOME_MIN_UNCONVERTED: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FOUNDER_HOME_MIN_UNCONVERTED() -> usize { crate::ai::knobs::z(717, 2) }
 
 impl AdvancedAi {
     /// Under the gene, the number of our cities not on `religion` when we
@@ -64,7 +66,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| g.city_religion(&g.cities[cid]) != Some(religion))
             .count();
-        (unconverted >= FOUNDER_HOME_MIN_UNCONVERTED).then_some(unconverted)
+        (unconverted >= FOUNDER_HOME_MIN_UNCONVERTED()).then_some(unconverted)
     }
 
     /// Drop the foreign cities from a founder's sorted spreader targets while

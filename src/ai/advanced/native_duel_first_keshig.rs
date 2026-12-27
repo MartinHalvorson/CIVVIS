@@ -2,8 +2,12 @@
 
 use super::*;
 
-const MAX_KESHIG_TURNS: f64 = 8.0;
-const NATIVE_KESHIG_NEAR_PARITY: f64 = 0.85;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_KESHIG_TURNS() -> f64 { crate::ai::knobs::f(979, 8.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_KESHIG_NEAR_PARITY() -> f64 { crate::ai::knobs::f(1073, 0.85) }
 
 #[derive(Default)]
 pub(super) struct NativeDuelFirstKeshigQueues {
@@ -68,7 +72,7 @@ impl AdvancedAi {
                 own.is_finite()
                     && other.is_finite()
                     && own > 0.0
-                    && other >= own * NATIVE_KESHIG_NEAR_PARITY,
+                    && other >= own * NATIVE_KESHIG_NEAR_PARITY(),
             )
         };
         // T9 Genghis v. Ludwig 085120Z: at t83 Germany had 233 to our 264,
@@ -143,7 +147,7 @@ impl AdvancedAi {
         // Standard-speed cost. It also respects a bill already committed.
         (turns.is_finite()
             && turns > 0.0
-            && turns <= MAX_KESHIG_TURNS
+            && turns <= MAX_KESHIG_TURNS()
             && cited_price.is_finite()
             && cited_price >= 0.0
             && g.can_produce(pid, cid, item))

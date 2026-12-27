@@ -2,11 +2,19 @@
 
 use super::*;
 
-const CONTACT_FIRST_TURN: u32 = 15;
-const CONTACT_LAST_TURN: u32 = 28;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONTACT_FIRST_TURN() -> u32 { crate::ai::knobs::u(349, 15) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONTACT_LAST_TURN() -> u32 { crate::ai::knobs::u(351, 28) }
 const CONTACT_TILES: i32 = 2;
-const CONTACT_POWER_RATIO: f64 = 3.5;
-const CONTACT_SHOOTER_LIMIT: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONTACT_POWER_RATIO() -> f64 { crate::ai::knobs::f(352, 3.5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CONTACT_SHOOTER_LIMIT() -> usize { crate::ai::knobs::z(353, 2) }
 
 impl AdvancedAi {
     /// A Scout is evidence of a short land approach, not itself a siege.
@@ -32,7 +40,7 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || !self.conquest_or_score_seat(g)
-            || !(CONTACT_FIRST_TURN..=CONTACT_LAST_TURN).contains(&g.turn)
+            || !(CONTACT_FIRST_TURN()..=CONTACT_LAST_TURN()).contains(&g.turn)
             || crate::mirror::modeled_major_player_count(g) != 3
             || g.player_city_ids(pid).len() > 2
         {
@@ -63,9 +71,9 @@ impl AdvancedAi {
                     && spec.promotion_class != "recon"
                     && spec.ranged_attack_strength() >= 25.0
             })
-            .take(CONTACT_SHOOTER_LIMIT)
+            .take(CONTACT_SHOOTER_LIMIT())
             .count();
-        if ranged_already >= CONTACT_SHOOTER_LIMIT {
+        if ranged_already >= CONTACT_SHOOTER_LIMIT() {
             return None;
         }
         let ours = *g.observed_military_power.get(&pid)?;
@@ -95,7 +103,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let ratio = *g.observed_military_power.get(&rival)? / ours;
-                (ratio.is_finite() && ratio >= CONTACT_POWER_RATIO).then_some((rival, ratio, price))
+                (ratio.is_finite() && ratio >= CONTACT_POWER_RATIO()).then_some((rival, ratio, price))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }

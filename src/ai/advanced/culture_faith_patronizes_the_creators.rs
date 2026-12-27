@@ -39,14 +39,20 @@ use super::*;
 
 /// The longest wait, in Online turns, for a slot building already in
 /// production before a creator is bought ahead of it.
-pub(crate) const CULTURE_PATRONAGE_SLOT_ONLINE_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CULTURE_PATRONAGE_SLOT_ONLINE_TURNS() -> f64 { crate::ai::knobs::f(384, 10.0) }
 
 /// The Faith kept in the bank before Cold War or Conservation.
-const CULTURE_PATRONAGE_RESERVE: f64 = 100.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_PATRONAGE_RESERVE() -> f64 { crate::ai::knobs::f(383, 100.0) }
 
 /// The Faith kept once a Rock Band (Cold War) or a Naturalist (Conservation)
 /// can be bought: about one of them, the existing post-Cold-War reserve.
-const CULTURE_PATRONAGE_BAND_RESERVE: f64 = 700.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_PATRONAGE_BAND_RESERVE() -> f64 { crate::ai::knobs::f(382, 700.0) }
 
 impl AdvancedAi {
     /// The Faith a Culture seat keeps before patronizing a creator.
@@ -55,9 +61,9 @@ impl AdvancedAi {
         if civics.contains(&crate::name!("cold_war"))
             || civics.contains(&crate::name!("conservation"))
         {
-            CULTURE_PATRONAGE_BAND_RESERVE
+            CULTURE_PATRONAGE_BAND_RESERVE()
         } else {
-            CULTURE_PATRONAGE_RESERVE
+            CULTURE_PATRONAGE_RESERVE()
         }
     }
 
@@ -90,7 +96,7 @@ impl AdvancedAi {
         if open {
             return Some("now".to_string());
         }
-        let budget = CULTURE_PATRONAGE_SLOT_ONLINE_TURNS * g.game_speed.cost_percent() as f64
+        let budget = CULTURE_PATRONAGE_SLOT_ONLINE_TURNS() * g.game_speed.cost_percent() as f64
             / crate::setup::GameSpeed::Online.cost_percent() as f64;
         let family = Name::new(family);
         g.player_city_ids(pid).into_iter().find_map(|cid| {
@@ -139,7 +145,7 @@ impl AdvancedAi {
             return;
         }
         let base_reserve = if has_religion {
-            Self::culture_patronage_reserve(g, pid).max(CULTURE_PATRONAGE_BAND_RESERVE)
+            Self::culture_patronage_reserve(g, pid).max(CULTURE_PATRONAGE_BAND_RESERVE())
                 + self.counterweight_faith_reserve(g, pid)
                 + self.inquisition_faith_reserve(g, pid)
                 + self.counterweight_bank_held(g, pid)

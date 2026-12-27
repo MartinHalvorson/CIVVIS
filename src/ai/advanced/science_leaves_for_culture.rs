@@ -33,8 +33,12 @@
 use super::*;
 
 /// The shares of the clock between which a trailing seat may leave.
-pub(super) const FROM_PERCENT: u32 = 30;
-pub(super) const UNTIL_PERCENT: u32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FROM_PERCENT() -> u32 { crate::ai::knobs::u(734, 30) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn UNTIL_PERCENT() -> u32 { crate::ai::knobs::u(1788, 50) }
 
 impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
@@ -61,7 +65,7 @@ impl AdvancedAi {
             return;
         };
         let clock = g.game_speed.turn_limit();
-        if !(FROM_PERCENT * clock..=UNTIL_PERCENT * clock).contains(&(100 * g.turn)) {
+        if !(FROM_PERCENT() * clock..=UNTIL_PERCENT() * clock).contains(&(100 * g.turn)) {
             return;
         }
         let standing = Self::science_standing(g, pid);

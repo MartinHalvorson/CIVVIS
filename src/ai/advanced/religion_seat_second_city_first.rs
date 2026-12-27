@@ -50,7 +50,9 @@
 use super::*;
 
 /// A capital attacked this recently keeps its queue.
-const SECOND_CITY_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SECOND_CITY_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1529, 4) }
 
 impl AdvancedAi {
     /// The capital that should be training the seat's first Settler now, or
@@ -78,7 +80,7 @@ impl AdvancedAi {
             || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
             || plan.threatened_city == Some(*capital)
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= SECOND_CITY_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= SECOND_CITY_ATTACK_MEMORY())
             || g.player_unit_ids(pid)
                 .into_iter()
                 .any(|uid| g.units[&uid].kind == "settler")

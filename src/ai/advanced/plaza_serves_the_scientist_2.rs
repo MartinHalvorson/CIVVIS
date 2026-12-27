@@ -158,10 +158,14 @@ const MINISTRY_DESC: &str = "Foreign Ministry (3 Diplomatic Favor a turn)";
 /// Minimum city count before non-Science/non-Diplomacy lanes claim the
 /// Government Plaza district, matching the opening-expansion floor so 1-2 city
 /// starts do not delay their third city.
-const NEW_LANE_PLAZA_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NEW_LANE_PLAZA_MIN_CITIES() -> usize { crate::ai::knobs::z(1094, 3) }
 
 /// Turns since a city was last attacked under which it keeps its queue.
-const PLAZA_TIER_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAZA_TIER_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1215, 4) }
 
 #[derive(Clone, Copy)]
 struct PlazaLanePlan {
@@ -217,7 +221,7 @@ impl AdvancedAi {
         let target = self.active_victory_target(g);
         let skip_new_district = is_district
             && (g.at_war_with_a_major(pid)
-                || g.player_city_ids(pid).len() < NEW_LANE_PLAZA_MIN_CITIES);
+                || g.player_city_ids(pid).len() < NEW_LANE_PLAZA_MIN_CITIES());
         match target {
             Some(VictoryTarget::Science) => Some(PlazaLanePlan {
                 lane: "Science",
@@ -347,7 +351,7 @@ impl AdvancedAi {
     ) -> bool {
         let city = &g.cities[&cid];
         let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY;
+            && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY();
         let near_done_head = |head: &Item| {
             self.near_done_work_finishes
                 && plan.strategy != GrandStrategy::Recovery
@@ -355,7 +359,7 @@ impl AdvancedAi {
                 && {
                     let rem_turns = self.production_build_turns(g, pid, cid, head);
                     rem_turns.is_finite()
-                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                        && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
                 }
         };
         plan.threatened_city != Some(cid)
@@ -504,7 +508,7 @@ impl AdvancedAi {
         };
         if city.owner != pid
             || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY)
+                && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY())
             || !g.can_produce(pid, cid, item)
         {
             return false;

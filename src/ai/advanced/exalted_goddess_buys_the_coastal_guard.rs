@@ -20,10 +20,14 @@
 use super::*;
 
 /// How near a hostile soldier or ship must stand to the coastal city.
-pub(super) const COASTAL_GUARD_REACH: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn COASTAL_GUARD_REACH() -> i32 { crate::ai::knobs::i(329, 3) }
 
 /// Standard turns between two ships bought for one city.
-pub(super) const COASTAL_GUARD_COOLDOWN: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn COASTAL_GUARD_COOLDOWN() -> u32 { crate::ai::knobs::u(326, 4) }
 
 /// Eras behind the newest technology we know that bar a ship. Measured
 /// against our own technology, not `Game::world_era`: the world era is a
@@ -33,10 +37,14 @@ pub(super) const COASTAL_GUARD_COOLDOWN: u32 = 4;
 /// 60, a Galley at 60 Faith and no Shipbuilding; all three fell by turn 66.
 /// Three, not two, because a science beeline reaches one high-era technology
 /// long before the rest of the tree.
-pub(super) const COASTAL_GUARD_ERAS_BEHIND: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn COASTAL_GUARD_ERAS_BEHIND() -> usize { crate::ai::knobs::z(327, 3) }
 
 /// Faith kept back after the purchase.
-pub(super) const COASTAL_GUARD_FAITH_RESERVE: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn COASTAL_GUARD_FAITH_RESERVE() -> f64 { crate::ai::knobs::f(328, 50.0) }
 
 impl AdvancedAi {
     /// See the module. True when a ship was bought. Exact no-op with the
@@ -46,7 +54,7 @@ impl AdvancedAi {
             return false;
         }
         let turn = g.turn;
-        let cooldown = g.standard_duration(COASTAL_GUARD_COOLDOWN);
+        let cooldown = g.standard_duration(COASTAL_GUARD_COOLDOWN());
         let visible = g.player_visibility(pid);
         let mut threatened: Vec<(i32, u32)> = g
             .player_city_ids(pid)
@@ -78,13 +86,13 @@ impl AdvancedAi {
                             && visible.contains(&unit.pos)
                     })
                     .map(|unit| g.wdist(unit.pos, pos))
-                    .filter(|reach| *reach <= COASTAL_GUARD_REACH)
+                    .filter(|reach| *reach <= COASTAL_GUARD_REACH())
                     .min()
                     .map(|reach| (reach, cid))
             })
             .collect();
         threatened.sort_unstable();
-        let budget = g.players[pid].faith - COASTAL_GUARD_FAITH_RESERVE;
+        let budget = g.players[pid].faith - COASTAL_GUARD_FAITH_RESERVE();
         let tech_era = g.players[pid]
             .techs
             .iter()
@@ -112,7 +120,7 @@ impl AdvancedAi {
                     let spec = g.rules.units.get(unit)?;
                     if spec.class != "military"
                         || !matches!(spec.domain.as_deref(), Some("sea"))
-                        || g.unit_era(unit.as_str()) + COASTAL_GUARD_ERAS_BEHIND <= tech_era
+                        || g.unit_era(unit.as_str()) + COASTAL_GUARD_ERAS_BEHIND() <= tech_era
                     {
                         return None;
                     }

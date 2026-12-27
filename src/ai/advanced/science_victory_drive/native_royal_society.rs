@@ -6,11 +6,21 @@ use crate::game::Action;
 use crate::rules::space_race::{reached_mars, LAUNCHES};
 
 const MAX_BUILD_TURNS: f64 = 10.0;
-const MAX_PAD_TURNS: f64 = 12.0;
-const MIN_CREW: u32 = 2;
-const MIN_CHARGES: u32 = 6;
-const LOCAL_CREW_REACH: i32 = 6;
-const MAX_CREW_WALK: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_PAD_TURNS() -> f64 { crate::ai::knobs::f(986, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_CREW() -> u32 { crate::ai::knobs::u(1022, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_CHARGES() -> u32 { crate::ai::knobs::u(1021, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LOCAL_CREW_REACH() -> i32 { crate::ai::knobs::i(934, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_CREW_WALK() -> usize { crate::ai::knobs::z(969, 8) }
 
 impl AdvancedAi {
     fn native_royal_society_lane(&self, g: &Game, pid: usize) -> bool {
@@ -90,7 +100,7 @@ impl AdvancedAi {
                     Some(head @ Item::District { district, pos })
                         if g.district_family(*district) == "spaceport" =>
                     {
-                        Self::royal_society_native_turns(g, id, head, MAX_PAD_TURNS)?;
+                        Self::royal_society_native_turns(g, id, head, MAX_PAD_TURNS())?;
                         *pos
                     }
                     _ => {
@@ -123,15 +133,15 @@ impl AdvancedAi {
                         && unit.charges > 0
                         && unit.hp >= 60
                         && !g.is_embarked(unit)
-                        && g.wdist_capped(unit.pos, pos, LOCAL_CREW_REACH) <= LOCAL_CREW_REACH
+                        && g.wdist_capped(unit.pos, pos, LOCAL_CREW_REACH()) <= LOCAL_CREW_REACH()
                         && g.route_distance(uid, pos, 0)
-                            .is_some_and(|walk| walk <= MAX_CREW_WALK)
+                            .is_some_and(|walk| walk <= MAX_CREW_WALK())
                     {
                         members += 1;
                         charges += unit.charges as u32;
                     }
                 }
-                (members >= MIN_CREW && charges >= MIN_CHARGES).then_some((charges, id))
+                (members >= MIN_CREW() && charges >= MIN_CHARGES()).then_some((charges, id))
             })
             .max_by_key(|(charges, id)| (*charges, std::cmp::Reverse(*id)))?;
         Some((plaza, launch, eta, charges))

@@ -60,7 +60,9 @@ use crate::Pos;
 const KILL_MARGIN: f64 = 1.15;
 /// Shooters a single kill may spend. Four: past that the plan is spreading
 /// an army over one unit, and the ordinary scorer does that better.
-const SHOOTERS_PER_KILL: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SHOOTERS_PER_KILL() -> usize { crate::ai::knobs::z(1593, 4) }
 
 /// One strike the engine would allow, priced at its centre roll.
 #[derive(Clone, Debug, PartialEq)]
@@ -210,7 +212,7 @@ impl AdvancedAi {
                 });
                 let mut chosen: Vec<&Shot> = Vec::new();
                 let mut planned = 0.0;
-                for shot in available.iter().take(SHOOTERS_PER_KILL) {
+                for shot in available.iter().take(SHOOTERS_PER_KILL()) {
                     if planned >= hp * KILL_MARGIN {
                         break;
                     }

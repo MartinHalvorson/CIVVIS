@@ -5,7 +5,9 @@ use super::{Action, AdvancedAi, Game, Item};
 use std::collections::BTreeMap;
 
 const APPROACH: i32 = 5;
-const DRY_STEPS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DRY_STEPS() -> usize { crate::ai::knobs::z(490, 4) }
 const MAX_BUILD_TURNS: f64 = 4.0;
 
 impl AdvancedAi {
@@ -43,7 +45,7 @@ impl AdvancedAi {
             let strength = g.unit_strength(unit, false);
             if strength < defense + 4.0
                 || !g
-                    .dry_road_steps(unit.id, center, 1, DRY_STEPS)
+                    .dry_road_steps(unit.id, center, 1, DRY_STEPS())
                     .contains_key(&unit.pos)
             {
                 continue;
@@ -126,7 +128,7 @@ impl AdvancedAi {
         city.owner == pid
             && !city.is_capital
             && city.original_owner == pid
-            && city.hp == CITY_MAX_HP
+            && city.hp == CITY_MAX_HP()
             && g.observed_city_max_wall_hp.get(&cid).copied() == Some(city.wall_hp)
             && Self::native_duel_next_wall(g, cid).is_some_and(|(_, wall, _)| {
                 g.host_production_turns(cid, &wall)
@@ -169,7 +171,7 @@ impl AdvancedAi {
             if Some(cid) == confirmed_city
                 || city.is_capital
                 || city.original_owner != pid
-                || city.hp < CITY_MAX_HP
+                || city.hp < CITY_MAX_HP()
                 || g.observed_city_max_wall_hp.get(&cid).copied() != Some(city.wall_hp)
             {
                 continue;

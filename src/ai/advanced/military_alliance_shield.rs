@@ -128,24 +128,40 @@ use super::*;
 pub(super) const SHIELD_NEIGHBOUR_REACH: i32 = super::city_campaign::CAMPAIGN_REACH;
 /// Score per major we are at war with that the partner is at war with too.
 /// Above any border score: the +5 is worth most in the war being fought.
-pub(super) const SHIELD_COMMON_ENEMY: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_COMMON_ENEMY() -> f64 { crate::ai::knobs::f(1584, 400.0) }
 /// A neighbour under this share of our military power is no threat worth
 /// the Military slot.
-pub(super) const SHIELD_THREAT_FLOOR: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_THREAT_FLOOR() -> f64 { crate::ai::knobs::f(1587, 0.6) }
 /// The power ratio past which a neighbour scores no higher.
-pub(super) const SHIELD_THREAT_RATIO_CAP: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_THREAT_RATIO_CAP() -> f64 { crate::ai::knobs::f(1589, 2.0) }
 /// Border score per unit of the neighbour's power over ours.
-pub(super) const SHIELD_THREAT_WEIGHT: f64 = 150.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_THREAT_WEIGHT() -> f64 { crate::ai::knobs::f(1590, 150.0) }
 /// Border score per tile the neighbour's nearest city is inside the reach.
-pub(super) const SHIELD_THREAT_PER_TILE: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_THREAT_PER_TILE() -> f64 { crate::ai::knobs::f(1588, 10.0) }
 /// A declared friend is asked the alliance itself; the stock ask's weight.
-pub(super) const SHIELD_FRIEND: f64 = 180.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_FRIEND() -> f64 { crate::ai::knobs::f(1585, 180.0) }
 /// Our grievances against a partner at or above this and it is not asked
 /// (the coalition's active-front ceiling).
-pub(super) const SHIELD_GRIEVANCE_CEILING: f64 = 50.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_GRIEVANCE_CEILING() -> f64 { crate::ai::knobs::f(1586, 50.0) }
 /// The border arm asks every this many turns, staggered by seat. The common
 /// enemy is asked every turn of a war.
-pub(super) const SHIELD_CADENCE: u32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SHIELD_CADENCE() -> u32 { crate::ai::knobs::u(1583, 3) }
 /// Version two: the kinds a partner is asked for, in order. Military first
 /// (the +5); then the kinds whose level-one yields are a few Gold, Culture or
 /// Faith on trade routes, so binding a neighbour with them costs no lane its
@@ -187,7 +203,7 @@ impl AdvancedAi {
         let bar = if !friend_when_asked && g.are_friends(pid, partner) {
             SHIELD_RETRY_TURNS
         } else {
-            super::alliance_remembers_the_refusal::ALLIANCE_REFUSAL_TURNS
+            super::alliance_remembers_the_refusal::ALLIANCE_REFUSAL_TURNS()
         };
         g.turn < asked.saturating_add(bar)
     }
@@ -264,11 +280,11 @@ impl AdvancedAi {
             return 0.0;
         }
         let ratio = g.military_power(other) / g.military_power(pid).max(1.0);
-        if !ratio.is_finite() || ratio < SHIELD_THREAT_FLOOR {
+        if !ratio.is_finite() || ratio < SHIELD_THREAT_FLOOR() {
             return 0.0;
         }
-        SHIELD_THREAT_WEIGHT * ratio.min(SHIELD_THREAT_RATIO_CAP)
-            + f64::from(SHIELD_NEIGHBOUR_REACH - nearest) * SHIELD_THREAT_PER_TILE
+        SHIELD_THREAT_WEIGHT() * ratio.min(SHIELD_THREAT_RATIO_CAP())
+            + f64::from(SHIELD_NEIGHBOUR_REACH - nearest) * SHIELD_THREAT_PER_TILE()
     }
 
     /// Ask one partner for a Military Alliance: the empire fighting our
@@ -309,7 +325,7 @@ impl AdvancedAi {
         let domination = plan.strategy == GrandStrategy::Conquest
             || self.active_victory_target(g) == Some(VictoryTarget::Domination);
         let border_turn = !domination
-            && turn % SHIELD_CADENCE == pid as u32 % SHIELD_CADENCE
+            && turn % SHIELD_CADENCE() == pid as u32 % SHIELD_CADENCE()
             && !self.shield_lane_alliance_waits(g, pid, plan);
         if enemies.is_empty() && !border_turn {
             return false;
@@ -357,7 +373,7 @@ impl AdvancedAi {
                 || pending_with(id)
                 || denounced(pid, id)
                 || denounced(id, pid)
-                || grievance(pid, id) >= SHIELD_GRIEVANCE_CEILING
+                || grievance(pid, id) >= SHIELD_GRIEVANCE_CEILING()
                 || self.rival_victory_pressure(g, id).progress >= 82
                 || self.domination_counter_target(g, pid, id)
                 || self.domination_capital_prey(g, pid, id)
@@ -425,11 +441,11 @@ impl AdvancedAi {
                 continue;
             }
             let friend = if g.are_friends(pid, id) {
-                SHIELD_FRIEND
+                SHIELD_FRIEND()
             } else {
                 0.0
             };
-            let score = common as f64 * SHIELD_COMMON_ENEMY + border + friend - grievance(pid, id);
+            let score = common as f64 * SHIELD_COMMON_ENEMY() + border + friend - grievance(pid, id);
             if best.is_none_or(|(top, _, _, _)| score > top) {
                 best = Some((score, id, common, kind));
             }

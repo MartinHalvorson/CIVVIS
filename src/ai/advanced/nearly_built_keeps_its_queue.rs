@@ -43,7 +43,9 @@ use super::*;
 /// three turns at the live seat's Online speed, four at Quick. Long enough
 /// for a half-built Granary or Monument at three to five Production a turn,
 /// short enough that the Settler or deterrent waits no more than a few turns.
-pub(crate) const NEARLY_BUILT_STANDARD_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn NEARLY_BUILT_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1087, 6) }
 
 impl AdvancedAi {
     /// Whether `cid`'s queue head is a building or district with production
@@ -75,7 +77,7 @@ impl AdvancedAi {
         if per_turn <= 0.0 {
             return false;
         }
-        let limit = f64::from(g.standard_duration(NEARLY_BUILT_STANDARD_TURNS).max(1));
+        let limit = f64::from(g.standard_duration(NEARLY_BUILT_STANDARD_TURNS()).max(1));
         remaining / per_turn <= limit
     }
 }

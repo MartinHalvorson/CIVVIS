@@ -51,7 +51,9 @@ use super::*;
 
 /// How near an enemy soldier stands to another city of ours for that city
 /// to keep its garrison.
-pub(super) const CONTESTED_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CONTESTED_RADIUS() -> i32 { crate::ai::knobs::i(354, 2) }
 
 impl AdvancedAi {
     /// With the gene on, at our original capital `cid` in a native duel at
@@ -92,7 +94,7 @@ impl AdvancedAi {
                 .filter(|pos| {
                     enemies
                         .iter()
-                        .any(|enemy| g.wdist(*enemy, *pos) <= CONTESTED_RADIUS)
+                        .any(|enemy| g.wdist(*enemy, *pos) <= CONTESTED_RADIUS())
                 })
                 .collect(),
         )

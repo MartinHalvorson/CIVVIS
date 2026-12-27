@@ -82,6 +82,8 @@
 //! nothing past `EUREKA_CHASE_ERA_REACH` is priced. Off, `boost_research_value`
 //! returns the old flat credit exactly and every path is byte-identical.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::deity_habits::EurekaChase;
 use super::AdvancedAi;
 use crate::game::{Game, Item};
@@ -90,50 +92,66 @@ use crate::name::Name;
 /// The flat credit `tech_value` and `civic_value` pay for a boost in hand.
 /// Unconditional, exactly as before the genes: `boost_first_research` scales
 /// the finished score instead of touching this.
-pub(super) const BOOST_IN_HAND_FLAT_VALUE: f64 = 28.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_IN_HAND_FLAT_VALUE() -> f64 { crate::ai::knobs::f(112, 28.0) }
 
 /// `boost_first_research`: the ceiling on the score multiplier. `1 /
 /// (1 - frac).sqrt()` is 1.29 at the shipped 40% and 3.16 at Near Future
 /// Governance's 90%, and a node worth three times its neighbours for one
 /// inspiration is the additive mistake in another costume.
-pub(super) const BOOST_SCALE_CAP: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_SCALE_CAP() -> f64 { crate::ai::knobs::f(114, 2.0) }
 
 /// `boost_wait_research_2`: what one turn of research is worth on the
 /// `tech_value` / `civic_value` scale, above the `sqrt(cost)` divisor. The
 /// gene prices something the node does for the rest of the tree — a boost
 /// lost — which is an ordinary addition like a building unlock, not a
 /// discount on this node.
-pub(super) const BOOST_TURN_VALUE: f64 = 22.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_TURN_VALUE() -> f64 { crate::ai::knobs::f(116, 22.0) }
 
 /// `boost_wait_research_2`: the ceiling on how many
 /// turns of research one boost is allowed to be worth. An empire whose science
 /// has collapsed against a mid-game tree can price a single boost at forty
 /// turns, which would dictate the tree rather than order it.
-pub(super) const BOOST_TURNS_CAP: f64 = 12.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_TURNS_CAP() -> f64 { crate::ai::knobs::f(115, 12.0) }
 
 /// `chase_every_boost`'s wait: a node the empire needs longer than this to
 /// finish is not at risk — its trigger has room to land while the node runs,
 /// and the engine credits the boost mid-research. Six turns is the shortest
 /// ordinary gap between two eurekas earned by ordinary building. (This was
 /// `boost-wait-research` v1's window; that gene left the code on 2026-09-08.)
-pub(super) const BOOST_WAIT_HORIZON_TURNS: f64 = 6.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_WAIT_HORIZON_TURNS() -> f64 { crate::ai::knobs::f(118, 6.0) }
 
 /// `boost_wait_research_2`: only a node within two turns is close enough to
 /// justify yielding its slot to the final outstanding trigger step. The
 /// broader six-turn v1 window repeatedly delayed useful prerequisites for a
 /// boost whose Builder or queue item never arrived.
-pub(super) const BOOST_WAIT_V2_HORIZON_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_WAIT_V2_HORIZON_TURNS() -> f64 { crate::ai::knobs::f(120, 2.0) }
 
 /// `chase_every_boost`'s wait: how much of the boost at risk the wait
 /// subtracts. Half, so the penalty reorders the cheap end of the list against
 /// nodes of comparable value and never outweighs a node that is wanted on
 /// its merits. (`boost-wait-research` v1's factor; that gene left the code.)
-pub(super) const BOOST_WAIT_FACTOR: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_WAIT_FACTOR() -> f64 { crate::ai::knobs::f(117, 0.5) }
 
 /// `boost_wait_research_2`: a light tie-break rather than v1's half-boost
 /// veto. The last trigger still has to win its own Builder or production
 /// decision, so its uncertain saving must not overrule a wanted node.
-pub(super) const BOOST_WAIT_V2_FACTOR: f64 = 0.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn BOOST_WAIT_V2_FACTOR() -> f64 { crate::ai::knobs::f(119, 0.2) }
 
 impl AdvancedAi {
     /// The whole boost-related term in `tech_value` (`techs`) or `civic_value`
@@ -152,7 +170,7 @@ impl AdvancedAi {
         if Self::boost_in_hand(g, pid, node, techs) {
             // Held: nothing left to wait for, and the discount itself is
             // `boost_in_hand_scale`'s business, below the divisor.
-            BOOST_IN_HAND_FLAT_VALUE
+            BOOST_IN_HAND_FLAT_VALUE()
         } else {
             -self.boost_wait_penalty(g, pid, node, techs)
         }
@@ -185,8 +203,8 @@ impl AdvancedAi {
     /// frac).sqrt()`, capped at `BOOST_SCALE_CAP`. Version one applies it
     /// inside the value functions; version two applies it in the argmax.
     pub(super) fn boost_discount_scale(g: &Game, node: &str, techs: bool) -> f64 {
-        let frac = Self::boost_frac(g, node, techs).clamp(0.0, 0.99);
-        (1.0 / (1.0 - frac).sqrt()).min(BOOST_SCALE_CAP)
+        let frac = Self::boost_frac(g, node, techs).kclamp(0.0, 0.99);
+        (1.0 / (1.0 - frac).sqrt()).min(BOOST_SCALE_CAP())
     }
 
     /// Is this node's boost already banked?
@@ -237,11 +255,11 @@ impl AdvancedAi {
             g.civic_cost(node)
         };
         let horizon = if self.boost_wait_research_2 {
-            BOOST_WAIT_V2_HORIZON_TURNS
+            BOOST_WAIT_V2_HORIZON_TURNS()
         } else {
-            BOOST_WAIT_HORIZON_TURNS
+            BOOST_WAIT_HORIZON_TURNS()
         };
-        let risk = (1.0 - (cost / rate) / horizon).clamp(0.0, 1.0);
+        let risk = (1.0 - (cost / rate) / horizon).kclamp(0.0, 1.0);
         if risk <= 0.0 {
             return 0.0;
         }
@@ -266,13 +284,13 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let turns = (chase.research / rate).min(BOOST_TURNS_CAP);
+        let turns = (chase.research / rate).min(BOOST_TURNS_CAP());
         let factor = if self.boost_wait_research_2 {
-            BOOST_WAIT_V2_FACTOR
+            BOOST_WAIT_V2_FACTOR()
         } else {
-            BOOST_WAIT_FACTOR
+            BOOST_WAIT_FACTOR()
         };
-        turns * BOOST_TURN_VALUE * factor * risk
+        turns * BOOST_TURN_VALUE() * factor * risk
     }
 
     /// Is the final buildable boost trigger already at the front of an owned

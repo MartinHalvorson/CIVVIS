@@ -305,7 +305,7 @@ impl BasicAi {
         let priced;
         let deck_weights = if self.deck_prices_growth {
             let mut w = self.w.clone();
-            w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE;
+            w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE();
             priced = w;
             &priced
         } else {

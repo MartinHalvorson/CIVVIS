@@ -57,7 +57,9 @@
 use super::*;
 
 /// A racer with this many space projects landed is at its match point.
-pub(crate) const MATCH_POINT_STAGES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn MATCH_POINT_STAGES() -> usize { crate::ai::knobs::z(962, 3) }
 
 impl AdvancedAi {
     /// The broad stage gate, or the narrow host-quoted preparation fallback.
@@ -99,7 +101,7 @@ impl AdvancedAi {
         if self.disrupt_waits_for_the_match_point {
             self.match_point_stages()
         } else {
-            super::disrupt_before_the_sources::DISRUPT_FROM_STAGES
+            super::disrupt_before_the_sources::DISRUPT_FROM_STAGES()
         }
     }
 }

@@ -32,7 +32,9 @@ use crate::game::Game;
 
 /// How many technologies the seat knows before Writing becomes its goal: the
 /// opening's first two (p3 knew Animal Husbandry and Mining at turn 10).
-pub(crate) const SCIENCE_WRITES_FIRST_TECHS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCIENCE_WRITES_FIRST_TECHS() -> usize { crate::ai::knobs::z(1474, 2) }
 
 impl AdvancedAi {
     /// The forced research goal: `Some("writing")` on a Science-target seat
@@ -46,7 +48,7 @@ impl AdvancedAi {
         let techs = &g.players[pid].techs;
         (self.science_seat_writes_first
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && techs.len() >= SCIENCE_WRITES_FIRST_TECHS
+            && techs.len() >= SCIENCE_WRITES_FIRST_TECHS()
             && !techs.contains(&crate::name!("writing")))
         .then_some("writing")
     }

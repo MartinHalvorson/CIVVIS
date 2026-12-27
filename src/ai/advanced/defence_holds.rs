@@ -26,7 +26,9 @@
 use super::*;
 
 /// How close a visible enemy land soldier must stand for the hold.
-pub(crate) const DEFENCE_HOLD_TILES: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DEFENCE_HOLD_TILES() -> i32 { crate::ai::knobs::i(419, 4) }
 
 impl AdvancedAi {
     /// Whether `current`, the city's defensive commitment, holds against the
@@ -66,7 +68,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        if city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city) {
+        if city.hp < CITY_MAX_HP() || city.wall_hp < g.city_max_wall_hp(city) {
             return true;
         }
         g.units.values().any(|unit| {
@@ -76,7 +78,7 @@ impl AdvancedAi {
                 && spec.class == "military"
                 && matches!(spec.domain.as_deref(), None | Some("land"))
                 && g.is_at_war(pid, unit.owner)
-                && g.wdist(unit.pos, city.pos) <= DEFENCE_HOLD_TILES
+                && g.wdist(unit.pos, city.pos) <= DEFENCE_HOLD_TILES()
                 && self.battlefront_unit_visible(g, pid, unit.id)
         })
     }

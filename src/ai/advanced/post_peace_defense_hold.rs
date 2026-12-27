@@ -29,76 +29,114 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// Turns the post-peace defense hold lasts after a routed/outmatched peace.
-pub(crate) const POST_PEACE_DEFENSE_HOLD_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_DEFENSE_HOLD_TURNS() -> u32 { crate::ai::knobs::u(1222, 10) }
 
 /// Minimum city count before extra Settlers are paused during the hold.
-pub(crate) const POST_PEACE_SETTLER_MIN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_SETTLER_MIN_CITIES() -> usize { crate::ai::knobs::z(1236, 3) }
 
 /// Maximum distance to a threatening neighbor's city counted during the hold.
-pub(crate) const POST_PEACE_NEIGHBOR_TILES: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_NEIGHBOR_TILES() -> i32 { crate::ai::knobs::i(1234, 12) }
 
 /// Maximum distance to a threatening neighbor's visible land soldier.
-pub(crate) const POST_PEACE_SOLDIER_TILES: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_SOLDIER_TILES() -> i32 { crate::ai::knobs::i(1237, 8) }
 
 /// Military power ratio against the strongest threatening neighbor at which
 /// the hold considers the seat safe and releases early.
-pub(crate) const POST_PEACE_SAFE_RATIO: f64 = 0.85;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_SAFE_RATIO() -> f64 { crate::ai::knobs::f(1235, 0.85) }
 
 /// Longest uninvested Ancient Walls build queued by the hold (in standard
 /// turns: 18 Standard / 12 Online).
-const POST_PEACE_MAX_WALL_STANDARD_TURNS: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MAX_WALL_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1228, 18) }
 
 /// Longest garrison defender build queued by the hold (in standard turns).
-const POST_PEACE_MAX_DEFENDER_STANDARD_TURNS: u32 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MAX_DEFENDER_STANDARD_TURNS() -> u32 { crate::ai::knobs::u(1226, 18) }
 
 /// Maximum concurrent Ancient Walls builds started by the hold.
-const POST_PEACE_WALLS_AT_ONCE: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_WALLS_AT_ONCE() -> usize { crate::ai::knobs::z(1238, 2) }
 
 /// Maximum concurrent land defenders in training under the hold.
-const POST_PEACE_DEFENDERS_AT_ONCE: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_DEFENDERS_AT_ONCE() -> usize { crate::ai::knobs::z(1220, 2) }
 
 /// Rival-to-us power ratio at which an active post-peace defense hold
 /// escalates walled capital/frontier cities from Ancient Walls to Medieval
 /// Walls once `castles` is known and standing army readiness is met.
-pub(crate) const POST_PEACE_MEDIEVAL_WALLS_RATIO: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn POST_PEACE_MEDIEVAL_WALLS_RATIO() -> f64 { crate::ai::knobs::f(1233, 1.5) }
 
 /// Longest uninvested Medieval Walls build queued during a post-peace hold.
-const POST_PEACE_MAX_MEDIEVAL_WALL_TURNS: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MAX_MEDIEVAL_WALL_TURNS() -> f64 { crate::ai::knobs::f(1227, 10.0) }
 
 /// Maximum concurrent uninvested Medieval Walls builds started during a
 /// post-peace hold so tier-2 upgrades reinforce the capital/frontline without
 /// freezing empire-wide economy or victory production.
-const POST_PEACE_MEDIEVAL_WALLS_AT_ONCE: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MEDIEVAL_WALLS_AT_ONCE() -> usize { crate::ai::knobs::z(1232, 1) }
 
 /// Maximum distance to a threatening neighbor's city for tier-2 Medieval Walls
 /// escalation during a post-peace defense hold (matches `BORDER_TILES`).
-const POST_PEACE_MEDIEVAL_FRONTIER_TILES: i32 = 9;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MEDIEVAL_FRONTIER_TILES() -> i32 { crate::ai::knobs::i(1229, 9) }
 
 /// Highest own tech era in which a post-peace hold actively escalates cities
 /// to Medieval Walls (Ancient..Renaissance; from Industrial on, `Steel` Urban
 /// Defenses and late economy/victory buildings govern queues).
-const POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA() -> usize { crate::ai::knobs::z(1231, 3) }
 
 /// Turns remaining under which an existing defender or small-empire Settler
 /// keeps its queue ahead of post-peace Walls.
-const POST_PEACE_KEEP_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_KEEP_TURNS() -> f64 { crate::ai::knobs::f(1225, 2.0) }
 
 /// Turns remaining under which an existing city build keeps its queue ahead of
 /// post-peace Tier-2 Medieval Walls (since Ancient Walls already stand).
-const POST_PEACE_MEDIEVAL_KEEP_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_MEDIEVAL_KEEP_TURNS() -> f64 { crate::ai::knobs::f(1230, 3.0) }
 
 /// Minimum rival-to-us power ratio during an active post-peace defense hold
 /// at which peacetime discretionary Gold buys reserve defender Gold while
 /// land soldiers trail city count.
-const POST_PEACE_GOLD_RESERVE_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_GOLD_RESERVE_RATIO() -> f64 { crate::ai::knobs::f(1224, 2.0) }
 
 /// Cap on the number of missing garrison defenders reserved in Gold during an
 /// outmatched post-peace defense hold.
-const POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS() -> usize { crate::ai::knobs::z(1223, 2) }
 
 /// Fallback Gold-per-Production unit purchase rate when the host quotes none
 /// because a soldier occupies the City Center.
-const POST_PEACE_DEFENDER_GOLD_PER_PROD: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_PEACE_DEFENDER_GOLD_PER_PROD() -> f64 { crate::ai::knobs::f(1221, 4.0) }
 
 impl AdvancedAi {
     /// Start-of-turn observation: open a ten-turn post-peace hold whenever a
@@ -117,7 +155,7 @@ impl AdvancedAi {
                 .get(other)
                 .is_some_and(|player| player.alive && player.is_major());
             if alive_major && !g.is_at_war(pid, other) {
-                let mut until = g.turn.saturating_add(POST_PEACE_DEFENSE_HOLD_TURNS);
+                let mut until = g.turn.saturating_add(POST_PEACE_DEFENSE_HOLD_TURNS());
                 if let Some(treaty_until) = g.peace_treaty_until(pid, other) {
                     until = until.max(treaty_until);
                 }
@@ -129,7 +167,7 @@ impl AdvancedAi {
                     "Post-peace defense hold opened after peace with {}",
                     g.players[other].civ;
                     "holding extra Settlers (>= {} cities) and prioritizing walls/garrisons through turn {until} while army power lags neighbors",
-                    POST_PEACE_SETTLER_MIN_CITIES
+                    POST_PEACE_SETTLER_MIN_CITIES()
                 );
             }
         }
@@ -157,7 +195,7 @@ impl AdvancedAi {
         }
         let tracked = self.post_peace_stronger_wars.remove(&other);
         if tracked || g.military_power(other) > g.military_power(pid) {
-            let mut until = g.turn.saturating_add(POST_PEACE_DEFENSE_HOLD_TURNS);
+            let mut until = g.turn.saturating_add(POST_PEACE_DEFENSE_HOLD_TURNS());
             if let Some(treaty_until) = g.peace_treaty_until(pid, other) {
                 until = until.max(treaty_until);
             }
@@ -219,12 +257,12 @@ impl AdvancedAi {
                         city.owner == other.id
                             && our_cities
                                 .iter()
-                                .any(|home| g.wdist(*home, city.pos) <= POST_PEACE_NEIGHBOR_TILES)
+                                .any(|home| g.wdist(*home, city.pos) <= POST_PEACE_NEIGHBOR_TILES())
                     })
                     || g.players[pid].remembered_cities.values().any(|remembered| {
                         remembered.owner == other.id
                             && our_cities.iter().any(|home| {
-                                g.wdist(*home, remembered.pos) <= POST_PEACE_NEIGHBOR_TILES
+                                g.wdist(*home, remembered.pos) <= POST_PEACE_NEIGHBOR_TILES()
                             })
                     })
                     || g.units.values().any(|unit| {
@@ -237,19 +275,19 @@ impl AdvancedAi {
                             })
                             && our_cities
                                 .iter()
-                                .any(|home| g.wdist(*home, unit.pos) <= POST_PEACE_SOLDIER_TILES)
+                                .any(|home| g.wdist(*home, unit.pos) <= POST_PEACE_SOLDIER_TILES())
                     })
             })
             .map(|other| (other.id, g.military_power(other.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
-        (my_power < strongest.1 * POST_PEACE_SAFE_RATIO).then_some(strongest)
+        (my_power < strongest.1 * POST_PEACE_SAFE_RATIO()).then_some(strongest)
     }
 
     /// Whether the post-peace defense hold pauses new Settlers right now:
     /// active hold window while army lags neighbors and we already hold at
     /// least [`POST_PEACE_SETTLER_MIN_CITIES`] (`3`) cities.
     pub(crate) fn post_peace_holds_extra_settlers(&self, g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid).len() >= POST_PEACE_SETTLER_MIN_CITIES
+        g.player_city_ids(pid).len() >= POST_PEACE_SETTLER_MIN_CITIES()
             && self.post_peace_defense_hold_threat(g, pid).is_some()
     }
 
@@ -291,7 +329,7 @@ impl AdvancedAi {
             return 0.0;
         };
         let my_power = g.military_power(pid);
-        if threat_power < my_power.max(1.0) * POST_PEACE_GOLD_RESERVE_RATIO {
+        if threat_power < my_power.max(1.0) * POST_PEACE_GOLD_RESERVE_RATIO() {
             return 0.0;
         }
         let cities = g.player_city_ids(pid);
@@ -322,7 +360,7 @@ impl AdvancedAi {
                     .map(move |name| {
                         g.unit_purchase_cost(pid, cid, name.as_str(), "gold")
                             .unwrap_or_else(|| {
-                                POST_PEACE_DEFENDER_GOLD_PER_PROD
+                                POST_PEACE_DEFENDER_GOLD_PER_PROD()
                                     * g.item_cost_for(pid, &Item::Unit { unit: *name })
                             })
                     })
@@ -330,7 +368,7 @@ impl AdvancedAi {
             .filter(|price| price.is_finite() && *price > 0.0)
             .min_by(f64::total_cmp);
         cheapest.map_or(0.0, |price| {
-            price * missing.min(POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS) as f64
+            price * missing.min(POST_PEACE_GOLD_RESERVE_MAX_DEFENDERS()) as f64
         })
     }
 
@@ -393,7 +431,7 @@ impl AdvancedAi {
         let left = g
             .host_remaining_research_cost(pid, Name::new(current))
             .unwrap_or_else(|| (g.tech_cost(current) - g.players[pid].research_progress).max(0.0));
-        if left <= science * POST_PEACE_KEEP_TURNS {
+        if left <= science * POST_PEACE_KEEP_TURNS() {
             return None;
         }
         let step = if g.players[pid].techs.contains(&crate::name!("mining")) {
@@ -435,9 +473,9 @@ impl AdvancedAi {
         match head {
             Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } if unit == "settler" => {
-                n_cities < POST_PEACE_SETTLER_MIN_CITIES && turns <= POST_PEACE_KEEP_TURNS
+                n_cities < POST_PEACE_SETTLER_MIN_CITIES() && turns <= POST_PEACE_KEEP_TURNS()
             }
-            _ => Self::war_front_defender(g, head) && turns <= POST_PEACE_KEEP_TURNS,
+            _ => Self::war_front_defender(g, head) && turns <= POST_PEACE_KEEP_TURNS(),
         }
     }
 
@@ -452,7 +490,7 @@ impl AdvancedAi {
         let cost = g.item_cost_for_city(pid, cid, head);
         let invested = g.item_invested_production(cid, head);
         let remaining = (cost - invested).max(0.0);
-        if remaining <= production * POST_PEACE_KEEP_TURNS + f64::EPSILON {
+        if remaining <= production * POST_PEACE_KEEP_TURNS() + f64::EPSILON {
             return true;
         }
         match head {
@@ -460,7 +498,7 @@ impl AdvancedAi {
                 g.rules.is_wall(*building) || (cost > 0.0 && invested >= 0.5 * cost)
             }
             Item::District { .. } => cost > 0.0 && invested >= 0.5 * cost,
-            Item::Unit { unit } if unit == "settler" => n_cities < POST_PEACE_SETTLER_MIN_CITIES,
+            Item::Unit { unit } if unit == "settler" => n_cities < POST_PEACE_SETTLER_MIN_CITIES(),
             Item::Unit { unit } => Self::deterrence_land_unit(g, unit),
             _ => false,
         }
@@ -485,7 +523,7 @@ impl AdvancedAi {
             .host_production_turns(cid, head)
             .filter(|t| t.is_finite() && *t > 0.0)
             .unwrap_or(remaining / (prod * mult));
-        if turns <= POST_PEACE_MEDIEVAL_KEEP_TURNS + f64::EPSILON {
+        if turns <= POST_PEACE_MEDIEVAL_KEEP_TURNS() + f64::EPSILON {
             return true;
         }
         // Ancient Walls already stand, so never discard substantial invested
@@ -524,7 +562,7 @@ impl AdvancedAi {
                         unit.as_str(),
                         "trader" | "builder" | "archaeologist" | "rock_band" | "naturalist"
                     )
-                    || (*unit == "settler" && n_cities < POST_PEACE_SETTLER_MIN_CITIES)
+                    || (*unit == "settler" && n_cities < POST_PEACE_SETTLER_MIN_CITIES())
             }
             _ => false,
         }
@@ -574,7 +612,7 @@ impl AdvancedAi {
             cid: u32,
         }
         let mut wall_picks: Vec<WallPick> = Vec::new();
-        let max_wall_turns = g.standard_duration(POST_PEACE_MAX_WALL_STANDARD_TURNS) as f64;
+        let max_wall_turns = g.standard_duration(POST_PEACE_MAX_WALL_STANDARD_TURNS()) as f64;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
             if g.city_max_wall_hp(city) > 0
@@ -612,7 +650,7 @@ impl AdvancedAi {
         }
         wall_picks.sort_by_key_shared(|pick| pick.order);
         for WallPick { invested, cid, .. } in wall_picks {
-            if !invested && wall_builds >= POST_PEACE_WALLS_AT_ONCE {
+            if !invested && wall_builds >= POST_PEACE_WALLS_AT_ONCE() {
                 continue;
             }
             let name = g.cities[&cid].name.clone();
@@ -652,8 +690,8 @@ impl AdvancedAi {
                     )
                 })
                 .count();
-            if queued_defenders < POST_PEACE_DEFENDERS_AT_ONCE {
-                let max_turns = g.standard_duration(POST_PEACE_MAX_DEFENDER_STANDARD_TURNS) as f64;
+            if queued_defenders < POST_PEACE_DEFENDERS_AT_ONCE() {
+                let max_turns = g.standard_duration(POST_PEACE_MAX_DEFENDER_STANDARD_TURNS()) as f64;
                 let discount = g.unit_maintenance_discount(pid);
                 let mut defender_picks: Vec<(bool, f64, u32, Item)> = Vec::new();
                 for &cid in &city_ids {
@@ -726,7 +764,7 @@ impl AdvancedAi {
                     a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
                 });
                 for (_, turns, cid, item) in defender_picks {
-                    if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {
+                    if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE() {
                         break;
                     }
                     let name = g.cities[&cid].name.clone();
@@ -771,10 +809,10 @@ impl AdvancedAi {
             .max()
             .unwrap_or(0);
         if self.drained(g, pid)
-            || own_tech_era > POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA
+            || own_tech_era > POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA()
             || g.players[pid].techs.contains(&crate::name!("rifling"))
             || !g.players[pid].techs.contains(&crate::name!("castles"))
-            || theirs < my_power * POST_PEACE_MEDIEVAL_WALLS_RATIO
+            || theirs < my_power * POST_PEACE_MEDIEVAL_WALLS_RATIO()
         {
             return;
         }
@@ -829,8 +867,8 @@ impl AdvancedAi {
                 .unwrap_or(i32::MAX);
             let soldier_near = threat_soldiers
                 .iter()
-                .any(|pos| g.wdist(city.pos, *pos) <= POST_PEACE_SOLDIER_TILES);
-            if !city.is_capital && nearest > POST_PEACE_MEDIEVAL_FRONTIER_TILES && !soldier_near {
+                .any(|pos| g.wdist(city.pos, *pos) <= POST_PEACE_SOLDIER_TILES());
+            if !city.is_capital && nearest > POST_PEACE_MEDIEVAL_FRONTIER_TILES() && !soldier_near {
                 continue;
             }
             let invested = g.item_invested_production(cid, &medieval_walls) > 0.0;
@@ -841,7 +879,7 @@ impl AdvancedAi {
                     g.item_remaining_cost_for_city(pid, cid, &medieval_walls)
                         / g.city_yields(cid).production.max(0.1)
                 });
-            if !invested && turns > POST_PEACE_MAX_MEDIEVAL_WALL_TURNS {
+            if !invested && turns > POST_PEACE_MAX_MEDIEVAL_WALL_TURNS() {
                 continue;
             }
             if city.queue.first().is_some_and(|head| {
@@ -865,8 +903,8 @@ impl AdvancedAi {
         } in medieval_picks
         {
             if !invested
-                && (tier2_builds >= POST_PEACE_MEDIEVAL_WALLS_AT_ONCE
-                    || wall_builds + tier2_builds >= POST_PEACE_WALLS_AT_ONCE)
+                && (tier2_builds >= POST_PEACE_MEDIEVAL_WALLS_AT_ONCE()
+                    || wall_builds + tier2_builds >= POST_PEACE_WALLS_AT_ONCE())
             {
                 continue;
             }

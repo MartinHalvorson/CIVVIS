@@ -2,12 +2,24 @@
 
 use super::*;
 
-const GUN_RADIUS: i32 = 4;
-const TAKER_RADIUS: i32 = 3;
-const LOCAL_SHOOTER_RADIUS: i32 = 5;
-const POST_RADIUS: i32 = 2;
-const MAX_POSTS: usize = 2;
-const RIVAL_POWER_RATIO: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUN_RADIUS() -> i32 { crate::ai::knobs::i(783, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TAKER_RADIUS() -> i32 { crate::ai::knobs::i(1728, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LOCAL_SHOOTER_RADIUS() -> i32 { crate::ai::knobs::i(936, 5) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn POST_RADIUS() -> i32 { crate::ai::knobs::i(1239, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_POSTS() -> usize { crate::ai::knobs::z(988, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RIVAL_POWER_RATIO() -> f64 { crate::ai::knobs::f(1387, 1.2) }
 
 impl AdvancedAi {
     /// In the Shaka Deity replay, five Crossbows stayed alive but three
@@ -22,8 +34,8 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<bool> {
         let (center, distance) = self.native_prewar_capital_post_owner(g, pid, uid)?;
-        let next = (distance > POST_RADIUS)
-            .then(|| g.route_step(uid, center, POST_RADIUS))
+        let next = (distance > POST_RADIUS())
+            .then(|| g.route_step(uid, center, POST_RADIUS()))
             .flatten()
             .filter(|&next| {
                 g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile)) && g.can_move(uid, next)
@@ -88,8 +100,8 @@ impl AdvancedAi {
             {
                 return None;
             }
-            let distance = g.wdist_capped(center, unit.pos, LOCAL_SHOOTER_RADIUS);
-            (distance <= LOCAL_SHOOTER_RADIUS).then_some((distance, unit.id))
+            let distance = g.wdist_capped(center, unit.pos, LOCAL_SHOOTER_RADIUS());
+            (distance <= LOCAL_SHOOTER_RADIUS()).then_some((distance, unit.id))
         };
         let key = shooter(g.units.get(&uid)?)?;
         if !g.has_met(pid, 1)
@@ -97,7 +109,7 @@ impl AdvancedAi {
             || g.are_friends(pid, 1)
             || g.are_allied(pid, 1)
             || g.peace_treaty_until(pid, 1).is_some()
-            || g.military_power(1) < RIVAL_POWER_RATIO * g.military_power(pid).max(1.0)
+            || g.military_power(1) < RIVAL_POWER_RATIO() * g.military_power(pid).max(1.0)
         {
             return None;
         }
@@ -110,14 +122,14 @@ impl AdvancedAi {
             if !land_military(spec) || spec.promotion_class == "recon" {
                 continue;
             }
-            let distance = g.wdist_capped(center, hostile.pos, GUN_RADIUS);
+            let distance = g.wdist_capped(center, hostile.pos, GUN_RADIUS());
             if spec.siege {
-                gun |= distance <= GUN_RADIUS
+                gun |= distance <= GUN_RADIUS()
                     && spec.bombard_strength >= 40.0
                     && spec.bombard_strength + 10.0 >= defense;
             } else {
                 taker |=
-                    distance <= TAKER_RADIUS && spec.is_melee_capable() && spec.strength > defense;
+                    distance <= TAKER_RADIUS() && spec.is_melee_capable() && spec.strength > defense;
             }
             if gun && taker {
                 break;
@@ -127,7 +139,7 @@ impl AdvancedAi {
             return None;
         }
         let nearer = g.units.values().filter_map(shooter).filter(|k| *k < key);
-        (nearer.take(MAX_POSTS).count() < MAX_POSTS).then_some((center, key.0))
+        (nearer.take(MAX_POSTS()).count() < MAX_POSTS()).then_some((center, key.0))
     }
 }
 

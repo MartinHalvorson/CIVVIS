@@ -56,7 +56,9 @@ use super::*;
 /// The most turns a later pad may still need for the gene to hold or start
 /// it. The audit's median pad took 14.5 turns in a city making 56 Production;
 /// the pads of the laser phases read above took 8 to 15.
-pub(super) const LATER_PAD_MAX_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LATER_PAD_MAX_TURNS() -> f64 { crate::ai::knobs::f(906, 20.0) }
 
 impl AdvancedAi {
     /// Whether the seat is in the space race this hold serves: assigned or
@@ -143,7 +145,7 @@ impl AdvancedAi {
                 let pad = Self::unfinished_pad_item(g, cid)
                     .or_else(|| later.then(|| Self::open_pad_item(g, pid, cid)).flatten())?;
                 if !g.can_produce(pid, cid, &pad)
-                    || (later && Self::pad_build_turns(g, pid, cid, &pad) > LATER_PAD_MAX_TURNS)
+                    || (later && Self::pad_build_turns(g, pid, cid, &pad) > LATER_PAD_MAX_TURNS())
                 {
                     return None;
                 }
@@ -167,7 +169,7 @@ impl AdvancedAi {
                 continue;
             }
             let attacked = city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY();
             if plan.threatened_city == Some(cid)
                 || attacked
                 || Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))

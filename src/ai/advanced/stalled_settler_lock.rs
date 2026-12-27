@@ -56,7 +56,9 @@ use crate::think;
 /// Standard turns a stalled Settler holds one locked site before the lock is
 /// released and the site set aside: ten turns on Online speed, half the
 /// stalled rule's own allowance.
-pub(super) const STALLED_SETTLER_LOCK_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STALLED_SETTLER_LOCK_STANDARD() -> u32 { crate::ai::knobs::u(1665, 15) }
 
 impl AdvancedAi {
     /// Whether the locked `site` still passes the stalled pick's guards for
@@ -93,7 +95,7 @@ impl AdvancedAi {
             .retain(|other, _| g.units.contains_key(other));
         let (site, since) = self.stalled_settler_locks.get(&uid).copied()?;
         let here = g.units[&uid].pos;
-        let limit = g.standard_duration(STALLED_SETTLER_LOCK_STANDARD).max(1);
+        let limit = g.standard_duration(STALLED_SETTLER_LOCK_STANDARD()).max(1);
         let held_for = g.turn.saturating_sub(since);
         if held_for >= limit {
             self.stalled_settler_locks.remove(&uid);

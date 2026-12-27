@@ -66,7 +66,7 @@ impl AdvancedAi {
             // the observed enemy turn. This keeps a local defense assignment,
             // it does not claim an unblocked path or a same-turn enemy attack.
             let reach = (g.unit_max_moves(u.id).ceil() as i32 + g.unit_attack_range(u.id))
-                .min(THREAT_RELIEF_RADIUS);
+                .min(THREAT_RELIEF_RADIUS());
             g.wdist(u.pos, city.pos) <= reach
         })
     }

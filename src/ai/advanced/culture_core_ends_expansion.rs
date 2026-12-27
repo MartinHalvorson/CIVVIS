@@ -32,7 +32,9 @@ use super::*;
 /// The cities a Culture lane holds before its lane outranks Expansion: the
 /// core whose Theater Squares carry the early Great Works, and the count the
 /// reviewed games reached at t34-t62 and then sat on in Expansion.
-pub(super) const CULTURE_CORE_CITIES: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_CORE_CITIES() -> usize { crate::ai::knobs::z(369, 4) }
 
 impl AdvancedAi {
     /// See the module: an assigned Culture lane holding its core of cities.
@@ -44,7 +46,7 @@ impl AdvancedAi {
     ) -> bool {
         self.culture_core_ends_expansion
             && target == Some(VictoryTarget::Culture)
-            && cities >= CULTURE_CORE_CITIES
+            && cities >= CULTURE_CORE_CITIES()
     }
 }
 

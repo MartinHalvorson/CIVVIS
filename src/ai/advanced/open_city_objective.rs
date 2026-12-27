@@ -65,25 +65,37 @@ use crate::shared_sort::SharedSort;
 use crate::think;
 
 /// What a city heals each turn in the engine (`game/turn.rs`: `city.hp + 20`).
-const CITY_HEAL: i32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITY_HEAL() -> i32 { crate::ai::knobs::i(296, 20) }
 
 /// Turns, the march included, within which the takers must bring the city
 /// to nothing. Live melee captures of open cities took one to four turns
 /// once the takers stood in reach (the brief's five-turn bar).
-pub(crate) const OPEN_CITY_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_CITY_TURNS() -> u32 { crate::ai::knobs::u(1144, 5) }
 
 /// The health a land melee unit needs to count as a taker.
-pub(crate) const OPEN_CITY_TAKER_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_CITY_TAKER_HP() -> i32 { crate::ai::knobs::i(1142, 50) }
 
 /// A taker under this health strikes no more in the reckoning.
-pub(crate) const OPEN_CITY_STRIKE_HP: f64 = 35.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_CITY_STRIKE_HP() -> f64 { crate::ai::knobs::f(1141, 35.0) }
 
 /// How far from the city the owner's soldiers in sight answer for it.
-pub(crate) const OPEN_CITY_DEFENDER_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_CITY_DEFENDER_REACH() -> i32 { crate::ai::knobs::i(1134, 4) }
 
 /// The stock `outmatched` ratio: under this share of the owner's power the
 /// peace desk's offer stands whatever the open city reads.
-pub(crate) const OPEN_CITY_PEACE_POWER: f64 = 0.62;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OPEN_CITY_PEACE_POWER() -> f64 { crate::ai::knobs::f(1137, 0.62) }
 
 /// An open city our takers can take, and how.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,7 +133,7 @@ pub(crate) fn open_city_take_turns(
     }
     for turn in 1..=horizon {
         for (i, (strength, _, first)) in takers.iter().enumerate() {
-            if turn < *first || hp[i] < OPEN_CITY_STRIKE_HP {
+            if turn < *first || hp[i] < OPEN_CITY_STRIKE_HP() {
                 continue;
             }
             let attack = effective_strength(*strength, hp[i].round() as i32);
@@ -131,7 +143,7 @@ pub(crate) fn open_city_take_turns(
                 return Some(turn);
             }
         }
-        city = (city + f64::from(CITY_HEAL)).min(f64::from(CITY_MAX_HP));
+        city = (city + f64::from(CITY_HEAL())).min(f64::from(CITY_MAX_HP()));
     }
     None
 }
@@ -179,10 +191,10 @@ impl AdvancedAi {
                 return;
             };
             if unit.owner == pid
-                && unit.hp >= OPEN_CITY_TAKER_HP
+                && unit.hp >= OPEN_CITY_TAKER_HP()
                 && !g.is_embarked(unit)
                 && Self::conquest_melee_body(&g.rules.units[unit.kind])
-                && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH
+                && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH()
             {
                 if let Some(idx) = g.map.tiles.index_of(unit.pos) {
                     qualifying.push((uid, idx));
@@ -212,7 +224,7 @@ impl AdvancedAi {
         let target_steps = Self::open_city_land_steps_to_targets(
             g,
             city.pos,
-            OPEN_CITY_ROAD_STEPS,
+            OPEN_CITY_ROAD_STEPS(),
             &target_indices,
         );
         let mut takers: Vec<(u32, f64, i32, u32)> = qualifying
@@ -246,20 +258,20 @@ impl AdvancedAi {
                     continue;
                 }
                 let dist = g.wdist(unit.pos, city.pos);
-                if dist > OPEN_CITY_DEFENDER_REACH {
+                if dist > OPEN_CITY_DEFENDER_REACH() {
                     continue;
                 }
                 if !g.sees(&visible, unit.pos) || !g.unit_visible_to(unit.id, pid) {
                     continue;
                 }
                 if dist <= 2 {
-                    garrison = garrison.max(g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS);
+                    garrison = garrison.max(g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS());
                 }
                 defenders.push(unit);
             }
         });
         let defence = g.city_strength(cid).max(garrison);
-        if defence > best + OPEN_CITY_TIER_MARGIN {
+        if defence > best + OPEN_CITY_TIER_MARGIN() {
             return None;
         }
         let theirs: f64 = defenders
@@ -274,7 +286,7 @@ impl AdvancedAi {
             .iter()
             .map(|taker| (taker.1, taker.2, taker.3))
             .collect();
-        let turns = open_city_take_turns(&reckoned, defence, city.hp, OPEN_CITY_TURNS)?;
+        let turns = open_city_take_turns(&reckoned, defence, city.hp, OPEN_CITY_TURNS())?;
         Some(OpenCityTake {
             rival: city.owner,
             city: cid,
@@ -338,7 +350,7 @@ impl AdvancedAi {
             let walls = g.city_max_wall_hp(current);
             if current.owner != pid
                 && g.is_at_war(pid, current.owner)
-                && (current.hp < CITY_MAX_HP || (current.wall_hp > 0 && current.wall_hp < walls))
+                && (current.hp < CITY_MAX_HP() || (current.wall_hp > 0 && current.wall_hp < walls))
             {
                 return None;
             }
@@ -357,7 +369,7 @@ impl AdvancedAi {
             think!(self.journal(), Strategy, Strategy,
                    "Campaign takes open {}", city.name;
                    "open-city-is-the-objective: at war with {}; {} has no walls and {} taker(s) within {} tiles take it in {} turn(s) against a centre of {:.0} at {} health; it outranks {prior}",
-                   g.players[take.rival].civ, city.name, take.takers, OPEN_CITY_MARCH,
+                   g.players[take.rival].civ, city.name, take.takers, OPEN_CITY_MARCH(),
                    take.turns, take.defence, take.health;
                    city.pos);
         }
@@ -377,7 +389,7 @@ impl AdvancedAi {
     pub(crate) fn open_city_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.open_city_objective_on(g)
             && !Self::our_cities_falling(g, pid)
-            && g.military_power(pid) >= OPEN_CITY_PEACE_POWER * g.military_power(rival)
+            && g.military_power(pid) >= OPEN_CITY_PEACE_POWER() * g.military_power(rival)
             && self.open_city_take_of(g, pid, rival).is_some()
     }
 

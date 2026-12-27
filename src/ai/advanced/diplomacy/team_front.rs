@@ -68,7 +68,7 @@ impl AdvancedAi {
         if g.cities.values().any(|c| {
             ours(c.owner)
                 && ours(c.original_owner)
-                && c.hp <= CITY_MAX_HP / 2
+                && c.hp <= CITY_MAX_HP() / 2
                 && g.sees(&sight, c.pos)
         }) {
             return false;
@@ -76,9 +76,9 @@ impl AdvancedAi {
         g.cities.values().any(|c| {
             if !theirs(c.owner)
                 || !g.sees(&sight, c.pos)
-                || c.hp >= CITY_MAX_HP
+                || c.hp >= CITY_MAX_HP()
                 || c.wall_hp > g.city_max_wall_hp(c) / 3
-                || (c.hp > CITY_MAX_HP * 3 / 4 && !c.is_capital && g.city_max_wall_hp(c) == 0)
+                || (c.hp > CITY_MAX_HP() * 3 / 4 && !c.is_capital && g.city_max_wall_hp(c) == 0)
             {
                 return false;
             }

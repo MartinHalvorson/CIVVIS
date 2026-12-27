@@ -47,11 +47,15 @@ use super::*;
 /// Of the non-capital captures kept at -15 or worse whose fate is known, 11
 /// of 14 were lost within eight turns; of six kept between -10 and -15, four
 /// held.
-pub(super) const DOOMED_RATE: f64 = -15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DOOMED_RATE() -> f64 { crate::ai::knobs::f(478, -15.0) }
 /// What a raze of a doomed capture is worth over its keep. The keep's board
 /// value includes the city's score and yields: a population 12 city reads
 /// about 1,400 above its raze. This must outweigh any of it.
-pub(super) const DOOMED_RAZE_VALUE: f64 = 5_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DOOMED_RAZE_VALUE() -> f64 { crate::ai::knobs::f(479, 5_000.0) }
 
 impl AdvancedAi {
     /// The Loyalty rate that dooms `city_id`, a capture of ours waiting on
@@ -74,7 +78,7 @@ impl AdvancedAi {
             return None;
         }
         let rate = g.city_loyalty_per_turn(city);
-        (rate.is_finite() && rate <= DOOMED_RATE).then_some(rate)
+        (rate.is_finite() && rate <= DOOMED_RATE()).then_some(rate)
     }
 
     /// The value a doomed capture adds to its raze: [`DOOMED_RAZE_VALUE`]
@@ -92,7 +96,7 @@ impl AdvancedAi {
                rate, city.loyalty,
                Self::population_loyalty_delta(g, pid, city_id),
                city.loyalty.max(0.0) / -rate);
-        DOOMED_RAZE_VALUE
+        DOOMED_RAZE_VALUE()
     }
 }
 

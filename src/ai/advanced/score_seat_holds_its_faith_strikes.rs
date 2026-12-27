@@ -40,7 +40,9 @@
 use super::*;
 
 /// The hold's journal line repeats at most this often per rival.
-pub(crate) const HELD_NOTE_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HELD_NOTE_TURNS() -> u32 { crate::ai::knobs::u(809, 5) }
 
 impl AdvancedAi {
     /// `score-seat-holds-its-faith-strikes`: whether a Score seat holds the
@@ -69,7 +71,7 @@ impl AdvancedAi {
         if !self.journal().wants(crate::reasoning::Level::Detail) {
             return;
         }
-        let window = g.standard_duration(HELD_NOTE_TURNS).max(1);
+        let window = g.standard_duration(HELD_NOTE_TURNS()).max(1);
         if self
             .faith_war_held_noted
             .get(&rival)

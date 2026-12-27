@@ -80,43 +80,59 @@ use crate::game::Game;
 /// friendship term (`180.0`) less the stock connection term (`70.0`): enough
 /// to prefer a science-heavy stranger to a science-poor friend, not enough to
 /// prefer one over a friend already connected by a route.
-pub(crate) const ALLY_SCIENCE_WEIGHT: f64 = 110.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_SCIENCE_WEIGHT() -> f64 { crate::ai::knobs::f(47, 110.0) }
 
 /// A partner asked for an alliance is not asked again for this many turns.
 /// Matches `COALITION_REASK_TURNS`: the cadence this gene bypasses is
 /// twelve, and a refusal answered the next turn would be answered the same.
-pub(crate) const ALLY_RETRY_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_RETRY_TURNS() -> u32 { crate::ai::knobs::u(43, 10) }
 
 /// Alliance points at which level 2 — the first level that pays anything on
 /// the Research tier — is reached (`Game::process_diplomacy`,
 /// `src/game/actions.rs:11034-11112`).
-pub(crate) const ALLY_LEVEL_TWO_POINTS: f64 = 80.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_LEVEL_TWO_POINTS() -> f64 { crate::ai::knobs::f(41, 80.0) }
 
 /// The most alliance points a turn can bring with one route each way:
 /// `1.0 + 0.25 + 0.25`. Democracy and Wisselbanken add a quarter each but are
 /// not counted on: the question is whether level 2 is reachable at all.
-pub(crate) const ALLY_POINTS_PER_TURN_ROUTED: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_POINTS_PER_TURN_ROUTED() -> f64 { crate::ai::knobs::f(42, 1.5) }
 
 /// Extra route score for the first route to the research ally while the
 /// alliance is still below [`ALLY_TOP_LEVEL`]. Sits on top of the stock
 /// alliance premium in `trade_route_destination_value_from` (the ally's `+2`
 /// Science and the flat `45.0` for a first connection), which is blind to
 /// whether that connection can still buy a level.
-pub(crate) const ALLY_ROUTE_PREMIUM: f64 = 30.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_ROUTE_PREMIUM() -> f64 { crate::ai::knobs::f(45, 30.0) }
 
 /// Inside the opening band the premium is capped to this. Every live win
 /// came from four to six cities at turn 60 (`docs/gene_screens/`, the
 /// opening-band study), and those cities are grown by internal food and
 /// production routes; an alliance point is not worth displacing one.
-pub(crate) const ALLY_ROUTE_PREMIUM_OPENING_CAP: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_ROUTE_PREMIUM_OPENING_CAP() -> f64 { crate::ai::knobs::f(46, 10.0) }
 
 /// An empire with fewer cities than this is inside the opening band.
-pub(crate) const ALLY_ROUTE_OPENING_BAND_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_ROUTE_OPENING_BAND_CITIES() -> usize { crate::ai::knobs::z(44, 6) }
 
 /// The alliance level at which the Research tier shares 10 percent of the
 /// ally's science (`src/game.rs:32182`). Points past it buy nothing, so the
 /// route premium stops here.
-pub(crate) const ALLY_TOP_LEVEL: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ALLY_TOP_LEVEL() -> i32 { crate::ai::knobs::i(48, 3) }
 
 /// The kind of alliance this desk asks for.
 pub(crate) const ALLY_RESEARCH_KIND: &str = "research";
@@ -138,32 +154,32 @@ pub(crate) enum ResearchAllianceLane {
 pub(crate) fn science_share(partner_science: f64, own_science: f64) -> f64 {
     if own_science <= f64::EPSILON {
         return if partner_science > 0.0 {
-            ALLY_SCIENCE_WEIGHT
+            ALLY_SCIENCE_WEIGHT()
         } else {
             0.0
         };
     }
-    (partner_science / own_science).min(ALLY_SCIENCE_WEIGHT)
+    (partner_science / own_science).min(ALLY_SCIENCE_WEIGHT())
 }
 
 /// The route premium for one destination, given the alliance level, whether a
 /// route to that ally already exists, and the city count. Pure, so the cap and
 /// the two stopping conditions are testable without a board.
 pub(crate) fn route_premium(level: i32, already_connected: bool, cities: usize) -> f64 {
-    if already_connected || level >= ALLY_TOP_LEVEL {
+    if already_connected || level >= ALLY_TOP_LEVEL() {
         return 0.0;
     }
-    if cities < ALLY_ROUTE_OPENING_BAND_CITIES {
-        ALLY_ROUTE_PREMIUM.min(ALLY_ROUTE_PREMIUM_OPENING_CAP)
+    if cities < ALLY_ROUTE_OPENING_BAND_CITIES() {
+        ALLY_ROUTE_PREMIUM().min(ALLY_ROUTE_PREMIUM_OPENING_CAP())
     } else {
-        ALLY_ROUTE_PREMIUM
+        ALLY_ROUTE_PREMIUM()
     }
 }
 
 /// Can an alliance seated on `turn` still reach level 2 before the turn
 /// limit, with one route each way? Pure.
 pub(crate) fn level_two_reachable(turn: u32, max_turns: u32) -> bool {
-    let turns_needed = (ALLY_LEVEL_TWO_POINTS / ALLY_POINTS_PER_TURN_ROUTED).ceil() as u32;
+    let turns_needed = (ALLY_LEVEL_TWO_POINTS() / ALLY_POINTS_PER_TURN_ROUTED()).ceil() as u32;
     max_turns.saturating_sub(turn) >= turns_needed
 }
 
@@ -212,7 +228,7 @@ impl AdvancedAi {
             && self
                 .research_alliance_asked
                 .get(&partner)
-                .is_some_and(|asked| g.turn < asked.saturating_add(ALLY_RETRY_TURNS));
+                .is_some_and(|asked| g.turn < asked.saturating_add(ALLY_RETRY_TURNS()));
         cooling || self.culture_trade_threats(g, pid).contains(&partner)
     }
 
@@ -228,7 +244,7 @@ impl AdvancedAi {
         if !self.research_alliance_first || kind != ALLY_RESEARCH_KIND {
             return 0.0;
         }
-        ALLY_SCIENCE_WEIGHT
+        ALLY_SCIENCE_WEIGHT()
             * science_share(
                 Self::research_alliance_science(g, partner),
                 Self::research_alliance_science(g, pid),

@@ -215,7 +215,7 @@ impl AdvancedAi {
             };
             self.guard_is_bound_to_settler(uid, guard.id)
                 && fights_here
-                && guard.hp >= STACKED_GUARD_MIN_HP
+                && guard.hp >= STACKED_GUARD_MIN_HP()
                 && !self.guard_outmatched_at(g, pid, guard, current, visible)
         };
         let others = g.unit_ids_at(current).iter().filter(|other| **other != uid);
@@ -237,7 +237,7 @@ impl AdvancedAi {
             _ => 1,
         };
         self.settler_retreats.insert(uid, (target, count));
-        if count < SETTLER_RETREAT_LIMIT {
+        if count < SETTLER_RETREAT_LIMIT() {
             return;
         }
         think!(self.journal(), Expansion, Detail,

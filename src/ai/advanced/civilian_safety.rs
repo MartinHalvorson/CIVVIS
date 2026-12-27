@@ -195,10 +195,14 @@ fn with_raider_unit_meta<R>(
 /// Raiders farther than this many times their movement allowance from a
 /// civilian cannot reach it even on roads (a road step costs at least a
 /// quarter move); everything nearer is flooded exactly.
-const REACH_SCAN_MOVE_MULTIPLE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REACH_SCAN_MOVE_MULTIPLE() -> f64 { crate::ai::knobs::f(1338, 2.0) }
 /// Jobs and sites are priced against raiders this far around the civilian
 /// — the raid leash is ten tiles and a Horseman moves four.
-pub(super) const REACH_SCAN_RADIUS: i32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn REACH_SCAN_RADIUS() -> i32 { crate::ai::knobs::i(1339, 10) }
 /// The live Civ VI bridge conservatively treats a visible barbarian Scout as
 /// able to capture any land tile within two hexes.  Its path query cannot
 /// always answer for a civilian-occupied destination, so the bridge falls
@@ -206,7 +210,9 @@ pub(super) const REACH_SCAN_RADIUS: i32 = 10;
 /// native live envelope at the same floor; otherwise the planner can send a
 /// Settler onto a tile the host will refuse, leaving it exposed on its
 /// current tile for the hostile phase.
-pub(super) const LIVE_SCOUT_CAPTURE_RADIUS: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LIVE_SCOUT_CAPTURE_RADIUS() -> i32 { crate::ai::knobs::i(929, 2) }
 /// How long a hostile the seat has actually seen keeps counting after it walks
 /// back into the fog, under `hostile-memory` or the live capture lessons.
 ///
@@ -222,7 +228,9 @@ pub(super) const LIVE_SCOUT_CAPTURE_RADIUS: i32 = 2;
 /// turns in nineteen of the twenty-eight, so a raider seen five turns ago has
 /// usually been overtaken by the walk anyway, while one seen last turn is the
 /// single best predictor the board has of what takes the settler next.
-pub(super) const HOSTILE_MEMORY_TURNS: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn HOSTILE_MEMORY_TURNS() -> u32 { crate::ai::knobs::u(846, 4) }
 
 /// Tiles a raider could end its next move on.
 enum RaiderReach {
@@ -594,7 +602,7 @@ impl AdvancedAi {
                 let movement = unit_id
                     .map(|uid| g.unit_max_moves(uid))
                     .unwrap_or(meta.moves);
-                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
+                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE()).ceil() as i32 + 1;
                 if dist > farthest.max(1) + 1 + pad {
                     return;
                 }
@@ -610,7 +618,7 @@ impl AdvancedAi {
                     // destination contains a civilian. Union only its measured
                     // two-hex land floor so the native route and host refusal
                     // cannot disagree on the first leg.
-                    Some(LIVE_SCOUT_CAPTURE_RADIUS)
+                    Some(LIVE_SCOUT_CAPTURE_RADIUS())
                 } else if civilian_capture_floor
                     && self.live_settler_capture_lessons
                     && !sea
@@ -732,7 +740,7 @@ impl AdvancedAi {
                             None => true,
                             Some(record) => {
                                 let elapsed = g.turn.saturating_sub(record.when);
-                                elapsed > HOSTILE_MEMORY_TURNS
+                                elapsed > HOSTILE_MEMORY_TURNS()
                                     || !ruler.reaches(record.pos, radius + elapsed as i32)
                             }
                         };
@@ -754,7 +762,7 @@ impl AdvancedAi {
                         };
                         current_keys.insert(key);
                         let elapsed = g.turn.saturating_sub(record.when);
-                        if elapsed > HOSTILE_MEMORY_TURNS {
+                        if elapsed > HOSTILE_MEMORY_TURNS() {
                             return;
                         }
                         (record.pos, elapsed as i32)
@@ -798,7 +806,7 @@ impl AdvancedAi {
             if has_memory {
                 for (key, record) in &self.hostile_last_seen {
                     let elapsed = g.turn.saturating_sub(record.when);
-                    if elapsed > HOSTILE_MEMORY_TURNS {
+                    if elapsed > HOSTILE_MEMORY_TURNS() {
                         continue;
                     }
                     if !in_scope(record.owner) || current_keys.contains(key) {
@@ -879,7 +887,7 @@ impl AdvancedAi {
                 let movement = unit_id
                     .map(|uid| g.unit_max_moves(uid))
                     .unwrap_or(spec.moves);
-                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE).ceil() as i32 + 1;
+                let farthest = (movement * REACH_SCAN_MOVE_MULTIPLE()).ceil() as i32 + 1;
                 if dist > farthest.max(1) + 1 + pad {
                     return;
                 }
@@ -920,7 +928,7 @@ impl AdvancedAi {
                 };
                 current_keys.insert(key);
                 let elapsed = g.turn.saturating_sub(record.when);
-                if elapsed > HOSTILE_MEMORY_TURNS {
+                if elapsed > HOSTILE_MEMORY_TURNS() {
                     continue;
                 }
                 (record.pos, elapsed as i32)
@@ -934,7 +942,7 @@ impl AdvancedAi {
                     continue;
                 }
                 let elapsed = g.turn.saturating_sub(record.when);
-                if elapsed > HOSTILE_MEMORY_TURNS {
+                if elapsed > HOSTILE_MEMORY_TURNS() {
                     continue;
                 }
                 consider_raider(&record.kind, record.owner, None, record.pos, elapsed as i32);
@@ -991,7 +999,7 @@ impl AdvancedAi {
                     return false;
                 }
                 !self.settler_guard_holds_on()
-                    || (unit.hp >= STACKED_GUARD_MIN_HP
+                    || (unit.hp >= STACKED_GUARD_MIN_HP()
                         && !self.guard_outmatched_at(
                             g,
                             pid,
@@ -1119,7 +1127,7 @@ impl AdvancedAi {
             settler.started_turn_in_zoc = false;
             for cid in g.player_city_ids(pid) {
                 let city = &g.cities[&cid];
-                if city.pos == unit.pos || city.hp <= CITY_MAX_HP / 2 || !safe(city.pos) {
+                if city.pos == unit.pos || city.hp <= CITY_MAX_HP() / 2 || !safe(city.pos) {
                     continue;
                 }
                 let Some(path) = next.path_to(uid, city.pos) else {
@@ -1151,13 +1159,13 @@ impl AdvancedAi {
             return false;
         };
         let city = &g.cities[&cid];
-        if city.owner != pid || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+        if city.owner != pid || city.hp <= 0 || city.hp >= CITY_MAX_HP() {
             return false;
         }
         // A damaged wall can still protect the Settler. Require both layers
         // to have taken substantial damage and a siege gun in range.
         let walled = city.wall_hp > 0;
-        if walled && (city.hp > CITY_MAX_HP * 3 / 4 || city.wall_hp * 2 > g.city_max_wall_hp(city))
+        if walled && (city.hp > CITY_MAX_HP() * 3 / 4 || city.wall_hp * 2 > g.city_max_wall_hp(city))
         {
             return false;
         }
@@ -1209,11 +1217,11 @@ impl AdvancedAi {
             return false;
         }
 
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS());
         let refuge = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|id| *id != cid && g.cities[id].hp > CITY_MAX_HP / 2)
+            .filter(|id| *id != cid && g.cities[id].hp > CITY_MAX_HP() / 2)
             .map(|id| g.cities[&id].pos)
             .min_by_key(|pos| (g.wdist(current, *pos), *pos));
         let mut destinations: Vec<_> = g
@@ -1224,7 +1232,7 @@ impl AdvancedAi {
                     && g.sees(&visible, *pos)
                     && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
                     && g.city_at(*pos).is_none_or(|id| {
-                        g.cities[&id].owner == pid && g.cities[&id].hp > CITY_MAX_HP / 2
+                        g.cities[&id].owner == pid && g.cities[&id].hp > CITY_MAX_HP() / 2
                     })
                     && !reach.covers(g, *pos)
                     && !self.scarred_ground(g, pid, *pos)
@@ -1275,9 +1283,9 @@ impl AdvancedAi {
         // `builders-dodge-the-war-reach`: a Builder flees the reach it
         // answers; a Settler keeps the full reach.
         let reach = if kind == "builder" {
-            self.builder_reach(g, pid, current, REACH_SCAN_RADIUS)
+            self.builder_reach(g, pid, current, REACH_SCAN_RADIUS())
         } else {
-            self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
+            self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS())
         };
         self.civilian_flee_from_reach(g, pid, uid, &reach, false)
     }
@@ -1411,7 +1419,7 @@ impl AdvancedAi {
             .filter(|uid| {
                 let unit = &g.units[uid];
                 Self::guard_matches_escort_layer(g, unit, water)
-                    && unit.hp >= STACKED_GUARD_MIN_HP
+                    && unit.hp >= STACKED_GUARD_MIN_HP()
                     && unit.linked_to.is_none()
                     && (!bound.contains(uid) || self.guard_is_bound_to_settler(settler, *uid))
                     && (!self.settler_guard_holds_on()
@@ -1675,7 +1683,7 @@ impl AdvancedAi {
         target: Pos,
     ) -> bool {
         let current = g.units[&uid].pos;
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS());
         self.settler_step_with_reach(g, pid, uid, target, reach)
     }
 
@@ -1714,7 +1722,7 @@ impl AdvancedAi {
                 }
                 entry.1
             };
-            let quiet = !Self::hostile_ship_near(g, pid, current, super::NAVAL_THREAT_RADIUS);
+            let quiet = !Self::hostile_ship_near(g, pid, current, super::NAVAL_THREAT_RADIUS());
             // `naval-crossing-keeps-going`: a voyage already crossing alone
             // steps on while the sea stays quiet. See `advanced/naval_crossing.rs`.
             let underway = quiet && self.naval_crossing_underway(g, uid);
@@ -1730,7 +1738,7 @@ impl AdvancedAi {
                 think!(self.journal(), Expansion, Detail, "Settler crosses without its naval escort";
                        "{} turns held on the water and no hostile ship is visible within {} tiles; \
                         every turn afloat is the exposure the escort exists to cut",
-                       waited - 1, super::NAVAL_THREAT_RADIUS; current);
+                       waited - 1, super::NAVAL_THREAT_RADIUS(); current);
             }
             self.naval_escort_waits.remove(&current);
             self.note_naval_crossing(g, uid);
@@ -1850,7 +1858,7 @@ impl AdvancedAi {
         precomputed_routed: Option<Option<Pos>>,
     ) -> bool {
         let current = g.units[&uid].pos;
-        let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS());
         if reach.is_empty() {
             return self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target);
         }
@@ -1945,7 +1953,7 @@ impl AdvancedAi {
                 let unit = &g.units[uid];
                 unit.owner == pid
                     && Self::guard_matches_escort_layer(g, unit, water)
-                    && unit.hp >= STACKED_GUARD_MIN_HP
+                    && unit.hp >= STACKED_GUARD_MIN_HP()
                     && unit.linked_to.is_none()
                     && (!bound.contains(uid) || self.guard_is_bound_to_settler(settler, *uid))
                     && (!self.settler_guard_holds_on()
@@ -1974,7 +1982,7 @@ impl AdvancedAi {
             _ => 1,
         };
         self.settler_retreats.insert(uid, (target, count));
-        if count < SETTLER_RETREAT_LIMIT {
+        if count < SETTLER_RETREAT_LIMIT() {
             return;
         }
         think!(self.journal(), Expansion, Detail, "Settler gives up on {target:?}";

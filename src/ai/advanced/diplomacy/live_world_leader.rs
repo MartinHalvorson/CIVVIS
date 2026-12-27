@@ -49,23 +49,41 @@ use super::*;
 use crate::game::CongressResolution;
 
 /// From here on the rivals vote as one against the leader of the race.
-const GANGED_DVP: i64 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GANGED_DVP() -> i64 { crate::ai::knobs::i6(752, 16) }
 /// The votes below which a racing seat saves its Favor for the next session.
-const RACE_VOTES: u32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RACE_VOTES() -> u32 { crate::ai::knobs::u(1302, 8) }
 /// `DiploRacerGangSelf`: from here on the mod votes against its own seat.
-const BRACE_DVP: i64 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BRACE_DVP() -> i64 { crate::ai::knobs::i6(132, 16) }
 /// `DiploRacerBraceFrom`: the same under `racer-wastes-no-late-ballot`.
-const LATE_BRACE_DVP: i64 = 19;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LATE_BRACE_DVP() -> i64 { crate::ai::knobs::i6(907, 19) }
 /// `DiploVictoryClaimReserve`.
-const CLAIM_RESERVE: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLAIM_RESERVE() -> f64 { crate::ai::knobs::f(303, 120.0) }
 /// `DiploVictoryVoteFloor`.
-const VOTE_FLOOR_DVP: i64 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn VOTE_FLOOR_DVP() -> i64 { crate::ai::knobs::i6(1802, 12) }
 /// `DiploVictoryMatchPoint`.
-const MATCH_POINT_DVP: i64 = 18;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MATCH_POINT_DVP() -> i64 { crate::ai::knobs::i6(960, 18) }
 /// `DiploVictoryClaimVotes`.
-const CLAIM_VOTES: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLAIM_VOTES() -> u32 { crate::ai::knobs::u(305, 12) }
 /// Twice RHAI's median block of five (`DiploVictoryOutvoteFactor`).
-const OUTVOTE_VOTES: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn OUTVOTE_VOTES() -> u32 { crate::ai::knobs::u(1154, 10) }
 
 impl AdvancedAi {
     /// Whether the mod's ballot races for this seat: always on the Diplomatic
@@ -171,37 +189,37 @@ impl AdvancedAi {
             let kept = session.resolutions.len().saturating_sub(1) as f64 * g.congress_vote_cost(3);
             let votes = votes_for(favor - kept);
             let brace_from = if self.racer_wastes_no_late_ballot {
-                LATE_BRACE_DVP
+                LATE_BRACE_DVP()
             } else {
-                BRACE_DVP
+                BRACE_DVP()
             };
-            let open = points < GANGED_DVP || ours > points;
+            let open = points < GANGED_DVP() || ours > points;
             if open && ours >= brace_from {
                 (format!("B:{pid}"), 1)
-            } else if open && votes >= RACE_VOTES {
+            } else if open && votes >= RACE_VOTES() {
                 claim(votes)
-            } else if self.racer_names_the_likely_winner && points < GANGED_DVP {
+            } else if self.racer_names_the_likely_winner && points < GANGED_DVP() {
                 (format!("A:{leader}"), 1)
             } else {
                 against(1)
             }
         } else {
-            let bank = if points >= MATCH_POINT_DVP {
+            let bank = if points >= MATCH_POINT_DVP() {
                 favor
-            } else if points >= VOTE_FLOOR_DVP {
+            } else if points >= VOTE_FLOOR_DVP() {
                 favor / 2.0
             } else {
-                favor - CLAIM_RESERVE
+                favor - CLAIM_RESERVE()
             };
             let votes = votes_for(bank);
-            let enough = if points < VOTE_FLOOR_DVP {
-                CLAIM_VOTES
+            let enough = if points < VOTE_FLOOR_DVP() {
+                CLAIM_VOTES()
             } else {
-                OUTVOTE_VOTES
+                OUTVOTE_VOTES()
             };
-            if points < GANGED_DVP && votes >= enough {
+            if points < GANGED_DVP() && votes >= enough {
                 claim(votes)
-            } else if points >= VOTE_FLOOR_DVP {
+            } else if points >= VOTE_FLOOR_DVP() {
                 against(votes)
             } else {
                 against(votes.min(3))

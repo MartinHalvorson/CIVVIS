@@ -73,7 +73,9 @@ use crate::Pos;
 /// Standard turns out of a city before a stalled Settler stops chasing its
 /// ranked site: fifteen on Online speed, three past `settler-walk-deadline`
 /// so the deadline's nearer founding is asked first.
-pub const STALLED_SETTLER_WALK_STANDARD: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STALLED_SETTLER_WALK_STANDARD() -> u32 { crate::ai::knobs::u(1667, 30) }
 
 /// How far a stalled Settler looks: two turns of a Settler's walk on open
 /// ground, far enough to clear the three-tile spacing around the cities it
@@ -82,7 +84,9 @@ pub const STALLED_SETTLER_RADIUS: i32 = 4;
 
 /// Worth charged per tile of route to a site, so a nearer site wins a close
 /// call.
-pub const STALLED_SETTLER_TILE_PRICE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn STALLED_SETTLER_TILE_PRICE() -> f64 { crate::ai::knobs::f(1666, 2.0) }
 
 impl AdvancedAi {
     /// The value floor of this Settler's plan as `settler-walk-deadline`
@@ -115,7 +119,7 @@ impl AdvancedAi {
         let margin = if pos == g.units[&uid].pos {
             0.0
         } else {
-            SETTLER_WALK_DEADLINE_STEP_MARGIN
+            SETTLER_WALK_DEADLINE_STEP_MARGIN()
         };
         self.settle_value(g, pid, pos) - margin >= floor
     }
@@ -178,7 +182,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let worth =
-                    self.settle_value(g, pid, pos) - STALLED_SETTLER_TILE_PRICE * walk as f64;
+                    self.settle_value(g, pid, pos) - STALLED_SETTLER_TILE_PRICE() * walk as f64;
                 if arrived && pos == here {
                     underfoot = Some(worth);
                 }
@@ -193,7 +197,7 @@ impl AdvancedAi {
             // turn. Compare both sites on this board, using the margin
             // already charged for walking to a better site.
             if self.settler_walks_to_the_better_site
-                && best.1 > worth + super::far_settle_site::FAR_SITE_MARGIN
+                && best.1 > worth + super::far_settle_site::FAR_SITE_MARGIN()
             {
                 return Some(best);
             }
@@ -227,7 +231,7 @@ impl AdvancedAi {
             return None;
         }
         let (_, out) = self.note_settler_walk(g, pid, uid);
-        let allowance = g.standard_duration(STALLED_SETTLER_WALK_STANDARD).max(1);
+        let allowance = g.standard_duration(STALLED_SETTLER_WALK_STANDARD()).max(1);
         if out < allowance || g.is_embarked(&g.units[&uid]) {
             return None;
         }

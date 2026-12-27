@@ -10,8 +10,12 @@ fn pasture() -> Name {
     crate::name!("pasture")
 }
 
-const CLOSE_RESEARCH_TURNS: f64 = 4.0;
-const CLOSE_BUILDER_TURNS: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLOSE_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(311, 4.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLOSE_BUILDER_TURNS() -> u32 { crate::ai::knobs::u(309, 2) }
 
 impl AdvancedAi {
     /// In Deity T9 civvis-t9-20261203T025757Z, Keshigs unlocked at t89
@@ -50,7 +54,7 @@ impl AdvancedAi {
                 || !g
                     .host_remaining_research_cost(pid, stirrups)
                     .is_some_and(|science| {
-                        science <= CLOSE_RESEARCH_TURNS * Self::war_science_per_turn(g, pid)
+                        science <= CLOSE_RESEARCH_TURNS() * Self::war_science_per_turn(g, pid)
                     }))
         {
             return false;
@@ -117,7 +121,7 @@ impl AdvancedAi {
                 let path = g.route_preview(uid, pos)?;
                 let &(end, arrival) = path.last()?;
                 if end != pos
-                    || arrival > CLOSE_BUILDER_TURNS
+                    || arrival > CLOSE_BUILDER_TURNS()
                     || !path
                         .iter()
                         .all(|(step, _)| self.civilian_safe_at(g, pid, uid, *step, &reach))

@@ -52,13 +52,17 @@ use super::*;
 /// Standard-speed turns a captive stays worth retaking: long enough for a
 /// captor walking a Settler home to stay a target, short enough that a
 /// captive gone into the fog is not hunted for the rest of the game.
-pub(super) const TAKEN_MEMORY_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAKEN_MEMORY_TURNS() -> u32 { crate::ai::knobs::u(1722, 20) }
 
 /// Tiles from where our civilian was last seen within which a newly seen
 /// foreign civilian is taken to be ours. A captured unit appears on the tile
 /// it was taken on and has no moves that turn; two allows for the host
 /// spending the captor's remaining moves on the stack.
-pub(super) const TAKEN_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn TAKEN_REACH() -> i32 { crate::ai::knobs::i(1723, 2) }
 
 /// Whether `kind` is a civilian a hostile can take on the open map.
 fn capturable(kind: Name) -> bool {
@@ -83,7 +87,7 @@ pub(super) fn civilian_identity(g: &Game, uid: u32) -> Option<(usize, i64)> {
 pub(super) fn captive_value(g: &Game, kind: Name) -> f64 {
     let cost = g.rules.units.get(kind).map_or(0.0, |spec| spec.cost);
     if kind == "settler" {
-        cost + objective_board::SETTLER_PREMIUM
+        cost + objective_board::SETTLER_PREMIUM()
     } else {
         cost
     }
@@ -100,7 +104,7 @@ impl AdvancedAi {
             return;
         }
         let turn = g.turn;
-        let horizon = g.standard_duration(TAKEN_MEMORY_TURNS).max(1);
+        let horizon = g.standard_duration(TAKEN_MEMORY_TURNS()).max(1);
         let mut vanished = std::mem::take(&mut self.taken_civilian_vanished);
         let mut taken: Vec<(usize, i64, Pos, Name)> = Vec::new();
         for (uid, (pos, kind)) in std::mem::take(&mut self.taken_civilian_watch) {
@@ -137,7 +141,7 @@ impl AdvancedAi {
                     let unit = &g.units[&uid];
                     !self.taken_civilian_foreign.contains(&identity)
                         && g.is_at_war(pid, unit.owner)
-                        && g.wdist(unit.pos, pos) <= TAKEN_REACH
+                        && g.wdist(unit.pos, pos) <= TAKEN_REACH()
                 })
                 .min_by_key(|&(uid, identity)| (g.wdist(g.units[&uid].pos, pos), identity));
             if let Some((uid, (owner, native))) = captor {
@@ -150,7 +154,7 @@ impl AdvancedAi {
                     "Our {} was taken at {:?}", plain(&kind), at;
                     "taken-settler-is-retaken: the hostile standing on it is worth the {} \
                      ({:.0}) for {} standard turns",
-                    plain(&kind), captive_value(g, kind), TAKEN_MEMORY_TURNS; at);
+                    plain(&kind), captive_value(g, kind), TAKEN_MEMORY_TURNS(); at);
             }
         }
         self.taken_civilians.retain(|(owner, _), since| {

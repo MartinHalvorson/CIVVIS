@@ -10,7 +10,9 @@ use crate::rules::space_race::reached_mars;
 /// `elimination-yields-to-a-launch`: the engine culture clock, in standard
 /// turns (20 live turns at the seat's Online speed), at which an at-war
 /// rival's Culture Victory outranks a Diplomatic Victory elimination.
-const LAUNCH_CULTURE_CLOCK_TURNS: u32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAUNCH_CULTURE_CLOCK_TURNS() -> u32 { crate::ai::knobs::u(913, 40) }
 
 impl AdvancedAi {
     /// `elimination-yields-to-a-launch`: whether the elimination front on
@@ -37,7 +39,7 @@ impl AdvancedAi {
         if !self.elimination_yields_to_a_launch && !self.elimination_yields_to_a_launch_2 {
             return false;
         }
-        let clock = f64::from(g.standard_duration(LAUNCH_CULTURE_CLOCK_TURNS));
+        let clock = f64::from(g.standard_duration(LAUNCH_CULTURE_CLOCK_TURNS()));
         g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.id != contender
@@ -49,7 +51,7 @@ impl AdvancedAi {
                     || g.culture_turns_to_victory(rival.id).is_some_and(|turns| {
                         (0.0..=clock).contains(&turns)
                             && g.foreign_tourists(rival.id)
-                                >= super::denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS
+                                >= super::denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS()
                     }))
         })
     }

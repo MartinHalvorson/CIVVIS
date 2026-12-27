@@ -55,11 +55,17 @@ pub(crate) const OUTGUNNED_BY: f64 = 4.0;
 pub(crate) const OPENING_ARCHERS: usize = 4;
 
 /// The Archers' window, in standard turns: live turns 20 to 60 at Online.
-pub(crate) const ARCHERS_FROM_STANDARD: u32 = 30;
-pub(crate) const ARCHERS_UNTIL_STANDARD: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ARCHERS_FROM_STANDARD() -> u32 { crate::ai::knobs::u(60, 30) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ARCHERS_UNTIL_STANDARD() -> u32 { crate::ai::knobs::u(61, 90) }
 
 /// The longest an Archer may take, in standard turns: 10 live turns at Online.
-pub(crate) const ARCHER_MAX_BUILD_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn ARCHER_MAX_BUILD_STANDARD() -> u32 { crate::ai::knobs::u(62, 15) }
 
 impl AdvancedAi {
     /// Whether the gene is on and a living major rival fights with at least
@@ -199,8 +205,8 @@ impl AdvancedAi {
     /// the opening holds fewer than [`OPENING_ARCHERS`] shooters. One claim a
     /// turn, made after every other writer of the queues.
     pub(super) fn claim_opening_archer(&self, g: &mut Game, pid: usize) {
-        let window = g.standard_duration(ARCHERS_FROM_STANDARD)
-            ..=g.standard_duration(ARCHERS_UNTIL_STANDARD);
+        let window = g.standard_duration(ARCHERS_FROM_STANDARD())
+            ..=g.standard_duration(ARCHERS_UNTIL_STANDARD());
         if !window.contains(&g.turn) || !self.outgunned_by_the_difficulty(g, pid) {
             return;
         }
@@ -227,7 +233,7 @@ impl AdvancedAi {
         if held + training >= OPENING_ARCHERS {
             return;
         }
-        let longest = f64::from(g.standard_duration(ARCHER_MAX_BUILD_STANDARD));
+        let longest = f64::from(g.standard_duration(ARCHER_MAX_BUILD_STANDARD()));
         let pick = cities
             .into_iter()
             .filter(|cid| {

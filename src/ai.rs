@@ -1,7 +1,10 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 pub mod decision_ranker;
 pub mod finishing;
+pub mod knobs;
 pub mod player;
 use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
@@ -3602,7 +3605,7 @@ impl BasicAi {
         let attack_strength = g
             .unit_strength(unit, false)
             .max(g.unit_ranged_attack_strength(unit));
-        let strength_drive = ((attack_strength - 25.0) * 0.12).clamp(0.0, 8.0);
+        let strength_drive = ((attack_strength - 25.0) * 0.12).kclamp(0.0, 8.0);
         let target_adjustment = if g.city_at(target).is_some()
             || g.map
                 .get(target)
@@ -6520,7 +6523,7 @@ impl BasicAi {
         if best <= 0.0 {
             return 1.0;
         }
-        (spec.strength.max(spec.ranged_attack_strength()) / best).clamp(0.2, 1.0)
+        (spec.strength.max(spec.ranged_attack_strength()) / best).kclamp(0.2, 1.0)
     }
 
     /// One Trader can take each directed city pair. Stop once we have

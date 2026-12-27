@@ -73,7 +73,7 @@ impl AdvancedAi {
         if matches!(spec.domain.as_deref(), Some("sea") | Some("air")) || afloat {
             return None;
         }
-        let deficit = RETURN_HP - unit.hp;
+        let deficit = RETURN_HP() - unit.hp;
         if deficit <= 0 {
             return None;
         }
@@ -139,7 +139,7 @@ impl AdvancedAi {
         if !on_water {
             return None;
         }
-        let deficit = RETURN_HP - unit.hp;
+        let deficit = RETURN_HP() - unit.hp;
         if deficit <= 0 {
             return None;
         }

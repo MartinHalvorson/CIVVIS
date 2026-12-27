@@ -9,6 +9,8 @@
 //! (2026-11-05). Methods the rest of the controller calls are `pub(super)`;
 //! the code is otherwise unchanged.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
@@ -342,7 +344,7 @@ impl AdvancedAi {
                 continue;
             }
             let family = g.district_family(district);
-            let urgency = 0.5 + f64::from(pressure.progress.clamp(0, 100)) / 100.0;
+            let urgency = 0.5 + f64::from(pressure.progress.kclamp(0, 100)) / 100.0;
             strategic +=
                 Self::nuclear_victory_district_value(pressure.strategy, family.as_str()) * urgency;
             // `damage_tile_area` also pillages every building that belongs to
@@ -467,7 +469,7 @@ impl AdvancedAi {
                         .max_by(f64::total_cmp)?;
                     let needs_thermonuclear = thermonuclear.is_some_and(|value| {
                         standard.is_none_or(|ordinary| {
-                            value >= ordinary + NUCLEAR_STRATEGIC_TARGET_FLOOR
+                            value >= ordinary + NUCLEAR_STRATEGIC_TARGET_FLOOR()
                         })
                     });
                     Some((priority, needs_thermonuclear))
@@ -482,10 +484,10 @@ impl AdvancedAi {
             };
             let strategic_targets = target_values
                 .iter()
-                .filter(|(value, _)| *value >= NUCLEAR_STRATEGIC_TARGET_FLOOR)
+                .filter(|(value, _)| *value >= NUCLEAR_STRATEGIC_TARGET_FLOOR())
                 .count();
             let desired_stockpile = if pressure.progress >= 90 {
-                NUCLEAR_ARSENAL_CAP
+                NUCLEAR_ARSENAL_CAP()
             } else if denial || strategic_targets >= 2 {
                 2
             } else {
@@ -542,7 +544,7 @@ impl AdvancedAi {
         });
         let observed_wall_hp = sighting.map(|report| report.wall_hp).unwrap_or_else(|| {
             if conservative_unknown_city {
-                UNKNOWN_OBJECTIVE_WALL_HP
+                UNKNOWN_OBJECTIVE_WALL_HP()
             } else if self.battlefront_observation {
                 0
             } else {
@@ -551,7 +553,7 @@ impl AdvancedAi {
         });
         let observed_strength = sighting.map(|report| report.strength).unwrap_or_else(|| {
             if conservative_unknown_city {
-                UNKNOWN_OBJECTIVE_STRENGTH
+                UNKNOWN_OBJECTIVE_STRENGTH()
             } else if self.battlefront_observation {
                 20.0
             } else {
@@ -638,7 +640,7 @@ impl AdvancedAi {
                     &visible,
                     city.pos,
                     7,
-                    BELIEF_PRESSURE_HORIZON,
+                    BELIEF_PRESSURE_HORIZON(),
                 )
             } else {
                 0.0
@@ -709,13 +711,13 @@ impl AdvancedAi {
         // still finish it, not whether the empire is nearby.
         let siege_commitment = if self.siege_commitment
             && observed_wall_hp <= 0
-            && military_distance <= SIEGE_COMMITMENT_REACH
+            && military_distance <= SIEGE_COMMITMENT_REACH()
         {
-            (CITY_MAX_HP - observed_hp).clamp(0, CITY_MAX_HP) as f64 * SIEGE_COMMITMENT_PER_HP
+            (CITY_MAX_HP() - observed_hp).kclamp(0, CITY_MAX_HP()) as f64 * SIEGE_COMMITMENT_PER_HP()
         } else {
             0.0
         };
-        let local_balance = (hostile_local - friendly_local).clamp(-250.0, 250.0) * 0.45;
+        let local_balance = (hostile_local - friendly_local).kclamp(-250.0, 250.0) * 0.45;
         let approach_cost = (6usize.saturating_sub(approaches)) as f64 * 11.0;
         let development = city.pop.max(1) as f64 * 7.0
             + city.buildings.len() as f64 * 5.0

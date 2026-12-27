@@ -18,10 +18,14 @@
 use super::*;
 
 /// Farther than this the fallout is about to end by itself.
-const CLEANER_DISTANCE: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CLEANER_DISTANCE() -> i32 { crate::ai::knobs::i(306, 8) }
 /// From here an ordinary walker enters the center next turn with movement
 /// left to clean it.
-const LAST_LEG: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_LEG() -> i32 { crate::ai::knobs::i(898, 2) }
 
 impl AdvancedAi {
     /// The contaminated City Center `uid` is to clean, if any.
@@ -54,7 +58,7 @@ impl AdvancedAi {
                 .iter()
                 .enumerate()
                 .map(|(at, &(id, pos))| (g.wdist(pos, center), id, at))
-                .filter(|&(distance, _, _)| distance <= CLEANER_DISTANCE)
+                .filter(|&(distance, _, _)| distance <= CLEANER_DISTANCE())
                 .min();
             let Some((_, id, at)) = nearest else {
                 continue;
@@ -82,7 +86,7 @@ impl AdvancedAi {
         unit.hp > Game::FALLOUT_UNIT_DAMAGE
             && self
                 .center_to_clean(g, pid, uid)
-                .is_some_and(|center| g.wdist(unit.pos, center) <= LAST_LEG)
+                .is_some_and(|center| g.wdist(unit.pos, center) <= LAST_LEG())
     }
 
     /// Clean the center, or walk towards it. `None` when `uid` has none to
@@ -141,7 +145,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|&pos| {
                 let left = g.wdist(pos, center);
-                left < now && (!g.fallout_at(pos) || (survives && left <= LAST_LEG))
+                left < now && (!g.fallout_at(pos) || (survives && left <= LAST_LEG()))
             })
             .min_by_key(|&pos| (g.wdist(pos, center), pos))
     }

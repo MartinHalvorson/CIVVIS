@@ -1,12 +1,16 @@
 //! Bounded fatigue relief for a Domination siege that removes substantial defenses.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item};
 
 /// A first wall breaker can finish and reach the front after the ordinary
 /// 24-turn fatigue clock. Give that committed train one bounded chance to
 /// arrive; a stalled or replaced train cannot hold the war open indefinitely.
-const SIEGE_TRAIN_WAR_LIMIT: u32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SIEGE_TRAIN_WAR_LIMIT() -> u32 { crate::ai::knobs::u(1612, 40) }
 
 #[derive(Clone, Debug)]
 pub(super) struct SiegeMilestone {
@@ -43,7 +47,7 @@ impl AdvancedAi {
         let Some(started) = self.major_war_since else {
             return false;
         };
-        if g.turn.saturating_sub(started) >= SIEGE_TRAIN_WAR_LIMIT {
+        if g.turn.saturating_sub(started) >= SIEGE_TRAIN_WAR_LIMIT() {
             return false;
         }
         // An unwalled objective needs no wall breaker: the train that has it
@@ -122,7 +126,7 @@ impl AdvancedAi {
                 && g.sees(&visible, city.pos)
         }) {
             let maximum = 200 + g.city_max_wall_hp(city);
-            let remaining = (city.hp + city.wall_hp).clamp(0, maximum);
+            let remaining = (city.hp + city.wall_hp).kclamp(0, maximum);
             let quarter = (maximum - remaining) * 4 / maximum;
             let milestone = self
                 .domination_siege_milestones
@@ -142,7 +146,7 @@ impl AdvancedAi {
             // thresholds even after a larger health peak has been observed.
             milestone.damage_reference = milestone.damage_reference.max(remaining);
             let removed =
-                (milestone.damage_reference - remaining).clamp(0, milestone.initial_maximum);
+                (milestone.damage_reference - remaining).kclamp(0, milestone.initial_maximum);
             let quarter = removed * 4 / milestone.initial_maximum;
             if quarter > milestone.greatest_quarter {
                 // Consume each threshold even without our army: returning to

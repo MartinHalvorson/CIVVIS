@@ -63,11 +63,15 @@ use super::*;
 
 /// A city attacked within this many turns is not where Gold goes into
 /// science: its defenders are what it needs.
-pub(crate) const SCIENCE_LIBRARY_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCIENCE_LIBRARY_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1457, 4) }
 
 /// A Campus building its own city finishes within this many turns is not
 /// bought: the Gold would buy a turn or two.
-pub(crate) const SCIENCE_LIBRARY_MIN_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCIENCE_LIBRARY_MIN_TURNS() -> f64 { crate::ai::knobs::f(1458, 2.0) }
 
 /// A candidate: (rank, turns left as a negative key, city), the building,
 /// its price and the turns its city would take.
@@ -87,7 +91,7 @@ impl AdvancedAi {
         let at_major_war = g.at_war_with_a_major(pid);
         let defender = if at_major_war {
             self.emergency_defender_price(g, pid)
-                .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE))
+                .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE()))
         } else {
             0.0
         };
@@ -129,7 +133,7 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             if city.owner != pid
                 || (city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= SCIENCE_LIBRARY_ATTACK_MEMORY)
+                    && g.turn.saturating_sub(city.last_attacked) <= SCIENCE_LIBRARY_ATTACK_MEMORY())
                 || !g.city_has_district_family(city, crate::name!("campus"))
             {
                 continue;
@@ -156,7 +160,7 @@ impl AdvancedAi {
             let remaining =
                 g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
             let turns = remaining.max(0.0) / g.city_yields(cid).production.max(0.5);
-            if turns <= SCIENCE_LIBRARY_MIN_TURNS {
+            if turns <= SCIENCE_LIBRARY_MIN_TURNS() {
                 continue;
             }
             let key = (rank, -((turns * 100.0).round() as i64), cid);

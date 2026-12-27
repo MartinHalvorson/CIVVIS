@@ -48,21 +48,35 @@ use super::*;
 /// Standard turns a rival faith named as the Holy City's next majority keeps
 /// the guard up after the host stops naming it: the host's next faith comes and
 /// goes from one turn to the next (183646Z: named t57, gone t58, named t59).
-pub(crate) const HOLY_CITY_WARNING_STANDARD: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLY_CITY_WARNING_STANDARD() -> u32 { crate::ai::knobs::u(832, 10) }
 
 /// Standard turns between two of our spreads into the Holy City, so one warning
 /// does not pour a Missionary's every charge into one city.
-pub(crate) const HOLY_CITY_SPREAD_GAP_STANDARD: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLY_CITY_SPREAD_GAP_STANDARD() -> u32 { crate::ai::knobs::u(831, 6) }
 
 /// The farthest a spreader is called back to the Holy City from, and the radius
 /// within which one counts as cover against buying another.
-pub(crate) const HOLY_CITY_GUARD_REACH: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLY_CITY_GUARD_REACH() -> i32 { crate::ai::knobs::i(830, 8) }
 
 /// Only a nearby Missionary can answer this before a likely conversion.
-const LAST_SOURCE_MISSIONARY_REACH: i32 = 4;
-const LAST_SOURCE_WARNING_REACH: i32 = 6;
-const LAST_SOURCE_OPPOSING_SHARE: f64 = 0.25;
-const LAST_SOURCE_MARGIN_GAIN: f64 = 60.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_SOURCE_MISSIONARY_REACH() -> i32 { crate::ai::knobs::i(901, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_SOURCE_WARNING_REACH() -> i32 { crate::ai::knobs::i(903, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_SOURCE_OPPOSING_SHARE() -> f64 { crate::ai::knobs::f(902, 0.25) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LAST_SOURCE_MARGIN_GAIN() -> f64 { crate::ai::knobs::f(900, 60.0) }
 
 /// The gene's memory, by the Holy City's position (live city ids churn).
 #[derive(Clone, Debug, Default)]
@@ -131,7 +145,7 @@ impl AdvancedAi {
         if !own.is_finite()
             || !pressure.is_finite()
             || own <= 0.0
-            || pressure < own * LAST_SOURCE_OPPOSING_SHARE
+            || pressure < own * LAST_SOURCE_OPPOSING_SHARE()
         {
             return None;
         }
@@ -143,7 +157,7 @@ impl AdvancedAi {
                     && unit.charges > 0
                     && unit.religion.as_deref() == Some(threat)
                     && g.rules.units[unit.kind].religious_spread > 0.0
-                    && g.wdist(unit.pos, city.pos) <= LAST_SOURCE_WARNING_REACH
+                    && g.wdist(unit.pos, city.pos) <= LAST_SOURCE_WARNING_REACH()
                     && g.unit_visible_to(unit.id, pid)
             })
             .then(|| (cid, threat.to_string()))
@@ -181,7 +195,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         let start = unit.pos;
         let distance = g.wdist(start, city.pos);
-        if distance > LAST_SOURCE_MISSIONARY_REACH {
+        if distance > LAST_SOURCE_MISSIONARY_REACH() {
             return None;
         }
         // One defender is enough to make this assignment. An Inquisitor
@@ -262,7 +276,7 @@ impl AdvancedAi {
             }
             if eta == 0
                 && (probe.apply(pid, &Action::Spread { unit: uid }).is_err()
-                    || margin(&probe) <= before + LAST_SOURCE_MARGIN_GAIN)
+                    || margin(&probe) <= before + LAST_SOURCE_MARGIN_GAIN())
             {
                 continue;
             }
@@ -308,7 +322,7 @@ impl AdvancedAi {
         if rival_next || Self::city_needs_religious_support(g, pid, city, own) {
             memory.warned = Some((city.pos, g.turn));
         }
-        let window = g.standard_duration(HOLY_CITY_WARNING_STANDARD);
+        let window = g.standard_duration(HOLY_CITY_WARNING_STANDARD());
         memory
             .warned
             .is_some_and(|(pos, turn)| pos == city.pos && g.turn.saturating_sub(turn) <= window)
@@ -317,7 +331,7 @@ impl AdvancedAi {
 
     /// Whether the Holy City at `pos` is due another spread of ours.
     fn holy_city_spread_due(&self, g: &Game, pos: Pos) -> bool {
-        let gap = g.standard_duration(HOLY_CITY_SPREAD_GAP_STANDARD);
+        let gap = g.standard_duration(HOLY_CITY_SPREAD_GAP_STANDARD());
         self.holy_city_guard
             .borrow()
             .spread
@@ -359,7 +373,7 @@ impl AdvancedAi {
         }
         let current = unit.pos;
         let distance = g.wdist(current, pos);
-        if distance > HOLY_CITY_GUARD_REACH {
+        if distance > HOLY_CITY_GUARD_REACH() {
             return None;
         }
         // One spreader answers: a nearer charged spreader of ours (the lower
@@ -430,7 +444,7 @@ impl AdvancedAi {
                 && unit.charges > 0
                 && unit.religion.as_deref() == Some(own.as_str())
                 && g.rules.units[unit.kind].religious_spread > 0.0
-                && g.wdist(unit.pos, pos) <= HOLY_CITY_GUARD_REACH
+                && g.wdist(unit.pos, pos) <= HOLY_CITY_GUARD_REACH()
         });
         if covered || self.founder_purchase_withheld(g, pid, cid) {
             return false;
@@ -455,7 +469,7 @@ impl AdvancedAi {
             self.holy_city_guard.borrow_mut().bought = Some(g.turn);
             think!(self.journal(), Faith, Decision,
                 "{} buys a Missionary to hold the Holy City", name;
-                "founder-holds-the-holy-city: a rival faith is named as its next majority and no spreader of ours stands within {} tiles; {:.0} of {:.0} Faith", HOLY_CITY_GUARD_REACH, price, g.players[pid].faith + price);
+                "founder-holds-the-holy-city: a rival faith is named as its next majority and no spreader of ours stands within {} tiles; {:.0} of {:.0} Faith", HOLY_CITY_GUARD_REACH(), price, g.players[pid].faith + price);
             return true;
         }
         false

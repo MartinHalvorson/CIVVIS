@@ -212,7 +212,7 @@ impl AdvancedAi {
             .map(|city| city.pos)?;
         let rear = group.is_none_or(|group| {
             matches!(group.posture, ForcePosture::Hold | ForcePosture::Muster)
-                && g.wdist(group.anchor, objective) > REINFORCEMENT_FRONT_RADIUS
+                && g.wdist(group.anchor, objective) > REINFORCEMENT_FRONT_RADIUS()
         });
         if !rear {
             return None;
@@ -289,7 +289,7 @@ impl AdvancedAi {
         if let Some(field) = rotation.as_mut() {
             let hp = g.units[&uid].hp;
             if field.rotation_danger(next, uid)
-                > f64::from(hp - battle_planner::ROTATE_DANGER_MARGIN)
+                > f64::from(hp - battle_planner::ROTATE_DANGER_MARGIN())
             {
                 if self.journal().wants(crate::reasoning::Level::Detail) {
                     think!(self.journal(), Military, Detail,
@@ -309,7 +309,7 @@ impl AdvancedAi {
             let unexposed = |_: &Game, pos: Pos, _: &[Pos]| {
                 rotation.as_mut().is_none_or(|field| {
                     field.rotation_danger(pos, uid)
-                        <= f64::from(hp - battle_planner::ROTATE_DANGER_MARGIN)
+                        <= f64::from(hp - battle_planner::ROTATE_DANGER_MARGIN())
                 })
             };
             if let Some(dest) = self.march_destination(g, uid, &goals, next, unexposed) {
@@ -422,7 +422,7 @@ impl AdvancedAi {
             .as_ref()?
             .threatened_city
             .and_then(|cid| g.cities.get(&cid))?;
-        (g.wdist(group.anchor, city.pos) > THREAT_RELIEF_RADIUS).then_some(city.pos)
+        (g.wdist(group.anchor, city.pos) > THREAT_RELIEF_RADIUS()).then_some(city.pos)
     }
 
     fn force_anchor(g: &Game, units: &[u32]) -> Pos {
@@ -836,13 +836,13 @@ impl AdvancedAi {
                 .and_then(|cid| g.cities.get(&cid))
                 .map(|city| g.wdist(anchor, city.pos));
             let relieving = if self.relief_column_marches {
-                relief_distance.is_some_and(|distance| distance <= THREAT_RELIEF_RADIUS)
+                relief_distance.is_some_and(|distance| distance <= THREAT_RELIEF_RADIUS())
             } else {
                 plan.threatened_city.is_some()
             };
             let relief_column = self.relief_column_marches
                 && !arena
-                && relief_distance.is_some_and(|distance| distance > THREAT_RELIEF_RADIUS);
+                && relief_distance.is_some_and(|distance| distance > THREAT_RELIEF_RADIUS());
             // While a city is threatened a column's contact is a combatant:
             // an Apostle or a Builder standing beside the army must not hold
             // it in "Engage" nine hexes from the siege (t160 of the same run,

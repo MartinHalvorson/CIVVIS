@@ -24,14 +24,22 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// Spreaders this close to one of our cities are hunted.
-const HUNT_HOME_REACH: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNT_HOME_REACH() -> i32 { crate::ai::knobs::i(854, 4) }
 /// Hunters start this close to one of our cities, so the hunt never pulls a
 /// unit off a distant front.
-const HUNTER_HOME_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNTER_HOME_REACH() -> i32 { crate::ai::knobs::i(852, 6) }
 /// A hunter keeps at least this much health.
-const HUNTER_MIN_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNTER_MIN_HP() -> i32 { crate::ai::knobs::i(853, 30) }
 /// How much of its health a hunter may be left exposed to after condemning.
-const HUNTER_DANGER_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HUNTER_DANGER_SHARE() -> f64 { crate::ai::knobs::f(851, 0.5) }
 
 impl AdvancedAi {
     /// Whether the heretic hunt runs for this seat: a Domination seat under
@@ -83,14 +91,14 @@ impl AdvancedAi {
             return hunters;
         }
         let home_reach = if active_pursue {
-            HUNT_HOME_REACH + 1
+            HUNT_HOME_REACH() + 1
         } else {
-            HUNT_HOME_REACH
+            HUNT_HOME_REACH()
         };
         let hunter_reach = if active_pursue {
-            HUNTER_HOME_REACH + 1
+            HUNTER_HOME_REACH() + 1
         } else {
-            HUNTER_HOME_REACH
+            HUNTER_HOME_REACH()
         };
 
         // Apostles first: they convert hardest and fight theologically.
@@ -132,7 +140,7 @@ impl AdvancedAi {
                         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                         && !reserved.contains(uid)
                         && !hunters.contains(uid)
-                        && unit.hp >= HUNTER_MIN_HP
+                        && unit.hp >= HUNTER_MIN_HP()
                         && unit.moves_left > 0.0
                         && !unit.acted
                         && unit.linked_to.is_none()
@@ -235,7 +243,7 @@ impl AdvancedAi {
                         }
                         let hp = f64::from(cur.hp);
                         if super::super::battle_planner::strike_danger(g, pid, step, uid)
-                            >= hp * HUNTER_DANGER_SHARE
+                            >= hp * HUNTER_DANGER_SHARE()
                         {
                             break;
                         }
@@ -314,7 +322,7 @@ impl AdvancedAi {
         actions.push(condemn);
         let hp = f64::from(board.units.get(&uid)?.hp);
         (super::super::battle_planner::strike_danger(&board, pid, at, uid)
-            < hp * HUNTER_DANGER_SHARE)
+            < hp * HUNTER_DANGER_SHARE())
             .then_some(actions)
     }
 }

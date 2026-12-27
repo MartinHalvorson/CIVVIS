@@ -43,16 +43,26 @@ use super::{AdvancedAi, Game};
 
 /// The most Era Score a seat may be short and still read camps as the way
 /// to close it: two camps' worth.
-pub(super) const CAMP_AGE_SHORT: i64 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_AGE_SHORT() -> i64 { crate::ai::knobs::i6(216, 6) }
 /// Hammers an Age is worth on a ClearCamp row.
-pub(super) const CAMP_AGE_PREMIUM: f64 = 200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_AGE_PREMIUM() -> f64 { crate::ai::knobs::f(214, 200.0) }
 /// Bodies a ClearCamp row asks for while it closes an Age.
-pub(super) const CAMP_AGE_BODIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_AGE_BODIES() -> usize { crate::ai::knobs::z(212, 2) }
 /// `camps-close-the-age-2`: the age-closing party's strength over the
 /// guard's, on top of `CAMP_MARGIN`.
-pub(super) const CAMP_AGE_MARGIN: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_AGE_MARGIN() -> f64 { crate::ai::knobs::f(213, 1.5) }
 /// `camps-close-the-age-2`: shooters the age-closing party brings.
-pub(super) const CAMP_AGE_SHOOTERS: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CAMP_AGE_SHOOTERS() -> usize { crate::ai::knobs::z(215, 1) }
 /// The Moment a destroyed camp scores.
 const CAMP_MOMENT: &str = "MOMENT_BARBARIAN_CAMP_DESTROYED";
 
@@ -74,7 +84,7 @@ impl AdvancedAi {
         }
         let player = &g.players[pid];
         let short = player.normal_age_threshold - player.era_score;
-        (1..=CAMP_AGE_SHORT).contains(&short).then_some(short)
+        (1..=CAMP_AGE_SHORT()).contains(&short).then_some(short)
     }
 
     /// `camps-close-the-age`: turns until the era ends, once the world-era

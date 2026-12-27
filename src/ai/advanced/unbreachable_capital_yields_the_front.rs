@@ -64,7 +64,7 @@ impl AdvancedAi {
         if owner == pid
             || !g.is_at_war(pid, owner)
             || !g.players[owner].is_major()
-            || capital.hp < CITY_MAX_HP
+            || capital.hp < CITY_MAX_HP()
             || capital.wall_hp <= 0
             || capital.wall_hp < g.city_max_wall_hp(capital)
             || self

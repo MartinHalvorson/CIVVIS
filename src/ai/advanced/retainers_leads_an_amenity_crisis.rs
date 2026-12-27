@@ -52,7 +52,9 @@ use crate::game::Game;
 
 /// The cities Retainers must repair before it leads the portfolio. A duel
 /// crisis held 3.2 garrisoned short cities on average without the card.
-pub(crate) const RETAINERS_REPAIR_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RETAINERS_REPAIR_CITIES() -> usize { crate::ai::knobs::z(1380, 3) }
 
 impl AdvancedAi {
     /// The cities Retainers would repair now: garrisoned cities short of
@@ -93,7 +95,7 @@ impl AdvancedAi {
         desired: &mut Vec<&str>,
     ) {
         let repairs = self.retainers_repairs(g, pid, at_major_war);
-        if repairs < RETAINERS_REPAIR_CITIES {
+        if repairs < RETAINERS_REPAIR_CITIES() {
             return;
         }
         desired.retain(|card| *card != "retainers");

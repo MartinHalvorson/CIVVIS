@@ -48,7 +48,9 @@ use super::*;
 
 /// The opening deterrent's first turn under this gene, in standard turns:
 /// live turn 10 at Online speed (the opening gene's own is 45, turn 30).
-pub(crate) const EARLY_DETERRENCE_START_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_DETERRENCE_START_STANDARD() -> u32 { crate::ai::knobs::u(536, 15) }
 
 impl AdvancedAi {
     /// The opening deterrent's first turn: [`EARLY_DETERRENCE_START_STANDARD`]
@@ -56,9 +58,9 @@ impl AdvancedAi {
     /// otherwise.
     pub(super) fn deterrence_window_start(&self, g: &Game) -> u32 {
         g.standard_duration(if self.near_rival_deterrence_opens_early {
-            EARLY_DETERRENCE_START_STANDARD
+            EARLY_DETERRENCE_START_STANDARD()
         } else {
-            DETERRENCE_START_STANDARD
+            DETERRENCE_START_STANDARD()
         })
     }
 
@@ -71,7 +73,7 @@ impl AdvancedAi {
                 .capital_watch_sightings
                 .get(&rival)
                 .is_some_and(|seen| {
-                    *seen <= g.turn && g.turn - *seen <= g.standard_duration(CAPITAL_WATCH_STANDARD)
+                    *seen <= g.turn && g.turn - *seen <= g.standard_duration(CAPITAL_WATCH_STANDARD())
                 })
     }
 
@@ -100,7 +102,7 @@ impl AdvancedAi {
         if !self.near_rival_deterrence_opens_early {
             return None;
         }
-        let start = g.standard_duration(DETERRENCE_START_STANDARD);
+        let start = g.standard_duration(DETERRENCE_START_STANDARD());
         let before = g.turn < start;
         let ours: Vec<Pos> = g
             .player_city_ids(pid)
@@ -117,7 +119,7 @@ impl AdvancedAi {
             format!(
                 "its soldier stood within {CAPITAL_WATCH_TILES} tiles of our capital in the \
                  last {} turns",
-                g.standard_duration(CAPITAL_WATCH_STANDARD)
+                g.standard_duration(CAPITAL_WATCH_STANDARD())
             )
         };
         Some(if before {

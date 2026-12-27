@@ -46,44 +46,72 @@ use crate::Pos;
 /// pass, before any unit moves, so one turn means "captured this turn".
 pub(crate) const RAID_STRIKE_TURNS: i32 = 2;
 /// During a raid a soldier this close to a prize walks to it.
-pub(crate) const RAID_PURSUIT_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_PURSUIT_RADIUS() -> i32 { crate::ai::knobs::i(1328, 6) }
 /// A captured Settler only counts when it stands this close to one of our
 /// cities: that is the walk home, and the founded city's loyalty ground.
-pub(crate) const RAID_SETTLER_HOME_RADIUS: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_SETTLER_HOME_RADIUS() -> i32 { crate::ai::knobs::i(1333, 12) }
 /// What an unescorted enemy Settler is worth: the 80-production unit plus the
 /// city it becomes, in the same units as the pillage prizes below.
-pub(crate) const SETTLER_PRIZE: f64 = 160.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SETTLER_PRIZE() -> f64 { crate::ai::knobs::f(1559, 160.0) }
 /// What one Builder charge is worth.
-pub(crate) const BUILDER_PRIZE_PER_CHARGE: f64 = 14.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BUILDER_PRIZE_PER_CHARGE() -> f64 { crate::ai::knobs::f(172, 14.0) }
 /// The floor of a pillage prize; each tile adds `PILLAGE_PRIZE_PER_ERA` per
 /// world era past the first, because plunder scales with `world_era + 1`.
-pub(crate) const PILLAGE_PRIZE_BASE: f64 = 10.0;
-pub(crate) const PILLAGE_PRIZE_PER_ERA: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PILLAGE_PRIZE_BASE() -> f64 { crate::ai::knobs::f(1195, 10.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PILLAGE_PRIZE_PER_ERA() -> f64 { crate::ai::knobs::f(1196, 5.0) }
 /// A district layer pays the victim's yields twice over: its own and what the
 /// buildings on it stop producing while pillaged.
-pub(crate) const DISTRICT_PRIZE_MULTIPLIER: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DISTRICT_PRIZE_MULTIPLIER() -> f64 { crate::ai::knobs::f(467, 2.0) }
 /// The prize total a surprise war must clear. One Settler clears it alone; a
 /// Builder needs five classical improvements beside it; a pillage-only raid
 /// needs six to eight tiles in reach.
-pub(crate) const RAID_WAR_MIN_VALUE: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_WAR_MIN_VALUE() -> f64 { crate::ai::knobs::f(1336, 120.0) }
 /// The neighbour may be this much stronger than us and still be raided: the
 /// prize is taken by movement, not by winning a war, but the answer to the
 /// declaration is an army on our border, and it must not be a bigger one.
-pub(crate) const RAID_POWER_RATIO: f64 = 1.10;
-pub(crate) const RAID_POWER_MARGIN: f64 = 5.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_POWER_RATIO() -> f64 { crate::ai::knobs::f(1327, 1.10) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_POWER_MARGIN() -> f64 { crate::ai::knobs::f(1326, 5.0) }
 /// No raid before this standard turn: the opening has one Warrior and a
 /// Slinger, and a war that early costs the second city.
-pub(crate) const RAID_MIN_TURN: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_MIN_TURN() -> u32 { crate::ai::knobs::u(1324, 20) }
 /// Peace is proposed regardless of prizes once the raid is this old
 /// (standard turns); a raid that has not paid by then is an ordinary war.
-pub(crate) const RAID_MAX_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_MAX_TURNS() -> u32 { crate::ai::knobs::u(1322, 20) }
 /// The engine's own minimum war length (`DIPLOMACY_WAR_MIN_TURNS`); peace
 /// cannot be concluded before it, so it is not proposed before it either.
-pub(crate) const RAID_PEACE_EARLIEST: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_PEACE_EARLIEST() -> u32 { crate::ai::knobs::u(1325, 10) }
 /// After a raid closes, no war is opened for this many standard turns: the
 /// grievances of two surprise wars in a row on one neighbour compound, and
 /// a neighbour raided every treaty is a neighbour that arms.
-pub(crate) const RAID_REPEAT_COOLDOWN: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RAID_REPEAT_COOLDOWN() -> u32 { crate::ai::knobs::u(1330, 20) }
 
 /// The raid this controller opened and has not yet closed.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +138,7 @@ impl RaidWar {
     /// war that never was. In self-play a declaration always lands.
     fn never_began(&self, g: &Game, pid: usize) -> bool {
         !g.is_at_war(pid, self.target)
-            && g.turn.saturating_sub(self.declared) < g.standard_duration(RAID_PEACE_EARLIEST)
+            && g.turn.saturating_sub(self.declared) < g.standard_duration(RAID_PEACE_EARLIEST())
     }
 }
 
@@ -219,7 +247,7 @@ impl AdvancedAi {
 
     /// What one tile of pillage is worth this era.
     fn pillage_prize_value(g: &Game) -> f64 {
-        PILLAGE_PRIZE_BASE + PILLAGE_PRIZE_PER_ERA * g.world_era as f64
+        PILLAGE_PRIZE_BASE() + PILLAGE_PRIZE_PER_ERA() * g.world_era as f64
     }
 
     /// Every prize a war on `target` would expose to our soldiers right now:
@@ -286,11 +314,11 @@ impl AdvancedAi {
                 "settler" => {
                     let near_home = own_cities
                         .iter()
-                        .any(|home| g.wdist(*home, unit.pos) <= RAID_SETTLER_HOME_RADIUS);
+                        .any(|home| g.wdist(*home, unit.pos) <= RAID_SETTLER_HOME_RADIUS());
                     if settler_usable && near_home {
                         prizes.push(RaidPrize::Settler {
                             pos: unit.pos,
-                            value: SETTLER_PRIZE,
+                            value: SETTLER_PRIZE(),
                         });
                     }
                 }
@@ -298,7 +326,7 @@ impl AdvancedAi {
                     if unit.charges > 0 {
                         prizes.push(RaidPrize::Builder {
                             pos: unit.pos,
-                            value: BUILDER_PRIZE_PER_CHARGE * unit.charges as f64,
+                            value: BUILDER_PRIZE_PER_CHARGE() * unit.charges as f64,
                         });
                     }
                 }
@@ -324,7 +352,7 @@ impl AdvancedAi {
                 let value = if tile.improvement.is_some() {
                     tile_value
                 } else {
-                    tile_value * DISTRICT_PRIZE_MULTIPLIER
+                    tile_value * DISTRICT_PRIZE_MULTIPLIER()
                 };
                 prizes.push(RaidPrize::Pillage { pos, value });
             }
@@ -345,7 +373,7 @@ impl AdvancedAi {
             return false;
         }
         let my_power = g.military_power(pid);
-        g.military_power(target) <= my_power * RAID_POWER_RATIO + RAID_POWER_MARGIN
+        g.military_power(target) <= my_power * RAID_POWER_RATIO() + RAID_POWER_MARGIN()
     }
 
     /// A pillage or Builder bundle does not pay for opening a war on an empire
@@ -391,7 +419,7 @@ impl AdvancedAi {
         if (peaceful_seat && !self.army_edge_raids_the_neighbour)
             || !(self.opportunistic_war || self.opportunistic_war_2)
             || self.raid_war.is_some()
-            || g.turn < g.standard_duration(RAID_MIN_TURN)
+            || g.turn < g.standard_duration(RAID_MIN_TURN())
             || g.turn < self.peace_until
             || g.player_city_ids(pid).len() < 2
         {
@@ -432,7 +460,7 @@ impl AdvancedAi {
             let bar = if edge {
                 RAID_EDGE_MIN_VALUE
             } else {
-                RAID_WAR_MIN_VALUE
+                RAID_WAR_MIN_VALUE()
             };
             let mut prizes = self.raid_prizes_against(g, pid, target, &strikers);
             if self.opportunistic_war_2 {
@@ -569,7 +597,7 @@ impl AdvancedAi {
                 self.raid_war = None;
                 self.peace_until = self.peace_until.max(
                     g.turn
-                        .saturating_add(g.standard_duration(RAID_REPEAT_COOLDOWN)),
+                        .saturating_add(g.standard_duration(RAID_REPEAT_COOLDOWN())),
                 );
                 self.major_war_since = None;
                 return false;
@@ -662,10 +690,10 @@ impl AdvancedAi {
         raid: &RaidWar,
     ) {
         let age = g.turn.saturating_sub(raid.declared);
-        if age < g.standard_duration(RAID_PEACE_EARLIEST) {
+        if age < g.standard_duration(RAID_PEACE_EARLIEST()) {
             return;
         }
-        let expired = age >= g.standard_duration(RAID_MAX_TURNS);
+        let expired = age >= g.standard_duration(RAID_MAX_TURNS());
         let prize_left = if expired {
             false
         } else {
@@ -859,7 +887,7 @@ impl AdvancedAi {
         let strikers = [RaidStriker {
             uid,
             pos: unit.pos,
-            reach: RAID_PURSUIT_RADIUS,
+            reach: RAID_PURSUIT_RADIUS(),
             lone_garrison: Self::lone_garrison(g, pid, uid),
         }];
         let mut goals: Vec<(f64, Pos)> = self

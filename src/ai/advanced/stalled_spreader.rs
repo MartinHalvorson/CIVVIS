@@ -32,7 +32,9 @@ use super::*;
 pub(crate) const STALL_TURNS: u32 = 3;
 
 /// Turns after its last hold that a stalled unit keeps braving the march.
-pub(crate) const BRAVE_TURNS: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BRAVE_TURNS() -> u32 { crate::ai::knobs::u(133, 6) }
 
 impl AdvancedAi {
     /// Record that the march held `uid` this turn. Several holds in one turn
@@ -63,7 +65,7 @@ impl AdvancedAi {
             .borrow()
             .get(&uid)
             .is_some_and(|(first, last)| {
-                last + 1 - first >= STALL_TURNS && g.turn <= last + BRAVE_TURNS
+                last + 1 - first >= STALL_TURNS && g.turn <= last + BRAVE_TURNS()
             })
     }
 }

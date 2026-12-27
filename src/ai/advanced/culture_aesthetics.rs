@@ -18,7 +18,9 @@
 use super::*;
 
 /// Cities holding a Theater Square before the card pays for an Economic slot.
-const AESTHETICS_MIN_THEATER_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn AESTHETICS_MIN_THEATER_CITIES() -> usize { crate::ai::knobs::z(5, 3) }
 
 impl AdvancedAi {
     pub(super) fn culture_aesthetics_leads(&self, g: &Game, city_ids: &[u32]) -> bool {
@@ -31,7 +33,7 @@ impl AdvancedAi {
                     g.city_has_district_family(&g.cities[*city], crate::name!("theater_square"))
                 })
                 .count()
-                >= AESTHETICS_MIN_THEATER_CITIES
+                >= AESTHETICS_MIN_THEATER_CITIES()
     }
 }
 

@@ -26,20 +26,36 @@ use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
 /// A raider stays at least this healthy.
-const RAID_MIN_HP: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_MIN_HP() -> i32 { crate::ai::knobs::i(1323, 60) }
 /// How much of its health a raider may be left exposed to after pillaging.
-const RAID_DANGER_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_DANGER_SHARE() -> f64 { crate::ai::knobs::f(1311, 0.5) }
 /// What one point of each plunder is worth to a Domination seat. Science is
 /// priced above Gold because the same pillage also stops a rival's Campus.
-const RAID_SCIENCE: f64 = 2.0;
-const RAID_GOLD: f64 = 1.0;
-const RAID_CULTURE: f64 = 1.2;
-const RAID_FAITH: f64 = 0.6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_SCIENCE() -> f64 { crate::ai::knobs::f(1332, 2.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_GOLD() -> f64 { crate::ai::knobs::f(1318, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_CULTURE() -> f64 { crate::ai::knobs::f(1310, 1.2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_FAITH() -> f64 { crate::ai::knobs::f(1317, 0.6) }
 /// Health restored to a wounded raider, per point.
-const RAID_HEAL: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_HEAL() -> f64 { crate::ai::knobs::f(1319, 0.8) }
 /// The denial worth of taking a district's yields away from its owner, on
 /// top of its plunder, and the smaller worth of a pillaged improvement.
-const RAID_DISTRICT_DENIAL: f64 = 40.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_DISTRICT_DENIAL() -> f64 { crate::ai::knobs::f(1315, 40.0) }
 /// `raids-cut-tourism`: what pillaging a Theater Square of the rival whose
 /// culture clock the campaign is countering adds, on top of the district
 /// denial. Its Great Works yield no Tourism while the district stands
@@ -47,15 +63,23 @@ const RAID_DISTRICT_DENIAL: f64 = 40.0;
 /// Hungary, the eventual culture winner, from turn 67 to its victory at
 /// 200 and pillaged five tiles, none a Theater Square; game 36 pillaged
 /// nothing in 93 turns at war with the Ottomans, who won on culture at 193.
-const RAID_TOURISM_DENIAL: f64 = 120.0;
-const RAID_IMPROVEMENT_DENIAL: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_TOURISM_DENIAL() -> f64 { crate::ai::knobs::f(1335, 120.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_IMPROVEMENT_DENIAL() -> f64 { crate::ai::knobs::f(1320, 8.0) }
 /// Each tile of distance from the objective costs this much: a raider that
 /// stays near the city is a capture body again next turn.
-const RAID_DISTANCE_COST: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_DISTANCE_COST() -> f64 { crate::ai::knobs::f(1314, 4.0) }
 /// Reachable tiles a raider simulates, nearest the objective first.
 const RAID_TILES: usize = 16;
 /// A land siege's ring: bodies this close to its city stay on it.
-const RAID_RING: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_RING() -> i32 { crate::ai::knobs::i(1331, 2) }
 
 impl AdvancedAi {
     /// Plan and apply this turn's raids. Returns the raiders, which the
@@ -122,7 +146,7 @@ impl AdvancedAi {
         let takers: BTreeSet<u32> = bodies
             .iter()
             .copied()
-            .take(AIR_SURGE_LAUNCH_BODIES)
+            .take(AIR_SURGE_LAUNCH_BODIES())
             .collect();
         let candidates: Vec<u32> = bodies
             .into_iter()
@@ -130,9 +154,9 @@ impl AdvancedAi {
                 let unit = &g.units[uid];
                 let spec = &g.rules.units[unit.kind];
                 !takers.contains(uid)
-                    && !(staged && g.wdist(unit.pos, objective) <= RAID_RING)
+                    && !(staged && g.wdist(unit.pos, objective) <= RAID_RING())
                     && spec.cavalry
-                    && unit.hp >= RAID_MIN_HP
+                    && unit.hp >= RAID_MIN_HP()
                     && unit.moves_left > 0.0
                     && !unit.acted
                     && unit.linked_to.is_none()
@@ -180,13 +204,13 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                        "{} rides out to raid behind the wing", plain(g.units[&uid].kind.as_str());
                        "{} is worth {value:.0} when the raider has the movement to pillage; the capture keeps its {} nearest bodies",
-                       Self::raid_label(g, target), AIR_SURGE_LAUNCH_BODIES; target);
+                       Self::raid_label(g, target), AIR_SURGE_LAUNCH_BODIES(); target);
             } else {
                 Self::raid_count(g, pid);
                 think!(self.journal(), Military, Decision,
                        "{} raids behind the wing", plain(g.units[&uid].kind.as_str());
                        "pillages {} for {value:.0}; the capture keeps its {} nearest bodies",
-                       Self::raid_label(g, target), AIR_SURGE_LAUNCH_BODIES; target);
+                       Self::raid_label(g, target), AIR_SURGE_LAUNCH_BODIES(); target);
             }
         }
         raiders
@@ -249,7 +273,7 @@ impl AdvancedAi {
                 // issuing that future action. Its healing and damage cannot
                 // protect the raider while it waits on this board.
                 if battle_planner_strike_danger(&board, pid, tile, uid)
-                    >= f64::from(board.units[&uid].hp) * RAID_DANGER_SHARE
+                    >= f64::from(board.units[&uid].hp) * RAID_DANGER_SHARE()
                 {
                     continue;
                 }
@@ -287,23 +311,23 @@ impl AdvancedAi {
                 continue;
             };
             if battle_planner_strike_danger(&board, pid, tile, uid)
-                >= f64::from(raider.hp) * RAID_DANGER_SHARE
+                >= f64::from(raider.hp) * RAID_DANGER_SHARE()
             {
                 continue;
             }
             let player = &board.players[pid];
-            let value = (player.gold - before.0) * RAID_GOLD
-                + (player.research_overflow - before.1) * RAID_SCIENCE
-                + (player.civic_overflow - before.2) * RAID_CULTURE
-                + (player.faith - before.3) * RAID_FAITH
-                + f64::from(raider.hp - before.4) * RAID_HEAL
+            let value = (player.gold - before.0) * RAID_GOLD()
+                + (player.research_overflow - before.1) * RAID_SCIENCE()
+                + (player.civic_overflow - before.2) * RAID_CULTURE()
+                + (player.faith - before.3) * RAID_FAITH()
+                + f64::from(raider.hp - before.4) * RAID_HEAL()
                 + if district {
-                    RAID_DISTRICT_DENIAL
+                    RAID_DISTRICT_DENIAL()
                 } else {
-                    RAID_IMPROVEMENT_DENIAL
+                    RAID_IMPROVEMENT_DENIAL()
                 }
-                + if tourism { RAID_TOURISM_DENIAL } else { 0.0 }
-                - f64::from(g.wdist(tile, objective)) * RAID_DISTANCE_COST;
+                + if tourism { RAID_TOURISM_DENIAL() } else { 0.0 }
+                - f64::from(g.wdist(tile, objective)) * RAID_DISTANCE_COST();
             if value > 0.0
                 && best.as_ref().is_none_or(|(old, old_tile, _)| {
                     value > *old || (value == *old && tile < *old_tile)

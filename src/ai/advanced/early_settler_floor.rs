@@ -41,19 +41,27 @@ use super::*;
 /// Cities plus walkers the floor fills to before the band turn. Seven-city
 /// empires at turn 75 passed the gate 57% of the time; a floor of six by the
 /// band turn leaves the last city to the ordinary governors.
-pub(crate) const EARLY_SETTLER_FLOOR_CITIES: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_SETTLER_FLOOR_CITIES() -> usize { crate::ai::knobs::z(547, 6) }
 
 /// The longest Settler build, in standard turns, the floor will queue: a
 /// city that needs longer is not where the next city comes from.
-pub(crate) const EARLY_SETTLER_MAX_BUILD: u32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_SETTLER_MAX_BUILD() -> u32 { crate::ai::knobs::u(549, 24) }
 
 /// The window, in standard turns: 90 standard turns are turn 60 at the live
 /// seat's Quick speed. The census decides the gate at turn 75 and the gap
 /// opens after turn 20; the floor works before the last walker must leave.
-pub(crate) const EARLY_SETTLER_FLOOR_STANDARD_TURN: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn EARLY_SETTLER_FLOOR_STANDARD_TURN() -> u32 { crate::ai::knobs::u(548, 90) }
 
 /// A city attacked within this many turns keeps its queue.
-const EARLY_SETTLER_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn EARLY_SETTLER_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(546, 4) }
 
 impl AdvancedAi {
     pub(super) fn early_settler_item() -> Item {
@@ -87,7 +95,7 @@ impl AdvancedAi {
     /// turn.
     pub(super) fn early_settler_floor(&self, g: &Game, plan: &StrategicPlan) -> usize {
         if !(self.early_settler_floor || self.no_city_limit)
-            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
+            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN()))
         {
             return 0;
         }
@@ -96,7 +104,7 @@ impl AdvancedAi {
         if self.no_city_limit {
             return self.settlement_target(plan).max(1);
         }
-        EARLY_SETTLER_FLOOR_CITIES.min(plan.desired_cities.max(1))
+        EARLY_SETTLER_FLOOR_CITIES().min(plan.desired_cities.max(1))
     }
 
     /// Whether the floor still wants the Settler queued in `cid`: the gene is
@@ -264,7 +272,7 @@ impl AdvancedAi {
         if n_cities == 0 || full {
             return;
         }
-        let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
+        let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN());
         if past_band {
             return;
         }
@@ -298,7 +306,7 @@ impl AdvancedAi {
             return;
         }
         let item = Self::early_settler_item();
-        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD()) as f64;
         // The Settlers alive or queued, for the site gate; not counted with
         // the gene off.
         let gate_settlers = if self.settler_claims_ask_the_site_gate {
@@ -313,7 +321,7 @@ impl AdvancedAi {
                 || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
                 || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
                 || (city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= EARLY_SETTLER_ATTACK_MEMORY)
+                    && g.turn.saturating_sub(city.last_attacked) <= EARLY_SETTLER_ATTACK_MEMORY())
                 || match wide {
                     // `no-city-limit`: a garrisoned city trains through
                     // raiders.
@@ -403,7 +411,7 @@ impl AdvancedAi {
                 "{} starts a Settler for the early city floor", g.cities[&cid].name;
                 "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \
                  {floor} before turn {}, {turns:.1} turns{}",
-                g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN),
+                g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN()),
                 displaced.map_or(String::new(), |item| format!(
                     "; {} keeps its progress", Self::plain_item(&item))));
         }

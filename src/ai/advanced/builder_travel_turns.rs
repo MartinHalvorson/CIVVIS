@@ -47,7 +47,9 @@ pub(super) struct BuilderTravel {
 }
 
 /// The historical price of a hex of travel.
-const HEX_PRICE: f64 = 0.7;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HEX_PRICE() -> f64 { crate::ai::knobs::f(812, 0.7) }
 
 impl BuilderTravel {
     /// The untreated rule, `value − 0.7 × wdist`.
@@ -79,7 +81,7 @@ impl BuilderTravel {
     /// that is off changes no decision.
     pub(super) fn score(self, value: f64, distance: i32) -> f64 {
         if self.moves.is_none() {
-            return value - f64::from(distance) * HEX_PRICE;
+            return value - f64::from(distance) * HEX_PRICE();
         }
         let turns = self.turns(distance);
         // A non-positive job must still look worse further away: dividing it

@@ -11,6 +11,8 @@
 //! Missing capacity stays visible as a bottleneck. In particular, progress
 //! percentages from different victory conditions are never compared as clocks.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -19,11 +21,15 @@ use serde::{Deserialize, Serialize};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-const TRACE_LIMIT: usize = 96;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn TRACE_LIMIT() -> usize { crate::ai::knobs::z(1760, 96) }
 /// Below this share of the speed's stock clock an empire is too young for its
 /// growth so far to say anything about the road ahead, so the curve is anchored
 /// here instead of on turn one.
-const GROWTH_ORIGIN_SHARE: f64 = 0.1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GROWTH_ORIGIN_SHARE() -> f64 { crate::ai::knobs::f(771, 0.1) }
 
 /// How the clocks expect an empire's income to keep rising, and how each
 /// published clock is calibrated against how recorded games really ended.
@@ -106,18 +112,22 @@ impl YieldGrowth {
 }
 
 /// Further off than this a road has no clock, however it is calibrated.
-const MAX_CLOCK_TURNS: f64 = 10_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_CLOCK_TURNS() -> f64 { crate::ai::knobs::f(968, 10_000.0) }
 
 /// The science clock's pivot as a share of the speed's stock clock: 75 turns
 /// on Online.
-const SCIENCE_BEND_PIVOT_SHARE: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_BEND_PIVOT_SHARE() -> f64 { crate::ai::knobs::f(1422, 0.3) }
 
 /// `remaining` past the pivot, bent toward it by `bend`. A clock inside the
 /// pivot, or a bend of one, is left alone, and so is one too far off to be a
 /// clock at all (`VictoryEstimate::finish` refuses it).
 fn bent_turns(g: &Game, remaining: f64, bend: f64) -> f64 {
-    let pivot = f64::from(g.game_speed.turn_limit()) * SCIENCE_BEND_PIVOT_SHARE;
-    if bend == 1.0 || !remaining.is_finite() || remaining <= pivot || remaining > MAX_CLOCK_TURNS {
+    let pivot = f64::from(g.game_speed.turn_limit()) * SCIENCE_BEND_PIVOT_SHARE();
+    if bend == 1.0 || !remaining.is_finite() || remaining <= pivot || remaining > MAX_CLOCK_TURNS() {
         return remaining;
     }
     pivot * libm::pow(remaining / pivot, bend)
@@ -125,7 +135,7 @@ fn bent_turns(g: &Game, remaining: f64, bend: f64) -> f64 {
 
 /// The turn the growth curve is measured from.
 fn growth_origin(g: &Game) -> f64 {
-    f64::from(g.turn).max(f64::from(g.game_speed.turn_limit()) * GROWTH_ORIGIN_SHARE)
+    f64::from(g.turn).max(f64::from(g.game_speed.turn_limit()) * GROWTH_ORIGIN_SHARE())
 }
 
 /// Turns needed to earn `flat` turns of today's income, starting `delay` turns
@@ -172,7 +182,7 @@ impl VictoryEstimate {
             finish_turn: None,
             optimistic_finish_turn: None,
             confidence: 0.2,
-            readiness: readiness.clamp(0.0, 1.0),
+            readiness: readiness.kclamp(0.0, 1.0),
             preparation_turns: 0.0,
             bottleneck: bottleneck.into(),
             committed: false,
@@ -180,10 +190,10 @@ impl VictoryEstimate {
     }
 
     fn finish(&mut self, turn: u32, remaining: f64, confidence: f64) {
-        if remaining.is_finite() && (0.0..=MAX_CLOCK_TURNS).contains(&remaining) {
+        if remaining.is_finite() && (0.0..=MAX_CLOCK_TURNS()).contains(&remaining) {
             self.finish_turn = Some(f64::from(turn) + remaining);
             self.optimistic_finish_turn = Some(f64::from(turn) + remaining * 0.8);
-            self.confidence = confidence.clamp(0.0, 1.0);
+            self.confidence = confidence.kclamp(0.0, 1.0);
         }
     }
 }
@@ -591,7 +601,7 @@ impl AdvancedAi {
             return forecast;
         }
         let tourism = g.tourism_per_turn(pid).max(0.0);
-        let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
+        let religious = g.religious_tourism_per_turn(pid).kclamp(0.0, tourism);
         let native_rate = rivals
             .iter()
             .map(|other| {
@@ -877,7 +887,7 @@ impl AdvancedAi {
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let (race, confidence) = match (ours, rival) {
             (Some((ours, a)), Some((theirs, b))) => {
-                ((0.5 + (theirs - ours) / horizon).clamp(0.0, 1.0), a.min(b))
+                ((0.5 + (theirs - ours) / horizon).kclamp(0.0, 1.0), a.min(b))
             }
             (Some((_, confidence)), None) => (0.9, confidence),
             (None, Some((_, confidence))) => (0.05, confidence),
@@ -978,7 +988,7 @@ impl AdvancedAi {
             report.trace.pop();
         }
         report.trace.push(point);
-        if report.trace.len() > TRACE_LIMIT {
+        if report.trace.len() > TRACE_LIMIT() {
             report.trace.remove(1);
             report.dropped_trace_points += 1;
         }

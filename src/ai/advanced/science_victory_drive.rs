@@ -103,59 +103,93 @@ mod native_royal_society;
 
 /// The fraction of the turn cap after which an adaptive seat reads the
 /// field: turn 87 on the 250-turn Online standard.
-pub const SCIENCE_DRIVE_START: f64 = 0.35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_START() -> f64 { crate::ai::knobs::f(1445, 0.35) }
 /// Standard turns before the first read when there is no turn cap.
-pub const SCIENCE_DRIVE_START_STANDARD: u32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_START_STANDARD() -> u32 { crate::ai::knobs::u(1446, 100) }
 /// Standard turns between reads of the field.
-pub const SCIENCE_DRIVE_REVIEW: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_REVIEW() -> u32 { crate::ai::knobs::u(1443, 5) }
 /// A driving seat keeps driving while its science is this share of the
 /// field leader's.
-pub const SCIENCE_DRIVE_HOLD: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_HOLD() -> f64 { crate::ai::knobs::f(1434, 0.75) }
 
 /// `science-drive-answers-the-launch`: a Diplomatic seat this many Diplomatic
 /// Victory Points or more keeps its own lane rather than answering a rival's
 /// launch. Live Emperor civvis-20261030T111154Z opened the answer at t194
 /// standing on 18 of 20, one session from its own victory.
-pub const SCIENCE_ANSWER_DIPLO_YIELD: i64 = 16;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_ANSWER_DIPLO_YIELD() -> i64 { crate::ai::knobs::i6(1421, 16) }
 /// `science-drive-leads-beside-the-lane`: the Standard turn (Online turn
 /// 140) from which a seat assigned another lane races on its own outright
 /// science lead, without waiting for a rival's launch.
-pub const SCIENCE_LEAD_OPEN_STANDARD: u32 = 210;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_LEAD_OPEN_STANDARD() -> u32 { crate::ai::knobs::u(1456, 210) }
 /// Version 2 requires this relative science lead before an adaptive race
 /// starts. A one-beaker fluctuation is not a victory commitment.
-pub const SCIENCE_DRIVE_LEAD_MARGIN: f64 = 0.10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_LEAD_MARGIN() -> f64 { crate::ai::knobs::f(1435, 0.10) }
 /// Version 2 does not promote a young empire from a small absolute science
 /// lead, nor treat a blank/partial rival observation as decisive.
-pub const SCIENCE_DRIVE_MIN_SCIENCE: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_MIN_SCIENCE() -> f64 { crate::ai::knobs::f(1436, 20.0) }
 /// A driving seat keeps driving while it is within this many techs of the
 /// field leader.
-pub const SCIENCE_DRIVE_TECH_SLACK: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_TECH_SLACK() -> usize { crate::ai::knobs::z(1448, 3) }
 /// Version 2 requires one completed technology beyond the rival, rather than
 /// treating parity as an adaptive lead.
-pub const SCIENCE_DRIVE_TECH_LEAD: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_TECH_LEAD() -> usize { crate::ai::knobs::z(1447, 1) }
 /// An adaptive seat may commit from its own public Science lane once that
 /// lane has cleared the opening floor.
-pub const SCIENCE_DRIVE_PLAN_FLOOR: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_PLAN_FLOOR() -> i32 { crate::ai::knobs::i(1439, 40) }
 /// The world era from which the launch city's production chain is priced
 /// (Industrial: the Factory's era).
-pub const SCIENCE_DRIVE_PRODUCTION_ERA: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_PRODUCTION_ERA() -> usize { crate::ai::knobs::z(1441, 4) }
 /// The Gold reserve of a driving seat with Rocketry: `(flat, per city)`.
 pub const SCIENCE_DRIVE_GOLD_RESERVE: (f64, f64) = (100.0, 25.0);
 /// Value of a tech on the way to the launch city's production techs while
 /// Rocketry is still unknown.
-pub const SCIENCE_DRIVE_PRODUCTION_TECH: f64 = 400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_PRODUCTION_TECH() -> f64 { crate::ai::knobs::f(1442, 400.0) }
 /// Value of a tech on the way to Chemistry (Research Labs) on an assigned
 /// driving Science seat once Industrialization is known and Universities stand.
-pub const SCIENCE_DRIVE_CHEMISTRY_TECH: f64 = 850.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_CHEMISTRY_TECH() -> f64 { crate::ai::knobs::f(1431, 850.0) }
 /// Minimum standing Universities before an assigned Science seat prioritizes
 /// Chemistry ahead of Electricity/Radio after Industrialization.
-const SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES: usize = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES() -> usize { crate::ai::knobs::z(1430, 1) }
 /// Assigned driving Science seat credit for a missing Campus once expansion
 /// has cleared its first three cities.
-const SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS: f64 = 350.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS() -> f64 { crate::ai::knobs::f(1425, 350.0) }
 /// Assigned driving Science seat bonus for a Campus plot that clears
 /// Rationalism's raw adjacency threshold (`>= 4.0`).
-const SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS: f64 = 280.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS() -> f64 { crate::ai::knobs::f(1424, 280.0) }
 /// Assigned driving Science seat credits for missing Campus buildings across
 /// the empire so Universities and Research Labs outrank Banks/Chanceries/fillers.
 const SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS: [(&str, f64); 3] = [
@@ -165,27 +199,43 @@ const SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS: [(&str, f64); 3] = [
 ];
 /// Assigned driving Science seat credit for a fuelled Power Plant that powers
 /// at least one unpowered Research Lab or Factory in regional reach.
-const SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS: f64 = 900.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS() -> f64 { crate::ai::knobs::f(1427, 900.0) }
 /// Assigned driving Science seat credit for Campus Research Grants in mature
 /// Campus cities whose local research chain is complete.
-const SCIENCE_DRIVE_ASSIGNED_CRG_BONUS: f64 = 650.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_ASSIGNED_CRG_BONUS() -> f64 { crate::ai::knobs::f(1426, 650.0) }
 /// Minimum city Production/turn before mature Campus Research Grants outranks
 /// ordinary city development.
-const SCIENCE_DRIVE_CRG_MIN_PRODUCTION: f64 = 22.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_CRG_MIN_PRODUCTION() -> f64 { crate::ai::knobs::f(1432, 22.0) }
 /// Standard turn (Online turn 110) fallback from which mature Campus cities
 /// may run boosted Campus Research Grants if Industrialization is still pending.
-const SCIENCE_DRIVE_CRG_START_STANDARD: u32 = 165;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_CRG_START_STANDARD() -> u32 { crate::ai::knobs::u(1433, 165) }
 /// Penalty on an assigned driving Science seat for non-science power-drawing
 /// buildings (e.g. Stock Exchanges) and redundant Factories that drain Coal
 /// away from Research Labs.
-const SCIENCE_DRIVE_POWER_DRAIN_PENALTY: f64 = -1_400.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_POWER_DRAIN_PENALTY() -> f64 { crate::ai::knobs::f(1440, -1_400.0) }
 /// Mild penalty on an assigned driving Science seat for mid-game Gold/Spy
 /// filler buildings (Bank, Chancery) when the treasury is already solvent.
-const SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY: f64 = -350.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY() -> f64 { crate::ai::knobs::f(1444, -350.0) }
 /// The launch city's Spaceport, on top of the first-pad rung.
-pub const SCIENCE_DRIVE_PAD_BONUS: f64 = 2_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_PAD_BONUS() -> f64 { crate::ai::knobs::f(1437, 2_000.0) }
 /// The launch city's first Industrial Zone.
-pub const SCIENCE_DRIVE_ZONE_BONUS: f64 = 1_200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_ZONE_BONUS() -> f64 { crate::ai::knobs::f(1449, 1_200.0) }
 /// The launch city's Workshop, Factory, first Power Plant, Military Academy
 /// (with the `space_race` civic) and Royal Society.
 pub const SCIENCE_DRIVE_BUILDING_BONUS: [(&str, f64); 7] = [
@@ -198,9 +248,13 @@ pub const SCIENCE_DRIVE_BUILDING_BONUS: [(&str, f64); 7] = [
     ("royal_society", 400.0),
 ];
 /// Pingala's preference for the launch city once a pad stands there.
-pub const SCIENCE_DRIVE_PINGALA_BONUS: f64 = 1_500.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_PINGALA_BONUS() -> f64 { crate::ai::knobs::f(1438, 1_500.0) }
 /// Version 2's credit for a Campus while the science drive is active.
-pub const SCIENCE_DRIVE_CAMPUS_BONUS: f64 = 700.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_CAMPUS_BONUS() -> f64 { crate::ai::knobs::f(1428, 700.0) }
 /// Version 2's credits for missing research buildings behind a Campus.
 pub const SCIENCE_DRIVE_RESEARCH_BUILDING_BONUS: [(&str, f64); 3] = [
     ("library", 500.0),
@@ -209,7 +263,9 @@ pub const SCIENCE_DRIVE_RESEARCH_BUILDING_BONUS: [(&str, f64); 3] = [
 ];
 /// Version 2's credit for the repeatable Campus Research Grants project once
 /// the city's research and launch-production buildings are caught up.
-pub const SCIENCE_DRIVE_CAMPUS_PROJECT_BONUS: f64 = 900.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SCIENCE_DRIVE_CAMPUS_PROJECT_BONUS() -> f64 { crate::ai::knobs::f(1429, 900.0) }
 
 /// The local buildings that a science city should finish before converting
 /// its Campus into a repeatable project. The ordinary project cap also uses
@@ -278,29 +334,29 @@ impl ScienceStanding {
     /// Version 2's meaningful adaptive lead. The version-one predicate stays
     /// above untouched so each family member remains independently testable.
     pub fn leads_v2(&self) -> bool {
-        let science_lead = self.own_science >= SCIENCE_DRIVE_MIN_SCIENCE
+        let science_lead = self.own_science >= SCIENCE_DRIVE_MIN_SCIENCE()
             && self.own_science
-                >= self.best_rival_science.max(1.0) * (1.0 + SCIENCE_DRIVE_LEAD_MARGIN);
+                >= self.best_rival_science.max(1.0) * (1.0 + SCIENCE_DRIVE_LEAD_MARGIN());
         let tech_lead = self.own_techs
             >= self
                 .best_rival_techs
-                .saturating_add(SCIENCE_DRIVE_TECH_LEAD);
+                .saturating_add(SCIENCE_DRIVE_TECH_LEAD());
         science_lead || tech_lead
     }
 
     /// Close enough to the leader to keep driving.
     pub fn holds(&self) -> bool {
-        self.own_science >= SCIENCE_DRIVE_HOLD * self.best_rival_science
-            || self.own_techs + SCIENCE_DRIVE_TECH_SLACK >= self.best_rival_techs
+        self.own_science >= SCIENCE_DRIVE_HOLD() * self.best_rival_science
+            || self.own_techs + SCIENCE_DRIVE_TECH_SLACK() >= self.best_rival_techs
     }
 
     /// Version 2 refuses to keep a stale drive alive from an all-zero,
     /// no-observation standing.
     pub fn holds_v2(&self) -> bool {
         let has_signal = self.own_science > 0.0 || self.own_techs > 0;
-        let science_hold = self.own_science >= SCIENCE_DRIVE_HOLD * self.best_rival_science;
+        let science_hold = self.own_science >= SCIENCE_DRIVE_HOLD() * self.best_rival_science;
         let tech_hold =
-            self.own_techs.saturating_add(SCIENCE_DRIVE_TECH_SLACK) >= self.best_rival_techs;
+            self.own_techs.saturating_add(SCIENCE_DRIVE_TECH_SLACK()) >= self.best_rival_techs;
         has_signal && (science_hold || tech_hold)
     }
 }
@@ -372,7 +428,7 @@ impl AdvancedAi {
                 && {
                     let focus = self.victory_focus(g, pid);
                     focus.strategy == GrandStrategy::Science
-                        && focus.progress >= SCIENCE_DRIVE_PLAN_FLOOR
+                        && focus.progress >= SCIENCE_DRIVE_PLAN_FLOOR()
                 })
     }
 
@@ -422,8 +478,8 @@ impl AdvancedAi {
     /// The turn an adaptive seat first reads the field.
     pub(super) fn science_drive_start(g: &Game) -> u32 {
         g.turn_limit()
-            .map(|limit| (limit as f64 * SCIENCE_DRIVE_START) as u32)
-            .unwrap_or_else(|| g.standard_duration(SCIENCE_DRIVE_START_STANDARD))
+            .map(|limit| (limit as f64 * SCIENCE_DRIVE_START()) as u32)
+            .unwrap_or_else(|| g.standard_duration(SCIENCE_DRIVE_START_STANDARD()))
     }
 
     /// Read the field and decide whether the seat drives this turn. Exact
@@ -444,7 +500,7 @@ impl AdvancedAi {
             // A Diplomatic seat near its own victory keeps the lane; an open
             // answer then closes through the assigned-lane return below.
             && !(self.victory_target == Some(VictoryTarget::Diplomacy)
-                && g.players[pid].dvp >= SCIENCE_ANSWER_DIPLO_YIELD);
+                && g.players[pid].dvp >= SCIENCE_ANSWER_DIPLO_YIELD());
         // `science-drive-leads-beside-the-lane`: from Online turn 140 a seat
         // assigned another lane also races on its own outright lead.
         let leading_open = self.science_lead_opens(g, pid);
@@ -457,7 +513,7 @@ impl AdvancedAi {
             }
             None => false,
         };
-        let review = g.standard_duration(SCIENCE_DRIVE_REVIEW).max(1);
+        let review = g.standard_duration(SCIENCE_DRIVE_REVIEW()).max(1);
         let start = Self::science_drive_start(g);
         let launch_committed = self.adaptive_science_launch_committed(g, pid);
         let due = match self.science_drive {
@@ -577,9 +633,9 @@ impl AdvancedAi {
             && self
                 .victory_target
                 .is_some_and(|target| target != VictoryTarget::Science)
-            && g.turn >= g.standard_duration(SCIENCE_LEAD_OPEN_STANDARD)
+            && g.turn >= g.standard_duration(SCIENCE_LEAD_OPEN_STANDARD())
             && !(self.victory_target == Some(VictoryTarget::Diplomacy)
-                && g.players[pid].dvp >= SCIENCE_ANSWER_DIPLO_YIELD)
+                && g.players[pid].dvp >= SCIENCE_ANSWER_DIPLO_YIELD())
     }
 
     /// An outright lead worth racing on: ahead on techs and at least
@@ -587,7 +643,7 @@ impl AdvancedAi {
     pub(super) fn science_lead_is_meaningful(standing: &ScienceStanding) -> bool {
         standing.leads_outright()
             && standing.own_science
-                >= standing.best_rival_science * (1.0 + SCIENCE_DRIVE_LEAD_MARGIN)
+                >= standing.best_rival_science * (1.0 + SCIENCE_DRIVE_LEAD_MARGIN())
     }
 
     /// `science-drive-answers-from-the-pad`: whether our own space race is
@@ -758,16 +814,16 @@ impl AdvancedAi {
             return 0.0;
         }
         let techs = &g.players[pid].techs;
-        if techs.contains(&crate::name!("rocketry")) || g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA {
+        if techs.contains(&crate::name!("rocketry")) || g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA() {
             return 0.0;
         }
         if self.victory_target == Some(VictoryTarget::Science)
             && techs.contains(&crate::name!("industrialization"))
             && !techs.contains(&crate::name!("chemistry"))
-            && Self::science_drive_universities(g, pid) >= SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES
+            && Self::science_drive_universities(g, pid) >= SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES()
         {
             return if self.tech_leads_to(g, tech, "chemistry") {
-                SCIENCE_DRIVE_CHEMISTRY_TECH
+                SCIENCE_DRIVE_CHEMISTRY_TECH()
             } else {
                 0.0
             };
@@ -775,7 +831,7 @@ impl AdvancedAi {
         ["industrialization", "electricity"]
             .into_iter()
             .filter(|goal| !techs.contains(&Name::new(goal)) && self.tech_leads_to(g, tech, goal))
-            .map(|_| SCIENCE_DRIVE_PRODUCTION_TECH)
+            .map(|_| SCIENCE_DRIVE_PRODUCTION_TECH())
             .sum()
     }
 
@@ -805,7 +861,7 @@ impl AdvancedAi {
         if self.keep_native_royal_society(g, pid, cid, item)
             || self.keep_royal_society_launch_item(g, pid, cid, item)
         {
-            return SCIENCE_DRIVE_PAD_BONUS;
+            return SCIENCE_DRIVE_PAD_BONUS();
         }
         if self.science_victory_drive_2 {
             return self.science_drive_production_bonus_v2(g, pid, cid, item);
@@ -851,7 +907,7 @@ impl AdvancedAi {
         };
         let player = &g.players[pid];
         let rocketry = player.techs.contains(&crate::name!("rocketry"));
-        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
+        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA();
         econ_bonus
             + match item {
                 Item::District { district, .. } => {
@@ -866,7 +922,7 @@ impl AdvancedAi {
                             && !city.districts.contains_key(crate::name!("spaceport"))
                             && !pad_queued
                         {
-                            SCIENCE_DRIVE_PAD_BONUS
+                            SCIENCE_DRIVE_PAD_BONUS()
                         } else {
                             0.0
                         }
@@ -877,7 +933,7 @@ impl AdvancedAi {
                             .keys()
                             .any(|held| g.district_family(*held) == "industrial_zone")
                     {
-                        SCIENCE_DRIVE_ZONE_BONUS
+                        SCIENCE_DRIVE_ZONE_BONUS()
                     } else {
                         0.0
                     }
@@ -941,9 +997,9 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS
+                SCIENCE_DRIVE_ASSIGNED_CAMPUS_BONUS()
                     + if raw_adj >= g.rules.abilities.requires_campus_has_high_adjacency {
-                        SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS
+                        SCIENCE_DRIVE_ASSIGNED_CAMPUS_ADJ4_BONUS()
                     } else {
                         0.0
                     }
@@ -981,7 +1037,7 @@ impl AdvancedAi {
                         && !self.diplomatic_lane_refuses_fossil_power(base)
                         && Self::plant_new_power(g, pid, cid) > 0
                     {
-                        return SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS;
+                        return SCIENCE_DRIVE_ASSIGNED_PLANT_BONUS();
                     }
                     return 0.0;
                 }
@@ -989,7 +1045,7 @@ impl AdvancedAi {
                     // Non-launch redundant Factories add 0 regional Production
                     // while burning 2 Power/turn (0.5 Coal/t) away from Labs.
                     if launch_city != Some(cid) && Self::factory_new_reach(g, pid, cid) == 0 {
-                        return SCIENCE_DRIVE_POWER_DRAIN_PENALTY;
+                        return SCIENCE_DRIVE_POWER_DRAIN_PENALTY();
                     }
                     return 0.0;
                 }
@@ -997,22 +1053,22 @@ impl AdvancedAi {
                     return 0.0;
                 };
                 if spec.power > 0.0 && solvent && base != "research_lab" {
-                    return SCIENCE_DRIVE_POWER_DRAIN_PENALTY;
+                    return SCIENCE_DRIVE_POWER_DRAIN_PENALTY();
                 }
                 if matches!(base, "bank" | "chancery")
                     && player.gold_per_turn >= 15.0
                     && player.gold >= 100.0
                 {
-                    return SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY;
+                    return SCIENCE_DRIVE_SOLVENT_FILLER_PENALTY();
                 }
                 0.0
             }
             Item::Project { project } if project == "campus_research_grants" => {
                 let crg_open = player.techs.contains(&crate::name!("industrialization"))
-                    || g.turn >= g.standard_duration(SCIENCE_DRIVE_CRG_START_STANDARD);
+                    || g.turn >= g.standard_duration(SCIENCE_DRIVE_CRG_START_STANDARD());
                 if !g.city_has_district_family(city, crate::name!("campus"))
                     || !crg_open
-                    || g.city_yields(cid).production < SCIENCE_DRIVE_CRG_MIN_PRODUCTION
+                    || g.city_yields(cid).production < SCIENCE_DRIVE_CRG_MIN_PRODUCTION()
                 {
                     return 0.0;
                 }
@@ -1027,7 +1083,7 @@ impl AdvancedAi {
                 {
                     return 0.0;
                 }
-                SCIENCE_DRIVE_ASSIGNED_CRG_BONUS
+                SCIENCE_DRIVE_ASSIGNED_CRG_BONUS()
             }
             _ => 0.0,
         }
@@ -1077,7 +1133,7 @@ impl AdvancedAi {
             return research_bonus;
         }
         let rocketry = player.techs.contains(&crate::name!("rocketry"));
-        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA;
+        let industrial = rocketry || g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA();
         research_bonus
             + match item {
                 Item::District { district, .. } => {
@@ -1091,7 +1147,7 @@ impl AdvancedAi {
                             && !city.districts.contains_key(crate::name!("spaceport"))
                             && !pad_queued
                         {
-                            SCIENCE_DRIVE_PAD_BONUS
+                            SCIENCE_DRIVE_PAD_BONUS()
                         } else {
                             0.0
                         }
@@ -1102,7 +1158,7 @@ impl AdvancedAi {
                             .keys()
                             .any(|held| g.district_family(*held) == "industrial_zone")
                     {
-                        SCIENCE_DRIVE_ZONE_BONUS
+                        SCIENCE_DRIVE_ZONE_BONUS()
                     } else {
                         0.0
                     }
@@ -1188,7 +1244,7 @@ impl AdvancedAi {
                             if g.district_family(*district) == crate::name!("campus"))
                     }) =>
             {
-                SCIENCE_DRIVE_CAMPUS_BONUS
+                SCIENCE_DRIVE_CAMPUS_BONUS()
             }
             Item::Building { building }
                 if city
@@ -1212,7 +1268,7 @@ impl AdvancedAi {
                         .any(|held| g.district_family(*held) == crate::name!("campus"))
                     && !Self::science_drive_project_building_debt(g, pid, city.id) =>
             {
-                SCIENCE_DRIVE_CAMPUS_PROJECT_BONUS
+                SCIENCE_DRIVE_CAMPUS_PROJECT_BONUS()
             }
             _ => 0.0,
         }
@@ -1287,7 +1343,7 @@ impl AdvancedAi {
                 .districts
                 .contains_key(crate::name!("spaceport"))
             {
-                SCIENCE_DRIVE_PINGALA_BONUS
+                SCIENCE_DRIVE_PINGALA_BONUS()
             } else {
                 0.0
             };
@@ -1302,7 +1358,7 @@ impl AdvancedAi {
             .districts
             .contains_key(crate::name!("spaceport"))
         {
-            SCIENCE_DRIVE_PINGALA_BONUS
+            SCIENCE_DRIVE_PINGALA_BONUS()
         } else {
             0.0
         }

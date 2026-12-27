@@ -26,9 +26,13 @@ use super::battle_planner::ROTATE_HP;
 use super::*;
 
 /// A city's defender stands this close to it.
-pub(super) const WALL_DEFENDER_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_DEFENDER_REACH() -> i32 { crate::ai::knobs::i(1815, 2) }
 /// A city is threatened while a hostile land soldier stands this close.
-pub(super) const WALL_THREAT_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn WALL_THREAT_REACH() -> i32 { crate::ai::knobs::i(1828, 2) }
 
 impl AdvancedAi {
     /// Whether `uid` holds the walls of a threatened city of ours: see the
@@ -51,14 +55,14 @@ impl AdvancedAi {
         }
         g.player_city_ids(pid).into_iter().any(|cid| {
             let at = g.cities[&cid].pos;
-            g.wdist(at, unit.pos) <= WALL_DEFENDER_REACH && Self::walls_threatened(g, pid, at)
+            g.wdist(at, unit.pos) <= WALL_DEFENDER_REACH() && Self::walls_threatened(g, pid, at)
         })
     }
 
     /// Whether a hostile land soldier at war with us stands within
     /// [`WALL_THREAT_REACH`] of `at`.
     fn walls_threatened(g: &Game, pid: usize, at: Pos) -> bool {
-        g.wdisk(at, WALL_THREAT_REACH).into_iter().any(|tile| {
+        g.wdisk(at, WALL_THREAT_REACH()).into_iter().any(|tile| {
             g.unit_ids_at(tile).iter().any(|id| {
                 g.units.get(id).is_some_and(|enemy| {
                     let spec = &g.rules.units[enemy.kind];

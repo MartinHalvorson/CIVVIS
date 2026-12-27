@@ -64,10 +64,14 @@ mod native_continents;
 /// Tiles from the original capital within which an enemy land soldier at
 /// war with us arms the claim. The fallen capitals' first threat turn had a
 /// median two enemy soldiers within two tiles and three within three.
-pub(crate) const THREAT_SOLDIER_TILES: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn THREAT_SOLDIER_TILES() -> i32 { crate::ai::knobs::i(1750, 3) }
 /// Tiles within which an enemy siege gun, Battering Ram or Siege Tower arms
 /// the claim: a Trebuchet or Bombard strikes the walls from two or three.
-pub(crate) const THREAT_ENGINE_TILES: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn THREAT_ENGINE_TILES() -> i32 { crate::ai::knobs::i(1747, 4) }
 
 /// What the watch read at the capital this turn.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -106,7 +110,7 @@ impl AdvancedAi {
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) -> Option<CapitalThreat> {
         let home = g.cities[&capital].pos;
-        let max_dist = THREAT_ENGINE_TILES.max(THREAT_SOLDIER_TILES);
+        let max_dist = THREAT_ENGINE_TILES().max(THREAT_SOLDIER_TILES());
         let mut reading = CapitalThreat::default();
         for unit in g.units.values() {
             if unit.owner == pid || unit.hp <= 0 || !Self::capital_threat_enemy(g, pid, unit.owner)
@@ -128,8 +132,8 @@ impl AdvancedAi {
                 && spec.promotion_class != "recon"
                 && (spec.is_melee_capable() || spec.has_ranged_attack())
                 && !g.is_embarked(unit);
-            let counted = (engine && distance <= THREAT_ENGINE_TILES)
-                || (soldier && distance <= THREAT_SOLDIER_TILES);
+            let counted = (engine && distance <= THREAT_ENGINE_TILES())
+                || (soldier && distance <= THREAT_SOLDIER_TILES());
             if !counted {
                 continue;
             }

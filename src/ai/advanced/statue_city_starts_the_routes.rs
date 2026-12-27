@@ -61,7 +61,7 @@ impl AdvancedAi {
         };
         match self.points_wonder_at_head(g, pid, city) {
             Some(item) => {
-                self.route_turns_saved_premium(g, pid, city, &item, yields, WONDER_HORIZON)
+                self.route_turns_saved_premium(g, pid, city, &item, yields, WONDER_HORIZON())
             }
             None => 0.0,
         }
@@ -164,7 +164,9 @@ impl AdvancedAi {
 }
 
 /// The longest build, in standard turns, a route may still bring forward.
-const WONDER_HORIZON: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WONDER_HORIZON() -> f64 { crate::ai::knobs::f(1880, 120.0) }
 
 #[cfg(test)]
 mod tests;

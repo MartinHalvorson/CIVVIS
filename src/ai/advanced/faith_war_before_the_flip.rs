@@ -135,7 +135,9 @@ pub(crate) const FAITH_WAR_MAX_ENEMIES: usize = 2;
 /// `faith-war-before-the-flip-2`: with our own founded faith holding our
 /// majority, this many cities of ours following or converting to the
 /// rival's faith open the war.
-pub(crate) const FAITH_WAR_2_FOUNDER_LEANING: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_WAR_2_FOUNDER_LEANING() -> usize { crate::ai::knobs::z(662, 2) }
 
 /// `faith-war-before-the-flip-2`: the gate holds once our major wars,
 /// counting the one it would open, reach this many: version 1's limit
@@ -148,24 +150,34 @@ pub(crate) const FAITH_WAR_2_MAX_WARS: usize = FAITH_WAR_MAX_ENEMIES + 1;
 /// `faith-war-before-the-flip-2`: standard turns after any peace with a
 /// founder before the faith war may reopen on it, unless a city of ours is
 /// being converted to its faith.
-pub(crate) const FAITH_WAR_2_COOLDOWN_TURNS: u32 = 20;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_WAR_2_COOLDOWN_TURNS() -> u32 { crate::ai::knobs::u(661, 20) }
 
 /// Standard turns with no spreader of the faith at our cities before the
 /// seat offers the founder peace.
-pub(crate) const FAITH_WAR_CLEAR_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_WAR_CLEAR_TURNS() -> u32 { crate::ai::knobs::u(663, 5) }
 
 /// Standard turns between two "held" lines about one founder for the same
 /// gate.
-pub(crate) const FAITH_WAR_NOTE_TURNS: u32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FAITH_WAR_NOTE_TURNS() -> u32 { crate::ai::knobs::u(664, 5) }
 
 /// `faith-war-on-a-small-world`: a world of at most this many living majors,
 /// where a Religious Victory needs three conversions or fewer.
-pub(crate) const SMALL_WORLD_MAJORS: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_MAJORS() -> usize { crate::ai::knobs::z(1622, 4) }
 
 /// `faith-war-on-a-small-world`: the founder's race reading (living majors
 /// following its faith, as a percentage) at which the war opens without the
 /// edge: on four majors, the founder and one more.
-pub(crate) const SMALL_WORLD_RACE: usize = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_RACE() -> usize { crate::ai::knobs::z(1627, 50) }
 
 /// `faith-war-on-a-small-world`: the share of our own cities, as a
 /// percentage, following or converting to the founder's faith at which we
@@ -176,7 +188,9 @@ pub(crate) const SMALL_WORLD_RACE: usize = 50;
 /// still 25%, and the war was held on the power floor at 402 against 634;
 /// we flipped about turn 70 and Byzantium won on turn 81.
 /// `civvis-20261111T182106Z` lost the same way to France on turn 90.
-pub(crate) const SMALL_WORLD_OWN_SHARE: usize = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_OWN_SHARE() -> usize { crate::ai::knobs::z(1626, 50) }
 
 /// `faith-war-on-a-small-world`: the cities we must hold for our own flip to
 /// open the war ([`SMALL_WORLD_OWN_SHARE`]), and how many of them must be on
@@ -184,16 +198,22 @@ pub(crate) const SMALL_WORLD_OWN_SHARE: usize = 50;
 /// cannot fight: live Deity Gran Colombia `civvis-20261111T194319Z` opened
 /// on Arabia at turn 46 with two cities, one leaning, at 205 power against
 /// 489, and held one city at turn 110.
-pub(crate) const SMALL_WORLD_OWN_CITIES: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_OWN_CITIES() -> usize { crate::ai::knobs::z(1623, 3) }
 
 /// See [`SMALL_WORLD_OWN_CITIES`].
-pub(crate) const SMALL_WORLD_OWN_LEANING: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_OWN_LEANING() -> usize { crate::ai::knobs::z(1624, 2) }
 
 /// `faith-war-on-a-small-world`: our power, as a share of the founder's
 /// steady power, under which our own flip does not open the war. The
 /// Byzantium game that motivated the rule stood at 0.63 (402 against 634);
 /// the Arabia game above at 0.42.
-pub(crate) const SMALL_WORLD_OWN_POWER: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SMALL_WORLD_OWN_POWER() -> f64 { crate::ai::knobs::f(1625, 0.5) }
 
 /// `faith-war-on-a-small-world`: a founder's race on a small world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,7 +296,7 @@ impl AdvancedAi {
             .map(|player| player.id)
             .collect();
         let majors = living.len();
-        if majors > SMALL_WORLD_MAJORS {
+        if majors > SMALL_WORLD_MAJORS() {
             return None;
         }
         let others = living
@@ -292,12 +312,12 @@ impl AdvancedAi {
         // `SMALL_WORLD_OWN_CITIES` and `SMALL_WORLD_OWN_POWER`.
         let cities = g.player_city_ids(pid).len();
         let leaning = Self::our_cities_on_the_faith(g, pid, faith);
-        let next = cities >= SMALL_WORLD_OWN_CITIES
-            && leaning >= SMALL_WORLD_OWN_LEANING
-            && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities
+        let next = cities >= SMALL_WORLD_OWN_CITIES()
+            && leaning >= SMALL_WORLD_OWN_LEANING()
+            && 100 * leaning >= SMALL_WORLD_OWN_SHARE() * cities
             && g.military_power(pid)
-                >= SMALL_WORLD_OWN_POWER * self.steady_rival_power(g, rival).max(1.0);
-        (others > 0 || race >= SMALL_WORLD_RACE || next).then_some(SmallWorldRace {
+                >= SMALL_WORLD_OWN_POWER() * self.steady_rival_power(g, rival).max(1.0);
+        (others > 0 || race >= SMALL_WORLD_RACE() || next).then_some(SmallWorldRace {
             majors,
             race,
             others,
@@ -320,7 +340,7 @@ impl AdvancedAi {
             .filter(|war| war.rival == rival)?;
         let reading = self.faith_war_small_world(g, pid, rival)?;
         let since = g.turn.saturating_sub(war.spreader_seen);
-        (since < g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)).then_some((reading, since))
+        (since < g.standard_duration(FAITH_WAR_CLEAR_TURNS()).max(1)).then_some((reading, since))
     }
 
     /// `faith-war-before-the-flip-2`: whether our own founded faith holds our
@@ -356,7 +376,7 @@ impl AdvancedAi {
             .count();
         let leaning = Self::our_cities_on_the_faith(g, pid, theirs);
         let one_from_flipping = on_ours.saturating_sub(1) * 2 <= cities;
-        (leaning < FAITH_WAR_2_FOUNDER_LEANING && !one_from_flipping).then_some((on_ours, cities))
+        (leaning < FAITH_WAR_2_FOUNDER_LEANING() && !one_from_flipping).then_some((on_ours, cities))
     }
 
     /// The faith `rival` founded, when it is a living major with one.
@@ -548,7 +568,7 @@ impl AdvancedAi {
         if !self.journal().wants(crate::reasoning::Level::Detail) {
             return;
         }
-        let window = g.standard_duration(FAITH_WAR_NOTE_TURNS).max(1);
+        let window = g.standard_duration(FAITH_WAR_NOTE_TURNS()).max(1);
         if self
             .faith_war_held_noted
             .get(&rival)
@@ -717,7 +737,7 @@ impl AdvancedAi {
         }
         let peace = *self.faith_war_peace_at.get(&rival)?;
         let ago = g.turn.saturating_sub(peace);
-        (ago < g.standard_duration(FAITH_WAR_2_COOLDOWN_TURNS).max(1)
+        (ago < g.standard_duration(FAITH_WAR_2_COOLDOWN_TURNS()).max(1)
             && Self::faith_war_converting(g, pid, rival) == 0)
             .then_some(ago)
     }
@@ -788,7 +808,7 @@ impl AdvancedAi {
             && war.rival == rival
             && g.is_at_war(pid, rival)
             && (g.turn.saturating_sub(war.spreader_seen)
-                >= g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
+                >= g.standard_duration(FAITH_WAR_CLEAR_TURNS()).max(1)
                 && Self::faith_war_converting(g, pid, rival) == 0)
             && g.peace_available_at(pid, rival).is_none()
             && plan.target_player != Some(rival)

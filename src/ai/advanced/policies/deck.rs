@@ -795,7 +795,7 @@ impl AdvancedAi {
             if now.has_a_campus(g) {
                 deck.cards
                     .retain(|card| !RESEARCH_MULTIPLIERS.contains(card));
-                let at = deck.cards.len().min(RESEARCH_DECK_INSERT);
+                let at = deck.cards.len().min(RESEARCH_DECK_INSERT());
                 deck.cards.splice(at..at, RESEARCH_MULTIPLIERS);
             }
         }

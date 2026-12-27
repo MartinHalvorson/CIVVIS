@@ -51,12 +51,16 @@ use super::*;
 
 /// Standard turns before the credit: turn 60 Online, which the six Statue
 /// seats had all passed with Celestial Navigation in hand (t53-65).
-pub(super) const STATUE_ROAD_FROM_STANDARD: u32 = 90;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_ROAD_FROM_STANDARD() -> u32 { crate::ai::knobs::u(1672, 90) }
 
 /// What the credit adds to each step: the Cartography credit's size
 /// (`religion_seat_charts_the_rivals::CARTOGRAPHY_VALUE`), which outranks
 /// the ordinary research scores. The steps cost 50 to 120.
-pub(super) const STATUE_ROAD_VALUE: f64 = 300.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn STATUE_ROAD_VALUE() -> f64 { crate::ai::knobs::f(1673, 300.0) }
 
 impl AdvancedAi {
     /// Whether this seat will reach for the Statue: the Statue's Harbor claim
@@ -84,7 +88,7 @@ impl AdvancedAi {
     pub(super) fn statue_road_research_value(&self, g: &Game, pid: usize, tech: &str) -> f64 {
         if !self.statue_road_takes_celestial_navigation
             || !g.victory_conditions.diplomatic
-            || g.turn < g.standard_duration(STATUE_ROAD_FROM_STANDARD)
+            || g.turn < g.standard_duration(STATUE_ROAD_FROM_STANDARD())
             || !self.statue_road_seat(g)
             || g.players[pid]
                 .techs
@@ -95,7 +99,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        STATUE_ROAD_VALUE
+        STATUE_ROAD_VALUE()
     }
 }
 

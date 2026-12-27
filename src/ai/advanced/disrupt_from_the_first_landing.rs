@@ -64,9 +64,9 @@ impl AdvancedAi {
     /// [`DISRUPT_FROM_STAGES`] under `disrupt-from-the-first-landing`.
     pub(super) fn match_point_stages(&self) -> usize {
         if self.disrupt_from_the_first_landing {
-            DISRUPT_FROM_STAGES
+            DISRUPT_FROM_STAGES()
         } else {
-            MATCH_POINT_STAGES
+            MATCH_POINT_STAGES()
         }
     }
 
@@ -87,7 +87,7 @@ impl AdvancedAi {
             return;
         };
         let landed = Self::science_denial_stages(g, city.owner);
-        if !(DISRUPT_FROM_STAGES..MATCH_POINT_STAGES).contains(&landed)
+        if !(DISRUPT_FROM_STAGES()..MATCH_POINT_STAGES()).contains(&landed)
             || !legal.iter().any(|action| {
                 matches!(action, Action::SpyMission { spy: id, mission, .. }
                     if *id == spy && mission == "disrupt_rocketry")

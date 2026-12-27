@@ -49,7 +49,7 @@ impl<'a> Roster<'a> {
                     rows.iter()
                         .filter(open)
                         .filter(|row| matches!(row.key, ObjectiveKey::Destroy(_)))
-                        .filter(|row| g.wdist(row.at, force.aimed_at) <= DESTROY_REKEY_RADIUS)
+                        .filter(|row| g.wdist(row.at, force.aimed_at) <= DESTROY_REKEY_RADIUS())
                         .min_by_key(|row| (g.wdist(row.at, force.aimed_at), row.key))
                 });
             match row {
@@ -161,7 +161,7 @@ impl<'a> Roster<'a> {
         let late = row
             .deadline
             .map_or(0, |deadline| travel.saturating_sub(deadline));
-        let arrival = LATE_FACTOR.powi(late as i32);
+        let arrival = LATE_FACTOR().powi(late as i32);
         let bid = here * arrival / (1.0 + f64::from(travel));
         let Some(there) = self.post.get(&uid).map(|index| &self.forces[*index]) else {
             return Some(bid);
@@ -189,7 +189,7 @@ impl<'a> Roster<'a> {
         // defenders from a higher-ranked objective.
         let needed_higher =
             contribution_there > 0.0 && rank_there.is_some_and(|there| there < rank);
-        let settled = !row.urgent && bid < HYSTERESIS_GAIN * worth_there;
+        let settled = !row.urgent && bid < HYSTERESIS_GAIN() * worth_there;
         (!needed_higher && !settled).then_some(bid)
     }
 
@@ -494,14 +494,14 @@ impl AdvancedAi {
             // answers.
             ObjectiveKind::Defend => {
                 row.urgent
-                    || distance <= THREAT_RELIEF_RADIUS
+                    || distance <= THREAT_RELIEF_RADIUS()
                     || duel_guard.is_some_and(|cid| row.key == ObjectiveKey::Defend(cid))
             }
-            ObjectiveKind::Relieve => distance > THREAT_RELIEF_RADIUS,
+            ObjectiveKind::Relieve => distance > THREAT_RELIEF_RADIUS(),
             // See `SIEGE_MEMBER_STRIKE_REACH`.
             ObjectiveKind::Destroy | ObjectiveKind::Escort | ObjectiveKind::ClearCamp => {
                 row.urgent
-                    || distance <= SIEGE_MEMBER_STRIKE_REACH
+                    || distance <= SIEGE_MEMBER_STRIKE_REACH()
                     || !self.stays_with_its_siege(roster, uid)
             }
             _ => true,
@@ -563,7 +563,7 @@ impl AdvancedAi {
             .filter(|(uid, unit)| {
                 unit.domain == ForceDomain::Land
                     && !unit.recon
-                    && unit.strength >= CAMPAIGN_SURPLUS_MIN_STRENGTH
+                    && unit.strength >= CAMPAIGN_SURPLUS_MIN_STRENGTH()
                     && roster.is_spare(**uid)
             })
             .map(|(uid, _)| *uid)
@@ -580,7 +580,7 @@ impl AdvancedAi {
                 *uid,
             )
         });
-        for uid in surplus.into_iter().skip(CAMPAIGN_SURPLUS_HOME_KEEP) {
+        for uid in surplus.into_iter().skip(CAMPAIGN_SURPLUS_HOME_KEEP()) {
             roster.join(uid, index);
         }
     }

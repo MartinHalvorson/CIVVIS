@@ -47,7 +47,9 @@
 use super::*;
 
 /// The longest slot building the claim takes, in standard turns.
-pub(super) const SLOT_BUILDING_MAX_STANDARD: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn SLOT_BUILDING_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1619, 30) }
 
 /// The building family that opens a slot for a waiting person's kind.
 fn slot_building_for(kind: &str) -> Option<(&'static str, &'static str)> {
@@ -122,7 +124,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let cap = g.standard_duration(SLOT_BUILDING_MAX_STANDARD) as f64;
+        let cap = g.standard_duration(SLOT_BUILDING_MAX_STANDARD()) as f64;
         Self::starved_slot_buildings(g, pid)
             .into_iter()
             .filter(|(_, family)| {

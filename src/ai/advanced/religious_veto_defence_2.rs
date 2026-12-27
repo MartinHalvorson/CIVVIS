@@ -41,10 +41,14 @@ use super::*;
 
 /// Maximum distance from any of our cities within which an idle Inquisitor
 /// actively intercepts approaching rival spreaders.
-const INQUISITOR_INTERCEPT_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn INQUISITOR_INTERCEPT_RADIUS() -> i32 { crate::ai::knobs::i(871, 5) }
 
 /// Minimum HP for an idle Inquisitor to leave its tile and hunt intruders.
-const INQUISITOR_INTERCEPT_MIN_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn INQUISITOR_INTERCEPT_MIN_HP() -> i32 { crate::ai::knobs::i(870, 50) }
 
 impl AdvancedAi {
     /// Whether either version of `religious-veto-defence` is active.
@@ -79,7 +83,7 @@ impl AdvancedAi {
             return false;
         };
         if unit.kind != "inquisitor"
-            || unit.hp < INQUISITOR_INTERCEPT_MIN_HP
+            || unit.hp < INQUISITOR_INTERCEPT_MIN_HP()
             || unit.moves_left <= 0.0
         {
             return false;
@@ -127,7 +131,7 @@ impl AdvancedAi {
                 let inside = in_our_territory(other.pos);
                 let near_city = homes
                     .iter()
-                    .any(|home| g.wdist(*home, other.pos) <= INQUISITOR_INTERCEPT_RADIUS);
+                    .any(|home| g.wdist(*home, other.pos) <= INQUISITOR_INTERCEPT_RADIUS());
                 if !inside && !near_city {
                     return false;
                 }

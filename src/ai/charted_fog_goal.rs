@@ -115,14 +115,20 @@ thread_local! {
 /// city 1.2 turns later (+0.5 to +1.8). The fog a turn away is worth more
 /// than a richer patch four turns away, and the patch at the door is not
 /// worth everything.
-pub(super) const CHARTED_WALK_STEP_PRICE: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTED_WALK_STEP_PRICE() -> i32 { crate::ai::knobs::i(283, 6) }
 
 /// What one tile of distance from home earns a fog goal, in the same points.
-pub(super) const CHARTED_OUTWARD_WEIGHT: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTED_OUTWARD_WEIGHT() -> i32 { crate::ai::knobs::i(280, 2) }
 
 /// Taken from a charted walk's steps in [`BasicAi::charted_walk_measure`]:
 /// more than any distance on a board.
-pub(super) const CHARTED_WALK_MEASURE_BASE: i32 = 1_000_000;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CHARTED_WALK_MEASURE_BASE() -> i32 { crate::ai::knobs::i(282, 1_000_000) }
 
 impl BasicAi {
     /// The fog tiles beside charted land `uid` can walk to, each with the
@@ -480,7 +486,7 @@ impl BasicAi {
                     for &next_idx_u32 in nbr_slice {
                         let next_idx = next_idx_u32 as usize;
                         if next_idx == target_idx {
-                            return Some((here + 1) - CHARTED_WALK_MEASURE_BASE);
+                            return Some((here + 1) - CHARTED_WALK_MEASURE_BASE());
                         }
                         if scratch.seen_gen[next_idx] == gen {
                             continue;
@@ -503,7 +509,7 @@ impl BasicAi {
         }
         self.charted_fog_frontier(g, pid, uid)?
             .get(&target)
-            .map(|steps| steps - CHARTED_WALK_MEASURE_BASE)
+            .map(|steps| steps - CHARTED_WALK_MEASURE_BASE())
     }
 
     /// The lead scout's goal among `candidates`, the fog beside a met rival's
@@ -560,8 +566,8 @@ impl BasicAi {
         frontier
             .and_then(|frontier| frontier.get(&target))
             .map_or(0, |steps| {
-                home.map_or(0, |home| g.wdist(home, target)) * CHARTED_OUTWARD_WEIGHT
-                    - steps * CHARTED_WALK_STEP_PRICE
+                home.map_or(0, |home| g.wdist(home, target)) * CHARTED_OUTWARD_WEIGHT()
+                    - steps * CHARTED_WALK_STEP_PRICE()
             })
     }
 }

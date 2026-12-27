@@ -144,7 +144,7 @@ impl AdvancedAi {
             (Some(ObjectiveKind::Defend | ObjectiveKind::Relieve), ForcePosture::Engage) => frame
                 .hostiles
                 .iter()
-                .filter(|&&(pos, _)| g.wdist(pos, objective) <= THREAT_RELIEF_RADIUS + 2)
+                .filter(|&&(pos, _)| g.wdist(pos, objective) <= THREAT_RELIEF_RADIUS() + 2)
                 .min_by_key(|&&(pos, id)| (g.wdist(pos, objective), g.wdist(pos, medoid), id))
                 .map_or(objective, |&(pos, _)| pos),
             _ => objective,
@@ -279,7 +279,7 @@ impl AdvancedAi {
                     && stand.units.len() > 1
                     && self.share_ready(g, stand.units, stand.rally) + 1e-9
                         < self.base.w.muster_readiness
-                    && g.wdist(stand.medoid, stand.objective) > THREAT_RELIEF_RADIUS;
+                    && g.wdist(stand.medoid, stand.objective) > THREAT_RELIEF_RADIUS();
                 if scattered {
                     (Muster, stand.rally)
                 } else {
@@ -293,7 +293,7 @@ impl AdvancedAi {
     fn destroy_stance(&self, frame: &Frame, stand: &Stand) -> (ForcePosture, Pos) {
         let &Frame { g, pid, .. } = frame;
         let hostile =
-            self.hostile_strength_near(g, pid, stand.objective, FORCE_LINK, &frame.visible);
+            self.hostile_strength_near(g, pid, stand.objective, FORCE_LINK(), &frame.visible);
         let ours: f64 = stand
             .units
             .iter()
@@ -304,7 +304,7 @@ impl AdvancedAi {
         } else {
             ours / hostile
         };
-        if g.is_arena() || stand.forcing || exchange >= DESTROY_ENGAGE_EXCHANGE {
+        if g.is_arena() || stand.forcing || exchange >= DESTROY_ENGAGE_EXCHANGE() {
             return (ForcePosture::Engage, stand.medoid);
         }
         if !stand.contact {
@@ -317,7 +317,7 @@ impl AdvancedAi {
             .values()
             .filter(|city| city.owner == pid)
             .map(|city| city.pos)
-            .filter(|pos| g.wdist(*pos, stand.medoid) <= THREAT_RELIEF_RADIUS)
+            .filter(|pos| g.wdist(*pos, stand.medoid) <= THREAT_RELIEF_RADIUS())
             .min_by_key(|pos| (g.wdist(*pos, stand.medoid), *pos))
             .unwrap_or(stand.medoid);
         (ForcePosture::Hold, ground)

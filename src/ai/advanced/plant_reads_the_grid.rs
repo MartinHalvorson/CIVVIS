@@ -48,7 +48,9 @@ use crate::shared_sort::SharedSort;
 
 /// The turns a fuel stockpile is spread over when sizing what a plant can
 /// feed: long enough that a banked 25 feeds one city, not five for a moment.
-pub(crate) const PLANT_FUEL_HORIZON_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn PLANT_FUEL_HORIZON_TURNS() -> f64 { crate::ai::knobs::f(1200, 20.0) }
 
 /// Each fuel, the effect naming it on its plant, and that plant.
 const FUELLED_PLANTS: [(&str, &str, &str); 3] = [
@@ -69,7 +71,7 @@ fn zone_site(g: &Game, city: &City) -> Option<Pos> {
 /// Fuel a plant can count on each turn.
 fn fuel_each_turn(g: &Game, pid: usize, fuel: &str) -> f64 {
     g.strategic_resource_rate(pid, fuel).max(0.0)
-        + g.strategic_stockpile(pid, Name::new(fuel)) / PLANT_FUEL_HORIZON_TURNS
+        + g.strategic_stockpile(pid, Name::new(fuel)) / PLANT_FUEL_HORIZON_TURNS()
 }
 
 /// The Power `city` still needs after its renewables.

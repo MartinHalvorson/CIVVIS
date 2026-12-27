@@ -4,13 +4,19 @@
 use super::*;
 
 /// Bombers a seat flies at most.
-const FINAL_WAR_WING: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FINAL_WAR_WING() -> usize { crate::ai::knobs::z(685, 8) }
 
 /// Turns of metal the stock must hold for a Bomber the income does not feed.
-const WING_STOCK_TURNS: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WING_STOCK_TURNS() -> f64 { crate::ai::knobs::f(1877, 20.0) }
 
 /// Cities a wing's Aerodromes stand in at most.
-const WING_FIELDS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WING_FIELDS() -> usize { crate::ai::knobs::z(1875, 2) }
 
 impl AdvancedAi {
     fn final_war_is_bomber(g: &Game, unit: Name) -> bool {
@@ -28,8 +34,8 @@ impl AdvancedAi {
         }
         let rate = g.strategic_resource_rate(pid, "aluminum").max(0.0);
         let stock = g.strategic_stockpile(pid, crate::name!("aluminum"));
-        let fed = rate + stock / WING_STOCK_TURNS;
-        (fed as usize).min(FINAL_WAR_WING)
+        let fed = rate + stock / WING_STOCK_TURNS();
+        (fed as usize).min(FINAL_WAR_WING())
     }
 
     /// The wing's next piece in this city, if it is short of one: an
@@ -95,7 +101,7 @@ impl AdvancedAi {
                 return Some(hangar.clone());
             }
         }
-        if fields >= WING_FIELDS || fields > 0 && slots >= goal {
+        if fields >= WING_FIELDS() || fields > 0 && slots >= goal {
             return None;
         }
         // The field stands within a Bomber's flight of the objective.

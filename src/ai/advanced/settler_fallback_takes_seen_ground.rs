@@ -108,7 +108,9 @@ use crate::think;
 use crate::Pos;
 
 /// How far [`AdvancedAi::fog_is_sea`] looks for seen plots around fog.
-const FOG_SIGHT: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FOG_SIGHT() -> i32 { crate::ai::knobs::i(710, 3) }
 
 #[derive(Clone, Copy)]
 pub(super) enum Ground {
@@ -151,7 +153,7 @@ impl AdvancedAi {
         if !Self::plot_is_unseen(g, pos) {
             return false;
         }
-        for reach in 1..=FOG_SIGHT {
+        for reach in 1..=FOG_SIGHT() {
             let (mut sea, mut land, mut ocean) = (false, false, false);
             for near in g.wring(pos, reach) {
                 let Some(tile) = g.map.get(near) else {

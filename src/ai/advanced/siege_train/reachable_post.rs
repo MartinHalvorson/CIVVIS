@@ -240,7 +240,7 @@ pub(super) fn repick(
             };
             let third_exposed = third
                 .iter()
-                .any(|source| g.wdist(*source, pos) <= CITY_STRIKE_RANGE);
+                .any(|source| g.wdist(*source, pos) <= CITY_STRIKE_RANGE());
             let far_side = g.wdist(here, pos) > g.wdist(here, city.pos);
             let behind = ring_taken.iter().any(|held| g.wdist(*held, pos) == 1);
             let exposure = hostiles.iter().filter(|h| g.wdist(**h, pos) <= 2).count();

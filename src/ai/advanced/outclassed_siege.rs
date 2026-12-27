@@ -58,7 +58,9 @@ pub(crate) const ONE_BLOW_GAP: f64 = 25.0;
 pub(crate) const FIELD_RADIUS: i32 = 4;
 
 /// Consecutive outclassed turns before a siege stands down.
-pub(crate) const STREAK_TURNS: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn STREAK_TURNS() -> u32 { crate::ai::knobs::u(1702, 4) }
 
 /// How long a stood-down siege stays down after its last outclassed reading.
 pub(crate) const STAND_DOWN_TURNS: u32 = 10;
@@ -189,8 +191,8 @@ impl AdvancedAi {
                     _ => (turn, turn),
                 };
                 self.outclassed_sieges.insert(pos, (start, turn));
-                let was_down = (last + 1).saturating_sub(start) >= STREAK_TURNS;
-                let down = (turn + 1).saturating_sub(start) >= STREAK_TURNS;
+                let was_down = (last + 1).saturating_sub(start) >= STREAK_TURNS();
+                let down = (turn + 1).saturating_sub(start) >= STREAK_TURNS();
                 if down && !was_down {
                     crate::think!(self.journal(), Military, Decision,
                         "Siege of {} stands down: its field outclasses the army", name;
@@ -228,7 +230,7 @@ impl AdvancedAi {
                 .outclassed_sieges
                 .get(&pos)
                 .is_some_and(|&(start, last)| {
-                    (last + 1).saturating_sub(start) >= STREAK_TURNS
+                    (last + 1).saturating_sub(start) >= STREAK_TURNS()
                         && g.turn.saturating_sub(last) < STAND_DOWN_TURNS
                 })
     }

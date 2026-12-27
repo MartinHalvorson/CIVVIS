@@ -20,7 +20,7 @@ impl AdvancedAi {
             return false;
         }
         let here = g.units[&uid].pos;
-        let reach = self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS());
         if !reach.covers(g, here)
             || self.settler_site_is_dead(uid, here)
             || self.settle_site_loyalty_verdict(g, pid, here).is_some()

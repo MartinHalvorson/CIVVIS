@@ -16,11 +16,17 @@ use crate::game::Game;
 
 /// Standard turns before a size lead reads as a runaway: early empires
 /// grow by founding, and the counter is a mid-game reading.
-pub(super) const RUNAWAY_TURN: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RUNAWAY_TURN() -> u32 { crate::ai::knobs::u(1414, 120) }
 /// The rival's cities against ours.
-pub(super) const RUNAWAY_CITY_RATIO: f64 = 1.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RUNAWAY_CITY_RATIO() -> f64 { crate::ai::knobs::f(1411, 1.3) }
 /// The rival's population against ours.
-pub(super) const RUNAWAY_POP_RATIO: f64 = 1.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RUNAWAY_POP_RATIO() -> f64 { crate::ai::knobs::f(1413, 1.8) }
 
 impl AdvancedAi {
     /// The counter clock `rival` reads as a runaway expander: Science at the
@@ -36,7 +42,7 @@ impl AdvancedAi {
     ) -> Option<VictoryFocus> {
         if !self.runaway_expander_counter
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || g.turn < g.standard_duration(RUNAWAY_TURN)
+            || g.turn < g.standard_duration(RUNAWAY_TURN())
             || rival == pid
         {
             return None;
@@ -47,11 +53,11 @@ impl AdvancedAi {
         }
         let (cities, pop) = Self::public_size(g, rival);
         let (our_cities, our_pop) = Self::public_size(g, pid);
-        (cities as f64 >= RUNAWAY_CITY_RATIO * our_cities.max(1) as f64
-            && pop as f64 >= RUNAWAY_POP_RATIO * our_pop.max(1) as f64)
+        (cities as f64 >= RUNAWAY_CITY_RATIO() * our_cities.max(1) as f64
+            && pop as f64 >= RUNAWAY_POP_RATIO() * our_pop.max(1) as f64)
             .then_some(VictoryFocus {
                 strategy: GrandStrategy::Science,
-                progress: DOMINATION_SCIENCE_COUNTER,
+                progress: DOMINATION_SCIENCE_COUNTER(),
             })
     }
 
@@ -107,7 +113,7 @@ mod tests {
             }
         }
         g.current = 0;
-        g.turn = g.standard_duration(super::RUNAWAY_TURN);
+        g.turn = g.standard_duration(super::RUNAWAY_TURN());
         g
     }
 
@@ -136,7 +142,7 @@ mod tests {
         );
         // Before the mid-game it reads nothing.
         let mut early = board();
-        early.turn = early.standard_duration(super::RUNAWAY_TURN) - 1;
+        early.turn = early.standard_duration(super::RUNAWAY_TURN()) - 1;
         assert!(ai.runaway_expander_clock(&early, 0, 1).is_none());
     }
 }

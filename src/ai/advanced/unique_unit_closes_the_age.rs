@@ -40,10 +40,14 @@
 use super::*;
 
 /// Standard turns of the first era. Online's first era closes at t30.
-const FIRST_ERA_STANDARD: u32 = 45;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FIRST_ERA_STANDARD() -> u32 { crate::ai::knobs::u(700, 45) }
 
 /// Standard turns of every later era. Online's later eras last 20 turns.
-const LATER_ERA_STANDARD: u32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn LATER_ERA_STANDARD() -> u32 { crate::ai::knobs::u(905, 30) }
 
 impl AdvancedAi {
     /// The turn the world's current era is expected to close: the host's
@@ -51,9 +55,9 @@ impl AdvancedAi {
     pub(super) fn unique_unit_era_end(g: &Game) -> u32 {
         g.world_era_countdown_end.unwrap_or_else(|| {
             let length = if g.world_era == 0 {
-                FIRST_ERA_STANDARD
+                FIRST_ERA_STANDARD()
             } else {
-                LATER_ERA_STANDARD
+                LATER_ERA_STANDARD()
             };
             g.world_era_since
                 .saturating_add(g.standard_duration(length))

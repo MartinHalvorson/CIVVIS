@@ -76,21 +76,31 @@ use super::*;
 
 /// Bound on concurrent Apostles; the estimated remaining workload raises the
 /// target up to this ceiling. Charges alone do not guarantee conversions.
-const APOSTLE_CAP_CEILING: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn APOSTLE_CAP_CEILING() -> usize { crate::ai::knobs::z(56, 6) }
 
 /// One more Apostle for this many major-power cities not yet following us.
-const CITIES_PER_APOSTLE: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITIES_PER_APOSTLE() -> usize { crate::ai::knobs::z(294, 6) }
 
 /// An Apostle's price against a Missionary's (`data/units.json`, 200 and 100),
 /// for a board where the host has not quoted an Apostle yet.
-const APOSTLE_PRICE_RATIO: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn APOSTLE_PRICE_RATIO() -> f64 { crate::ai::knobs::f(57, 2.0) }
 
 /// A Holy Site claim waits for this many cities, so the opening's Settlers
 /// keep their queues.
-const HOLY_SITE_EMPIRE_FLOOR: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLY_SITE_EMPIRE_FLOOR() -> usize { crate::ai::knobs::z(833, 3) }
 
 /// The smallest city that takes a Holy Site claim.
-const HOLY_SITE_POP_FLOOR: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn HOLY_SITE_POP_FLOOR() -> i32 { crate::ai::knobs::i(835, 2) }
 
 impl AdvancedAi {
     /// Whether the corps gene acts for this seat.
@@ -149,8 +159,8 @@ impl AdvancedAi {
             return shipped;
         }
         let workload = Self::unconverted_major_cities(g, pid);
-        let cap = (shipped + workload.div_ceil(CITIES_PER_APOSTLE))
-            .min(APOSTLE_CAP_CEILING)
+        let cap = (shipped + workload.div_ceil(CITIES_PER_APOSTLE()))
+            .min(APOSTLE_CAP_CEILING())
             .max(shipped);
         think!(self.journal(), Faith, Detail, "Sizing the Apostle corps to {cap}";
                "religion-seat-fields-apostles: up to {workload} major-power cities may still need conversion; public city totals size the corps without revealing their locations or religions");
@@ -206,7 +216,7 @@ impl AdvancedAi {
                 .map(|price| price * scale)
                 .min_by(f64::total_cmp)
         };
-        quote("apostle", 1.0).or_else(|| quote("missionary", APOSTLE_PRICE_RATIO))
+        quote("apostle", 1.0).or_else(|| quote("missionary", APOSTLE_PRICE_RATIO()))
     }
 
     /// Whether this turn's Faith waits for an Apostle: one is next, a city of
@@ -610,7 +620,7 @@ impl AdvancedAi {
         if !self.religion_seat_builds_holy_sites
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.players[pid].religion.is_none()
-            || g.player_city_ids(pid).len() < HOLY_SITE_EMPIRE_FLOOR
+            || g.player_city_ids(pid).len() < HOLY_SITE_EMPIRE_FLOOR()
         {
             return;
         }
@@ -619,7 +629,7 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if !city.queue.is_empty()
-                || city.pop < HOLY_SITE_POP_FLOOR
+                || city.pop < HOLY_SITE_POP_FLOOR()
                 || g.city_has_district_family(city, family)
             {
                 continue;

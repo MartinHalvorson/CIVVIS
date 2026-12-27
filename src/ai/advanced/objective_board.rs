@@ -77,6 +77,8 @@
 //! tactical gene"); the whole-game screen is the no-harm check. See
 //! `docs/LIVE_TACTICS.md` §24.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -111,20 +113,32 @@ pub(super) use rows::breaker_guns_wanted;
 
 /// A Defend row's requirement is the hostile strength within
 /// [`THREAT_RELIEF_RADIUS`] times this, less the city's own strength.
-pub const DEFEND_MARGIN: f64 = 1.2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DEFEND_MARGIN() -> f64 { crate::ai::knobs::f(425, 1.2) }
 /// `siege-needs-a-breaker`: the most siege guns a walled Siege row asks for.
-pub const BREAKER_GUNS_MAX: usize = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn BREAKER_GUNS_MAX() -> usize { crate::ai::knobs::z(161, 3) }
 /// A Siege row's requirement is the campaign bill times this.
-pub const SIEGE_MARGIN: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SIEGE_MARGIN() -> f64 { crate::ai::knobs::f(1604, 1.25) }
 
 /// A camp's requirement is its guard's strength times this.
-pub const CAMP_MARGIN: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_MARGIN() -> f64 { crate::ai::knobs::f(218, 1.5) }
 /// A Destroy row's requirement is the hostile force's strength times this.
-pub const DESTROY_MARGIN: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DESTROY_MARGIN() -> f64 { crate::ai::knobs::f(440, 1.5) }
 /// A camp is a row while it stands within this of one of our cities…
 pub const CAMP_RADIUS: i32 = crate::ai::HOME_CAMP_RADIUS;
 /// …before this turn (game-speed scaled).
-pub const CAMP_TURN_LIMIT: u32 = 100;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_TURN_LIMIT() -> u32 { crate::ai::knobs::u(229, 100) }
 /// A camp this close to one of our cities is that city's raider nest: its row
 /// asks for at least [`CAMP_NEAR_BODIES`] bodies, and an unseen guard is
 /// priced as [`CAMP_UNSEEN_GUARD_STRENGTH`]. Live King
@@ -132,37 +146,65 @@ pub const CAMP_TURN_LIMIT: u32 = 100;
 /// from turn 9 to turn 65 at "need 0" -- its guard unseen -- and drew single
 /// units that stalled and were pulled back to Defend Bogotá, while the capital
 /// spent its opening on Slingers, Warriors and Walls: three cities at turn 77.
-pub const CAMP_NEAR_RADIUS: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_NEAR_RADIUS() -> i32 { crate::ai::knobs::i(220, 8) }
 /// Bodies a near camp's row asks for.
-pub const CAMP_NEAR_BODIES: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_NEAR_BODIES() -> usize { crate::ai::knobs::z(219, 2) }
 /// A near camp whose guard we cannot see is priced as an Ancient Spearman.
-pub const CAMP_UNSEEN_GUARD_STRENGTH: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_UNSEEN_GUARD_STRENGTH() -> f64 { crate::ai::knobs::f(230, 25.0) }
 /// The lane's own district counts this much more in a city's value.
-pub const LANE_PREMIUM: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LANE_PREMIUM() -> f64 { crate::ai::knobs::f(893, 1.5) }
 /// Hammers a citizen is worth.
-pub const POP_VALUE: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn POP_VALUE() -> f64 { crate::ai::knobs::f(1219, 20.0) }
 /// Hammers over its cost a settler is worth: the city it would have been.
-pub const SETTLER_PREMIUM: f64 = 200.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SETTLER_PREMIUM() -> f64 { crate::ai::knobs::f(1558, 200.0) }
 /// Hammers a camp is worth over its guard: the raids it stops producing.
-pub const CAMP_VALUE: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMP_VALUE() -> f64 { crate::ai::knobs::f(231, 120.0) }
 /// A Deter row is worth this share of the contact city.
-pub const DETER_SHARE: f64 = 0.3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DETER_SHARE() -> f64 { crate::ai::knobs::f(448, 0.3) }
 /// Deter the strongest bordering major while our power is under this share
 /// of theirs — `BORDER_PARITY_RATIO`.
-pub const DETER_POWER_RATIO: f64 = 0.8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DETER_POWER_RATIO() -> f64 { crate::ai::knobs::f(447, 0.8) }
 /// The arrival factor per turn late.
-pub const LATE_FACTOR: f64 = 0.7;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn LATE_FACTOR() -> f64 { crate::ai::knobs::f(908, 0.7) }
 /// A unit leaves its force for another row only for this much more
 /// contribution per travel turn. A fifth of the army still changes row at every
 /// assessment; read "The army is short, not restless" in
 /// `docs/LIVE_TACTICS.md` §24 before raising it.
-pub const HYSTERESIS_GAIN: f64 = 1.25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn HYSTERESIS_GAIN() -> f64 { crate::ai::knobs::f(857, 1.25) }
 /// A row with no deadline is ranked as if it fell due in this many turns.
-pub const NO_DEADLINE_HORIZON: f64 = 10.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn NO_DEADLINE_HORIZON() -> f64 { crate::ai::knobs::f(1113, 10.0) }
 /// A Destroy force engages at this exchange and holds ground below it.
-pub const DESTROY_ENGAGE_EXCHANGE: f64 = 1.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DESTROY_ENGAGE_EXCHANGE() -> f64 { crate::ai::knobs::f(439, 1.5) }
 /// A Defend deadline is never under this.
-pub const DEFEND_DEADLINE_FLOOR: u32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn DEFEND_DEADLINE_FLOOR() -> u32 { crate::ai::knobs::u(424, 2) }
 /// `capital-defense-holds`: a hostile military unit this close to a
 /// damaged city of ours keeps the city's Defend row on the board whatever
 /// the pressure ratio reads, and puts a capital we hold under attack. Live
@@ -170,24 +212,40 @@ pub const DEFEND_DEADLINE_FLOOR: u32 = 2;
 /// turns 38-39, raised the ratio's friendly strength, and the Defend row
 /// lapsed at turn 40 with the capital at 20 of 200 and German units beside
 /// it; its bodies joined Siege Munich and Bogota fell at turn 42.
-pub const CAPITAL_DEFENSE_CONTACT: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAPITAL_DEFENSE_CONTACT() -> i32 { crate::ai::knobs::i(239, 2) }
 /// Hostile units this close to each other are one force.
-pub const FORCE_LINK: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn FORCE_LINK() -> i32 { crate::ai::knobs::i(711, 3) }
 /// A Destroy force that has lost its exact row keeps its identity for a row
 /// within this of where it was aimed.
-const DESTROY_REKEY_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DESTROY_REKEY_RADIUS() -> i32 { crate::ai::knobs::i(441, 4) }
 /// Recon sectors are this many offset columns and rows square…
-pub const SECTOR: i32 = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SECTOR() -> i32 { crate::ai::knobs::i(1530, 8) }
 /// …count as unexplored under this share of explored tiles…
-pub const SECTOR_EXPLORED_SHARE: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SECTOR_EXPLORED_SHARE() -> f64 { crate::ai::knobs::f(1531, 0.5) }
 /// …and are rows only within this of one of our cities.
-pub const RECON_REACH: i32 = 24;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn RECON_REACH() -> i32 { crate::ai::knobs::i(1344, 24) }
 /// A Domination war's surplus joins the top Siege row, less this many bodies
 /// that keep the Reserve nearest its tile.
-pub const CAMPAIGN_SURPLUS_HOME_KEEP: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMPAIGN_SURPLUS_HOME_KEEP() -> usize { crate::ai::knobs::z(198, 2) }
 /// A unit under this strength is not a body for the campaign surplus — the
 /// same bar that keeps a scout out of a fight.
-pub const CAMPAIGN_SURPLUS_MIN_STRENGTH: f64 = 15.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn CAMPAIGN_SURPLUS_MIN_STRENGTH() -> f64 { crate::ai::knobs::f(199, 15.0) }
 /// `siege-force-keeps-its-members`: a Siege force's member may still be
 /// taken by a Destroy, Escort or ClearCamp row whose target is this close.
 /// A blow it can land on its way costs the siege a turn; a detour across
@@ -198,15 +256,23 @@ pub const CAMPAIGN_SURPLUS_MIN_STRENGTH: f64 = 15.0;
 /// five tiles of Napata at 5 to 10 times Nubia's power. A member's worth to
 /// its own row is discounted by its march to the objective, so a force still
 /// staging ten tiles out loses every comparison against a skirmish at hand.
-pub const SIEGE_MEMBER_STRIKE_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub fn SIEGE_MEMBER_STRIKE_REACH() -> i32 { crate::ai::knobs::i(1605, 2) }
 /// A scout within this of a sector's centre holds it.
-const RECON_HOLD_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECON_HOLD_RADIUS() -> i32 { crate::ai::knobs::i(1343, 6) }
 /// At most this many Recon rows a turn.
-const RECON_ROWS_MAX: usize = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RECON_ROWS_MAX() -> usize { crate::ai::knobs::z(1345, 6) }
 /// A body with no army to average has a Warrior's strength.
 const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// Rows the journal line names.
-const JOURNAL_ROWS: usize = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn JOURNAL_ROWS() -> usize { crate::ai::knobs::z(878, 5) }
 
 /// What a row asks the army to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -439,7 +505,7 @@ impl Objective {
     fn score(&self) -> f64 {
         let horizon = self
             .deadline
-            .map_or(NO_DEADLINE_HORIZON, |deadline| f64::from(deadline.max(1)));
+            .map_or(NO_DEADLINE_HORIZON(), |deadline| f64::from(deadline.max(1)));
         self.value / horizon
     }
 }
@@ -615,7 +681,7 @@ fn defending_strength(g: &Game, uid: u32) -> f64 {
 /// A unit's production cost at its hit points, in hammers.
 fn unit_value(g: &Game, uid: u32) -> f64 {
     let unit = &g.units[&uid];
-    g.rules.units[unit.kind].cost * f64::from(unit.hp.clamp(0, 100)) / 100.0
+    g.rules.units[unit.kind].cost * f64::from(unit.hp.kclamp(0, 100)) / 100.0
 }
 
 /// The district the lane is built on, whose replacement counts at
@@ -647,7 +713,7 @@ fn city_value(g: &Game, cid: u32, lane: Option<&str>) -> f64 {
                 .get_interned(*name)
                 .map_or(0.0, |spec| spec.cost);
             if lane.is_some_and(|lane| name.as_str() == lane) {
-                cost * LANE_PREMIUM
+                cost * LANE_PREMIUM()
             } else {
                 cost
             }
@@ -663,7 +729,7 @@ fn city_value(g: &Game, cid: u32, lane: Option<&str>) -> f64 {
                 .map_or(0.0, |spec| spec.cost)
         })
         .sum();
-    districts + buildings + f64::from(city.pop.max(0)) * POP_VALUE
+    districts + buildings + f64::from(city.pop.max(0)) * POP_VALUE()
 }
 
 /// Whether `pos` lies inside `pid`'s borders.
@@ -870,7 +936,7 @@ impl AdvancedAi {
         at: Pos,
         visible: &TileBits,
     ) -> bool {
-        self.hostiles_near(g, pid, at, CAPITAL_DEFENSE_CONTACT, visible)
+        self.hostiles_near(g, pid, at, CAPITAL_DEFENSE_CONTACT(), visible)
             .next()
             .is_some()
     }
@@ -982,7 +1048,7 @@ impl AdvancedAi {
         };
         let named = rows
             .iter()
-            .take(JOURNAL_ROWS)
+            .take(JOURNAL_ROWS())
             .map(|row| {
                 let force = forces
                     .iter()

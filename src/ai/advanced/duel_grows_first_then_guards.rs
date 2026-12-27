@@ -42,21 +42,37 @@ use super::endgame_army_takes_the_queue::EndgameArmy;
 use super::*;
 
 /// The last turn without Walls. Turns here and below are Online turns.
-const WALLS_HELD_TO: u32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALLS_HELD_TO() -> u32 { crate::ai::knobs::u(1809, 60) }
 /// The Colosseum's first turn.
-const COLOSSEUM_FROM: u32 = 85;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLOSSEUM_FROM() -> u32 { crate::ai::knobs::u(335, 85) }
 /// The longest the three builds may take together.
-const COLOSSEUM_MAX: u32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLOSSEUM_MAX() -> u32 { crate::ai::knobs::u(336, 25) }
 /// How far the Colosseum's Amenities and Culture reach.
-const COLOSSEUM_REACH: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLOSSEUM_REACH() -> i32 { crate::ai::knobs::i(337, 6) }
 /// Turns of building one more city in the Colosseum's reach is worth.
-const COLOSSEUM_CITY_TURNS: f64 = 4.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLOSSEUM_CITY_TURNS() -> f64 { crate::ai::knobs::f(334, 4.0) }
 /// The army's first turn.
-const ARMY_FROM: u32 = 110;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ARMY_FROM() -> u32 { crate::ai::knobs::u(66, 110) }
 /// The army is big enough once the rival's strength is this share of ours.
-const ARMY_SHARE: f64 = 0.9;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ARMY_SHARE() -> f64 { crate::ai::knobs::f(67, 0.9) }
 /// The longest one soldier may take.
-const SOLDIER_MAX: u32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SOLDIER_MAX() -> u32 { crate::ai::knobs::u(1629, 12) }
 /// Turns over which the treasury may pay upkeep the income does not.
 const UPKEEP_RESERVE_TURNS: f64 = 30.0;
 
@@ -81,7 +97,7 @@ impl AdvancedAi {
 
     /// Hold Walls out of every city's builds and purchases for this turn.
     pub(super) fn hold_the_early_walls(&self, g: &mut Game, pid: usize) -> Option<HeldWalls> {
-        if !self.duel_grows_first(g, pid) || g.turn > at_this_speed(g, WALLS_HELD_TO) {
+        if !self.duel_grows_first(g, pid) || g.turn > at_this_speed(g, WALLS_HELD_TO()) {
             return None;
         }
         let key = Game::production_block_key(&Item::Building {
@@ -139,7 +155,7 @@ impl AdvancedAi {
     fn colosseum_reaches(g: &Game, pos: Pos, centers: &[Pos]) -> usize {
         centers
             .iter()
-            .filter(|center| g.wdist(pos, **center) <= COLOSSEUM_REACH)
+            .filter(|center| g.wdist(pos, **center) <= COLOSSEUM_REACH())
             .count()
     }
 
@@ -188,7 +204,7 @@ impl AdvancedAi {
                 .find(|item| g.can_produce(pid, cid, item))
                 .map(|item| (cid, item));
         }
-        let most = f64::from(at_this_speed(g, COLOSSEUM_MAX));
+        let most = f64::from(at_this_speed(g, COLOSSEUM_MAX()));
         cities
             .iter()
             .filter(|cid| self.duel_city_is_quiet(g, **cid))
@@ -214,7 +230,7 @@ impl AdvancedAi {
                     .map(|item| g.item_cost_for_city(pid, cid, item))
                     .sum();
                 let turns = cost / g.city_yields(cid).production.max(0.1);
-                (turns <= most).then_some((reach as f64 * COLOSSEUM_CITY_TURNS - turns, cid, item))
+                (turns <= most).then_some((reach as f64 * COLOSSEUM_CITY_TURNS() - turns, cid, item))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid, item)| (cid, item))
@@ -229,7 +245,7 @@ impl AdvancedAi {
     /// See the module: the Entertainment Complex, the Arena, the Colosseum.
     pub(super) fn claim_the_colosseum(&self, g: &mut Game, pid: usize) {
         if !self.duel_grows_first(g, pid)
-            || g.turn < at_this_speed(g, COLOSSEUM_FROM)
+            || g.turn < at_this_speed(g, COLOSSEUM_FROM())
             || g.map
                 .tiles
                 .values()
@@ -261,7 +277,7 @@ impl AdvancedAi {
 
     /// See the module: soldiers while our army trails the rival's.
     pub(super) fn match_the_rivals_army(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.duel_grows_first(g, pid) || g.turn < at_this_speed(g, ARMY_FROM) {
+        if !self.duel_grows_first(g, pid) || g.turn < at_this_speed(g, ARMY_FROM()) {
             return;
         }
         let theirs = g
@@ -283,7 +299,7 @@ impl AdvancedAi {
         let mut army = EndgameArmy::of(g, pid, &cities);
         let mut room =
             g.players[pid].gold_per_turn + g.players[pid].gold.max(0.0) / UPKEEP_RESERVE_TURNS;
-        let longest = f64::from(at_this_speed(g, SOLDIER_MAX));
+        let longest = f64::from(at_this_speed(g, SOLDIER_MAX()));
         cities.sort_by_shared(|a, b| {
             g.city_yields(*b)
                 .production
@@ -291,7 +307,7 @@ impl AdvancedAi {
                 .then(a.cmp(b))
         });
         for city in cities {
-            if ours * ARMY_SHARE >= theirs {
+            if ours * ARMY_SHARE() >= theirs {
                 return;
             }
             let head = g.cities[&city].queue.first().cloned();

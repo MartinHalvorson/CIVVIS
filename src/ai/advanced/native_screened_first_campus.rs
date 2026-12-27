@@ -7,10 +7,18 @@ const LAST_TURN: u32 = 52;
 const MIN_CITIES: usize = 4;
 const SCIENCE_GAP: f64 = 2.0;
 const MAX_BUILD_TURNS: f64 = 8.0;
-const MIN_LOYALTY_DURING_BUILD: f64 = 90.0;
-const MAX_LOYALTY_LOSS_PER_TURN: f64 = 1.0;
-const SCREEN_RADIUS: i32 = 2;
-const WATCH_RADIUS: i32 = 5;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MIN_LOYALTY_DURING_BUILD() -> f64 { crate::ai::knobs::f(1031, 90.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_LOYALTY_LOSS_PER_TURN() -> f64 { crate::ai::knobs::f(982, 1.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SCREEN_RADIUS() -> i32 { crate::ai::knobs::i(1523, 2) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WATCH_RADIUS() -> i32 { crate::ai::knobs::i(1856, 5) }
 
 #[derive(Default)]
 pub(super) struct ScreenedCampusOpening {
@@ -73,7 +81,7 @@ impl AdvancedAi {
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || Self::early_settler_raider_near(g, pid, city.pos)
-            || Self::capital_watch_seen(g, pid, city.pos, WATCH_RADIUS)
+            || Self::capital_watch_seen(g, pid, city.pos, WATCH_RADIUS())
                 .any(|u| g.host_observed.contains(&u.pos) && !g.is_embarked(u))
         {
             return false;
@@ -90,7 +98,7 @@ impl AdvancedAi {
                     && s.promotion_class != "recon"
                     && s.domain.as_deref().is_none_or(|d| d == "land")
                     && s.ranged_attack_strength() >= 25.0
-                    && g.wdist_capped(city.pos, u.pos, SCREEN_RADIUS) <= SCREEN_RADIUS
+                    && g.wdist_capped(city.pos, u.pos, SCREEN_RADIUS()) <= SCREEN_RADIUS()
             })
             .take(2)
             .count()
@@ -101,7 +109,7 @@ impl AdvancedAi {
         let city = g.cities.get(&cid)?;
         let rate = *g.observed_city_loyalty_per_turn.get(&cid)?;
         let low = city.loyalty + rate.min(0.0) * turns.ceil();
-        (rate.is_finite() && rate >= -MAX_LOYALTY_LOSS_PER_TURN && low >= MIN_LOYALTY_DURING_BUILD)
+        (rate.is_finite() && rate >= -MAX_LOYALTY_LOSS_PER_TURN() && low >= MIN_LOYALTY_DURING_BUILD())
             .then_some(low)
     }
 

@@ -7,10 +7,18 @@
 
 use super::*;
 
-const MAX_MARCH: u32 = 6;
-const ROUTE_TRIES: usize = 8;
-const COLUMN_SIZE: usize = 3;
-const WING_SIZE: usize = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_MARCH() -> u32 { crate::ai::knobs::u(983, 6) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn ROUTE_TRIES() -> usize { crate::ai::knobs::z(1403, 8) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn COLUMN_SIZE() -> usize { crate::ai::knobs::z(338, 3) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WING_SIZE() -> usize { crate::ai::knobs::z(1876, 4) }
 
 pub(super) struct CapitalColumn {
     pub(super) orders: StrategicPlan,
@@ -147,7 +155,7 @@ impl AdvancedAi {
             let gap = g.wdist(u.pos, target);
             let estimate = ((gap - 1).max(0) as f64 / spec.moves.max(1.0)).ceil() as u32;
             if gap > 18
-                || estimate > MAX_MARCH
+                || estimate > MAX_MARCH()
                 || u.hp < 60
                 || !spec.is_melee_capable()
                 || spec.promotion_class == "recon"
@@ -178,13 +186,13 @@ impl AdvancedAi {
         }
         candidates.sort_unstable();
         let mut routed = Vec::new();
-        for (_, gap, strength, uid) in candidates.into_iter().take(ROUTE_TRIES) {
+        for (_, gap, strength, uid) in candidates.into_iter().take(ROUTE_TRIES()) {
             let Some(steps) = g.route_distance(uid, target, 1) else {
                 continue;
             };
             let moves = g.rules.units[g.units[&uid].kind].moves.max(1.0);
             let turns = (steps as f64 / moves).ceil() as u32;
-            if turns <= MAX_MARCH {
+            if turns <= MAX_MARCH() {
                 routed.push((turns, gap, strength, uid));
             }
         }
@@ -194,7 +202,7 @@ impl AdvancedAi {
             eta,
             routed
                 .into_iter()
-                .take(COLUMN_SIZE)
+                .take(COLUMN_SIZE())
                 .map(|(_, _, _, uid)| uid)
                 .collect(),
         ))
@@ -280,7 +288,7 @@ impl AdvancedAi {
         };
         let mut ready = column.wing.iter().filter(|&&uid| covers(g, uid)).count();
         for &uid in &column.wing {
-            if ready >= WING_SIZE {
+            if ready >= WING_SIZE() {
                 break;
             }
             let Some(u) = g.units.get(&uid) else { continue };

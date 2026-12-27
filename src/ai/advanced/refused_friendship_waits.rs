@@ -34,7 +34,9 @@ use super::*;
 /// Turns after a refused friendship ask in which that major is not asked
 /// again: the order channel's own cooldown (`ORDER_REFUSAL_COOLDOWN_TURNS`),
 /// which keeps the refusal on record exactly as long.
-pub(crate) const REFUSED_FRIENDSHIP_WAIT_TURNS: u32 = 10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn REFUSED_FRIENDSHIP_WAIT_TURNS() -> u32 { crate::ai::knobs::u(1356, 10) }
 
 impl AdvancedAi {
     /// `refused-friendship-waits`: the turn of each major's latest refused
@@ -49,7 +51,7 @@ impl AdvancedAi {
     pub(super) fn refused_friendship_waits_for(&self, g: &Game, other: usize) -> bool {
         self.refused_friendship_waits
             && self.refused_friendships.get(&other).is_some_and(|refused| {
-                *refused <= g.turn && g.turn - *refused < REFUSED_FRIENDSHIP_WAIT_TURNS
+                *refused <= g.turn && g.turn - *refused < REFUSED_FRIENDSHIP_WAIT_TURNS()
             })
     }
 }

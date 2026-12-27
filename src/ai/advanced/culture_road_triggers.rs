@@ -56,7 +56,9 @@ use crate::Pos;
 /// The premium on a Builder job that lays a near civic's counted improvement:
 /// above any ordinary tile improvement and a luxury connection (14), below a
 /// strategic deposit (30) in `improvement_value_with_appeal`.
-pub(super) const ROAD_IMPROVEMENT_PREMIUM: f64 = 20.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn ROAD_IMPROVEMENT_PREMIUM() -> f64 { crate::ai::knobs::f(1392, 20.0) }
 
 /// The buildings the claim may queue. A Temple is #5006's (Gold buys Shrines
 /// and Temples) and a Museum is #5001's; neither is claimed here.
@@ -171,7 +173,7 @@ impl AdvancedAi {
             .map(|unit| i64::from(unit.charges.max(0)))
             .sum();
         if charges >= short {
-            ROAD_IMPROVEMENT_PREMIUM
+            ROAD_IMPROVEMENT_PREMIUM()
         } else {
             0.0
         }
@@ -189,7 +191,7 @@ impl AdvancedAi {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
-        let horizon = g.standard_duration(ROAD_TRIGGER_HORIZON) as f64;
+        let horizon = g.standard_duration(ROAD_TRIGGER_HORIZON()) as f64;
         for building in ROAD_TRIGGER_BUILDINGS {
             let family = Name::new(building);
             let item = Item::Building { building: family };

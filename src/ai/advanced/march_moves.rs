@@ -30,7 +30,9 @@ use crate::Pos;
 
 /// How many of the best-placed reachable tiles the march vets before it
 /// keeps the router's single step.
-const MARCH_CANDIDATES: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MARCH_CANDIDATES() -> usize { crate::ai::knobs::z(953, 8) }
 
 impl AdvancedAi {
     /// The tile this turn's movement reaches nearest `goals` that beats the
@@ -53,7 +55,7 @@ impl AdvancedAi {
             .iter()
             .find(|(pos, _, _)| *pos == step)
             .map(|(_, steps, left)| (*steps, *left))?;
-        for (pos, steps, left) in reach.iter().take(MARCH_CANDIDATES) {
+        for (pos, steps, left) in reach.iter().take(MARCH_CANDIDATES()) {
             if *pos == step {
                 return None;
             }

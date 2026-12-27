@@ -121,19 +121,25 @@ pub(crate) const SCIENCE_THREAT_TECH_LEAD: usize = 6;
 /// No pace threat before this standard turn. Early tech counts swing on a
 /// single hut or a first-to-meet bonus, and a six-tech gap at turn 40 is a
 /// scouting result, not a race.
-pub(crate) const SCIENCE_THREAT_TECH_LEAD_TURN: u32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn SCIENCE_THREAT_TECH_LEAD_TURN() -> u32 { crate::ai::knobs::u(1469, 120) }
 
 /// Added to a spy assignment whose destination is a threat's launch city.
 /// The stock Science table already pays 150 for any Spaceport and 180 for the
 /// war plan's target; this outranks both together so the pad that is actually
 /// going to launch is the posting, not merely a good one.
-pub(crate) const DENIAL_SPY_ASSIGN_PRIORITY: i32 = 340;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_SPY_ASSIGN_PRIORITY() -> i32 { crate::ai::knobs::i(434, 340) }
 
 /// Added to a `disrupt_rocketry` mission run against a threat. The stock
 /// Science table values Tech Boost at 320 and Rocketry disruption at 290.
 /// Disruption also needs one higher roll at the same effective level.
 /// The bonus must clear both gaps after weighting by the success chance.
-pub(crate) const DENIAL_SPY_MISSION_PRIORITY: f64 = 700.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_SPY_MISSION_PRIORITY() -> f64 { crate::ai::knobs::f(435, 700.0) }
 
 /// `science-denial-spy-reads-the-leader`: added, on top of
 /// [`DENIAL_SPY_ASSIGN_PRIORITY`], to a posting whose destination is the
@@ -143,7 +149,9 @@ pub(crate) const DENIAL_SPY_MISSION_PRIORITY: f64 = 700.0;
 /// up to +155 of Conquest terms, on top of a population and district spread
 /// of a few hundred. A thousand clears all of it, so the pad that is actually
 /// going to launch is the posting whatever the war plan says.
-pub(crate) const DENIAL_LEADER_SPY_ASSIGN_PRIORITY: i32 = 1_000;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn DENIAL_LEADER_SPY_ASSIGN_PRIORITY() -> i32 { crate::ai::knobs::i(433, 1_000) }
 
 /// A rival's science endgame as this seat can read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,7 +262,7 @@ impl AdvancedAi {
             return Vec::new();
         }
         let ours = g.players[pid].techs.len();
-        let pace_open = g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN);
+        let pace_open = g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN());
         let mut threats: Vec<ScienceThreat> = g
             .players
             .iter()
@@ -416,7 +424,7 @@ impl AdvancedAi {
         pads: &BTreeSet<u32>,
         cid: u32,
     ) -> i32 {
-        Self::unheld_spy_target_bonus(g, pid, spy, pads, cid, DENIAL_SPY_ASSIGN_PRIORITY)
+        Self::unheld_spy_target_bonus(g, pid, spy, pads, cid, DENIAL_SPY_ASSIGN_PRIORITY())
     }
 
     /// Rung 2: what a `disrupt_rocketry` run against a threat is worth beyond
@@ -430,7 +438,7 @@ impl AdvancedAi {
         mission: &str,
     ) -> f64 {
         if mission == "disrupt_rocketry" && threats.contains(&city_owner) {
-            DENIAL_SPY_MISSION_PRIORITY
+            DENIAL_SPY_MISSION_PRIORITY()
         } else {
             0.0
         }
@@ -469,7 +477,7 @@ impl AdvancedAi {
         if leader != Some(cid) || Self::other_spy_of_ours_in(g, pid, spy, cid) {
             0
         } else {
-            DENIAL_LEADER_SPY_ASSIGN_PRIORITY
+            DENIAL_LEADER_SPY_ASSIGN_PRIORITY()
         }
     }
 

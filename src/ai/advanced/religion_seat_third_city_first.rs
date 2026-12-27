@@ -40,7 +40,9 @@ use super::early_settler_floor::{EARLY_SETTLER_FLOOR_STANDARD_TURN, EARLY_SETTLE
 use super::*;
 
 /// A city attacked this recently keeps its queue.
-const THIRD_CITY_ATTACK_MEMORY: u32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn THIRD_CITY_ATTACK_MEMORY() -> u32 { crate::ai::knobs::u(1744, 4) }
 
 impl AdvancedAi {
     /// The gene is on, the seat aims at Religion, holds exactly two cities
@@ -50,7 +52,7 @@ impl AdvancedAi {
             && !self.base.minor
             && !self.base.barb
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
-            && g.turn < g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)
+            && g.turn < g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN())
             && g.player_city_ids(pid).len() == 2
     }
 
@@ -86,7 +88,7 @@ impl AdvancedAi {
             return None;
         }
         let item = Self::second_city_settler();
-        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD()) as f64;
         cities
             .into_iter()
             .filter_map(|cid| {
@@ -94,7 +96,7 @@ impl AdvancedAi {
                 if (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0
-                        && g.turn.saturating_sub(city.last_attacked) <= THIRD_CITY_ATTACK_MEMORY)
+                        && g.turn.saturating_sub(city.last_attacked) <= THIRD_CITY_ATTACK_MEMORY())
                     || !g.can_produce(pid, cid, &item)
                     || self.second_city_head_keeps(g, pid, cid).is_some()
                     || (self.prophet_race_holds_the_queue_active(g, pid)

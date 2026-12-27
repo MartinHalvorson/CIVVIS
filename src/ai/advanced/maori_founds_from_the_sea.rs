@@ -119,12 +119,16 @@ use super::*;
 /// `founding-voyage-3`: how far apart two rows of plots stand, in column
 /// widths (the hexes' rows are three quarters of a hex apart; a column is
 /// `sqrt(3) / 2` of a hex across).
-const VOYAGE_ROW_PITCH: f64 = 0.866_025_403_784_438_6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn VOYAGE_ROW_PITCH() -> f64 { crate::ai::knobs::f(1805, 0.866_025_403_784_438_6) }
 
 /// `founding-voyage-3`: within how many rows of the top or bottom row a
 /// heading that still points that way turns back (Continents' polar buffer,
 /// `floor(height / 13)`, is 3 rows on the Small map).
-const VOYAGE_POLAR_ROWS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn VOYAGE_POLAR_ROWS() -> i32 { crate::ai::knobs::i(1804, 4) }
 
 /// `founding-voyage-3`: the line a voyage sails, from where it set out (or
 /// last turned) along a unit heading on the plane (east, north).
@@ -135,11 +139,15 @@ pub(super) struct VoyageLine {
 }
 
 /// How far, in tiles, the voyage looks for the edge of the known sea.
-pub(super) const FOUNDING_VOYAGE_RADIUS: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn FOUNDING_VOYAGE_RADIUS() -> i32 { crate::ai::knobs::i(721, 12) }
 
 /// `founding-voyage-2`: how near the Settler's plot, before its step, a
 /// soldier at sea stands to sail with it. Kupe's Warrior starts beside it.
-pub(super) const VOYAGE_ESCORT_REACH: i32 = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn VOYAGE_ESCORT_REACH() -> i32 { crate::ai::knobs::i(1803, 2) }
 
 impl AdvancedAi {
     /// See the module. Returns whether the Settler moved.
@@ -195,7 +203,7 @@ impl AdvancedAi {
         let current = unit.pos;
         let centre = (g.map.width / 2, g.map.height / 2);
         let edge = g
-            .wdisk(current, FOUNDING_VOYAGE_RADIUS)
+            .wdisk(current, FOUNDING_VOYAGE_RADIUS())
             .into_iter()
             .filter(|pos| {
                 *pos != current
@@ -289,7 +297,7 @@ impl AdvancedAi {
         let heading = line.toward;
         // 2. Coast: shallow water at the fog's edge lies beside land.
         let coast = g
-            .wdisk(current, FOUNDING_VOYAGE_RADIUS)
+            .wdisk(current, FOUNDING_VOYAGE_RADIUS())
             .into_iter()
             .filter(|pos| {
                 *pos != current
@@ -323,7 +331,7 @@ impl AdvancedAi {
         // 3. Heading: the known sea's edge furthest along the line, never
         // behind.
         let ahead = |g: &Game, line: VoyageLine| {
-            g.wdisk(current, FOUNDING_VOYAGE_RADIUS)
+            g.wdisk(current, FOUNDING_VOYAGE_RADIUS())
                 .into_iter()
                 .filter(|pos| {
                     *pos != current
@@ -364,7 +372,7 @@ impl AdvancedAi {
             // turn) plans further. Turning here would turn the heading every
             // frame; it turns only when the sea ahead is all known.
             let fog_ahead = g
-                .wdisk(current, FOUNDING_VOYAGE_RADIUS)
+                .wdisk(current, FOUNDING_VOYAGE_RADIUS())
                 .into_iter()
                 .any(|pos| {
                     g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
@@ -373,7 +381,7 @@ impl AdvancedAi {
             if fog_ahead {
                 return Some(false);
             }
-            let middle_row = f64::from(g.map.height - 1) / 2.0 * VOYAGE_ROW_PITCH;
+            let middle_row = f64::from(g.map.height - 1) / 2.0 * VOYAGE_ROW_PITCH();
             let row_now = Self::voyage_plane(current).1;
             let mut turns = [
                 Self::voyage_rotated(held.toward, true),
@@ -438,7 +446,7 @@ impl AdvancedAi {
         } else {
             (width - 1.0) / 2.0 - x
         };
-        let dy = f64::from(g.map.height - 1) / 2.0 * VOYAGE_ROW_PITCH - y;
+        let dy = f64::from(g.map.height - 1) / 2.0 * VOYAGE_ROW_PITCH() - y;
         Self::voyage_unit((dx, dy)).unwrap_or((1.0, 0.0))
     }
 
@@ -447,8 +455,8 @@ impl AdvancedAi {
     fn voyage_turned_at_the_pole(g: &Game, at: Pos, heading: (f64, f64)) -> ((f64, f64), bool) {
         let (_, row) = crate::hex::axial_to_offset(at.0, at.1);
         let (dx, dy) = heading;
-        if (row <= VOYAGE_POLAR_ROWS && dy < 0.0)
-            || (row >= g.map.height - 1 - VOYAGE_POLAR_ROWS && dy > 0.0)
+        if (row <= VOYAGE_POLAR_ROWS() && dy < 0.0)
+            || (row >= g.map.height - 1 - VOYAGE_POLAR_ROWS() && dy > 0.0)
         {
             ((dx, -dy), true)
         } else {
@@ -462,7 +470,7 @@ impl AdvancedAi {
     fn voyage_plane(pos: Pos) -> (f64, f64) {
         let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
         let shift = if (row & 1) == 1 { 0.5 } else { 0.0 };
-        (f64::from(col) + shift, f64::from(row) * VOYAGE_ROW_PITCH)
+        (f64::from(col) + shift, f64::from(row) * VOYAGE_ROW_PITCH())
     }
 
     /// `founding-voyage-3`: from `from` to `to` on the plane, the short way
@@ -501,7 +509,7 @@ impl AdvancedAi {
 
     /// `heading` turned a sixth of a circle.
     fn voyage_rotated((dx, dy): (f64, f64), clockwise: bool) -> (f64, f64) {
-        let (cos, sin) = (0.5, VOYAGE_ROW_PITCH);
+        let (cos, sin) = (0.5, VOYAGE_ROW_PITCH());
         if clockwise {
             (dx * cos + dy * sin, dy * cos - dx * sin)
         } else {
@@ -562,7 +570,7 @@ impl AdvancedAi {
         g.player_unit_ids(pid)
             .into_iter()
             .filter(|uid| {
-                at_sea_soldier(*uid) && g.wdist(g.units[uid].pos, from) <= VOYAGE_ESCORT_REACH
+                at_sea_soldier(*uid) && g.wdist(g.units[uid].pos, from) <= VOYAGE_ESCORT_REACH()
             })
             .min_by_key(|uid| (g.wdist(g.units[uid].pos, from), *uid))
     }

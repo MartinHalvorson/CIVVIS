@@ -124,6 +124,8 @@
 //!    even when it has no land defence plan. This includes cities founded
 //!    later in the same turn. No other soldiers are drawn into the defence.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::city_centre::CENTRE_THREAT_REACH;
 use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
@@ -133,55 +135,89 @@ use crate::shared_sort::SharedSort;
 
 /// Our land soldiers this close to a held city join its posts (its Defend
 /// and Relieve task force members join from anywhere).
-pub(crate) const HOLD_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLD_RADIUS() -> i32 { crate::ai::knobs::i(828, 3) }
 /// Visible enemy soldiers this close to a held city shape its ring.
-pub(crate) const HOLD_ENEMY_RADIUS: i32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn HOLD_ENEMY_RADIUS() -> i32 { crate::ai::knobs::i(825, 6) }
 /// Version two: the ring is not posted where the post's death chance before
 /// our next turn (`dice::death_chance`) reaches this.
-pub(crate) const RING_DEATH_LIMIT: f64 = 0.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn RING_DEATH_LIMIT() -> f64 { crate::ai::knobs::f(1385, 0.5) }
 /// Version two: the same limit when the defenders are outclassed.
-pub(crate) const OUTCLASSED_RING_DEATH_LIMIT: f64 = 0.15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OUTCLASSED_RING_DEATH_LIMIT() -> f64 { crate::ai::knobs::f(1148, 0.15) }
 /// Version two: the defenders are outclassed when the strongest visible
 /// enemy within [`OUTCLASSED_RADIUS`] of the city is at least this much
 /// stronger than our strongest candidate.
-pub(crate) const OUTCLASSED_EDGE: f64 = 15.0;
-pub(crate) const OUTCLASSED_RADIUS: i32 = 4;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OUTCLASSED_EDGE() -> f64 { crate::ai::knobs::f(1146, 15.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn OUTCLASSED_RADIUS() -> i32 { crate::ai::knobs::i(1147, 4) }
 /// Version two: a city is about to fall when the visible capturers' blows
 /// that can land on it over this many enemy turns meet its health and walls.
-pub(crate) const CAPTURE_TURNS: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn CAPTURE_TURNS() -> f64 { crate::ai::knobs::f(272, 2.0) }
 /// Version two: minimum hit points for a melee blocker stepped onto a ring-1
 /// capture-approach tile ahead of an imminent wall breach.
-pub(crate) const BREACH_BLOCKER_MIN_HP: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BREACH_BLOCKER_MIN_HP() -> i32 { crate::ai::knobs::i(138, 50) }
 /// Version two: damaged outer wall HP ceiling below which walls forecast to
 /// drop within two enemy turns trigger preemptive breach ring-blocking.
-const BREACH_WALL_HP_CEILING: i32 = 55;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_WALL_HP_CEILING() -> i32 { crate::ai::knobs::i(153, 55) }
 /// Version two: static thin-wall HP and ratio thresholds aligned with
 /// `battle_planner::wall_breach_imminent`.
-const BREACH_STATIC_WALL_HP: i32 = 40;
-const BREACH_STATIC_WALL_RATIO_DEN: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_STATIC_WALL_HP() -> i32 { crate::ai::knobs::i(146, 40) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_STATIC_WALL_RATIO_DEN() -> i32 { crate::ai::knobs::i(147, 3) }
 /// Outer wall HP ceiling (inclusive, covering breached `0` and hanging-on
 /// `1..=25` walls) under which ranged defenders and city/Encampment strikes
 /// focus-fire 1–2 immediate ring-1 enemy melee capturers instead of spreading
 /// fire onto siege engines after walls are already doomed.
-pub(crate) const BREACH_RELIEF_WALL_HP: i32 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BREACH_RELIEF_WALL_HP() -> i32 { crate::ai::knobs::i(145, 25) }
 /// Remaining HP ceiling below which an adjacent melee capturer is no longer
 /// capture-viable against a living city (city retaliation kills it on attack
 /// and any single follow-up shot finishes it).
-pub(crate) const BREACH_CAPTURE_VIABLE_HP: i32 = 30;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BREACH_CAPTURE_VIABLE_HP() -> i32 { crate::ai::knobs::i(139, 30) }
 /// Maximum count of immediate ring-1 enemy melee capturers for breach-relief
 /// focus-fire: eliminating 1–2 sole takers directly prevents city capture.
-const BREACH_RELIEF_MAX_CAPTURERS: usize = 2;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_RELIEF_MAX_CAPTURERS() -> usize { crate::ai::knobs::z(141, 2) }
 /// Unwalled city HP ceiling under which 1–2 adjacent melee capturers also
 /// trigger focus-fire relief for defending shooters.
-const BREACH_RELIEF_UNWALLED_HP: i32 = 120;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_RELIEF_UNWALLED_HP() -> i32 { crate::ai::knobs::i(144, 120) }
 /// Maximum remaining wall HP for one-turn wall-collapse breach focus-fire:
 /// catches the city's final strike turn before walls drop `35 -> 0` without
 /// pulling fire off siege engines on healthy 50–200 HP walls.
-const BREACH_RELIEF_ONE_TURN_WALL_HP: i32 = 40;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_RELIEF_ONE_TURN_WALL_HP() -> i32 { crate::ai::knobs::i(143, 40) }
 /// Maximum strength deficit below city combat strength for an adjacent melee
 /// unit to count as a serious breach capturer while `city.hp > 40` (ignores
 /// hopelessly obsolete Ancient Warriors standing beside Industrial cities).
-const BREACH_RELIEF_MAX_STRENGTH_GAP: f64 = 25.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BREACH_RELIEF_MAX_STRENGTH_GAP() -> f64 { crate::ai::knobs::f(142, 25.0) }
 
 /// What a post is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -375,7 +411,7 @@ fn river_defence_against(g: &Game, threat: &Threat, tile: Pos) -> f64 {
     }
     if g.wdist(threat.pos, tile) == 1 {
         return if g.map.has_river_edge(threat.pos, tile) {
-            super::napoleon_maxims::RIVER_CROSSING_DEFENCE
+            super::napoleon_maxims::RIVER_CROSSING_DEFENCE()
         } else {
             0.0
         };
@@ -390,7 +426,7 @@ fn river_defence_against(g: &Game, threat: &Threat, tile: Pos) -> f64 {
         }
     }
     if has_adjacent_reach {
-        super::napoleon_maxims::RIVER_CROSSING_DEFENCE
+        super::napoleon_maxims::RIVER_CROSSING_DEFENCE()
     } else {
         0.0
     }
@@ -445,7 +481,7 @@ impl AdvancedAi {
     fn hold_threats(&self, g: &Game, pid: usize, at: Pos, all_reach: bool) -> Vec<Threat> {
         let coastal = city_is_coastal(g, at);
         let mut out = Vec::new();
-        for tile in g.wdisk(at, HOLD_ENEMY_RADIUS) {
+        for tile in g.wdisk(at, HOLD_ENEMY_RADIUS()) {
             for id in g.unit_ids_at(tile) {
                 let Some(enemy) = g.units.get(id) else {
                     continue;
@@ -546,7 +582,7 @@ impl AdvancedAi {
                 let odds = f64::from(strike_probability(&StrikeFeatures {
                     class: threat.class,
                     owner: threat.owner,
-                    hp: threat.hp.clamp(0, 100) as i16,
+                    hp: threat.hp.kclamp(0, 100) as i16,
                     home: threat.home,
                     edge: edge as f32,
                     targets: 1,
@@ -603,7 +639,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let nearest = g
-                    .wdisk(at, HOLD_ENEMY_RADIUS)
+                    .wdisk(at, HOLD_ENEMY_RADIUS())
                     .into_iter()
                     .filter(|tile| {
                         g.unit_ids_at(*tile).iter().any(|id| {
@@ -616,7 +652,7 @@ impl AdvancedAi {
                     })
                     .map(|tile| g.wdist(tile, at))
                     .min()
-                    .unwrap_or(HOLD_ENEMY_RADIUS + 1);
+                    .unwrap_or(HOLD_ENEMY_RADIUS() + 1);
                 Some((nearest, cid, at))
             })
             .collect();
@@ -790,7 +826,7 @@ impl AdvancedAi {
                 members.contains(uid)
                     || g.units
                         .get(uid)
-                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS)
+                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS())
             })
             .filter(|uid| self.hold_candidate(g, pid, *uid, claimed))
             .collect();
@@ -1009,7 +1045,7 @@ impl AdvancedAi {
                 shooters.join(", "),
                 marching.join(", "),
                 threats.len(),
-                HOLD_ENEMY_RADIUS);
+                HOLD_ENEMY_RADIUS());
         }
         for (uid, p) in posts {
             taken.insert(uid);
@@ -1042,7 +1078,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let threatened = g.wdisk(at, CENTRE_THREAT_REACH).into_iter().any(|tile| {
+        let threatened = g.wdisk(at, CENTRE_THREAT_REACH()).into_iter().any(|tile| {
             // A fresh city has no damage to reveal a threat. Keep it only
             // under immediate fire. A damaged city also watches the approach.
             g.unit_ids_at(tile).iter().any(|id| {
@@ -1056,7 +1092,7 @@ impl AdvancedAi {
                 spec.domain.as_deref() == Some("sea")
                     && spec.class == "military"
                     && g.is_at_war(pid, enemy.owner)
-                    && (city.hp < CITY_MAX_HP
+                    && (city.hp < CITY_MAX_HP()
                         || g.wdist(at, tile) <= g.unit_attack_range(*id).max(1))
                     && self.battlefront_unit_visible(g, pid, *id)
                     && (g.attack_reach(*id).binary_search(&at).is_ok()
@@ -1064,7 +1100,7 @@ impl AdvancedAi {
                         // centre is reason to stay even when the garrison's
                         // zone of control stops its last step. Mbamba was
                         // at 41 HP in 20261215T102448Z and gone next turn.
-                        || (city.hp <= CITY_MAX_HP / 2
+                        || (city.hp <= CITY_MAX_HP() / 2
                             && spec.is_melee_capable()
                             && g.threat_reach_arc(*id).iter().any(|p| {
                                 g.wdist(*p, at) == 1 && g.rules.is_water(&g.map.tiles[p])
@@ -1240,7 +1276,7 @@ impl AdvancedAi {
                 let beside = g.wdist(tile, centre) <= 1;
                 let is_breach_taker = breach_capturers.contains(&did);
                 let cripples_taker =
-                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP);
+                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP());
                 let breach_focus_wound = is_breach_taker && walls_doomed_or_down;
                 let wall_siege_kill =
                     city_has_walls && g.rules.units[g.units[&did].kind].siege && kills;
@@ -1330,7 +1366,7 @@ impl AdvancedAi {
                 let is_breach_taker = breach_capturers.contains(&did);
                 let hp_after = (target_hp - dealt).max(0.0);
                 let cripples_taker =
-                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP);
+                    is_breach_taker && !kills && hp_after <= f64::from(BREACH_CAPTURE_VIABLE_HP());
                 let breach_focus_wound = is_breach_taker && walls_doomed_or_down;
                 let wall_siege_kill = city_has_walls && target_spec.siege && kills;
                 let wall_siege_chip = city_has_walls && !walls_doomed_or_down && target_spec.siege;
@@ -1488,7 +1524,7 @@ fn post_death_chance_at_hp(
             let p = f64::from(strike_probability(&StrikeFeatures {
                 class: threat.class,
                 owner: threat.owner,
-                hp: threat.hp.clamp(0, 100) as i16,
+                hp: threat.hp.kclamp(0, 100) as i16,
                 home: threat.home,
                 edge: edge as f32,
                 targets: 1,
@@ -1577,16 +1613,16 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let at = g.cities[&cid].pos;
-                let near = self.capturer_within(g, pid, at, CENTRE_THREAT_REACH);
+                let near = self.capturer_within(g, pid, at, CENTRE_THREAT_REACH());
                 if !near
                     && !(board_rows.contains(&cid)
-                        && self.capturer_within(g, pid, at, HOLD_ENEMY_RADIUS))
+                        && self.capturer_within(g, pid, at, HOLD_ENEMY_RADIUS()))
                 {
                     return None;
                 }
-                let nearest = (1..=HOLD_ENEMY_RADIUS)
+                let nearest = (1..=HOLD_ENEMY_RADIUS())
                     .find(|radius| self.capturer_within(g, pid, at, *radius))
-                    .unwrap_or(HOLD_ENEMY_RADIUS + 1);
+                    .unwrap_or(HOLD_ENEMY_RADIUS() + 1);
                 Some((nearest, cid, at))
             })
             .collect();
@@ -1627,10 +1663,10 @@ impl AdvancedAi {
                 let unit_dist = g.units.get(&uid).map(|unit| g.wdist(unit.pos, at));
                 let near = if sea_only {
                     unit_dist.is_some_and(|dist| {
-                        dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS)
+                        dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS())
                     })
                 } else {
-                    members.contains(&uid) || unit_dist.is_some_and(|dist| dist <= HOLD_RADIUS)
+                    members.contains(&uid) || unit_dist.is_some_and(|dist| dist <= HOLD_RADIUS())
                 };
                 if near
                     && self.hold_candidate(g, pid, uid, &none)
@@ -1731,7 +1767,7 @@ impl AdvancedAi {
             .filter(|threat| threat_strikes(g, threat, at).is_some())
             .map(|threat| expected_damage(threat.attack, defence))
             .sum();
-        CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
+        CAPTURE_TURNS() * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
     /// Whether walls are already thin/breached (`wall_hp <= 25`) or two turns
@@ -1742,7 +1778,7 @@ impl AdvancedAi {
     /// full-ring last stand before the city can actually fall.
     fn full_ring_last_stand_justified(g: &Game, cid: u32, at: Pos, threats: &[Threat]) -> bool {
         let city = &g.cities[&cid];
-        if city.wall_hp <= BREACH_RELIEF_WALL_HP {
+        if city.wall_hp <= BREACH_RELIEF_WALL_HP() {
             return true;
         }
         let defence = g.city_strength(cid);
@@ -1751,7 +1787,7 @@ impl AdvancedAi {
             .filter(|threat| threat.capturer && threat_strikes(g, threat, at).is_some())
             .map(|threat| expected_damage(threat.attack, defence))
             .sum();
-        CAPTURE_TURNS * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
+        CAPTURE_TURNS() * per_turn >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
     /// Version two: whether a walled city's outer defense is breach-imminent
@@ -1785,8 +1821,8 @@ impl AdvancedAi {
         if city.wall_hp <= 0 {
             return city.hp <= 170;
         }
-        let wall_thin = city.wall_hp <= BREACH_STATIC_WALL_HP
-            || city.wall_hp.saturating_mul(BREACH_STATIC_WALL_RATIO_DEN) <= max_wall_hp;
+        let wall_thin = city.wall_hp <= BREACH_STATIC_WALL_HP()
+            || city.wall_hp.saturating_mul(BREACH_STATIC_WALL_RATIO_DEN()) <= max_wall_hp;
         if (city.wall_hp <= 25 && city.hp <= 170) || (wall_thin && city.hp <= 150) {
             return true;
         }
@@ -1846,10 +1882,10 @@ impl AdvancedAi {
         }
         let one_turn_wall_drop = wall_dmg_per_turn >= f64::from(city.wall_hp);
         let two_turn_wall_drop = city.wall_hp < max_wall_hp
-            && (city.wall_hp <= BREACH_WALL_HP_CEILING
+            && (city.wall_hp <= BREACH_WALL_HP_CEILING()
                 || city.wall_hp.saturating_mul(5) <= max_wall_hp.saturating_mul(3))
-            && CAPTURE_TURNS * wall_dmg_per_turn >= f64::from(city.wall_hp);
-        let tower_breach = CAPTURE_TURNS * tower_city_dmg_per_turn >= f64::from(city.hp.max(0));
+            && CAPTURE_TURNS() * wall_dmg_per_turn >= f64::from(city.wall_hp);
+        let tower_breach = CAPTURE_TURNS() * tower_city_dmg_per_turn >= f64::from(city.hp.max(0));
         one_turn_wall_drop || two_turn_wall_drop || tower_breach
     }
 
@@ -1897,12 +1933,12 @@ impl AdvancedAi {
                     continue;
                 }
                 if city.hp > 40
-                    && g.unit_strength(enemy, false) + BREACH_RELIEF_MAX_STRENGTH_GAP < city_cs
+                    && g.unit_strength(enemy, false) + BREACH_RELIEF_MAX_STRENGTH_GAP() < city_cs
                 {
                     continue;
                 }
                 capturers.insert(*id);
-                if capturers.len() > BREACH_RELIEF_MAX_CAPTURERS {
+                if capturers.len() > BREACH_RELIEF_MAX_CAPTURERS() {
                     return (false, BTreeSet::new());
                 }
             }
@@ -1912,14 +1948,14 @@ impl AdvancedAi {
         }
         let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
         if max_wall_hp > 0 {
-            if city.wall_hp <= BREACH_RELIEF_WALL_HP {
+            if city.wall_hp <= BREACH_RELIEF_WALL_HP() {
                 return (true, capturers);
             }
             // Ahead of `wall_hp <= 25`, shift fire only when walls are thin
             // (`<= 40`) and visible besiegers will drop them to 0 on the very
             // next enemy turn (catching the city's final city strike!), or when
             // a Siege Tower is actively bypassing walls onto a hurt city.
-            if city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP || city.hp <= 150 {
+            if city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP() || city.hp <= 150 {
                 let threats = self.hold_threats(g, pid, at, true);
                 let mut wall_dmg_per_turn = 0.0;
                 let mut tower_city_dmg = 0.0;
@@ -1948,17 +1984,17 @@ impl AdvancedAi {
                         }
                     }
                 }
-                let one_turn_wall_drop = city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP
+                let one_turn_wall_drop = city.wall_hp <= BREACH_RELIEF_ONE_TURN_WALL_HP()
                     && wall_dmg_per_turn >= f64::from(city.wall_hp);
                 let tower_imminent =
-                    tower_city_dmg > 0.0 && CAPTURE_TURNS * tower_city_dmg >= f64::from(city.hp);
+                    tower_city_dmg > 0.0 && CAPTURE_TURNS() * tower_city_dmg >= f64::from(city.hp);
                 if one_turn_wall_drop || tower_imminent {
                     return (true, capturers);
                 }
             }
             return (false, BTreeSet::new());
         }
-        if city.hp <= BREACH_RELIEF_UNWALLED_HP {
+        if city.hp <= BREACH_RELIEF_UNWALLED_HP() {
             (true, capturers)
         } else {
             (false, BTreeSet::new())
@@ -2012,8 +2048,8 @@ impl AdvancedAi {
                     let dealt = (hp_before - left).max(0);
                     if dealt <= 0 {
                         0.0
-                    } else if left <= BREACH_CAPTURE_VIABLE_HP {
-                        340.0 + f64::from(BREACH_CAPTURE_VIABLE_HP - left) * 4.0
+                    } else if left <= BREACH_CAPTURE_VIABLE_HP() {
+                        340.0 + f64::from(BREACH_CAPTURE_VIABLE_HP() - left) * 4.0
                     } else {
                         180.0 + f64::from((100 - left).max(0)) * 1.5
                     }
@@ -2064,7 +2100,7 @@ impl AdvancedAi {
                 members.contains(uid)
                     || g.units
                         .get(uid)
-                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS)
+                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS())
             })
             .filter(|uid| self.hold_candidate(g, pid, *uid, claimed))
             .filter(|uid| !Self::guards_a_civilian(g, pid, *uid))
@@ -2103,14 +2139,14 @@ impl AdvancedAi {
         let ours = candidates.iter().map(strongest).fold(0.0, f64::max);
         let theirs = threats
             .iter()
-            .filter(|threat| g.wdist(threat.pos, at) <= OUTCLASSED_RADIUS)
+            .filter(|threat| g.wdist(threat.pos, at) <= OUTCLASSED_RADIUS())
             .map(|threat| threat.attack)
             .fold(0.0, f64::max);
-        let outclassed = theirs >= ours + OUTCLASSED_EDGE;
+        let outclassed = theirs >= ours + OUTCLASSED_EDGE();
         let limit = if outclassed {
-            OUTCLASSED_RING_DEATH_LIMIT
+            OUTCLASSED_RING_DEATH_LIMIT()
         } else {
-            RING_DEATH_LIMIT
+            RING_DEATH_LIMIT()
         };
         let mut full_ring = false;
 
@@ -2249,7 +2285,7 @@ impl AdvancedAi {
                     if !candidates.contains(&holder) || posted.contains(&holder) {
                         blocked += 1;
                     } else if ring_rank(g, holder).is_some()
-                        && g.units[&holder].hp >= BREACH_BLOCKER_MIN_HP
+                        && g.units[&holder].hp >= BREACH_BLOCKER_MIN_HP()
                         && post_death_chance(g, holder, tile, &threats) < limit
                     {
                         blocked += 1;
@@ -2307,7 +2343,7 @@ impl AdvancedAi {
                     {
                         if g.wdist(tile, facing.pos) == 1 && g.map.has_river_edge(tile, facing.pos)
                         {
-                            tile_def += super::napoleon_maxims::RIVER_CROSSING_DEFENCE;
+                            tile_def += super::napoleon_maxims::RIVER_CROSSING_DEFENCE();
                         }
                     }
                     let tile_def_tenths = (tile_def * 10.0).round() as i64;
@@ -2319,7 +2355,7 @@ impl AdvancedAi {
                             continue;
                         };
                         let unit = &g.units[&uid];
-                        if unit.hp < BREACH_BLOCKER_MIN_HP
+                        if unit.hp < BREACH_BLOCKER_MIN_HP()
                             || !open_for(g, pid, uid, tile)
                             || !can_reach(g, uid, tile)
                         {

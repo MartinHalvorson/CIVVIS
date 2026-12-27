@@ -41,15 +41,21 @@ use crate::name::Name;
 
 /// Most turns of research the war allows Castles. Covers the 5-7 turns of the
 /// slower traced seats (48 and 29 Science a turn).
-const DUEL_WAR_CASTLE_RESEARCH_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_WAR_CASTLE_RESEARCH_TURNS() -> f64 { crate::ai::knobs::f(525, 8.0) }
 
 /// Most turns the capital may need to build the Medieval Walls after; the cap
 /// `war-front-walls-climb-the-tiers` builds under.
-const DUEL_WAR_CASTLE_BUILD_TURNS: f64 = 8.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_WAR_CASTLE_BUILD_TURNS() -> f64 { crate::ai::knobs::f(523, 8.0) }
 
 /// The rival's observed power, as a share of ours, at which the war calls for
 /// the tier. Every traced Deity war stood at 4.2-8.1.
-const DUEL_WAR_CASTLE_POWER_RATIO: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn DUEL_WAR_CASTLE_POWER_RATIO() -> f64 { crate::ai::knobs::f(524, 1.0) }
 
 impl AdvancedAi {
     /// The research and build limits for Castles while the war calls for it,
@@ -77,8 +83,8 @@ impl AdvancedAi {
         (ours.is_finite()
             && theirs.is_finite()
             && ours > 0.0
-            && theirs >= DUEL_WAR_CASTLE_POWER_RATIO * ours)
-            .then_some((DUEL_WAR_CASTLE_RESEARCH_TURNS, DUEL_WAR_CASTLE_BUILD_TURNS))
+            && theirs >= DUEL_WAR_CASTLE_POWER_RATIO() * ours)
+            .then_some((DUEL_WAR_CASTLE_RESEARCH_TURNS(), DUEL_WAR_CASTLE_BUILD_TURNS()))
     }
 }
 

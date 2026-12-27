@@ -756,9 +756,9 @@ impl AdvancedAi {
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(VictoryTarget::Science));
         let window = if behind || science_tier3 {
-            GOVERNMENT_LADDER_BEHIND_WINDOW
+            GOVERNMENT_LADDER_BEHIND_WINDOW()
         } else {
-            GOVERNMENT_LADDER_WINDOW
+            GOVERNMENT_LADDER_WINDOW()
         };
         if g.turn as f64 > g.max_turns.max(1) as f64 * window {
             return None;
@@ -907,7 +907,7 @@ impl AdvancedAi {
             .sum::<f64>()
             .max(1.0);
         let value_floor =
-            self.tech_value(g, pid, ordinary, strategy) * BOOSTED_BARGAIN_V2_VALUE_FLOOR;
+            self.tech_value(g, pid, ordinary, strategy) * BOOSTED_BARGAIN_V2_VALUE_FLOOR();
         available
             .iter()
             .cloned()
@@ -915,7 +915,7 @@ impl AdvancedAi {
             .filter_map(|tech| {
                 let remaining =
                     g.tech_cost(tech.as_str()) * (1.0 - Self::boost_frac(g, &tech, true));
-                (remaining <= science * BOOSTED_BARGAIN_V2_TURNS
+                (remaining <= science * BOOSTED_BARGAIN_V2_TURNS()
                     && self.tech_value(g, pid, &tech, strategy) + f64::EPSILON >= value_floor)
                     .then(|| (self.tech_value(g, pid, &tech, strategy), remaining, tech))
             })

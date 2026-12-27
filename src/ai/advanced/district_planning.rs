@@ -50,59 +50,89 @@ use std::collections::BTreeMap;
 /// A purchased site must carry at least this much raw adjacency — Gold buys
 /// ground for very valuable districts only, and plots at or above this bar
 /// are under a few percent of any map.
-pub(super) const PLAN_BUY_MIN_ADJACENCY: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_BUY_MIN_ADJACENCY() -> f64 { crate::ai::knobs::f(1202, 3.0) }
 /// …and beat the best owned site for the same district by at least this
 /// much raw adjacency, so a near-equal owned plot is used instead of Gold.
-pub(super) const PLAN_BUY_MIN_EDGE: f64 = 2.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_BUY_MIN_EDGE() -> f64 { crate::ai::knobs::f(1203, 2.0) }
 /// `districts-price-the-improvement`: how much raw district yield a clean
 /// site may give up against the bulldozing one it replaces — a Farm or Mine
 /// pays about one yield a turn for the rest of the game, and its builder
 /// charge besides. Industrial Zones and Campuses (Seowons) get none: their
 /// adjacency compounds with every building in them (a peaceful paired read
 /// at the Deity seat read production at t100 −4.6 with a flat 1.0).
-pub(super) const RESITE_ADJACENCY_SLACK: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn RESITE_ADJACENCY_SLACK() -> f64 { crate::ai::knobs::f(1378, 1.0) }
 /// The floor every Gold purchase in `advanced_gold_spending` clears.
-pub(super) const PLAN_BUY_SCORE_FLOOR: f64 = 120.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_BUY_SCORE_FLOOR() -> f64 { crate::ai::knobs::f(1204, 120.0) }
 /// The share of the district's production value a plot purchase may claim —
 /// the discount `gold_plot_score` applies to a site a plot exposes.
-pub(super) const PLAN_BUY_SITE_SHARE: f64 = 0.35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_BUY_SITE_SHARE() -> f64 { crate::ai::knobs::f(1205, 0.35) }
 /// Score charged per Gold of plot price, matching the shipped plot scorer.
-pub(super) const PLAN_BUY_COST_CHARGE: f64 = 0.70;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_BUY_COST_CHARGE() -> f64 { crate::ai::knobs::f(1201, 0.70) }
 /// How strongly an unowned plot's price counts against it while plots are
 /// being assigned (lane yield-points per Gold): enough that free ground
 /// wins a near-tie, small enough that a real adjacency edge survives.
-pub(super) const PLAN_PURCHASE_WEIGHT: f64 = 0.04;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn PLAN_PURCHASE_WEIGHT() -> f64 { crate::ai::knobs::f(1212, 0.04) }
 
 /// A standing Industrial Zone is not enough: its productive adjacency is
 /// often deliberately created by an Aqueduct, Dam, or Canal.  This is the
 /// lane-priced marginal yield at a Zone site after a support district is
 /// reserved. It keeps a zero-yield Aqueduct from being treated as a filler
 /// when it is actually the first half of a +2/+4 cluster.
-const PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER: f64 = 1.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER() -> f64 { crate::ai::knobs::f(1209, 1.0) }
 /// The standing-city planner must carry an Industrial Zone even on lanes
 /// whose settlement wishlist is dominated by another district.  Production
 /// is the common input to every lane; this small foundation value breaks a
 /// tie against an otherwise equivalent generic district without displacing a
 /// strong Campus site.
-const PLAN_INDUSTRIAL_FOUNDATION_VALUE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_INDUSTRIAL_FOUNDATION_VALUE() -> f64 { crate::ai::knobs::f(1208, 0.75) }
 
 /// Final (turn-normalized) score floors applied after the ordinary production
 /// evaluator.  They order a safe, idle city through its coordinated plan:
 /// Campus first, the Industrial Zone's legal support before the Zone, then
 /// the remaining core.  Emergency production remains much larger than these
 /// floors and is never displaced by this helper.
-const PLAN_CAMPUS_SCORE_FLOOR: f64 = 90.0;
-const PLAN_INDUSTRIAL_SUPPORT_SCORE_FLOOR: f64 = 84.0;
-const PLAN_INDUSTRIAL_ZONE_SCORE_FLOOR: f64 = 78.0;
-const PLAN_CORE_SCORE_FLOOR: f64 = 66.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_CAMPUS_SCORE_FLOOR() -> f64 { crate::ai::knobs::f(1206, 90.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_INDUSTRIAL_SUPPORT_SCORE_FLOOR() -> f64 { crate::ai::knobs::f(1210, 84.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_INDUSTRIAL_ZONE_SCORE_FLOOR() -> f64 { crate::ai::knobs::f(1211, 78.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_CORE_SCORE_FLOOR() -> f64 { crate::ai::knobs::f(1207, 66.0) }
 /// A low-priority specialty district must not consume the last slot that the
 /// coordinated core has already reserved.  This is a refusal sentinel in the
 /// same scale as the production picker, not merely a small preference.
-const PLAN_RESERVED_SPECIALTY_VETO: f64 = -10_000.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_RESERVED_SPECIALTY_VETO() -> f64 { crate::ai::knobs::f(1213, -10_000.0) }
 /// A serious Amenity collapse is a real exception to a development layout.
 /// A city one or two Amenities short keeps its Campus/Industrial slots; a
 /// city at this deficit may still take an Entertainment Complex to recover.
-const PLAN_SEVERE_AMENITY_DEFICIT: i64 = -3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn PLAN_SEVERE_AMENITY_DEFICIT() -> i64 { crate::ai::knobs::i6(1214, -3) }
 
 /// Core districts score their direct lane output. Industrial support scores
 /// the Zone adjacency it creates; the Hansa's Commercial Hub is a partner of
@@ -234,7 +264,7 @@ impl AdvancedAi {
             if self.encampment_seal_bonus(g, pid, g.district_family(district).as_str(), pos) > 0.0 {
                 continue;
             }
-            let slack = RESITE_ADJACENCY_SLACK;
+            let slack = RESITE_ADJACENCY_SLACK();
             // Undo the placement on the board, then read the clean sites
             // with the foundation gone.
             let restore = |g: &mut Game, improvement, feature, pillaged| {
@@ -848,7 +878,7 @@ impl AdvancedAi {
                 .owned_tiles
                 .pop();
         }
-        best_delta * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
+        best_delta * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER()
     }
 
     /// The plan is a small, private construction board.  It places one
@@ -1038,14 +1068,14 @@ impl AdvancedAi {
                         0.0
                     };
                     let industrial_foundation = if requested.family == industrial_zone {
-                        PLAN_INDUSTRIAL_FOUNDATION_VALUE
+                        PLAN_INDUSTRIAL_FOUNDATION_VALUE()
                     } else {
                         0.0
                     };
                     let score =
                         requested.weight * (lane - lost) + support_value + industrial_foundation
                             - self.seowon_site_loss_value(board, pid, variant, pos, plan.strategy)
-                            - price.unwrap_or(0.0) * PLAN_PURCHASE_WEIGHT;
+                            - price.unwrap_or(0.0) * PLAN_PURCHASE_WEIGHT();
                     let replace =
                         best.as_ref()
                             .is_none_or(|(old_index, _, old_pos, old_score, _)| {
@@ -1256,7 +1286,7 @@ impl AdvancedAi {
             // The economic floor must not spend the air plan's reserved
             // last slot after production_value has already refused it.
             if self.air_surge_reserves_field_slot(g, city.owner, cid, item) {
-                *score = PLAN_RESERVED_SPECIALTY_VETO;
+                *score = PLAN_RESERVED_SPECIALTY_VETO();
                 continue;
             }
             let family = g.district_family(*district);
@@ -1269,13 +1299,13 @@ impl AdvancedAi {
             });
             if let Some(row) = row {
                 let floor = if family == crate::name!("campus") {
-                    PLAN_CAMPUS_SCORE_FLOOR
+                    PLAN_CAMPUS_SCORE_FLOOR()
                 } else if row.support {
-                    PLAN_INDUSTRIAL_SUPPORT_SCORE_FLOOR
+                    PLAN_INDUSTRIAL_SUPPORT_SCORE_FLOOR()
                 } else if family == crate::name!("industrial_zone") {
-                    PLAN_INDUSTRIAL_ZONE_SCORE_FLOOR
+                    PLAN_INDUSTRIAL_ZONE_SCORE_FLOOR()
                 } else {
-                    PLAN_CORE_SCORE_FLOOR
+                    PLAN_CORE_SCORE_FLOOR()
                 };
                 // The family floor protects the type of infrastructure; this
                 // tiny offset protects the sequence among equal types. It is
@@ -1297,9 +1327,9 @@ impl AdvancedAi {
             if reserve_specialty_slots
                 && g.rules.districts[*district].specialty
                 && !tactical_family
-                && g.city_amenity_surplus(city) > PLAN_SEVERE_AMENITY_DEFICIT
+                && g.city_amenity_surplus(city) > PLAN_SEVERE_AMENITY_DEFICIT()
             {
-                *score = PLAN_RESERVED_SPECIALTY_VETO;
+                *score = PLAN_RESERVED_SPECIALTY_VETO();
             }
         }
     }
@@ -1342,7 +1372,7 @@ impl AdvancedAi {
         }
         let row = &planned[row_index];
         let variant = row.district;
-        let (min_adjacency, min_edge) = (PLAN_BUY_MIN_ADJACENCY, PLAN_BUY_MIN_EDGE);
+        let (min_adjacency, min_edge) = (PLAN_BUY_MIN_ADJACENCY(), PLAN_BUY_MIN_EDGE());
         let here = g
             .district_adjacency_assuming(variant, pos, None, None)
             .total();
@@ -1387,7 +1417,7 @@ impl AdvancedAi {
         let production = g.city_yields(city).production.max(1.0);
         let turns = g.item_remaining_cost_for_city(pid, city, &item) / production;
         let positional = (unlocked - already) * (7.0 + turns.max(1.0));
-        let score = PLAN_BUY_SITE_SHARE * positional - PLAN_BUY_COST_CHARGE * cost;
-        (score >= PLAN_BUY_SCORE_FLOOR).then_some(score)
+        let score = PLAN_BUY_SITE_SHARE() * positional - PLAN_BUY_COST_CHARGE() * cost;
+        (score >= PLAN_BUY_SCORE_FLOOR()).then_some(score)
     }
 }

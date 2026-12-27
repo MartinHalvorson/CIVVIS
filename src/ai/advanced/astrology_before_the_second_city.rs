@@ -72,7 +72,7 @@ impl AdvancedAi {
     pub(super) fn astrology_before_the_second_city_due(&self, g: &Game, pid: usize) -> bool {
         if !self.astrology_before_the_second_city
             || g.player_city_ids(pid).len() != 1
-            || g.players[pid].techs.len() < PROPHET_RACE_OPENING_TECHS
+            || g.players[pid].techs.len() < PROPHET_RACE_OPENING_TECHS()
             || g.players[pid].techs.contains(&crate::name!("astrology"))
         {
             return false;

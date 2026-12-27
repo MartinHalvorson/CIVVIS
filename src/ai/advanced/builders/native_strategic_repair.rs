@@ -2,9 +2,15 @@
 
 use super::*;
 
-const REPAIR_DISTANCE: i32 = 4;
-const WALK_STEPS: usize = 4;
-const WALK_TURNS: u32 = 1;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn REPAIR_DISTANCE() -> i32 { crate::ai::knobs::i(1369, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALK_STEPS() -> usize { crate::ai::knobs::z(1807, 4) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn WALK_TURNS() -> u32 { crate::ai::knobs::u(1808, 1) }
 
 impl AdvancedAi {
     fn native_war_has_low_army_supply(g: &Game, pid: usize, resource: Name) -> bool {
@@ -77,7 +83,7 @@ impl AdvancedAi {
         pid: usize,
         pos: Pos,
     ) -> Option<(u32, usize, u32)> {
-        let reach = self.barbarian_reach(g, pid, pos, civilian_safety::REACH_SCAN_RADIUS);
+        let reach = self.barbarian_reach(g, pid, pos, civilian_safety::REACH_SCAN_RADIUS());
         let shown_hostiles: Vec<_> = g
             .units
             .values()
@@ -115,7 +121,7 @@ impl AdvancedAi {
                     || u.charges <= 0
                     || u.linked_to.is_some()
                     || self.builder_support.contains_key(&u.id)
-                    || g.wdist_capped(u.pos, pos, REPAIR_DISTANCE) > REPAIR_DISTANCE
+                    || g.wdist_capped(u.pos, pos, REPAIR_DISTANCE()) > REPAIR_DISTANCE()
                     || !safe_land(u.id, u.pos)
                     || !safe_land(u.id, pos)
                 {
@@ -127,8 +133,8 @@ impl AdvancedAi {
                 let path = g.route_preview(u.id, pos)?;
                 let &(end, arrival) = path.last()?;
                 (end == pos
-                    && arrival <= WALK_TURNS
-                    && path.len() <= WALK_STEPS
+                    && arrival <= WALK_TURNS()
+                    && path.len() <= WALK_STEPS()
                     && path.iter().all(|&(step, _)| safe_land(u.id, step)))
                 .then_some((arrival, path.len(), u.id))
             })
@@ -165,7 +171,7 @@ impl AdvancedAi {
         }
         let current = g.units.get(&uid)?.pos;
         let (_, _, pos, resource) = g
-            .wdisk(current, REPAIR_DISTANCE)
+            .wdisk(current, REPAIR_DISTANCE())
             .into_iter()
             .filter_map(|pos| {
                 let tile = g.map.get(pos)?;
@@ -183,8 +189,8 @@ impl AdvancedAi {
                             && g.units.get(other).is_some_and(|unit| {
                                 unit.owner == pid
                                     && unit.kind == "builder"
-                                    && g.wdist_capped(unit.pos, pos, REPAIR_DISTANCE)
-                                        <= REPAIR_DISTANCE
+                                    && g.wdist_capped(unit.pos, pos, REPAIR_DISTANCE())
+                                        <= REPAIR_DISTANCE()
                             })
                     })
                     || !Self::native_war_has_low_army_supply(g, pid, resource)

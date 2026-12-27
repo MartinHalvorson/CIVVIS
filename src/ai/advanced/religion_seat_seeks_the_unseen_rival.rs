@@ -76,14 +76,20 @@ use super::religion_seat_charts_the_rivals::SCOUT_SHARE;
 /// How far from unattributed major ground the fog is read for the city that
 /// owns it: a tile is owned by a city at most a few rings away
 /// (`scout_distance::RIVAL_LEAD_RADIUS` reads the same three for a Scout).
-const BORDER_LEAD_RADIUS: i32 = 3;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn BORDER_LEAD_RADIUS() -> i32 { crate::ai::knobs::i(123, 3) }
 
 /// How far from the seeker the nearest fog is searched when the explorer's
 /// own pick has no route for it.
-const SEEK_RADIUS: i32 = 12;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEEK_RADIUS() -> i32 { crate::ai::knobs::i(1532, 12) }
 
 /// The fog tiles tried for a route in that search, nearest first.
-const SEEK_ROUTE_TRIES: usize = 8;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn SEEK_ROUTE_TRIES() -> usize { crate::ai::knobs::z(1533, 8) }
 
 impl AdvancedAi {
     /// Whether the gene acts for this seat: on, and
@@ -119,7 +125,7 @@ impl AdvancedAi {
                 && matches!(unit.kind.as_str(), "missionary" | "apostle")
                 && unit.charges > 0
                 && unit.religion.as_deref() == Some(religion)
-                && unit.hp > super::apostle_army::RETREAT_FLOOR
+                && unit.hp > super::apostle_army::RETREAT_FLOOR()
         }) && !self.keeps_its_last_charge(g, pid, uid)
     }
 
@@ -175,7 +181,7 @@ impl AdvancedAi {
         // of the corps for the rivals short of a charted majority, and never
         // the last spreader: a corps of one spreads.
         let seekers =
-            (unseen + located.min(corps.len() / SCOUT_SHARE)).min(corps.len().saturating_sub(1));
+            (unseen + located.min(corps.len() / SCOUT_SHARE())).min(corps.len().saturating_sub(1));
         corps
             .into_iter()
             .take(seekers)
@@ -202,7 +208,7 @@ impl AdvancedAi {
         let mut fog: Vec<(i32, Pos)> = g
             .unseen_major_borders
             .iter()
-            .flat_map(|border| g.wdisk(*border, BORDER_LEAD_RADIUS))
+            .flat_map(|border| g.wdisk(*border, BORDER_LEAD_RADIUS()))
             .filter(|position| considered.insert(*position))
             .filter(|position| {
                 *position != origin
@@ -259,7 +265,7 @@ impl AdvancedAi {
                     // can reach, then.
                     .or_else(|| {
                         let mut fog: Vec<(i32, Pos)> = g
-                            .wdisk(origin, SEEK_RADIUS)
+                            .wdisk(origin, SEEK_RADIUS())
                             .into_iter()
                             .filter(|position| {
                                 !g.players[pid].explored.contains(position)
@@ -273,7 +279,7 @@ impl AdvancedAi {
                             .filter(|position| {
                                 !Self::religious_tile_in_reach(g, pid, *position, &threats)
                             })
-                            .take(SEEK_ROUTE_TRIES)
+                            .take(SEEK_ROUTE_TRIES())
                             .find(|position| open(*position))
                     })
                     .map(|goal| (goal, false))

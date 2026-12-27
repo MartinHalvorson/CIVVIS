@@ -8,11 +8,21 @@ use super::*;
 const NEAR: i32 = 2;
 const APPROACH: i32 = 4;
 const GUARD: i32 = 3;
-const RAIDER_MIN_HP: i32 = 65;
-const RAIDER_MIN_STRENGTH: f64 = 65.0;
-const CITY_OVERMATCH: f64 = 12.0;
-const GUARD_TOLERANCE: f64 = 15.0;
-const MAX_TRAIN_TURNS: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAIDER_MIN_HP() -> i32 { crate::ai::knobs::i(1305, 65) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAIDER_MIN_STRENGTH() -> f64 { crate::ai::knobs::f(1306, 65.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CITY_OVERMATCH() -> f64 { crate::ai::knobs::f(299, 12.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn GUARD_TOLERANCE() -> f64 { crate::ai::knobs::f(782, 15.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn MAX_TRAIN_TURNS() -> f64 { crate::ai::knobs::f(999, 3.0) }
 
 fn land_line(spec: &crate::rules::UnitSpec) -> bool {
     spec.class == "military"
@@ -80,11 +90,11 @@ impl AdvancedAi {
         let barb = g.barb_pid?;
         let at = city.pos;
         let mut raiders = BTreeMap::<Pos, Vec<f64>>::new();
-        let minimum = RAIDER_MIN_STRENGTH.max(city_defense + CITY_OVERMATCH);
+        let minimum = RAIDER_MIN_STRENGTH().max(city_defense + CITY_OVERMATCH());
         for uid in g.player_unit_ids(barb) {
             let u = &g.units[&uid];
             if g.wdist_capped(u.pos, at, APPROACH) <= APPROACH
-                && u.hp >= RAIDER_MIN_HP
+                && u.hp >= RAIDER_MIN_HP()
                 && g.host_observed.contains(&u.pos)
                 && g.unit_visible_to(uid, pid)
                 && land_line(&g.rules.units[u.kind])
@@ -120,7 +130,7 @@ impl AdvancedAi {
                 for &uid in g.unit_ids_at(pos) {
                     let u = &g.units[&uid];
                     if u.owner == pid
-                        && u.hp >= RAIDER_MIN_HP
+                        && u.hp >= RAIDER_MIN_HP()
                         && land_line(&g.rules.units[u.kind])
                         && !g.is_embarked(u)
                     {
@@ -146,7 +156,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if !near || reachable < 2 || best_guard >= weakest - GUARD_TOLERANCE {
+        if !near || reachable < 2 || best_guard >= weakest - GUARD_TOLERANCE() {
             return None;
         }
 
@@ -155,7 +165,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(&unit, spec)| {
                 if !land_line(spec)
-                    || spec.strength < (city_defense - CITY_OVERMATCH).max(40.0)
+                    || spec.strength < (city_defense - CITY_OVERMATCH()).max(40.0)
                     || g.unit_is_obsolete(pid, unit)
                 {
                     return None;
@@ -164,7 +174,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= MAX_TRAIN_TURNS
+                    && turns <= MAX_TRAIN_TURNS()
                     && g.can_produce(pid, cid, &item))
                 .then_some((item, spec.strength, turns, unit))
             })

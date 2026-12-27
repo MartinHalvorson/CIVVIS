@@ -59,7 +59,9 @@ use super::*;
 
 /// Short of its site a Settler founds past a person only on ground worth
 /// this share of the site it was walking to.
-pub(crate) const FOUNDS_SHORT_SHARE: f64 = 0.75;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn FOUNDS_SHORT_SHARE() -> f64 { crate::ai::knobs::f(722, 0.75) }
 
 impl AdvancedAi {
     /// Whether a person plays `owner` and the gene reads its soldiers as able
@@ -141,7 +143,7 @@ impl AdvancedAi {
                 let spec = &g.rules.units[guard.kind];
                 guard.owner == pid
                     && guard.pos == mover_pos
-                    && guard.hp >= STACKED_GUARD_MIN_HP
+                    && guard.hp >= STACKED_GUARD_MIN_HP()
                     && spec.class == "military"
                     && spec.domain.as_deref() != Some("air")
                     // The naval layer protects the water leg only.
@@ -212,7 +214,7 @@ impl AdvancedAi {
                 * crate::game::expected_damage(attack, defense))
             .min(100.0);
         }
-        pressure < hp * super::settler_raiders::RAIDER_CITY_HP_MARGIN
+        pressure < hp * super::settler_raiders::RAIDER_CITY_HP_MARGIN()
     }
 
     /// The Settler's answer to a person's soldiers at peace, ahead of the
@@ -262,7 +264,7 @@ impl AdvancedAi {
             }
             if let Some(target) = target {
                 let aimed = self.settle_value(g, pid, target);
-                if aimed > 0.0 && worth < aimed * FOUNDS_SHORT_SHARE {
+                if aimed > 0.0 && worth < aimed * FOUNDS_SHORT_SHARE() {
                     return false;
                 }
             }

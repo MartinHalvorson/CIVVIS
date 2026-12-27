@@ -77,14 +77,14 @@ impl AdvancedAi {
         }
         let ours = g.military_power(pid);
         let theirs = self.steady_rival_power(g, rival).max(1.0);
-        let short = ours < one_war::DECLARATION_EDGE_RATIO * theirs;
+        let short = ours < one_war::DECLARATION_EDGE_RATIO() * theirs;
         if short {
             think!(self.journal(), Strategy, Detail,
                 "Science lane keeps the plan against a counter it cannot declare";
                 "science-lane-outlasts-the-futile-counter: {} races {} at {}%; our {ours:.0} \
                  against their {theirs:.0} steady is short of the {:.1}x a declaration needs",
                 g.players[rival].civ, pressure.strategy.as_str(), pressure.progress,
-                one_war::DECLARATION_EDGE_RATIO);
+                one_war::DECLARATION_EDGE_RATIO());
         }
         short
     }

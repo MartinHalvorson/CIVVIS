@@ -56,16 +56,26 @@ mod native_statue_screen;
 
 /// The watched major's power over ours at which the capital trains its own
 /// defender. The live games read 2.9-7.4x before the war.
-pub(crate) const WATCHED_CAPITAL_TRAIN_RATIO: f64 = 2.5;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn WATCHED_CAPITAL_TRAIN_RATIO() -> f64 { crate::ai::knobs::f(1855, 2.5) }
 
 /// A rifle-era or stronger attacker invalidates a screen of old bodies.
-const NATIVE_REARM_MIN_THREAT: f64 = 65.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_REARM_MIN_THREAT() -> f64 { crate::ai::knobs::f(1077, 65.0) }
 /// A contemporary body need not match the strongest attacker exactly.
-const NATIVE_REARM_STRENGTH_GAP: f64 = 15.0;
-const NATIVE_REARM_MAX_QUOTE: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_REARM_STRENGTH_GAP() -> f64 { crate::ai::knobs::f(1078, 15.0) }
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_REARM_MAX_QUOTE() -> f64 { crate::ai::knobs::f(1076, 3.0) }
 // Match the native wartime armour warning's observed power floor. At peace
 // also require two fast tanks, a currently hostile relationship, and dry land.
-const NATIVE_ARMOR_REARM_RATIO: f64 = 1.4;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn NATIVE_ARMOR_REARM_RATIO() -> f64 { crate::ai::knobs::f(1066, 1.4) }
 const NATIVE_ARMOR_REARM_DRY_STEPS: u8 = 7;
 
 impl AdvancedAi {
@@ -105,7 +115,7 @@ impl AdvancedAi {
         if !ours.is_finite()
             || ours <= 0.0
             || !ratio.is_finite()
-            || ratio < NATIVE_ARMOR_REARM_RATIO
+            || ratio < NATIVE_ARMOR_REARM_RATIO()
             || !city_strength.is_finite()
             || city_strength <= 0.0
         {
@@ -125,7 +135,7 @@ impl AdvancedAi {
                     && !g.is_embarked(u)
                     && spec.is_melee_capable()
                     && spec.promotion_class == "heavy_cavalry"
-                    && spec.strength >= NATIVE_REARM_MIN_THREAT
+                    && spec.strength >= NATIVE_REARM_MIN_THREAT()
                     && spec.moves >= 4.0
             })
             .filter_map(|unit| {
@@ -206,14 +216,14 @@ impl AdvancedAi {
         let watched = self
             .capital_watched_major_power(g, pid)
             .filter(|(rival, ratio)| {
-                *ratio >= WATCHED_CAPITAL_TRAIN_RATIO
+                *ratio >= WATCHED_CAPITAL_TRAIN_RATIO()
                     && Self::watched_capital_has_hostile_truce(g, pid, *rival)
             });
         let (rival, ratio, threat, armored) = if let Some((rival, ratio)) = watched {
             let Some(strength) = Self::capital_watch_seen(g, pid, at, CAPITAL_DOOR_TILES)
                 .filter(|unit| unit.owner == rival && unit.hp >= 65)
                 .filter_map(|unit| Self::watched_capital_line_strength(g, unit.kind))
-                .filter(|strength| *strength >= NATIVE_REARM_MIN_THREAT)
+                .filter(|strength| *strength >= NATIVE_REARM_MIN_THREAT())
                 .max_by(f64::total_cmp)
             else {
                 return false;
@@ -224,7 +234,7 @@ impl AdvancedAi {
         } else {
             return false;
         };
-        let minimum = threat - NATIVE_REARM_STRENGTH_GAP;
+        let minimum = threat - NATIVE_REARM_STRENGTH_GAP();
         let line_strength = |kind| {
             Self::watched_capital_line_strength(g, kind).map(|strength| {
                 // The anti-cavalry matchup adds 10 against these mounted
@@ -281,7 +291,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(capital, &item)?;
                 (turns.is_finite()
                     && turns > 0.0
-                    && turns <= NATIVE_REARM_MAX_QUOTE
+                    && turns <= NATIVE_REARM_MAX_QUOTE()
                     && g.can_produce(pid, capital, &item))
                 .then_some((unit, strength, turns))
             })
@@ -363,7 +373,7 @@ impl AdvancedAi {
         let Some((rival, ratio)) = self.capital_watched_major_power(g, pid) else {
             return;
         };
-        if ratio < WATCHED_CAPITAL_TRAIN_RATIO {
+        if ratio < WATCHED_CAPITAL_TRAIN_RATIO() {
             return;
         }
         let garrison = Self::capital_garrison(g, pid, capital);
@@ -387,7 +397,7 @@ impl AdvancedAi {
                 .unwrap_or(remaining / production);
             if remaining <= production + f64::EPSILON
                 || (matches!(head, Item::Unit { unit } if unit == "settler")
-                    && turns <= CAPITAL_WALLS_SETTLER_TURNS)
+                    && turns <= CAPITAL_WALLS_SETTLER_TURNS())
             {
                 return;
             }

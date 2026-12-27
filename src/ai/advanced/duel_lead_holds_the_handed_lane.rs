@@ -45,16 +45,18 @@ use super::*;
 
 /// The lead a handed duel lane must keep: a tenth over the one rival.
 /// 045702Z's two fallback readings stood at 1.18x and 1.17x.
-pub(super) const DUEL_HANDED_LANE_RELEASE_RATIO: f64 = 1.10;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn DUEL_HANDED_LANE_RELEASE_RATIO() -> f64 { crate::ai::knobs::f(513, 1.10) }
 
 impl AdvancedAi {
     /// The power ratio the duel hand-over asks for: the release bar while
     /// this gene holds a latched hand-over, the quarter's lead otherwise.
     pub(super) fn duel_hand_over_bar(&self) -> f64 {
         if self.duel_lead_holds_the_handed_lane && self.duel_lane_handed.get() {
-            DUEL_HANDED_LANE_RELEASE_RATIO
+            DUEL_HANDED_LANE_RELEASE_RATIO()
         } else {
-            DUEL_LEAD_POWER_RATIO
+            DUEL_LEAD_POWER_RATIO()
         }
     }
 

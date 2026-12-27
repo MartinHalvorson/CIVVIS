@@ -174,7 +174,7 @@ impl AdvancedAi {
             .map(|cid| &g.cities[cid])
             .find(|city| city.is_capital && city.original_owner == pid && city.queue.is_empty())?;
         if plan.threatened_city == Some(city.id)
-            || city.hp < super::CITY_MAX_HP
+            || city.hp < super::CITY_MAX_HP()
             || city.wall_hp < g.city_max_wall_hp(city)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
         {

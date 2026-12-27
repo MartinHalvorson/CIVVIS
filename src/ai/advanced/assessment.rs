@@ -232,7 +232,7 @@ impl AdvancedAi {
     ///
     /// See [`Self::elective_war_yields_to_a_lane`].
     pub(super) fn elective_war_yields(&self, g: &Game, pid: usize) -> bool {
-        self.elective_war_yields_to_a_lane && self.victory_focus(g, pid).progress >= LIVE_LANE_FLOOR
+        self.elective_war_yields_to_a_lane && self.victory_focus(g, pid).progress >= LIVE_LANE_FLOOR()
     }
 
     /// Whether `rival` has a city within the campaign planner's own reach of
@@ -285,7 +285,7 @@ impl AdvancedAi {
         let prior_wall_max = g.city_max_wall_hp(prior);
         if !g.is_at_war(pid, prior.owner)
             || !g.players[prior.owner].is_major()
-            || prior.hp < CITY_MAX_HP
+            || prior.hp < CITY_MAX_HP()
             || (prior_wall_max > 0 && prior.wall_hp < prior_wall_max)
         {
             return None;
@@ -293,7 +293,7 @@ impl AdvancedAi {
         let army = self.campaign_field_army(g, pid);
         let nearest = |pos| army.iter().map(|uid| g.wdist(g.units[uid].pos, pos)).min();
         let prior_distance = nearest(prior.pos)?;
-        if prior_distance <= SIEGE_COMMITMENT_REACH {
+        if prior_distance <= SIEGE_COMMITMENT_REACH() {
             return None;
         }
         let prior_value = self.campaign_city_value(g, pid, prior, strategy);
@@ -336,8 +336,8 @@ impl AdvancedAi {
                 let distance = nearest(city.pos)?;
                 let value = self.campaign_city_value(g, pid, city, strategy);
                 (distance <= DOMINATION_FIRST_CAPTURE_MARCH
-                    && prior_distance - distance >= STALE_DOMINATION_MARCH_GAIN
-                    && (march_stale || value + STALE_DOMINATION_VALUE_GAIN < prior_value))
+                    && prior_distance - distance >= STALE_DOMINATION_MARCH_GAIN()
+                    && (march_stale || value + STALE_DOMINATION_VALUE_GAIN() < prior_value))
                     .then_some((value, distance, city.id))
             })
             .min_by(|left, right| {
@@ -377,7 +377,7 @@ impl AdvancedAi {
             return false;
         };
         Self::capture_completes_domination(g, pid, city)
-            && g.military_power(pid) >= FINISHING_CAPITAL_POWER * g.military_power(owner).max(1.0)
+            && g.military_power(pid) >= FINISHING_CAPITAL_POWER() * g.military_power(owner).max(1.0)
             && g.player_city_ids(pid)
                 .iter()
                 .any(|ours| g.wdist(g.cities[ours].pos, capital.pos) <= FINISHING_CAPITAL_MARCH)

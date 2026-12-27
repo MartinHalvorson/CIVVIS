@@ -1,6 +1,8 @@
 //! Culture offense builds the Theater chain and opens tourism markets;
 //! defense refuses to finance a rival's finish and raises a reachable bar.
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item, QuickDeal};
 use crate::name::Name;
@@ -13,27 +15,37 @@ mod native_heritage;
 /// Recovery. Those postures are allowed to price defense and expansion first,
 /// but letting them erase the theater lane leaves the target with no new
 /// tourism sources to host its existing chain.
-const CULTURE_TARGETED_THEATER_POSTURE_BONUS: f64 = 850.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn CULTURE_TARGETED_THEATER_POSTURE_BONUS() -> f64 { crate::ai::knobs::f(394, 850.0) }
 
 /// Version one prepares at half the culture-victory bar. The Emperor ladder
 /// (`docs/civ6_ladder.json`) lost most of its games to a rival culture
 /// finish between turns 155 and 208, and one game with that defence in
 /// place still lost at t177: by the time a rival shows 50 percent the
 /// Theater chain, the policy cards and the trade denial all arrive late.
-pub(super) const CULTURE_THREAT_PRESSURE: i32 = 50;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_THREAT_PRESSURE() -> i32 { crate::ai::knobs::i(397, 50) }
 
 /// Earlier threshold for refusing Open Borders (+25% rival Tourism multiplier,
 /// `Base/Assets/Gameplay/Data/GlobalParameters.xml:575`) and World Congress
 /// `heritage_organization` Outcome B bans in Industrial+.
-pub(super) const CULTURE_OPEN_BORDERS_PRESSURE: i32 = 35;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_OPEN_BORDERS_PRESSURE() -> i32 { crate::ai::knobs::i(381, 35) }
 
 /// Minimum foreign tourists before Industrial+ tourism hygiene activates, so
 /// low-denominator early-game ratios (e.g. 5/14) never distort diplomacy.
-pub(super) const CULTURE_THREAT_MIN_TOURISTS: i64 = 25;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_THREAT_MIN_TOURISTS() -> i64 { crate::ai::knobs::i6(396, 25) }
 
 /// Proactive Atomic/Information `music_censorship` threshold when foreign
 /// civics (`cold_war`) are hidden.
-pub(super) const CULTURE_ATOMIC_CENSORSHIP_PRESSURE: i32 = 60;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn CULTURE_ATOMIC_CENSORSHIP_PRESSURE() -> i32 { crate::ai::knobs::i(367, 60) }
 
 impl AdvancedAi {
     /// After the core tourism technologies, Culture stops compulsory Campus
@@ -234,7 +246,7 @@ impl AdvancedAi {
     /// staycationer count. Halfway is a preparation threshold, not a forecast
     /// that the rival will win in a particular number of turns.
     pub(super) fn culture_trade_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE)
+        self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE())
     }
 
     /// Met, living, non-allied-team rivals at or above `CULTURE_OPEN_BORDERS_PRESSURE`
@@ -245,9 +257,9 @@ impl AdvancedAi {
         if g.world_era < 4 {
             return BTreeSet::new();
         }
-        self.culture_threats_at(g, pid, CULTURE_OPEN_BORDERS_PRESSURE)
+        self.culture_threats_at(g, pid, CULTURE_OPEN_BORDERS_PRESSURE())
             .into_iter()
-            .filter(|&rival| g.foreign_tourists(rival) >= CULTURE_THREAT_MIN_TOURISTS)
+            .filter(|&rival| g.foreign_tourists(rival) >= CULTURE_THREAT_MIN_TOURISTS())
             .collect()
     }
 
@@ -321,7 +333,7 @@ impl AdvancedAi {
                     .unwrap_or(1)
                     .max(1)
             });
-        let raw = (100 * foreign / bar).clamp(0, 100) as i32;
+        let raw = (100 * foreign / bar).kclamp(0, 100) as i32;
         self.engine_culture_pressure(g, target, raw) >= min_pressure
     }
 
@@ -332,8 +344,8 @@ impl AdvancedAi {
         target: usize,
     ) -> bool {
         g.world_era >= 4
-            && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
-            && self.is_culture_threat_at(g, pid, target, CULTURE_OPEN_BORDERS_PRESSURE)
+            && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS()
+            && self.is_culture_threat_at(g, pid, target, CULTURE_OPEN_BORDERS_PRESSURE())
     }
 
     /// Late tourism defense is useful even when someone else holds the
@@ -351,7 +363,7 @@ impl AdvancedAi {
                 rival != pid
                     && !g.same_team(pid, rival)
                     && g.has_met(pid, rival)
-                    && pressure >= CULTURE_THREAT_PRESSURE
+                    && pressure >= CULTURE_THREAT_PRESSURE()
             })
             .map(|(&rival, _)| rival)
             .collect();
@@ -375,8 +387,8 @@ impl AdvancedAi {
         // fewer than two cities are short on Amenities.
         let atomic_censorship = g.world_era >= 6
             && g.players[pid].civics.contains(&crate::name!("space_race"))
-            && (max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE
-                || (max_threat_pressure >= CULTURE_THREAT_PRESSURE
+            && (max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE()
+                || (max_threat_pressure >= CULTURE_THREAT_PRESSURE()
                     && !g.players[pid]
                         .policies
                         .contains(&crate::name!("international_space_agency"))
@@ -389,7 +401,7 @@ impl AdvancedAi {
                             < 2
                     }));
         if threats.iter().any(|rival| {
-            pressures.get(rival).copied().unwrap_or(0) >= CULTURE_THREAT_PRESSURE
+            pressures.get(rival).copied().unwrap_or(0) >= CULTURE_THREAT_PRESSURE()
                 && g.players[*rival].civics.contains(&crate::name!("cold_war"))
         }) || Self::culture_visible_band_threat(g, pid, &threats)
             || atomic_censorship
@@ -444,7 +456,7 @@ impl AdvancedAi {
                 *rival != pid
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
-                    && *pressure >= CULTURE_THREAT_PRESSURE
+                    && *pressure >= CULTURE_THREAT_PRESSURE()
             })
             .map(|(rival, pressure)| {
                 let bar = g
@@ -492,7 +504,7 @@ impl AdvancedAi {
                         == Some(VictoryTarget::Culture)
                         && strategy != GrandStrategy::Culture
                     {
-                        CULTURE_TARGETED_THEATER_POSTURE_BONUS
+                        CULTURE_TARGETED_THEATER_POSTURE_BONUS()
                     } else {
                         0.0
                     };
@@ -513,7 +525,7 @@ impl AdvancedAi {
                 let posture_bonus = if self.active_victory_target(g) == Some(VictoryTarget::Culture)
                     && strategy != GrandStrategy::Culture
                 {
-                    CULTURE_TARGETED_THEATER_POSTURE_BONUS
+                    CULTURE_TARGETED_THEATER_POSTURE_BONUS()
                 } else {
                     0.0
                 };
@@ -531,7 +543,7 @@ impl AdvancedAi {
             - turns)
             .max(0.0)
             / g.standard_duration(80).max(1) as f64)
-            .clamp(0.0, 1.0);
+            .kclamp(0.0, 1.0);
         let offense = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             || (self.active_victory_target(g).is_none() && strategy == GrandStrategy::Culture);
         let defense = if culture > 0.0 && turns <= g.standard_duration(30).max(1) as f64 {
@@ -582,10 +594,10 @@ impl AdvancedAi {
         // Alliance.
         if objective != GrandStrategy::Culture {
             return if g.world_era >= 4
-                && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
+                && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS()
                 && g.alliance_with(pid, target)
                     .is_none_or(|alliance| alliance.kind != "research")
-                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE)
+                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE())
             {
                 -75.0
             } else {
@@ -603,7 +615,7 @@ impl AdvancedAi {
             .max()
             .unwrap_or(1)
             .max(1) as f64;
-        let resistance = (g.domestic_tourists(target).max(0) as f64 / bar).clamp(0.0, 1.0);
+        let resistance = (g.domestic_tourists(target).max(0) as f64 / bar).kclamp(0.0, 1.0);
         let modifier = (25.0 + g.policy_effect(pid, "trade_partner_tourism_pct")).max(0.0);
         (12.0 + g.tourism_per_turn(pid).min(400.0) * modifier / 100.0) * (1.0 + resistance)
     }

@@ -22,6 +22,8 @@
 //! own fit was shown to carry to: any other game keeps the forecaster's own
 //! clocks (`fitted_for`).
 
+#[allow(unused_imports)]
+use crate::ai::knobs::KClamp as _;
 use super::clock_model::{
     CONQUEST_MODELS, CONQUEST_OF_THREE_MODELS, CONQUEST_OF_THREE_REACH, CONQUEST_OF_THREE_TABLES,
     CONQUEST_REACH, CONQUEST_TABLES, MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES,
@@ -43,11 +45,15 @@ use crate::shared_sort::SharedSort;
 
 /// Added to a clock before its logarithm is taken, so a road one turn from
 /// done and one three turns from done are not a world apart.
-pub(super) const LOG_OFFSET: f64 = 3.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(super) fn LOG_OFFSET() -> f64 { crate::ai::knobs::f(938, 3.0) }
 
 /// The speed the clocks are fitted in the turns of: a game of another speed
 /// is read in them (`stretch`), and told apart by its pace (`Seat::read`).
-const FITTED_TURN_LIMIT: f64 = 250.0;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn FITTED_TURN_LIMIT() -> f64 { crate::ai::knobs::f(707, 250.0) }
 
 /// The readings every regime ends with: the shape of the table the game is
 /// played at. The majors dealt, the logarithm of the game's turn limit
@@ -613,7 +619,7 @@ impl Model {
             .map(|(slot, reading)| {
                 let value = values.get(*reading).copied().unwrap_or(0.0);
                 let value = if value.is_finite() { value } else { 0.0 };
-                (value.clamp(self.low[slot], self.high[slot]) - self.mean[slot]) / self.scale[slot]
+                (value.kclamp(self.low[slot], self.high[slot]) - self.mean[slot]) / self.scale[slot]
             })
             .collect();
         let mut answer = self.bias;
@@ -632,24 +638,24 @@ impl Model {
 
     /// Turns left at the fitted speed.
     pub(super) fn turns(&self, values: &[f64]) -> f64 {
-        (libm::exp(self.log_turns(values).clamp(-8.0, 12.0)) - LOG_OFFSET).max(0.0)
+        (libm::exp(self.log_turns(values).kclamp(-8.0, 12.0)) - LOG_OFFSET()).max(0.0)
     }
 }
 
 /// How many of this game's turns pass for one turn of the fitted speed.
 fn stretch(g: &Game) -> f64 {
-    f64::from(g.game_speed.turn_limit()) / FITTED_TURN_LIMIT
+    f64::from(g.game_speed.turn_limit()) / FITTED_TURN_LIMIT()
 }
 
 /// A count of turns as a reading: at the fitted speed, on the scale the
 /// clocks are fitted on.
 fn turns_reading(g: &Game, turns: f64) -> f64 {
     let turns = if turns.is_finite() {
-        turns.clamp(0.0, MAX_CLOCK_TURNS)
+        turns.kclamp(0.0, MAX_CLOCK_TURNS())
     } else {
-        MAX_CLOCK_TURNS
+        MAX_CLOCK_TURNS()
     };
-    libm::log(turns / stretch(g) + LOG_OFFSET)
+    libm::log(turns / stretch(g) + LOG_OFFSET())
 }
 
 /// A count or a yield as a reading.
@@ -1065,7 +1071,7 @@ pub(super) fn holy_sites(g: &Game, pid: usize) -> usize {
 /// counts them.
 pub(super) fn visitor_rate(g: &Game, pid: usize, from: &[usize]) -> f64 {
     let tourism = g.tourism_per_turn(pid).max(0.0);
-    let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
+    let religious = g.religious_tourism_per_turn(pid).kclamp(0.0, tourism);
     from.iter()
         .map(|other| {
             (tourism - religious) * g.international_tourism_multiplier(pid, *other, false)
@@ -1273,7 +1279,7 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
 /// turn has banked `science * turn / (power + 1)`, so the power is read from
 /// what is known.
 fn science_growth(g: &Game, parts: &ScienceParts) -> f64 {
-    (parts.science * f64::from(g.turn) / parts.known.max(1.0) - 1.0).clamp(-1.0, 8.0)
+    (parts.science * f64::from(g.turn) / parts.known.max(1.0) - 1.0).kclamp(-1.0, 8.0)
 }
 
 /// The Science road of a rival a mirror has not met
@@ -1368,7 +1374,7 @@ fn culture_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
     let flat = if closing {
         gap / (rate - rise)
     } else {
-        MAX_CLOCK_TURNS
+        MAX_CLOCK_TURNS()
     };
     Some(Readings {
         regime: Regime::Culture,
@@ -1387,7 +1393,7 @@ fn culture_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
             f64::from(u8::from(closing)),
             // Visitors drawn at a rate that has risen as a power of the turn
             // number `rate * turn / (power + 1)`: the power, from the count.
-            (rate * f64::from(g.turn) / visitors.max(1.0) - 1.0).clamp(-1.0, 12.0),
+            (rate * f64::from(g.turn) / visitors.max(1.0) - 1.0).kclamp(-1.0, 12.0),
             size(g.tourism_per_turn(pid)),
             size(yields.culture),
             size(g.domestic_tourists(pid) as f64),
@@ -1569,8 +1575,8 @@ pub(super) fn through_line(g: &Game, target: VictoryTarget, turns: f64) -> f64 {
         .find(|(at, _)| Some(*at) == table)
         .and_then(|(_, lines)| lines.iter().find(|(road, _, _)| *road == target.as_str()))
         .map_or(turns, |&(_, bias, slope)| {
-            let log_turns = bias + slope * libm::log(turns + LOG_OFFSET);
-            (libm::exp(log_turns.clamp(-8.0, 12.0)) - LOG_OFFSET).max(0.0)
+            let log_turns = bias + slope * libm::log(turns + LOG_OFFSET());
+            (libm::exp(log_turns.kclamp(-8.0, 12.0)) - LOG_OFFSET()).max(0.0)
         })
 }
 

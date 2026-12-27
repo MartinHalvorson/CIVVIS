@@ -39,11 +39,15 @@ use super::*;
 
 /// The longest the claimed Granary may take, in standard turns (10 live turns
 /// at the seat's speed). 83% of the census's Granaries were within 8.
-pub(crate) const BOUND_GRANARY_MAX_STANDARD: u32 = 15;
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) fn BOUND_GRANARY_MAX_STANDARD() -> u32 { crate::ai::knobs::u(131, 15) }
 
 /// The Noviodunum Archer had four Online turns left before the Granary
 /// interrupted it. Protect the short finish, not a new training programme.
-const RAID_DEFENDER_MAX_STANDARD: u32 = 6;
+#[allow(non_snake_case)]
+#[inline(always)]
+fn RAID_DEFENDER_MAX_STANDARD() -> u32 { crate::ai::knobs::u(1312, 6) }
 
 impl AdvancedAi {
     /// Whether `cid` is housing-bound, unthreatened and short of a Granary it
@@ -73,7 +77,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &granary);
             remaining.max(0.0) / production.max(0.5)
         });
-        (turns <= g.standard_duration(BOUND_GRANARY_MAX_STANDARD) as f64)
+        (turns <= g.standard_duration(BOUND_GRANARY_MAX_STANDARD()) as f64)
             .then_some((granary, turns))
     }
 
@@ -175,7 +179,7 @@ impl AdvancedAi {
             .unwrap_or_else(|| remaining / g.city_yields(cid).production.max(0.5));
         if !turns.is_finite()
             || turns <= 0.0
-            || turns > g.standard_duration(RAID_DEFENDER_MAX_STANDARD) as f64
+            || turns > g.standard_duration(RAID_DEFENDER_MAX_STANDARD()) as f64
         {
             return false;
         }
@@ -280,7 +284,7 @@ impl AdvancedAi {
                         && {
                             let rem_turns = self.production_build_turns(g, pid, cid, item);
                             rem_turns.is_finite()
-                                && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+                                && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS()
                         };
                     if near_done_head
                         || (self.plays_planning_rules()
