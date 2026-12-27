@@ -6591,6 +6591,11 @@ pub struct AdvancedAi {
     /// leverage inside `advanced_envoys`. See
     /// `advanced/envoys_price_suzerain_and_industrial_payoffs.rs`. Opt-in.
     envoys_price_suzerain_and_industrial_payoffs: bool,
+    /// `faith-buys-valletta-jesuit-and-moksha`: spend surplus Faith on Moksha
+    /// `divine_architect` districts, Valletta city-center/defensive buildings,
+    /// and Jesuit Education / Worship buildings. See
+    /// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`. Opt-in.
+    faith_buys_valletta_jesuit_and_moksha: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -11885,6 +11890,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             envoys_price_suzerain_and_industrial_payoffs: false,
+            faith_buys_valletta_jesuit_and_moksha: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
