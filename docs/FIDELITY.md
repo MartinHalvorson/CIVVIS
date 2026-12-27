@@ -11505,6 +11505,23 @@ In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had t
 wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
 defence it had 16 right and now has 439; 171 of the others are 10 too low.
 
+## The units one starts with arm no city (2026-12-27)
+
+The game remembers a unit's Strength for its owner's cities in two places: where a unit is
+made for one, by a city or by a Great Person's gift (library `a2c6c8`), and where one is
+upgraded (`a2cc54`). A player's first units come another way, and so does a prisoner. The
+only soldier anyone starts with that is stronger than the 20 every civilization begins at is
+the Aztec Eagle Warrior (28):
+
+| First Aztec city up to turn 60, nobody inside, nothing stronger than an Archer besides | Banner below 21 | 21 or more |
+|---|---|---|
+| Only the first Eagle Warrior ever seen | 1,209 readings, 998 of them 13 | 4 |
+| Another one trained | 1 | 476 |
+
+That is 48 games. A Capital reads 13 with a Warrior's 20 and 21 with an Eagle Warrior's 28,
+less 10 and with 3 for the Palace; districts add to both. CIVVIS took every new unit, so an Aztec Capital stood at 21 from the
+first turn, 8 too strong. 🟡 That a prisoner arms no city is from the library alone.
+
 ## A unit upgraded at sea (2026-12-26)
 
 **A land unit can upgrade while it is embarked.** The host asks for friendly land or
