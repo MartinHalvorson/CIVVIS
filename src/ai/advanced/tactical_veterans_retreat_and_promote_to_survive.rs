@@ -76,7 +76,7 @@ impl AdvancedAi {
                         pid,
                         &Action::Promote {
                             unit: uid,
-                            promotion: Name::new(best_promo),
+                            promotion: best_promo,
                         },
                     )
                     .is_ok()
@@ -85,7 +85,7 @@ impl AdvancedAi {
                         promoted += 1;
                         think!(self.journal(), Military, Decision,
                             "Frontline emergency promotion ({}) heals unit {uid} from {hp} HP",
-                            crate::reasoning::plain(best_promo);
+                            crate::reasoning::plain(best_promo.as_str());
                             "tactical-veterans-retreat-and-promote-to-survive: danger {danger:.0} \
                              at {:?}",
                             pos;
