@@ -203,9 +203,7 @@ impl PantheonTileYields {
         } else if improvement == names.plantation {
             yields.culture += self.plantation_culture;
         }
-        let class = resource
-            .and_then(|resource| tables.resource_class.get(resource.id() as usize).copied())
-            .unwrap_or(0);
+        let class = tables.class_of(resource);
         // Religious Idols: a Mine over a bonus or luxury resource.
         if improvement == names.mine && (class == 1 || class == 2) {
             yields.faith += self.resource_mine_faith;
@@ -237,6 +235,8 @@ fn read_row<T: Default>(
 
 /// What the Governors established in a city add to its tiles.
 struct GovernorTileYields {
+    /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
+    strategic_resource_production: f64,
     unimproved_feature_gold: f64,
     renewable_gold: f64,
     /// Liang's, for the Fishery and the City Park.
@@ -657,6 +657,12 @@ impl Game {
         if is_coast_or_lake {
             yields.production += bonuses.auckland_production;
         }
+        if let Some(governor) = &bonuses.governor {
+            if governor.strategic_resource_production != 0.0 && tables.class_of(tile.resource) == 3
+            {
+                yields.production += governor.strategic_resource_production;
+            }
+        }
         if let Some(governor) = bonuses.governor.as_ref().filter(|_| !tile.pillaged) {
             if parks::is_unimproved(tile) && tile.feature.is_some() {
                 yields.gold += governor.unimproved_feature_gold;
@@ -814,6 +820,7 @@ impl Game {
         let governor = self.city_has_established_governor(pid, city.id).then(|| {
             let effect = |effect: Name| self.governor_effect(pid, city.id, effect);
             GovernorTileYields {
+                strategic_resource_production: effect(names.strategic_resource_production),
                 unimproved_feature_gold: effect(names.unimproved_feature_gold),
                 renewable_gold: effect(names.renewable_gold),
                 fishery: effect(names.fishery) > 0.0,

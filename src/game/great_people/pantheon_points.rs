@@ -1,21 +1,24 @@
 //! Great Person points a pantheon pays for a district or a building: Divine Spark,
-//! and the league's God of War (`BBG_WAR_AND_PLUNDER_*`).
+//! and the league's God of War (`BBG_WAR_AND_PLUNDER_*`). Before Gathering Storm
+//! Divine Spark asked for no Library and no Amphitheater.
 
 use super::*;
 
 /// One shipped row: 1 point of a class for each city that holds the district and,
 /// where the row names buildings, one of them.
 pub(super) struct PantheonPoints {
-    effect: &'static str,
+    effect: Name,
     pub(super) district: Name,
     pub(super) buildings: &'static [&'static str],
     /// As `gp_kind_slot` numbers the classes.
     pub(super) slot: usize,
 }
 
-const ROWS: [(&str, &str, &[&str], &str); 11] = [
+const ROWS: [(&str, &str, &[&str], &str); 13] = [
     ("library_gpp", "campus", &["library"], "scientist"),
     ("campus_gpp", "campus", &[], "scientist"),
+    ("holy_site_gpp", "holy_site", &[], "prophet"),
+    ("theater_square_gpp", "theater_square", &[], "writer"),
     ("district_gpp", "holy_site", &[], "prophet"),
     (
         "district_gpp",
@@ -52,11 +55,11 @@ const ROWS: [(&str, &str, &[&str], &str); 11] = [
     ),
 ];
 
-fn rows() -> &'static [PantheonPoints; 11] {
-    static TABLE: std::sync::OnceLock<[PantheonPoints; 11]> = std::sync::OnceLock::new();
+fn rows() -> &'static [PantheonPoints; 13] {
+    static TABLE: std::sync::OnceLock<[PantheonPoints; 13]> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         ROWS.map(|(effect, district, buildings, class)| PantheonPoints {
-            effect,
+            effect: Name::new(effect),
             district: Name::new(district),
             buildings,
             slot: gp_kind_slot(class).expect("a Great Person class"),
@@ -77,7 +80,7 @@ impl Game {
             .flat_map(|effects| {
                 rows()
                     .iter()
-                    .map(|row| (row, effects.get(row.effect).copied().unwrap_or(0.0)))
+                    .map(|row| (row, effects.get_name(row.effect).unwrap_or(0.0)))
             })
             .filter(|&(_, points)| points > 0.0)
     }

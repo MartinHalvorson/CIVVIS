@@ -1429,7 +1429,7 @@ impl Game {
             };
             (self.builder_harvest_base(pid, base) * governor * bonus).floor()
         };
-        match operation {
+        let mut paid = match operation {
             // "No yield from removing second-growth": the tile remembers a planting.
             "chop_woods" | "chop_rainforest" | "clear_marsh" if tile.second_growth => Vec::new(),
             "chop_woods" | "chop_rainforest" | "clear_marsh" => tile
@@ -1456,7 +1456,14 @@ impl Game {
                 })
                 .unwrap_or_default(),
             _ => Vec::new(),
+        };
+        // Goddess of the Harvest, before Gathering Storm: as much Faith again.
+        let faith_pct = self.pantheon_effect(pid, crate::name!("harvest_faith_pct"));
+        if faith_pct != 0.0 && !paid.is_empty() {
+            let total: f64 = paid.iter().map(|(_, amount)| amount).sum();
+            paid.push(("faith".to_string(), (total * faith_pct / 100.0).floor()));
         }
+        paid
     }
 
     pub(super) fn do_builder_operation(
@@ -1508,6 +1515,7 @@ impl Game {
             match yield_type.as_str() {
                 "production" => self.cities.get_mut(&cid).unwrap().production += amount,
                 "gold" => self.players[pid].gold += amount,
+                "faith" => self.players[pid].faith += amount,
                 _ => self.bank_city_food(cid, amount),
             }
         }
@@ -3525,8 +3533,7 @@ impl Game {
 
         *currency.purse_of(&mut self.players[pid]) -= cost;
         if let Some((resource, amount)) = strategic_payment {
-            let left = self.strategic_stockpile(pid, resource) - amount;
-            self.players[pid].strategic_resources.insert(resource, left);
+            self.spend_strategic_resource(pid, resource, amount);
             self.give_off_carbon(pid, resource, amount, Burner::Unit);
         }
         if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
@@ -5855,7 +5862,7 @@ impl Game {
     pub(super) fn great_work_receive_value(&self, pid: usize, kind: &str) -> f64 {
         let tourism = self.great_work_tourism(pid, kind);
         let (culture, faith) = match kind {
-            "writing" => (2.0, 0.0),
+            "writing" => (self.rules.parameters.great_work_of_writing, 0.0),
             "art" | "religious_art" | "artifact" => (3.0, 0.0),
             "music" => (4.0, 0.0),
             "relic" => (0.0, 4.0),
