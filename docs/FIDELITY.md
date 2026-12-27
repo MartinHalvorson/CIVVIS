@@ -4996,7 +4996,7 @@ before and the turn after our seat gained or lost the city-state.
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
-- 🟡 Fez is read from its row and text alone.
+- 🟡 Fez is read from its row, its text and the library alone.
 
 ## Which religion is a player's (2026-12-26)
 
@@ -5016,7 +5016,7 @@ founded a religion went without.
 | A new religious unit, a Warrior Monk | the city's, else founded, else most (`0x31fa60`) | the city's, else founded |
 | Kotoku-in | may be built without any; the Monks need one of the three above | not on the menu without the city's or a founded one |
 | Religious Rock, religious Tourism | founded (`0xaf26b4`, `0x8e8694`) | the same |
-| Jadwiga's Culture Bomb | most (`0xae0088`) | the same |
+| Jadwiga's Culture Bomb | most (`0xae0088`), once she has founded one | without the condition until 2026-12-27 |
 | Wars of Religion, Philip II | founded, else most, of both sides (`0xcefc1c`) | the same |
 
 **Warrior Monks go by the city's religion** (2026-12-26). `BELIEF_WARRIOR_MONKS` was
@@ -5241,27 +5241,58 @@ Read in the game's own library, and compared with the host's pressure rows.
 | Rule | The game | CIVVIS had |
 |---|---|---|
 | Scripture's 25%, and 25% more with Printing | the founder's own cities | every city of the faith |
-| Itinerant Preachers' 13 plots | the founder's own cities | every city of the faith |
-| Religious Alliance, Level 3 | +20% from either ally's cities, on a city with no follower of the other ally's faith | nothing |
 | Moksha's Bishop, +100% | the pressure of the city | that of its Trade Routes too |
 | Citadel of God, its owner founded no religion | stops nothing | stopped every faith |
 | Citadel of God and a theological kill | the owner's faith never loses there and no other gains | the kill changed nothing there |
 | Citadel of God and a Missionary or an Emergency's burst | not stopped | stopped |
 | Citadel of God and a Great Person under Vatican City | stopped, by the function of a theological kill | stopped, then from 2026-12-25 to 12-26 not stopped |
 
-- **Itinerant Preachers.** Cities of ours whose only seen source stood 11 to 13 plots
-  away. A source of the founder's added pressure in 80 of 80 turns (5 games). One of
-  another player's added none in 963 of 1,729 (11 games). The rest of those have a
-  Trade Route or a source we could not see.
 - **Scripture.** One game. A single source of another player's gave a plain 2 in 6 of 8
   turns, where our rule wanted 2.5 or 3.
 - **Citadel of God.** 35 games. Our city's owner had founded a religion: a foreign faith
   pressed in 21 of 793 rows. It had founded none: 90 of 130. After theological
   kills beside such a city our own faith gained 250 and the loser's lost 250.
-- 🟡 The Alliance, Bishop and Missionary rows are read in the library only.
+- 🟡 The Bishop and Missionary rows are read in the library only.
+- Itinerant Preachers and the Level 3 Religious Alliance stood in this table until
+  2026-12-27, with what the city screen shows. See the next section.
 
 The computer player skipped cities with Citadel of God when it looked for one to
 convert. It no longer does.
+
+## What a religion's pressure really is, and what its units may do (2026-12-27)
+
+The game works out a city's pressure a turn twice, in two functions that disagree. One
+fills the city screen and the logs' own column (`0x32ec0c`). The other adds the
+pressure (`0x9fcf24`, on the turn of the religion's founder). Earlier readings here
+took the first for the rule.
+
+| Rule | What the game does | CIVVIS had |
+|---|---|---|
+| Whose turn | the founder's: each city of the religion, whoever holds it, presses on all in range | the pressed city's owner's |
+| The founder is out of the game | no city and no Trade Route presses for that religion | pressed on |
+| Itinerant Preachers' 13 plots | every city of the religion | the founder's own cities |
+| Religious Alliance, Level 3, +20% | shown on the city screen, never added | added |
+| Remove Heresy, where | an own city under the Inquisitor or one tile from it (`0xbdaa20`) | on the City Center |
+| Remove Heresy, what | takes 75% of the other religions' pressure, then adds 150 of its own, less the Inquisitor's damage, by the function of a Missionary's spread (`0xbda3a4`) | took the 75% |
+| Launch Inquisition | any tile its owner holds (`0xbcdac0`) | the Holy City, one tile from it, its Holy Site |
+| Evangelize Belief | any tile its owner holds (`0xbca8a8`) | anywhere |
+| A Guru's charge | heals every religious unit of its religion on its tile and the six around, whoever owns it (`0xbd6850`) | its owner's alone |
+| World Church, Cross-Cultural Dialogue, an older ruleset's Tithe | a quarter for each follower (`0x9fe268`) | a whole one for each four |
+| Jadwiga's Culture Bomb | converts to the religion most of Poland's cities follow, if she has founded one (`0xae0158`) | founded or not |
+| A Culture Bomb on a National Park | leaves another player's park tile alone (`0xae00f0`) | took it |
+| What turns a city, for Exodus of the Evangelists' Era Score and the two Moments of a city that changes religion | anything: the followers are counted anew after every change of pressure (`0x32db3c`, `0x5baf0c`) | passive pressure alone, so nothing for a Missionary's or an Apostle's city |
+| "For the first time", for an Indulgence Vendor and Fez | the city never followed that religion before, whoever turned it (`0x32edf0`) | this player's units had not turned it before |
+| Fez | any religion the unit carries (`0xfc0cac`) | the one its owner founded |
+
+- **Itinerant Preachers.** 330 games, a city of ours whose only seen source stood 11 to
+  13 plots away and belonged to another than the founder. In 331 readings the screen
+  showed nothing a turn and the pressure rose.
+- **A founder gone.** 330 games. Three turns or more after the founder was last seen,
+  a city beside one of its religion was shown a pressure in all 252 readings and got
+  none in 242.
+- **World Church.** The empire's Culture above the sum of its cities' went 1, 1.25,
+  1.5, 1.75 from turn 57 to turn 60 of `civvis-t12-20261220T113021Z`.
+- 🟡 The other rows are read in the library only.
 
 ## Closed: what a spread and a theological kill do to a city
 
@@ -9587,8 +9618,8 @@ where it was gone; those may have dropped the card on the same turn.
 **Where it is launched, live.** Our Apostles launch it at the Holy City or one
 tile from it, which is where our rule let them. On December 16, 2026 one launched
 it from the Holy City's Holy Site two tiles out, and the game took it: an
-Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
-refused for the tile it stood on, so the game's true limit may be wider still.
+Inquisitor was bought the same turn. No order was refused for the tile it stood on.
+Since 2026-12-27 any tile of its owner's will do, as the library has it.
 
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
@@ -14888,6 +14919,7 @@ In 72 whole games of all setups it found these offered and then refused, and non
   Boats by standing on them. A computer raider takes the first raid on its list, so such an offer
   cost it the turn's raid.
 - 🟢 A Guru's healing when the only wounded were another empire's, or not religious units.
+  Another empire's of the Guru's own religion count since 2026-12-27.
 - 🟢 An Inquisition by an Apostle of a faith that is not its owner's.
 - 🟢 Friendship, alone or with an alliance, between two who have denounced each other.
 - 🟢 Peace, while an Emergency binds a teammate of either side to the war. A peace covers both

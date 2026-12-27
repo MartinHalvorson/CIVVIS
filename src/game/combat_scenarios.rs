@@ -5626,7 +5626,17 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
     g.players[0].religion = Some("Ours".to_string());
     g.do_remove_heresy(0, inquisitor).unwrap();
     assert_eq!(g.cities[&cid].pressure["Rival"], 100.0, "75% removed");
-    let _ = ring;
+    assert_eq!(g.cities[&cid].pressure["Ours"], 150.0, "twice its 75");
+    // From the tile beside the city as well, 20 points of damage lighter.
+    let hurt = g.spawn_unit("inquisitor", 0, ring[0]);
+    let unit = g.units.get_mut(&hurt).unwrap();
+    unit.religion = Some("Ours".to_string());
+    unit.hp = 80;
+    let legal = g.legal_actions(0);
+    assert!(legal.contains(&Action::RemoveHeresy { unit: hurt }));
+    g.do_remove_heresy(0, hurt).unwrap();
+    assert_eq!(g.cities[&cid].pressure["Rival"], 25.0);
+    assert_eq!(g.cities[&cid].pressure["Ours"], 280.0);
 }
 
 #[test]
@@ -5743,7 +5753,9 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     let guru = g.spawn_unit("guru", 0, guru_pos);
     let faithful = g.spawn_unit("missionary", 0, guru_pos);
     let other_faith = g.spawn_unit("missionary", 0, guru_pos);
-    for uid in [guru, faithful] {
+    let beside = g.nbrs(guru_pos)[0];
+    let abroad = g.spawn_unit("missionary", 1, beside);
+    for uid in [guru, faithful, abroad] {
         let unit = g.units.get_mut(&uid).unwrap();
         unit.religion = Some("Our".to_string());
         unit.hp = 50;
@@ -5756,6 +5768,7 @@ fn religious_spreads_combat_and_guru_healing_follow_gathering_storm() {
     g.apply(0, &Action::HealReligious { unit: guru }).unwrap();
     assert_eq!(g.units[&guru].hp, 90, "a Guru heals itself");
     assert_eq!(g.units[&faithful].hp, 90);
+    assert_eq!(g.units[&abroad].hp, 90, "whoever owns it");
     assert_eq!(g.units[&other_faith].hp, 50);
 }
 
