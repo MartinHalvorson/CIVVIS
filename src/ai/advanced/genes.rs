@@ -4199,6 +4199,11 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // Focuses citizen directives on Production (Forge/Bastion) for Spaceports,
+    // Space Race Projects, World Wonders, wartime Walls, under-fire cities,
+    // and Housing-capped cities even after production-first closes. Opt-in;
+    // see `advanced/city_directives_focus_bottleneck_builds.rs`.
+    Gene { tag: "city-directives-focus-bottleneck-builds", field: "city_directives_focus_bottleneck_builds", kind: Kind::OptIn, enable: AdvancedAi::enable_city_directives_focus_bottleneck_builds, disable: AdvancedAi::disable_city_directives_focus_bottleneck_builds },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
