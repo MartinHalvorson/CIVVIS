@@ -4959,6 +4959,24 @@ impl Game {
     /// written, and then booked directly, so a friend of a friend never turns
     /// a single offence into an accidental cascade.
     pub(super) fn add_grievances(&mut self, aggrieved: usize, offender: usize, amount: f64) {
+        self.add_war_grievances(aggrieved, offender, amount, |_| false);
+    }
+
+    /// [`Self::add_grievances`], where the friends and allies feel only
+    /// `PROVOKED_GRIEVANCE_PART` of their share if `provoked` says so of what the
+    /// aggrieved holds against the offender (below 0 for the other way round).
+    ///
+    /// The game asks one player after the other, and the aggrieved one's own charge is
+    /// booked at its turn. So who comes before it is asked about the balance as it was,
+    /// and who comes after it about the balance with the charge
+    /// (`docs/FIDELITY.md`, "What a taken city costs").
+    pub(super) fn add_war_grievances(
+        &mut self,
+        aggrieved: usize,
+        offender: usize,
+        amount: f64,
+        provoked: impl Fn(f64) -> bool,
+    ) {
         if aggrieved == offender
             || aggrieved >= self.players.len()
             || offender >= self.players.len()
@@ -4987,10 +5005,25 @@ impl Game {
                 }
             })
             .collect();
+        let before = provoked(self.grievance_balance(aggrieved, offender));
         self.add_direct_grievances(aggrieved, offender, amount);
+        let after = provoked(self.grievance_balance(aggrieved, offender));
         for (observer, share) in observers {
-            self.add_direct_grievances(observer, offender, amount * share);
+            let felt = if observer < aggrieved { before } else { after };
+            let amount = if felt {
+                (amount * PROVOKED_GRIEVANCE_PART).floor()
+            } else {
+                amount
+            };
+            self.add_direct_grievances(observer, offender, (amount * share).floor());
         }
+    }
+
+    /// What `holder` holds against `against`, less what that one holds against it.
+    fn grievance_balance(&self, holder: usize, against: usize) -> f64 {
+        let held =
+            |by: usize, of: usize| self.players[by].grievances.get(&of).copied().unwrap_or(0.0);
+        held(holder, against) - held(against, holder)
     }
 
     /// The turn a peace treaty between two civilizations expires, while one

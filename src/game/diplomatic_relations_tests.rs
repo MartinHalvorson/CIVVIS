@@ -427,9 +427,8 @@ fn only_what_a_war_does_is_shared_with_allies() {
     );
 
     start.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
-    let [victim, ally] = against_the_offender(&start);
-    assert!(victim > 0.0);
-    assert_eq!(ally, victim / 2.0);
+    // Half of a quarter: the victim's own 150 is booked before the ally is asked.
+    assert_eq!(against_the_offender(&start), [150.0, 18.0]);
 }
 
 #[test]
@@ -533,14 +532,143 @@ fn a_captured_city_lost_again_is_refunded_at_the_peace() {
 
     game.capture_city(target, 1);
     game.do_keep_city(1, target).unwrap();
+    // Its founder is charged for taking it back in this war, too.
+    let retaken = game.cities[&target].occupation_grievance.unwrap();
+    let balance = |game: &Game| {
+        let held = |by: usize, against: usize| {
+            let held = game.players[by].grievances.get(&against);
+            held.copied().unwrap_or(0.0)
+        };
+        held(1, 0) - held(0, 1)
+    };
     assert!(
-        (game.players[1].grievances[&0] - declaration - charge).abs() < 1e-9,
-        "nothing comes back while the war lasts"
+        (balance(&game) - declaration - charge + retaken).abs() < 1e-9,
+        "the first charge does not come back while the war lasts"
     );
     game.turn += game.standard_duration(WAR_MIN_TURNS);
     game.do_make_peace(0, 1).unwrap();
-    assert!((game.players[1].grievances[&0] - declaration).abs() < 1e-9);
+    // The first charge is refunded, and the city its founder kept is charged again.
+    assert!((balance(&game) - declaration + 2.0 * retaken).abs() < 1e-9);
     assert!(!game.wars.contains_key(&pair(0, 1)));
+}
+
+/// `927c00` in the shipped library: the war's own row for a city, whoever founded it.
+/// Only a Reconquest War, and a war somebody was brought into, give back a city its
+/// founder takes for nothing.
+#[test]
+fn a_retaken_city_is_free_in_the_wars_that_say_so() {
+    let world = |casus: &str| {
+        let mut game = game_with_contacts(3, 911_023);
+        let site = game
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| game.city_at(*position).is_none())
+            .expect("the compact test map has room for one more city");
+        let target = game.found_city_for(1, site, Some("Border Town".to_string()));
+        for city in game.cities.values_mut() {
+            city.pop = 4;
+        }
+        game.start_war(0, 1, casus_belli_profile(casus).unwrap(), None)
+            .unwrap();
+        (game, target)
+    };
+    for (casus, founded, kept, razed) in [
+        ("surprise_war", true, 75.0, 225.0),
+        ("surprise_war", false, 75.0, 225.0),
+        ("golden_age_war", true, 12.0, 150.0),
+        ("reconquest_war", true, 0.0, 0.0),
+        ("reconquest_war", false, 50.0, 150.0),
+        ("liberation_war", false, 50.0, 150.0),
+        ("protectorate_war", true, 50.0, 150.0),
+    ] {
+        let (mut game, target) = world(casus);
+        if founded {
+            game.cities.get_mut(&target).unwrap().original_owner = 0;
+        }
+        assert_eq!(
+            game.city_fate_grievances(0, 1, target, false),
+            kept,
+            "{casus}, founded {founded}"
+        );
+        assert_eq!(
+            game.city_fate_grievances(0, 1, target, true),
+            razed,
+            "{casus}, founded {founded}, razed"
+        );
+    }
+
+    // An ally that answers for the one attacked fights a Defensive Pact.
+    let mut game = game_with_contacts(3, 911_023);
+    install_alliance(&mut game, 1, 2);
+    let held = game.player_city_ids(0)[0];
+    game.do_declare_war(0, 1).unwrap();
+    assert!(game.is_at_war(0, 2));
+    for city in game.cities.values_mut() {
+        city.pop = 4;
+    }
+    assert_eq!(game.city_fate_grievances(2, 0, held, false), 50.0);
+    game.cities.get_mut(&held).unwrap().original_owner = 2;
+    assert_eq!(game.city_fate_grievances(2, 0, held, false), 0.0);
+    assert_eq!(game.city_fate_grievances(2, 0, held, true), 150.0);
+}
+
+/// The average runs over the cities of the civilizations, in whole numbers.
+#[test]
+fn a_small_city_costs_its_share_of_the_average_city() {
+    let mut game = game_with_contacts(2, 911_023);
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Geneva", true));
+    let mut sites = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|position| game.city_at(*position).is_none())
+        .collect::<Vec<_>>()
+        .into_iter();
+    let foreign = game.found_city_for(minor, sites.next().unwrap(), None);
+    let target = game.found_city_for(1, sites.next_back().unwrap(), None);
+    for city in game.cities.values_mut() {
+        city.pop = 10;
+    }
+    game.cities.get_mut(&foreign).unwrap().pop = 40;
+    game.cities.get_mut(&target).unwrap().pop = 3;
+    // 23 Citizens in three cities: 7 on average, and 4 of 7 of the 50 are taken off.
+    assert_eq!(game.city_capture_base_grievances(target), 50.0 - 28.0);
+}
+
+/// `SHARE_WAR_GRIEVANCES_DEFENSIVE_PERCENT` 25, asked of one player after the other: a
+/// friend who comes after the victim finds its charge booked already.
+#[test]
+fn friends_feel_a_quarter_where_there_are_grievances_already() {
+    let felt = |victim: usize, friend: usize, held: f64| {
+        let mut game = game_with_contacts(3, 911_023);
+        game.players[victim].friends_until.insert(friend, 500);
+        game.players[friend].friends_until.insert(victim, 500);
+        if held > 0.0 {
+            game.players[victim].grievances.insert(0, held);
+        }
+        game.do_declare_war(0, victim).unwrap();
+        assert_eq!(game.players[victim].grievances[&0], 150.0 + held);
+        game.players[friend].grievances[&0]
+    };
+    // A quarter of 150 for a friend, and a quarter of that.
+    assert_eq!(felt(2, 1, 0.0), 37.0);
+    assert_eq!(felt(2, 1, 20.0), 9.0);
+    assert_eq!(felt(1, 2, 0.0), 9.0);
+
+    // A city is felt less when its captor holds Grievances against the loser.
+    let taken = |held: f64| {
+        let mut game = game_with_contacts(3, 911_023);
+        install_alliance(&mut game, 1, 2);
+        game.players[0].grievances.insert(2, held);
+        game.add_war_grievances(2, 0, 50.0, |balance| balance <= -1.0);
+        game.players[1].grievances.get(&0).copied()
+    };
+    assert_eq!(taken(0.0), Some(25.0));
+    assert_eq!(taken(80.0), Some(6.0));
 }
 
 /// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.

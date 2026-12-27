@@ -90,7 +90,7 @@ fn cyrus_is_faster_for_ten_turns_after_a_surprise_war() {
 }
 
 #[test]
-fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
+fn declaring_a_surprise_war_costs_cyrus_a_formal_wars_grievances() {
     let charged = |leader: Option<&str>, casus_belli: &str| {
         let (mut g, ids) = board("Persia", leader);
         // Not his enemy's last city, which has a price of its own.
@@ -105,8 +105,10 @@ fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
     let formal = charged(None, "formal_war");
     assert_eq!(formal.0, 100.0);
     assert!(formal.1 > 0.0);
-    assert_eq!(charged(None, "surprise_war"), formal);
-    assert_eq!(charged(Some("LEADER_CYRUS"), "surprise_war"), formal);
+    // The cap is on the declaration alone. His cities cost a Surprise War's price.
+    let surprise = (formal.0, 1.5 * formal.1);
+    assert_eq!(charged(None, "surprise_war"), surprise);
+    assert_eq!(charged(Some("LEADER_CYRUS"), "surprise_war"), surprise);
     assert_eq!(
         charged(nader, "surprise_war"),
         (1.5 * formal.0, 1.5 * formal.1)
