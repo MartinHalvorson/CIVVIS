@@ -10,9 +10,9 @@
 //!    every City Center's defense strength from your strongest melee unit and
 //!    ranged strike from your strongest ranged unit, upgrading obsolete
 //!    defenders lifts the defense of the entire frontier on the same turn.
-//! 2. **Frontier City Center garrisons (`MoveTo`):** when threatened by a
-//!    >= 1.25x unfriendly neighbor within 12 hexes (or at major war), moves at
-//!    most 1 idle healthy ranged/melee soldier within 3 hexes into an
+//! 2. **Frontier City Center garrisons (`MoveTo`):** when threatened by an
+//!    unfriendly neighbor at 1.25x+ power within 12 hexes (or at major war),
+//!    moves at most 1 idle healthy ranged/melee soldier within 3 hexes into an
 //!    ungarrisoned frontier City Center (if safely reachable), giving the city
 //!    double-strike firepower and +10 garrison strength before siege begins.
 //!
