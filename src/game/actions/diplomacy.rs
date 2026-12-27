@@ -1074,6 +1074,7 @@ impl Game {
         let deal = self.pending_deals[index].clone();
         self.deal_still_stands(&deal)?;
         self.pending_deals.remove(index);
+        self.forget_the_no(&deal);
         if let Some(terms) = deal.trade.as_deref() {
             let TradeTerms { offer, request, .. } = terms;
             match terms.mission.as_deref() {
@@ -1243,6 +1244,7 @@ impl Game {
             .position(|deal| deal.id == deal_id && deal.to == pid)
             .ok_or_else(|| "no such incoming deal".to_string())?;
         let deal = self.pending_deals.remove(index);
+        self.remember_the_no(&deal);
         if let Some(promise) = deal.promise.as_deref() {
             self.refuse_promise(pid, deal.from, promise);
         } else if deal.demand {

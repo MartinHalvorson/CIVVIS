@@ -160,6 +160,9 @@ impl Game {
                 return Err("resolve the captured city's fate first".into());
             }
         }
+        if self.was_told_no(pid, action) {
+            return Err("they said no to that lately".into());
+        }
         // The empire game is off on a battlefield, for every seat alike —
         // refused here as well as left out of `legal_actions`, so an AI that
         // picks its own research or sues for its own peace gets the same
