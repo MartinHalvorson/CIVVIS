@@ -126,15 +126,15 @@ impl AdvancedAi {
                 })
             }
             Item::Building { building } if is_wall_building(building.as_str()) => {
-                let enemies = g.enemies_of(pid);
-                if enemies.is_empty() && city.hp >= 200 {
+                let any_war = (0..g.players.len()).any(|other| g.is_at_war(pid, other));
+                if !any_war && city.hp >= 200 {
                     return None;
                 }
                 let nearest_enemy_unit = g
                     .units
                     .values()
                     .filter(|u| {
-                        enemies.contains(&u.owner)
+                        g.is_at_war(pid, u.owner)
                             && g.rules.units[u.kind].class == "military"
                             && g.players[pid].turn_visible.contains(&u.pos)
                     })
@@ -144,7 +144,7 @@ impl AdvancedAi {
                 let nearest_enemy_city = g
                     .cities
                     .values()
-                    .filter(|c| enemies.contains(&c.owner))
+                    .filter(|c| g.is_at_war(pid, c.owner))
                     .map(|c| g.wdist(c.pos, city.pos))
                     .min()
                     .unwrap_or(99);
@@ -313,7 +313,7 @@ impl AdvancedAi {
     }
 
     /// All-lane strategic Builder chopping guarded on `self.plays_planning_rules()`.
-    pub(super) fn strategic_chop_step(
+    pub(in crate::ai::advanced) fn strategic_chop_step(
         &mut self,
         g: &mut Game,
         pid: usize,

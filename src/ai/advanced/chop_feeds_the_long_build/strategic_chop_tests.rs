@@ -108,7 +108,7 @@ fn chops_emergency_walls_under_siege_even_on_worked_tile() {
 
     let builder = g.spawn_test_unit("builder", 0, wood);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    let res = ai.strategic_chop_step(&mut g, 0, builder, GrandStrategy::Domination);
+    let res = ai.strategic_chop_step(&mut g, 0, builder, GrandStrategy::Conquest);
     assert_eq!(res, Some(true));
     assert_eq!(
         g.map.tiles[&wood].feature, None,
