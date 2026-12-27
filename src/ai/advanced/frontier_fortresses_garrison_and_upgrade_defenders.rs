@@ -111,7 +111,7 @@ impl AdvancedAi {
                     }
                     let target_spec = g.rules.units.get(target)?;
                     if matches!(
-                        target_spec.strategic_resource.as_deref(),
+                        target_spec.requires_resource.as_deref(),
                         Some("aluminum" | "uranium")
                     ) {
                         return None;
