@@ -32308,8 +32308,8 @@ function unitPlaque(u, {linked, escortName}) {
     (u.person ? `<div class="ubar-deed">${greatPersonWords(u.person).join("<br>")}</div>` : "");
 }
 function drawUbar() {
-  dropStaleForecast();
   syncSettlerLens();
+  dropStaleForecast();
   // The unit panel and the city panel are one corner. Every way of selecting
   // a unit ends here, so this is where a city gives the corner up.
   if (sel && cityScreenOpen()) closeCityScreen();
