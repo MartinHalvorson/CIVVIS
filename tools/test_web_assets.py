@@ -3153,6 +3153,15 @@ console.log("late screen checks passed");
 class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
 
+    def test_a_spy_s_missions_take_what_the_engine_takes(self):
+        words = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        engine = (REPO / "src/game/espionage.rs").read_text(encoding="utf-8")
+        # A fresh Spy counts as level 1 (`Spy::level_shown`).
+        base, each = map(int, re.search(r"city\.loyalty - (\d+)\.0 - (\d+)\.0 \* level", engine).groups())
+        self.assertIn(f"This city loses {base + each} Loyalty, and {each} more for each level above the first.", words)
+        base = int(re.search(r"spread_a_scandal\(spy\.owner, defender, (\d+) \+ spy\.level_shown\(\)\)", engine)[1])
+        self.assertIn(f"loses {base + 1}, and 1 more for each level above the first.", words)
+
     def test_the_works_the_names_and_the_governors(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
 
