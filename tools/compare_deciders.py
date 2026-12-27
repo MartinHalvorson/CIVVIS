@@ -4,6 +4,7 @@
     cargo build --profile ci --bin civvis_orders     # before the change, then after it
     python3 tools/compare_deciders.py OLD NEW
     python3 tools/compare_deciders.py OLD NEW --whole-games
+    python3 tools/compare_deciders.py OLD NEW --runs ARCHIVE --from-events
     python3 tools/compare_deciders.py OLD NEW --with luxury-swap-asks --reach luxury_swap
 
 For a change to the live decider that should not change play, such as a section
@@ -15,6 +16,11 @@ Without `--whole-games` each turn is decided from scratch, by an agent that
 remembers nothing. With it, one process answers every turn of a game in turn, as
 in a live game, so what the decider carries from turn to turn is compared too:
 the queues it asked for, the orders the host refused, a plan begun earlier.
+
+Some archives keep just events.jsonl. With `--from-events`, both builds answer
+the last nonterminal board available for each selected turn. A turn whose final
+snapshot is terminal is excluded. These are new decisions on recorded positions.
+By default only turns with an entry in decisions.jsonl are selected.
 
 Build OLD from the commit right before the change. Built from an older `main`,
 it differs by whatever `main` changed since.
@@ -29,6 +35,7 @@ Exit status: 0 the same, 1 a reply differs, 2 nothing was proved.
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
 import random
 import re
@@ -63,31 +70,57 @@ def recorded_turns(run: Path) -> list[int]:
     return sorted(turns)
 
 
-def positions(root: Path, games: int, turns: int) -> list[tuple[Path, int]]:
+def board_turns(events: Path) -> list[int]:
+    """The worker reads the last state of each requested turn, including replans."""
+    if not events.is_file():
+        return []
+    turns: set[int] = set()
+    with events.open("rb") as stream:
+        for line in stream:
+            if b'"state"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:  # a line cut off when the game stopped
+                continue
+            if not isinstance(event, dict) or event.get("kind") != "state":
+                continue
+            turn = event.get("turn")
+            if type(turn) is not int or turn < 0:
+                continue
+            if event.get("terminal_snapshot"):
+                turns.discard(turn)
+            else:
+                turns.add(turn)
+    return sorted(turns)
+
+
+def whole_games(root: Path, games: int, *, from_events: bool = False) -> list[tuple[Path, list[int]]]:
+    """Index each recording once, including when replaying a whole game."""
+    found = []
+    runs = sorted((path for path in root.glob("*") if path.is_dir()),
+                  key=lambda path: path.stat().st_mtime, reverse=True)
+    for run in runs:
+        recorded = board_turns(run / "events.jsonl") if from_events else recorded_turns(run)
+        if recorded and recorded[-1] >= SHORTEST_GAME:
+            found.append((run, recorded))
+            if len(found) == games:
+                break
+    return found
+
+
+def positions(root: Path, games: int, turns: int, *, from_events: bool = False) -> list[tuple[Path, int]]:
     """Up to `turns` turns from each of the `games` newest long games.
 
     The turns are drawn at random, the same ones every time: an even step would
     keep landing on the same day of a lane that asks once every few turns.
     """
     found = []
-    runs = sorted((path for path in root.glob("*") if path.is_dir()),
-                  key=lambda path: path.stat().st_mtime, reverse=True)
-    for run in runs:
-        recorded = recorded_turns(run)
-        if not recorded or recorded[-1] < SHORTEST_GAME:
-            continue
+    for run, recorded in whole_games(root, games, from_events=from_events):
         late = [turn for turn in recorded if turn >= FIRST_TURN]
         drawn = random.Random(run.name).sample(late, min(turns, len(late)))
         found += [(run, turn) for turn in sorted(drawn)]
-        games -= 1
-        if games == 0:
-            break
     return found
-
-
-def whole_games(root: Path, games: int) -> list[tuple[Path, list[int]]]:
-    """The `games` newest long games, each with every turn it recorded."""
-    return [(run, recorded_turns(run)) for run, _ in positions(root, games, 1)]
 
 
 class Answer(NamedTuple):
@@ -141,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=Path, default=RUNS, help="folder of recorded games (default: %(default)s)")
     parser.add_argument("--games", type=int, default=6, help="how many games (default: %(default)s)")
     parser.add_argument("--turns", type=int, default=14, help="turns of each game (default: %(default)s)")
+    parser.add_argument("--from-events", action="store_true",
+                        help="select turns from state observations in events.jsonl, ignoring decisions.jsonl")
     parser.add_argument("--whole-games", action="store_true",
                         help="play every turn of each game through one process, as a live game does")
     parser.add_argument("--victory", action="append", help=f"victory target, repeatable (default: {', '.join(VICTORIES)})")
@@ -153,12 +188,21 @@ def main(argv: list[str] | None = None) -> int:
 
     live = [gene for gene in re.split(r"[,\s]+", LIVE_GENES.read_text(encoding="utf-8")) if gene]
     genes = live + [gene for gene in args.genes if gene not in live]
-    asked = (whole_games(args.runs, args.games) if args.whole_games
-             else [(run, [turn]) for run, turn in positions(args.runs, args.games, args.turns)])
+    if args.from_events:
+        print("Selecting turns from recorded boards in events.jsonl")
+    if args.whole_games:
+        asked = whole_games(args.runs, args.games, from_events=args.from_events)
+    else:
+        sample = positions(args.runs, args.games, args.turns, from_events=args.from_events)
+        asked = [(run, [turn]) for run, turn in sample]
     cases = [(run, turns, victory) for run, turns in asked for victory in args.victory or VICTORIES]
     if not cases:
         print(f"no recorded game of {SHORTEST_GAME} turns in {args.runs}")
         return 2
+
+    if args.old.is_file() and args.new.is_file() and filecmp.cmp(args.old, args.new, shallow=False):
+        print("The two paths contain identical executable bytes. This tests repeatability only. "
+              "For separate worktrees, build with separate cargo --target-dir paths.")
 
     def both(case):
         return case, decide(args.old, *case, genes), decide(args.new, *case, genes)

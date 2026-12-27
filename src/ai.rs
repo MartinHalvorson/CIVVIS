@@ -7901,6 +7901,9 @@ impl BasicAi {
         uid: u32,
         lengths: &RouteLengths,
     ) -> Vec<Pos> {
+        // Every stage asks each civilization's tourists again, and nothing
+        // here changes the board.
+        let _memo = g.query_memo();
         if self.bands_draw_from_the_bar {
             Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)

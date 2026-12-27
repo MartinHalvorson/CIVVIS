@@ -9354,10 +9354,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // list's own "Random leader" entry, so the seat has to be real before any
     // of this runs.
     const leaderSelect = document.getElementById("leader");
-    const seatCiv = st.players.find(player => player.id === st.view_player)?.civ || "";
-    if (leaderSelect && seatCiv &&
-        [...leaderSelect.options].some(option => option.value === seatCiv))
-      leaderSelect.value = seatCiv;
+    const seat = st.players.find(player => player.id === st.view_player);
+    // Under a leader's own name, or the civilization's for its usual one.
+    const seatPick = leaderSelect && seat?.civ && [seat.leader, seat.civ].find(pick =>
+      pick && [...leaderSelect.options].some(option => option.value === pick));
+    if (seatPick) leaderSelect.value = seatPick;
     const difficultySelect = document.getElementById("difficulty");
     if (difficultySelect && st.difficulty &&
         [...difficultySelect.options].some(option => option.value === st.difficulty))
@@ -9597,7 +9598,7 @@ function finishTurnPicture(st, newWorld) {
   drawCityScreen();
   if (newWorld) {
     unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
-    loopTurn = null; noticeSeenTurn = 0;
+    loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
   drawDiplomacy();
@@ -28793,8 +28794,8 @@ function drawDossierWindows(majors, rankById, relationById) {
 // Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
-function civAbilityLine(civ) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+function civAbilityLine(civ, leader) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
   if (!ability?.text) return "";
   return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
 }
@@ -28979,7 +28980,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ, p.leader) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -31098,6 +31099,40 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
+// What the open city sells for more Gold or Faith than the player has. The legal
+// orders cannot name it, so a player could not learn what a Missionary costs until
+// they could pay for one. The engine is asked once for each new list of orders.
+let dearGoods = {city: null, orders: null, offers: []};
+function goodsOutOfReach(cityId) {
+  if (dearGoods.city !== cityId) dearGoods = {city: cityId, orders: null, offers: []};
+  const held = dearGoods, orders = state.legal_actions;
+  if (gameFinished()) return [];
+  if (held.orders !== orders) {
+    held.orders = orders;
+    fetchJSON("/shop", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({city: cityId})})
+      .then(answer => {
+        const offers = answer?.offers || [];
+        if (held !== dearGoods || held.orders !== orders || JSON.stringify(offers) === JSON.stringify(held.offers)) return;
+        held.offers = offers;
+        if (cityScreenOpen() && cityScreenId === cityId) drawCityScreen();
+      }).catch(() => {});
+  }
+  return held.offers;
+}
+// How much is wanting, and when this turn's income will have brought it.
+function wantingWords(cost, currency) {
+  const me = state.me || {}, purse = Number(me[currency]) || 0;
+  const rate = Number(currency === "gold" ? me.gold_per_turn : me.yields?.[currency]) || 0;
+  const wanting = Math.max(1, Math.ceil(cost - purse)), turns = rate > 0 ? Math.max(1, Math.ceil((cost - purse) / rate)) : Infinity;
+  return `${wanting} more ${titleCase(currency)}${turns <= 99 ? `, in about ${turns === 1 ? "1 turn" : `${turns} turns`}` : ""}`;
+}
+// A Missionary spreads the religion of the city that sells it, a rival's too.
+function soldFaithNote(unit, city) {
+  const spec = RULES?.units?.[unit], own = state.me?.religion;
+  if (spec?.class !== "religious" || !city.religion) return "";
+  const named = `${spec.religious_spread ? "spreads" : "follows"} ${escapeAttr(titleCase(city.religion))}`;
+  return own && own !== city.religion ? `<span class="ubar-warn"><b>⚠ ${named}, not your ${escapeAttr(titleCase(own))}</b></span>` : named;
+}
 function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
@@ -31318,12 +31353,12 @@ function toggleCityDetails() { cityDetailsOpen = !cityDetailsOpen; drawCityScree
 const CITY_BUILD_TABS = [["production", "⚙ Production"], ["gold", "💰 Buy · Gold"],
                          ["faith", "☼ Buy · Faith"]];
 function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
-  return `<button class="build-item${current ? " current" : ""}" type="button" ` +
-    `title="${escapeAttr(title)}" onclick='${onclick}'>` +
+  return (onclick ? `<button class="build-item${current ? " current" : ""}" type="button" ` +
+    `title="${escapeAttr(title)}" onclick='${onclick}'>` : `<div class="build-item dear" title="${escapeAttr(title)}">`) +
     `<span class="build-glyph">${glyph}</span>` +
     `<span class="build-text"><span class="build-name">${name}</span>` +
     (note ? `<span class="build-note">${note}</span>` : "") + `</span>` +
-    `<span class="build-cost">${cost}</span></button>`;
+    `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
@@ -31499,11 +31534,12 @@ function drawCityScreen() {
     entries.get(key).buys.push(action);
   }
 
-  // The Faith page exists once Faith can buy something here; a page that
+  // The Faith page exists once something here is sold for Faith; a page that
   // could never hold a row is a tab nobody should have to open to find out.
   const paidIn = action => action.currency || "gold";
+  const dear = goodsOutOfReach(city.id);
   const tabs = CITY_BUILD_TABS.filter(([tab]) =>
-    tab !== "faith" || buys.some(action => paidIn(action) === "faith"));
+    tab !== "faith" || buys.concat(dear).some(action => paidIn(action) === "faith"));
   if (!tabs.some(([tab]) => tab === cityBuildTab)) cityBuildTab = "production";
   const purchasing = cityBuildTab !== "production";
   const order = ["Repairs", "Districts", "Buildings", "Wonders", "Units", "Projects"];
@@ -31589,7 +31625,8 @@ function drawCityScreen() {
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
           const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name, note,
+          return lead + cityBuildRow({glyph, name,
+            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1
@@ -31620,6 +31657,21 @@ function drawCityScreen() {
       ? `Nothing here can be bought with ${titleCase(cityBuildTab)} this turn.`
       : gameFinished() ? "The game is over." : "Nothing can be started this turn."}</div>`;
   }
+  // Under what can be bought now: what the money is short for, cheapest first.
+  const saving = new Map();
+  if (purchasing) for (const offer of dear) {
+    const item = offer.unit ? {unit: offer.unit, formation: offer.formation || 0}
+      : offer.building ? {building: offer.building} : {district: offer.district, pos: offer.pos};
+    const key = itemKey(item);
+    if (paidIn(offer) === cityBuildTab && !entries.get(key)?.buys.some(action => paidIn(action) === cityBuildTab)) saving.set(key, {...offer, item});
+  }
+  if (saving.size) build += `<div class="city-group"><div class="city-group-head">Not enough ${titleCase(cityBuildTab)} yet<span>${saving.size}</span></div>` +
+    `<div class="build-list">` + [...saving.values()].sort((a, b) => a.cost - b.cost).map(({item, cost, takes}) => {
+      const wanting = wantingWords(cost, cityBuildTab);
+      return cityBuildRow({glyph: item.unit ? "⚔" : prodGlyph(item), name: escapeAttr(itemPlainName(item)), title: `You need ${wanting}`,
+        note: [itemNote(item, takes), soldFaithNote(item.unit, city)].filter(Boolean).join(" · ") + `<span class="build-wanting">${wanting}</span>`,
+        cost: `<b>${Math.round(cost)}</b><small>${titleCase(cityBuildTab)}</small>`});
+    }).join("") + `</div></div>`;
   // Land last, and folded. Civilization VI does not open a city on its tile
   // market: the panel opens on what the city can build, and buying a plot is
   // a separate mode behind its own button. The fold lists the same plots the
@@ -37860,6 +37912,8 @@ function standingNotices() {
   // envoys — belong to a world. A battlefield has none of those and never
   // says otherwise, whatever a seat's counters happen to read.
   const empire = !watchingBattlefield();
+  for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
+    out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
   for (const act of empire ? legal("recruit_great_person") : [])
     out.push({kind: `gp:${act.kind}`, icon: "★", tone: "good", topic: act.kind,
       label: `${titleCase(act.kind)} may be recruited`,
@@ -37908,8 +37962,7 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // never tell different stories about the same turn.
 let knownLaws = null;
 function captureTurnNotices() {
-  const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
-  noticeSeenTurn = state.turn;
+  const fresh = freshEvents(), losses = tellLosses(true);
   announceMoments(fresh);
   // The log has no line for a resolution that passes, so its notice is here.
   const laws = congressLaws();
@@ -37928,6 +37981,8 @@ function captureTurnNotices() {
       tone: NOTICE_TONES[event.category] || "good",
       label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
+  // Newest last, and the rail shows the newest first: the worst loss leads.
+  noticeLog.push(...losses.reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
 function focusSection(id) {
@@ -38247,7 +38302,7 @@ function escapeAttr(text) {
 // that happened while the rivals played, and hand the player their first unit.
 function openTurnIfNew() {
   if (!state || SPEC) return;
-  if (loopTurn === state.turn) { drawTurnLoop(); return; }
+  if (loopTurn === state.turn) { announceMoments(freshEvents()); tellLosses(false); drawTurnLoop(); return; }
   refreshSaves();
   const first = loopTurn === null;
   loopTurn = state.turn;

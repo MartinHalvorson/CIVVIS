@@ -3569,6 +3569,12 @@ gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
   --difficulty king --trace --out rows.jsonl
 ```
 
+**The rival's wars, 2026-12-27.** In a duel the chair opens wars on a clock
+fitted on the 64 live duels against v5, and 120 plays it as it stands
+([the numbers](gene_screens/rival_war_pace.md#a-duel-has-its-own-clock-2026-12-27)).
+Before, King duels saw almost no war opened in turns 110 to 139. Rows from
+before that day are another field: do not pair them with new ones.
+
 **Corrected on 2026-12-25.** The recipe here before had neither
 `--rival-live-yields` nor the live army, and its rival made about twice what a
 real one does. Medians at Emperor, 40 games a column against the 28 live RHAI

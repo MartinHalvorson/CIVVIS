@@ -128,20 +128,23 @@ check("on record", events[1].kind .. " " .. events[1].row.society .. " " .. even
     .. events[1].row.titles_left, "secret_society VOIDSINGERS 1 0")
 check("the board of this turn counts the title as spent", K.society.turn == 23 and K.society.spent == 0, true)
 
--- Its second phase comes with the Medieval Era. The later ones need Cultists.
+-- Its second phase comes with the Medieval Era, and phase 3 brings Cultists in Industrial.
 world.titles = 2
 check("the second phase waits for its era", lead(40), nil)
 world.era = 2
 check("and is taken with it", lead(53), "VOIDSINGERS")
 check("as a promotion of that Governor", world.sent[2].operation .. " " .. world.sent[2].params.governor .. " "
     .. world.sent[2].params.promotion, "promote 13 302")
+world.era, world.titles = 4, 3
+check("phase 3 brings Cultists in Industrial Era", lead(93), "VOIDSINGERS")
+check("with the third phase promotion", world.sent[3].params.promotion, 303)
 world.era, world.titles = 6, 9
-check("no title for what nobody would use", lead(130), nil)
-check("so two in all", #world.sent, 2)
+check("no title for phase 4 dark summoning", lead(130), nil)
+check("so three in all", #world.sent, 3)
 
 -- What a lane has most use for goes first among those it has met.
 for lane, want in pairs({ religious = "VOIDSINGERS", culture = "VOIDSINGERS", science = "OWLS_OF_MINERVA",
-        domination = "OWLS_OF_MINERVA", diplomatic = "OWLS_OF_MINERVA", civvis = "OWLS_OF_MINERVA",
+        domination = "SANGUINE_PACT", diplomatic = "OWLS_OF_MINERVA", civvis = "OWLS_OF_MINERVA",
         production = "OWLS_OF_MINERVA" }) do
     reset(true)
     env.cfg = { VictoryLane = lane }
@@ -151,7 +154,8 @@ for lane, want in pairs({ religious = "VOIDSINGERS", culture = "VOIDSINGERS", sc
         reset(true)
         world.era, world.titles = era, 1
         world.met = { OWLS_OF_MINERVA = true, VOIDSINGERS = true, HERMETIC_ORDER = true }
-        local preferred = lane == "science" and era == 2 and "HERMETIC_ORDER" or want
+        local nonPactWant = lane == "domination" and "OWLS_OF_MINERVA" or want
+        local preferred = lane == "science" and era == 2 and "HERMETIC_ORDER" or nonPactWant
         check(lane .. " with all three invitations in era " .. era, lead(43), preferred)
         check("only one title spent", #world.sent, 1)
     end
@@ -202,10 +206,15 @@ check("and is then taken", lead(58), "HERMETIC_ORDER")
 world.era, world.titles = 6, 9
 check("the Ley Lines get no third title", lead(130), nil)
 
--- The Pact gives Vampires, which the engine cannot order about.
+-- The Pact is joined and promoted through phases 2, 3, and 4 (Vampire Castles).
 reset(true)
-world.met, world.titles, world.era = { SANGUINE_PACT = true }, 5, 4
-check("the Pact is never joined", lead(95), nil)
+world.met, world.titles, world.era = { SANGUINE_PACT = true }, 5, 6
+check("the Pact is joined when met", lead(95), "SANGUINE_PACT")
+check("phase 2 unlocked", lead(96), "SANGUINE_PACT")
+check("phase 3 unlocked", lead(97), "SANGUINE_PACT")
+check("phase 4 unlocked", lead(98), "SANGUINE_PACT")
+check("all four phases taken", world.phase, 4)
+check("no fifth phase", lead(99), nil)
 
 -- A watching seat gives no order, and a request that fails is not on record.
 reset(true)

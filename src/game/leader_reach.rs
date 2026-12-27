@@ -19,6 +19,8 @@
 //!   `ExcludedGreatPersonClasses`). His share in the beliefs of his cities'
 //!   religion is in `game/borrowed_beliefs.rs`.
 //! - **The Maori**, `TRAIT_CIVILIZATION_MAORI_MANA`: no Great Writer.
+//! - **Teddy Roosevelt (Rough Rider)**, `ROOSEVELT_COROLLARY`: an Envoy counts
+//!   twice at a city-state that a Trade Route joins to one of his cities.
 //! - **Cyrus**, `TRAIT_ADDITIONAL_MARTIAL_LAW`: a garrison in an occupied city
 //!   is worth 5 Loyalty more.
 //!
@@ -68,6 +70,21 @@ impl Game {
             self.grant_random_boosts(pid, 1, true);
             self.grant_random_boosts(pid, 1, false);
         }
+    }
+
+    /// `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_TRADE_ROUTE_TO`: how much more an
+    /// Envoy of `pid`'s counts at `minor`. The game takes a route from the
+    /// city-state as well as one to it.
+    pub(super) fn corollary_envoys(&self, pid: usize, minor: usize) -> i64 {
+        let leader = self.observed_leader_types.get(&pid);
+        if leader.is_none_or(|leader| leader != "LEADER_T_ROOSEVELT_ROUGHRIDER") {
+            return 0;
+        }
+        let joins = |route: &TradeRoute| {
+            let to = self.cities.owner_of(route.dest);
+            to == Some(minor) && route.owner == pid || to == Some(pid) && route.owner == minor
+        };
+        i64::from(self.routes.iter().any(joins))
     }
 
     /// `TRAIT_TRADING_POST_DIPLO_VISIBILITY`: what a post in one of `target`'s

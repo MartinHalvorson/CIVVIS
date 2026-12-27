@@ -54,3 +54,23 @@ fn the_site_player_without_its_list_is_the_native_deployment() {
         "the site player is the native deployment plus its list"
     );
 }
+
+/// What `civvis simulate` seats: a whole fleet made the site's, one call for all.
+#[test]
+fn a_fleet_made_the_sites_plays_as_the_site_does_and_not_as_the_stock_ai() {
+    let options = GameOptions::new(3, 32, 20, 90_913, 30, 1);
+    let fleet = {
+        let mut game = Game::new_with(options.clone());
+        let mut ais = AdvancedAi::fleet(&game);
+        AdvancedAi::enable_site_deployment_for_all(&game, &mut ais);
+        run_game(&mut game, &mut ais);
+        serde_json::to_string(&game.log).expect("the action log serializes")
+    };
+    let site = played(&options, || {
+        let mut ai = AdvancedAi::new();
+        ai.enable_site_deployment();
+        ai
+    });
+    assert_eq!(fleet, site);
+    assert_ne!(fleet, played(&options, AdvancedAi::new));
+}

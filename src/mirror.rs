@@ -53,6 +53,7 @@ pub use board_menu::{board_menu, board_shop, MenuEntry};
 mod board_numbers;
 pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
+mod captured_wonders;
 mod cities;
 use cities::*;
 mod city_power;
@@ -481,6 +482,8 @@ pub struct Snapshot {
     revealed: plot_index::PlotIndex,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
     band_concerts: Vec<band_concert_history::Played>,
+    // Plot names temporarily missing from a captured city on this turn.
+    transfers: Vec<captured_wonders::Transfer>,
 }
 
 impl Snapshot {
@@ -520,7 +523,18 @@ impl Snapshot {
     fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
         self.width = self.width.max(chunk.width);
         self.height = self.height.max(chunk.height);
+        self.transfers
+            .retain(|transfer| transfer.turn == chunk.turn);
         for plot in &chunk.plots {
+            if let Some(city) = plot.oc {
+                if plot.wo.is_none()
+                    && plot.vis
+                    && plot.dc == Some(true)
+                    && plot.d.as_deref() == Some("DISTRICT_WONDER")
+                {
+                    self.remember_transfer(plot, city, chunk.turn);
+                }
+            }
             let written = (chunk.turn, frame);
             self.revealed
                 .insert((plot.x, plot.y), plot.clone(), written);
@@ -757,7 +771,8 @@ pub fn snapshot_from_events_at(
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
-    if let Some(((start, end), (board_turn, _))) = selected {
+    if let Some(((start, end), (board_turn, frame))) = selected {
+        snapshot.confirm_transfers(&raw, start, board_turn, frame);
         let board = &raw.as_bytes()[start..end];
         if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
@@ -3596,7 +3611,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "luxury_counts",
         "strategic_resource_income",
         "foreign_tourists", "domestic_tourists",
-        "culture_turns_to_victory",
+        "culture_turns_to_victory", "culture_tourists_required",
         "tourism_per_turn",
         "cities_following_religion",
         "military",
@@ -3730,6 +3745,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "temperature",
         "co2_total",
         "co2_ours",
+        "co2_surcharge_pct",
         "sea_level_turns",
         "tiles_flooded",
         "storm_pct",
@@ -5558,15 +5574,17 @@ fn host_queue_tail(
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (center_work_is_a_repair(item), row.f) {
-                (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
-                    crate::game::Item::Formation {
-                        unit,
-                        formation: tier,
+            Some(
+                match (pillaged_work_is_a_repair(rules, city, item), row.f) {
+                    (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
+                        crate::game::Item::Formation {
+                            unit,
+                            formation: tier,
+                        }
                     }
-                }
-                (item, _) => item,
-            })
+                    (item, _) => item,
+                },
+            )
         })
         .filter(|item| queued_on_the_board(map, item))
         .collect()
@@ -6853,7 +6871,8 @@ fn civvis_production_item(
     if let Some(name) = named_as(&rules.districts, civ6, "DISTRICT_") {
         let plot = districts
             .iter()
-            .find(|d| d.kind.eq_ignore_ascii_case(civ6))
+            .find(|d| d.kind.eq_ignore_ascii_case(civ6) && (!d.complete || d.pillaged))
+            .or_else(|| districts.iter().find(|d| d.kind.eq_ignore_ascii_case(civ6)))
             .map(|d| crate::hex::offset_to_axial(d.x, d.y))?;
         return Some(crate::game::Item::District {
             district: crate::name::Name::new(&name),
@@ -8104,6 +8123,7 @@ fn step_max_turns(ctx: &mut HostStepCtx<'_>) {
             mercy_lanes: Vec::new(),
             turn: ctx.state.turn,
             mode: crate::game::PlayOnMode::Indefinite,
+            earlier: Vec::new(),
         });
     }
 }
@@ -8869,7 +8889,7 @@ pub fn rebuild_from_state(
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&game_rules, city, item))
                 .filter(|item| queued_on_the_board(&game.map, item))
                 {
                     if built.queue.is_empty() {
@@ -8964,7 +8984,7 @@ pub fn rebuild_from_state(
                 }
                 apply_pillaged_buildings(&game.rules, built, city);
             }
-            apply_observed_city_infrastructure(&mut game, cid, city, &mut unmapped);
+            snapshot.apply_own_infrastructure(state, &mut game, cid, city, &mut unmapped);
         }
     }
 
@@ -10506,7 +10526,11 @@ impl LiveMirror {
                     if water {
                         continue;
                     }
+                    // The host pays for its own quests, and its next reading of them
+                    // is applied below.
+                    let asked = std::mem::take(&mut self.game.players[0].quests);
                     let uid = self.game.spawn_unit(&name, 0, pos);
+                    self.game.players[0].quests = asked;
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
@@ -10647,11 +10671,17 @@ impl LiveMirror {
                     &city.districts,
                     Some(wonder_in_production_plot(snapshot, city)),
                 )
-                .map(center_work_is_a_repair)
+                .map(|item| pillaged_work_is_a_repair(&self.game.rules, city, item))
                 .filter(|item| queued_on_the_board(&self.game.map, item));
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
-                apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
+                snapshot.apply_own_infrastructure(
+                    state,
+                    &mut self.game,
+                    *cid,
+                    city,
+                    &mut self.unmapped,
+                );
                 if let Some(live) = self.game.cities.get_mut(cid) {
                     if city.pop > 0 {
                         live.pop = city.pop;

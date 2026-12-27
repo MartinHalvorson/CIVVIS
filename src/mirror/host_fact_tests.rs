@@ -1179,6 +1179,7 @@ fn live_offer_district_blocker_prevents_an_unusable_scientist_race() {
             required_district: Some("DISTRICT_HOLY_SITE".to_string()),
             required_missing_building: None,
             required_great_work: None,
+            ..Default::default()
         },
     );
     let campus_only = StateSnapshot {
@@ -1315,6 +1316,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
             required_district: Some("DISTRICT_THEATER".to_string()),
             required_missing_building: None,
             required_great_work: Some("GREATWORKOBJECT_ARTIFACT".to_string()),
+            ..Default::default()
         },
     );
     let theater_only = StateSnapshot {
@@ -1362,6 +1364,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
         required_district: Some("DISTRICT_CITY_CENTER".to_string()),
         required_missing_building: Some("BUILDING_CASTLE".to_string()),
         required_great_work: None,
+        ..Default::default()
     };
     let mut james_offers = BTreeMap::new();
     james_offers.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), james_offer);

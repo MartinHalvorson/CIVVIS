@@ -52,13 +52,11 @@ pub(crate) struct BuildingDistrictLookup {
     district_family: Vec<Option<Name>>,
     /// `family.id()` -> whether any distinct district in the ruleset resolves to this family.
     family_has_replacement: Vec<bool>,
-    encampment: Name,
 }
 
 impl BuildingDistrictLookup {
     fn build(rules: &crate::rules::Rules) -> Self {
         let city_center = crate::name!("city_center");
-        let encampment = crate::name!("encampment");
         let mut building_district: Vec<Option<Option<Name>>> = Vec::new();
         for (&bname, bspec) in &rules.buildings {
             let id = bname.id() as usize;
@@ -98,7 +96,6 @@ impl BuildingDistrictLookup {
             building_district,
             district_family,
             family_has_replacement,
-            encampment,
         }
     }
 
@@ -529,6 +526,33 @@ impl Game {
         visible: &TileBits,
         viewers: &BTreeSet<usize>,
     ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military"])
+    }
+
+    /// [`Self::combat_target_visible_at`] for an air strike or a Priority Target, which a
+    /// support unit can be the target of.
+    pub(crate) fn strike_target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+    ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military", "support"])
+    }
+
+    /// Whether `pid` sees `pos` and, on it, a city it is at war with or an enemy unit of one
+    /// of the `classes` that can be the target. A Builder in plain sight is none: over a
+    /// hidden Privateer it had a shot offered that nobody could fire, and gave the ship
+    /// away (2026-12-27).
+    fn target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+        classes: &[&str],
+    ) -> bool {
         if !self.sees(visible, pos) {
             return false;
         }
@@ -545,6 +569,7 @@ impl Game {
                 observed_pos == pos
                     && unit.owner != pid
                     && self.is_at_war(pid, unit.owner)
+                    && classes.contains(&self.rules.units[unit.kind].class.as_str())
                     && viewers
                         .iter()
                         .any(|viewer| self.unit_visible_to(unit.id, *viewer))
@@ -1132,6 +1157,59 @@ impl Game {
             unit.fortify_turns = 0;
         });
         true
+    }
+
+    /// `UnitCaptures` names two units: a Settler and a Builder change sides.
+    fn unit_is_taken_alive(kind: &str) -> bool {
+        matches!(kind, "builder" | "settler")
+    }
+
+    /// Whether what `owner` takes belongs on the barbarians' raid ledger. Free Cities
+    /// carry `is_barbarian` too, and only the true barbarian seat's takings do.
+    fn takes_for_the_camps(&self, owner: usize) -> bool {
+        self.players[owner].is_barbarian && !self.players[owner].is_free_city
+    }
+
+    /// The Settler or Builder `oid` changes sides to `owner`. It has no Movement left:
+    /// 467 of 470 logged ones seen on the turn they were taken had none (`36b514`).
+    fn take_alive(&mut self, owner: usize, oid: u32) {
+        let (old, kind) = (self.units[&oid].owner, self.units[&oid].kind);
+        if self.takes_for_the_camps(owner) {
+            bump(&mut self.players[old], "civilians_lost_to_barbarians");
+            // `lost_to_barbarians:settler` / `:builder`: the live ladder's
+            // `settlers_captured` column, counted natively, so a screen can be set beside
+            // the live seat's 0.61 settlers a Deity game (2026-12).
+            bump(
+                &mut self.players[old],
+                &format!("lost_to_barbarians:{kind}"),
+            );
+        }
+        // `captured:settler` / `captured:builder`: how many of each this seat has taken
+        // from a rival by entering their tile; `rescued:*` is the same take from a
+        // barbarian that had taken it first. An evaluator row can say whether a raid ever
+        // paid, not only that it was declared.
+        let key = if self.players[old].is_barbarian {
+            "rescued"
+        } else {
+            "captured"
+        };
+        bump(&mut self.players[owner], &format!("{key}:{kind}"));
+        self.tally_combat_death(owner, oid);
+        self.transfer_unit_owner(oid, owner);
+        self.units.update_in_place(&oid, |unit| {
+            unit.moves_left = 0.0;
+            unit.acted = true;
+        });
+    }
+
+    /// `oid`, unarmed, is destroyed by a unit of `owner`'s that came upon it.
+    fn lose_to_captor(&mut self, owner: usize, oid: u32) {
+        let old = self.units[&oid].owner;
+        if self.takes_for_the_camps(owner) {
+            bump(&mut self.players[old], "civilians_lost_to_barbarians");
+        }
+        self.tally_combat_death(owner, oid);
+        self.remove_unit(oid);
     }
 
     /// `UnitCaptures` names two units: a Settler and a Builder change sides.
@@ -2513,13 +2591,15 @@ impl Game {
         ROCK_BAND_STAGE_FUTURE[level.clamp(1, 4) - 1][bonus.min(3)]
     }
 
+    /// Tourism toward one civilization outside the turn's own, from a concert or a Court
+    /// Festival. It joins the running total as it is (`8e89e0` in the shipped library):
+    /// open borders, trade routes and governments change what a turn sends and not this.
     pub(super) fn add_targeted_tourism(&mut self, pid: usize, target: usize, tourism: f64) {
         if tourism <= 0.0 || pid == target {
             return;
         }
         let met = self.has_met(pid, target);
-        let pressure = self.tourism_pressure_against(pid, target)
-            + tourism * self.international_tourism_multiplier(pid, target, false);
+        let pressure = self.tourism_pressure_against(pid, target) + tourism;
         let player = &mut self.players[pid];
         player.tourism_lifetime += tourism;
         *player.targeted_tourism.entry(target).or_insert(0.0) += tourism;
@@ -2570,7 +2650,10 @@ impl Game {
         if peace_pct > 0.0 && !self.at_war_with_a_major(host) {
             tourism = (tourism * (1.0 + peace_pct / 100.0)).floor();
         }
+        let per_visitor = self.tourism_per_visitor();
+        let visitors = self.visiting_tourists_from(pid, host, per_visitor);
         self.add_targeted_tourism(pid, host, tourism);
+        let drawn = self.visiting_tourists_from(pid, host, per_visitor) - visitors;
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
             1,
@@ -2622,6 +2705,20 @@ impl Game {
             self.check_religious_victory();
         }
 
+        let gains_a_level = promotes && band.level < 4;
+        self.announce_concert(
+            [pid, host],
+            &self.cities[&host_city].name.clone(),
+            position,
+            [tourism as i64, drawn],
+            if retires {
+                "The band broke up".to_string()
+            } else if gains_a_level {
+                format!("{album_sales} albums sold, and the band went up a level")
+            } else {
+                format!("{album_sales} albums sold")
+            },
+        );
         if retires {
             self.remove_unit(uid);
         } else {
@@ -2629,12 +2726,39 @@ impl Game {
             unit.album_sales += album_sales;
             unit.moves_left = 0.0;
             unit.acted = true;
-            if promotes && unit.level < 4 {
+            if gains_a_level {
                 unit.level += 1;
                 unit.xp = Self::promotion_threshold(unit.level);
             }
         }
         Ok(())
+    }
+
+    /// Tell a band's owner and its host how a concert went. Civilization VI
+    /// shows the owner a card with the Tourism, the albums sold and whether the
+    /// band is lost, and the others read of it as gossip. A Culture victory won
+    /// by concerts shows in no figure of Tourism a turn, so the host is told
+    /// how many of its citizens the band has just turned into tourists.
+    fn announce_concert(
+        &mut self,
+        [player, host]: [usize; 2],
+        city: &str,
+        position: Pos,
+        [tourism, drawn]: [i64; 2],
+        band: String,
+    ) {
+        let [player_civ, host_civ] = [player, host].map(|pid| self.civ_name(pid));
+        let tourists = match drawn {
+            ..=0 => format!("no new tourist from {host_civ}"),
+            1 => format!("1 more tourist from {host_civ}"),
+            _ => format!("{drawn} more tourists from {host_civ}"),
+        };
+        let text = format!(
+            "{player_civ} played a concert in {city}: {tourism} Tourism, {tourists}. {band}"
+        );
+        for reader in [player, host] {
+            self.note(reader, "Culture", text.clone(), Some(position));
+        }
     }
 
     pub(crate) fn pillageable_at(&self, pid: usize, pos: Pos) -> bool {
@@ -2874,6 +2998,7 @@ impl Game {
                         .as_ref()
                         .is_some_and(|family| self.district_is_family(district, family))
                 })
+                .filter(|building| !self.stands_elsewhere(&self.cities[&cid], **building, pos))
                 .max_by(|a, b| {
                     self.rules.buildings[a]
                         .cost
@@ -2919,6 +3044,15 @@ impl Game {
             return false;
         };
         if !tile.pillaged || tile.flooded {
+            return false;
+        }
+        // Respect host-refused REPAIR on this plot (e.g., an active drought
+        // omitted from the live plot export) before planning spends the turn.
+        if self
+            .blocked_improvements
+            .get(&position)
+            .is_some_and(|refused| refused.contains(&Name::new("repair")))
+        {
             return false;
         }
         // "This improvement cannot be repaired while a drought is in progress."
@@ -3325,7 +3459,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
         let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
@@ -3602,6 +3736,11 @@ impl Game {
         let strategic_payment = self.purchase_resource(cid, unit, formation);
         if !self.has_purchase_resource(cid, unit, formation) {
             return Err("insufficient strategic resources".into());
+        }
+        if unit == crate::name!("spy") {
+            *currency.purse_of(&mut self.players[pid]) -= cost;
+            self.grant_spy(pid, cid);
+            return Ok(());
         }
         let placed = self
             .place_bought_unit(cid, unit)
@@ -5479,105 +5618,27 @@ impl Game {
             .count()
     }
 
+    /// Has `city` the district this building needs? That one being pillaged says nothing
+    /// about the building: each has its own mark, and only its own stops a building
+    /// (`docs/FIDELITY.md`, "A building renamed by its new owner stands whole").
     #[inline]
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
-        self.building_district_is_active_name(city, building.as_name())
-    }
-
-    fn building_district_is_active_name(&self, city: &City, bname: Name) -> bool {
+        let building = building.as_name();
         with_building_district_lookup(&self.rules, |table| {
-            let Some(host) = table.building_host(bname) else {
-                return self.building_district_is_active_uncached(city, bname);
-            };
-            let Some(family) = host else {
+            let own = || self.rules.buildings[building].district;
+            let host = table.building_host(building).unwrap_or_else(own);
+            let Some(family) = host.filter(|family| *family != crate::name!("city_center")) else {
                 return true;
             };
-            if city.districts.0.is_empty() {
-                return false;
-            }
-            // Fast path: the exact district named by the building is present and active.
-            // Scans `city.districts.0` with a single `Name` compare per entry and skips
-            // `district_family_of` / `has_replacement` on the common hit.
-            for &(district, ref positions) in &city.districts.0 {
-                if district == family {
-                    if city.encampment_pillaged && district == table.encampment {
-                        break;
-                    }
-                    let map_tiles = self.map.tiles.values().as_slice();
-                    for &pos in positions {
-                        let pillaged = match self.map.tiles.index_of(pos) {
-                            Some(idx) => map_tiles[idx].pillaged,
-                            None => self.map.tiles[&pos].pillaged,
-                        };
-                        if !pillaged {
-                            return true;
-                        }
-                    }
-                    break;
-                }
+            let districts = &city.districts.0;
+            if districts.iter().any(|(kind, _)| *kind == family) {
+                return true;
             }
             let wanted = table.district_family_of(family);
-            if wanted == family && !table.has_replacement(wanted) {
-                return false;
-            }
-            self.building_district_is_active_replacement(city, table, family, wanted)
-        })
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn building_district_is_active_replacement(
-        &self,
-        city: &City,
-        table: &BuildingDistrictLookup,
-        family: Name,
-        wanted: Name,
-    ) -> bool {
-        if city.encampment_pillaged && wanted == table.encampment {
-            return false;
-        }
-        let map_tiles = self.map.tiles.values().as_slice();
-        for &(district, ref positions) in &city.districts.0 {
-            if district != family && table.district_family_of(district) == wanted {
-                for &pos in positions {
-                    let pillaged = match self.map.tiles.index_of(pos) {
-                        Some(idx) => map_tiles[idx].pillaged,
-                        None => self.map.tiles[&pos].pillaged,
-                    };
-                    if !pillaged {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn building_district_is_active_uncached(&self, city: &City, building: Name) -> bool {
-        let Some(family) = self.rules.buildings[building].district else {
-            return true;
-        };
-        if family == crate::name!("city_center") {
-            return true;
-        }
-        if city.districts.is_empty() {
-            return false;
-        }
-        if city
-            .districts
-            .positions(family)
-            .iter()
-            .any(|&pos| self.district_is_active(city, family, pos))
-        {
-            return true;
-        }
-        let wanted = self.district_family(family);
-        city.districts.iter().any(|(district, position)| {
-            *district != family
-                && self.district_family(*district) == wanted
-                && self.district_is_active(city, district, *position)
+            (family != wanted || table.has_replacement(wanted))
+                && districts
+                    .iter()
+                    .any(|(kind, _)| table.district_family_of(*kind) == wanted)
         })
     }
 
