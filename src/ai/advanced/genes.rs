@@ -3696,6 +3696,10 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // Post-Conservation Builders plant Woods on barren flatland in core cities
+    // so the next charge builds a +3..+5 Production Lumber Mill (+1 Appeal).
+    // Opt-in; see `advanced/builders_plant_woods_for_lumber_mills.rs`.
+    Gene { tag: "builders-plant-woods-for-lumber-mills", field: "builders_plant_woods_for_lumber_mills", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_plant_woods_for_lumber_mills, disable: AdvancedAi::disable_builders_plant_woods_for_lumber_mills },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
