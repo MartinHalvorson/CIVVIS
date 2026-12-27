@@ -12523,6 +12523,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
+	-- All three Great People fields describe this one board. Discard the
+	-- timeline with the export, including on a mid-turn combat replan.
+	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
 	emit(eventKind or "state", {
 		turn = turn,
 		-- The final scoreboard still belongs in the spectator journal, but
@@ -13139,17 +13142,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- outright, and as a LIST: an empty list encodes as `[]`, which is a
 		-- real answer here ("everyone still available"), unlike the maps.
 		great_person_exhausted = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local available = {};
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry) then
-					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
-					if info ~= nil and info.GreatPersonClassType ~= nil then
-						available[info.GreatPersonClassType] = true;
-					end
+			for _, entry in ipairs(greatPeopleNow) do
+				local info = GameInfo.GreatPersonIndividuals[entry.Individual];
+				if info ~= nil and info.GreatPersonClassType ~= nil then
+					available[info.GreatPersonClassType] = true;
 				end
 			end
 			local out = {};
@@ -13172,15 +13170,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- ⚠⚠ Same serde trap as great_person_points above: RETURN nil, NEVER
 		-- an empty table — `{}` encodes as `[]` and kills the whole snapshot.
 		great_person_costs = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local out = {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil then
@@ -13212,16 +13206,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- distinction prevents the local fallback roster from claiming a class
 		-- after Firaxis has exhausted every offer.
 		great_person_offers = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
+			local greatPeople = greatPeopleNow.manager;
 			local excluded = CivvisLedger.greatPersonExclusions(pid);
 			local out, costs = {}, {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil and not excluded[class] then
@@ -19271,6 +19262,23 @@ CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	return try(function()
 		return greatPeople:CanRecruitPerson(pid, entry.Individual);
 	end, false) == true;
+end;
+
+-- GetTimeline returns the whole history. A claimed entry needs a native
+-- CanRecruitPerson read to distinguish a reservation from a past recruit.
+-- Keep the original order for ties. Recruitment and passing recheck the
+-- current offer independently when an order actually goes to the host.
+CivvisLedger.greatPersonTimeline = function(pid)
+	local manager = Game.GetGreatPeople();
+	local entries = manager and manager:GetTimeline();
+	if entries == nil then return nil; end
+	local current = { manager = manager };
+	for _, entry in ipairs(entries) do
+		if CivvisLedger.greatPersonAvailable(manager, pid, entry) then
+			current[#current + 1] = entry;
+		end
+	end
+	return current;
 end;
 
 -- The global timeline includes people whose class this seat cannot
