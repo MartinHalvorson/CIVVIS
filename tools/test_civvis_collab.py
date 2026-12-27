@@ -3300,6 +3300,23 @@ class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
 class WhatGitHubKnowsTests(unittest.TestCase):
     """This branch's lines and the other open pull requests', for `ship`."""
 
+    def test_local_patch_keeps_every_hunk_and_stops_at_the_next_header(self):
+        patch_text = (
+            "@@ -2 +2 @@\n-old\n+diff --git a/fake b/fake\n"
+            "@@ -200 +200 @@ fn two\n-@@ old\n+new\n\\ No newline at end of file"
+        )
+        diff = (
+            "diff --git a/the file b/the file\nindex abc..def 100644\n"
+            "--- a/the file\n+++ b/the file\n" + patch_text + "\n"
+            "diff --git a/script b/script\nold mode 100644\nnew mode 100755"
+        )
+        with patch.object(collab, "git", return_value=diff) as read:
+            self.assertEqual(collab.branch_file_rows(Path(".")), [
+                {"filename": "the file", "patch": patch_text},
+                {"filename": "script", "patch": None},
+            ])
+        self.assertIn("--full-index", read.call_args.args)
+
     def branch(self, directory):
         repo = Path(directory).resolve()
 

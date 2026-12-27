@@ -1,0 +1,121 @@
+{
+  "capitalism": {
+    "boost": {
+      "count": 3
+    },
+    "cost": 1560
+  },
+  "civil_engineering": {
+    "cost": 920
+  },
+  "civil_service": {
+    "cost": 275
+  },
+  "class_struggle": {
+    "cost": 1715
+  },
+  "colonialism": {
+    "cost": 725
+  },
+  "conservation": {
+    "cost": 1255
+  },
+  "corporate_libertarianism": null,
+  "cultural_hegemony": null,
+  "digital_democracy": null,
+  "diplomatic_service": {
+    "cost": 540
+  },
+  "divine_right": {
+    "cost": 290
+  },
+  "environmentalism": null,
+  "exodus_imperative": null,
+  "exploration": {
+    "cost": 400
+  },
+  "feudalism": {
+    "cost": 275
+  },
+  "future_civic": {
+    "cost": 3200,
+    "era": 7,
+    "random_prereqs": false,
+    "requires": [
+      "globalization",
+      "social_media"
+    ]
+  },
+  "global_warming_mitigation": null,
+  "globalization": {
+    "boost": {
+      "count": 3
+    }
+  },
+  "guilds": {
+    "cost": 385
+  },
+  "humanism": {
+    "cost": 540
+  },
+  "ideology": {
+    "cost": 660
+  },
+  "information_warfare": null,
+  "mass_media": {
+    "cost": 1410
+  },
+  "medieval_faires": {
+    "cost": 385
+  },
+  "mercantilism": {
+    "cost": 655
+  },
+  "mercenaries": {
+    "cost": 290
+  },
+  "mobilization": {
+    "cost": 1410,
+    "requires": [
+      "urbanization"
+    ]
+  },
+  "nationalism": {
+    "cost": 920
+  },
+  "natural_history": {
+    "cost": 870
+  },
+  "naval_tradition": {
+    "cost": 200
+  },
+  "near_future_governance": null,
+  "opera_ballet": {
+    "cost": 725
+  },
+  "professional_sports": {
+    "boost": {
+      "count": 4
+    }
+  },
+  "reformed_church": {
+    "cost": 400
+  },
+  "scorched_earth": {
+    "cost": 1060
+  },
+  "smart_power_doctrine": null,
+  "suffrage": {
+    "cost": 1715
+  },
+  "synthetic_technocracy": null,
+  "the_enlightenment": {
+    "cost": 655
+  },
+  "totalitarianism": {
+    "cost": 1715
+  },
+  "urbanization": {
+    "cost": 1060
+  }
+}

@@ -545,10 +545,7 @@ impl<'a> NextBuild<'a> {
         let space = !ai.exclude_space_race && g.victory_conditions.science;
         let open = |name: &str, repeatable: bool| match name {
             "lagrange_laser_station" | "terrestrial_laser_station" => space,
-            "launch_earth_satellite"
-            | "launch_moon_landing"
-            | "launch_mars_colony"
-            | "exoplanet_expedition" => space && !repeatable,
+            launch if Game::is_space_project(launch) => space && !repeatable,
             _ => !repeatable && !ai.nuclear_project_barred(name),
         };
         let projects = g.rules.projects.iter();

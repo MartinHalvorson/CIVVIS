@@ -17,6 +17,12 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+* The engine plays by the rule set the game reports. `data/` holds Gathering
+  Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
+  in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and
+  prices, the space race of three Mars modules, and units that need a source of
+  Iron or Oil where Gathering Storm keeps a stock.
+  `tools/civ6_older_rules_overlay.py` writes both folders from an installed game.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
   earlier orders can trigger a new decision in the same turn. By default,
@@ -76,6 +82,32 @@ yields; the planner reckons with the ordinary ones and picks a district's place
 by the ordinary rules. A unit, building or improvement that replaces nothing is
 left alone.
 
+## Optional game modes
+
+The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
+optional modes switched on is played by the same planner, and this is what it
+makes of each mode:
+
+* **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
+  the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
+  rival never raids, hires, bribes, ransoms or incites a clan.
+* **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). It builds no
+  traps or barricades and starts no project to control zombies.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
+  technology the game has revealed. A civic is chosen from the ordinary tree,
+  and Civ VI's own route leads there.
+* **Monopolies and Corporations.** It builds Industries. It founds no
+  Corporation and makes no Products.
+* **Heroes & Legends** and **Secret Societies.** It recruits no Hero and joins
+  no Society. Another player's Hero or Vampire counts as an ordinary soldier.
+* **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
+  cards alone.
+
+This was read from the game's files and is tested on small models of its rules.
+A game with each mode inside Civ VI is still to be played
+([how to](#isolated-game-check-on-macos)).
+
 ## Building a release
 
 Use a pinned checkout with Python, Node.js, Cargo, the Rust
@@ -122,7 +154,10 @@ verification and live site check before a Steam upload.
    battles. On turn 101 a rival goes from a legal target to an active enemy
    between decisions. On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
-   Victory disabled. Compare the planner settings and every ordered action
+   Victory disabled. Two more hold the first of these battles as Rise and Fall
+   and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
+   made them, until a game under those rules has been recorded. Compare the
+   planner settings and every ordered action
    between the native process and the memory entry point, including replans.
    Test every named strategy and every distinct experimental profile. Store
    the results separately in each build receipt under `replay` and `live_replay`.
@@ -264,6 +299,8 @@ aggregate results leave the scratch profiles.
 
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
+`--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
+mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
