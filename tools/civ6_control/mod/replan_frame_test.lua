@@ -632,6 +632,33 @@ do
 	assert(shoot())
 	frames.finishAnonymousCombat(PID, 12)
 	check("ordinary companion combat keeps its timing", frames.pendingSpend, nil)
+
+	-- A current Single Player app has the same delay between combat
+	-- and the UI as the embedded planner. Keep other controllers separate.
+	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a non-Solo controller ignores app state", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat = true
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	beginFrame(12)
+	check("a named app waits for the shot to be spent", frames.current, 0)
+	sub.attacks = 0
+	beginFrame(12)
+	check("the next app board sees the spent shot", frames.current, 1)
+	sub.attacks = 1
+	assert(shoot())
+	frames.finishStrikeCombat(PID, 25, 12, 2, 1)
+	for _ = 1, 16 do beginFrame(12) end
+	check("app wait shares the same poll bound", frames.current, 0)
+	beginFrame(12)
+	check("a stalled app count is released", frames.current, 1)
+	ExposedMembers.CivvisSoloApp = nil
+	assert(shoot())
+	frames.finishAnonymousCombat(PID, 12)
+	check("a legacy Solo app keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloSeat = nil
 end
 
 if failures > 0 then
