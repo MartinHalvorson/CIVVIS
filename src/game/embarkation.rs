@@ -611,13 +611,18 @@ impl Game {
         }
     }
 
+    /// `COMBAT_STRENGTH_FROM_ENVOYS`: the districts of a city-state have 1 for each Envoy of
+    /// the largest delegation there, whether or not it makes anybody its Suzerain (library
+    /// `9a9e44`; the banners counted at [`Game::start_strengths`]).
     pub(super) fn city_state_envoy_strength(&self, minor: usize) -> f64 {
         self.players
             .get(minor)
             .filter(|state| state.alive && state.is_city_state())
-            .and_then(|_| self.suzerain_of(minor))
-            .map(|suzerain| self.envoys_at(suzerain, minor) as f64)
-            .unwrap_or(0.0)
+            .and_then(|_| {
+                let majors = self.players.iter().filter(|p| p.alive && p.is_major());
+                majors.map(|p| self.envoys_at(p.id, minor)).max()
+            })
+            .unwrap_or(0) as f64
     }
 
     #[cold]

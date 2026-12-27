@@ -214,6 +214,8 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
         named = (args.genome == "live" and not args.treatments and args.victory == "civvis"
                  and supports_roster(binary, run_dir, [], named=True))
         config["SoloNamed"] = named
+        if named:
+            config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
             log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")

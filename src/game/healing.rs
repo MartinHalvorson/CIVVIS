@@ -319,7 +319,9 @@ impl Game {
                 let Some(tile) = self.map.get(position) else {
                     continue;
                 };
-                let Some(district) = tile.district else {
+                // One in ruins heals nobody, and a building in ruins adds nothing
+                // (`4e4098`, `4e43f4` in the installed library).
+                let Some(district) = tile.working_district() else {
                     continue;
                 };
                 if !self.district_is_family(district, names.holy_site) {
@@ -335,6 +337,7 @@ impl Game {
                 faith += city
                     .buildings
                     .iter()
+                    .filter(|name| !city.pillaged_buildings.contains(*name))
                     .filter_map(|name| {
                         let building = &self.rules.buildings[name];
                         building
