@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 impl BasicAi {
     /// Re-score candidate pantheons in `ranked` on an apples-to-apples turn-20
@@ -142,7 +143,7 @@ impl BasicAi {
             }
             per_city.push(best);
         }
-        per_city.sort_by(|a, b| b.total_cmp(a));
+        per_city.sort_by_shared(|a, b| b.total_cmp(a));
         let top = per_city.first().copied().unwrap_or(0.0);
         let second = per_city.get(1).copied().unwrap_or(0.0);
         // Also notice broad regional terrain density around the capital for
