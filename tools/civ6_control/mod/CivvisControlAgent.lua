@@ -20364,8 +20364,11 @@ CivvisWmd.coastalRaid = function(unit, subject, x, y, turn)
 	params[UnitOperationTypes.PARAM_Y] = y;
 	local warRefusal = CivvisLedger.refuseWarStarter(unit, subject, "COASTAL_RAID", x, y, turn);
 	if warRefusal ~= nil then return false, warRefusal; end
-	if not canOperate(unit, hash, params) then return false, "cannot_coastal_raid"; end
-	return operate(unit, hash, params), "COASTAL_RAID";
+	local before = tonumber(try(function() return unit:GetMovesRemaining(); end));
+	-- operate checks this exact operation and target before requesting it.
+	if not operate(unit, hash, params) then return false, "cannot_coastal_raid"; end
+	CivvisFrames.watchSpend(subject, before, false);
+	return true, "COASTAL_RAID";
 end;
 
 -- 35 of 37 live PILLAGE orders over 60 games came back `cannot_PILLAGE`, at full
@@ -24169,10 +24172,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			CivvisLedger.strike(unit, subject, verb, x, y, turn);
 			-- Arm before RequestOperation: the host can deliver its completion
 			-- callback synchronously. A refused request removes only its ticket.
-			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group);
+			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y,
+				row._civvis_strike_group, nil, unit);
 			local accepted = operate(unit, OP["UNITOPERATION_RANGE_ATTACK"], params);
 			if not accepted then
-				CivvisFrames.finishStrike(strikeTicket);
+				CivvisFrames.finishStrike(strikeTicket, true);
 				-- The simulator can preview a shot that the host rejects for a
 				-- target-specific reason (LOS, range, diplomatic state, etc.). Keep
 				-- the decision and the host verdict separate so the next run can
@@ -33274,7 +33278,10 @@ CivvisFrames.reset = function()
 	CivvisFrames.strikeWait = 0;
 	CivvisFrames.pendingFormations = nil;
 	CivvisFrames.formationWait = nil;
-	CivvisFrames.formationFrameReason = nil;
+	CivvisFrames.pendingSpend = nil;
+	CivvisFrames.spendPolls = nil;
+	CivvisFrames.spendSince = nil;
+	CivvisFrames.heldFrameReason = nil;
 	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
@@ -33303,7 +33310,7 @@ end;
 -- RequestOperation's return proves a settled board. The shipped
 -- WorldView/SelectedUnit.lua:295 reads CombatVisEnd's attacker after combat.
 -- Track only requested ranged shots, not every animation or foreign combat.
-CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee)
+CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee, rangedUnit)
 	-- Production repair can request a frame even with both normal caps at
 	-- zero. Its two leases are separate, but its board must be settled too.
 	if CivvisFrames.max() <= 0 and cfg.CivvisDecides ~= true then return nil; end
@@ -33312,6 +33319,11 @@ CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMele
 	local ticket = CivvisFrames.strikeSequence;
 	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
 		group = group, reserve_melee = reserveMelee };
+	if rangedUnit and cfg.SoloEmbedded == true then
+		CivvisFrames.pendingStrikes[ticket].attacks = tonumber(try(function()
+			return rangedUnit:GetAttacksRemaining();
+		end));
+	end
 	return ticket;
 end;
 
@@ -33328,8 +33340,14 @@ CivvisFrames.expireReserveMelee = function(group)
 	end
 end;
 
-CivvisFrames.finishStrike = function(ticket)
+CivvisFrames.finishStrike = function(ticket, cancelled)
 	if ticket ~= nil and CivvisFrames.pendingStrikes ~= nil then
+		-- Both Solo.fought and CombatVisEnd finish a shot. A refusal, killed
+		-- target or timeout does not imply a spent attack.
+		local shot = CivvisFrames.pendingStrikes[ticket];
+		if not cancelled and shot and shot.attacks then
+			CivvisFrames.watchSpend(shot.unit, shot.attacks, true);
+		end
 		CivvisFrames.pendingStrikes[ticket] = nil;
 	end
 end;
@@ -33546,6 +33564,44 @@ CivvisFrames.wanted = function()
 	return CivvisFrames.why() ~= nil;
 end;
 
+-- In a turn 180 save a submarine walked twice and raided. The queue emptied
+-- in the callback that issued the raid, with the sub still showing three
+-- moves. The next board ordered the same raid again. Solo also published a
+-- fight before the UI spent the attack (turn 181, eleven polls, 0.63 s).
+-- Only hold an export already requested, never the handoff. Each unit's
+-- last request shares one frame budget with all the others.
+CivvisFrames.watchSpend = function(subject, before, shot)
+	if not before or before <= 0 or subject == nil then return; end
+	local pending = CivvisFrames.pendingSpend or {};
+	pending[subject] = { before = before, shot = shot };
+	CivvisFrames.pendingSpend = pending;
+end;
+
+CivvisFrames.spendingSettled = function(pid)
+	local polls = CivvisFrames.spendPolls or 0;
+	for id, cost in pairs(CivvisFrames.pendingSpend) do
+		if polls < (cost.shot and 16 or 2) then
+			local unit = liveUnit(pid, id);
+			local left = unit and tonumber(try(function()
+				if cost.shot then return unit:GetAttacksRemaining(); end
+				return unit:GetMovesRemaining();
+			end));
+			if left == cost.before then
+				local now = CivvisClock.now();
+				local since = CivvisFrames.spendSince or now;
+				if since and now and now - since >= 0.8 then break; end
+				CivvisFrames.spendSince = since;
+				CivvisFrames.spendPolls = polls + 1;
+				return false;
+			end
+		end
+	end
+	CivvisFrames.spendSince = nil;
+	CivvisFrames.spendPolls = nil;
+	CivvisFrames.pendingSpend = nil;
+	return true;
+end;
+
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
 CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
@@ -33553,13 +33609,14 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	-- combat cap, uses this gate. A held frame changes no handshake or budget.
 	if not CivvisFrames.strikesSettled(turn) then return false; end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
-	if not CivvisFrames.formationsSettled(pid, turn) then
+	if not CivvisFrames.formationsSettled(pid, turn)
+			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid)) then
 		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
-			CivvisFrames.formationFrameReason = reason;
+			CivvisFrames.heldFrameReason = reason;
 		end
 		return false;
 	end
-	if CivvisFrames.formationFrameReason == reason then
+	if CivvisFrames.heldFrameReason == reason then
 		-- The first sweep already sent its delta for this frame. Retain its
 		-- reveal count but refresh movers and pick up late reveals exactly once.
 		local revealed = CivvisFrames.revealed;
@@ -33568,7 +33625,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	elseif observeAfterSettlement then
 		CivvisFrames.observe(player, pid, turn);
 	end
-	CivvisFrames.formationFrameReason = nil;
+	CivvisFrames.heldFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
 	CivvisFrames.reason = reason;
 	CivvisFrames.settled = false;
@@ -35214,8 +35271,8 @@ local function settleTurn(player, pid, turn, playFallback)
 			end
 			-- A held reveal frame already spent the previous observation's
 			-- delta. Retry its export directly rather than losing the trigger.
-			if CivvisFrames.formationFrameReason ~= nil then
-				CivvisFrames.begin(player, pid, turn, CivvisFrames.formationFrameReason);
+			if CivvisFrames.heldFrameReason ~= nil then
+				CivvisFrames.begin(player, pid, turn, CivvisFrames.heldFrameReason);
 				return false;
 			end
 			-- A known strike frame already has a reason to open. Wait for its
