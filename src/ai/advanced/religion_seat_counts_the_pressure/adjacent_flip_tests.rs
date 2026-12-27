@@ -35,7 +35,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
         3,
         44,
         28,
-        crate::rng::fixture_seed("ADJACENTRELIGIOUSFLIP", 190),
+        crate::rng::fixture_seed("ADJACENTRELIGIOUSFLIP", 191),
         250,
         0,
         false,
