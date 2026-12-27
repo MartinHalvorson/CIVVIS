@@ -1970,7 +1970,7 @@ fn append_tribute_order_priced(
     let Some(rival) = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && friend_price::tribute_target(state, rival))
         .max_by(|a, b| {
             a.military
                 .total_cmp(&b.military)
@@ -2103,7 +2103,11 @@ fn append_neighbour_tribute_order_priced(
     let mut near: Vec<(i32, &civvis::mirror::StateRival)> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war && rival.military > state.military)
+        .filter(|rival| {
+            !rival.at_war
+                && rival.military > state.military
+                && friend_price::tribute_target(state, rival)
+        })
         .filter_map(|rival| {
             rival
                 .cities
