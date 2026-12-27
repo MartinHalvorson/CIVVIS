@@ -835,8 +835,8 @@ impl Game {
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
         }
-        if !technology && first && node == "natural_history" && self.players[pid].is_major() {
-            self.lay_antiquities();
+        if !technology && first && self.players[pid].is_major() {
+            self.lay_antiquities_for(node);
         }
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
@@ -1837,7 +1837,7 @@ impl Game {
 
     /// A free technology can also finish the current research and give
     /// teammates a Eureka. Do not pay those effects again for a known node.
-    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+    pub(crate) fn grant_free_technology(&mut self, pid: usize, node: Name) {
         let player = &mut self.players[pid];
         if !player.techs.insert(node) {
             return;

@@ -5731,6 +5731,72 @@ class APullRequestFromOutside(unittest.TestCase):
                       "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
 
 
+class AnExperimentIsNotForMerge(unittest.TestCase):
+    """A draft whose title begins with `Experiment` measures something and is
+    closed, never merged (`docs/VERSION_CONTROL.md`, "An experiment on a
+    runner"). Until 2026-12-26 every ship that rewrote one of its lines was
+    refused until it named it: 42 times in ten hours for two of them."""
+
+    @staticmethod
+    def pull(number, title, draft=True):
+        return {"number": number, "title": title, "draft": draft, "body": "",
+                "head": {"ref": "b", "sha": "a", "repo": {"full_name": "o/r"}},
+                "base": {"sha": "b", "repo": {"full_name": "o/r"}}}
+
+    def compared_with(self, number, *pulls):
+        rows = [{"filename": "docs/X.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+        with mock.patch.object(collab, "github_pages", return_value=list(pulls)), \
+                mock.patch.object(collab, "prs_that_may_share_a_path", side_effect=lambda _r, numbers, *_: numbers), \
+                mock.patch.object(collab, "other_pr_file_rows", side_effect=lambda _r, numbers, _t: {n: rows for n in numbers}):
+            ranges, _ = collab.edits_of_other_prs("o/r", number, ["docs/X.md"], "token")
+        return sorted(ranges)
+
+    def test_its_lines_hold_up_none_of_ours(self):
+        self.assertEqual(self.compared_with(
+            1,
+            self.pull(8, "Experiment (not for merge): what a late city is worth"),
+            self.pull(9, "Experiment only: four rules against the real pace"),
+            self.pull(10, "A Settler keeps out of a raider's reach"),
+        ), [10])
+
+    def test_marked_ready_or_under_another_title_it_is_compared(self):
+        self.assertEqual(self.compared_with(
+            1,
+            self.pull(8, "Experiment only: four rules against the real pace", draft=False),
+            self.pull(9, "An experiment with the opening builds"),
+            self.pull(10, "Experiments page: each series is an Experiment"),
+            self.pull(11, "Experimental cache for the planner's reads"),
+        ), [8, 9, 10, 11])
+        for title in ("Experiment: x", "Experiment, not for merging: x", "Experiment (not for merge): x", "Experiment"):
+            with self.subTest(title=title):
+                self.assertTrue(collab.experiment_draft({"title": title, "draft": True}))
+        self.assertFalse(collab.experiment_draft({"title": "Experiment: x", "isDraft": False}))
+        self.assertTrue(collab.experiment_draft({"title": "Experiment: x", "isDraft": True}))
+        self.assertFalse(collab.experiment_draft({"title": None, "draft": True}))
+
+    def test_when_it_is_the_one_checked_it_is_compared_with_every_other(self):
+        self.assertEqual(self.compared_with(
+            8,
+            self.pull(8, "Experiment (not for merge): what a late city is worth"),
+            self.pull(9, "Experiment only: four rules against the real pace"),
+            self.pull(10, "A Settler keeps out of a raider's reach"),
+            self.pull(11, "The Grand Bazaar's Amenities come after the luxuries", draft=False),
+        ), [10, 11])
+
+    def test_the_title_is_the_one_the_gate_measures_a_draft_by(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        speed = (root / ".github" / "workflows" / "speed.yml").read_text(encoding="utf-8")
+        self.assertIn(f"startsWith(github.event.pull_request.title, '{collab.EXPERIMENT_TITLE}')", speed)
+        told = (root / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
+        self.assertIn(f"`{collab.EXPERIMENT_TITLE} (not for merge): <the question>` and leave it a draft", told)
+
+    def test_the_agents_are_told(self):
+        root = Path(collab.__file__).resolve().parent.parent
+        for name in ("AGENTS.md", "docs/collaboration-policy.md"):
+            with self.subTest(name=name):
+                self.assertIn("draft titled `Experiment`", (root / name).read_text(encoding="utf-8"))
+
+
 class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
     """There is no branch protection on this repository, so `REQUIRED_CHECKS`
     is the only thing that makes a check binding.
@@ -9707,6 +9773,58 @@ class AuditTests(unittest.TestCase):
         (agents / "com.civvis.autosync.plist").write_text("")
         self.assertEqual(self.audit()["errors"], [
             f"unmanaged mutating CIVVIS launch agents remain installed: {agents / 'com.civvis.autosync.plist'}"])
+
+
+class ADocumentShipRebuildsIsNobodysToAgreeOn(unittest.TestCase):
+    """Two pull requests that change the same lines of a generated document
+    have nothing to agree on: `ship` rebuilds it from the merged sources for
+    whichever merges second (`settle_merge_conflict`). On 2026-12-26 one ship
+    of a new rule was refused until it had left a note on four pull requests,
+    each saying there was nothing to do by hand."""
+
+    branch = "agent/render-win-02/codex-47/government-cleanup-20260723T210500Z-a31f"
+    TABLE = "docs/GENE_RANKING_EVIDENCE.md"
+
+    def judged(self, mine, theirs, *, draft=False):
+        advisories = []
+        errors = collab.validate_pr(
+            pr(self.branch, body(paths=", ".join(f"`{path}`" for path in mine)), draft=draft),
+            files=list(mine),
+            commit_subjects=[],
+            other_files={5: set(theirs)},
+            advisories=advisories,
+        )
+        return errors, advisories
+
+    def test_two_new_rules_ship_without_a_note(self):
+        errors, advisories = self.judged([self.TABLE], [self.TABLE])
+        self.assertEqual(errors, [])
+        self.assertTrue(any("PR #5" in note and "rebuilds" in note for note in advisories), advisories)
+
+    def test_every_document_ship_rebuilds_and_no_other_file(self):
+        for path in collab.REGENERATED_ON_MERGE:
+            with self.subTest(path=path):
+                self.assertEqual(self.judged([path], [path])[0], [])
+        # What the generators read is a source, a set of names is a decision,
+        # and neither is settled without its author.
+        for path in ("docs/gene_ledger.json", "src/ai/advanced/genes.rs", *collab.MERGED_AS_NAME_SETS):
+            with self.subTest(path=path):
+                errors, _ = self.judged([path], [path])
+                self.assertTrue(any("collide with PR #5" in error for error in errors), errors)
+
+    def test_a_source_beside_it_is_still_refused_and_named_alone(self):
+        errors, _ = self.judged([self.TABLE, "src/ai/advanced/genes.rs"], [self.TABLE, "src/ai/advanced/genes.rs"])
+        refusal = [error for error in errors if "collide with PR #5" in error]
+        self.assertEqual(len(refusal), 1, errors)
+        self.assertIn("src/ai/advanced/genes.rs", refusal[0])
+        self.assertNotIn(self.TABLE, refusal[0])
+
+    def test_what_is_dropped_is_what_a_conflict_is_settled_in(self):
+        """The list is the one `settle_merge_conflict` regenerates from, so a
+        document cannot be let through here and left to its author there."""
+        self.assertEqual(
+            collab.drop_rebuilt_by_ship([*collab.REGENERATED_ON_MERGE, "src/game.rs"]), ["src/game.rs"])
+        self.assertIn(self.TABLE, collab.REGENERATED_ON_MERGE)
 
 
 if __name__ == "__main__":

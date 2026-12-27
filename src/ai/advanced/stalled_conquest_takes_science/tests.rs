@@ -5,7 +5,11 @@ use crate::ai::advanced::VictoryTarget;
 /// Six majors with founded capitals, our seat on the Domination target, the
 /// clock at the hand-over turn, one rung above level terms.
 fn stalled() -> (Game, AdvancedAi) {
-    let mut g = Game::new_full(6, 60, 40, 936_511, 650, 0, false);
+    stalled_among(6)
+}
+
+fn stalled_among(players: usize) -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(players, 60, 40, 936_511, 650, 0, false);
     g.difficulty = "king".to_string();
     for pid in 0..g.players.len() {
         if let Some(settler) = g
@@ -237,7 +241,11 @@ fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
 
 /// The same table on level terms at Online speed, at `turn`.
 fn level(turn: u32) -> (Game, AdvancedAi) {
-    let (mut g, mut ai) = stalled();
+    level_among(6, turn)
+}
+
+fn level_among(players: usize, turn: u32) -> (Game, AdvancedAi) {
+    let (mut g, mut ai) = stalled_among(players);
     g.difficulty = "prince".to_string();
     g.game_speed = crate::setup::GameSpeed::Online;
     g.max_turns = g.game_speed.turn_limit();
@@ -287,6 +295,33 @@ fn an_idle_conquest_is_left_from_turn_75() {
     let mut campaign = ai.clone();
     campaign.retarget_against(VictoryTarget::Domination, 1);
     assert_eq!(lane(&g, &campaign), VictoryTarget::Domination, "a campaign");
+}
+
+/// A conquest given up with three players goes to Diplomacy where that is won
+/// first, and to Culture or Science elsewhere.
+#[test]
+fn with_three_players_it_is_left_for_the_congress() {
+    let (four, ai) = level_among(4, 75);
+    assert_eq!(lane(&four, &ai), VictoryTarget::Culture, "four players");
+    let (mut g, ai) = level_among(3, 75);
+    assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy);
+    g.turn = 74;
+    assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "too early");
+    g.turn = 125;
+    assert_eq!(lane(&g, &ai), VictoryTarget::Diplomacy, "the usual clock");
+    let mut filmed = ai.clone();
+    filmed.set_keeps_its_assignment();
+    assert_eq!(lane(&g, &filmed), VictoryTarget::Science, "as filmed");
+    g.difficulty = "king".to_string();
+    assert_eq!(lane(&g, &ai), VictoryTarget::Science, "against a bonus");
+    for closed in ["religious", "diplomatic"] {
+        let (mut g, ai) = level_among(3, 75);
+        match closed {
+            "religious" => g.victory_conditions.religious = false,
+            _ => g.victory_conditions.diplomatic = false,
+        }
+        assert_eq!(lane(&g, &ai), VictoryTarget::Culture, "{closed} is closed");
+    }
 }
 
 /// A duel at `rung` and Online speed, every victory open, at turn 75.
