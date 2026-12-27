@@ -12714,7 +12714,7 @@ had otherwise:
 
 A city can have several Neighborhoods (Mbanzas) and Dams. An order without a plot puts the
 building in the first of them in the city's list that is complete (`2ae454`, `2e086c`),
-and there it stays: 18 of 18 Shopping Malls and Food Markets in 1,650 logged games whose
+and there it stays: 18 of 18 Shopping Malls and Food Markets in 1,320 logged games whose
 city had two or more ready. Another one of the city's Neighborhoods can be pillaged without
 it, and was, in 7 of 40 cases. CIVVIS pillaged the building with whichever Neighborhood was
 hit, by a raid, a storm, a bomb or Recruit Partisans, and offered its repair in each.
