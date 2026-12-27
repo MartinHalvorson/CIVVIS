@@ -9979,14 +9979,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -23650,48 +23650,16 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let majors: Vec<_> = g
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .collect();
-        if majors.len() < 2 {
+        if g.players.iter().filter(|player| player.is_major()).count() < 2 {
             return false;
         }
-        let owner_after = |capital: &crate::game::City| {
+        // An undiscovered Capital of a living opponent is not held by us, so
+        // safety is never waived on a guess.
+        g.holds_every_original_capital(pid, |capital| {
             if capital.id == city_id {
                 pid
             } else {
                 capital.owner
-            }
-        };
-        if g.players[pid].team.is_some() {
-            return g.team_members(pid).iter().all(|member| {
-                g.cities.values().any(|capital| {
-                    capital.is_capital
-                        && capital.original_owner == *member
-                        && owner_after(capital) == *member
-                })
-            }) && majors
-                .iter()
-                .filter(|player| player.id != pid && !g.same_team(pid, player.id))
-                .all(|player| {
-                    g.cities
-                        .values()
-                        .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        // An undiscovered capital is not evidence a living
-                        // opponent lost it. Never waive safety on that guess.
-                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
-                });
-        }
-        majors.iter().all(|player| {
-            match g
-                .cities
-                .values()
-                .find(|capital| capital.is_capital && capital.original_owner == player.id)
-            {
-                Some(capital) => owner_after(capital) == pid || (g.is_arena() && !player.alive),
-                None => player.id == pid || !player.alive,
             }
         })
     }
