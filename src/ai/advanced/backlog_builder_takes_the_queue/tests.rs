@@ -830,18 +830,21 @@ fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     let monument = building("monument");
     game.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
+    let cost = game.item_cost_for_city(0, capital, &monument);
+    let target_prod = (cost / 2.5).max(12.0);
     let base_prod = game.city_yields(capital).production;
     std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
         capital,
         crate::rules::Yields {
-            production: 20.0 - base_prod,
+            production: target_prod - base_prod,
             ..Default::default()
         },
     );
-    let cost = game.item_cost_for_city(0, capital, &monument);
+    game.board_written();
+    let prod = game.city_yields(capital).production;
     // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
     // <= 2 turns (protected by near-done-work-finishes).
-    game.cities.get_mut(&capital).unwrap().production = (cost - 30.0).max(1.0);
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
 
     let mut ai = armed();
     ai.enable_near_done_work_finishes();

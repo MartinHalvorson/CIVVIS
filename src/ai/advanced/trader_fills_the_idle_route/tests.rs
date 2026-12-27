@@ -313,18 +313,34 @@ fn idle_route_trader_skips_near_done_head_and_keeps_frozen_parity() {
         .expect("fixture: second city");
     let warrior = unit("warrior");
     set_all(&mut game, warrior.clone());
-    let base_prod = game.city_yields(capital).production;
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        capital,
-        crate::rules::Yields {
-            production: 20.0 - base_prod,
-            ..Default::default()
-        },
-    );
     let cost = game.item_cost_for_city(0, capital, &warrior);
+    let target_prod = (cost / 2.5).max(12.0);
+    let capital_base = game.city_yields(capital).production;
+    let other_base = game.city_yields(other).production;
+    {
+        let adjustments = std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments);
+        adjustments.insert(
+            capital,
+            crate::rules::Yields {
+                production: target_prod - capital_base,
+                ..Default::default()
+            },
+        );
+        // Keep `other` fast enough to build the Trader within the cap, yet
+        // strictly slower than `capital` so frozen parity picks `capital`.
+        adjustments.insert(
+            other,
+            crate::rules::Yields {
+                production: (target_prod * 0.6).max(8.0) - other_base,
+                ..Default::default()
+            },
+        );
+    }
+    game.board_written();
+    let prod = game.city_yields(capital).production;
     // 1.5 turns left: > 1 turn (deferrable by idle_route_trader_may_defer),
     // <= 2 turns (protected by near-done-work-finishes).
-    game.cities.get_mut(&capital).unwrap().production = (cost - 30.0).max(1.0);
+    game.cities.get_mut(&capital).unwrap().production = (cost - 1.5 * prod).max(1.0);
 
     let mut ai = armed();
     ai.enable_near_done_work_finishes();
