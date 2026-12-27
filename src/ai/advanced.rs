@@ -4828,6 +4828,12 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-price-amenity-improvements`: price ruleset Amenity
+    /// improvements (`ski_resort`, `golf_course`, `ice_hockey_rink`,
+    /// waterfront `city_park`, `mound`) across every victory lane and dispatch
+    /// non-Culture live Builders to Mountain Ski Resorts below Ecstatic. See
+    /// `advanced/builders_price_amenity_improvements.rs`. Opt-in.
+    builders_price_amenity_improvements: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
@@ -9345,12 +9351,6 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
-    /// `builders-price-amenity-improvements`: price ruleset Amenity
-    /// improvements (`ski_resort`, `golf_course`, `ice_hockey_rink`,
-    /// waterfront `city_park`, `mound`) across every victory lane and dispatch
-    /// non-Culture live Builders to Mountain Ski Resorts below Ecstatic. See
-    /// `advanced/builders_price_amenity_improvements.rs`. Opt-in.
-    builders_price_amenity_improvements: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
