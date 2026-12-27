@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `all-lanes-keep-productive-policy-cards`: opens
+        /// Craftsmen, wartime Economic Union, and productive fallback swaps for
+        /// zero-yield multiplier cards to every victory lane; see
+        /// `advanced/domination_policy_economy.rs`.
+        all_lanes_keep_productive_policy_cards => enable_all_lanes_keep_productive_policy_cards, disable_all_lanes_keep_productive_policy_cards;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then

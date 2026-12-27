@@ -312,3 +312,75 @@ fn crafts_is_not_protected_at_the_cost_of_another_military_policy() {
         .policies
         .contains(&crate::name!("logistics")));
 }
+
+#[test]
+fn all_lanes_keep_productive_policy_cards_is_opt_in_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "all-lanes-keep-productive-policy-cards",
+        |ai| ai.all_lanes_keep_productive_policy_cards,
+    );
+}
+
+#[test]
+fn all_lanes_keep_productive_policy_cards_opens_craftsmen_and_fallbacks_to_science() {
+    let (game, _, city, _) = craftsmen_board();
+    let sci_off = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        sci_off.domination_craftsmen_production(&game, 0, &[city], false),
+        None
+    );
+
+    let mut sci_on = AdvancedAi::targeting(VictoryTarget::Science);
+    sci_on.enable_all_lanes_keep_productive_policy_cards();
+    assert!(sci_on
+        .domination_craftsmen_production(&game, 0, &[city], false)
+        .is_some_and(|production| production >= 3.0));
+
+    let (fallback_game, _, _) = board_with_fallback();
+    let mut desired_off = vec!["aesthetics", "rationalism", "logistics"];
+    assert!(sci_off
+        .domination_productive_policy_fallbacks(&fallback_game, 0, &mut desired_off)
+        .is_empty());
+
+    let mut desired_on = vec!["aesthetics", "rationalism", "logistics"];
+    let zero = sci_on.domination_productive_policy_fallbacks(&fallback_game, 0, &mut desired_on);
+    assert!(zero.contains("aesthetics"));
+    assert!(zero.contains("rationalism"));
+    assert_eq!(desired_on, vec!["logistics", "town_charters"]);
+    assert!(sci_on.domination_multiplier_reclaims_fallback(
+        &fallback_game,
+        "natural_philosophy",
+        "town_charters",
+        &zero
+    ));
+    assert!(!sci_off.domination_multiplier_reclaims_fallback(
+        &fallback_game,
+        "natural_philosophy",
+        "town_charters",
+        &zero
+    ));
+
+    // Wartime Economic Union protection also opens to non-Domination lanes.
+    let (mut war_game, _, capital) = policy_board();
+    let second = war_game.found_city_for(0, (15, 8), None);
+    let third = war_game.found_city_for(0, (15, 13), None);
+    for c in [capital, second, third] {
+        let hub = crate::game::install_test_district(&mut war_game, c, "commercial_hub");
+        war_game.map.tiles.get_mut(&hub).unwrap().river_edges[0] = true;
+    }
+    war_game.players[0].civics.insert(crate::name!("ideology"));
+    war_game.players[0]
+        .policies
+        .insert(crate::name!("economic_union"));
+    war_game.at_war.insert((0, 1));
+    war_game.players[0].gold = 50.0;
+    war_game.players[0].gold_per_turn = 10.0;
+    war_game.board_written();
+    assert_eq!(
+        sci_off.domination_wartime_gold_card_pays(&war_game, 0, true, false, 175.0),
+        None
+    );
+    assert!(sci_on
+        .domination_wartime_gold_card_pays(&war_game, 0, true, false, 175.0)
+        .is_some_and(|gold| gold >= 5.0));
+}
