@@ -32,6 +32,14 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+To try the extra rules used in CIVVIS test games, check **CIVVIS experimental
+tactics** under **Single Player → Advanced Setup**. The selected rivals keep
+their victory goals. A domination rival with a strong army can go to war
+earlier. The [experimental settings](CIV6_PLANNER.md) run inside the mod
+and can also affect economic decisions. Leave the box unchecked for the
+regular civvis.ai strategies. This setting is independent of **Faster
+CIVVIS turns**.
+
 In Single Player or Hot Seat, check **Show CIVVIS strategies** below
 **Choose AI** to identify opponents as you meet them. Hover over a leader
 portrait at the top right. Below the usual name you’ll see a line like

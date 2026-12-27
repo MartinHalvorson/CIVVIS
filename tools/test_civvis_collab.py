@@ -4970,7 +4970,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None):
+    def check(self, others, *, mine=None, draft=False, graphql=None, commits=None, counts=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
         the exit code, what was printed and every path asked for. `graphql`
@@ -5019,6 +5019,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
                      "sha": "head1234"},
             "base": {"sha": "base5678"},
             "draft": draft,
+            **(counts or {}),
             "body": body(machine="mbp-m5-max-128", agent="claude-1", paths="`docs/X.md`"),
         }}))
         printed = io.StringIO()
@@ -5035,6 +5036,65 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
     def commit(self, message):
         account = {"login": "martbot-1"}
         return {"author": account, "committer": account, "commit": {"message": message}}
+
+    def empty_claim(self, **changes):
+        def person():
+            return {"name": "martbot-1", "email": "author@example.org",
+                    "user": {"login": "martbot-1", "id": 285244636}}
+
+        commit = {"oid": "head1234", "message": "claim: docs",
+                  "author": person(), "committer": person()}
+        return {"repository": {"pullRequest": {
+            "headRefOid": "head1234", "isDraft": True, "changedFiles": 0,
+            "commits": {"totalCount": 1, "nodes": [{"commit": commit}]},
+            **changes,
+        }}}
+
+    def test_one_query_reads_the_empty_drafts_commit_and_checks_all_credits(self):
+        counts = {"commits": 1, "changed_files": 0}
+        for case in ("clean", "author", "committer", "trailer", "subject"):
+            with self.subTest(case):
+                answer = self.empty_claim()
+                commit = answer["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+                if case in ("author", "committer"):
+                    commit[case]["user"] = None
+                if case == "trailer":
+                    commit["message"] += "\n\nCo-authored-by: Nobody <nobody@example.org>"
+                if case == "subject":
+                    commit["message"] = "autosync: docs"
+                graphql = mock.Mock(return_value=answer)
+                code, said, asked = self.check({}, mine=[], draft=True, counts=counts, graphql=graphql)
+                self.assertEqual(code, 0 if case == "clean" else 1, said)
+                self.assertEqual(asked, [])
+                graphql.assert_called_once_with(
+                    collab.EMPTY_CLAIM_QUERY, {"owner": "o", "name": "r", "number": self.MINE}, "token"
+                )
+
+    def test_stale_incomplete_or_unavailable_claims_still_read_files_and_commits(self):
+        counts = {"commits": 1, "changed_files": 0}
+        wrong = self.empty_claim()
+        wrong["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]["oid"] = "old"
+        for answer in (self.empty_claim(changedFiles=1), self.empty_claim(isDraft=False),
+                       self.empty_claim(headRefOid="old"), self.empty_claim(commits=None),
+                       self.empty_claim(commits={"totalCount": 1, "nodes": []}),
+                       wrong, collab.CommandError("unavailable")):
+            with self.subTest(answer=answer):
+                graphql = mock.Mock(side_effect=[answer])
+                bad = self.commit("claim: docs")
+                bad["committer"] = None
+                code, said, asked = self.check({}, mine=[], draft=True, graphql=graphql,
+                                               commits=[bad], counts=counts)
+                self.assertEqual(code, 1, said)
+                self.assertIn("committed by", said)
+                self.assertEqual(asked, [f"/repos/o/r/pulls/{self.MINE}/{key}?per_page=100&page=1"
+                                         for key in ("files", "commits")])
+
+    def test_other_drafts_do_not_pay_for_a_query_about_an_empty_claim(self):
+        for counts in ({"commits": 2, "changed_files": 0}, {"commits": 1, "changed_files": 1}):
+            graphql = mock.Mock(side_effect=AssertionError("unexpected query"))
+            code, said, asked = self.check({}, mine=[], draft=True, graphql=graphql, counts=counts)
+            self.assertEqual(len(asked), 2, said)
+            graphql.assert_not_called()
 
     def test_empty_claim_still_checks_identity_without_asking_about_other_prs(self):
         bad = self.commit("claim: docs")

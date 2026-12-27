@@ -17,6 +17,7 @@ class Build(unittest.TestCase):
         meet = threading.Barrier(2, timeout=5)
         roster = {"one": "One", "two": "Two"}
         plans = ["workshop:" + name for name in roster]
+        lanes = {"one": "civvis", "two": "civvis"}
 
         def compile_worker(path, count, *, symbols):
             self.assertEqual((count, symbols), (jobs, True))
@@ -55,6 +56,7 @@ class Build(unittest.TestCase):
                 patch.object(release.shutil, "which", return_value=True), \
                 patch.object(release.worker, "build", side_effect=compile_worker), \
                 patch.object(release.worker, "Instance") as instance, \
+                patch.object(release.solo, "planner_lanes", return_value=lanes), \
                 patch.object(release, "plans", return_value=plans), \
                 patch.object(release.workshop_sources, "local", return_value="tested"), \
                 patch.object(release.subprocess, "run", side_effect=reference), \
@@ -72,7 +74,8 @@ class Build(unittest.TestCase):
             self.assertEqual(receipt["sha256"], release.checksums(pages))
             self.assertEqual(set(samples), {event.name for event in release.EVENTS})
             for rows in samples.values():
-                self.assertCountEqual([name for row in rows for name in row["seats"]], plans)
+                self.assertCountEqual([name for row in rows for name in row["seats"]], plans + ["civvis"])
+            self.assertEqual(receipt["live_replay"], {e.name: {"civvis": e.name} for e in release.EVENTS})
             self.assertEqual(receipt["replay"],
                              {e.name: {name: e.name for name in plans} for e in release.EVENTS})
 
