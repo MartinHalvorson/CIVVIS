@@ -23192,12 +23192,10 @@ impl AdvancedAi {
             if let Some(peer) = equipment.linked_to {
                 if needs_infantry {
                     super::siege_support::release_ineligible_escort(g, pid, with, peer);
-                } else if !self.release_non_siege_spotter_escort(g, pid, with, peer) {
-                    continue;
+                } else {
+                    let _ = self.release_non_siege_spotter_escort(g, pid, with, peer);
                 }
-                if g.units[&with].linked_to.is_some() {
-                    continue;
-                }
+                continue;
             }
             let equipment = &g.units[&with];
             let pos = equipment.pos;

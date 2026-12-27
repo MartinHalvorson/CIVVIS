@@ -26,7 +26,7 @@ const SIEGE_AURA_ATTACK_MEMORY: u32 = 4;
 impl AdvancedAi {
     /// Whether `unit` provides a siege range aura (`observation_balloon` or `drone`).
     pub(super) fn is_siege_spotter_support(g: &Game, kind: Name) -> bool {
-        g.rules.units.get(&kind).is_some_and(|spec| {
+        g.rules.units.get(kind).is_some_and(|spec| {
             spec.effects
                 .get("adjacent_siege_range")
                 .is_some_and(|&v| v > 0.0)
@@ -37,7 +37,7 @@ impl AdvancedAi {
     pub(super) fn is_field_healer_support(g: &Game, kind: Name) -> bool {
         g.rules
             .units
-            .get(&kind)
+            .get(kind)
             .is_some_and(|spec| spec.effects.get("adjacent_heal").is_some_and(|&v| v > 0.0))
     }
 
