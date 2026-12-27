@@ -5027,6 +5027,8 @@ back between two rows of the log. The 14 unpaid are all Arkhangelsk and not expl
   twelve.
 - **A Holy Site finished in the meantime has its Work Ethic at once.** Caracas, Rapa Nui
   and Yaroslavl show it.
+- **A pantheon does not wait.** Taken cities show the 10% growth of Fertility Rites within
+  their first two turns.
 - **A city its player founded does not wait.** A change of its majority switches the
   beliefs the same turn, as CIVVIS has always had it.
 
