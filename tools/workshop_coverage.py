@@ -2,9 +2,11 @@
 
     python3 tools/workshop_coverage.py STAGE/content target/release/civvis_orders trials/*.json
 
-Reports contain aggregate counts, not a replayable game log or proof of
-authenticity. Keep the original files from the lab. A successful check covers
-specific boards, plans and dispatches. It cannot certify outcomes in Civ VI.
+Use default turns for qualification. Include at least one fresh, full
+ranked draw and one experimental draw that each replan during a turn.
+Use --require-modes to include each game mode and their combination.
+Keep the original reports from the lab. Aggregate counts cannot establish
+authenticity or certify outcomes in Civ VI.
 """
 from __future__ import annotations
 
@@ -30,7 +32,9 @@ def check_run(run: dict, module: str, traced: bool) -> set[str]:
     """Validate the parts counted below. The trial itself compared each request and response."""
     first, last, seats = run["first"], run["last"], run["seats"]
     board = run["board"]
+    trial.board_rules(board, run["size"])
     if (run["module"] != module or run["ruleset"] not in trial.RULESETS
+            or board.get("quick_turns") is not False
             or seats != trial.seats(run["size"], run["lineup"]) or first < board["origin"]
             or board["start_era"] not in START_ERAS or not board["map"]
             or (board["origin"] == 1) != (board["start_era"] == "ERA_ANCIENT")
@@ -71,11 +75,12 @@ def coverage(reports: Iterable[dict], tested: dict, module: str, *, modes: bool 
     ranked = set(rivals.site_ranks())
     lanes = solo.planner_lanes()
     missing = {"workshop:" + name for name in lanes} | set(lanes.values())
-    required = {"ranked draw", "experimental draw", "native reload", "unmodified game",
+    required = {"ranked draw", "experimental draw", "ranked replan", "experimental replan",
+                "native reload", "unmodified game",
                 "wrapped map", "map with edges", "ancient start", "later start", *trial.RULESETS}
     optional = {frozenset([mode]) for mode in trial.MODES} | {frozenset(trial.MODES)}
     untraced = {"package_sha256": tested["package_sha256"]}
-    games = reloads = decisions = delivered = 0
+    games = reloads = decisions = replans = delivered = 0
     seen = set()
     for game in reports:
         traced = "replay" in game
@@ -102,6 +107,7 @@ def coverage(reports: Iterable[dict], tested: dict, module: str, *, modes: bool 
             required.discard("unmodified game")
             continue
         decisions += sum(run["decisions"] for run in runs)
+        replans += sum(run["replans"] for run in runs)
         delivered += sum(run["replay"]["dispatch"]["rows"] for run in runs)
         if "resume" in game:
             required.discard("native reload")
@@ -113,10 +119,16 @@ def coverage(reports: Iterable[dict], tested: dict, module: str, *, modes: bool 
             optional.discard(frozenset(game["modes"]))
             missing.difference_update(plans)
             if game["lineup"] == "site" and len(game["seats"]) >= len(ranked):
-                required.discard("experimental draw" if game["live_rules"] else "ranked draw")
+                group = "experimental" if game["live_rules"] else "ranked"
+                required.discard(group + " draw")
+                # A quiet game can still contribute. A suite of opening-only
+                # decisions cannot establish that the live replan loop ran.
+                if game["replans"]:
+                    required.discard(group + " replan")
     untested = sorted("+".join(sorted(combo)) for combo in optional)
     return dict(**tested, module=module, games=games, reloads=reloads, decisions_compared=decisions,
-                rows_dispatched=delivered, missing=sorted(required | missing), missing_modes=untested,
+                replans_compared=replans, rows_dispatched=delivered,
+                missing=sorted(required | missing), missing_modes=untested,
                 complete=not required and not missing and not (modes and optional))
 
 

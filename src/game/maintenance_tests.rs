@@ -519,5 +519,7 @@ fn recurring_trade_contracts_are_part_of_each_players_budget() {
     game.settle_gold_budget(1, 0.0);
     assert_eq!(game.players[0].gold_per_turn, -5.0);
     assert_eq!(game.players[1].gold_per_turn, 5.0);
-    assert_eq!(game.players[0].bankruptcy_amenity_penalty, 0);
+    // One Gold in hand against five to pay leaves the payer four short.
+    assert_eq!(game.players[0].gold, 0.0);
+    assert_eq!(game.players[0].bankruptcy_amenity_penalty, 1);
 }
