@@ -118,6 +118,14 @@ fn play_turn<'a>(
     turn.continue_exchanges();
     turn.withhold_refused();
     turn.hold_unready_work(work.bound_work);
+    let held = air_assault::hold_breach_walk(
+        &mut turn.orders,
+        turn.ai,
+        turn.mirror,
+        turn.state,
+        &turn.memory.host_order_refusals,
+    );
+    turn.note("deferred_air_breach_steps", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -1309,7 +1317,7 @@ impl Turn<'_> {
     fn one_session_at_a_time(&mut self, buys_material: bool) {
         let held = joint_war::one_session(&mut self.orders, buys_material);
         self.note("joint_war_session_held", held);
-        let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
+        let dropped = drop_deals_beside_war_or_peace(&mut self.orders, self.state);
         self.note("deals_dropped_for_war_or_peace", dropped);
         let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
         self.note("alliances_deferred_for_upgrade_material", waiting);
