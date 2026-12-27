@@ -163,7 +163,7 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "viking_longship" => &[
             "+1 Movement when it starts its turn on Coast or a Lake",
             "Enemy zones of control do not stop it",
-            "Can raid the coast from the water, pillaging land beside it, for 3 Movement",
+            "Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn",
         ],
         "domrey" => &["Enemy units have to stop when they come beside it, as they do not for other siege units"],
         "janissary" => &["Training it takes 1 Population from a city you founded, if the city has 3 or more"],
@@ -296,7 +296,7 @@ fn kind_words(rules: &Rules, id: &str, spec: &UnitSpec) -> Vec<String> {
         "naval_raider" => {
             say("Enemies see it only from the next tile, or with a Destroyer, a Scout or a naval raider of their own");
             if spec.effects.get("advanced_coastal_raid").is_none() {
-                say("Can raid the coast from the water, pillaging land beside it, for 3 Movement");
+                say("Can raid the coast from the water, pillaging land beside it, with 3 Movement left; it then stays where it is that turn");
             }
         }
         "air_fighter" => {
