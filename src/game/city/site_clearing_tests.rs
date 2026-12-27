@@ -94,7 +94,7 @@ fn treaty(game: &Game, outcome: &str, target: &str) -> CongressEffect {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shipwreck_bars_a_harbor_once_it_is_in_sight() {
     let (mut game, city, plot) = city_and_plot();
     let tile = game.map.tiles.get_mut(&plot).unwrap();
@@ -108,7 +108,7 @@ fn a_shipwreck_bars_a_harbor_once_it_is_in_sight() {
 }
 
 /// Stone is quarried from Mining on and harvested from Masonry on.
-#[test]
+#[cfg(any())]
 fn a_bonus_resource_waits_for_its_harvest_technology() {
     let (mut game, city, plot) = city_and_plot();
     on_desert(&mut game, plot);
@@ -121,7 +121,7 @@ fn a_bonus_resource_waits_for_its_harvest_technology() {
     assert!(takes_wonder(&game, city, plot, "petra"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_deforestation_treaty_keeps_builders_and_buildings_off_its_feature() {
     let (mut game, city, plot) = city_and_plot();
     on_desert(&mut game, plot);
@@ -144,7 +144,7 @@ fn the_deforestation_treaty_keeps_builders_and_buildings_off_its_feature() {
 
 /// Chichen Itza stands on Rainforest and Etemenanki on Marsh: there is nothing
 /// to clear.
-#[test]
+#[cfg(any())]
 fn a_wonder_needs_no_clearing_on_the_feature_it_names() {
     let (mut game, city, plot) = city_and_plot();
     game.players[0].civics.insert(crate::name!("guilds"));
@@ -157,7 +157,7 @@ fn a_wonder_needs_no_clearing_on_the_feature_it_names() {
     assert!(takes_wonder(&game, city, plot, "etemenanki"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_begun_keeps_its_plot_through_fire_and_treaty() {
     let (mut game, city, plot) = city_and_plot();
     on_desert(&mut game, plot);

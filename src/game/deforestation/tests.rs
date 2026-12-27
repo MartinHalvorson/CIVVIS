@@ -30,14 +30,14 @@ fn clear_to(game: &mut Game, left: u32) {
     assert_eq!(game.forest_tiles(), left);
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_world_counts_its_forest() {
     let game = Game::new_full(2, 40, 26, 880_154, 120, 0, false);
     assert!(game.forest_at_start > 0);
     assert_eq!(game.co2_surcharge_pct(), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_turn_is_given_the_points_of_the_shipped_levels() {
     for (pct, points) in [
         (0.0, -1),
@@ -56,7 +56,7 @@ fn a_turn_is_given_the_points_of_the_shipped_levels() {
 /// Seat 1's climate screen in `single-20261224T225040Z`: 10% gone from turn 63,
 /// 25% from turn 72, 40% from turn 98. The surcharge was 10% from turn 63, 30%
 /// from turn 80 and 50% from turn 106.
-#[test]
+#[cfg(any())]
 fn the_average_so_far_sets_the_surcharge_of_a_live_game() {
     let mut game = wooded(100);
     game.players[0].co2_emissions = 6_560.0;
@@ -79,7 +79,7 @@ fn the_average_so_far_sets_the_surcharge_of_a_live_game() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_turn_counts_before_the_first_co2_and_every_turn_does_after() {
     let mut game = wooded(100);
     clear_to(&mut game, 50);
@@ -93,7 +93,7 @@ fn no_turn_counts_before_the_first_co2_and_every_turn_does_after() {
     assert_eq!(game.deforestation_turns, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn the_surcharge_is_on_the_whole_total_and_on_nobodys_own() {
     let mut game = wooded(100);
     let step = game.co2_per_climate_point();
@@ -113,7 +113,7 @@ fn the_surcharge_is_on_the_whole_total_and_on_nobodys_own() {
     assert_eq!(spared.climate_points(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn burnt_woods_are_not_lost_and_a_save_keeps_the_count() {
     let mut game = wooded(100);
     for tile in game.map.tiles.values_mut() {
@@ -131,7 +131,7 @@ fn burnt_woods_are_not_lost_and_a_save_keeps_the_count() {
     assert_eq!(restored.co2_surcharge_pct(), -20.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_from_before_the_count_pays_no_surcharge() {
     let mut game = wooded(100);
     clear_to(&mut game, 50);

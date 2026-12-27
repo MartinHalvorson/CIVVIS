@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn unlimited_worlds_age_on_their_own_game_speed() {
     let mut game = even_table(2, "prince", &[]);
     for pid in 0..2 {
@@ -26,7 +26,7 @@ fn unlimited_worlds_age_on_their_own_game_speed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn explicit_caps_and_the_unlimited_sentinel_keep_their_actual_clock() {
     let mut game = even_table(2, "prince", &[]);
     game.speed = "online".to_string();

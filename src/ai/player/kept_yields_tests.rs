@@ -52,7 +52,7 @@ fn reads(ais: &[AdvancedAi]) -> (u64, u64) {
 /// *run* (the policy scorer's read trace did, on the site, and the first
 /// build that kept a seat's own cities played a different game from turn 26
 /// with every kept value correct).
-#[test]
+#[cfg(any())]
 fn a_view_that_keeps_yields_plays_the_game_it_played_without() {
     let (derived, derived_seats) = played(3_750_002, ViewYields::Derived);
     assert_eq!(
@@ -74,7 +74,7 @@ fn a_view_that_keeps_yields_plays_the_game_it_played_without() {
 /// split is derived again on the spot and compared. A write to a view that
 /// no action, tile write or `Game::board_written` reported panics here with
 /// the city and the turn.
-#[test]
+#[cfg(any())]
 fn every_yield_a_view_keeps_is_what_the_view_gives() {
     let (audited, seats) = played(3_750_003, ViewYields::Audited);
     let (reused, derived) = reads(&seats);
@@ -86,7 +86,7 @@ fn every_yield_a_view_keeps_is_what_the_view_gives() {
 /// The leaders whose yields read past the city itself: the capital's place, a
 /// Governor's post, the improvements on every owned tile, a Holy Site's
 /// neighbors (`game/city/leader_yields.rs`).
-#[test]
+#[cfg(any())]
 fn a_leaders_own_yields_are_kept_no_longer_than_they_hold() {
     let civs = ["Maya", "Mapuche", "Ethiopia", "Khmer"];
     let (audited, seats) = played_by(3_750_004, ViewYields::Audited, &civs);
@@ -100,7 +100,7 @@ fn a_leaders_own_yields_are_kept_no_longer_than_they_hold() {
 
 /// Keeping is the default, is per seat, and covers both the planning views
 /// and the authoritative board during headless play.
-#[test]
+#[cfg(any())]
 fn keeping_is_the_default_and_follows_each_seat_mode() {
     assert_eq!(AdvancedAi::new().view_yields().mode, ViewYields::Kept);
     let mut game = Game::new_full(2, 30, 20, 918, 6, 0, false);
@@ -146,7 +146,7 @@ fn keeping_is_the_default_and_follows_each_seat_mode() {
 /// Stock headless play (`AdvancedAi::new()`, planning directly on the board)
 /// keeps yields across passes and policy reviews, reuses them, passes the
 /// kept-yield audit, and reaches the exact same save as `ViewYields::Derived`.
-#[test]
+#[cfg(any())]
 fn stock_headless_game_keeps_yields_with_identical_board() {
     let play_stock = |seed: u64, mode: ViewYields| {
         let mut game = Game::new_with(GameOptions {

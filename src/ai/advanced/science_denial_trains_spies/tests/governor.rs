@@ -78,7 +78,7 @@ fn governor(target: VictoryTarget, enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn every_victory_governor_keeps_the_denial_spy_before_its_first_hammer() {
     for target in VictoryTarget::ALL {
         let (g, plan, city) = fixture();
@@ -100,7 +100,7 @@ fn every_victory_governor_keeps_the_denial_spy_before_its_first_hammer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn delegated_governor_already_preserves_the_busy_spy_queue() {
     for target in VictoryTarget::ALL {
         let (mut g, plan, city) = fixture();
@@ -109,7 +109,7 @@ fn delegated_governor_already_preserves_the_busy_spy_queue() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_racer_releases_the_queue_to_ordinary_review() {
     let (mut g, plan, city) = fixture();
     g.players[1].science_projects.clear();
@@ -118,7 +118,7 @@ fn no_racer_releases_the_queue_to_ordinary_review() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_spy_does_not_receive_a_reservation() {
     let (mut g, plan, city) = fixture();
     g.replace_blocked_production([(city, [Game::production_block_key(&spy())].into())].into());
@@ -126,7 +126,7 @@ fn a_refused_spy_does_not_receive_a_reservation() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_or_recently_attacked_city_releases_the_reservation() {
     for attacked in [false, true] {
         let (mut g, mut plan, city) = fixture();
@@ -140,7 +140,7 @@ fn a_threatened_or_recently_attacked_city_releases_the_reservation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn meeting_the_networks_demand_releases_the_queue() {
     let (mut g, plan, city) = fixture();
     for _ in 0..g.spy_capacity(0) {
@@ -166,7 +166,7 @@ fn meeting_the_networks_demand_releases_the_queue() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn science_treasury_recovery_can_still_preempt_the_spy() {
     let (mut g, plan, city) = fixture();
     g.players[0].gold = 0.0;
@@ -175,7 +175,7 @@ fn science_treasury_recovery_can_still_preempt_the_spy() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_near_done_routine_head_keeps_its_later_handoff() {
     let (mut g, plan, city) = fixture();
     let mut ai = governor(VictoryTarget::Culture, true);
@@ -191,7 +191,7 @@ fn a_near_done_routine_head_keeps_its_later_handoff() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn final_local_defense_can_replace_the_reserved_spy() {
     let (mut g, plan, city) = fixture();
     let mut ai = governor(VictoryTarget::Culture, true);

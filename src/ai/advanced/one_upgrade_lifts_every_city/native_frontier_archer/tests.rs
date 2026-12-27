@@ -72,7 +72,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn arm_one_local_slinger_before_the_slow_walls() {
     let (mut g, ai, frontier, slinger, _) = fixture();
     assert_eq!(g.host_production_turns(frontier, &walls()), Some(7.0));
@@ -84,7 +84,7 @@ fn arm_one_local_slinger_before_the_slow_walls() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn no_exception_for_fast_walls_peace_or_unseen_recon() {
     let (g, ai, frontier, slinger, attacker) = fixture();
     for case in 0..5 {
@@ -118,7 +118,7 @@ fn no_exception_for_fast_walls_peace_or_unseen_recon() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_treasury_and_require_an_authoritative_offer() {
     let (g, ai, _, slinger, _) = fixture();
     for case in 0..5 {

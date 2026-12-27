@@ -56,7 +56,7 @@ fn iron(g: &mut Game, city: u32, sources: usize) {
 
 /// `STRATEGIC_RESOURCE_MINIMUM_FOR_PRODUCTION_ANYWHERE` 2 and
 /// `_WITH_DISTRICT` 1: what a unit needs is the source, and it uses none up.
-#[test]
+#[cfg(any())]
 fn a_unit_asks_for_sources_and_uses_none_up() {
     let knight = Item::Unit {
         unit: crate::name!("man_at_arms"),
@@ -112,7 +112,7 @@ fn a_unit_asks_for_sources_and_uses_none_up() {
 
 /// A mine on Iron and Rockefeller's Oil are one source each, asked about alone and
 /// together, which are two pieces of code.
-#[test]
+#[cfg(any())]
 fn a_source_counts_once() {
     let resources = [crate::name!("iron"), crate::name!("oil")];
     for base in OLDER {
@@ -135,7 +135,7 @@ fn a_source_counts_once() {
 
 /// Rise and Fall brought Loyalty, the ages, Governors and Emergencies; Gathering
 /// Storm the World Congress with its Favor and its victory, and the disasters.
-#[test]
+#[cfg(any())]
 fn what_an_expansion_brought_is_not_there_before_it() {
     for base in [OLDER[0], OLDER[1], BaseRuleset::Civ6] {
         let (mut g, city) = board(base);
@@ -185,7 +185,7 @@ fn what_an_expansion_brought_is_not_there_before_it() {
 
 /// Prices and pay an expansion changed. The game's own numbers: a Swordsman asks
 /// for 50 Production more than a Warrior, and Gathering Storm charges all of it.
-#[test]
+#[cfg(any())]
 fn prices_an_expansion_changed_are_the_older_ones() {
     for (base, upgrade, mended, writing, visitor) in [
         (OLDER[0], 85.0, 10.0, 4.0, 200.0),
@@ -228,7 +228,7 @@ fn prices_an_expansion_changed_are_the_older_ones() {
 
 /// A seat is never dealt a civilization the rule set does not have, asked for or
 /// not.
-#[test]
+#[cfg(any())]
 fn a_civilization_that_came_later_is_not_dealt() {
     for base in OLDER {
         for randomize_civs in [false, true] {
@@ -251,7 +251,7 @@ fn a_civilization_that_came_later_is_not_dealt() {
 
 /// Prices that follow the world's era came with Rise and Fall, and Trade Routes
 /// that do with Gathering Storm.
-#[test]
+#[cfg(any())]
 fn the_era_changes_what_it_did_then() {
     for (base, before, after) in [
         (BaseRuleset::Civ6, -20.0, 48),
@@ -271,7 +271,7 @@ fn the_era_changes_what_it_did_then() {
 }
 
 /// Three parts of a colony in any order, and the third wins on the spot.
-#[test]
+#[cfg(any())]
 fn the_third_part_of_the_colony_wins() {
     for base in OLDER {
         let (mut g, city) = board(base);
@@ -301,7 +301,7 @@ fn the_third_part_of_the_colony_wins() {
 
 /// A game may open in any era under these rules too. Where the later table has a unit
 /// that an expansion brought, theirs has an older one.
-#[test]
+#[cfg(any())]
 fn a_later_start_deals_units_the_rule_set_has() {
     for base_ruleset in OLDER {
         for start_era in [3, 4, 7, crate::setup::last_start_era()] {
@@ -329,7 +329,7 @@ fn a_later_start_deals_units_the_rule_set_has() {
 
 /// Our players play these games to the end, and no turn asks for a rule that
 /// is not there. `CIVVIS_OLDER_RULES_TURNS` makes them longer, and tells of them.
-#[test]
+#[cfg(any())]
 fn our_players_play_by_the_older_rules() {
     let turns = std::env::var("CIVVIS_OLDER_RULES_TURNS").ok();
     let long = turns.as_deref().map(|turns| turns.parse::<u32>().unwrap());

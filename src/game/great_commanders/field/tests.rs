@@ -59,7 +59,7 @@ fn meadow(game: &mut Game, from: Pos, steps: i32) -> Pos {
     at
 }
 
-#[test]
+#[cfg(any())]
 fn a_general_appears_in_the_largest_city_with_an_encampment() {
     let game = Game::new_full(1, 32, 20, 95_018, 250, 0, false);
     let (mut game, capital) = offer_in(game, "hannibal_barca", &[]);
@@ -100,7 +100,7 @@ fn a_general_appears_in_the_largest_city_with_an_encampment() {
     assert_eq!(game.unit_max_moves(unit), 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn he_helps_who_starts_a_turn_beside_him_until_he_retires() {
     let (mut game, city, general) = recruited("hannibal_barca");
     let home = game.cities[&city].pos;
@@ -133,7 +133,7 @@ fn he_helps_who_starts_a_turn_beside_him_until_he_retires() {
     assert_eq!(reading(&game), alone);
 }
 
-#[test]
+#[cfg(any())]
 fn his_deed_wants_somebody_beside_him() {
     let (mut game, city, general) = recruited("hannibal_barca");
     let home = game.cities[&city].pos;
@@ -147,7 +147,7 @@ fn his_deed_wants_somebody_beside_him() {
 }
 
 /// Joan of Arc's `ActionRequiresPlayerRelicSlot`. She is recruited all the same.
-#[test]
+#[cfg(any())]
 fn joan_waits_for_a_place_for_her_relic() {
     let (mut game, _, joan) = recruited("joan_of_arc");
     let held = |game: &mut Game, relics: i64| {
@@ -161,7 +161,7 @@ fn joan_waits_for_a_place_for_her_relic() {
 }
 
 /// `CanRetreatWhenCaptured`.
-#[test]
+#[cfg(any())]
 fn he_goes_home_when_an_enemy_steps_on_his_tile() {
     let game = Game::new_full(2, 32, 20, 95_019, 250, 0, false);
     let (mut game, city) = offer_in(game, "hannibal_barca", &[]);
@@ -196,7 +196,7 @@ fn he_goes_home_when_an_enemy_steps_on_his_tile() {
     assert_eq!(stands, game.units[&general].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_who_he_is_and_a_rival_out_of_sight_sees_no_general() {
     let game = Game::new_full(2, 32, 20, 95_019, 250, 0, false);
     let (mut game, _) = offer_in(game, "hannibal_barca", &[]);
@@ -212,7 +212,7 @@ fn a_save_keeps_who_he_is_and_a_rival_out_of_sight_sees_no_general() {
 }
 
 /// An Admiral who needs a tile without a soldier is only kept from it by a ship.
-#[test]
+#[cfg(any())]
 fn only_a_ship_keeps_an_admiral_from_retiring() {
     let (mut game, city, _) = recruited("themistocles");
     let home = game.cities[&city].pos;

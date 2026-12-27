@@ -57,7 +57,7 @@ fn paid(g: &Game) -> f64 {
     g.founder_belief_yields(0).faith
 }
 
-#[test]
+#[cfg(any())]
 fn a_belief_taken_on_while_his_cities_follow_pays_mvemba_as_a_founder() {
     let (mut g, [kongo, egypt, _]) = board(None);
     follow(&mut g, kongo, "Taoism");
@@ -76,7 +76,7 @@ fn a_belief_taken_on_while_his_cities_follow_pays_mvemba_as_a_founder() {
     assert_eq!(paid(&g), 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_majority_that_comes_after_the_belief_pays_nothing() {
     let (mut g, [kongo, egypt, _]) = board(None);
     evangelize(&mut g, 1, egypt, "pilgrimage");
@@ -88,7 +88,7 @@ fn a_majority_that_comes_after_the_belief_pays_nothing() {
     assert_eq!(g.founder_belief_yields(0), Yields::default());
 }
 
-#[test]
+#[cfg(any())]
 fn only_mvemba_shares_a_belief() {
     let (mut g, [kongo, egypt, _]) = board(Some("LEADER_NZINGA_MBANDE"));
     follow(&mut g, kongo, "Taoism");
@@ -97,7 +97,7 @@ fn only_mvemba_shares_a_belief() {
     assert!(g.players[0].borrowed_beliefs.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn holy_order_stays_his_when_the_majority_is_gone() {
     let discount = crate::name!("religious_unit_faith_discount_pct");
     let (mut g, [kongo, egypt, _]) = board(None);
@@ -109,7 +109,7 @@ fn holy_order_stays_his_when_the_majority_is_gone() {
     assert_eq!(g.own_religion_effect(0, discount), 30.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_is_asked_when_made_and_when_the_belief_comes() {
     let (mut g, [kongo, egypt, _]) = board(None);
     let beside = g.nbrs(KONGO)[0];

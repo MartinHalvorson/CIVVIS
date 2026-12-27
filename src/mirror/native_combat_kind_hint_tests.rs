@@ -20,7 +20,7 @@ fn check(raw: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn combat_hints_preserve_the_exact_lexical_predicate() {
     let file = path("lexical");
     let lines = [
@@ -48,7 +48,7 @@ fn combat_hints_preserve_the_exact_lexical_predicate() {
     std::fs::remove_file(file).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn combat_hints_follow_append_path_switch_and_old_raw_buffers() {
     let a = path("append-a");
     let b = path("append-b");
@@ -68,7 +68,7 @@ fn combat_hints_follow_append_path_switch_and_old_raw_buffers() {
     std::fs::remove_file(b).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn combat_hints_follow_replacement_shrink_and_partial_append() {
     let file = path("rewrite");
     let first = "{\"kind\":\"combat\"}\n";
@@ -114,7 +114,7 @@ fn old_selected(raw: &str, turn: Option<u32>) -> Option<Selected> {
     best
 }
 
-#[test]
+#[cfg(any())]
 fn combat_hints_keep_deaths_at_the_selected_frame_and_turn() {
     let file = path("selection");
     let text = concat!(

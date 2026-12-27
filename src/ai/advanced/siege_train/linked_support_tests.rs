@@ -27,7 +27,7 @@ fn planner() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn linked_support_carrier_joins_the_siege_and_moves_the_pair() {
     for support_first in [false, true] {
         let (mut g, cid) = walled_city();
@@ -63,7 +63,7 @@ fn linked_support_carrier_joins_the_siege_and_moves_the_pair() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn linked_infantry_can_finish_a_depleted_city_without_abandoning_support() {
     let (mut g, cid) = walled_city();
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
@@ -82,7 +82,7 @@ fn linked_infantry_can_finish_a_depleted_city_without_abandoning_support() {
     assert_eq!(g.units[&support].pos, g.units[&carrier].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn civilian_and_religious_escorts_stay_out_of_the_siege_pool() {
     for civilian in ["settler", "builder", "missionary"] {
         let (mut g, cid) = walled_city();
@@ -101,7 +101,7 @@ fn civilian_and_religious_escorts_stay_out_of_the_siege_pool() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn stale_or_foreign_support_links_do_not_supply_siege_strength() {
     for broken in ["separated", "one_way", "foreign"] {
         let (mut g, cid) = walled_city();

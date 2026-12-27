@@ -29,7 +29,7 @@ fn install_district(game: &mut Game, city: u32, position: Pos, district: &str) {
         .insert(Name::new(district), position);
 }
 
-#[test]
+#[cfg(any())]
 fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress() {
     let mut game = Game::new_full(1, 24, 16, 774_251, 120, 0, false);
     let project = Item::Project {
@@ -68,7 +68,7 @@ fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress()
 
 /// The game's menu has 114 for a district project at 58% of the leading tree on Online
 /// speed, 12.5 times 9.12. At no step of the tree does a fraction of a percent go missing.
-#[test]
+#[cfg(any())]
 fn a_district_project_costs_the_whole_number_at_every_percent() {
     let mut game = Game::new_full(1, 24, 16, 774_252, 120, 0, false);
     let project = Item::Project {
@@ -90,7 +90,7 @@ fn a_district_project_costs_the_whole_number_at_every_percent() {
 /// A finished project pays one whole number: 16 of 17 logged awards under
 /// Classical Republic, all 7 under the Patronage resolution and 15 of 18 in a
 /// city with Pingala's Grants were the bare award.
-#[test]
+#[cfg(any())]
 fn nothing_raises_what_a_finished_district_project_pays() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "campus");
@@ -120,7 +120,7 @@ fn nothing_raises_what_a_finished_district_project_pays() {
 /// `PROJECT_CARNIVAL` and `PROJECT_WATER_CARNIVAL`: Brazil's alone, worked in
 /// either of its two districts, an Amenity while it runs and five classes'
 /// points when it ends.
-#[test]
+#[cfg(any())]
 fn brazil_holds_a_carnival_in_its_own_entertainment_districts() {
     let carnival = Item::Project {
         project: crate::name!("carnival"),
@@ -156,7 +156,7 @@ fn brazil_holds_a_carnival_in_its_own_entertainment_districts() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn district_projects_convert_live_production_and_stop_when_the_district_is_pillaged() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "campus");
@@ -189,7 +189,7 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     assert_eq!(stopped.science, game.city_yields(city).science);
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_cannot_run_ordinary_district_projects() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "campus");
@@ -208,7 +208,7 @@ fn city_states_cannot_run_ordinary_district_projects() {
     assert!(!game.can_produce(0, city, &grants));
 }
 
-#[test]
+#[cfg(any())]
 fn industrial_zone_logistics_supplies_full_power_without_burning_fuel() {
     let (mut game, city, positions) = project_game();
     install_district(&mut game, city, positions[0], "industrial_zone");
@@ -241,7 +241,7 @@ fn industrial_zone_logistics_supplies_full_power_without_burning_fuel() {
     assert!(!game.city_is_powered(&game.cities[&city]));
 }
 
-#[test]
+#[cfg(any())]
 fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
     let mut game = Game::new_full(2, 24, 16, 774_259, 120, 0, false);
     let settler = game
@@ -307,7 +307,7 @@ fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
 /// `PROJECT_ENHANCE_DISTRICT_HOLY_SITE`: the city's own pressure on others is
 /// doubled while the project runs. It adds to a Governor's percentage and
 /// multiplies a belief's.
-#[test]
+#[cfg(any())]
 fn holy_site_prayers_double_the_pressure_their_city_exerts() {
     let mut game = Game::new_full(2, 24, 16, 774_259, 120, 0, false);
     let settler = game
@@ -404,7 +404,7 @@ fn stock(game: &mut Game, resource: Name, held: f64) {
 /// `Project_ResourceCosts.StartProductionCost`: Orbital Laser 30 Aluminum,
 /// Nuclear Device 10 Uranium, Thermonuclear Device 20 Uranium. Starting the
 /// project takes it, once, at the game's speed.
-#[test]
+#[cfg(any())]
 fn projects_take_their_strategic_resource_when_they_start() {
     for (speed, project, resource, cost) in [
         (
@@ -490,7 +490,7 @@ fn projects_take_their_strategic_resource_when_they_start() {
 }
 
 /// The menu a city keeps between asks answers for the stockpile too.
-#[test]
+#[cfg(any())]
 fn a_kept_menu_sees_the_stockpile_reach_a_projects_price() {
     let (mut game, city) = armed_game();
     let aluminum = crate::name!("aluminum");

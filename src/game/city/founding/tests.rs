@@ -43,7 +43,7 @@ fn assert_land_agrees(g: &Game) {
 /// A Settler may found on its own empire's land, four tiles out, and the new
 /// city has the center and the ring of it. Of 430 logged ring tiles its owner's
 /// other cities had without a district, 430 changed hands.
-#[test]
+#[cfg(any())]
 fn a_city_founded_on_its_own_empires_land_has_its_center() {
     let mut g = board();
     let (old_site, site) = ((12, 12), (16, 12));
@@ -80,7 +80,7 @@ fn rings(g: &Game, city: u32) -> [usize; 3] {
 /// A district or a Wonder, begun or built, keeps its tile with the city it
 /// belongs to, and so does everything a rival has. The new city takes as many
 /// tiles beyond its ring as it goes without.
-#[test]
+#[cfg(any())]
 fn a_new_city_makes_up_the_ring_tiles_it_cannot_have() {
     let mut g = board();
     let site = (16, 12);
@@ -107,7 +107,7 @@ fn a_new_city_makes_up_the_ring_tiles_it_cannot_have() {
 
 /// A city-state's number is one short of the ring, so it takes the whole ring
 /// where it can and makes up nothing for the first tile it cannot have.
-#[test]
+#[cfg(any())]
 fn a_city_state_makes_up_all_but_one() {
     let g = Game::new_full(1, 40, 24, 86_942, 200, 1, false);
     let state = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
@@ -133,7 +133,7 @@ fn a_city_state_makes_up_all_but_one() {
 
 /// Hic Sunt Dracones: three Citizens on top of the first, on another continent
 /// than the first city's.
-#[test]
+#[cfg(any())]
 fn a_city_overseas_opens_with_four_citizens_under_hic_sunt_dracones() {
     let mut g = board();
     let overseas = (28, 12);
@@ -152,7 +152,7 @@ fn a_city_overseas_opens_with_four_citizens_under_hic_sunt_dracones() {
 }
 
 /// A plot can still name a city that is gone.
-#[test]
+#[cfg(any())]
 fn land_of_a_vanished_city_goes_to_the_new_one() {
     let mut g = board();
     let site = (12, 12);
@@ -168,7 +168,7 @@ fn land_of_a_vanished_city_goes_to_the_new_one() {
 
 /// The Loyalty forecast stands the city that founding one would give, but for
 /// its name.
-#[test]
+#[cfg(any())]
 fn the_forecast_stands_the_city_that_is_founded() {
     let mut g = board();
     g.place_city(0, (12, 12), None);

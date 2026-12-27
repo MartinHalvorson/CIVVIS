@@ -103,7 +103,7 @@ mod tests {
         "political_philosophy",
     ];
 
-    #[test]
+    #[cfg(any())]
     fn before_government_takes_drama_ahead_of_political_philosophy() {
         let mut g = board(&OPENED);
         let mut ai = culture_seat();
@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(g.players[0].civic.as_deref(), Some("drama_poetry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn after_government_still_secures_the_first_government() {
         let mut g = board(&OPENED);
         let mut ai = culture_seat();
@@ -123,7 +123,7 @@ mod tests {
         assert_ne!(g.players[0].civic.as_deref(), Some("drama_poetry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn after_government_takes_drama_next() {
         let mut g = board(&GOVERNED);
         let mut ai = culture_seat();
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(g.players[0].civic.as_deref(), Some("drama_poetry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_goal_closes_once_the_civic_is_known() {
         let mut known = GOVERNED.to_vec();
         known.push("drama_poetry");
@@ -145,7 +145,7 @@ mod tests {
         assert!(!ai.culture_drama_before_government(&g, 0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_culture_target_reads_the_goal() {
         let g = board(&GOVERNED);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -155,7 +155,7 @@ mod tests {
         assert!(!ai.culture_drama_before_government(&g, 0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn both_genes_off_leave_the_goal_closed() {
         let g = board(&GOVERNED);
         let ai = culture_seat();

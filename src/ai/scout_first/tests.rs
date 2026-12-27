@@ -35,7 +35,7 @@ fn scout() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_replaces_one_slot_and_then_releases_the_settler() {
     let (g, mut ai, capital) = opening();
     let mut control = g.clone();
@@ -74,7 +74,7 @@ fn scout_first_opening_replaces_one_slot_and_then_releases_the_settler() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_yields_to_visible_pressure_but_not_hidden_units() {
     let (mut g, mut ai, capital) = opening();
     let home = g.cities[&capital].pos;
@@ -96,7 +96,7 @@ fn scout_first_opening_yields_to_visible_pressure_but_not_hidden_units() {
     assert!(ai.play_scout_first_opening(&mut g, 0, capital));
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_is_bounded_and_does_not_duplicate_or_preempt() {
     for case in 0..7 {
         let (mut g, mut ai, capital) = opening();

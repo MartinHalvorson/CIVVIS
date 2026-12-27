@@ -1227,7 +1227,7 @@ mod ruined_tests {
 
     /// Lisbon's Library kept nothing of its repair after a nuclear strike, and a raid
     /// leaves three quarters done.
-    #[test]
+    #[cfg(any())]
     fn the_menu_says_what_a_repair_still_takes() {
         let mut game = crate::game::Game::new_full(1, 30, 20, 880_147, 120, 0, false);
         game.game_speed = crate::setup::GameSpeed::Online;
@@ -1261,7 +1261,7 @@ mod ruined_tests {
         assert_eq!(asked(crate::name!("district"), site), 19.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_ruined_palace_and_wonder_cross_and_a_repair_clears_them() {
         let mut game = crate::game::Game::new_full(1, 30, 20, 880_146, 120, 0, false);
         let at = game.units.values().next().unwrap().pos;

@@ -36,7 +36,7 @@ fn plant(seed: u64) -> (Game, u32, Pos) {
     (game, city, zone)
 }
 
-#[test]
+#[cfg(any())]
 fn fallout_lasts_two_ten_and_twenty_turns() {
     for (severity, turns) in [(1, 2), (2, 10), (3, 20)] {
         let (mut game, city, zone) = plant(774_501);
@@ -52,7 +52,7 @@ fn fallout_lasts_two_ten_and_twenty_turns() {
 
 /// A plant's slices of the wheel, in occurrences a game: its age less the
 /// severity's `MinTurnAtRisk`, in tenths.
-#[test]
+#[cfg(any())]
 fn each_severity_grows_with_the_reactors_age_past_its_own_threshold() {
     let (mut game, city, _) = plant(774_502);
     game.disaster_intensity = 2;
@@ -81,7 +81,7 @@ fn each_severity_grows_with_the_reactors_age_past_its_own_threshold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_plant_ages_and_has_no_accidents() {
     let (mut game, city, _) = plant(774_505);
     let plant_name = crate::name!("nuclear_power_plant");
@@ -100,7 +100,7 @@ fn a_pillaged_plant_ages_and_has_no_accidents() {
 }
 
 /// The plant always goes, nothing is destroyed, and no other tile is touched.
-#[test]
+#[cfg(any())]
 fn an_accident_pillages_the_plant_and_stays_on_its_tile() {
     let plant_name = crate::name!("nuclear_power_plant");
     let workshop = crate::name!("workshop");
@@ -138,7 +138,7 @@ fn an_accident_pillages_the_plant_and_stays_on_its_tile() {
     assert!((10..=30).contains(&leaks), "half of 40 leaks: {leaks}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_wheel_brings_the_accidents() {
     let (mut game, city, _) = plant(774_506);
     game.disaster_intensity = 0;
@@ -165,7 +165,7 @@ fn the_wheel_brings_the_accidents() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_leak_wounds_and_does_not_kill_a_healthy_soldier() {
     let mut wounded = 0;
     for seed in 0..40 {

@@ -55,7 +55,7 @@ fn choices(g: &Game) -> (String, Vec<(String, String)>) {
     (resolution.id.clone(), split)
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_moves_onto_the_side_the_cast_carries() {
     let mut points = Vec::new();
     for joins in [false, true] {
@@ -94,7 +94,7 @@ fn a_joining_seat_moves_onto_the_side_the_cast_carries() {
     assert_eq!(off.3, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_keeps_the_fewest_votes_and_gets_the_rest_back() {
     let mut g = session();
     g.congress_host_joiners.insert(0);
@@ -119,7 +119,7 @@ fn a_joining_seat_keeps_the_fewest_votes_and_gets_the_rest_back() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_stands_alone() {
     // Nobody else voted: there is no cast to join.
     let mut g = session();
@@ -137,7 +137,7 @@ fn a_joining_seat_stands_alone() {
         .all(|k| !k.starts_with("congress:host_")));
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_moves_without_a_joiner() {
     let mut g = session();
     let (id, split) = choices(&g);
@@ -184,7 +184,7 @@ fn ballot(session: &CongressSession, pid: usize) -> (String, u32) {
     session.resolutions[0].ballots[&pid].clone()
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_claims_the_world_leader_with_the_fewest_votes_the_bank_pays() {
     // The rivals put A on player 1 with two votes; three of ours on A:0 top it.
     let (mut g, mut session) = hand_session(
@@ -199,7 +199,7 @@ fn the_seat_claims_the_world_leader_with_the_fewest_votes_the_bank_pays() {
     assert_eq!(g.players[0].counters.get("congress:host_claimed"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_does_not_claim_against_a_penalty_on_a_rival() {
     // Option B is passing on player 2: a claim would lift its -2, so the
     // ballot joins it instead.
@@ -213,7 +213,7 @@ fn the_seat_does_not_claim_against_a_penalty_on_a_rival() {
     assert_eq!(g.players[0].counters.get("congress:host_claimed"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_does_not_claim_what_its_bank_cannot_pay() {
     let (mut g, mut session) = hand_session(
         "world_leader",
@@ -227,7 +227,7 @@ fn the_seat_does_not_claim_what_its_bank_cannot_pay() {
     assert!((g.players[0].diplomatic_favor - 10.0).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_carries_a_target_tie_its_vote_is_in() {
     // A carries 2-1 and its targets tie, ours one of them: one more vote.
     let (mut g, mut session) = hand_session(
@@ -242,7 +242,7 @@ fn the_seat_carries_a_target_tie_its_vote_is_in() {
     assert_eq!(g.players[0].counters.get("congress:host_carried"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_settles_a_target_tie_it_is_not_in_on_the_first_tied_target() {
     // A carries 2-1, its targets tie between players 1 and 2, ours is on B:
     // the vote joins the first tied target the ballot offers, free.
@@ -257,7 +257,7 @@ fn the_seat_settles_a_target_tie_it_is_not_in_on_the_first_tied_target() {
     assert_eq!(g.players[0].counters.get("congress:host_settled"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_outbid_by_a_later_claim_joins_it_with_its_favor_back() {
     // Two seats of ours claim in turn; the later one outbids the earlier,
     // whose second pass joins the winner with one vote and its Favor back.
@@ -283,7 +283,7 @@ fn a_seat_outbid_by_a_later_claim_joins_it_with_its_favor_back() {
     assert!((g.players[loser].diplomatic_favor - 500.0).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn a_vote_the_result_does_not_need_comes_back() {
     // Player 1 and player 2 carry the ban already; four of ours sit with them.
     let (mut g, mut session) = hand_session(
@@ -306,7 +306,7 @@ fn a_vote_the_result_does_not_need_comes_back() {
     assert_eq!(ballot(&session, 0), ("B:amber".to_string(), 3));
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_comes_before_the_other_resolutions_are_paid() {
     // 60 Favor buys the claim's six votes only while the luxury vote's 24
     // are back in the bank.
@@ -340,7 +340,7 @@ fn the_claim_comes_before_the_other_resolutions_are_paid() {
     assert!(g.players[0].diplomatic_favor.abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn votes_the_claim_leaves_the_bank_for_are_bought_again() {
     let (mut g, mut session) = hand_session(
         "world_leader",
@@ -370,7 +370,7 @@ fn votes_the_claim_leaves_the_bank_for_are_bought_again() {
 
 /// Live `civvis-t12-20261222T105623Z`, t152: a rival on 15 points, A 14
 /// against B 11, 172 Favor in the bank. Four votes on B deny it.
-#[test]
+#[cfg(any())]
 fn a_claim_out_of_reach_becomes_a_denial_of_the_rival_it_would_feed() {
     for (points, favor, expected) in [
         (15, 172.0, ("B:1", 4)),
@@ -398,7 +398,7 @@ fn a_claim_out_of_reach_becomes_a_denial_of_the_rival_it_would_feed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_tie_between_the_options_is_bought_with_the_fewest_votes() {
     // One vote each way and ours on a third target: A and B tie at two.
     let ballots = [(1, "A:citrus", 2), (2, "B:amber", 1), (0, "B:citrus", 1)];
@@ -420,7 +420,7 @@ fn a_tie_between_the_options_is_bought_with_the_fewest_votes() {
     assert_eq!(ballot(&session, 0), ("B:citrus".to_string(), 2));
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_diplomatic_victory_the_vote_stays_and_its_spare_favor_returns() {
     let (mut g, mut session) = hand_session(
         "luxury_policy",

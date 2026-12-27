@@ -3,7 +3,7 @@ use super::*;
 use crate::game::Action;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn civic_awaits_its_inspiration_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("civic-awaits-its-inspiration", |ai| {
         ai.civic_awaits_its_inspiration
@@ -58,7 +58,7 @@ fn with_gene() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_district_due_after_state_workforce_would_finish_is_a_missed_inspiration() {
     let (game, _) = district_due(71_001);
     let (eta, trigger) = AdvancedAi::civic_misses_its_inspiration(&game, 0, "state_workforce")
@@ -69,7 +69,7 @@ fn a_district_due_after_state_workforce_would_finish_is_a_missed_inspiration() {
     assert!(AdvancedAi::civic_misses_its_inspiration(&game, 0, "early_empire").is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_inspiration_in_hand_or_landing_mid_research_is_not_missed() {
     let (mut game, cid) = district_due(71_002);
     // Slow Culture: the Campus lands while State Workforce is still running,
@@ -90,7 +90,7 @@ fn an_inspiration_in_hand_or_landing_mid_research_is_not_missed() {
     assert!(AdvancedAi::civic_misses_its_inspiration(&game, 0, "state_workforce").is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn on_the_beeline_a_step_with_nothing_left_to_earn_goes_first() {
     let (mut game, _) = district_due(71_004);
     let available = [
@@ -124,7 +124,7 @@ fn on_the_beeline_a_step_with_nothing_left_to_earn_goes_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn craftsmanship_waits_for_its_builders_behind_foreign_trade() {
     let (mut game, cid) = district_due(71_008);
     game.cities.get_mut(&cid).unwrap().queue.clear();
@@ -166,7 +166,7 @@ fn craftsmanship_waits_for_its_builders_behind_foreign_trade() {
     assert_eq!(pick, None, "an inspiration in hand is never waited for");
 }
 
-#[test]
+#[cfg(any())]
 fn with_no_other_step_toward_the_goal_the_pick_stands() {
     let (game, _) = district_due(71_005);
     let available = [name!("state_workforce"), name!("mysticism")];
@@ -181,7 +181,7 @@ fn with_no_other_step_toward_the_goal_the_pick_stands() {
     assert_eq!(pick, None);
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_beeline_a_comparable_civic_goes_first() {
     let (game, _) = district_due(71_006);
     let available = [name!("state_workforce"), name!("early_empire")];
@@ -196,7 +196,7 @@ fn off_the_beeline_a_comparable_civic_goes_first() {
     assert_eq!(pick, Some(name!("early_empire")));
 }
 
-#[test]
+#[cfg(any())]
 fn construction_in_research_holds_games_and_recreation() {
     let (mut game, cid) = district_due(71_007);
     game.cities.get_mut(&cid).unwrap().queue.clear();

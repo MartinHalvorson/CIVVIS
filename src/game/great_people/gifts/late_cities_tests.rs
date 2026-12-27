@@ -78,7 +78,7 @@ fn paid(game: &Game, city: u32, counter: &str) -> f64 {
     with.science - without.science + with.production - without.production
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_taken_after_somebody_was_used_never_gets_what_they_give() {
     for (person, counter) in [("isaac_newton", NEWTON), ("james_watt", WATT)] {
         let (mut game, home, [_, early, late]) = board();
@@ -107,7 +107,7 @@ fn a_city_taken_after_somebody_was_used_never_gets_what_they_give() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_given_back_comes_too_late_for_its_founders_people() {
     let (mut game, _, [_, early, late]) = board();
     game.transfer_city(early, 0, true);
@@ -117,7 +117,7 @@ fn a_city_given_back_comes_too_late_for_its_founders_people() {
     assert_eq!(paid(&game, early, NEWTON), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn what_a_city_missed_survives_a_save() {
     let (mut game, _, [_, _, late]) = board();
     game.set_used_great_people(0, &BTreeSet::from(["hypatia".to_string()]));

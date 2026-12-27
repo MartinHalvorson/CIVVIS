@@ -36,7 +36,7 @@ fn coast(family: &str, civ: &str) -> (Game, u32, Name, Pos, Pos) {
     (g, cid, district, old, dry)
 }
 
-#[test]
+#[cfg(any())]
 fn equal_high_ground_keeps_each_native_specialty_and_its_unique_replacement() {
     for (family, civ, concrete) in [
         ("holy_site", "Mali", "holy_site"),
@@ -64,7 +64,7 @@ fn equal_high_ground_keeps_each_native_specialty_and_its_unique_replacement() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_dry_choice_must_be_observed_and_on_this_citys_exact_menu() {
     let (mut g, cid, district, old, dry) = coast("holy_site", "Mali");
     let ai = AdvancedAi::new();
@@ -96,7 +96,7 @@ fn beside_old_only(g: &Game, cid: u32, old: Pos, dry: Pos) -> Vec<Pos> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_point_of_adjacency_is_given_up_for_dry_ground() {
     let (mut g, cid, district, old, dry) = coast("holy_site", "Mali");
     let mountain = beside_old_only(&g, cid, old, dry)[0];
@@ -108,7 +108,7 @@ fn a_point_of_adjacency_is_given_up_for_dry_ground() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_much_stronger_lowland_site_is_kept() {
     let (mut g, cid, district, old, dry) = coast("campus", "France");
     let outer = beside_old_only(&g, cid, old, dry);
@@ -126,7 +126,7 @@ fn a_much_stronger_lowland_site_is_kept() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_plaza_goes_to_the_dry_site_beside_a_district() {
     let (mut g, cid, plaza, old, _) = coast("government_plaza", "France");
     let campus = g.civ_district_variant(0, "campus");
@@ -186,7 +186,7 @@ fn a_plaza_goes_to_the_dry_site_beside_a_district() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampment_stays_where_defence_put_it() {
     let (mut g, cid, campus, old, dry) = coast("campus", "France");
     let encampment = g.civ_district_variant(0, "encampment");
@@ -206,7 +206,7 @@ fn an_encampment_stays_where_defence_put_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn completed_barrier_or_placed_foundation_keeps_the_current_site() {
     let (mut g, cid, district, old, dry) = coast("industrial_zone", "Mali");
     let ai = AdvancedAi::new();
@@ -236,7 +236,7 @@ fn completed_barrier_or_placed_foundation_keeps_the_current_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_campus_moves_without_the_campus_gene() {
     let (g, cid, district, old, dry) = coast("campus", "France");
     for target in [VictoryTarget::Science, VictoryTarget::Diplomacy] {

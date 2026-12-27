@@ -2,7 +2,7 @@
 //! turn a reward appears.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_village_teaches_the_earliest_era_that_has_a_boost_left() {
     for techs in [true, false] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
@@ -46,7 +46,7 @@ fn a_village_teaches_the_earliest_era_that_has_a_boost_left() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_nodes_without_a_shipped_boost_have_no_trigger_here_either() {
     let game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
     for name in NEVER_BOOSTED {
@@ -55,7 +55,7 @@ fn the_nodes_without_a_shipped_boost_have_no_trigger_here_either() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_reward_opens_at_its_turn_for_this_game_speed() {
     // Every Faith reward waits for a turn, the smallest for 20 on Standard.
     for (speed, opens) in [

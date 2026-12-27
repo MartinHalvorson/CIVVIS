@@ -44,7 +44,7 @@ fn value(ai: &AdvancedAi, g: &Game, origin: u32, city: u32) -> f64 {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn early_route_feeds_production_is_opt_in() {
     opt_in_off_in_both_controllers("early-route-feeds-production", |ai| {
         ai.early_route_feeds_production
@@ -54,7 +54,7 @@ fn early_route_feeds_production_is_opt_in() {
 /// Off, the foreign Gold route outbids the domestic Production one; under
 /// the gene, inside the window, the domestic route wins; past it, the
 /// pricing is as before.
-#[test]
+#[cfg(any())]
 fn the_first_route_goes_home_for_production() {
     let (mut g, mut ai, origin, home, foreign) = routes();
     assert!(

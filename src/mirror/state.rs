@@ -923,6 +923,8 @@ pub struct StateUnitLevy {
 /// One unit as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateUnit {
+    #[serde(default)]
+    pub trader_held: bool,
     /// Rock Band activation highlights from the host, in offset coordinates.
     /// An empty list is authoritative; missing means the API was not read.
     #[serde(default)]

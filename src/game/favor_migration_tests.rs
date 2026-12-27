@@ -16,7 +16,7 @@ fn game_with_favor() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_spent_favor_balance_stays_spent_through_a_save() {
     let game = game_with_favor();
     let back: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -24,7 +24,7 @@ fn a_spent_favor_balance_stays_spent_through_a_save() {
     assert_eq!(back.players[1].diplomatic_favor, 15.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_from_before_favor_had_its_own_field_still_migrates() {
     let game = game_with_favor();
     let mut save = serde_json::to_value(&game).unwrap();

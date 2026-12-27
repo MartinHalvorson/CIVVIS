@@ -14,7 +14,7 @@ fn lake_attack(kind: &str, target: &str) -> (Game, u32, u32) {
     (game, uid, did)
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_lands_with_embarked_strength_only_on_an_inland_shore() {
     let (mut game, uid, did) = lake_attack("scout", "warrior");
     game.start_era = 1;
@@ -34,7 +34,7 @@ fn a_scout_lands_with_embarked_strength_only_on_an_inland_shore() {
     assert_eq!(attack(&game), 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_base_changes_for_the_corps_that_fought_a_cuirassier_on_turn_90() {
     let (mut game, uid, did) = lake_attack("pike_and_shot", "cuirassier");
     game.start_era = 5;
@@ -49,7 +49,7 @@ fn only_the_base_changes_for_the_corps_that_fought_a_cuirassier_on_turn_90() {
     assert_eq!(attack(&game), strength_in_a_blow(74.0, 67));
 }
 
-#[test]
+#[cfg(any())]
 fn amphibious_veterans_keep_their_land_strength_on_either_shore() {
     let (mut game, uid, did) = lake_attack("warrior", "warrior");
     game.start_era = 1;

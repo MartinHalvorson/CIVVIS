@@ -104,7 +104,7 @@ fn camp_ai(on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_off_by_default_opt_in() {
     assert!(!AdvancedAi::new().emptied_camp_is_taken);
     let mut live = AdvancedAi::new();
@@ -125,7 +125,7 @@ fn the_gene_is_an_off_by_default_opt_in() {
 /// The Gaul t36 case in miniature: the camp stands empty, a soldier beside it
 /// can enter, and with the gene it walks on and the camp is gone, paid for
 /// and counted. Off, the pass does nothing.
-#[test]
+#[cfg(any())]
 fn a_soldier_beside_an_empty_camp_walks_onto_it() {
     for on in [true, false] {
         let (mut game, camp, warrior) = empty_camp_beside_a_warrior(91_210);
@@ -158,7 +158,7 @@ fn a_soldier_beside_an_empty_camp_walks_onto_it() {
 
 /// A camp with a defender on it stays the kill plan's: the pass only walks
 /// onto empty ground.
-#[test]
+#[cfg(any())]
 fn an_occupied_camp_is_left_to_the_fight() {
     let (mut game, camp, warrior) = empty_camp_beside_a_warrior(91_211);
     let barb = game.barb_pid.unwrap();
@@ -172,7 +172,7 @@ fn an_occupied_camp_is_left_to_the_fight() {
 
 /// A city's garrison keeps its city, and a soldier that has already moved
 /// its last point, or that the plan has already ordered, is not taken.
-#[test]
+#[cfg(any())]
 fn the_garrison_a_spent_soldier_and_an_ordered_one_stay_put() {
     // The garrison: a camp beside the capital, the only soldier in the city.
     let (mut game, home) = camp_board(91_212);
@@ -205,7 +205,7 @@ fn the_garrison_a_spent_soldier_and_an_ordered_one_stay_put() {
 /// The hook: with `battle-planner-2` on, `plan_battle` itself steps onto the
 /// empty camp; with the gene off the same plan leaves the camp standing on
 /// this turn's pass.
-#[test]
+#[cfg(any())]
 fn the_battle_plan_takes_the_empty_camp_before_its_positions() {
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,

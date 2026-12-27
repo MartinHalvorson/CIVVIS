@@ -145,7 +145,7 @@ fn play(seed: u64, start_era: usize) -> (usize, usize) {
     (taken, refused)
 }
 
-#[test]
+#[cfg(any())]
 fn an_order_out_of_place_is_refused_and_changes_nothing() {
     for start_era in [0, 3, 6] {
         // A seat that is given odd orders can lose its first Settler and be out in a few

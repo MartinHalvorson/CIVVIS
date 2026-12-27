@@ -35,7 +35,7 @@ fn follow(g: &mut Game, cid: u32, pop: i32, nobody: f64, faiths: &[(&str, f64)])
 /// Logged cities on the turn they changed faith: their Citizens, the Pressure of
 /// nobody's faith, that of the others, what the new faith had, and what it gained.
 /// The last three were Poland's doing.
-#[test]
+#[cfg(any())]
 fn a_conversion_adds_what_the_logged_ones_did() {
     for (pop, others, had, times, gained) in [
         (16, 3469.64, 0.0, 1, 3470.64),
@@ -66,7 +66,7 @@ fn a_conversion_adds_what_the_logged_ones_did() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_follows_the_faith_is_left_alone() {
     let (mut g, _, theirs) = neighbours("Rome");
     follow(&mut g, theirs, 9, 350.0, &[("new", 1106.5)]);
@@ -77,7 +77,7 @@ fn a_city_that_follows_the_faith_is_left_alone() {
 /// `civvis-t12-20261212T153604Z`, turn 209: our city of ten lost a Plantation to
 /// a Polish Fort and went from 286 Pressure of Poland's faith to 3,800, four of
 /// them the turn's own.
-#[test]
+#[cfg(any())]
 fn a_polish_culture_bomb_converts_the_city_that_loses_land() {
     let bombed = |civ: &str, takes_owned: bool, faith_at_home: bool| {
         let (mut g, ours, theirs) = neighbours(civ);

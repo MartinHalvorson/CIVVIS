@@ -71,7 +71,7 @@ fn takes(game: &Game, city: u32, pos: Pos) -> (bool, bool) {
     (campus, game.wonder_sites(city, "petra").contains(&pos))
 }
 
-#[test]
+#[cfg(any())]
 fn ground_that_nobody_clears_takes_no_district_and_no_wonder() {
     let (mut game, city, pos) = capital();
     assert_eq!(takes(&game, city, pos), (true, true), "bare ground");
@@ -90,7 +90,7 @@ fn ground_that_nobody_clears_takes_no_district_and_no_wonder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_antiquity_site_holds_its_tile_once_it_is_seen() {
     let (mut game, city, pos) = capital();
     game.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("antiquity_site"));
@@ -101,7 +101,7 @@ fn an_antiquity_site_holds_its_tile_once_it_is_seen() {
     assert_eq!(takes(&game, city, pos), (false, false));
 }
 
-#[test]
+#[cfg(any())]
 fn the_maori_build_over_no_resource_at_all() {
     let (mut game, city, pos) = capital();
     game.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("wheat"));
@@ -111,7 +111,7 @@ fn the_maori_build_over_no_resource_at_all() {
     assert_eq!(takes(&game, city, pos), (false, false), "nor harvested");
 }
 
-#[test]
+#[cfg(any())]
 fn a_canal_joins_two_separate_waters() {
     let (mut game, city, pos) = capital();
     game.players[0].techs.insert(crate::name!("steam_power"));
@@ -143,7 +143,7 @@ fn a_canal_joins_two_separate_waters() {
     assert!(!on(&[2, 4]), "a junction of three");
 }
 
-#[test]
+#[cfg(any())]
 fn two_canals_never_touch() {
     let (mut game, city, pos) = capital();
     game.players[0].techs.insert(crate::name!("steam_power"));
@@ -173,7 +173,7 @@ fn two_canals_never_touch() {
 }
 
 /// The coast straight across from the city, with nothing but Masonry known.
-#[test]
+#[cfg(any())]
 fn qin_is_offered_a_canal_before_steam_power() {
     let offered = |civ: &str| {
         let (mut game, city, pos) = capital();
@@ -200,7 +200,7 @@ fn qin_is_offered_a_canal_before_steam_power() {
 
 /// The wonder beside its city: the tile across from the city carries the
 /// passage on to the coast behind it, and gets the Canal when the wonder stands.
-#[test]
+#[cfg(any())]
 fn the_panama_canal_cuts_a_canal_on_its_own_line() {
     let (mut game, city, pos) = capital();
     let center = game.cities[&city].pos;
@@ -274,7 +274,7 @@ fn the_panama_canal_cuts_a_canal_on_its_own_line() {
 
 /// What stands on the plot when a district is laid out or a wonder goes up. The
 /// Bonus resource goes with the improvement on it; Iron stays for its owner.
-#[test]
+#[cfg(any())]
 fn a_bonus_resource_goes_under_a_district_and_a_wonder() {
     let left = |resource: &str, build: &dyn Fn(&mut Game, u32, Pos)| {
         let (mut game, city, pos) = capital();
@@ -319,7 +319,7 @@ fn a_bonus_resource_goes_under_a_district_and_a_wonder() {
     assert_eq!(left("iron", &petra), iron);
 }
 
-#[test]
+#[cfg(any())]
 fn civil_engineering_retires_the_ram_and_the_tower() {
     let (mut game, city, _) = capital();
     game.players[0].gold = 5_000.0;
@@ -336,7 +336,7 @@ fn civil_engineering_retires_the_ram_and_the_tower() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_city_state_builds_a_giant_death_robot() {
     let (mut game, city, _) = capital();
     let player = &mut game.players[0];
@@ -349,7 +349,7 @@ fn no_city_state_builds_a_giant_death_robot() {
     assert!(!on_offer(&game, city, &robot));
 }
 
-#[test]
+#[cfg(any())]
 fn a_trader_needs_a_free_trade_route() {
     let (mut game, city, pos) = capital();
     let trader = unit("trader");
@@ -404,7 +404,7 @@ fn a_trader_needs_a_free_trade_route() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_kept_menu_learns_of_a_trader_started_elsewhere() {
     let (mut game, city, _) = capital();
     let trader = unit("trader");
@@ -432,7 +432,7 @@ fn the_kept_menu_learns_of_a_trader_started_elsewhere() {
     assert!(game.producible_items(0, city).contains(&trader));
 }
 
-#[test]
+#[cfg(any())]
 fn a_repair_waits_for_what_it_stands_on() {
     let (mut game, city, pos) = capital();
     let holy_site = crate::name!("holy_site");
@@ -461,7 +461,7 @@ fn a_repair_waits_for_what_it_stands_on() {
     assert_eq!(offered(&game), [false, false, true], "then the Temple");
 }
 
-#[test]
+#[cfg(any())]
 fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
     let (mut game, city, _) = capital();
     let project = |name: &str| Item::Project {

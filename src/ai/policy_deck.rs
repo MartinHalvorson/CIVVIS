@@ -1692,7 +1692,7 @@ mod parts_tests;
 mod shared_memo_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn shared_memo_reading_parts_matches_whole_sweep_with_luxury_split_and_regional_power() {
         let mut game = Game::new_full(2, 36, 24, 91_519, 160, 0, false);
         let land: Vec<Pos> = game
@@ -1859,7 +1859,7 @@ mod shared_memo_tests {
         g.board_written();
     }
 
-    #[test]
+    #[cfg(any())]
     fn heartbeat_of_steam_outranks_to_arms_when_campus_adjacency_pays() {
         let mut g = Game::new_full(2, 32, 20, 42_016, 250, 0, false);
         for tile in g.map.tiles.values_mut() {

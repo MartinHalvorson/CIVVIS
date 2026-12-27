@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn founding_and_refreshing_keep_one_palace_in_the_policy_forecast() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 1,

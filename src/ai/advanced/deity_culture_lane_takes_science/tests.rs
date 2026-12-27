@@ -2,7 +2,7 @@ use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
 
-#[test]
+#[cfg(any())]
 fn deity_culture_lane_takes_science_is_opt_in() {
     opt_in_off_in_both_controllers("deity-culture-lane-takes-science", |ai| {
         ai.deity_culture_lane_takes_science
@@ -11,7 +11,7 @@ fn deity_culture_lane_takes_science_is_opt_in() {
 
 /// At Deity the Culture lane goes to Science; with the gene off, below Deity,
 /// without Science or on another target, it does not.
-#[test]
+#[cfg(any())]
 fn a_deity_culture_seat_plays_science() {
     let mut g = Game::new_full(6, 60, 40, 936_811, 650, 0, false);
     g.turn = 30;

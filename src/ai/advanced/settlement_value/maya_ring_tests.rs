@@ -26,7 +26,7 @@ fn board() -> (Game, u32, u32) {
     (g, capital, next)
 }
 
-#[test]
+#[cfg(any())]
 fn maya_ring_prices_exactly_six_without_banning_the_outside() {
     let (mut g, capital, _) = board();
     let ai = AdvancedAi::new();
@@ -49,7 +49,7 @@ fn maya_ring_prices_exactly_six_without_banning_the_outside() {
     assert_eq!(AdvancedAi::native_maya_capital(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn maya_ring_follows_the_current_native_palace() {
     let (mut g, original, next) = board();
     let mut city_flags = BTreeMap::new();

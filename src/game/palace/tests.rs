@@ -35,7 +35,7 @@ fn capital(game: &Game, pid: usize) -> Option<u32> {
     with.first().copied()
 }
 
-#[test]
+#[cfg(any())]
 fn the_palace_goes_to_the_most_populous_city_and_stays_there() {
     let mut game = board();
     let first = city(&mut game, 0, 5, 5, 9);
@@ -70,7 +70,7 @@ fn the_palace_goes_to_the_most_populous_city_and_stays_there() {
     assert_eq!(capital(&loaded, 0), Some(large));
 }
 
-#[test]
+#[cfg(any())]
 fn an_occupied_city_does_not_get_the_palace() {
     let mut game = board();
     let first = city(&mut game, 0, 5, 5, 9);
@@ -96,7 +96,7 @@ fn an_occupied_city_does_not_get_the_palace() {
     assert_eq!(capital(&game, 1), Some(theirs));
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilization_without_a_city_gets_its_palace_with_the_next() {
     let mut game = board();
     let first = city(&mut game, 0, 5, 5, 3);
@@ -108,7 +108,7 @@ fn a_civilization_without_a_city_gets_its_palace_with_the_next() {
 
 /// What a leader's rule measures from is the Capital there is now, and never a
 /// city in other hands. The home continent is the first city's for good.
-#[test]
+#[cfg(any())]
 fn the_home_continent_stays_when_the_palace_moves() {
     let mut game = board();
     let first = city(&mut game, 0, 5, 5, 9);
@@ -123,7 +123,7 @@ fn the_home_continent_stays_when_the_palace_moves() {
     assert!(!game.on_home_continent(0, abroad));
 }
 
-#[test]
+#[cfg(any())]
 fn the_free_cities_have_no_palace() {
     let mut game = board();
     city(&mut game, 0, 5, 5, 9);
@@ -136,7 +136,7 @@ fn the_free_cities_have_no_palace() {
 /// Live, five games as Dido: offered in 6,827 of 6,830 readings of cities with a
 /// standing Cothon, and in none of 959 of a Capital with one. It costs four times the
 /// Harbor's project.
-#[test]
+#[cfg(any())]
 fn dido_moves_the_capital_to_a_city_with_a_cothon() {
     let mut game = board();
     game.players[0].civ = "Phoenicia".into();

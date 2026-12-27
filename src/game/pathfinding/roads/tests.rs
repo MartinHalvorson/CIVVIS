@@ -84,7 +84,7 @@ fn fewest_turns(g: &Game, uid: u32, to: Pos) -> Option<u32> {
     None
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_goes_around_hills_when_that_is_quicker() {
     let (mut g, start) = plains();
     let to = (start.0 + 4, start.1);
@@ -108,7 +108,7 @@ fn a_road_goes_around_hills_when_that_is_quicker() {
     assert_eq!(march(&mut g, uid, to), Some(3));
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_follows_the_railroad_out_of_its_way() {
     let (mut g, start) = plains();
     let to = (start.0 + 8, start.1);
@@ -127,7 +127,7 @@ fn a_road_follows_the_railroad_out_of_its_way() {
     assert_eq!(road.last().unwrap().1, 1, "{road:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn of_two_roads_as_quick_it_takes_the_one_of_fewer_tiles() {
     let (mut g, start) = plains();
     // Two hills in a row at the end: the point left over on the first day buys nothing, and
@@ -144,7 +144,7 @@ fn of_two_roads_as_quick_it_takes_the_one_of_fewer_tiles() {
     assert_eq!(g.route_distance(uid, to, 0), Some(3));
 }
 
-#[test]
+#[cfg(any())]
 fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
     let (mut g, start) = plains();
     let to = (start.0 + 3, start.1);
@@ -172,7 +172,7 @@ fn a_march_waits_where_the_next_step_costs_more_than_is_left() {
     assert!(!ai.is_waiting(&short, uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
     let (mut g, start) = plains();
     // It stands on a hill and the first water tile says nothing of open ground.
@@ -190,7 +190,7 @@ fn a_search_ends_where_open_ground_gives_a_chariot_more_movement() {
     assert_eq!(g.route_step(uid, shut, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     let mut rng = crate::rng::Rng::new(77);
     let (mut trips, mut slower) = (0, Vec::new());

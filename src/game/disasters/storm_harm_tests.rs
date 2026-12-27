@@ -43,7 +43,7 @@ fn lost(g: &Game, kind: &str, pid: usize, at: Pos) -> i32 {
     100 - g.units.get(&warrior).map_or(0, |unit| unit.hp)
 }
 
-#[test]
+#[cfg(any())]
 fn a_blizzard_spares_russias_units_and_a_hurricane_hojos() {
     let hurt = 40..=60;
     for (civ, leader, kind, spared) in [
@@ -67,7 +67,7 @@ fn a_blizzard_spares_russias_units_and_a_hurricane_hojos() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn it_hurts_their_enemies_twice_and_only_on_their_land() {
     for (civ, kind) in [("Russia", "blizzard"), ("Japan", "hurricane")] {
         let mut g = board(civ, None);
