@@ -5077,6 +5077,18 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `spies-promote-and-target-by-board-payoff`: select Spy promotions and
+    // offensive mission priorities from public board payoffs (home counterspy
+    // Surveillance/Seduction/Quartermaster, active-war Listening Post CS,
+    // Loyalty-gated Foment Unrest, Spaceport Sabotage, tech-gap Steal).
+    // See `advanced/spies_promote_and_target_by_board_payoff.rs`.
+    Gene {
+        tag: "spies-promote-and-target-by-board-payoff",
+        field: "spies_promote_and_target_by_board_payoff",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_spies_promote_and_target_by_board_payoff,
+        disable: AdvancedAi::disable_spies_promote_and_target_by_board_payoff,
+    },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.

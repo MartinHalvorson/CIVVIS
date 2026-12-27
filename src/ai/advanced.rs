@@ -8118,6 +8118,12 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `spies-promote-and-target-by-board-payoff`: selects Spy promotions and
+    /// offensive mission priorities from public board payoffs (counterspy
+    /// Surveillance/Seduction/Quartermaster, active-war Listening Post CS,
+    /// Loyalty-gated Foment Unrest, Spaceport Sabotage, and tech-gap Steal).
+    /// See `advanced/spies_promote_and_target_by_board_payoff.rs`. Off by default.
+    spies_promote_and_target_by_board_payoff: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -10746,6 +10752,9 @@ mod spare_charges_hold_the_majority;
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
+/// `spies-promote-and-target-by-board-payoff`: see
+/// `advanced/spies_promote_and_target_by_board_payoff.rs`.
+mod spies_promote_and_target_by_board_payoff;
 /// `spreaders-spread-before-they-chart`: see
 /// `advanced/spreaders_spread_before_they_chart.rs`.
 mod spreaders_spread_before_they_chart;
@@ -11883,6 +11892,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            spies_promote_and_target_by_board_payoff: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

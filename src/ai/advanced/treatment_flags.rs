@@ -950,6 +950,9 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `spies-promote-and-target-by-board-payoff`; see
+        /// `advanced/spies_promote_and_target_by_board_payoff.rs`.
+        spies_promote_and_target_by_board_payoff => enable_spies_promote_and_target_by_board_payoff, disable_spies_promote_and_target_by_board_payoff;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

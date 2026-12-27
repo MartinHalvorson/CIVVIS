@@ -2470,20 +2470,32 @@ impl AdvancedAi {
                     "linguist",
                 ],
             };
-            if let Some(action) = promotion_priority
-                .iter()
-                .find_map(|wanted| {
-                    legal.iter().find(|action| {
-                        matches!(action, Action::PromoteSpy { promotion, .. } if promotion == *wanted)
-                    })
-                })
+            if let Some(action) = self
+                .board_spy_promotion_choice(
+                    g,
+                    pid,
+                    spy_id,
+                    Some(spy_id) == home_defender,
+                    plan.strategy,
+                    &legal,
+                )
                 .or_else(|| {
-                    legal
+                    promotion_priority
                         .iter()
-                        .find(|action| matches!(action, Action::PromoteSpy { .. }))
+                        .find_map(|wanted| {
+                            legal.iter().find(|action| {
+                                matches!(action, Action::PromoteSpy { promotion, .. } if promotion == *wanted)
+                            })
+                        })
+                        .or_else(|| {
+                            legal
+                                .iter()
+                                .find(|action| matches!(action, Action::PromoteSpy { .. }))
+                        })
+                        .cloned()
                 })
             {
-                let _ = g.apply(pid, action);
+                let _ = g.apply(pid, &action);
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
@@ -3027,7 +3039,15 @@ impl AdvancedAi {
                             220.0
                         } else {
                             0.0
-                        };
+                        }
+                        + self.board_spy_mission_bonus(
+                            g,
+                            pid,
+                            city,
+                            defender,
+                            mission.as_str(),
+                            plan.strategy,
+                        );
                         Some((
                             strategic * g.spy_success_chance(*spy, &active),
                             mission,
