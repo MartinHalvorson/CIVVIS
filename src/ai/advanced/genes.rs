@@ -5062,6 +5062,10 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // `science_funnel_census.rs:463`: median Campus city stalls at Pop 12
+    // against Pop 15 (+50% Rationalism/Grand Opera/Free Market/Simultaneous).
+    // Opt-in; see `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`.
+    Gene { tag: "pop-fifteen-housing-lifts-the-multipliers", field: "pop_fifteen_housing_lifts_the_multipliers", kind: Kind::OptIn, enable: AdvancedAi::enable_pop_fifteen_housing_lifts_the_multipliers, disable: AdvancedAi::disable_pop_fifteen_housing_lifts_the_multipliers },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
