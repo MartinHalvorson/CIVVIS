@@ -1733,8 +1733,17 @@ impl Game {
     /// wonders and Oasis block settlement (`Features.Settlement=false`).
     /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
     /// prevent founding until the forest or jungle regrows.
+    ///
+    /// A City Center is a District, and a tile holds one of them or one Wonder, standing or
+    /// begun. The third ring of a city is open to another across a channel, so without this
+    /// a second city stood on the first one's Entertainment Complex (2026-12-27).
     pub(crate) fn terrain_allows_founding(&self, tile: &crate::world::Tile) -> bool {
-        !self.rules.is_water(tile)
+        let built_on = tile.district.is_some()
+            || tile.wonder.is_some()
+            || tile.district_foundation.is_some()
+            || tile.wonder_foundation.is_some();
+        !built_on
+            && !self.rules.is_water(tile)
             && self.rules.is_passable(tile)
             && !self.tile_is_natural_wonder(tile)
             && !matches!(

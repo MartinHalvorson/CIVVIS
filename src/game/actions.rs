@@ -520,6 +520,33 @@ impl Game {
         visible: &TileBits,
         viewers: &BTreeSet<usize>,
     ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military"])
+    }
+
+    /// [`Self::combat_target_visible_at`] for an air strike or a Priority Target, which a
+    /// support unit can be the target of.
+    pub(crate) fn strike_target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+    ) -> bool {
+        self.target_visible_at(pid, pos, visible, viewers, &["military", "support"])
+    }
+
+    /// Whether `pid` sees `pos` and, on it, a city it is at war with or an enemy unit of one
+    /// of the `classes` that can be the target. A Builder in plain sight is none: over a
+    /// hidden Privateer it had a shot offered that nobody could fire, and gave the ship
+    /// away (2026-12-27).
+    fn target_visible_at(
+        &self,
+        pid: usize,
+        pos: Pos,
+        visible: &TileBits,
+        viewers: &BTreeSet<usize>,
+        classes: &[&str],
+    ) -> bool {
         if !self.sees(visible, pos) {
             return false;
         }
@@ -536,6 +563,7 @@ impl Game {
                 observed_pos == pos
                     && unit.owner != pid
                     && self.is_at_war(pid, unit.owner)
+                    && classes.contains(&self.rules.units[unit.kind].class.as_str())
                     && viewers
                         .iter()
                         .any(|viewer| self.unit_visible_to(unit.id, *viewer))
@@ -3241,7 +3269,7 @@ impl Game {
         }
         let visible = self.player_vision_frame(pid);
         let viewers = self.visibility_viewers(pid);
-        if !self.combat_target_visible_at(pid, target, visible.as_ref(), &viewers) {
+        if !self.strike_target_visible_at(pid, target, visible.as_ref(), &viewers) {
             return Err("unit cannot priority target there".into());
         }
         let Some(defender_id) = self.priority_target_for(pid, uid, target) else {
