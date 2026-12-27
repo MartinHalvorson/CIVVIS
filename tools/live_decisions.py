@@ -277,8 +277,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.task == "record":
         commit = args.commit or subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, check=True,
                                                capture_output=True, text=True).stdout.strip()
-        import walled_trial_tmp  # TEMPORARY, for one run of this draft
-        walled_trial_tmp.trial(args.binary, args.games, args.jobs)
         made = record(args.binary, args.games, commit, args.jobs)
         with gzip.open(args.out, "wt", encoding="utf-8") as sink:
             json.dump(made, sink, separators=(",", ":"))
