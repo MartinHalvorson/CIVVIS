@@ -940,6 +940,10 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `power-plants-preserve-war-oil`: preserve war Oil and
+        /// high-adjacency Coal Industrial Zones when building or converting
+        /// power plants; see `advanced/power_plants_preserve_war_oil.rs`.
+        power_plants_preserve_war_oil => enable_power_plants_preserve_war_oil, disable_power_plants_preserve_war_oil;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

@@ -8109,6 +8109,10 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `power-plants-preserve-war-oil`: preserve war Oil and high-adjacency Coal
+    /// Industrial Zones when selecting or converting power plants. See
+    /// `advanced/power_plants_preserve_war_oil.rs`. Off by default.
+    power_plants_preserve_war_oil: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10846,6 +10850,8 @@ mod plant_reads_the_grid;
 mod plaza_serves_the_scientist_2;
 /// `plaza-waits-for-the-backlog-builder`: see the module.
 mod plaza_waits_for_the_backlog_builder;
+/// `power-plants-preserve-war-oil`: see the module.
+mod power_plants_preserve_war_oil;
 /// `praetorium-holds-until-loyal`: see the module.
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
@@ -11873,6 +11879,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            power_plants_preserve_war_oil: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21692,6 +21699,13 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.power_plant_fuel_building_adjustment(
+                        g,
+                        pid,
+                        city,
+                        *building,
+                        plan.strategy,
+                    )
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
