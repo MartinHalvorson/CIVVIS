@@ -3412,8 +3412,12 @@ def selection_note(worktree: Path) -> str | None:
             + str(rules.get("retained_selection_note") or "")).strip()
 
 
-def retried_note(batch: dict[str, Any]) -> str:
-    retried = (batch.get("publication") or {}).get("validation_retried") or []
+def rust_tests_note(batch: dict[str, Any]) -> str:
+    """What the checklist says after the Rust suite: who ran it, and what it needed."""
+    publication = batch.get("publication") or {}
+    if publication.get("rust_tests_at_the_gate"):
+        return " — left to the gate, which runs it on the merged tree before this can merge"
+    retried = publication.get("validation_retried") or []
     if not retried:
         return ""
     return (" — passed only on an isolated retry under host load: "
@@ -3501,7 +3505,7 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         "- [x] Frozen analyzer cross-checked the same completed games and seats",
         "- [x] `python3 tools/genes.py check`",
         "- [x] `python3 tools/test_genes.py`",
-        "- [x] `cargo test --profile ci --locked`" + retried_note(batch),
+        "- [x] `cargo test --profile ci --locked`" + rust_tests_note(batch),
         "- [x] `git diff --check origin/main...`",
         "- [x] No game-mechanic source change; the reporting batch mechanically reselects defaults "
         "under the recorded policy, so a soak is not applicable",
@@ -3577,35 +3581,10 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
 #: A rust-tests run with more failures than this is broken, not flaky.
 RUST_TEST_RETRY_LIMIT = 3
 
-#: ⭐ How many threads the publication's Rust tests get. One, where the
-#: publication shares the host with running games: an ``--overlap-publication``
-#: child or a ``--stop-after-publish`` run, beside a batch it does not own (the
-#: setting since #2544, 2026-08-26). Every core, where a serial daemon publishes
-#: its own batch: its games are stopped until the publication merges, so a
-#: single thread only lengthens the boundary. Measured on mbp-m4-max-128-1
-#: (2026-12-11): three serial publications each ran their 10,260 library tests
-#: single-threaded in 178-188 s, after a 3.1-minute compile, with 15 of 16 cores
-#: idle. CI runs the same suite in parallel (nextest); a test that misses a
-#: wall-clock bound under the load still gets ``run_rust_tests``'s isolated retry.
-#:
-#: The compile before them is held to three jobs there and built as CI builds it
-#: (`.github/workflows/tests.yml`: no LTO across the crate's own codegen units,
-#: nothing kept for a next build, because there is none: ten publications of ten
-#: compiled once). Measured on mbp-m5-pro-64 (2026-12-23), three jobs both ways:
-#: 1,728 CPU seconds against 2,411, and 0.75 GB against 4.4. On every core it had
-#: pushed the host past its CPU limit, which parks the games: a median 390 of a
-#: 10,000-game batch lost to each publication, over seven.
-SHARED_HOST_RUST_TEST_ENV = {
-    "RUST_TEST_THREADS": "1",
-    "CARGO_BUILD_JOBS": "3",
-    "CARGO_INCREMENTAL": "0",
-    "CARGO_PROFILE_CI_LTO": "off",
-}
 FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
-def run_rust_tests(worktree: Path, *, description: str, env: dict[str, str],
-                   log_path: Path) -> list[str]:
+def run_rust_tests(worktree: Path, *, description: str, log_path: Path) -> list[str]:
     """The full suite, then each failing test once more on its own.
 
     ⚠ This host's publication gate runs parked: the daemon is nice 15 and
@@ -3621,7 +3600,7 @@ def run_rust_tests(worktree: Path, *, description: str, env: dict[str, str],
     command = ["cargo", "test", "--profile", "ci", "--locked", "--no-fail-fast"]
     print(f"{utc_now()} {description}: started; log={log_path}", flush=True)
     result = subprocess.run(command, cwd=worktree, text=True, capture_output=True,
-                            check=False, env={**os.environ, **env})
+                            check=False)
     sections = [f"{description}\nexit={result.returncode}\n\nstdout:\n{result.stdout}"
                 f"\nstderr:\n{result.stderr}"]
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3637,7 +3616,7 @@ def run_rust_tests(worktree: Path, *, description: str, env: dict[str, str],
     for name in failed:
         retry = subprocess.run(
             [*command, name, "--", "--exact", "--test-threads=1"], cwd=worktree, text=True,
-            capture_output=True, check=False, env={**os.environ, **env})
+            capture_output=True, check=False)
         sections.append(f"isolated retry: {name}\nexit={retry.returncode}\n\nstdout:\n"
                         f"{retry.stdout}\nstderr:\n{retry.stderr}")
         log_path.write_text("\n\n".join(sections), encoding="utf-8")
@@ -3670,19 +3649,28 @@ def restore_unchanged_mtimes(root: Path, snapshots: dict[str, tuple[bytes, int, 
 
 def validate_publication(state_root: Path, state_pathname: Path, state: dict[str, Any],
                          worktree: Path, report: str, *, games_stopped: bool = False) -> None:
-    """Run the publication's checks; ``games_stopped``: the Rust tests may use every
-    core (see ``SHARED_HOST_RUST_TEST_ENV``)."""
+    """Run the publication's checks. The Rust suite is one of them only where the
+    games are stopped until the publication merges, on every core.
+
+    Beside running games (an ``--overlap-publication`` child, a
+    ``--stop-after-publish`` run) the gate alone runs it: it does so on the
+    merged tree of every publication and must pass before the merge. Running it
+    here first took 18 to 22 minutes and 1,728 CPU seconds a publication on
+    mbp-m5-pro-64 and failed for 2 of 42 (2026-12-27), and those minutes decide
+    whether the next batch's build still finds the new defaults on main.
+    A failure in the gate is retried on the latest main as one here is
+    (`regenerate_on_main`)."""
     publication = state["current"]["publication"]
     fingerprint = publication_validation_fingerprint(worktree, report)
     saved = publication.setdefault("validation", {})
+    publication["rust_tests_at_the_gate"] = not games_stopped
     checks = (
-        ("ranking", [sys.executable, "tools/genes.py", "check"], "verify generated ranking", None),
-        ("ranking-tests", [sys.executable, "tools/test_genes.py"], "run generated-ranking regressions", None),
-        ("rust-tests", None, "test publication source",
-         {} if games_stopped else SHARED_HOST_RUST_TEST_ENV),
-        ("diff", ["git", "diff", "--check", "HEAD", "--"], "check publication diff", None),
+        ("ranking", [sys.executable, "tools/genes.py", "check"], "verify generated ranking"),
+        ("ranking-tests", [sys.executable, "tools/test_genes.py"], "run generated-ranking regressions"),
+        *([("rust-tests", None, "test publication source")] if games_stopped else []),
+        ("diff", ["git", "diff", "--check", "HEAD", "--"], "check publication diff"),
     )
-    for name, command, description, env in checks:
+    for name, command, description in checks:
         if saved.get(name) == fingerprint:
             print(f"{utc_now()} {description}: reusing unchanged successful validation", flush=True)
             continue
@@ -3690,14 +3678,13 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
         if command is None:
             try:
                 publication["validation_retried"] = run_rust_tests(
-                    worktree, description=description, env=env or {}, log_path=log_path)
+                    worktree, description=description, log_path=log_path)
             except SchedulerError:
                 publication["rust_tests_failed"] = True
                 atomic_json(state_pathname, state)
                 raise
         else:
-            run_checked(command, cwd=worktree, description=description, env=env,
-                        log_path=log_path)
+            run_checked(command, cwd=worktree, description=description, log_path=log_path)
         if publication_validation_fingerprint(worktree, report) != fingerprint:
             raise SchedulerError("publication files changed during validation; retry against the new content")
         saved[name] = fingerprint

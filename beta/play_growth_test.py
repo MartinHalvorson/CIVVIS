@@ -1,5 +1,6 @@
-"""A city says when it will grow by the Food its Citizens leave, and not by all it makes.
+"""The turns and prices the played game shows are the engine's.
 
+A city says when it will grow by the Food its Citizens leave, and not by all it makes.
 The map's plate, the Reports list and the city screen each divided what growth needs by the whole harvest: a
 city of 9 that makes 32 Food and eats 18 read as growing more than twice as fast as it did, and a starving city
 read as growing. The page's own function runs in Node."""
@@ -47,6 +48,18 @@ class Growth(unittest.TestCase):
         self.assertEqual(APP.count("cityGrowth(c"), 5)
         self.assertNotIn("growth_need - c.food", APP)
         self.assertNotIn("growth_need - city.food", APP)
+
+    def test_a_build_and_a_study_take_the_turns_the_engine_takes(self):
+        said = run("""const RULES = {techs: {a: {cost: 465, era: 1}, b: {cost: 465, era: 2}, c: {cost: 465, era: 3}}};
+          const state = {me: {study_price_change: {techs: [-20, -20, 0, 20]}}}, gameSpeedPercent = () => 50, itemCost = () => 99;
+          const orderCost = action => action.cost;
+          """ + "".join(map(function, ("studyChange", "studyCost", "turnsFor", "buildTurns", "orderTurns", "orderWords"))) + """
+          const settler = {queue_cost: 130, queue: [{unit: "settler"}], yields: {production: 12}, production: 56};
+          console.log(JSON.stringify([["a", "b", "c"].map(name => studyCost("techs", name)), buildTurns(settler), buildTurns({...settler, queue_speed: 1.5}),
+            orderTurns({cost: 130}, 12), orderTurns({cost: 130, speed: 1.5, done: 56}, 12), orderTurns({cost: 130, speed: 0}, 12) === Infinity,
+            orderWords({cost: 130}), orderWords({speed: 1.5, done: 56.4}), orderWords({speed: .7})]));""")
+        self.assertEqual(said, [[186, 232, 279], 7, 5, 11, 5, True, "",
+                                ". +50% Production toward it here. 56 Production already in it", ". −30% Production toward it here"])
 
     def test_moneyball_says_who_wins_and_not_only_how(self):
         ends = [[{"kind": "era", "text": "The Atomic Era"}, {"kind": "over", "text": "Macedon wins the game"}],

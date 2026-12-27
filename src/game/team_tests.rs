@@ -128,10 +128,16 @@ fn teammate_population_is_neutral_to_loyalty_pressure() {
 fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     let mut domination = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_004);
     let capitals = found_capitals(&mut domination);
-    // A team victory needs both friendly capitals retained and every
-    // opponent to lose its own; teammates need not personally hold them.
+    // Every original Capital has to be somebody's on the team. The other
+    // side's do not count as lost to each other, and it does not matter which
+    // of us holds which.
     domination.cities.get_mut(&capitals[2]).unwrap().owner = 3;
     domination.cities.get_mut(&capitals[3]).unwrap().owner = 2;
+    domination.check_domination();
+    assert_eq!(domination.winner, None);
+    for (capital, holder) in [(2, 0), (3, 1), (0, 1), (1, 0)] {
+        domination.cities.get_mut(&capitals[capital]).unwrap().owner = holder;
+    }
     domination.check_domination();
     assert_eq!(domination.winner, Some(0));
     assert_eq!(domination.winning_players(), vec![0, 1]);
@@ -150,6 +156,25 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
 
     let team_score = religion.team_score_rank_key(0).0;
     assert_eq!(team_score, religion.score(0) + religion.score(1));
+    religion.players[1].alive = false;
+    assert_eq!(religion.team_score_rank_key(0).0, religion.score(0));
+}
+
+/// They fill the pool of who sends them and beat the other side's, not each other.
+#[test]
+fn a_teammates_tourists_count() {
+    let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_006);
+    for (a, b) in [(0, 1), (0, 2), (0, 3)] {
+        game.record_contact(a, b);
+    }
+    game.players[0].tourism_pressure.insert(1, 1_600.0);
+    for (pid, culture) in [(1, 900.0), (2, 100.0), (3, 100.0)] {
+        game.players[pid].culture_lifetime = culture;
+    }
+    assert_eq!(game.foreign_tourists(0), 2);
+    assert_eq!(game.domestic_tourists(1), 7);
+    game.check_culture_victory();
+    assert_eq!(game.winner, Some(0), "the teammate keeps more at home");
 }
 
 /// Two that are friends, for the thirty turns a Declaration of Friendship runs.

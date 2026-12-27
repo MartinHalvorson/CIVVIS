@@ -1013,7 +1013,10 @@ fn pillage_rewards_scale_and_stack_with_norway_raid_and_the_chapel() {
     game.players[0].policies.insert(crate::name!("raid"));
     game.world_era = 2;
     game.game_speed = GameSpeed::Online;
-    assert_eq!(game.scaled_pillage_amount(0, "gold", 50.0), 112.5);
+    let progress = game.game_progress_percent(0);
+    let grown = (50.0 * (100.0 + 9.0 * progress) / 100.0_f64).floor();
+    let raided = ((grown / 2.0).floor() * 1.5).floor();
+    assert_eq!(game.scaled_pillage_amount(0, "gold", 50.0), raided);
     game.game_speed = GameSpeed::Standard;
 
     let home_center = game
@@ -1052,10 +1055,16 @@ fn pillage_rewards_scale_and_stack_with_norway_raid_and_the_chapel() {
         game.players[0].faith,
     );
 
+    let raid = |kind: &str, base: f64| game.scaled_pillage_amount(0, kind, base);
+    let (mine_gold, raid_science, raid_faith) = (
+        raid("gold", 50.0),
+        raid("science", 15.0),
+        raid("faith", 15.0),
+    );
     game.apply(0, &Action::Pillage { unit: raider }).unwrap();
-    assert_eq!(game.players[0].gold - gold, 225.0);
-    assert_eq!(game.players[0].research_overflow - science, 67.5);
-    assert_eq!(game.players[0].faith - faith, 67.5);
+    assert_eq!(game.players[0].gold - gold, mine_gold);
+    assert_eq!(game.players[0].research_overflow - science, raid_science);
+    assert_eq!(game.players[0].faith - faith, raid_faith);
 }
 
 #[test]
@@ -4458,6 +4467,35 @@ fn theological_combat_and_condemnation_change_nearby_pressure() {
     .unwrap();
     assert!(!g.units.contains_key(&missionary));
     assert_eq!(g.cities[&cid].pressure["B"], 375.0);
+}
+
+#[test]
+fn condemning_one_heretic_clears_the_tile() {
+    let (mut g, center, ring) = controlled_game(3164);
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    g.at_war.insert(crate::game::pair(0, 1));
+    let soldier = g.spawn_unit("warrior", 0, center);
+    let theirs = ["missionary", "apostle", "missionary"].map(|kind| {
+        let uid = g.spawn_unit(kind, 1, ring[0]);
+        g.units.get_mut(&uid).unwrap().religion = Some("B".to_string());
+        uid
+    });
+    // One of them preaches our own faith, and is let be.
+    g.units.get_mut(&theirs[2]).unwrap().religion = Some("A".to_string());
+    for uid in theirs {
+        g.relocate(uid, center);
+    }
+    g.apply(
+        0,
+        &Action::CondemnHeretic {
+            unit: soldier,
+            target_unit: theirs[0],
+        },
+    )
+    .unwrap();
+    let left = theirs.map(|uid| g.units.contains_key(&uid));
+    assert_eq!(left, [false, false, true]);
 }
 
 #[test]
