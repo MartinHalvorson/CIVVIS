@@ -8,7 +8,7 @@ fn early_tech_board(seed: u64) -> (Game, u32) {
     for dx in -3..=3 {
         for dy in -3..=3 {
             let p = (center.0 + dx, center.1 + dy);
-            if let Some(t) = g.map.get_mut(p) {
+            if let Some(t) = g.map.tiles.get_mut(&p) {
                 t.terrain = crate::name!("grassland");
                 t.hills = false;
                 t.feature = None;
@@ -27,7 +27,7 @@ fn early_tech_board(seed: u64) -> (Game, u32) {
             let p = (center.0 + dx, center.1 + dy);
             if g.wdist(center, p) <= 2 && g.map.get(p).is_some() {
                 owned.push(p);
-                if let Some(t) = g.map.get_mut(p) {
+                if let Some(t) = g.map.tiles.get_mut(&p) {
                     t.owner_city = Some(cid);
                 }
             }
@@ -51,7 +51,7 @@ fn research_unlocks_early_luxuries_and_improvements_is_opt_in_off_in_both_contro
 fn owned_unimproved_silk_triggers_irrigation_only_when_gene_on() {
     let (mut g, cid) = early_tech_board(44_301);
     let silk_pos = (10, 6);
-    g.map.get_mut(silk_pos).unwrap().resource = Some(crate::name!("silk"));
+    g.map.tiles.get_mut(&silk_pos).unwrap().resource = Some(crate::name!("silk"));
     // Ensure enough science so Irrigation finishes within the urgent/normal turn cap.
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
         .entry(cid)
@@ -69,7 +69,7 @@ fn owned_unimproved_silk_triggers_irrigation_only_when_gene_on() {
     );
 
     // Once Silk is already connected, Irrigation is no longer needed.
-    g.map.get_mut(silk_pos).unwrap().improvement = Some(crate::name!("plantation"));
+    g.map.tiles.get_mut(&silk_pos).unwrap().improvement = Some(crate::name!("plantation"));
     assert_eq!(ai.early_luxury_and_improvement_tech_goal(&g, 0), None);
 }
 
@@ -77,7 +77,7 @@ fn owned_unimproved_silk_triggers_irrigation_only_when_gene_on() {
 fn dense_unimproved_hills_trigger_mining_before_midgame() {
     let (mut g, cid) = early_tech_board(44_302);
     for pos in [(10, 6), (9, 7), (8, 7)] {
-        g.map.get_mut(pos).unwrap().hills = true;
+        g.map.tiles.get_mut(&pos).unwrap().hills = true;
     }
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
         .entry(cid)
