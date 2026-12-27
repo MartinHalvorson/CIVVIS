@@ -194,10 +194,14 @@ def supports_roster(binary: Path, run_dir: Path, genes: list[str], *, named: boo
 def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
                   run_dir: Path, log) -> tuple[dict, list[str], dict[str, list[str]]]:
     """The mod settings of a seat the engine plays, its decider's genes, and those
-    a seat of each lane adds. The person's game also carries the roster's
-    shared expansion rule."""
+    a seat of each lane adds."""
+    # Modern named planners supply their own roster settings. The same
+    # session can then load a competition game, whose workers must receive
+    # just the live table's settings. Preserve the older app's fallback.
+    named = (args.person and args.genome == "live" and not args.treatments and args.victory == "civvis"
+             and supports_roster(binary, run_dir, [], named=True))
     table = argparse.Namespace(genome=args.genome)
-    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person else ())
+    hotseat.live_genome(table, binary, run_dir, log, roster=ROSTER_GENES if args.person and not named else ())
     genes = list(dict.fromkeys(table.treatments + args.treatments))
     flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
              "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
@@ -209,10 +213,6 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
         play.apply_tree_mod_arms(settings, hotseat.MOD_ARMS_FILE)
     config = play.build_config(settings)
     if args.person:
-        # Leave explicit experiments on the caller's genome. A named planner
-        # carries the site's ledger and must never inherit the live force lists.
-        named = (args.genome == "live" and not args.treatments and args.victory == "civvis"
-                 and supports_roster(binary, run_dir, [], named=True))
         config["SoloNamed"] = named
         if named:
             config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
