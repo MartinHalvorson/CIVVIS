@@ -802,9 +802,9 @@ impl Game {
             || request_gold < 0.0
             || request_gpt < 0.0
             || (give_gpt > 0.0 && request_gpt > 0.0)
-            || give_gold + give_gpt > self.players[pid].gold
+            || give_gold > self.players[pid].gold
             || (give_gpt > 0.0 && give_gpt > self.available_deal_gpt(pid) + 1e-9)
-            || request_gold + request_gpt > self.players[other].gold
+            || request_gold > self.players[other].gold
             || (request_gpt > 0.0 && request_gpt > self.available_deal_gpt(other) + 1e-9)
             || (peace && !self.is_at_war(pid, other))
             || (peace && self.emergency_bars_peace(pid, other))
@@ -949,9 +949,9 @@ impl Game {
             || deal.request_gold < 0.0
             || deal.request_gpt < 0.0
             || (deal.give_gpt > 0.0 && deal.request_gpt > 0.0)
-            || self.players[deal.from].gold < deal.give_gold + deal.give_gpt
+            || self.players[deal.from].gold < deal.give_gold
             || (deal.give_gpt > 0.0 && deal.give_gpt > self.available_deal_gpt(deal.from) + 1e-9)
-            || self.players[deal.to].gold < deal.request_gold + deal.request_gpt
+            || self.players[deal.to].gold < deal.request_gold
             || (deal.request_gpt > 0.0
                 && deal.request_gpt > self.available_deal_gpt(deal.to) + 1e-9)
         {
@@ -1080,17 +1080,9 @@ impl Game {
         self.players[deal.from].gold += deal.request_gold - deal.give_gold;
         self.players[deal.to].gold += deal.give_gold - deal.request_gold;
         if deal.give_gpt > 0.0 || deal.request_gpt > 0.0 {
-            // Mirror `do_trade`: settle the first installment immediately on
-            // signing and track the remaining installments through
-            // `active_trade_deals` for `diplomatic_deal_turns()` total turns,
-            // so war declaration (`cancel_trade_deals_with`) and elimination
-            // cancel the recurring stream automatically.
-            if deal.give_gpt > 0.0 {
-                self.transfer_gold(deal.from, deal.to, deal.give_gpt);
-            }
-            if deal.request_gpt > 0.0 {
-                self.transfer_gold(deal.to, deal.from, deal.request_gpt);
-            }
+            // As in a trade, the instalments run through `active_trade_deals`
+            // from next turn, so a declaration of war
+            // (`cancel_trade_deals_with`) and an elimination end them.
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
             self.active_trade_deals.push(ActiveTradeDeal {

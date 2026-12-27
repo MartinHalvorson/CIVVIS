@@ -120,6 +120,15 @@ fn aid_score_does_not_convert_trade_payments_or_gpt_into_lump_sum_gifts() {
     assert_eq!(game.aid_requests[0].scores[&0], 7.0);
 }
 
+/// The deals' part of turn `turn`: both seats count what theirs bring.
+fn turn_of_instalments(game: &mut Game, turn: u32) {
+    game.turn = turn;
+    game.process_trade_deals();
+    for pid in 0..2 {
+        game.settle_gold_budget(pid, 0.0);
+    }
+}
+
 pub(super) fn trade_game() -> Game {
     let mut game = Game::new_full(2, 24, 16, 7711, 120, 0, false);
     // Two capitals dropped on opposite ends of a map have not met, and
@@ -133,6 +142,7 @@ pub(super) fn trade_game() -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         game.players[pid]
             .civics
@@ -256,9 +266,12 @@ fn resource_contract_changes_access_and_expires_after_thirty_turns() {
 
     let ends = game.active_trade_deals[0].ends;
     game.turn = ends;
-    game.process_trade_deals(0);
+    game.process_trade_deals();
     assert_eq!(game.resource_access_count(0, "silk"), 2);
     assert_eq!(game.resource_access_count(1, "silk"), 0);
+    // Its last instalment is still to be counted this turn.
+    game.turn += 1;
+    game.process_trade_deals();
     assert!(game.active_trade_deals.is_empty());
 }
 
@@ -290,10 +303,10 @@ fn gpt_pays_each_turn_and_war_cancels_the_remaining_contract() {
     };
     let before = game.players[0].gold;
     game.do_trade(0, 1, &silk, &payment).unwrap();
-    assert_eq!(game.players[0].gold, before + 1.0);
+    assert_eq!(game.players[0].gold, before, "nothing at the signing");
     game.turn += 1;
-    game.process_trade_deals(1);
-    assert_eq!(game.players[0].gold, before + 2.0);
+    game.settle_gold_budget(0, 0.0);
+    assert_eq!(game.players[0].gold, before + 1.0);
 
     game.do_declare_war(0, 1).unwrap();
     assert!(game.active_trade_deals.is_empty());
@@ -362,8 +375,8 @@ fn a_war_eve_sale_banks_the_gold_and_the_declaration_returns_the_luxury() {
     assert_eq!(game.resource_access_count(1, "silk"), 1);
 
     game.do_declare_war(0, 1).unwrap();
-    // The Gold raised is the Gold kept: only the instalment settled at
-    // signing ever left, and the war stopped the twenty-nine after it.
+    // The Gold raised is the Gold kept: the war stopped all thirty
+    // instalments before the first was due.
     assert!(net > 0.0);
     assert!((game.players[0].gold - before - net).abs() < 1e-9);
     assert!(game.active_trade_deals.is_empty());
@@ -411,12 +424,12 @@ fn war_eve_riders_never_promise_the_same_income_twice() {
         promised > 0.0,
         "a rider is what reaches a treasury larger than the asset is worth"
     );
-    assert!((game.committed_gold_per_turn(0) - promised).abs() < 1e-9);
     assert!(
-        promised <= game.empire_gold_per_turn(0) + 1e-9,
+        promised <= game.players[0].gold_per_turn + 1e-9,
         "{promised} Gold per turn promised against an income of {}",
-        game.empire_gold_per_turn(0)
+        game.players[0].gold_per_turn
     );
+    assert!((game.available_deal_gpt(0) - (10.0 - promised)).abs() < 1e-9);
 }
 
 #[test]
@@ -742,36 +755,34 @@ fn peace_deal_give_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_
     assert_eq!(game.active_trade_deals[0].offer.gold_per_turn, 2.0);
     assert_eq!(game.active_trade_deals[0].started, 30);
     assert_eq!(game.active_trade_deals[0].ends, 60);
-    // Signing settles lump (5) + 1st installment (2) = 7 immediately.
-    assert_eq!(game.players[0].gold, 193.0);
-    assert_eq!(game.players[1].gold, 57.0);
+    // Signing settles the lump alone.
+    assert_eq!(game.players[0].gold, 195.0);
+    assert_eq!(game.players[1].gold, 55.0);
     // Same-turn remaining GPT capacity reflects the new 2 GPT obligation.
     assert!((game.available_deal_gpt(0) - 3.0).abs() < 1e-9);
 
-    // Remaining 29 installments pay on turns 31..=59, then expire on turn 60.
+    // Thirty instalments, on turns 31..=60.
     let mut war_branch = game.clone();
     let mut elim_branch = game.clone();
     for turn in 31..=62 {
-        game.turn = turn;
-        game.process_trade_deals(0);
+        turn_of_instalments(&mut game, turn);
+        let paid = 2.0 * f64::from(turn.min(60) - 30);
+        assert_eq!(game.players[0].gold, 195.0 - paid, "turn {turn}");
+        assert_eq!(game.players[1].gold, 55.0 + paid, "turn {turn}");
     }
     assert!(game.active_trade_deals.is_empty());
-    assert_eq!(game.players[0].gold, 135.0, "paid 5 + 30*2 = 65 Gold");
-    assert_eq!(game.players[1].gold, 115.0, "received 5 + 30*2 = 65 Gold");
 
     // Re-declaring war after peace treaty lapses cancels remaining GPT immediately.
-    war_branch.turn = 40;
-    war_branch.process_trade_deals(0);
-    assert_eq!(war_branch.players[1].gold, 59.0);
+    turn_of_instalments(&mut war_branch, 40);
+    assert_eq!(war_branch.players[1].gold, 57.0);
     war_branch.current = 1;
     war_branch.do_declare_war(1, 0).unwrap();
     assert!(
         war_branch.active_trade_deals.is_empty(),
         "war cancels active peace GPT stream"
     );
-    war_branch.turn = 41;
-    war_branch.process_trade_deals(0);
-    assert_eq!(war_branch.players[1].gold, 59.0);
+    turn_of_instalments(&mut war_branch, 41);
+    assert_eq!(war_branch.players[1].gold, 57.0);
 
     // Elimination cancels remaining GPT immediately (both check_elimination and process_trade_deals).
     elim_branch.turn = 31;
@@ -788,7 +799,7 @@ fn peace_deal_give_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_
         "elimination removes active peace GPT stream"
     );
     let gold_before = elim_branch.players[0].gold;
-    elim_branch.process_trade_deals(0);
+    turn_of_instalments(&mut elim_branch, 31);
     assert_eq!(elim_branch.players[0].gold, gold_before);
 }
 
@@ -876,7 +887,7 @@ fn peace_deal_request_gpt_transfers_for_thirty_turns_cancels_on_war_or_eliminati
         )
         .is_err());
 
-    // Cannot request more lump + 1st GPT installment than partner's cash treasury.
+    // Cannot request a larger lump than the partner's treasury.
     assert!(game
         .apply(
             0,
@@ -884,7 +895,7 @@ fn peace_deal_request_gpt_transfers_for_thirty_turns_cancels_on_war_or_eliminati
                 player: 1,
                 give_gold: 0.0,
                 give_gpt: 0.0,
-                request_gold: 199.0,
+                request_gold: 201.0,
                 request_gpt: 2.0,
                 open_borders: false,
                 friendship: false,
@@ -944,36 +955,33 @@ fn peace_deal_request_gpt_transfers_for_thirty_turns_cancels_on_war_or_eliminati
     assert_eq!(game.active_trade_deals[0].request.gold_per_turn, 2.0);
     assert_eq!(game.active_trade_deals[0].started, 30);
     assert_eq!(game.active_trade_deals[0].ends, 60);
-    // Signing settles lump (10) + 1st installment (2) = 12 immediately (to -> from).
-    assert_eq!(game.players[0].gold, 62.0);
-    assert_eq!(game.players[1].gold, 188.0);
+    // Signing settles the lump alone (to -> from).
+    assert_eq!(game.players[0].gold, 60.0);
+    assert_eq!(game.players[1].gold, 190.0);
     // Same-turn remaining GPT capacity reflects partner's new 2 GPT obligation.
     assert!((game.available_deal_gpt(1) - 3.0).abs() < 1e-9);
 
-    // Remaining 29 installments pay on turns 31..=59, then expire on turn 60.
+    // Thirty instalments, on turns 31..=60.
     let mut war_branch = game.clone();
     let mut elim_branch = game.clone();
     for turn in 31..=62 {
-        game.turn = turn;
-        game.process_trade_deals(1);
+        turn_of_instalments(&mut game, turn);
     }
     assert!(game.active_trade_deals.is_empty());
     assert_eq!(game.players[0].gold, 120.0, "received 10 + 30*2 = 70 Gold");
     assert_eq!(game.players[1].gold, 130.0, "paid 10 + 30*2 = 70 Gold");
 
     // Re-declaring war cancels remaining request_gpt immediately.
-    war_branch.turn = 40;
-    war_branch.process_trade_deals(1);
-    assert_eq!(war_branch.players[0].gold, 64.0);
+    turn_of_instalments(&mut war_branch, 40);
+    assert_eq!(war_branch.players[0].gold, 62.0);
     war_branch.current = 0;
     war_branch.do_declare_war(0, 1).unwrap();
     assert!(
         war_branch.active_trade_deals.is_empty(),
         "war cancels active request_gpt reparations stream"
     );
-    war_branch.turn = 41;
-    war_branch.process_trade_deals(1);
-    assert_eq!(war_branch.players[0].gold, 64.0);
+    turn_of_instalments(&mut war_branch, 41);
+    assert_eq!(war_branch.players[0].gold, 62.0);
 
     // Elimination cancels remaining request_gpt immediately.
     elim_branch.turn = 31;
@@ -990,7 +998,7 @@ fn peace_deal_request_gpt_transfers_for_thirty_turns_cancels_on_war_or_eliminati
         "elimination removes active request_gpt reparations stream"
     );
     let gold_before = elim_branch.players[0].gold;
-    elim_branch.process_trade_deals(1);
+    turn_of_instalments(&mut elim_branch, 31);
     assert_eq!(elim_branch.players[0].gold, gold_before);
 }
 
@@ -1041,4 +1049,69 @@ fn ai_chooses_a_mutual_quick_deal_instead_of_requesting_a_gift() {
     assert!(values.0.is_finite() && values.1.is_finite());
     assert_eq!(game.players[0].counters["trades_completed"], 1);
     assert_eq!(game.players[*player].counters["trades_completed"], 1);
+}
+
+/// A payer promises up to its net income, whatever its treasury holds.
+#[test]
+fn an_instalment_is_bounded_by_net_income_and_not_by_the_treasury() {
+    let mut game = trade_game();
+    let mut silk = DealItems::default();
+    silk.resources.insert("silk".to_string(), 1);
+    let by_the_turn = |gold_per_turn| DealItems {
+        gold_per_turn,
+        ..DealItems::default()
+    };
+    game.players[1].gold = 0.0;
+    assert!(game.do_trade(0, 1, &silk, &by_the_turn(10.5)).is_err());
+    game.players[1].gold_per_turn = 3.0;
+    game.do_trade(0, 1, &silk, &by_the_turn(1.0)).unwrap();
+    assert_eq!(game.players[1].gold, 0.0);
+
+    // An income that covers it pays it in full from an empty treasury.
+    game.turn += 1;
+    game.settle_gold_budget(1, 3.0);
+    assert_eq!(game.players[1].gold, 2.0);
+    assert_eq!(game.players[1].bankruptcy_amenity_penalty, 0);
+}
+
+/// `41f05c` in the installed library: which cities may be put into a deal.
+#[test]
+fn a_damaged_or_occupied_city_stays_off_the_table() {
+    let mut game = trade_game();
+    let site = (game.map.tiles.keys().copied())
+        .filter(|pos| {
+            let tile = &game.map.tiles[pos];
+            game.rules.is_passable(tile) && !game.rules.is_water(tile)
+        })
+        .find(|pos| {
+            game.cities
+                .values()
+                .all(|city| game.wdist(city.pos, *pos) > 4)
+        })
+        .unwrap();
+    let city = game.found_city_for(0, site, None);
+    let sale = DealItems {
+        cities: vec![city],
+        ..DealItems::default()
+    };
+    let nothing = DealItems::default();
+    let may_go = |game: &Game| game.trade_can_be_carried_out(0, 1, &sale, &nothing).is_ok();
+    assert!(may_go(&game));
+
+    game.cities.get_mut(&city).unwrap().hp = 199;
+    assert!(!may_go(&game), "damage to the City Center");
+    game.cities.get_mut(&city).unwrap().hp = 200;
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    assert!(!may_go(&game), "Walls with nothing left of them");
+    game.cities.get_mut(&city).unwrap().wall_hp = 100;
+    assert!(may_go(&game));
+
+    game.cities.get_mut(&city).unwrap().occupied_from = Some(2);
+    assert!(!may_go(&game), "it was taken from somebody else");
+    game.cities.get_mut(&city).unwrap().occupied_from = Some(1);
+    assert!(may_go(&game), "the one it was taken from may have it back");
 }

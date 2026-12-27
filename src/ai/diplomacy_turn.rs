@@ -692,9 +692,8 @@ impl BasicAi {
     /// war is certain.
     ///
     /// It re-quotes after every contract because each sale moves both the
-    /// rival's treasury and this empire's uncommitted income, and it takes
-    /// nothing whose lump payment does not clear the instalment paid at
-    /// signing. Passing the pending action rather than a player id keeps the
+    /// rival's treasury and this empire's uncommitted income. Passing the
+    /// pending action rather than a player id keeps the
     /// pass impossible to point at a civilization this turn is not about to
     /// attack. Returns the net Gold raised.
     pub(crate) fn war_eve_liquidation(&self, g: &mut Game, pid: usize, action: &Action) -> f64 {

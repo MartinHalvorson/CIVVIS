@@ -2843,7 +2843,7 @@ pub const GENES: &[Gene] = &[
     // route goes there, the bar holder first. See `advanced/culture_routes.rs`.
     Gene { tag: "culture-routes-reach-every-rival", field: "culture_routes_reach_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_routes_reach_every_rival, disable: AdvancedAi::disable_culture_routes_reach_every_rival },
     // `trade-quotes-pay-the-lump`: `quoted_payment` pays a quote's fraction
-    // as 0.1 Gold a turn, checked against `empire_gold_per_turn` (4 Gold a
+    // as 0.1 Gold a turn, checked until 2026-12-27 against a proxy (4 Gold a
     // city less upkeep, floor zero). A native Immortal culture census read that
     // proxy as zero from turn 100 in every game while real income was 30-200,
     // and the seat's luxury, strategic and Great Work quotes fell from 1-5 to
