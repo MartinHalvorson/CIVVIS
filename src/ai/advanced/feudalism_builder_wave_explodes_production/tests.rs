@@ -9,6 +9,7 @@ fn setup_feudalism_wave_game() -> (Game, Vec<u32>, StrategicPlan) {
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
+        tile.resource = None;
         tile.hills = true;
         tile.owner_city = None;
         tile.district = None;
@@ -25,6 +26,13 @@ fn setup_feudalism_wave_game() -> (Game, Vec<u32>, StrategicPlan) {
         let cid = g.found_city_for(0, pos, Some(format!("City{idx}")));
         g.cities.get_mut(&cid).unwrap().pop = 5;
         g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 15.0,
+                ..Default::default()
+            },
+        );
         cities.push(cid);
     }
     let plan = StrategicPlan {
