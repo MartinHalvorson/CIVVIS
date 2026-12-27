@@ -31,7 +31,7 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
     // repairing a pillaged Commercial Hub takes <= 3 turns natively while an
     // AT Crew takes ~15+ turns.
     g.cities.get_mut(&cap).unwrap().pop = 6;
-    let ring1: Vec<Pos> = g.nbrs(home);
+    let ring1: Vec<Pos> = g.nbrs(home).into_iter().collect();
     let hub_pos = ring1[0];
     for &pos in ring1.iter().skip(1) {
         if let Some(tile) = g.map.tiles.get_mut(&pos) {
