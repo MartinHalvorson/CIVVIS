@@ -141,6 +141,7 @@ impl AdvancedAi {
         // `royal-society-feeds-the-launch`: claims the Plaza->Royal Society
         // chain and nearby launch Builders on all rungs. Exact no-op when off.
         self.claim_royal_society_launch(g, pid, plan);
+        self.claim_tier_three_plaza_finisher(g, pid, plan);
         // `diplo-seat-statue-harbor-2`: the Statue of Liberty's Harbor goes
         // ahead of the district claims below (the Industrial Zone, the
         // free-slot Campus, the Commercial Hub and the Culture and Score

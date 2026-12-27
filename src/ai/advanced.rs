@@ -6582,6 +6582,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in `government-plaza-claims-tier-three-finishers`: see `advanced/government_plaza_claims_tier_three_finishers.rs`.
+    government_plaza_claims_tier_three_finishers: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9763,13 +9765,15 @@ mod watched_capital_keeps_its_defender_gold;
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
 
-/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
 mod defend_force_holds_the_city;
 mod defense_formation;
 /// `early-route-feeds-production`: see `advanced/early_route_production.rs`.
 mod early_route_production;
+/// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
+/// `government-plaza-claims-tier-three-finishers`: see `advanced/government_plaza_claims_tier_three_finishers.rs`.
+mod government_plaza_claims_tier_three_finishers;
 
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
