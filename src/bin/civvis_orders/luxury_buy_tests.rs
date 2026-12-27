@@ -38,6 +38,81 @@ fn board() -> StateSnapshot {
     }
 }
 
+#[test]
+fn exact_quotes_keep_both_reserves_and_reject_bundles() {
+    use super::luxury_bid;
+    use civvis::game::DealItems;
+    let mut s = board();
+    s.gold = 88;
+    s.gold_per_turn = Some(6.0);
+    let bid = DealItems {
+        gold: 26.0,
+        gold_per_turn: 2.0,
+        ..Default::default()
+    };
+    assert_eq!(luxury_bid(&s, &bid), Some((76, 26, 2)));
+    let fractional = DealItems {
+        gold_per_turn: 2.9,
+        ..Default::default()
+    };
+    assert_eq!(luxury_bid(&s, &fractional), Some((72, 22, 2)));
+    s.gold = 83;
+    assert!(luxury_bid(&s, &fractional).is_none());
+    s.gold = 88;
+    for bad in [-1.0, f64::INFINITY, f64::NAN, 301.0] {
+        assert!(luxury_bid(
+            &s,
+            &DealItems {
+                gold: bad,
+                ..bid.clone()
+            }
+        )
+        .is_none());
+        assert!(luxury_bid(
+            &s,
+            &DealItems {
+                gold_per_turn: bad,
+                ..bid.clone()
+            }
+        )
+        .is_none());
+    }
+    assert!(luxury_bid(
+        &s,
+        &DealItems {
+            open_borders: true,
+            ..bid.clone()
+        }
+    )
+    .is_none());
+    assert!(luxury_bid(
+        &s,
+        &DealItems {
+            diplomatic_favor: 1.0,
+            ..bid.clone()
+        }
+    )
+    .is_none());
+    assert!(luxury_bid(&s, &DealItems::default()).is_none());
+    s.gold -= 1;
+    assert!(luxury_bid(&s, &bid).is_none());
+    s.gold += 1;
+    for income in [None, Some(5.99), Some(f64::NAN)] {
+        s.gold_per_turn = income;
+        assert!(luxury_bid(&s, &bid).is_none());
+        assert_eq!(
+            luxury_bid(
+                &s,
+                &DealItems {
+                    gold_per_turn: 0.0,
+                    ..bid.clone()
+                }
+            ),
+            Some((26, 26, 0))
+        );
+    }
+}
+
 fn asked(state: &StateSnapshot, orders: &mut Vec<Order>) -> Vec<(i64, i32)> {
     let before = orders.len();
     append_luxury_buy_order(state, orders);
