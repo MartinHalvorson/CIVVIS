@@ -307,7 +307,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.production_first_open(g, pid) || g.units[&uid].moves_left <= 0.0 {
+        if !self.production_first_open(g) || g.units[&uid].moves_left <= 0.0 {
             return None;
         }
         let mut job = self.production_first_job(g, pid, uid)?;
