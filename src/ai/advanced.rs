@@ -6808,6 +6808,11 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// `high-value-plot-purchases-join-gold-pass`: buy at most one
+    /// ultra-high-ROI ring-2/3 plot per turn above reserve (first-copy Luxury,
+    /// Natural Wonder, missing Strategic deposit, or +4+ district site). See
+    /// `advanced/high_value_plot_purchases_join_gold_pass.rs`. Opt-in.
+    high_value_plot_purchases_join_gold_pass: bool,
     // ---- append: l-o ------------------------------------------------
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
@@ -10402,6 +10407,7 @@ mod expansion_scales_with_difficulty;
 mod expansion_schedule;
 mod government_ladder;
 mod governor_dividends;
+mod high_value_plot_purchases_join_gold_pass;
 mod higher_level_strategy;
 mod host_government_deck;
 /// The Settler lens beside an unread site, inside
@@ -11850,6 +11856,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
+            high_value_plot_purchases_join_gold_pass: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -15985,6 +15992,9 @@ impl AdvancedAi {
             || bought_chokepoint_pass
             || bought_a_first_asset
             || bought_horse_pasture;
+        if self.buy_high_value_plot_above_reserve(g, pid, plan, reserve) {
+            purchased = true;
+        }
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
