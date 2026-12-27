@@ -454,3 +454,42 @@ fn stopgap_siege_hold_releases_with_no_income_window_end_or_legacy() {
     declared_on(&mut frozen, &mut g);
     buy(&mut g, &mut frozen, city, "catapult");
 }
+
+#[test]
+fn unpaid_fresh_war_window_holds_civil_gold_until_shooter_is_bought() {
+    let (mut g, mut ai, city) = defenders(true);
+    g.players[0]
+        .techs
+        .remove(&Name::from("military_engineering"));
+    let cat_price = g.unit_purchase_cost(0, city, "catapult", "gold").unwrap();
+    let xbow_price = g
+        .unit_purchase_cost(0, city, "crossbowman", "gold")
+        .unwrap();
+    g.players[0].gold = cat_price + FRESH_WAR_PURCHASE_RESERVE + 10.0;
+    g.players[0].gold_per_turn = ((xbow_price - cat_price) / 2.0).ceil() + 5.0;
+    g.players[1].gold = g.players[0].gold;
+    declared_on(&mut ai, &mut g);
+
+    // While saving for the Crossbowman, the chest hold stays active so civil
+    // buys (Monuments, Builders, Traders, Tiles) cannot drain the treasury.
+    assert!(!ai.fresh_war_defender_purchase(&mut g, 0));
+    assert!(ai.fresh_war_holds_the_chest(&g, 0));
+
+    // Zero income releases the hold so civil buys are not stalled indefinitely.
+    g.players[0].gold_per_turn = 0.0;
+    assert!(!ai.fresh_war_holds_the_chest(&g, 0));
+    g.players[0].gold_per_turn = ((xbow_price - cat_price) / 2.0).ceil() + 5.0;
+
+    // Frozen rival chair stays bit-identical.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.fresh_war_holds_the_chest(&g, 0));
+
+    // Buying the Crossbowman immediately releases the hold.
+    g.turn += 2;
+    g.players[0].gold += g.players[0].gold_per_turn * 2.0;
+    g.players[1].gold = g.players[0].gold;
+    ai.observe_fresh_wars(&g, 0);
+    buy(&mut g, &mut ai, city, "crossbowman");
+    assert!(!ai.fresh_war_holds_the_chest(&g, 0));
+}
