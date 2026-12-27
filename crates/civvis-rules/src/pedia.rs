@@ -1111,6 +1111,7 @@ pub fn render(entries: &[Entry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{entries, search, title};
+    use crate::leaders;
     use crate::rules::Rules;
 
     /// A wonder is never offered as a bare name and price: it has words of its
