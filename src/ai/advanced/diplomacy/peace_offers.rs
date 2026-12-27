@@ -471,7 +471,7 @@ impl AdvancedAi {
             || !g
                 .players
                 .get(rival)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                .is_some_and(|p| p.alive && p.is_major())
             || self.urgent_victory_threat(g, rival)
             || self.last_capital_war_kept(g, pid, rival)
             || self.faith_war_keeps_the_war(g, pid, rival)
@@ -523,12 +523,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|p| {
-                p.id != pid
-                    && p.id != rival
-                    && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
-                    && g.is_at_war(pid, p.id)
+                p.id != pid && p.id != rival && p.alive && p.is_major() && g.is_at_war(pid, p.id)
             })
             .filter_map(|other| {
                 let other_power = g.military_power(other.id);
