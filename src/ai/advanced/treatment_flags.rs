@@ -940,6 +940,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `promotions-follow-combat-tree`: class- and tree-aware
+        /// military promotion valuation (Volley/Arrow Storm, Crew Weapons/Shells,
+        /// Depredation, Urban Warfare, Close Air Support/Tactical Maintenance);
+        /// see `advanced/promotions_follow_combat_tree.rs`.
+        promotions_follow_combat_tree => enable_promotions_follow_combat_tree, disable_promotions_follow_combat_tree;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.

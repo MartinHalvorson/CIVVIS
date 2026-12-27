@@ -8109,6 +8109,10 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `promotions-follow-combat-tree`: class- and tree-aware military
+    /// promotion valuation across Ranged, Siege, Cavalry, Melee, Naval, and
+    /// Air trees. See `advanced/promotions_follow_combat_tree.rs`. Off by default.
+    promotions_follow_combat_tree: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10847,6 +10851,10 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `promotions-follow-combat-tree`: class- and tree-aware military promotion
+/// valuation across combat branches. See
+/// `advanced/promotions_follow_combat_tree.rs`.
+mod promotions_follow_combat_tree;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11870,6 +11878,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            promotions_follow_combat_tree: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -22720,6 +22729,9 @@ impl AdvancedAi {
     }
 
     fn promotion_value(&self, g: &Game, name: &str, strategy: GrandStrategy) -> f64 {
+        if let Some(value) = self.combat_tree_promotion_value(g, name, strategy) {
+            return value;
+        }
         let promotion = &g.rules.promotions[name];
         let mut value = promotion.tier as f64 * 4.0;
         let mut rock_selector_level = 0.0_f64;
