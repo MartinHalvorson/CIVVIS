@@ -6581,6 +6581,8 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `industrial-aqueducts-lift-housing-and-output`: Select Aqueduct plots maximizing Industrial Zone adjacency and Geothermal amenities and proactively claim Aqueducts before housing slowdown. See `advanced/industrial_aqueducts_lift_housing_and_output.rs`.
+    industrial_aqueducts_lift_housing_and_output: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -10916,6 +10918,7 @@ mod camps_close_the_age;
 /// production path and the live production hint. One opt-in gene; see
 /// `advanced/hint_runs_the_claims.rs`.
 mod hint_runs_the_claims;
+mod industrial_aqueducts_lift_housing_and_output;
 
 /// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
 /// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.
@@ -11874,6 +11877,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            industrial_aqueducts_lift_housing_and_output: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,

@@ -135,6 +135,7 @@ impl AdvancedAi {
         // and the routine claims. Exact no-op while the gene is off. See
         // `advanced/aqueduct_claims_the_capped_queue.rs`.
         self.claim_capped_aqueduct(g, pid, plan);
+        self.claim_industrial_synergy_aqueduct(g, pid, plan);
         // The Royal Society supports a real launch from a second city. Its
         // idle Plaza goes before geographic development and Campus catch-up.
         self.claim_native_royal_society(g, pid, plan);

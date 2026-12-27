@@ -4435,6 +4435,7 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    Gene { tag: "industrial-aqueducts-lift-housing-and-output", field: "industrial_aqueducts_lift_housing_and_output", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_aqueducts_lift_housing_and_output, disable: AdvancedAi::disable_industrial_aqueducts_lift_housing_and_output },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and

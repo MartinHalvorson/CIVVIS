@@ -97,20 +97,7 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         let over = self.capped_aqueduct_city_need(g, pid, cid, plan)?;
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
-        let pos = g
-            .district_sites(cid, aqueduct)
-            .into_iter()
-            .filter(|pos| {
-                g.can_produce(
-                    pid,
-                    cid,
-                    &Item::District {
-                        district: aqueduct,
-                        pos: *pos,
-                    },
-                )
-            })
-            .min()?;
+        let pos = self.best_industrial_aqueduct_site(g, pid, cid, aqueduct)?;
         let item = Item::District {
             district: aqueduct,
             pos,
