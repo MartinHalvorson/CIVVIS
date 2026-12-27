@@ -189,7 +189,7 @@ mod tests {
         ];
         for pos in city_positions {
             let cid = g.found_city_for(0, pos, None);
-            g.cities.get_mut(&cid).unwrap().population = 10;
+            g.cities.get_mut(&cid).unwrap().pop = 10;
             crate::game::install_test_district(&mut g, cid, "campus");
             g.cities
                 .get_mut(&cid)
