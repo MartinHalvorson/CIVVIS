@@ -126,7 +126,7 @@ impl Deck {
     }
 
     /// Takes a card that would yield nothing today off the list.
-    fn set_aside(&mut self, card: &str) {
+    pub(super) fn set_aside(&mut self, card: &str) {
         self.leave_out(card);
         self.without_yield.insert(card.to_string());
     }
@@ -1058,6 +1058,7 @@ impl AdvancedAi {
             });
             deck.cards.extend(fallback);
         }
+        self.planning_evict_dead_policies(g, now, deck);
     }
 
     /// Ranks Craftsmen ahead of routine Logistics while the empire is at peace.
@@ -1259,7 +1260,7 @@ impl Outlook {
     }
 
     /// Whether any city has one of `buildings`, unpillaged.
-    fn has_working(&self, g: &Game, buildings: &[&str]) -> bool {
+    pub(super) fn has_working(&self, g: &Game, buildings: &[&str]) -> bool {
         self.cities.iter().any(|city| {
             let city = &g.cities[city];
             city.buildings.iter().any(|building| {

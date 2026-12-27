@@ -153,6 +153,7 @@ impl PolicyRulesTable {
 }
 
 mod bastions;
+mod dead_card_eviction;
 mod deck;
 mod governor_placement;
 mod legacy_seat;
@@ -161,6 +162,10 @@ mod measured;
 mod native_duel_limes;
 mod seats;
 mod victor;
+
+#[cfg(test)]
+#[path = "policies/dead_card_eviction_tests.rs"]
+mod dead_card_eviction_tests;
 
 #[cfg(test)]
 #[path = "policies/rationalism_tests.rs"]
