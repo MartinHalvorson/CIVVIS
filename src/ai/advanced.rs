@@ -6581,6 +6581,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `every-lane-beelines-match-point-dvp`: any planning seat at Diplomatic
+    /// match point (16 DVP, or 14 once the Statue is gone) beelines Seasteads
+    /// and Global Warming Mitigation unless its Exoplanet ship is flying. See
+    /// `advanced/diplo_match_point_research.rs`. Off by default.
+    every_lane_beelines_match_point_dvp: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -11877,6 +11882,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            every_lane_beelines_match_point_dvp: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------

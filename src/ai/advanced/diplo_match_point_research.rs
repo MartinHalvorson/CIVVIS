@@ -48,11 +48,31 @@ impl AdvancedAi {
     }
 
     fn diplo_match_point(&self, g: &Game, pid: usize) -> bool {
-        if !self.diplo_match_point_beelines || !g.victory_conditions.diplomatic || self.lane_lost {
+        if !g.victory_conditions.diplomatic {
             return false;
         }
         let dvp = g.players[pid].dvp;
         let banked = self.diplo_finisher_banked_points(g, pid);
+        // `every-lane-beelines-match-point-dvp`: any planning seat (any
+        // assigned lane, including a lost lane) at match point climbs toward
+        // Seasteads and Global Warming Mitigation unless its Exoplanet
+        // Expedition is already flying. Exact no-op while off.
+        if self.every_lane_beelines_match_point_dvp && self.plays_planning_rules() {
+            let launched_exoplanet = g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition");
+            if !launched_exoplanet {
+                if dvp + banked >= DIPLO_MATCH_POINT_DVP {
+                    return true;
+                }
+                if dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g) {
+                    return true;
+                }
+            }
+        }
+        if !self.diplo_match_point_beelines || self.lane_lost {
+            return false;
+        }
         if self.victory_target == Some(VictoryTarget::Diplomacy) {
             if dvp + banked >= DIPLO_MATCH_POINT_DVP {
                 return true;
