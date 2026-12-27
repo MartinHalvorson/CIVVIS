@@ -19,7 +19,7 @@ struct LaunchMove {
 }
 
 fn project_rate(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
-    g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item))
+    g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item))
 }
 
 impl AdvancedAi {

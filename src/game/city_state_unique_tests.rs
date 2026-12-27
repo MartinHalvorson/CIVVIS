@@ -1503,21 +1503,13 @@ fn kilwa_scales_total_type_yields_and_matching_production_categories() {
     let unit = Item::Unit {
         unit: crate::name!("warrior"),
     };
-    let mut no_production_kilwa = game.clone();
-    no_production_kilwa
-        .cities
-        .get_mut(&host)
-        .unwrap()
-        .wonders
-        .remove(&Name::new("kilwa_kisiwani"));
-    assert_close(
-        game.item_prod_mult(0, host, Some(&unit)),
-        no_production_kilwa.item_prod_mult(0, host, Some(&unit)) + 0.30,
-    );
-    assert_close(
-        game.item_prod_mult(0, second, Some(&unit)),
-        no_production_kilwa.item_prod_mult(0, second, Some(&unit)) + 0.15,
-    );
+    let pct = |city: u32, order| game.order_production_pct(&game.cities[&city], order);
+    assert_eq!(pct(host, OrderKind::Unit), 30.0);
+    assert_eq!(pct(second, OrderKind::Unit), 15.0);
+    assert_eq!(pct(host, OrderKind::Building), 0.0, "for Industrial ones");
+    assert_eq!(game.item_prod_mult(0, host, Some(&unit)), 1.0);
+    let ordered = game.city_production_for_item(host, &unit);
+    assert!(ordered > game.city_yields(host).production);
 }
 
 #[test]

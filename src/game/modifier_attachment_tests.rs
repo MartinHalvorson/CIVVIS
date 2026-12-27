@@ -546,6 +546,51 @@ fn only_a_bundle_that_speaks_of_sight_changes_how_a_seat_looks() {
     assert_eq!((seat.1, seat.2), (plain.1, plain.2));
 }
 
+/// The league's Discipline shows a Recon unit one ring more, and Leif Erikson a
+/// ship. No unit moves here: what is kept of a seat's sight has to go all the
+/// same, both when the card goes in and when it comes out.
+#[test]
+fn what_a_seat_sees_follows_a_card_while_its_units_stand_still() {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        barbarians: false,
+        ..GameOptions::new(2, 40, 26, 86_012, 80, 0)
+    });
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = "grassland".into();
+        (tile.feature, tile.hills, tile.resource) = (None, false, None);
+    }
+    let scout = game.spawn_test_unit("scout", 0, (8, 12));
+    game.board_written();
+    let look = |game: &mut Game| -> (i32, BTreeSet<Pos>) {
+        game.refresh_player_visibility(0);
+        let seen = game.player_visibility(0);
+        let tiles = game.map.tiles.keys().copied();
+        let seen = tiles.filter(|pos| seen.contains(pos)).collect();
+        (game.unit_sight(scout), seen)
+    };
+
+    let discipline = crate::name!("discipline");
+    let plain = look(&mut game);
+    assert!(!plain.1.is_empty());
+    for _ in 0..2 {
+        game.players[0].policies.insert(discipline);
+        let further = look(&mut game);
+        assert_eq!(further.0, plain.0 + 1);
+        assert!(
+            further.1.is_superset(&plain.1) && further.1.len() > plain.1.len(),
+            "the card is in: {} tiles, {} without it",
+            further.1.len(),
+            plain.1.len()
+        );
+        game.players[0].policies.remove(&discipline);
+        assert_eq!(look(&mut game), plain, "the card is out");
+    }
+}
+
 /// The sum taken at once over a seat's cards is each effect asked for alone,
 /// for a seat with no bundle, with bundles that name none of the effects, and
 /// with one that names one of them, in and out of anarchy.
