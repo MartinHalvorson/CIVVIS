@@ -137,6 +137,7 @@ impl AdvancedAi {
     /// `src/ai/advanced/production_arms.rs`): prices Work Ethic Holy Site
     /// Production, Feed the World / Choral Music Holy Site building unlocks,
     /// and Founder district yield beliefs (`stewardship`, `lay_ministry`).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn belief_district_bonus(
         &self,
         g: &Game,
