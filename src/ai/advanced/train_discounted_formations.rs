@@ -174,7 +174,11 @@ impl AdvancedAi {
         let single_item = Item::Unit { unit };
         let single_turns = self.production_build_turns(g, pid, cid, &single_item);
         if threatened && turns > 4.0 && single_turns + 1.5 < turns {
-            return None;
+            // Explicitly rank slower formations below a quick single defender
+            // under immediate siege (instead of falling back to stock's
+            // inflated `effective_power * 3.5` formula).
+            let fallback_raw = power * 2.0 + if threatened { 120.0 } else { 0.0 };
+            return Some(fallback_raw * 0.55);
         }
 
         // Mirror `Item::Unit`'s parity raw score so Corps/Armies/Fleets/Armadas
@@ -318,6 +322,16 @@ mod tests {
                 ..Default::default()
             },
         );
+        // Give the rival a real army and open war so `force_gap > 0` — the
+        // actual combat buildup regime where stock `Item::Unit` gets full
+        // force_gap/role_gap/efficiency scoring and buries stock formations.
+        let rival_cap = g.found_city_for(1, crate::hex::offset_to_axial(26, 12), None);
+        let rival_pos = g.cities[&rival_cap].pos;
+        for _ in 0..4 {
+            g.spawn_unit("tank", 1, rival_pos);
+        }
+        let _ = g.declare_war(0, 1);
+        g.board_written();
         (g, cap)
     }
 
