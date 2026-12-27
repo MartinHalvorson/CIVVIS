@@ -125,6 +125,7 @@ impl Game {
             .blow_lands_on()
             .and_then(|target| self.blow_at(pid, target));
         self.carry_out(pid, action)?;
+        self.count_from_this_offer(pid, action);
         self.weary_of(pid, action, blow);
         self.settle(pid, action, before);
         Ok(())
@@ -159,6 +160,9 @@ impl Game {
             if !capture_actions.is_empty() && !capture_actions.contains(action) {
                 return Err("resolve the captured city's fate first".into());
             }
+        }
+        if self.offers_too_soon(pid, action) {
+            return Err("the last offer to them was too short a time ago".into());
         }
         // The empire game is off on a battlefield, for every seat alike —
         // refused here as well as left out of `legal_actions`, so an AI that

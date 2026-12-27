@@ -394,9 +394,21 @@ fn look(turn: u32, frame: u32) -> String {
     // is longer than that. A cursor that did not move with the log passes over the
     // blow here and over the board before, with the highest sea of the game.
     let long = frame == 1 && [20, 32].contains(&turn);
+    let mut plots: Vec<_> = (0..10).map(|n| plot(n, (turn + frame) % 10)).collect();
+    // The city changes hands on turn 25. Its previous owner's board named
+    // the wonder. Neither frame of the capture turn does.
+    if turn == 24 {
+        plots.push(serde_json::json!({"x":3,"y":1,"t":"TERRAIN_GRASS","o":3,
+            "d":"DISTRICT_WONDER","wo":"BUILDING_PYRAMIDS"}));
+    } else if turn == 25 && frame == 0 {
+        plots.push(
+            serde_json::json!({"x":3,"y":1,"t":"TERRAIN_GRASS","o":0,"oc":65538,
+            "d":"DISTRICT_WONDER","dc":true,"vis":true}),
+        );
+    }
     rows += &row(
         serde_json::json!({"kind":"tiles", "width":20, "height":20, "chunk":1,
-        "delta":turn > 1, "plots":(0..10).map(|n| plot(n, (turn + frame) % 10)).collect::<Vec<_>>()}),
+        "delta":turn > 1, "plots":plots}),
     );
     // What the turn before did, and how its orders went.
     rows += &row(serde_json::json!({"kind":"host_move", "unit":9, "x":turn, "y":3}));
@@ -435,6 +447,7 @@ fn look(turn: u32, frame: u32) -> String {
         );
     }
     let cities: Vec<_> = (0..1 + turn / 12)
+        .filter(|&n| !(n == 2 && turn == 24))
         .map(|n| {
             let age = turn - n * 12;
             let built = first(
@@ -450,8 +463,16 @@ fn look(turn: u32, frame: u32) -> String {
             let campus =
                 serde_json::json!({"type":"DISTRICT_CAMPUS", "x":n + 1, "y":3, "complete":age > 6});
             let owner = if n == 2 { 3 } else { 0 };
-            serde_json::json!({"id":65536 + n, "name":format!("City {n}"), "original_owner":owner,
-                "x":n + 1, "y":2, "pop":1 + age / 6, "buildings":built, "districts":[campus]})
+            let mut city = serde_json::json!({"id":65536 + n, "name":format!("City {n}"), "original_owner":owner,
+                "x":n + 1, "y":2, "pop":1 + age / 6, "buildings":built, "districts":[campus]});
+            if n == 2 && turn == 25 {
+                city["buildings"] = serde_json::json!(["BUILDING_PYRAMIDS"]);
+                city["districts"] = serde_json::json!([{"type":"DISTRICT_WONDER","x":3,"y":1,"complete":true}]);
+                if frame == 0 {
+                    city["captured_from"] = owner.into();
+                }
+            }
+            city
         })
         .collect();
     let newton = serde_json::json!({"id":7, "kind":"UNIT_GREAT_SCIENTIST", "x":4, "y":6,
@@ -518,6 +539,13 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
     let told = |path: &Path, turn: u32| {
         let state = state_from_events(path, Some(turn)).unwrap();
         let snapshot = snapshot_from_events_at(path, Some(turn)).unwrap();
+        if turn == 25 {
+            let city = state.cities.iter().find(|c| c.id == 65538).unwrap();
+            assert_eq!(city.captured_from.is_some(), state.frame == 0);
+            let placed = snapshot.captured_plots(&state, city).unwrap();
+            assert_eq!(placed.wonders[0].kind, "BUILDING_PYRAMIDS");
+            assert_eq!(placed.captured_from, city.captured_from);
+        }
         (format!("{state:#?}\n{snapshot:#?}"), state)
     };
     let mut cards = Vec::new();

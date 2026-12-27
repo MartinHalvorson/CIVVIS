@@ -21,6 +21,13 @@ import self_checks  # noqa: E402
 A_GAME = """#!/usr/bin/env python3
 import os, sys
 at = sys.argv.index
+if "--start-seed" in sys.argv and "--replay-game" not in sys.argv:
+    seed = sys.argv[at("--start-seed") + 1]
+    if seed == "73":
+        sys.exit("thread 'main' (7) panicked at src/game/turn.rs:3:1:\\nno city")
+    print("=== 1 games ===\\nVIOLATION x2      a ship on dry land - e.g. t9" if seed == "71"
+          else "=== 1 games ===\\nno rule violations")
+    sys.exit(seed == "71")
 if sys.argv[1] == "simulate":
     if sys.argv[at("--seed") + 1] == "71" and os.environ.get("CIVVIS_LENS_AUDIT"):
         sys.exit("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\nCIVVIS_LENS_AUDIT: turn 9")
@@ -90,6 +97,24 @@ class SelfChecks(unittest.TestCase):
         self.assertIn("2 of 4 games ended", said)
         self.assertEqual(self_checks.shape(71), self_checks.shape(71))
 
+    def test_a_broken_rule_is_named_with_its_game(self) -> None:
+        status, said = self.run_it("--rules", "4")
+        self.assertEqual(status, 1)
+        self.assertIn("game 1 stopped at a broken rule\na ship on dry land - e.g. t9\n", said)
+        self.assertIn("  played: audit --start-seed 71 --players ", said)
+        self.assertIn("  again: python3 tools/self_checks.py --rules 1 --seed 71\n", said)
+        self.assertIn("game 3 stopped at src/game/turn.rs:3:1\nno city", said)
+        self.assertIn("2 of 4 games ended", said)
+        self.assertEqual(self.run_it("--rules", "1")[0], 0)
+
+    def test_the_rule_checker_reads_every_option_it_is_given(self) -> None:
+        checker = (self_checks.ROOT / "src/bin/audit.rs").read_text(encoding="utf-8")
+        given = {option for seed in range(200) for option in self_checks.checker(seed)[::2]}
+        self.assertEqual(given, set(self_checks.CHECKER_OPTIONS.values()))
+        for option in given:
+            self.assertIn(f'"{option}"', checker)
+        self.assertNotIn("random", {word for seed in range(200) for word in self_checks.checker(seed)})
+
     def test_the_kinds_of_game_cover_what_civvis_offers(self) -> None:
         drawn: dict[str, set[str]] = {}
         for seed in range(600):
@@ -107,6 +132,7 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual(self.run_it("--only", "NO_SUCH")[0], 2)
         self.assertEqual(self.run_it("--games", "0")[0], 2)
         self.assertEqual(self.run_it("--shapes", "0")[0], 2)
+        self.assertEqual(self.run_it("--rules", "0")[0], 2)
         self.binary.unlink()
         self.assertEqual(self.run_it()[0], 2)
 

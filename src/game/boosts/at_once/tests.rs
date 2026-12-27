@@ -122,3 +122,25 @@ fn a_fallen_city_state_was_met_all_the_same() {
     game.earn_boosts_now(0);
     assert!(boosted(&game), "three met, two left");
 }
+
+/// Tiles seen for the first time can only show a second continent. Once that has been
+/// answered for, a step over new ground is no reason to look for boosts.
+#[test]
+fn new_ground_counts_until_a_second_continent_is_found() {
+    let (mut game, scout) = one_science_short();
+    let looks = |game: &mut Game, to: Pos| {
+        let before = game.found_on_the_way(0);
+        let seen = game.players[0].explored.len();
+        step(game, scout, to);
+        assert!(
+            game.players[0].explored.len() > seen,
+            "new ground at {to:?}"
+        );
+        assert!(!game.has_met(0, 1), "and nobody on it");
+        before != game.found_on_the_way(0)
+    };
+    assert!(looks(&mut game, (20, 13)));
+    let civic = crate::name!("foreign_trade");
+    game.players[0].boosted_civics.insert(civic);
+    assert!(!looks(&mut game, (20, 12)));
+}

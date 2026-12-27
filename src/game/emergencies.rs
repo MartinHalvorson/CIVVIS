@@ -324,9 +324,18 @@ impl Game {
             .collect()
     }
 
+    /// Pressure moved in cities that followed what `before` says. The game counts a
+    /// city's followers anew after every change of its Pressure and tells the world
+    /// when its faith is another one (`0x32db3c`), whatever moved it: a Missionary, a
+    /// fight between Apostles, a neighbor's cities.
+    pub(super) fn cities_turned(&mut self, before: &[(u32, Option<String>)]) {
+        self.award_conversion_era_score(before);
+        self.answer_for_turned_holy_cities(before);
+    }
+
     /// Call a Religious Emergency for every Holy City that follows another
     /// faith than it did `before`.
-    pub(super) fn answer_for_turned_holy_cities(&mut self, before: &[(u32, Option<String>)]) {
+    fn answer_for_turned_holy_cities(&mut self, before: &[(u32, Option<String>)]) {
         for (city, was) in before {
             let owner = self.cities[city].owner;
             if self.players[owner].holy_city != Some(*city) {
@@ -633,10 +642,12 @@ impl Game {
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
             .map(|city| city.id)
             .collect();
+        let before = self.religions_of(&reached);
         for cid in reached {
             let city = self.cities.get_mut(&cid).unwrap();
             *city.pressure.entry(religion.to_string()).or_insert(0.0) += PRESSURE_BURST;
         }
+        self.cities_turned(&before);
     }
 
     /// What Emergencies, running and past, take off the Strength `owner`'s

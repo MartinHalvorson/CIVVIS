@@ -7,8 +7,11 @@ CivvisPolicy = {};
 GlobalParameters = { GOVERNMENT_UNLOCK_WITH_FAITH = 0 };
 local helpers = assert(source:match("(CivvisPolicy%.unlockObservation = function.-)\n%-%- Per%-city production"));
 assert(loadstring(helpers))();
+local availability = assert(source:match("(CivvisPolicy%.isAvailable = function.-\nend;)\n"));
+assert(loadstring(availability))();
 local cost, made = 0, false;
 local calls = 0;
+local banned, slottable = false, true;
 local culture = {
 	GetCostToUnlockPolicies = function() return cost end,
 	PolicyChangeMade = function() return made end,
@@ -18,6 +21,8 @@ local culture = {
 	GetSlotType = function() return 1 end,
 	IsPolicyUnlocked = function() return true end,
 	IsPolicyObsolete = function() return false end,
+	IsPolicyBanned = function() return banned end,
+	CanPolicyBeSlotted = function() return slottable end,
 	RequestPolicyChanges = function(_, clear, add)
 		calls = calls + 1;
 		assert(clear[1] == 0 and add[0] == 55);
@@ -68,7 +73,10 @@ cost = 115; assert(fill(player) == nil and calls == 0);
 cost = 0; made = true; assert(fill(player) == nil and calls == 0);
 made = nil; assert(fill(player) == nil and calls == 0);
 made = false; cost = nil; assert(fill(player) == nil and calls == 0);
-cost = 0; assert(fill(player) == "policies+1" and calls == 1);
+-- An unlocked card the Congress has banned, or the government does not take, stays out.
+cost = 0; banned = true; assert(fill(player) == nil and calls == 0);
+banned = false; slottable = false; assert(fill(player) == nil and calls == 0);
+slottable = true; assert(fill(player) == "policies+1" and calls == 1);
 assert(events[1].kind == "policy_change_deferred"
 	and events[1].value.why == "policy_change_locked");
 -- A new government's slots are left to the deck ordered with it, until that is given up.
