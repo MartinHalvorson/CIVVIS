@@ -100,9 +100,12 @@ const PLOTS: [Plot; 10] = [
 
 #[test]
 fn an_older_pantheon_pays_its_own_plots() {
+    let mut wrong = Vec::new();
     for (belief, feature, resource, improvement, newest, older) in PLOTS {
         for (rules, pay) in each(newest, older) {
             let (mut g, _, _) = board(rules);
+            // Iron and Horses pay once their technology shows them.
+            g.players[0].techs = g.rules.techs.keys().copied().collect();
             let plot = g.nbrs(HOME)[0];
             let tile = g.map.tiles.get_mut(&plot).unwrap();
             tile.feature = feature.map(Name::new);
@@ -113,13 +116,13 @@ fn an_older_pantheon_pays_its_own_plots() {
                 g.workable_tile_yields(plot),
                 unbelieving(&g).workable_tile_yields(plot),
             );
-            assert_eq!(
-                more,
-                paid(pay),
-                "{belief} {feature:?} {resource:?} {improvement:?} {rules:?}"
-            );
+            if more != paid(pay) {
+                let plot = format!("{belief} {feature:?} {resource:?} {improvement:?}");
+                wrong.push(format!("{plot} {rules:?}: {more:?}"));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Charming is an Appeal of 2 and Breathtaking of 4. Both count the City Center.

@@ -14953,7 +14953,8 @@ impl Game {
             "uranium" => ("nuclear_power_plant", "uranium_per_power", 3),
             _ => return None,
         };
-        let effects = &self.rules.buildings[plant].effects;
+        // The rule sets without Power have no plant that burns the fuel.
+        let effects = &self.rules.buildings.get(plant)?.effects;
         let fuel_per_power = effects.get(consumption_key).copied().unwrap_or(0.0);
         let power_per_resource = effects.get("power_generated").copied().unwrap_or(0.0);
         let co2_per_power = effects.get("co2_per_power").copied().unwrap_or(0.0);

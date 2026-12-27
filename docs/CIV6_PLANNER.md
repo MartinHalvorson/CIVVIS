@@ -17,6 +17,12 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+* The engine plays by the rule set the game reports. `data/` holds Gathering
+  Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
+  in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and
+  prices, the space race of three Mars modules, and units that need a source of
+  Iron or Oil where Gathering Storm keeps a stock.
+  `tools/civ6_older_rules_overlay.py` writes both folders from an installed game.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
   earlier orders can trigger a new decision in the same turn. By default,

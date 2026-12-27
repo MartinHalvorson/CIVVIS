@@ -137,6 +137,8 @@ fn all_pads_start_lasers_in_one_pass_and_keep_invested_terrestrial_work() {
 fn the_parts_of_a_colony_go_up_side_by_side() {
     for base in [BaseRuleset::RiseAndFall, BaseRuleset::Standard] {
         let (mut g, first, second) = board_of(base);
+        // The first city is much the faster one: it has the first choice.
+        production(&mut g, first, 150.0);
         let ai = AdvancedAi::new();
         let head = |g: &Game, city: u32| match g.cities[&city].queue.first() {
             Some(Item::Project { project }) => project.as_str().to_string(),
@@ -165,8 +167,8 @@ fn the_parts_of_a_colony_go_up_side_by_side() {
         assert!(ai.schedule_science_endgame(&mut g, 0));
         let started = [head(&g, first), head(&g, second)];
         assert_eq!(started, [parts[0], parts[1]], "{base:?}");
-        // The same again changes nothing, and with a part up the other pad
-        // starts the last one.
+        // The same again changes nothing. With a part up, its pad starts the
+        // one that waits and leaves the slower city what it has begun.
         ai.schedule_science_endgame(&mut g, 0);
         assert_eq!([head(&g, first), head(&g, second)], started);
         launched(&mut g, &parts[..1]);
@@ -174,6 +176,12 @@ fn the_parts_of_a_colony_go_up_side_by_side() {
         assert!(ai.schedule_science_endgame(&mut g, 0));
         assert_eq!([head(&g, first), head(&g, second)], [parts[2], parts[1]]);
         assert_eq!(AdvancedAi::science_drive_desired_pads(&g, 0), 2);
+        // Only the last part goes over to the city that has it up sooner.
+        launched(&mut g, &parts[2..]);
+        g.cities.get_mut(&first).unwrap().queue.clear();
+        assert!(ai.schedule_science_endgame(&mut g, 0));
+        assert_eq!(head(&g, first), parts[1], "{base:?}");
+        assert_ne!(head(&g, second), parts[1], "{base:?}");
     }
 }
 

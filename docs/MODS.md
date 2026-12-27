@@ -114,6 +114,13 @@ of the game's database and writes what changed. The engine embeds the same
 folder as a lobby setting, `--ruleset bbg`. See
 [COMPETITIVE.md](COMPETITIVE.md#better-balanced-game).
 
+`mods/rise-and-fall/` and `mods/standard-rules/` turn Gathering Storm's rules
+back into those of Civilization VI's two older rule sets.
+`tools/civ6_older_rules_overlay.py` writes them from an installed game, and
+`--check` compares them with it. The Steam mod's opponents need them in a game
+started under either set. A rule the older game did not have is `null`, so
+nothing plans with it.
+
 `mods/modified-future-era/` is another mod the engine also ships as a lobby
 setting. Its two overlay files put ore on the Moon and add the
 mass driver that throws it down, and the same folder is both what

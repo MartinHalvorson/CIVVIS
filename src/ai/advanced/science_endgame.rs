@@ -308,12 +308,26 @@ impl AdvancedAi {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        let open: Vec<Item> = Self::open_launches(g, pid)
+        let mut open: Vec<Item> = Self::open_launches(g, pid)
             .into_iter()
             .map(|project| Item::Project {
                 project: Name::new(project),
             })
             .collect();
+        if open.len() > 1 {
+            // The part nobody builds comes first, then the one that would be up
+            // last: a free pad starts a new part before it takes over a begun one.
+            let left = |item: &Item| {
+                cities
+                    .iter()
+                    .filter(|cid| g.cities[*cid].queue.first() == Some(item))
+                    .map(|cid| Self::science_endgame_turns(g, pid, *cid, item))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let mut timed: Vec<_> = open.into_iter().map(|item| (left(&item), item)).collect();
+            timed.sort_by(|a, b| b.0.total_cmp(&a.0));
+            open = timed.into_iter().map(|(_, item)| item).collect();
+        }
         for item in &open {
             // A pad that works on another open launch is taken.
             let cities: Vec<u32> = cities

@@ -40,7 +40,7 @@ fn board(base_ruleset: BaseRuleset) -> (Game, u32) {
 
 /// Mines on so many of the city's plots, with Iron under them.
 fn iron(g: &mut Game, city: u32, sources: usize) {
-    let plots: Vec<Pos> = g.cities[&city].owned_tiles.iter().copied().collect();
+    let plots: Vec<Pos> = g.cities[&city].owned_tiles.to_vec();
     let ring = plots.into_iter().filter(|pos| *pos != HOME);
     for (at, pos) in ring.enumerate() {
         let tile = g.map.tiles.get_mut(&pos).unwrap();
