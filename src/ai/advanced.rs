@@ -6575,6 +6575,10 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `governments-price-board-and-ally-payoffs`: selects unlocked Governments
+    /// from real Gathering Storm board payoffs rather than static lane lists.
+    /// See `advanced/governments_price_board_and_ally_payoffs.rs`. Off by default.
+    governments_price_board_and_ally_payoffs: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9644,6 +9648,9 @@ mod frost_capital;
 /// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
 /// `advanced/futile_siege.rs`.
 mod futile_siege;
+/// `governments-price-board-and-ally-payoffs`: see
+/// `advanced/governments_price_board_and_ally_payoffs.rs`.
+mod governments_price_board_and_ally_payoffs;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See
 /// `advanced/great_person_housing.rs`.
@@ -11856,6 +11863,7 @@ impl AdvancedAi {
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governments_price_board_and_ally_payoffs: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
@@ -15392,6 +15400,11 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
+        // `governments-price-board-and-ally-payoffs`: board-payoff government
+        // selection within the highest unlocked tier. No-op with gene off.
+        let choice = self
+            .board_government_choice(g, pid, strategy, objective, culture_match.is_some())
+            .or(choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
