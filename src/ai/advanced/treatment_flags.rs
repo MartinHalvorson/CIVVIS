@@ -554,6 +554,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `encampment-buildings-price-caps-and-xp`: price
+        /// Encampment buildings and Seaports for strategic stockpile caps,
+        /// combat XP, and Corps/Army/Fleet/Armada discounts; see
+        /// `advanced/encampment_buildings_price_caps_and_xp.rs`.
+        encampment_buildings_price_caps_and_xp => enable_encampment_buildings_price_caps_and_xp, disable_encampment_buildings_price_caps_and_xp;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

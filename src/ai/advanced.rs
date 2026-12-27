@@ -94,6 +94,8 @@ mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
 mod empire_turn;
+/// `encampment-buildings-price-caps-and-xp`: see the module.
+mod encampment_buildings_price_caps_and_xp;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -6573,6 +6575,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `encampment-buildings-price-caps-and-xp`: price Encampment buildings
+    /// and Seaports for their strategic stockpile cap, combat XP, Military
+    /// Engineer unlock, and Corps/Army/Fleet/Armada training discounts. See
+    /// `advanced/encampment_buildings_price_caps_and_xp.rs`. Off by default.
+    encampment_buildings_price_caps_and_xp: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -11851,6 +11858,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            encampment_buildings_price_caps_and_xp: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -21692,6 +21700,15 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.encampment_and_seaport_building_bonus(
+                        g,
+                        pid,
+                        city,
+                        *building,
+                        spec,
+                        plan.strategy,
+                        threatened,
+                    )
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
