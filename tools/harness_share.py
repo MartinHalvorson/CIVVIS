@@ -137,8 +137,9 @@ ON YOUR OWN MACHINE the build lives in `target/harness-share`. An ordinary
   path. It rewrites tests in place for the build and puts them back with
   their timestamps. If it is killed outright, `--undo` turns the tool's
   `#[cfg(any())]` lines back into `#[test]`.
-* An edit to a file whose tests were switched off during the build stays
-  in place and stops the run, so you can test the edited version next.
+* If you edit the library during a private build, your changes stay in
+  place and the tool stops before running the old tests. An in-place
+  build checks the files it rewrites.
 
 THE GATE'S SHARES. Why: the library's unit tests are one binary, built by one compiler process,
 and that build was the longest thing in the gate and the largest: eight to
@@ -608,7 +609,7 @@ def marked(root: Path) -> list[tuple[Path, int]]:
     return found
 
 
-def plan(root: Path, choice: Choice) -> Applied:
+def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = None) -> Applied:
     """What `choice` would change under `root`. Nothing is written."""
     left = marked(root)
     if left:
@@ -624,6 +625,8 @@ def plan(root: Path, choice: Choice) -> Applied:
     applied = Applied()
     for path in library_sources(root):
         data = path.read_bytes()
+        if originals is not None:
+            originals[path] = data
         rewritten, seen, kept = switch_off(data, choice(path, applied.tests))
         applied.tests += seen
         applied.kept += kept
@@ -770,7 +773,7 @@ def run_workspace_crate_tests(
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if (argv[:1] in (["--only"], ["--changed"]) and "--" not in argv
+    if (argv and argv[0] in ("--only", "--changed") and "--" not in argv
             and os.name == "posix" and not on_a_gate_runner(os.environ)
             and "RUSTC_WORKSPACE_WRAPPER" not in os.environ and (root / "Cargo.toml").is_file()):
         import harness_tree
@@ -800,6 +803,7 @@ def run(argv: list[str], root: Path, tree: Path | None) -> int:
     def stop(signum, _frame):
         raise Stopped(signum)
 
+    originals: dict[Path, bytes] = {}
     ws_status = 0
     try:
         if by_change:
@@ -844,7 +848,7 @@ def run(argv: list[str], root: Path, tree: Path | None) -> int:
                 return ws_status
         if only:
             what = what if by_change else "only " + ", ".join(asked[1:])
-            applied = plan(root, the_files(root, asked[1:]))
+            applied = plan(root, the_files(root, asked[1:]), originals=originals if tree else None)
             if not applied.kept:
                 raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
             command = command or the_gates_command(env)
@@ -865,7 +869,9 @@ def run(argv: list[str], root: Path, tree: Path | None) -> int:
             "(CARGO_PROFILE_CI_OPT_LEVEL=3 builds what the release does)")
     if tree is not None:
         import harness_tree
-        harness_tree.prepare(root, tree, {path: data for path, (_, data, _, _) in applied.files.items()})
+        selected = originals.copy()
+        selected.update({path: data for path, (_, data, _, _) in applied.files.items()})
+        harness_tree.prepare(root, tree, selected)
         env["RUSTC_WORKSPACE_WRAPPER"] = str(root / "tools/harness_tree.py")
         say(f"{what}: compiling the selected tests in {tree.relative_to(root)}")
     earlier = {number: signal.signal(number, stop)
@@ -886,8 +892,12 @@ def run(argv: list[str], root: Path, tree: Path | None) -> int:
         if tree is None:
             changed = applied.restore()
         else:
-            changed = [path for path, (original, *_) in applied.files.items()
-                       if not path.is_file() or path.read_bytes() != original]
+            # The selected files have private copies too. A new test,
+            # deletion or edit anywhere in the library can change the run.
+            now = set(library_sources(root))
+            changed = sorted((now ^ originals.keys()) | {
+                path for path in now & originals.keys() if path.read_bytes() != originals[path]
+            })
         for number, handler in earlier.items():
             signal.signal(number, handler)
     build_seconds = time.monotonic() - began
