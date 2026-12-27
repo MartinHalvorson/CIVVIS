@@ -39,6 +39,7 @@ on:
       - src/ai/advanced.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
+      - src/ai/advanced/siege_train.rs
       - src/bin/civvis_orders.rs
       - src/bin/civvis_orders/closed_ground.rs
       - src/bin/civvis_orders/decision.rs
@@ -49,6 +50,7 @@ on:
       - src/bin/civvis_orders/session.rs
       - src/game.rs
       - src/game/new_game.rs
+      - src/game/pathfinding.rs
       - src/game/vision_memo.rs
       - src/game/vision_memo/**
       - src/lib.rs

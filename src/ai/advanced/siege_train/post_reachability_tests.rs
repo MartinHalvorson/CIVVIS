@@ -129,6 +129,35 @@ fn column_firing_tile(kind: &str) -> (Game, u32, u32, u32, Pos) {
     (game, city_id, shooter, screen, post)
 }
 
+#[test]
+fn sharing_a_guns_search_keeps_each_exact_path_in_either_order() {
+    let (mut game, city_id, gun, screen, post) = column_firing_tile("catapult");
+    let start = game.units[&gun].pos;
+    let compare = |g: &Game| {
+        let mut path = g.candidate_paths(gun);
+        let sites = g.wdisk(g.cities[&city_id].pos, 4);
+        for &site in sites.iter().chain(sites.iter().rev()) {
+            assert_eq!(path(site), g.path_to(gun, site), "site {site:?}");
+        }
+    };
+    // The column fixture warmed the movement memo. Also ask on a cold copy.
+    compare(&game);
+    compare(&game.clone());
+    // Open two equally short ways to a post. The path itself matters since
+    // passing through a hex next to the city invalidates a firing position.
+    let side = (start.0 + 1, start.1 + 1);
+    for pos in [side, (start.0, start.1 + 1)] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    assert_eq!(game.path_to(gun, side).unwrap().len(), 2);
+    compare(&game);
+    game.units.get_mut(&screen).unwrap().owner = 1;
+    assert_eq!(game.path_to(gun, post), None);
+    compare(&game);
+    game.units.get_mut(&gun).unwrap().moves_left = 0.0;
+    compare(&game);
+}
+
 fn column_arrives_and_fires(kind: &str) {
     let (mut game, city_id, shooter, screen, post) = column_firing_tile(kind);
     let city = CityView::of(&game, city_id).unwrap();

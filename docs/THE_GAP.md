@@ -116,10 +116,8 @@ formation multiplier instead of after).
 
 What is genuinely DLL-side and not transcribed: the shipped AI's own
 decision-making, and the `AiLists`/`TreeData` plumbing that gates it by
-difficulty. Five shipped Rise & Fall Loyalty difficulty rows are known and
-simply not carried yet (`FREE_CITY_INFLUENCE`, the two `DARK_AGE_CITIES_LOST_*`
-rows, and the two `*_DIFFICULTY_HUMAN_MARTIAL_LAW` rows) — wiring, not
-mechanism.
+difficulty. Three difficulty rows that look like a gap are none (`FREE_CITY_INFLUENCE`
+and the two `DARK_AGE_CITIES_LOST_*` rows): they belong to the Dramatic Ages mode.
 
 > ⚠ A Deity result here is still a statement about **CIVVIS' Deity** until the
 > real game is played at that rung — but now because CIVVIS' *opponent* is not

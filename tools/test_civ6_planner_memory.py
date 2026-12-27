@@ -32,6 +32,23 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
+    @bench.TOOLS
+    def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):
+        data = struct.pack("<8H", 0, 0xffff, 0x8000, 0x7fff, 1, 0, 0xffff, 0x8000)
+        module = bench.Builder(data)
+        requests = []
+        for opcode in (0x2e, 0x2f, 0x32, 0x33):  # i32 and i64, signed and unsigned
+            for offset in (0, 2):
+                code = get(0) + access(opcode, 1, offset)
+                if opcode < 0x30:
+                    code += b"\xad"  # i64.extend_i32_u
+                root = module.add(ROOT, I64, [], code)
+                for byte in range(0, len(data), 2):
+                    address = bench.DATA + byte - offset
+                    requests.append((byte // 2 % 2, struct.pack("<II", root + 1, address) + bytes(24)))
+        answers = bench.compare(bench.finish(module), requests)
+        self.assertNotIn("trap", answers)
+
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
         from civ6_control import planner
@@ -39,6 +56,8 @@ class Memory(unittest.TestCase):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         data = [(64, b"word" * 27), (65, b"odd"), (4, b"back"), (8, b""), (197, b"tail!"),
                 (160, bytes(8193) + b"last"), (0, b"first"), (PAGE-3, b"end"), (64, b"wide")]
+        # Packed writes go backwards, overlap and cross two batch boundaries.
+        data.extend((20000 - 9*i, bytes(8) + i.to_bytes(2, "little")) for i in range(520))
         expected = bytearray(PAGE)
         for a, s in data:
             expected[a:a+len(s)] = s
@@ -51,6 +70,15 @@ class Memory(unittest.TestCase):
         M.init(b.limit,"x")
         assert(not pcall(M.new))
         """)
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_every_pair_in_the_byte_lookup(self):
+        numbers = Path(__file__).parent / "civ6_control/planner/Numbers.lua"
+        code = ("local O,N,P,W={},{},{},{}\n" + numbers.read_text(encoding="utf-8") + """
+        for i=0,65535 do io.write(string.char(O[i])) end
+        """)
+        expected = bytes(x & y for x in range(256) for y in range(256))
         self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
