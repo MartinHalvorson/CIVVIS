@@ -55,6 +55,8 @@ mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod dams_price_industry_housing_and_floods;
+||||||| 305d7e18e6
+mod dark_age_cards_price_the_board;
 /// `defender-gold-outlasts-the-full-garrison`: see
 /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
 mod defender_gold_outlasts_the_full_garrison;
@@ -4832,6 +4834,13 @@ pub struct AdvancedAi {
     /// clean-power runway. See `advanced/dams_price_industry_housing_and_floods.rs`.
     /// Opt-in.
     dams_price_industry_housing_and_floods: bool,
+||||||| 305d7e18e6
+    /// `dark-age-cards-price-the-board`: evaluate every Gathering Storm Dark
+    /// Age Wildcard (`collectivism`, `automated_workforce`, `cyber_warfare`,
+    /// `disinformation_campaign`, `flower_power`, `monasticism`,
+    /// `robber_barons`, `isolationism`) against the empire board across all
+    /// victory lanes. See `advanced/dark_age_cards_price_the_board.rs`. Opt-in.
+    dark_age_cards_price_the_board: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11838,6 +11847,8 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             dams_price_industry_housing_and_floods: false,
+||||||| 305d7e18e6
+            dark_age_cards_price_the_board: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

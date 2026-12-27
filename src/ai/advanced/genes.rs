@@ -3703,6 +3703,13 @@ pub const GENES: &[Gene] = &[
     // protection, and Hydroelectric Dam clean-power runway. Opt-in; see
     // `advanced/dams_price_industry_housing_and_floods.rs`.
     Gene { tag: "dams-price-industry-housing-and-floods", field: "dams_price_industry_housing_and_floods", kind: Kind::OptIn, enable: AdvancedAi::enable_dams_price_industry_housing_and_floods, disable: AdvancedAi::disable_dams_price_industry_housing_and_floods },
+    // `dark-age-cards-price-the-board`: evaluates Gathering Storm Dark Age
+    // Wildcards (`collectivism`, `automated_workforce`, `cyber_warfare`,
+    // `disinformation_campaign`, `flower_power`, counterfactual `monasticism`,
+    // extra-lane `robber_barons`, and zero-route `isolationism` pruning)
+    // against the empire board across all lanes. Opt-in; see
+    // `advanced/dark_age_cards_price_the_board.rs`.
+    Gene { tag: "dark-age-cards-price-the-board", field: "dark_age_cards_price_the_board", kind: Kind::OptIn, enable: AdvancedAi::enable_dark_age_cards_price_the_board, disable: AdvancedAi::disable_dark_age_cards_price_the_board },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
