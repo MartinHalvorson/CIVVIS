@@ -68,6 +68,57 @@ fn a_site_scan_matches_individual_scores_in_each_visibility_frame() {
 }
 
 #[test]
+fn a_preview_ranks_the_same_sites_as_pricing_each_one_separately() {
+    let mut game = Game::new_full(2, 26, 16, 8_160, 120, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    let at = |col| crate::hex::offset_to_axial(col, 8);
+    let from = at(3);
+    game.found_city_for(0, from, None);
+    game.found_city_for(1, at(17), None);
+    let ai = AdvancedAi::new();
+    assert!(ai.battlefront_frame.is_none() && ai.settlement_safety);
+    let bits = |ranked: Vec<(Pos, f64)>| {
+        ranked
+            .into_iter()
+            .map(|(pos, score)| (pos, score.to_bits()))
+            .collect::<Vec<_>>()
+    };
+    let mut previous = None;
+    for hills in [false, true] {
+        // A second forecast can see a different map on the very same turn.
+        for col in 8..=11 {
+            game.map.tiles.get_mut(&at(col)).unwrap().hills = hills;
+        }
+        for limit in [None, Some(9)] {
+            let actual = bits(ai.settle_sites_with_limit(&game, 0, from, 11, limit));
+            // A caller with a score cache takes the individual path to avoid
+            // forecasting a site whose value it already knows.
+            let mut cache = Default::default();
+            let expected = bits(ai.settle_sites_with_limit_cached(
+                &game,
+                0,
+                from,
+                11,
+                limit,
+                Some(&mut cache),
+            ));
+            assert!(cache.len() > 1 && !actual.is_empty());
+            assert_eq!(actual, expected);
+            if limit.is_none() {
+                assert_ne!(previous.as_ref(), Some(&actual));
+                previous = Some(actual);
+            }
+        }
+        assert!(ai.settlement_atlas.borrow().turn.is_none());
+    }
+}
+
+#[test]
 fn a_stalled_escort_is_released_and_the_settler_walks_itself() {
     // The measured shape: "Settler advancing with its escort | 9 tiles
     // remain" at the SAME distance turn after turn (run

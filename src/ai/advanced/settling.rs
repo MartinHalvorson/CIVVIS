@@ -2318,6 +2318,17 @@ impl AdvancedAi {
                 self.settlement_atlas_values(g, pid, &atlas_positions);
             }
         }
+        // During a production preview there is no turn atlas. A full
+        // ranking still visits its shortlist in order, on one immutable
+        // board. Share the work on overlapping plots just for that pass.
+        // An existence query can stop early and a score cache can skip
+        // sites. Leave both, and any later overflow, on the lazy path.
+        let mut preview = (self.settlement_safety
+            && self.battlefront_frame.is_none()
+            && !stop_at_first
+            && score_cache.is_none()
+            && candidates.len() > 1)
+            .then(|| self.settlement_preview_values(g, pid, candidates));
         let score_visible =
             self.settlement_scan_scorer_with_shared(g, pid, visible, shared_border_counts);
         let ruler = g.map.ruler(from);
@@ -2344,7 +2355,11 @@ impl AdvancedAi {
                     stop_at_first_scored += 1;
                     self.settle_value_visible(g, pid, pos, visible)
                 } else {
-                    score_visible(pos)
+                    let base = preview
+                        .as_mut()
+                        .and_then(Iterator::next)
+                        .and_then(|(site, price)| (site == pos).then_some(price));
+                    score_visible(pos, base)
                 };
                 if let Some(cache) = score_cache.as_deref_mut() {
                     cache.insert(pos, value);

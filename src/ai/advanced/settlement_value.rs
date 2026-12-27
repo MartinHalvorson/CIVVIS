@@ -1591,6 +1591,35 @@ impl AdvancedAi {
         forecast.score + (housing - 2.0) * 4.0 + growth_readiness + dependable_jobs * 0.75
     }
 
+    fn settlement_other_cities(&self, g: &Game, pid: usize) -> SmallList<Pos, 64> {
+        let mut other_cities = SmallList::new(Pos::default());
+        for c in g.cities.values() {
+            if self.settlement_reads_city(g, pid, c) {
+                other_cities.push(c.pos);
+            }
+        }
+        other_cities
+    }
+
+    /// Price the ranked plots together even outside a controller turn.
+    /// Keep the preview on this thread and discard the values with this
+    /// scan. Another call can be looking at a different board.
+    pub(super) fn settlement_preview_values(
+        &self,
+        g: &Game,
+        pid: usize,
+        sites: &[(Pos, f64)],
+    ) -> impl Iterator<Item = (Pos, f64)> {
+        let cities = self.settlement_other_cities(g, pid);
+        let positions = sites
+            .iter()
+            .map(|&(pos, _)| (pos, None))
+            .collect::<Vec<_>>();
+        self.settlement_static_values_in(g, pid, &cities, positions.iter().copied())
+            .into_iter()
+            .map(|(pos, value)| (pos, value.whole))
+    }
+
     /// Evaluate static site values, using the persistent pool only for a
     /// sufficiently large miss batch. Every result is returned in input order
     /// and each candidate's arithmetic is independent, so worker scheduling
@@ -1601,12 +1630,7 @@ impl AdvancedAi {
         pid: usize,
         sites: &[(Pos, Option<f64>)],
     ) -> Vec<(Pos, SiteValue)> {
-        let mut other_cities = SmallList::<Pos, 64>::new(Pos::default());
-        for c in g.cities.values() {
-            if self.settlement_reads_city(g, pid, c) {
-                other_cities.push(c.pos);
-            }
-        }
+        let other_cities = self.settlement_other_cities(g, pid);
         let pool = self
             .work_pool
             .as_ref()
@@ -2152,7 +2176,8 @@ impl AdvancedAi {
         pid: usize,
         visible: &'a TileBits,
     ) -> impl Fn(Pos) -> f64 + 'a {
-        self.settlement_scan_scorer_with_shared(g, pid, visible, None)
+        let score = self.settlement_scan_scorer_with_shared(g, pid, visible, None);
+        move |pos| score(pos, None)
     }
 
     pub(super) fn settlement_scan_scorer_with_shared<'a>(
@@ -2161,14 +2186,15 @@ impl AdvancedAi {
         pid: usize,
         visible: &'a TileBits,
         shared_border_counts: Option<&'a std::cell::OnceCell<Arc<Vec<u8>>>>,
-    ) -> impl Fn(Pos) -> f64 + 'a {
+    ) -> impl Fn(Pos, Option<f64>) -> f64 + 'a {
         let threats = std::cell::OnceCell::new();
         let checked = std::cell::Cell::new(None);
-        move |pos| {
+        move |pos, preview| {
             self.score_site_for_scan(
                 g,
                 pid,
                 pos,
+                preview,
                 visible,
                 &threats,
                 &checked,
@@ -2184,6 +2210,7 @@ impl AdvancedAi {
         g: &'a Game,
         pid: usize,
         pos: Pos,
+        preview: Option<f64>,
         visible: &'a TileBits,
         threats: &std::cell::OnceCell<SiteThreats<'a>>,
         checked: &std::cell::Cell<Option<u64>>,
@@ -2222,7 +2249,7 @@ impl AdvancedAi {
                 None
             }
         });
-        let base = hit.unwrap_or_else(|| {
+        let base = preview.or(hit).unwrap_or_else(|| {
             let value = self.settlement_atlas_value(g, pid, pos);
             if self.battlefront_frame.is_some() {
                 checked.set(Some(self.settlement_atlas.borrow().revision));
