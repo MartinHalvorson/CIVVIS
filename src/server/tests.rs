@@ -233,7 +233,7 @@ fn a_players_own_city_plates_count_the_turns() {
         .expect("end of the city plate")
         .0;
     assert!(plate.contains("const counted = !SPEC && c.owner === 0 && Boolean(c.yields);"));
-    assert!(plate.contains("Math.ceil((c.growth_need - c.food) / surplus)"));
+    assert!(plate.contains("const growth = cityGrowth(c);"));
     assert!(plate.contains("turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0)"));
     assert_eq!(plate.matches("bannerTurns(").count(), 2);
 }
@@ -303,6 +303,31 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
         },
     };
     assert!(super::offered_cost(&session.game, &warrior).is_none());
+
+    // One whose price has risen above the ruleset's is quoted: each Settler
+    // costs more than the last, and the page read 40 Production of a sixth.
+    let settler = Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("settler"),
+        },
+    };
+    assert!(super::offered_cost(&session.game, &settler).is_none());
+    session.game.players[0]
+        .counters
+        .insert("trained:settler".into(), 3);
+    let listed = session.game.base_item_cost(&crate::game::Item::Unit {
+        unit: crate::name::Name::new("settler"),
+    });
+    let listed = session.game.game_speed.scale(listed);
+    assert!(super::offered_cost(&session.game, &settler).is_some_and(|cost| cost > listed));
+
+    // What a city grows on is sent, which is less than the Food it makes.
+    let seen = crate::obs::observation(&session.game, 0);
+    let home = &seen["cities"][0];
+    let made = home["yields"]["food"].as_f64().expect("the Food it makes");
+    let left = home["food_surplus"].as_f64().expect("the Food it grows on");
+    assert!(left < made, "{left} of {made}");
 
     // The page names, files, prices and describes both without the ruleset.
     for taught in [
