@@ -1660,6 +1660,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # `domination-and-adaptive-race-the-congress`: the same racer for a
         # Domination seat and for one that chooses its own victory.
         "OtherCongressRacer": mod_gene_on(args, "domination-and-adaptive-race-the-congress"),
+        # `racer-spends-its-idle-favor`: a seat the racer votes for splits its
+        # bank over the ordinary resolutions and repeats the vote that won one
+        # before (`CivvisRacerIdleVotes`, `CivvisRacerLastWinner`).
+        "RacerSpendsIdleFavor": mod_gene_on(args, "racer-spends-its-idle-favor"),
         # `military-alliance-shield` (src/ai/advanced/military_alliance_shield.rs):
         # its Military Alliance ask reaches the host on every lane. The live
         # binary keeps only that desk's own ask while the tag is armed.
@@ -8548,6 +8552,7 @@ MOD_KEY_GENES = (
     "science-seat-races-the-congress",
     "culture-and-religion-race-the-congress",
     "domination-and-adaptive-race-the-congress",
+    "racer-spends-its-idle-favor",
     "military-alliance-shield",
     "military-alliance-shield-2",
 )

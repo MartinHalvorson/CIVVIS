@@ -25983,6 +25983,73 @@ CivvisRacerUsualWinner = function(rtype, targets, config, option, selection, lan
 	return option, selection;
 end
 
+-- ★★ A RACER'S IDLE FAVOR BUYS THE RESOLUTIONS, AT EVERY GAME SPEED, AND A
+-- RESOLUTION THAT COMES BACK GETS THE VOTE THAT WON IT BEFORE.
+--
+-- `racer-spends-its-idle-favor` (`RacerSpendsIdleFavor`), off unless armed.
+--
+-- The counts of `CivvisRacerResolutionVotes` were read where a rival casts one
+-- vote, and its 60 Favor cap is six votes at Online prices. At Quick six votes
+-- cost 90, so a Trade Treaty or a Luxury got the free vote whatever the bank
+-- held: at t101 of a six-player Quick game two seats with 127 and 128 Favor
+-- cast one vote on each of two resolutions, and matched neither. In 14
+-- six-player games (237 ballots of ours, 474 votes on ordinary resolutions)
+-- the other seats cast 2 to 6 votes each on average and ours matched 36%.
+-- The same sessions, every other seat's votes held fixed, a tie counted as
+-- lost:
+--   * the Favor left after the Diplomatic Victory ballot, split evenly over
+--     the resolutions still to vote on, up to one vote more than there are
+--     rivals: 49%;
+--   * and, where the kind was voted on earlier in the same game, the option
+--     and target that won it then: 57%. The same option won again in 49 of 53
+--     such resolutions and the same target too in 36.
+--
+-- The second half reads one thing, which option and target passed: the game
+-- announces it to every player. It reads no player's vote.
+--
+-- `CivvisRacerLastWinner` returns the `option, selection` that won the kind
+-- last time, or nil: none on record, a tie, a target no longer offered, a
+-- penalty on ourselves, or a World Religion vote for a rival's faith or
+-- against our own (`CivvisWorldReligionTarget`). `last` is `wc_last_win`.
+CivvisRacerLastWinner = function(rtype, targets, last, pid, config, ownFaith)
+	if not CivvisCongressRacer(config) or config.RacerSpendsIdleFavor ~= true then return nil; end
+	local won = type(last) == "table" and last[tostring(rtype)] or nil;
+	local option = type(won) == "table" and tonumber(won.option) or nil;
+	if option ~= 1 and option ~= 2 then return nil; end
+	local target = tostring(won.target or "");
+	if option == 2 and tonumber(target) ~= nil and tonumber(target) == tonumber(pid) then return nil; end
+	if rtype == "WC_RES_WORLD_RELIGION" then
+		ownFaith = ownFaith or CivvisOwnReligionName(pid);
+		if (option == 1) ~= (target == tostring(ownFaith)) then return nil; end
+	end
+	for idx, offered in pairs(type(targets) == "table" and targets or {}) do
+		if type(idx) == "number" and tostring(offered) == target then return option, idx; end
+	end
+	return nil;
+end
+
+-- The votes, and their price, an even share of the bank buys `current`: `bank`
+-- is the Favor before this resolution's votes, `entries` the ballot's ordered
+-- list. At most one vote more than there are `rivals` (four at a small table);
+-- the rest stays for the next session. nil where `votes` already is as many.
+CivvisRacerIdleVotes = function(entries, current, bank, votes, costs, config, rivals)
+	if not CivvisCongressRacer(config) or config.RacerSpendsIdleFavor ~= true
+			or type(costs) ~= "table" then
+		return nil;
+	end
+	local left, later = 0, false;
+	for _, entry in ipairs(type(entries) == "table" and entries or {}) do
+		if entry == current then later = true; end
+		local rtype = type(entry) == "table" and entry.rtype or entry;
+		if later and rtype ~= "WC_RES_DIPLOVICTORY" then left = left + 1; end
+	end
+	local most = math.max(4, (tonumber(rivals) or 0) + 1);
+	local n = math.min(most, (CivvisCongressVoteBudget((tonumber(bank) or 0) / math.max(1, left),
+		costs, costs.MaxVotes)));
+	if n <= (tonumber(votes) or 1) then return nil; end
+	return n, tonumber(costs[n - 1]) or 0;
+end
+
 -- The government more rivals hold than any other, as the World Ideology
 -- ballot names it (`GameInfo.Governments[...].Name`), or nil: another
 -- resolution, no rival's government read, or two governments level. A
@@ -26229,19 +26296,22 @@ CivvisWorldReligionCondemn = function(rtype, targets, pid, favor, costs, lastA, 
 	return idx, want, price;
 end
 
+-- The name of the religion `pid` founded, as the ballot lists it, or nil.
+CivvisOwnReligionName = function(pid)
+	local created = tonumber(try(function()
+		return Players[pid]:GetReligion():GetReligionTypeCreated();
+	end, -1)) or -1;
+	local row = created >= 0 and GameInfo.Religions[created] or nil;
+	return row and row.Name or nil;
+end
+
 CivvisWorldReligionTarget = function(rtype, targets, pid, config, counts, own)
 	config = type(config) == "table" and config or {};
 	if config.WorldReligionGuard == false or rtype ~= "WC_RES_WORLD_RELIGION"
 		or type(targets) ~= "table" then
 		return nil;
 	end
-	if own == nil then
-		local created = tonumber(try(function()
-			return Players[pid]:GetReligion():GetReligionTypeCreated();
-		end, -1)) or -1;
-		local row = created >= 0 and GameInfo.Religions[created] or nil;
-		own = row and row.Name or false;
-	end
+	if own == nil then own = CivvisOwnReligionName(pid) or false; end
 	counts = counts or CivvisReligionMajorityCounts();
 	local mine, low, lowCount = nil, nil, nil;
 	for i, t in pairs(targets) do
@@ -37481,6 +37551,13 @@ local function tick()
 						option, selection = CivvisRacerUsualWinner(rtype, targets, cfg, option, selection,
 							CivvisRivalsGovernment(rtype, candidates, pid, cfg));
 					end
+					-- See `CivvisRacerLastWinner`: the vote that won this kind
+					-- before. A denial that bought its votes stands.
+					if rtype ~= "WC_RES_DIPLOVICTORY" and not racerSlowed and votes == 1 then
+						local wonOption, wonSelection = CivvisRacerLastWinner(rtype, targets,
+							envoyTally.wc_last_win, pid, cfg);
+						if wonOption ~= nil then option, selection = wonOption, wonSelection; end
+					end
 					-- See `CivvisParticipationDenialOption`: against a leader on
 					-- the denial floor, the option its own vote is predicted
 					-- not to take, with three votes when Favor allows. On a
@@ -37533,6 +37610,17 @@ local function tick()
 							votes = want;
 							favor = favor - price;
 							spent = spent + price;
+						end
+					end
+					-- See `CivvisRacerIdleVotes`: the bank's even share, where the
+					-- counts above bought fewer.
+					if rtype ~= "WC_RES_DIPLOVICTORY" and not racerSlowed then
+						local paid = votes > 1 and tonumber(costs[votes - 1]) or 0;
+						local want, price = CivvisRacerIdleVotes(list, entry, favor + paid, votes,
+							costs, cfg, #candidates);
+						if want ~= nil then
+							votes = want;
+							favor, spent = favor + paid - price, spent - paid + price;
 						end
 					end
 					-- See `CivvisWcJoinPlurality`: a racer's Migration Treaty, World
