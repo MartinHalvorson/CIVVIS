@@ -12062,9 +12062,38 @@ The rules are in `game/leader_scholars.rs`, Roosevelt's in `city/leader_land.rs`
 on the unit (`cb4930` adds to it), so a promotion's 100%, a Great Person's 50% and the
 Sultan's 100% make 3.5 times 2. Ours multiplied the Great Person's by the rest.
 
-🟡 Not here: Wu Zetian buys Spies with Faith, and Qin (Unifier)'s melee units turn
-Barbarians to his side. On a live board the host's own menu lists the first; no order
-of ours asks for the second.
+**Wu Zetian's cities sell Spies for Faith** (`WU_ZETIAN_PURCHASE_SPY`), at twice their
+Production as any unit: 300 for one of 150. In 17 games of hers a city offered one 2,628
+times, counted once a turn, always for Faith alone. In 53 games of Qin's and Yongle's a
+city that could train one offered it 0 times of 9,886.
+
+**Qin (Unifier)'s melee units turn Barbarians to his side** (`ABILITY_QIN_MELEE_UNITS`),
+all of them beside the unit, which is gone afterwards. That is the rows and the text; no
+logged game used it. 🟡 Our own player never asks for it, nor buys a Spy with Faith.
+
+## A seat may be given any of the 77 leaders (2026-12-27)
+
+`crates/civvis-rules/src/leaders.rs`. A player of Civilization VI picks a leader, and 19
+of the 50 civilizations have more than one. CIVVIS had the rules of the others for the
+sake of live games, but a game of its own seated each civilization under the one leader
+of `data/civs.json`. Now `--civs "Ramses II,Rome,Gorgo"` and the server's `civs` take a
+leader's name, or its type (`LEADER_RAMSES`), wherever they take a civilization's. A seat
+with no leader named plays as it did.
+
+- The pairs are the shipped `CivilizationLeaders`, the names those of the game's leader list.
+- **The first city is the leader's** (`CapitalName`): Gorgo opens with Sparta and
+  Ludwig II with Munich, 12 of 12 logged games each. Our lists have the older names of
+  Seoul, Tokyo and Delhi, and keep them.
+- The setup page lists all 77, and the Create Game screen shows what each can do. A
+  civilization's page in the Civilopedia has a line for every other leader of it.
+- 🟡 The other leaders' agendas are not here, so such a seat has none. Their lines tell
+  of the shipped rules, also where a mod of ours changes them.
+
+**The Rough Rider's Envoys count twice along a Trade Route** (`ROOSEVELT_COROLLARY`). The
+text says a route of his to the city-state. The game takes one from the city-state to him
+as well (`GameCore_XP2`, `9a7b48` and `b5eba0`). In his 15 logged games, 8 of 8 Envoys sent
+along a route of ours counted twice. Of the 67 others, 10 did, each to a city-state whose
+Trader had been seen within 12 turns. The two other Americans' 10 along a route counted once.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 

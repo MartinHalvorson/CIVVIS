@@ -59,7 +59,7 @@ FFA are from that reading, and no current page was found to check them against.
 | Teams Share Visibility: Yes | implied by `--teams` |
 | Start Era: Ancient | default |
 | Game Modes: none | default. `--game-modes` opts in to `apocalypse`, `secret_societies` and `monopolies`. Meteor showers and forest and jungle fires still happen under [ordinary disaster rules](FIDELITY.md), though not at setting 0 with BBG's numbers. Apocalypse comets, solar flares and Soothsayer-called disasters stay off. Luxuries still supply Amenities, with no Monopoly bonuses |
-| Duplicate civilizations and leaders: allowed | `--civs` may name one twice. Seats left open never share one until all 50 civilizations are seated |
+| Duplicate civilizations and leaders: allowed | `--civs` may name one twice, and [any of the 77 leaders](FIDELITY.md#a-seat-may-be-given-any-of-the-77-leaders-2026-12-27) in place of a civilization. Seats left open never share one until all 50 civilizations are seated |
 | Resources, Strategic Resources, Natural Wonders Density: Standard | what the generator does |
 | Temperature, Rainfall, Sea Level: Standard | what the generator does; there is no flag for another value |
 | Teamers Start Position: Standard | a BBM setting: whether teams are mixed or face each other as East and West. CIVVIS seats them as the map script does |

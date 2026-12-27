@@ -155,6 +155,8 @@ pub(super) struct GameSer {
     observed_spies_travelling: Option<i64>,
     #[serde(default)]
     observed_leader_types: BTreeMap<usize, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    leaders_were_picked: bool,
     #[serde(default)]
     observed_yield_adjustments: BTreeMap<usize, crate::rules::Yields>,
     #[serde(default)]
@@ -523,6 +525,7 @@ impl From<GameSer> for Game {
                 observed_spy_capacity: s.observed_spy_capacity,
                 observed_spies_travelling: s.observed_spies_travelling,
                 observed_leader_types: Arc::new(s.observed_leader_types),
+                leaders_were_picked: s.leaders_were_picked,
                 observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
                 observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
                 unseen_city_owners: s.unseen_city_owners,
@@ -793,6 +796,7 @@ impl From<Game> for GameSer {
             observed_spy_capacity: host.observed_spy_capacity,
             observed_spies_travelling: host.observed_spies_travelling,
             observed_leader_types: Arc::unwrap_or_clone(host.observed_leader_types),
+            leaders_were_picked: host.leaders_were_picked,
             observed_yield_adjustments: Arc::unwrap_or_clone(host.observed_yield_adjustments),
             observed_public_empire_stats: Arc::unwrap_or_clone(host.observed_public_empire_stats),
             unseen_city_owners: host.unseen_city_owners,
