@@ -736,7 +736,11 @@ SYSTEM_TABLES = {
     "RandomEvents": "disasters",
 }
 # What the engine does without a table of its own.
-SWITCHES = {"EmergencyAlliances": "emergencies", "LoyaltyLevels": "loyalty"}
+SWITCHES = {
+    "EmergencyAlliances": "emergencies",
+    "Eras_XP2": "trade_routes_lengthen_by_era",
+    "LoyaltyLevels": "loyalty",
+}
 
 
 def drop_systems(older_path: Path, ours: bbg.Ours) -> int:

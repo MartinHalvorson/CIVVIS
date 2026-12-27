@@ -239,6 +239,27 @@ fn a_civilization_that_came_later_is_not_dealt() {
     }
 }
 
+/// Prices that follow the world's era came with Rise and Fall, and Trade Routes
+/// that do with Gathering Storm.
+#[test]
+fn the_era_changes_what_it_did_then() {
+    for (base, before, after) in [
+        (BaseRuleset::Civ6, -20.0, 48),
+        (BaseRuleset::RiseAndFall, -20.0, 32),
+        (BaseRuleset::Standard, 0.0, 32),
+    ] {
+        let (mut g, _) = board(base);
+        g.world_era = 6;
+        for prices in g.study_price_changes() {
+            assert_eq!((prices[0], prices[6]), (before, 0.0), "{base:?}");
+            assert_eq!(prices[7], -before, "{base:?}");
+        }
+        // A third lap of eight tiles there and back.
+        assert_eq!(g.trade_route_duration(8, 0), 32, "{base:?}");
+        assert_eq!(g.trade_route_duration(8, 6), after, "{base:?}");
+    }
+}
+
 /// Three parts of a colony in any order, and the third wins on the spot.
 #[test]
 fn the_third_part_of_the_colony_wins() {

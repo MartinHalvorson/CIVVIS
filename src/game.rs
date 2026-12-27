@@ -1742,6 +1742,10 @@ impl Game {
     }
 
     fn era_cost_percent(&self, era: usize, percent_ahead: f64) -> f64 {
+        // Standard Rules have one price: both rows came with Rise and Fall.
+        if !self.rules.has_ages() {
+            return 0.0;
+        }
         match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,

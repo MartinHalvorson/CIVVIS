@@ -302,6 +302,44 @@ impl Game {
         eras[eras.len() / 2]
     }
 
+    /// The era of a world that has none. Standard Rules know no world era and
+    /// the host sends none, but our players time their plans by one: to them
+    /// such a world was an Ancient one to its end, with no plan for Culture, no
+    /// factories for the launch and no boosts of a later era to chase. This is
+    /// what our own clock ([`Self::process_eras`]) would show, the era of the
+    /// civilization in the middle, none shorter or longer than an era may be.
+    ///
+    /// `others` are how many technologies and civics each known rival has.
+    /// Which ones is not known, so it counts as if they were the earliest.
+    pub(crate) fn era_of_the_field(
+        &self,
+        others: impl Iterator<Item = [Option<usize>; 2]>,
+    ) -> usize {
+        let rules = &self.rules;
+        let mut techs: Vec<usize> = rules.techs.values().map(|tech| tech.era).collect();
+        let mut civics: Vec<usize> = rules.civics.values().map(|civic| civic.era).collect();
+        techs.sort_unstable();
+        civics.sort_unstable();
+        let reached = |known: Option<usize>, eras: &[usize]| {
+            let last = known?.checked_sub(1)?;
+            eras.get(last).or(eras.last()).copied()
+        };
+        let mut field = vec![self.player_era(0)];
+        field.extend(
+            others.filter_map(|[known, adopted]| {
+                reached(known, &techs).max(reached(adopted, &civics))
+            }),
+        );
+        field.sort_unstable();
+        let turns = self.turn.saturating_sub(1);
+        let eras = |length: u32| (turns / self.game_speed.scale_whole(length).max(1)) as usize;
+        let least = self.start_era + eras(ERA_MAXIMUM_TURNS);
+        let most = self.start_era + eras(ERA_MINIMUM_TURNS);
+        field[field.len() / 2]
+            .clamp(least, most)
+            .min(ERA_NAMES.len() - 1)
+    }
+
     pub fn available_dedications(&self, pid: usize) -> Vec<Name> {
         if pid >= self.players.len() || self.players[pid].dedication_choices == 0 {
             return Vec::new();

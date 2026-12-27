@@ -70,6 +70,9 @@ pub struct Parameters {
     pub tourism_tourism_to_move_citizen: f64,
     /// The most a paved way adds to a Trade Route's Gold, as a share.
     pub trade_route_transportation_efficiency_max_ratio: f64,
+    /// Whether a Trade Route runs longer in later eras: since Gathering Storm.
+    #[serde(default = "yes")]
+    pub trade_routes_lengthen_by_era: bool,
     /// Percent of the Production between two units that an upgrade is charged for.
     #[serde(default = "newest::<100>")]
     pub upgrade_net_production_percent_cost: f64,

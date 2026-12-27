@@ -260,6 +260,12 @@ pub(super) fn apply_player_ages(game: &mut crate::game::Game, state: &StateSnaps
         // the game: its next turn opened the next era, and the age closers
         // that ask when this one ends read a turn long past.
         game.world_era_since = state.world_era_since.unwrap_or(game.turn).min(game.turn);
+    } else if !game.rules.has_ages() {
+        let count = |value: f64| (value >= 0.0).then_some(value as usize);
+        let others = state.rivals.iter();
+        let others = others.map(|rival| [count(rival.techs), count(rival.civics)]);
+        game.world_era = game.era_of_the_field(others);
+        game.world_era_since = game.turn;
     }
     apply_era_countdown(game, state.era_countdown);
 }

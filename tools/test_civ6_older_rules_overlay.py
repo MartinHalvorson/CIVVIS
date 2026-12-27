@@ -18,7 +18,7 @@ DATA = bbg.fidelity.REPO / "data"
 FOLDERS = [older.MODS / name for name, _, _ in older.RULE_SETS.values()]
 # Parameters the newest rules have without a row in ``data/``.
 WITH_A_DEFAULT = {
-    "emergencies", "loyalty", "strategic_resources_are_sources",
+    "strategic_resources_are_sources", *older.SWITCHES.values(),
     *(name.lower() for name in older.UNWRITTEN),
 }
 
@@ -208,9 +208,9 @@ class SmallDatabases(unittest.TestCase):
         self.assertEqual(effects["one_strategic_source_is_enough"], 1)
 
     def test_a_system_takes_its_effects_along(self):
-        first = {*older.SYSTEM_TABLES, *older.SWITCHES} - {"RandomEvents"}
+        first = {*older.SYSTEM_TABLES, *older.SWITCHES} - {"Eras_XP2", "RandomEvents"}
         tables = {
-            "stock": {*first, *older.SYSTEMS, "RandomEvents", "Resolutions"},
+            "stock": {*first, *older.SYSTEMS, "Eras_XP2", "RandomEvents", "Resolutions"},
             "older": first,
             "oldest": set(),
         }
@@ -228,6 +228,7 @@ class SmallDatabases(unittest.TestCase):
         self.assertGreater(len(ours.file("governors")), 5)
         self.assertGreater(len(ours.file("historic_moments")), 100)
         self.assertFalse({"loyalty", "emergencies"} & parameters.keys())
+        self.assertIs(parameters["trade_routes_lengthen_by_era"], False)
         self.assertGreater(older.drop_systems(tables["oldest"], ours), 100)
         self.assertEqual((parameters["loyalty"], parameters["emergencies"]), (False, False))
         self.assertEqual(ours.file("historic_moments"), {})

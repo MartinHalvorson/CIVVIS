@@ -37,6 +37,7 @@
     0
   ],
   "strategic_resources_are_sources": true,
+  "trade_routes_lengthen_by_era": false,
   "upgrade_net_production_percent_cost": 75,
   "world_congress": {
     "arms_control": null,

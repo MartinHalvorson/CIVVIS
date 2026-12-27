@@ -49,6 +49,7 @@
   "science_percentage_yield_per_pop": 70,
   "strategic_resources_are_sources": true,
   "tourism_tourism_to_move_citizen": 150,
+  "trade_routes_lengthen_by_era": false,
   "upgrade_net_production_percent_cost": 75,
   "world_congress": {
     "arms_control": null,
