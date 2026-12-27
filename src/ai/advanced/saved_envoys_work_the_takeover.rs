@@ -169,14 +169,14 @@ impl AdvancedAi {
         minor: usize,
         strategy: GrandStrategy,
     ) -> f64 {
-        let mut bonus = 0.0;
+        let mut bonus = self.unique_suzerain_board_bonus(g, pid, minor, strategy);
         let is_geneva = g.players[minor].civ == "Geneva" && !g.at_war_with_a_major(pid);
         let has_kilwa = g.cities.player_has_any_wonder(pid)
             && g.player_city_ids(pid)
                 .into_iter()
                 .any(|cid| g.cities[&cid].wonder_works(&crate::name!("kilwa_kisiwani")));
         if !is_geneva && !has_kilwa {
-            return 0.0;
+            return bonus;
         }
         let _memo = g.query_memo();
         let cids = g.player_city_ids(pid);

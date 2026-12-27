@@ -4756,6 +4756,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `price-unique-suzerain-bonuses`: price all 24 engine-implemented
+    // City-State unique Suzerain bonuses (Auckland, Antananarivo, Nan Madol,
+    // Bologna, Johannesburg, Taruga, Kumasi, Zanzibar, Buenos Aires, Hong
+    // Kong, Brussels, Hattusa, Cardiff, Mexico City, Yerevan, Akkad, Kabul,
+    // etc.) directly from the live board inside `advanced_envoys`. Opt-in;
+    // see `advanced/price_unique_suzerain_bonuses.rs`.
+    Gene { tag: "price-unique-suzerain-bonuses", field: "price_unique_suzerain_bonuses", kind: Kind::OptIn, enable: AdvancedAi::enable_price_unique_suzerain_bonuses, disable: AdvancedAi::disable_price_unique_suzerain_bonuses },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
