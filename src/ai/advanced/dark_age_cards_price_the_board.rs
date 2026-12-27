@@ -48,7 +48,7 @@ use super::*;
 
 /// Minimum total Industrial Zone Production adjacency for `collectivism`
 /// (`+100%` IZ adjacency) to pay on Production alone.
-const COLLECTIVISM_MIN_IZ_ADJ: f64 = 6.0;
+const COLLECTIVISM_MIN_IZ_ADJ: f64 = 5.0;
 
 /// Lower IZ adjacency threshold when `collectivism` also relieves housing
 /// pressure or boosts worked Farms across the empire.
@@ -490,7 +490,11 @@ mod tests {
         let center = g.cities[&cap].pos;
         let nbrs: Vec<Pos> = g.nbrs(center).into_iter().collect();
         let iz_pos = nbrs[0];
-        let aq_pos = nbrs[1];
+        let aq_pos = nbrs
+            .iter()
+            .copied()
+            .find(|&p| p != iz_pos && g.wdist(p, iz_pos) == 1)
+            .expect("ring-1 Aqueduct hex adjacent to IZ");
         for &p in &[iz_pos, aq_pos] {
             if !g.cities[&cap].owned_tiles.contains(&p) {
                 g.cities.get_mut(&cap).unwrap().owned_tiles.push(p);
@@ -509,7 +513,13 @@ mod tests {
             .unwrap()
             .districts
             .insert(crate::name!("aqueduct"), aq_pos);
-        // Add 4 surrounding mines beside the IZ so adjacency is >= 6.
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .buildings
+            .push(crate::name!("coal_power_plant"));
+        // Add 4 surrounding mines beside the IZ (+2) + Aqueduct (+2) = +4 base,
+        // doubled by Coal Power Plant to +8 >= COLLECTIVISM_MIN_IZ_ADJ.
         let mut mines_placed = 0;
         for nb in g.nbrs(iz_pos) {
             if nb != center && nb != aq_pos {
