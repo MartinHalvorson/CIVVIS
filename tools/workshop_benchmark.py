@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import gzip
 import hashlib
 import io
 import json
@@ -30,14 +31,15 @@ local clock = os.clock
 local start = clock()
 include("CivvisPlanner")
 print(clock() - start)
-local ai, ticks
+local seats, ticks = {}, 0
 local function tick() ticks = ticks + 1 end
 for line in io.lines() do
     local seat, length = line:match("^(%d+) (%d+)$")
     local request = assert(io.read(tonumber(length)))
     ticks = 0
     start = clock()
-    ai = ai or CivvisPlanner.new(tonumber(seat), tick)
+    local ai = seats[seat] or CivvisPlanner.new(tonumber(seat), tick)
+    seats[seat] = ai
     local out = ai:decide(request, tick)
     local elapsed = clock() - start
     print(elapsed, ticks, #out)
@@ -58,6 +60,54 @@ def identity(content: Path) -> dict:
     return {"scripts_sha256": h.hexdigest(), "script_bytes": size, "scripts": len(pages)}
 
 
+def save_trial(log: Path, report: dict, path: Path) -> None:
+    """Keep just the verified exchanges, in play order, inside a private directory."""
+    import workshop_live_replay
+
+    with path.open("xb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb",
+                                             compresslevel=1, mtime=0) as data:
+        def write(row):
+            data.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+
+        write(dict(seats=report["seats"], frames=report["replay"]["frames"]))
+
+        def append(seat, request, answer):
+            write([seat, request.decode(), answer.decode()])
+
+        streams = workshop_live_replay.capture(log, report["seats"], on_frame=append)
+        if sum(map(len, streams.values())) != report["replay"]["frames"]:
+            raise ValueError("incomplete game capture")
+
+
+def trial_requests(path: Path, stream):
+    stamps, digest = [], hashlib.sha256()
+    plans, answers = {}, []
+    lanes = solo.planner_lanes()
+    allowed = set(lanes.values()) | {"workshop:" + name for name in lanes}
+    with gzip.open(path, "rb") as data:
+        header = json.loads(data.readline())
+        for line in data:
+            seat, request, answer = json.loads(line)
+            stamp = json.loads(request.partition("\n")[0])
+            if (type(seat) is not int or seat < 0 or stamp["seat"] != seat or stamp["format"] != "tsv"
+                    or stamp["plan"] not in allowed or plans.setdefault(seat, stamp["plan"]) != stamp["plan"]):
+                raise ValueError("inconsistent seat or plan in game capture")
+            write_request(stream, digest, seat, request.encode())
+            stamps.append(stamp)
+            answers.append(answer.encode())
+    if not stamps or len(stamps) != header["frames"] or sorted(plans) != sorted(header["seats"]):
+        raise ValueError("incomplete game capture")
+    return stamps, digest.hexdigest(), plans, answers
+
+
+def write_request(stream, digest, seat, message):
+    frame = f"{seat} {len(message)}\n".encode()
+    stream.write(frame)
+    stream.write(message)
+    digest.update(frame)
+    digest.update(message)
+
+
 def requests(events, agent, stream):
     stamps, digest = [], hashlib.sha256()
     for stamp, lines in worker.frames(events, 0):
@@ -65,11 +115,7 @@ def requests(events, agent, stream):
             raise ValueError("replay one seat at a time")
         header = dict(stamp, plan="workshop:" + agent, format="tsv")
         message = json.dumps(header, separators=(",", ":")).encode() + b"\n" + lines
-        frame = f"{stamp['seat']} {len(message)}\n".encode()
-        stream.write(frame)
-        stream.write(message)
-        digest.update(frame)
-        digest.update(message)
+        write_request(stream, digest, stamp["seat"], message)
         stamps.append(stamp)
     return stamps, digest.hexdigest()
 
@@ -107,14 +153,23 @@ def measure(content, stream, stamps, expected):
     }
 
 
-def compare(old: Path, new: Path, events: Path, agent: str, pairs: int):
+def compare(old: Path, new: Path, events: Path | None, agent: str | None, pairs: int, *,
+            trial: Path | None = None):
     if pairs <= 0:
         raise ValueError("need at least one pair")
     paths = {"before": old, "after": new}
     ids = {key: identity(path) for key, path in paths.items()}
     samples, expected = [], None
     with tempfile.TemporaryFile() as stream:
-        stamps, digest = requests(events, agent, stream)
+        if trial is not None:
+            if events is not None or agent is not None:
+                raise ValueError("trial supplies both events and strategies")
+            stamps, digest, plans, expected = trial_requests(trial, stream)
+            selection = {"plans": plans}
+        else:
+            agent = agent or "jack"
+            stamps, digest = requests(events or worker.FIXTURE, agent, stream)
+            selection = {"plan": agent}
         for i in range(pairs):
             pair = {}
             for key in (list(reversed(paths)) if i % 2 else paths):
@@ -129,7 +184,7 @@ def compare(old: Path, new: Path, events: Path, agent: str, pairs: int):
         if all(pair["before"][name] > 0 for pair in samples):
             savings[name] = round(100 * median(
                 1 - pair["after"][name] / pair["before"][name] for pair in samples), 3)
-    return {**ids, "plan": agent, "requests_sha256": digest, "frames": len(stamps),
+    return {**ids, **selection, "requests_sha256": digest, "frames": len(stamps),
             "turns": len({s["turn"] for s in stamps}), "replans": sum(s["frame"] > 0 for s in stamps),
             "answers_sha256": hashlib.sha256(b"".join(expected)).hexdigest(),
             "median_paired_saving_percent": savings, "pairs": samples}
@@ -139,11 +194,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("before", type=Path)
     ap.add_argument("after", type=Path)
-    ap.add_argument("--events", type=Path, default=worker.FIXTURE)
-    ap.add_argument("--agent", choices=sorted(solo.planner_lanes()), default="jack")
+    ap.add_argument("--trial", type=Path, help="private .jsonl.gz from workshop_trial.py --save-benchmark")
+    ap.add_argument("--events", type=Path, help="one seat's events (default: bundled fixture)")
+    ap.add_argument("--agent", choices=sorted(solo.planner_lanes()), help="single strategy (default: jack)")
     ap.add_argument("--pairs", type=int, default=3)
     opts = ap.parse_args()
-    print(json.dumps(compare(opts.before, opts.after, opts.events, opts.agent, opts.pairs), indent=2))
+    if opts.trial and (opts.events or opts.agent):
+        ap.error("--trial already supplies both events and strategies")
+    report = compare(opts.before, opts.after, opts.events, opts.agent, opts.pairs, trial=opts.trial)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

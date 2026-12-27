@@ -30611,7 +30611,7 @@ function dealWords(action, theirs = false) {
       return theirs ? `they send you ${what}` : `you send them ${what}`;
     }
     const [given, asked] = [tradeWords(offer), tradeWords(request)];
-    return [given && `${theirs ? "they give you" : "you give them"} ${given}`,
+    return [action.peace && "peace", given && `${theirs ? "they give you" : "you give them"} ${given}`,
       asked && `${theirs ? "you give them" : "they give you"} ${asked}`].filter(Boolean).join(" · ");
   }
   const parts = [];
@@ -30652,6 +30652,7 @@ function drawDiplomacy() {
   const peace = byPlayer("make_peace");
   const denounce = byPlayer("denounce");
   const proposals = byPlayer("propose_deal");
+  const peaceTerms = byPlayer("peace_terms");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
   const missionGold = state.mission_gold || {};
@@ -30744,6 +30745,11 @@ function drawDiplomacy() {
             "Both sides keep the cities they hold now. They answer on their turn and may refuse")
           : diploButton(action, `🤝 Propose ${dealWords(action)}`, "",
             "They may refuse; Quick Deals shows what they would accept today")))
+        .concat((peaceTerms.get(player.id) || []).map(action => {
+          const [back, taken] = [tradeWords(action.offer), tradeWords(action.request)];
+          return diploButton(action, back ? `🕊 Offer peace and give back ${back}` : `🕊 Ask for peace and ${taken} back`, "",
+            `${back ? "The Grievances over taking it go too. " : ""}Every other city changes hands for good. They answer on their turn and may refuse`);
+        }))
         .concat((state.pending_deals || []).some(deal => deal.peace && deal.from === 0 && deal.to === player.id)
           ? [`<button disabled title="They answer on their turn">🕊 Peace offered</button>`] : [])
         .concat((wars.get(player.id) || []).map(action =>
@@ -35694,9 +35700,20 @@ function modeline() {
   if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
-  setTextIfChanged(el, m.join("   "));
+  setTextIfChanged(el, window.CIVVIS_PHONE ? wordsForATap(m.join("   ")) : m.join("   "));
   el.style.display = m.length ? "block" : "none";
 }
+// A phone has no pointer to click with and no Escape: the words themselves are the way out.
+function wordsForATap(words) {
+  return words.replace(/\bclick\b/g, "tap").replace(/\((?:Shift\+A or )?Esc (?:to )?(cancel|clears|stop)\)/g,
+    (_, does) => `(tap here to ${does.replace(/s$/, "")})`);
+}
+document.getElementById("modeline").onclick = () => {
+  if (clearInterfaceMode()) return;
+  if (tackMode) tackMode = false;
+  else if (!clearUnitIntel()) return;
+  syncMapLensControls(); modeline(); draw();
+};
 syncMapLensControls();
 modeline();
 

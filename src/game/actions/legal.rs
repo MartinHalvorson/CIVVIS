@@ -1842,6 +1842,7 @@ impl Game {
                             acts.push(Action::MakePeace { player: o.id });
                         } else if !self.peace_offer_waits(pid, o.id) {
                             acts.push(Action::offer_peace(o.id));
+                            acts.extend(self.peaces_that_return_a_city(pid, o.id));
                         }
                     }
                 } else if !p.is_minor && !o.is_minor {

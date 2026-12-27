@@ -378,6 +378,7 @@ pub(crate) fn translate_with_pos(
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.
         | Action::DemandGold { .. }
+        | Action::PeaceTerms { .. }
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }

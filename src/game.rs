@@ -7802,7 +7802,8 @@ pub struct DiplomaticDeal {
     #[serde(default)]
     pub demand: bool,
     /// An `Action::Trade` with a person, who has yet to answer it, or a Delegation or an
-    /// Embassy to one. No other field of the proposal says anything then.
+    /// Embassy to one, or the goods that go with a `peace`. No other field of the proposal
+    /// says anything then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
@@ -10229,6 +10230,12 @@ pub enum Action {
         #[serde(default)]
         alliance: Option<String>,
     },
+    /// Offer peace for goods or cities: what each side gives besides the peace itself.
+    PeaceTerms {
+        player: usize,
+        offer: Box<DealItems>,
+        request: Box<DealItems>,
+    },
     AcceptDeal {
         deal: u32,
     },
@@ -10497,6 +10504,7 @@ impl Action {
                 | Action::RequestPromise { .. }
                 | Action::DemandGold { .. }
                 | Action::ProposeDeal { .. }
+                | Action::PeaceTerms { .. }
                 | Action::AcceptDeal { .. }
                 | Action::RejectDeal { .. }
                 | Action::Trade { .. }

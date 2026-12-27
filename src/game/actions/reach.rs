@@ -167,6 +167,7 @@ impl Game {
             | Action::PromoteSpy { .. }
             | Action::RejectDeal { .. }
             | Action::ProposeDeal { .. }
+            | Action::PeaceTerms { .. }
             | Action::Denounce { .. }
             | Action::RequestPromise { .. } => Watch::Reaches(ActionReach::UnitOnly),
             Action::Government { .. }
