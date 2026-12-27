@@ -8100,6 +8100,11 @@ pub struct AdvancedAi {
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `space-pivot-uses-pingala-launch`: unlock Pingala's Space Initiative
+    /// promotion and counterfactual Spaceport relocation on any victory lane
+    /// that pivots into a Space Race. See
+    /// `advanced/space_pivot_uses_pingala_launch.rs`. Opt-in.
+    space_pivot_uses_pingala_launch: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -10710,6 +10715,9 @@ mod space_people_call_the_projects;
 /// `space-person-is-worth-the-wait`: see
 /// `advanced/space_person_is_worth_the_wait.rs`.
 mod space_person_is_worth_the_wait;
+/// `space-pivot-uses-pingala-launch`: see
+/// `advanced/space_pivot_uses_pingala_launch.rs`.
+mod space_pivot_uses_pingala_launch;
 mod spaceport_above_sea;
 /// The Science lane's launch sites: how many Spaceports it wants, which cities
 /// carry them, and what those cities build. See `advanced/spaceports.rs`.
@@ -11856,6 +11864,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             // ---- append: s-s ----------------------------------------
+            space_pivot_uses_pingala_launch: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

@@ -5052,6 +5052,10 @@ pub const GENES: &[Gene] = &[
     // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
     Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
     // ---- append: s-s ------------------------------------------------
+    // `space-pivot-uses-pingala-launch`: unlock Pingala's Space Initiative
+    // promotion and counterfactual Spaceport relocation on all Space-pivoting
+    // lanes; see `advanced/space_pivot_uses_pingala_launch.rs`.
+    Gene { tag: "space-pivot-uses-pingala-launch", field: "space_pivot_uses_pingala_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_space_pivot_uses_pingala_launch, disable: AdvancedAi::disable_space_pivot_uses_pingala_launch },
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
     // `advanced/culture_pingala_first.rs`.

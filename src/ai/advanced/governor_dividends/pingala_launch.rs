@@ -24,10 +24,10 @@ fn project_rate(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
 
 impl AdvancedAi {
     fn earned_launch_move(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> Option<LaunchMove> {
-        if !self.pingala_earns_the_launch
+        if !self.pingala_launch_enabled()
             || self.base.minor
             || self.base.barb
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || !self.pingala_launch_lane_ok(g, pid)
             || plan.strategy == GrandStrategy::Recovery
         {
             return None;
@@ -214,8 +214,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.pingala_earns_the_launch {
+        if !self.pingala_launch_enabled() {
             return false;
+        }
+        if self.promote_pingala_for_space_launch(g, pid, plan) {
+            return true;
         }
         think!(self.journal(), Government, Detail,
             "Checking the earned launch policy";
