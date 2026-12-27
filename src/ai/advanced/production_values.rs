@@ -777,6 +777,7 @@ impl AdvancedAi {
                 if spec.class != "military"
                     || !matches!(spec.domain.as_deref(), None | Some("land"))
                     || spec.promotion_class == "recon"
+                    || (spec.siege && !g.host_observed.is_empty())
                 {
                     return None;
                 }
