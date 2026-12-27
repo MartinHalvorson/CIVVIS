@@ -5051,6 +5051,14 @@ pub const GENES: &[Gene] = &[
     // were Listening Posts, 215 of them with a technology boost to steal on the
     // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
     Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
+    // General Civ VI tactical mastery: stock promotion_value mispriced key
+    // military promotion effects (district_melee, heal_after_attack,
+    // heal_on_patrol, pillage_cost, air_vs_land) and chose Garrison/Emplacement
+    // over Volley/Arrow Storm, Grape Shot over Crew Weapons/Shells, and Torpedo
+    // Bomber over Close Air Support/Long Range. Under the gene, military units
+    // follow high-impact Civ VI combat promotion trees while keeping defensive
+    // choices in Recovery. Opt-in; see `advanced/promotions_follow_combat_tree.rs`.
+    Gene { tag: "promotions-follow-combat-tree", field: "promotions_follow_combat_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_promotions_follow_combat_tree, disable: AdvancedAi::disable_promotions_follow_combat_tree },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see

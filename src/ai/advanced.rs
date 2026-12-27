@@ -8099,6 +8099,10 @@ pub struct AdvancedAi {
     /// city for its Spaceport steals from it at good odds instead of planting
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
+    /// `promotions-follow-combat-tree`: class- and tree-aware military
+    /// promotion valuation across Ranged, Siege, Cavalry, Melee, Naval, and
+    /// Air trees. See `advanced/promotions_follow_combat_tree.rs`. Off by default.
+    promotions_follow_combat_tree: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -9979,14 +9983,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10834,6 +10838,10 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `promotions-follow-combat-tree`: class- and tree-aware military promotion
+/// valuation across combat branches. See
+/// `advanced/promotions_follow_combat_tree.rs`.
+mod promotions_follow_combat_tree;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11855,6 +11863,7 @@ impl AdvancedAi {
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
+            promotions_follow_combat_tree: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -22705,6 +22714,9 @@ impl AdvancedAi {
     }
 
     fn promotion_value(&self, g: &Game, name: &str, strategy: GrandStrategy) -> f64 {
+        if let Some(value) = self.combat_tree_promotion_value(g, name, strategy) {
+            return value;
+        }
         let promotion = &g.rules.promotions[name];
         let mut value = promotion.tier as f64 * 4.0;
         let mut rock_selector_level = 0.0_f64;

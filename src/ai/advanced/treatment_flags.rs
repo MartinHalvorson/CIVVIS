@@ -931,6 +931,11 @@ impl AdvancedAi {
         /// A Spy waiting in a space racer's city steals from it at good odds.
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
+        /// Opt-in gene `promotions-follow-combat-tree`: class- and tree-aware
+        /// military promotion valuation (Volley/Arrow Storm, Crew Weapons/Shells,
+        /// Depredation, Urban Warfare, Close Air Support/Tactical Maintenance);
+        /// see `advanced/promotions_follow_combat_tree.rs`.
+        promotions_follow_combat_tree => enable_promotions_follow_combat_tree, disable_promotions_follow_combat_tree;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
