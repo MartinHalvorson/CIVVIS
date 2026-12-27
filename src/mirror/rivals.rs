@@ -135,9 +135,8 @@ pub(crate) fn apply_person_rivals(
 /// [`Game::seat_cheat_levels`], ours and the met rivals'. Without it a seat paid
 /// Deity's bonuses plans as if it made half of what it makes.
 ///
-/// A Prince AI receives a step of yields, like an older export with a
-/// reported level of zero. The lower three AI difficulties receive nothing.
-/// Record zero steps for all four so none inherits a higher table's bonuses.
+/// The two Prince choices and the lower three difficulties all have zero
+/// steps above Prince. Record those steps so none inherits a higher table.
 pub(crate) fn apply_cheat_levels(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -157,8 +156,14 @@ pub(crate) fn apply_cheat_levels(
         let difficulty = difficulty
             .filter(|n| (1..=8).contains(n))
             .or_else(|| (level == Some(0)).then_some(4));
-        if player.observed_bonus_difficulty != difficulty {
-            game.players[seat].observed_bonus_difficulty = difficulty;
+        // CivvisHotseatHandicap.lua:87,160,487. Both Prince options write
+        // difficulty 4. Only the one paid yields and XP also writes level 0.
+        // Keep an unpaid seat at level 4 through the zero steps below, with
+        // no Prince grant for ai_handicap_spec. Older level-only logs still
+        // identify a paid Prince through the fallback above.
+        let bonus = difficulty.filter(|&n| n != 4 || level.is_some());
+        if player.observed_bonus_difficulty != bonus {
+            game.players[seat].observed_bonus_difficulty = bonus;
         }
         if let Some(steps) = difficulty.map(|n| n.saturating_sub(4)).or(level) {
             levels.insert(seat, steps.min(top));

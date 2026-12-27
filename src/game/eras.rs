@@ -11,7 +11,7 @@
 //! The notes that award moments as things happen: a unit or formation
 //! created (`note_unit_created_moments`, `note_formation_moment`), a
 //! district, building or project completed, an underdog kill
-//! (`note_underdog_kill`), and the world-first moments that repeat
+//! (`note_kill_moment`), and the world-first moments that repeat
 //! (`repeatable_world_first_moment`). These moved verbatim out of the main
 //! `impl Game` block in `game.rs` later the same day.
 //!
@@ -30,18 +30,14 @@ impl Game {
     /// so every value reaching here can actually be cut at.
     ///
     /// Every civilization on the board is handed it: majors and city-states
-    /// alike get every technology and civic of an earlier era, and each of
-    /// their starting units is walked as far up its own upgrade chain as that
-    /// knowledge reaches. A world where the majors have rifles and the minors
-    /// have slings is not the setting anybody asked for, and neither is a
-    /// Modern-era start defended by Warriors. Barbarians are left alone
+    /// alike get every technology and civic of an earlier era, and the boosts
+    /// the shipped table gives for the era itself. Barbarians are left alone
     /// deliberately: their camps spawn against the world era, which this
     /// moves, so they arrive era-appropriate without being handed a start.
     ///
-    /// What this does not do is grant the extra Settlers, gold and finished
-    /// districts a shipped Advanced Start also hands out. Those are balance
-    /// dials; an era's worth of research is the part that decides what the
-    /// game *is*.
+    /// The units, buildings and terms of the era are `start_era`'s. An arena
+    /// has an army of its own instead, each unit of it walked as far up its
+    /// upgrade chain as that knowledge reaches.
     pub(super) fn open_in_start_era(&mut self) {
         if self.start_era == 0 {
             return;
@@ -86,6 +82,13 @@ impl Game {
             }
         }
         self.world_era = era;
+        if !self.map_script.is_battlefield() {
+            self.grant_start_boosts();
+            for city in self.cities.keys().copied().collect::<Vec<u32>>() {
+                self.put_up_start_buildings(city, crate::name!("city_center"));
+            }
+            return;
+        }
 
         // Re-spawn rather than rewrite: `spawn_unit` owns charges, religion
         // and the strongest-built counters, so a Musketman that arrives this
@@ -101,9 +104,9 @@ impl Game {
         // pool's Nth era, cycling, so both sides carry the identical mix and
         // every pooled era puts something real on the field. The count is
         // kept per side because the two armies are dealt one after the other
-        // and must come out the same. Everywhere else the pool is empty and
-        // nothing is capped.
-        let pool = if self.map_script.is_battlefield() && !self.map_script.is_scenario() {
+        // and must come out the same. A scenario's pool is empty and nothing is
+        // capped.
+        let pool = if !self.map_script.is_scenario() {
             self.tactics.era.pool_eras()
         } else {
             Vec::new()
@@ -170,16 +173,37 @@ impl Game {
             if self.players[founder].converted_cities.insert(*cid) {
                 self.dedication_trigger(founder, "city_converted", 1);
             }
-            let owner = self.cities[cid].owner;
-            if owner != founder && self.is_at_war(founder, owner) {
-                self.add_historic_moment(
-                    founder,
-                    "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR",
-                );
+            let City { owner, pos, .. } = self.cities[cid];
+            if self.is_at_war(founder, owner) && !self.players[owner].is_free_city {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_ENEMY_CITY_DURING_WAR";
+                self.once_for(founder, moment, format_args!("{},{}", pos.0, pos.1));
             }
-            if owner != founder && self.players[owner].holy_city == Some(*cid) {
-                self.add_historic_moment(founder, "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY");
+            let other_faith = (self.players.iter())
+                .find(|player| player.id != founder && player.holy_city == Some(*cid))
+                .map(|player| player.id);
+            if let Some(other) = other_faith {
+                let moment = "MOMENT_CITY_CHANGED_RELIGION_OTHER_HOLY_CITY";
+                self.once_for(founder, moment, format_args!("{other}"));
             }
+        }
+    }
+
+    /// A city is back with its founder (`610b78`, `6122e4`): once for each city.
+    pub(in crate::game) fn mark_homecoming(&mut self, cid: u32) {
+        let City {
+            original_owner,
+            pos,
+            ..
+        } = self.cities[&cid];
+        let moment = "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER";
+        self.once_for(original_owner, moment, format_args!("{},{}", pos.0, pos.1));
+    }
+
+    /// Award `moment` to `pid` unless they had it for the same `subject` before (`60f7e8`).
+    fn once_for(&mut self, pid: usize, moment: &str, subject: std::fmt::Arguments) {
+        let key = format!("historic_moment:{moment}:{subject}");
+        if self.players[pid].counters.insert(key, 1).is_none() {
+            self.add_historic_moment(pid, moment);
         }
     }
 
@@ -475,31 +499,17 @@ impl Game {
     /// `StartEras_XP2`. All 100 logged Online games begin with 5 Gold, half the
     /// Ancient era's 10.
     pub(super) fn pay_start_era(&mut self) {
-        /// `StartEras.Gold` and `.Faith`, Ancient to Information.
-        const GRANTS: [(u32, u32); 8] = [
-            (10, 0),
-            (110, 10),
-            (210, 20),
-            (250, 20),
-            (360, 400),
-            (485, 800),
-            (550, 1600),
-            (710, 2400),
-        ];
-        /// `StartEras_XP2.DiploVP`, for the same eras.
-        const VICTORY_POINTS: [i64; 8] = [0, 0, 0, 0, 4, 6, 10, 14];
         // An arena's two sides have the army it deals them and nothing else.
         if self.is_arena() {
             return;
         }
-        let opening = self.start_era.min(GRANTS.len() - 1);
-        let (gold, faith) = GRANTS[opening];
+        let era = self.opening_era();
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
             if player.is_major() {
-                player.gold += f64::from(speed.scale_whole(gold));
-                player.faith += f64::from(speed.scale_whole(faith));
-                player.dvp += VICTORY_POINTS[opening];
+                player.gold += f64::from(speed.scale_whole(era.gold));
+                player.faith += f64::from(speed.scale_whole(era.faith));
+                player.dvp += era.victory_points;
             }
         }
     }
@@ -827,19 +837,21 @@ impl Game {
         }
     }
 
-    /// Record a combat kill with the detail the Eureka triggers ask about:
-    /// what did the killing, what died, and whether it was a Barbarian.
-    pub(super) fn note_underdog_kill(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
-        if self.rules.units[attacker.kind].class != "military"
-            || self.rules.units[victim.kind].class != "military"
+    /// What a kill is worth to the history of who struck, one Moment at most (`61ff64`):
+    /// the first for a General or an Admiral, or a victim two levels up, or one in a
+    /// larger formation. Whoever kills in defence gets none.
+    pub(super) fn note_kill_moment(&mut self, pid: usize, attacker: &Unit, victim: &Unit) {
+        let is_soldier = |unit: &Unit| self.rules.units[unit.kind].class == "military";
+        if !is_soldier(attacker)
+            || !is_soldier(victim)
+            || self.note_great_person_assisted_kill(pid, attacker)
         {
             return;
         }
-        if attacker.formation < victim.formation {
-            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
-        }
-        if victim.promotions.len() >= attacker.promotions.len().saturating_add(2) {
+        if victim.level >= attacker.level + 2 {
             self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_PROMOTIONS");
+        } else if victim.formation > attacker.formation {
+            self.add_historic_moment(pid, "MOMENT_UNIT_KILLED_UNDERDOG_MILITARY_FORMATION");
         }
     }
 }

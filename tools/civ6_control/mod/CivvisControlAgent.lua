@@ -16541,6 +16541,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			visit.id = kVariants.SessionID;
 		end
 	end
+	trade.missionStatement(pid, other, kVariants);
 	-- The rival whose answer we are holding the turn for has spoken.
 	local hold = trade.turnHold;
 	if hold ~= nil and fromPlayer == hold.target then
@@ -17292,17 +17293,21 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				return NotificationManager.FindType(NotificationTypes.DIPLOMACY_SESSION, pid) ~= nil;
 			end, nil);
 		end
-		local diplo, total = {}, 0;
+		local diplo, notes, total = {}, {}, 0;
 		CivvisK.guard(function()
 			for _, id in pairs(NotificationManager.GetList(pid) or {}) do
 				total = total + 1;
 				local name = try(function() return NotificationManager.Find(pid, id):GetTypeName(); end, nil);
 				if type(name) == "string" and string.find(name, "DIPLO", 1, true) ~= nil then
 					diplo[#diplo + 1] = name;
+					notes[#notes + 1] = try(function()
+						return NotificationManager.Find(pid, id):GetMessage();
+					end, nil) or "?";
 				end
 			end
 		end);
 		probe.notifications, probe.diplomacy_notifications = total, diplo;
+		probe.diplomacy_messages = notes;
 		emit("deal_probe", probe);
 	end
 	return board;
@@ -18864,6 +18869,149 @@ CivvisTrade.standInHolds = function(turn)
 		pcall(function() LuaEvents.CivvisDealSession(hold.from, false, 0); end);
 	end
 	return false;
+end;
+
+-- ★★★★ HOTSEAT: A RIVAL'S DELEGATION OR EMBASSY WAITS AS A NOTIFICATION, AND
+-- NOTHING EVER OPENED IT. In a single-player game the rival's visit reaches the
+-- local player as an open session, the leader screen comes up and
+-- CivvisControlAutoClose.lua answers it with the shipped "accept" (#4742). In a
+-- hotseat the rival plays while no seat is local: DiplomacyManager.csv logs
+-- "SET_DELEGATION .. Processing Action From AI to Human", "Not for local adding
+-- to notification", "Notification sent; closing session", and the offer lapses
+-- unless its player opens the note. Filmed hotseat games of 2026-12-20..27: no
+-- rival's mission stood with any of 57 CIVVIS seats on any turn
+-- (`their_delegation`, `their_embassy`), while one rival sent the same seat a
+-- delegation at t70, 74, 83, 93, 98, 110 and 125 of one game. 52 of those 57
+-- seats had built the Diplomatic Quarter, which pays a Favor a turn for each
+-- foreign mission it hosts, and it paid none.
+--
+-- So the seat opens the note as its player does (the shipped panel's click,
+-- Base/Assets/UI/Panels/NotificationPanel.lua:1106 `Activate(true)`) and the
+-- same leader screen answers. Once a turn's own business is over, when the end
+-- turn is asked for (`CivvisQueue.requestEndTurn`), one note at a time, never
+-- while a session of ours is open. The end turn waits until the session is
+-- closed: `MISSION_ANSWER_SECONDS` for the screen, then the screen's own
+-- response from here (DiplomacyActionView.lua:530), and at
+-- `MISSION_LIMIT_SECONDS` the session is closed, whatever it says. Every
+-- sender is treated alike, and only a visit is opened: a deal's note belongs
+-- to the `deals` board. `OpenForeignMissions = false` turns it off.
+CivvisTrade.MISSION_NOTES = {
+	{ tag = "LOC_DIPLOMACY_SEND_DELEGATION_NOTIFICATION_MESSAGE_INITIAL", kind = "DIPLOMATIC_DELEGATION" },
+	{ tag = "LOC_DIPLOMACY_EMBASSY_NOTIFICATION_MESSAGE_INITIAL", kind = "RESIDENT_EMBASSY" },
+};
+CivvisTrade.MISSION_OPEN_SECONDS = 2;
+CivvisTrade.MISSION_ANSWER_SECONDS = 4;
+CivvisTrade.MISSION_LIMIT_SECONDS = 7;
+CivvisTrade.MISSIONS_A_TURN = 4;
+CivvisTrade.mission = { tried = {}, turn = nil, opened = 0, active = nil };
+-- The visit a DIPLOMACY_SESSION note announces, or nil. The message is the
+-- text key, or the text itself.
+CivvisTrade.missionKind = function(note)
+	if try(function() return note:GetTypeName(); end, nil) ~= "NOTIFICATION_DIPLOMACY_SESSION" then
+		return nil;
+	end
+	local message = try(function() return note:GetMessage(); end, nil);
+	if type(message) ~= "string" then return nil; end
+	for _, row in ipairs(CivvisTrade.MISSION_NOTES) do
+		if message == row.tag or message == try(function() return Locale.Lookup(row.tag); end, nil) then
+			return row.kind;
+		end
+	end
+	return nil;
+end;
+-- Does `other`'s mission of this kind stand in our capital?
+CivvisTrade.missionStands = function(pid, other, kind)
+	return try(function()
+		local theirs = Players[other]:GetDiplomacy();
+		if kind == "RESIDENT_EMBASSY" then return theirs:HasEmbassyAt(pid); end
+		return theirs:HasDelegationAt(pid);
+	end, nil);
+end;
+CivvisTrade.missionOver = function(pid, turn, active, how, now)
+	CivvisTrade.mission.active = nil;
+	emit("foreign_mission", { turn = turn, phase = "over", how = how, mission = active.kind,
+		note = active.note, from = active.from, session = active.session, answered = active.answered,
+		stands = active.from ~= nil and CivvisTrade.missionStands(pid, active.from, active.kind) or nil,
+		seconds = type(now) == "number" and math.floor((now - active.at) * 10 + 0.5) / 10 or nil });
+end;
+-- `CivvisOnDiplomacyStatement`: the visit we opened has reached its session.
+CivvisTrade.missionStatement = function(pid, other, kVariants)
+	local active = CivvisTrade.mission.active;
+	if active == nil or active.session ~= nil or type(kVariants) ~= "table"
+			or kVariants.SessionID == nil or kVariants.Initiator == pid then return; end
+	local kind = try(function() return DiplomacyManager.GetKeyName(kVariants.StatementType); end, nil);
+	if kind ~= active.kind then return; end
+	active.session, active.from = kVariants.SessionID, other;
+end;
+-- Is a visit we opened still being answered? Bounded by its own clock.
+CivvisTrade.missionPending = function(turn)
+	local active = CivvisTrade.mission.active;
+	if active == nil then return false; end
+	local pid = CivvisSeat.seat;
+	local now = CivvisClock.now();
+	if active.turn ~= turn or type(now) ~= "number" or now ~= now or now < active.at then
+		CivvisTrade.missionOver(pid, turn, active, "clock_or_turn", nil);
+		return false;
+	end
+	local age = now - active.at;
+	if active.session == nil then
+		if age < CivvisTrade.MISSION_OPEN_SECONDS then return true; end
+		CivvisTrade.missionOver(pid, turn, active, "never_opened", now);
+		return false;
+	end
+	local open = try(function() return DiplomacyManager.IsSessionIDOpen(active.session); end, nil);
+	if open == false then
+		CivvisTrade.missionOver(pid, turn, active, "closed", now);
+		return false;
+	end
+	if age >= CivvisTrade.MISSION_LIMIT_SECONDS then
+		pcall(function() DiplomacyManager.CloseSession(active.session); end);
+		CivvisTrade.missionOver(pid, turn, active, "limit", now);
+		return false;
+	end
+	if age >= CivvisTrade.MISSION_ANSWER_SECONDS and not active.answered
+			and CivvisTrade.missionStands(pid, active.from, active.kind) ~= true then
+		active.answered = CivvisK.attempt(function()
+			DiplomacyManager.AddResponse(active.session, pid, "POSITIVE");
+		end) == true;
+	end
+	return true;
+end;
+-- From `requestEndTurn`, with no deal of ours holding the turn: true while a
+-- visit is open, opening the next one as each closes.
+CivvisTrade.missionHolds = function(turn)
+	if cfg.Hotseat ~= true or CivvisSeat.seat == nil or cfg.CivvisDecides ~= true
+			or cfg.OpenForeignMissions == false then return false; end
+	if CivvisTrade.missionPending(turn) then return true; end
+	local st, pid = CivvisTrade.mission, CivvisSeat.seat;
+	if st.turn ~= turn then st.turn, st.opened = turn, 0; end
+	if st.opened >= CivvisTrade.MISSIONS_A_TURN then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or now ~= now or next(CivvisTrade.sessions) ~= nil then return false; end
+	if try(function() return DiplomacyManager.HasQueuedSession(pid); end, false) == true then return false; end
+	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, nil) or {}) do
+		if other ~= pid and try(function()
+			return DiplomacyManager.FindOpenSessionID(pid, other);
+		end, nil) ~= nil then return false; end
+	end
+	local found = nil;
+	CivvisK.guard(function()
+		for _, id in pairs(NotificationManager.GetList(pid) or {}) do
+			if not st.tried[id] and (found == nil or id > found.id) then
+				local note = NotificationManager.Find(pid, id);
+				local kind = note ~= nil and CivvisTrade.missionKind(note) or nil;
+				if kind ~= nil then found = { id = id, note = note, kind = kind }; end
+			end
+		end
+	end);
+	if found == nil then return false; end
+	st.tried[found.id], st.opened = true, st.opened + 1;
+	st.active = { turn = turn, at = now, note = found.id, kind = found.kind };
+	local activated = CivvisK.attempt(function() found.note:Activate(true); end) == true;
+	emit("foreign_mission", { turn = turn, phase = "opened", mission = found.kind, note = found.id,
+		activated = activated });
+	if not activated then st.active = nil; end
+	return activated;
 end;
 
 CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
@@ -36717,7 +36865,7 @@ end;
 -- deliberate and is left alone.
 CivvisTrade.answerOrphanSessions = function(turn)
 	local trade = CivvisTrade;
-	if trade.holdsEndTurn(turn) then return; end
+	if trade.holdsEndTurn(turn) or trade.missionPending(turn) then return; end
 	local w = CivvisQueue.endTurnWait;
 	local now = CivvisClock.now();
 	if w == nil or w.turn ~= turn or type(now) ~= "number" or type(w.first) ~= "number" then
@@ -37269,6 +37417,8 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 	end
 	-- Forced or not: the wedge needs only the turn to end under the reply.
 	if CivvisTrade.holdsEndTurn(turn) then return false; end
+	-- The turn's own business is over: rivals' visits are let in (hotseat).
+	if cfg.Hotseat == true and CivvisTrade.missionHolds(turn) then return false; end
 	-- The completion flag can clear repeatedly while the host rejects a turn.
 	-- Native t208 logged 7,843 unready requests, up to 70 in one second. Bound
 	-- retries across ALL callbacks, not just the divided game-core tick. The

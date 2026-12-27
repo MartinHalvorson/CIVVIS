@@ -40,11 +40,11 @@ impl AdvancedAi {
     /// the step is already the best tile. The callers hold the gene gates:
     /// `march-uses-its-moves` for the Stage, pre-war and reinforcement
     /// marches, `siege-members-use-their-moves` for Invest and Reduce.
-    pub(super) fn march_destination(
+    pub(super) fn march_destination<S: std::hash::BuildHasher>(
         &self,
         g: &Game,
         uid: u32,
-        goals: &HashSet<Pos>,
+        goals: &HashSet<Pos, S>,
         step: Pos,
         mut accept: impl FnMut(&Game, Pos, &[Pos]) -> bool,
     ) -> Option<Pos> {

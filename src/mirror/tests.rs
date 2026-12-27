@@ -12862,13 +12862,71 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
         let steps = n.saturating_sub(4) as f64;
         let yields = n.saturating_sub(3) as f64;
         let expected = (20.0 * yields, 8.0 * yields, steps);
-        let game = board("DIFFICULTY_DEITY", None, None, Some(n));
+        // The exact ai4 package leaves a paid level of zero. Difficulty 4
+        // alone is the Workshop's separate No bonuses option.
+        let level = (n == 4).then_some(0);
+        let game = board("DIFFICULTY_DEITY", level, level, Some(n));
         assert_eq!(paid(&game), [expected, expected, deity], "difficulty {n}");
         for seat in 0..2 {
             assert_eq!(crate::strategies::seat_level(&game, seat), Some(n));
             assert_eq!(game.handicap_xp_pct(seat), 10.0 * yields);
         }
         assert_eq!(crate::strategies::seat_level(&game, 2), Some(8));
+    }
+}
+
+#[test]
+fn unassisted_prince_and_paid_prince_keep_distinct_receipts_on_reload_and_refresh() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let rates = |game: &crate::game::Game, seat| {
+        let y = game.handicap_yield_pct(seat);
+        [
+            y.production,
+            y.gold,
+            y.science,
+            y.culture,
+            y.faith,
+            game.handicap_xp_pct(seat),
+            game.handicap_combat_strength(seat),
+        ]
+    };
+    let prince = [20.0, 20.0, 8.0, 8.0, 8.0, 10.0, 0.0];
+    let deity = [100.0, 100.0, 40.0, 40.0, 40.0, 50.0, 4.0];
+    for (difficulty, stock) in [("DIFFICULTY_PRINCE", prince), ("DIFFICULTY_DEITY", deity)] {
+        // CivvisHotseatHandicap.lua:87,160,487. The same `4` reaches the
+        // planner for both choices. A paid level is present only for ai4.
+        let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
+            "turn": 10, "bonus_difficulty": 4,
+            "rivals": [{"player": 3, "bonus_difficulty": 4}, {"player": 4}]
+        }))
+        .unwrap();
+        state.seat.computer = true;
+        state.seat.difficulty = difficulty.into();
+        let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+        let check = |game: &crate::game::Game, expected| {
+            for seat in [0, 1] {
+                assert_eq!(rates(game, seat), expected, "seat {seat}, {difficulty}");
+                assert_eq!(crate::strategies::seat_level(game, seat), Some(4));
+            }
+            assert_eq!(rates(game, 2), stock);
+        };
+        check(&live.game, [0.0; 7]);
+        for level in [Some(0), None] {
+            state.turn += 1;
+            state.cheat_level = level;
+            state.rivals[0].cheat_level = level;
+            live.sync(&snapshot, &state, 0);
+            let expected = if level.is_some() { prince } else { [0.0; 7] };
+            check(&live.game, expected);
+            let saved = serde_json::to_vec(&live.game).unwrap();
+            check(&serde_json::from_slice(&saved).unwrap(), expected);
+        }
     }
 }
 

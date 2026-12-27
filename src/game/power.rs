@@ -8,6 +8,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::emissions::Burner;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -78,13 +79,6 @@ impl Game {
                 })
             })
             .collect()
-    }
-
-    /// What a unit of fuel emits beside Standard speed. Online, where a build
-    /// costs half, counts double: one coal reads 6.56 points on the host's
-    /// climate screen, twice 4 Power at 820.
-    pub(super) fn emissions_factor(&self) -> f64 {
-        100.0 / f64::from(self.game_speed.cost_percent())
     }
 
     pub fn city_power_demand(&self, city: &City) -> f64 {
@@ -378,10 +372,8 @@ impl Game {
             }
         }
 
-        let emissions = self.emissions_factor();
-        let mut emitted = 0.0;
         let mut total_consumed = 0.0;
-        for (&consumed, (resource, _, power, co2_per_power, _)) in burnt.iter().zip(&fuel_specs) {
+        for (&consumed, (resource, ..)) in burnt.iter().zip(&fuel_specs) {
             if consumed <= 0.0 {
                 continue;
             }
@@ -394,10 +386,9 @@ impl Game {
                 .entry(resource.to_string())
                 .or_insert(0.0) += consumed;
             total_consumed += consumed;
-            emitted += consumed * power * co2_per_power * emissions;
+            self.give_off_carbon(pid, Name::new(resource), consumed, Burner::Plant);
         }
 
-        self.players[pid].co2_emissions += emitted;
         let first_for_civ = self.players[pid]
             .counters
             .get("first_resource_power")
