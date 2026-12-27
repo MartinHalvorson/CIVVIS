@@ -560,6 +560,9 @@ impl AdvancedAi {
         /// Opt-in gene `envoys-price-suzerain-and-industrial-payoffs`; see
         /// `advanced/envoys_price_suzerain_and_industrial_payoffs.rs`.
         envoys_price_suzerain_and_industrial_payoffs => enable_envoys_price_suzerain_and_industrial_payoffs, disable_envoys_price_suzerain_and_industrial_payoffs;
+        /// Opt-in gene `faith-buys-valletta-jesuit-and-moksha`; see
+        /// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`.
+        faith_buys_valletta_jesuit_and_moksha => enable_faith_buys_valletta_jesuit_and_moksha, disable_faith_buys_valletta_jesuit_and_moksha;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

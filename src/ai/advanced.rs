@@ -9842,6 +9842,9 @@ mod launched_racer;
 mod leave_the_fallout;
 
 mod city_memory;
+/// `faith-buys-valletta-jesuit-and-moksha`: see
+/// `advanced/faith_buys_valletta_jesuit_and_moksha.rs`.
+mod faith_buys_valletta_jesuit_and_moksha;
 /// `faith-strike-wipes-the-spreaders`: see `advanced/faith_strike.rs`.
 mod faith_strike;
 /// `faith-war-at-match-point`: see `advanced/faith_war_at_match_point.rs`.
@@ -17103,6 +17106,8 @@ impl AdvancedAi {
     /// should convert that otherwise stranded treasury into defenders once
     /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
+        // `faith-buys-valletta-jesuit-and-moksha`: exact no-op while off.
+        self.faith_buy_valletta_jesuit_and_moksha(g, pid, plan);
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
         if !matches!(

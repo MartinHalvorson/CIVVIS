@@ -4441,6 +4441,13 @@ pub const GENES: &[Gene] = &[
     // League double-first-envoy efficiency. Opt-in; see
     // `advanced/envoys_price_suzerain_and_industrial_payoffs.rs`.
     Gene { tag: "envoys-price-suzerain-and-industrial-payoffs", field: "envoys_price_suzerain_and_industrial_payoffs", kind: Kind::OptIn, enable: AdvancedAi::enable_envoys_price_suzerain_and_industrial_payoffs, disable: AdvancedAi::disable_envoys_price_suzerain_and_industrial_payoffs },
+    // `faith-buys-valletta-jesuit-and-moksha`: spends surplus Faith above
+    // victory reserves on Moksha `divine_architect` districts (including
+    // instant Spaceports), Valletta Flood Barriers / Housing-capped Granaries /
+    // Water Mills / urgent Walls, and powered Jesuit Education / Worship
+    // buildings. Opt-in; see
+    // `advanced/faith_buys_valletta_jesuit_and_moksha.rs`.
+    Gene { tag: "faith-buys-valletta-jesuit-and-moksha", field: "faith_buys_valletta_jesuit_and_moksha", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_buys_valletta_jesuit_and_moksha, disable: AdvancedAi::disable_faith_buys_valletta_jesuit_and_moksha },
     // ---- append: g-k ------------------------------------------------
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
