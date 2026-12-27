@@ -4764,6 +4764,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `royal-society-scales-multi-pad-crew`: pre-train and buy Royal Society
+    // launch Builders while a Spaceport finishes within 8 turns, scale target
+    // Builder charges up to 24 for parallel Spaceports, and train up to two
+    // nearby support cities simultaneously. See
+    // `advanced/royal_society_feeds_the_launch.rs`.
+    Gene { tag: "royal-society-scales-multi-pad-crew", field: "royal_society_scales_multi_pad_crew", kind: Kind::OptIn, enable: AdvancedAi::enable_royal_society_scales_multi_pad_crew, disable: AdvancedAi::disable_royal_society_scales_multi_pad_crew },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
