@@ -99,7 +99,13 @@ class EmbeddedController(unittest.TestCase):
 
     @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
     def test_generated_mark_and_seats(self):
+        for enabled in (False, True):
+            with self.subTest(live_rules=enabled):
+                self.check_generated_seats(enabled)
+
+    def check_generated_seats(self, enabled):
         lua = LuaRuntime()
+        lua.globals().extra = enabled
         lua.globals().files = lua.table_from(self.files)
         lua.execute(r"""
             local X, loaded, opened = {}, 0, 0
@@ -113,7 +119,10 @@ class EmbeddedController(unittest.TestCase):
             local events = setmetatable({CivvisSoloPlannerReady=invitation}, {__index=function() return event end})
             local game = {
                 IsAnyMultiplayer=function() return false end,
-                GetValue=function() return "site" end,
+                GetValue=function(key)
+                    if key == "CIVVIS_LIVE_RULES" then return extra end
+                    return "site"
+                end,
             }
             local function seat(id)
                 return {IsParticipant=function() return id <= 2 end,
@@ -135,7 +144,8 @@ class EmbeddedController(unittest.TestCase):
                         loaded = loaded + 1
                         env.CivvisPlanner = {version=1, new=function(id)
                             return {decide=function(_, input)
-                                assert(id == 1 and input:match("workshop:foundry"))
+                                local plan = extra and "production" or "workshop:foundry"
+                                assert(id == 1 and input:find('"plan":"' .. plan .. '"', 1, true))
                                 return "4\t0\t1\nunit\t8\tMOVE_TO\t4\t7\n"
                             end}
                         end}
@@ -190,7 +200,7 @@ class EmbeddedController(unittest.TestCase):
                 Add=function(f) listeners[#listeners+1]=f end,
                 Remove=quiet -- exercise stale listeners after a reload
             }, {__call=function() for _,f in ipairs(listeners) do f() end end})
-            local function game(mode, age, expected, planners, missing, expired)
+            local function game(mode, age, expected, planners, missing, expired, shared)
                 local events, slots, majors, contexts, bodies, includes = {}, {}, {}, {}, {}, 0
                 local active, callbacks, announced, received = -1, {}, nil, {}
                 local function loaded()
@@ -209,7 +219,7 @@ class EmbeddedController(unittest.TestCase):
                 local function context(id)
                     local cfg={RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p"..id,
                         SoloSeat=id~=0, Hotseat=id~=0, HotseatSeat=id, HotseatSeats={1,2,4,5},
-                        SoloNamed=true, SoloRoster=true}
+                        SoloNamed=true, SoloRoster=true, SoloSharedDeal=(id==0 and shared)}
                     local env={
                         CivvisControlConfig=cfg, CivvisStatic={attach=function() return true end},
                         DB={Query=function() return {{age=expired==id and active==0 and 60 or age}} end}, ExposedMembers=X,
@@ -253,6 +263,9 @@ class EmbeddedController(unittest.TestCase):
                 active=0
                 loaded(); loaded(); invited()
                 assert(not X.CivvisSoloSplitWanted)
+                if shared and age==1 and not missing and not expired and (mode=="split" or mode=="mixed") then
+                    assert(X.CivvisSoloApp and X.CivvisSoloApp.others==(mode=="split" and ",2,5," or ","))
+                else assert(not X.CivvisSoloApp,mode) end
                 assert(includes==planners, mode)
                 assert(table.concat(bodies,",")==expected,mode.." opened "..table.concat(bodies,","))
                 if mode=="split" then
@@ -268,20 +281,22 @@ class EmbeddedController(unittest.TestCase):
                         assert(not seat.fellow(0) and not seat.fellow(2) and not seat.fellow(5))
                         if age==1 then
                             assert(table.concat(received,",")==expected, "app heard the wrong bodies")
-                            assert(announced:find('"seats":[1,4],"lineup":"site"',1,true))
+                            local name = shared and "split" or "site"
+                            assert(announced:find('"seats":[1,4],"lineup":"'..name..'"',1,true))
                         else assert(not announced) end
                     end
                 end
                 for _,c in pairs(contexts) do if c.ContextPtr.stop then c.ContextPtr.stop() end end
+                assert(not X.CivvisSoloApp)
             end
             game("split",1,"1,4",0)
-            game("split",1,"1,4",0,4)
-            game("split",1,"1",0,nil,4)
-            game("split",60,"1,4",1)
-            game("split",1,"1,4",0)
-            game("mixed",1,"1,2,4,5",0)
-            game("firaxis",1,"",0)
-            game("mp",1,"",0)
+            game("split",1,"1,4",0,4,nil,true)
+            game("split",1,"1",0,nil,4,true)
+            game("split",60,"1,4",1,nil,nil,true)
+            game("split",1,"1,4",0,nil,nil,true)
+            game("mixed",1,"1,2,4,5",0,nil,nil,true)
+            game("firaxis",1,"",0,nil,nil,true)
+            game("mp",1,"",0,nil,nil,true)
             game("firaxis",60,"",0)
             game("mp",60,"",0)
         """)

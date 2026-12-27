@@ -412,6 +412,20 @@ impl AdvancedAi {
             .sum()
     }
 
+    /// The mirror and a simulated seat's view both hide the rival's tree.
+    /// An absent count gives neither side an edge. Only a full simulation
+    /// without public observations uses the research sets directly.
+    pub(super) fn campaign_tech_lead(g: &Game, pid: usize, rival: usize) -> i64 {
+        let theirs = if g.observed_public_empire_stats.is_empty() && g.host_observed.is_empty() {
+            g.players.get(rival).map(|player| player.techs.len())
+        } else {
+            g.observed_public_empire_stats
+                .get(&rival)
+                .and_then(|stats| stats.techs)
+        };
+        theirs.map_or(0, |count| g.players[pid].techs.len() as i64 - count as i64)
+    }
+
     /// A neighbour on public facts: `None` for ourselves, the dead, minors,
     /// barbarians, a major we have not met and are not at war with, one the
     /// campaign may not legally target, and one with no cities.
@@ -442,11 +456,10 @@ impl AdvancedAi {
             })
             .min()?;
         let power_ratio = g.military_power(pid) / g.military_power(rival).max(1.0);
-        let tech_lead = g.players[pid].techs.len() as i64 - player.techs.len() as i64;
         Some(NeighbourAppraisal {
             rival,
             power_ratio,
-            tech_lead,
+            tech_lead: Self::campaign_tech_lead(g, pid, rival),
             distance,
         })
     }
@@ -1472,6 +1485,61 @@ mod tests {
         {
             game.players[pid].techs.insert(tech);
         }
+    }
+
+    /// In the Aquileia trial India and Rome had eleven technologies each
+    /// on turn 41. Rome's redacted tree earned India a spurious +11 lead.
+    #[test]
+    fn campaign_and_siege_read_the_public_rival_count() {
+        let mut game = flat_board(80_331, &[(6, 10), (18, 10)]);
+        give_techs(&mut game, 0, 9);
+        game.players[0].techs.insert(name!("currency"));
+        game.players[0].techs.insert(name!("horseback_riding"));
+        assert_eq!(game.players[0].techs.len(), 11);
+        assert!(game.players[1].techs.is_empty());
+        let city = game.player_city_ids(1)[0];
+        let ai = AdvancedAi::new();
+        let report = |game: &mut Game, count| {
+            std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
+                .entry(1)
+                .or_default()
+                .techs = count;
+        };
+        let lead = |game: &Game| ai.appraise_neighbour(game, 0, 1).unwrap().tech_lead;
+        game.host_observed = std::sync::Arc::new([game.cities[&city].pos].into());
+        assert_eq!(lead(&game), 0, "no public row for this rival yet");
+        report(&mut game, Some(11));
+        assert_eq!(lead(&game), 0);
+        let tied = ai.siege_requirement(&game, 0, city);
+        report(&mut game, Some(15));
+        assert_eq!(lead(&game), -4);
+        let behind = ai.siege_requirement(&game, 0, city);
+        assert!(behind.strength > tied.strength);
+        report(&mut game, None);
+        assert_eq!(lead(&game), 0, "no evidence for a technology edge");
+        report(&mut game, Some(0));
+        assert_eq!(lead(&game), 11, "a reported zero is evidence");
+
+        // The siege board also prices opponents outside the major campaign.
+        game.players[1].is_minor = true;
+        assert!(ai.appraise_neighbour(&game, 0, 1).is_none());
+        report(&mut game, Some(15));
+        assert_eq!(ai.siege_requirement(&game, 0, city), behind);
+        report(&mut game, None);
+        assert_eq!(ai.siege_requirement(&game, 0, city), tied);
+    }
+
+    #[test]
+    fn simulation_appraises_the_same_tech_gap_before_and_after_redaction() {
+        let mut game = flat_board(80_331, &[(6, 10), (10, 10)]);
+        give_techs(&mut game, 0, 6);
+        give_techs(&mut game, 1, 10);
+        game.spawn_test_unit("scout", 0, (9, 10));
+        let ai = AdvancedAi::new();
+        assert_eq!(ai.appraise_neighbour(&game, 0, 1).unwrap().tech_lead, -4);
+        let view = game.player_decision_view(0);
+        assert!(view.players[1].techs.is_empty());
+        assert_eq!(ai.appraise_neighbour(&view, 0, 1).unwrap().tech_lead, -4);
     }
 
     /// Units of `kind` for `pid` on the free tiles two out from `around`.

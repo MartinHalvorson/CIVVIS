@@ -118,6 +118,14 @@ fn play_turn<'a>(
     turn.continue_exchanges();
     turn.withhold_refused();
     turn.hold_unready_work(work.bound_work);
+    let held = air_assault::hold_breach_walk(
+        &mut turn.orders,
+        turn.ai,
+        turn.mirror,
+        turn.state,
+        &turn.memory.host_order_refusals,
+    );
+    turn.note("deferred_air_breach_steps", held);
     turn.record_moves(&walks);
     let peace_waits = turn.limit_the_batch();
 
@@ -242,7 +250,7 @@ impl<'a> Turn<'a> {
                 asked: ours.clone(),
             });
 
-        let mut planned = game.clone();
+        let mut planned = game.clone_for_live_orders();
         // A hostile seen as the frame opened stays known while our own units walk out
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
@@ -1254,7 +1262,7 @@ impl Turn<'_> {
     fn hotseat_deals(&mut self, buys_material: bool) -> bool {
         let state = self.state;
         // The mod refuses an ask for equal terms from a human seat unsent.
-        let dropped = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
+        let (dropped, passage_sales) = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
         self.note("human_seat_asks_dropped", dropped);
         let answers = self.ai.own_price_answers_the_deal_enabled();
         let proposes = self.ai.own_price_proposes_the_deal_enabled();
@@ -1281,7 +1289,12 @@ impl Turn<'_> {
         let mut deals = replies.orders;
         self.notes.extend(replies.notes);
         if proposes && !replies.invitation {
-            if let Some((order, note)) = hotseat_deals::propose_order(state, target, refusals) {
+            if !answers {
+                solo_passage::replies(mirror, state, &mut deals);
+            }
+            if let Some((order, note)) =
+                hotseat_deals::propose_order(state, target, refusals, &passage_sales)
+            {
                 deals.push(order);
                 self.notes.push(note);
             }

@@ -552,7 +552,15 @@ pub(super) const UNVERIFIABLE_UNIT_VERBS: &[(&str, &str)] = &[
     ),
     (
         "CONTRIBUTE_DISTRICT",
-        "no per-command district-production attribution; interleaved builds can also change the available Builder charges",
+        "no per-command district-production attribution; interleaved builds can also change the available charges",
+    ),
+    (
+        "CONTRIBUTE_BUILDING",
+        "no per-command building-production attribution; losing an Engineer charge alone does not prove a barrier contribution",
+    ),
+    (
+        "CONTRIBUTE_WONDER",
+        "no per-command Wonder-production attribution; a Builder charge can also be spent on improvements",
     ),
     (
         "SKIP_TURN",

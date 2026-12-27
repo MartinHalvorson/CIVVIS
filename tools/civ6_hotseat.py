@@ -163,7 +163,7 @@ from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
-from civ6_control.orders import reset_orders_db  # noqa: E402
+from civ6_control.orders import mod_path, reset_orders_db  # noqa: E402
 
 RUN_ROOT = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
                 or Path.home() / "civvis-civ6-runs" / "hotseat")
@@ -677,23 +677,6 @@ def victory_switch_key(victory: str) -> str:
 
 def default_max_turns(speed: str) -> int:
     return SPEED_TURNS.get(speed, 500)
-
-
-def mod_path(path: Path | str, *, windows: bool | None = None) -> str:
-    """A path as the mod will put it into SQL (`OrdersDb`, its ATTACH target).
-
-    ⚠ The mod's `sqlSafe` (CivvisControlAgent.lua) strips every apostrophe and
-    every backslash, so a Windows path would reach ATTACH as
-    `C:Usersnamecivvis-civ6-runs...` and the mod would open some other file.
-    Windows and SQLite both accept forward slashes (including paths with spaces
-    such as `C:/Temp/civvis runs/orders.sqlite`, quoted inside `ATTACH DATABASE
-    '...' AS civvis`), so on Windows every backslash becomes a forward slash;
-    elsewhere it is `str(path)`, as it always was. A path holding an apostrophe
-    cannot be attached on any system (`orders_db_path_error`, `doctor`).
-    """
-    on_win = (os.name == "nt") if windows is None else windows
-    raw = str(path)
-    return raw.replace("\\", "/") if on_win else raw
 
 
 def orders_db_path_error(path: Path | str, *, windows: bool | None = None) -> str | None:

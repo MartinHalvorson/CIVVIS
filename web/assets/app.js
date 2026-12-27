@@ -6662,7 +6662,7 @@ function updateMachineMetricsDisplay() {
   const memoryNear = memory !== null && !memoryOver && memory >= displayResourceCaps.memory * .85;
   panel.classList.toggle("is-unavailable", machineMetrics.status === "unavailable");
   updateDisplayLoadGuidance(cpuOver || cpuNear, memoryOver || memoryNear);
-  const words = machineMetrics.status === "sampling" ? "Sampling the machine serving this viewer…"
+  const words = machineMetrics.status === "sampling" ? "Reading the load of the computer running CIVVIS…"
     : machineMetrics.status === "unavailable" ? "Machine telemetry is unavailable here. Use the display choices below manually."
     : cpuOver && memoryOver ? "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below."
     : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
@@ -13908,7 +13908,7 @@ function drawCityNameplate(c, x, y, S) {
     const mx = bx + tw + (minorPlate ? 8 : 10.5);
     const my = by + bannerHeight / 2, mr = minorPlate ? 8.5 : 11;
     if (counted) {
-      const turns = turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0);
+      const turns = buildTurns(c);
       bannerTurns(turns === Infinity ? "–" : String(turns), mx, my + mr + 7, "#f0b070");
     }
     cx.fillStyle = "#1c2418f2";
@@ -30175,9 +30175,9 @@ function drawCivTop() {
     (envoys > 0
       ? `<div class="civtop-meter" title="Envoys waiting to be sent to a city-state">` +
         `<span class="civtop-icon">◈</span><b>${envoys}</b></div>` : "") +
-    (favor > 0
-      ? `<div class="civtop-meter" title="Diplomatic Favor — the currency of the World Congress">` +
-        `<span class="civtop-icon">⚖</span><b>${favor}</b></div>` : "");
+    (favor > 0 || me.favor_per_turn
+      ? `<div class="civtop-meter" title="Diplomatic Favor — ${favor} saved, ${soloRate(me.favor_per_turn)} per turn. You vote in the World Congress with it">` +
+        `<span class="civtop-icon">⚖</span><b>${favor}</b><span>${soloRate(me.favor_per_turn)}</span></div>` : "");
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
@@ -30501,11 +30501,8 @@ function empireCities() {
     .map(city => {
       const yields = city.yields || {};
       const governor = cityGovernor(city);
-      const perTurn = yields.production || 0;
-      const current = (city.queue || [])[0];
-      const cost = city.queue_cost || (current ? itemCost(current) : 0);
-      const left = current && perTurn > 0
-        ? Math.max(1, Math.ceil((cost - (city.production || 0)) / perTurn)) : null;
+      const current = (city.queue || [])[0], turns = current ? buildTurns(city) : Infinity;
+      const left = turns === Infinity ? null : turns;
       const trouble = [];
       if (city.hp !== undefined && city.hp < 200) trouble.push("under attack");
       if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
@@ -30710,6 +30707,13 @@ function empireGreatPeople() {
     const points = Math.round((me.gpp || {})[kind] || 0);
     const claimed = (me.gp_claimed || {})[kind] || 0;
     const offer = offered[kind];
+    // Nobody of this kind is left for this empire: its points pay Faith.
+    if ((me.gpp_as_faith || []).includes(kind) && !recruit.has(kind)) return empireCard({
+      title: `Great ${titleCase(kind)}`, kind: "No more to recruit",
+      note: `<div class="empire-meter">You have recruited <b>${claimed}</b></div>` +
+        `${escapeAttr(((offer || {}).blocked || "every one in the game has been recruited").replace(/^./, c => c.toUpperCase()))}. ` +
+        `Your points toward one, <b>+${Math.round(((me.gpp_per_turn || {})[kind] || 0) * 10) / 10}</b> a turn, now come in as Faith.`,
+    });
     const offers = patronise.filter(a => a.kind === kind).map(a => {
       const currency = a.currency || "gold";
       const price = offer ? offer[currency] : null;
@@ -30722,7 +30726,7 @@ function empireGreatPeople() {
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
         ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
@@ -30749,6 +30753,14 @@ function empireGreatPeople() {
 // What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
 // Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
 const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
+// The points a kind of Great Person brings in, and the turns until the next
+// one at that pace: whoever has the points first gets them.
+function greatPersonPace(kind, offer) {
+  const pace = Number((state.me.gpp_per_turn || {})[kind]) || 0, left = offer ? offer.points - ((state.me.gpp || {})[kind] || 0) : 0;
+  if (!pace) return "";
+  const turns = Math.ceil(left / pace);
+  return `, <b>+${Math.round(pace * 10) / 10}</b> a turn` + (left > 0 ? ` (${turns} turn${turns === 1 ? "" : "s"}, if no one is faster)` : "");
+}
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -30859,7 +30871,9 @@ function empireTrade() {
     });
   });
   const corporations = legalFor("found_corporation").map(a => empireCard({
-    title: `Corporation at ${a.pos.join(",")}`, kind: "Corporation",
+    title: [titleCase((TMAP.get(key(a.pos)) || {}).resource || "Corporation"),
+      (state.cities.find(city => (city.owned_tiles || []).some(tile => key(tile) === key(a.pos))) || {}).name].filter(Boolean).join(" near "),
+    kind: "New Corporation",
     note: "Turn a worked luxury into a manufactured product.",
     actions: [empireAct(a, "Found", "primary")],
   }));
@@ -31649,7 +31663,7 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
-function itemNote(item) {
+function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
     const spec = RULES.units[item.unit];
@@ -31660,14 +31674,19 @@ function itemNote(item) {
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
     if (spec.charges) parts.push(`${spec.charges} charges`);
-    if (spec.requires_resource) parts.push(`needs ${titleCase(spec.requires_resource)}`);
+    // What it takes to train, as this city is asked for it, and to keep.
+    const resource = titleCase(spec.requires_resource || "");
+    if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
+    if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
+    if (spec.resource_maintenance) parts.push(`burns ${spec.resource_maintenance} ${resource} a turn`);
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
-    return words.join(" · ");
+    const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
+    return words.concat(resource && takes ? [`takes ${Math.round(takes)} ${resource}`] : []).join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -31682,6 +31701,8 @@ function itemNote(item) {
     if (count) parts.push(`${count} ${kind === "any" ? "Great Work" : titleCase(kind)} slot` +
       `${count === 1 ? "" : "s"}`);
   }
+  // What else it does, in the Civilopedia's words.
+  parts.push(...((RULES.build_words || {})[item.building || item.wonder || item.district] || []).map(escapeAttr));
   if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
   return parts.join(" · ");
 }
@@ -31690,6 +31711,19 @@ function turnsFor(cost, perTurn, banked = 0) {
   const left = Math.max(0, cost - banked);
   if (left <= 0) return 1;
   return perTurn > 0 ? Math.ceil(left / perTurn) : Infinity;
+}
+// Turns until the city finishes what it is building, with what speeds that build.
+function buildTurns(city) {
+  return turnsFor(city.queue_cost || itemCost(city.queue[0]), ((city.yields || {}).production || 0) * (city.queue_speed ?? 1), city.production || 0);
+}
+// The same of an order on offer, with what is already done of it; and why.
+function orderTurns(action, perTurn) {
+  return turnsFor(orderCost(action), perTurn * (action.speed ?? 1), action.done || 0);
+}
+function orderWords(action) {
+  const more = Math.round(((action.speed ?? 1) - 1) * 100);
+  return (more ? `. ${more > 0 ? "+" : "−"}${Math.abs(more)}% Production toward it here` : "") +
+    (action.done ? `. ${Math.round(action.done)} Production already in it` : "");
 }
 // ------------------------------------------------------ the production queue
 // Civilization VI lets a city be told what to build after what it is
@@ -31915,7 +31949,7 @@ function drawCityScreen() {
     `<div class="city-fact"><span class="small">${label}</span><b>${value}</b></div>`;
   const growth = cityGrowth(city);
   const queueCost = current ? city.queue_cost || itemCost(current) : 0;
-  const queueTurns = current ? turnsFor(queueCost, perTurn, banked) : null;
+  const queueTurns = current ? buildTurns(city) : null;
   let dossier =
     `<div class="city-yields">${CIV6_YIELD_ICON_KINDS.map(yieldChip).join("")}</div>` +
     (cityFocusNote && cityFocusNote.city === city.id && cityFocusNote.turn === state.turn
@@ -32112,7 +32146,7 @@ function drawCityScreen() {
         const itemId = JSON.stringify(itemKey(entry.item));
         const name = escapeAttr(itemPlainName(entry.item));
         const glyph = entry.item.unit ? "⚔" : prodGlyph(entry.item);
-        const note = itemNote(entry.item);
+        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0])?.takes);
         if (purchasing) {
           const offers = entry.buys.filter(action => paidIn(action) === cityBuildTab);
           // A district is bought onto a tile, and which tile is chosen where
@@ -32131,7 +32165,7 @@ function drawCityScreen() {
         }
         const cost = orderCost(entry.sites[0]);
         const isCurrent = itemKey(entry.item) === currentKey;
-        const turns = turnsFor(cost, perTurn, isCurrent ? banked : 0);
+        const turns = orderTurns(entry.sites[0], perTurn);
         // One site: a plain order. Several: the choice is made on the map,
         // because where a district goes decides what it is worth.
         const several = entry.sites.length > 1;
@@ -32143,8 +32177,7 @@ function drawCityScreen() {
           onclick: several ? `pickSiteFromCity(event,${city.id},${itemId})`
             : `orderFromCity(event,${JSON.stringify(entry.sites[0])})`,
           title: several ? "See where it could go and what each tile would give"
-            : isCurrent ? "Already in production"
-            : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`});
+            : (isCurrent ? "Already in production" : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`) + orderWords(entry.sites[0])});
       }).join("") + `</div></div>`;
   }
   if (!listed) {
@@ -32257,65 +32290,65 @@ function drawUbar() {
   let h = unitPlaque(u, {linked, escortName}) + (noCity && `<div class="ubar-deed">${escapeAttr(noCity)}</div>`);
   // One button each, and the map asks where to: a drop has hundreds of tiles.
   for (const [mode, name] of [["paradrop", "✈ Paradrop"], ["jump", "⤴ Jump"], ["airlift", "✈ Airlift"]])
-    if (flightOrders(mode).length) h += `<button onclick='setInterfaceMode("${mode}")'>${name}</button>`;
+    if (flightOrders(mode).length) h += `<button title="Then click on the map where to land" onclick='setInterfaceMode("${mode}")'>${name}</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
-      h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
-      h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${titleCase(a.improvement)}</button>`;
     if (a.type === "improve_beside")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ ${titleCase(a.improvement)} on the next tile, ${targetWords(a.pos)}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
     }
     if (a.type === "perform_concert")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>♫ Perform concert</button>`;
     if (a.type === "retire_great_person")
       h += `<button class="primary" title="${escapeAttr(greatPersonWords(u.person).join("\n"))}" onclick='send(${JSON.stringify(a)})'>★ Retire ${escapeAttr(greatPersonName(u.person))} here</button>`;
     if (a.type === "pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
     if (a.type === "clear_contamination")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid: ${targetWords(a.target)}</button>`;
     if (a.type === "air_rebase")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Rebase to ${targetWords(a.to)}</button>`;
     if (a.type === "air_strike")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air strike: ${targetWords(a.target)}</button>`;
     if (a.type === "air_pillage")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air pillage: ${targetWords(a.target)}</button>`;
     if (a.type === "priority_target")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⌖ Priority target: ${targetWords(a.target)}</button>`;
     if (a.type === "air_patrol")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✈ Air patrol</button>`;
     if (a.type === "swap") {
       const peer = state.units.find(candidate => candidate.id === a.other);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⇄ Swap with ${peer ? titleCase(peer.type) : `#${a.other}`}</button>`;
     }
     if (a.type === "build_railroad")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Build railroad</button>`;
     if (a.type === "contribute_district") {
       const city = state.cities.find(candidate => candidate.id === a.city);
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚒ Contribute to ${city ? city.name : "city"}</button>`;
     }
     if (a.type === "disband_unit")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✖ Disband</button>`;
     if (a.type === "fortify")
       h += `<button title="Dig in: stronger in defence until it moves (F)" onclick='send({type:"fortify",unit:${u.id}})'>⛨ Fortify</button>`;
     if (a.type === "upgrade_unit")
-      h += `<button class="primary" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send({type:"upgrade_unit",unit:${u.id}})'>⬆ Upgrade to ${titleCase(u.upgrade.to)} (${Math.round(u.upgrade.gold)} gold)</button>`;
     if (a.type === "promote") {
       const note = RULES.promotions && RULES.promotions[a.promotion] ? RULES.promotions[a.promotion].note : "";
       h += `<button title="${note}" onclick='send(${JSON.stringify(a)})'>⬆ Promote: ${titleCase(a.promotion)}</button>`;
     }
     if (a.type === "upgrade")
-      h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
+      h += `<button class="primary" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⬆ Upgrade to ${titleCase(a.to)}</button>`;
     if (a.type === "combine_units")
-      h += `<button onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Form ${formationName(u.type, u.formation === 1 ? 2 : 1)} with the ${titleCase(u.type)} beside it</button>`;
     if (a.type === "link_units") {
       const peerId = a.unit === u.id ? a.with : a.unit;
       const peer = state.units.find(candidate => candidate.id === peerId);
@@ -32325,23 +32358,23 @@ function drawUbar() {
     if (a.type === "unlink_units")
       h += `<button title="Let each unit move independently" onclick='send(${JSON.stringify(a)})'>⛓ Unform escort${escortName ? ` with ${escortName}` : ""}</button>`;
     if (a.type === "spread")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Spread religion</button>`;
     if (a.type === "theological_attack")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Theological attack: ${targetWords(a.target)}</button>`;
     if (a.type === "condemn_heretic")
-      h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
+      h += `<button class="danger" title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic: ${titleCase((state.units.find(unit => unit.id === a.target_unit) || {}).type || "unit")}</button>`;
     if (a.type === "plunder_trade_route")
       h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
-      h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Remove Heresy</button>`;
     if (a.type === "launch_inquisition")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Launch Inquisition</button>`;
     if (a.type === "evangelize_belief")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Evangelize ${titleCase(a.belief)}</button>`;
     if (a.type === "convert_barbarians")
-      h += `<button onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
+      h += `<button title="${orderTip(a, u)}" onclick='send(${JSON.stringify(a)})'>☼ Convert adjacent Barbarians</button>`;
   }
   if ((RULES.units[u.type] || {}).wmd_capable) h += nuclearLaunchButtons();
   // The verb a new player looks for. Right-click is the fast way, and nothing
@@ -32363,9 +32396,9 @@ function drawUbar() {
   if (soldier && standing !== "alert")
     h += `<button title="Stand watch until an enemy comes near (V)" onclick='orderUnit("alert")'>👁 Alert</button>`;
   if (soldier && u.hp < 100 && standing !== "heal")
-    h += `<button title="Fortify and wait out the damage (H)" onclick='healHere()'>✚ Heal</button>`;
+    h += `<button title="Stay here until it is back to full health (H)" onclick='healHere()'>✚ Heal</button>`;
   if (soldier && standing !== "explore")
-    h += `<button title="Walk toward the edge of the known world (E)" onclick='exploreHere()'>🧭 Explore</button>`;
+    h += `<button title="Keep exploring by itself, turn after turn, until you stop it (E)" onclick='exploreHere()'>🧭 Explore</button>`;
   if (standing)
     h += `<button title="Take this unit off standing orders" onclick='unitOrders.delete(${u.id});drawUbar();drawTurnLoop()'>⏻ ${standing === "goto" || standing === "explore" ? "Halt" : "Wake"}</button>`;
   h += `<button onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
@@ -32461,8 +32494,18 @@ function gameSpeedPercent() {
   const speed = RULES.game_speeds.find(candidate => candidate.id === (state && state.game_speed));
   return speed ? speed.cost_percent : 100;
 }
-function techCost(t) { return RULES ? RULES.techs[t].cost * gameSpeedPercent() / 100 : 100; }
-function civicCost(c) { return RULES ? RULES.civics[c].cost * gameSpeedPercent() / 100 : 100; }
+// A technology or civic of an era before the world's costs a fifth less, and
+// one of a later era a fifth more (`Game::tree_cost`): the engine sends each
+// era's change, and the page read the rulebook's price for every one of them.
+function studyChange(tree, name) {
+  const changes = ((state && state.me || {}).study_price_change || {})[tree];
+  return Number((changes || [])[RULES[tree][name].era]) || 0;
+}
+function studyCost(tree, name) {
+  return RULES ? Math.floor(RULES[tree][name].cost * gameSpeedPercent() * (100 + studyChange(tree, name)) / 10000) : 100;
+}
+function techCost(t) { return studyCost("techs", t); }
+function civicCost(c) { return studyCost("civics", c); }
 // Governor assignments are private player knowledge. The engine attaches the
 // viewer's posting to the city it belongs to; spectator mode deliberately
 // stays with the uncluttered public city presentation.
@@ -34792,15 +34835,18 @@ function openTree(kind) {
   // actually running. The raw cost stays in the tooltip, because a tree read
   // at a pace that is about to change is worth reading in both units.
   const perTurn = Number((state.me.yields || {})[techs ? "science" : "culture"]) || 0;
-  const speed = gameSpeedPercent() / 100;
-  const nodeTurns = (cost, name) => {
+  const nodeTurns = name => {
     if (perTurn <= 0) return null;
     const banked = name === current ? progress : studyBanked(kind, name);
-    return Math.max(1, Math.ceil((cost * speed - banked) / perTurn));
+    return Math.max(1, Math.ceil((studyCost(kind, name) - banked) / perTurn));
   };
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
+  const changeWords = name => {
+    const change = known.has(name) ? 0 : studyChange(kind, name);
+    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world's" : "more, as its era is after the world's"})` : "";
+  };
   const studied = current ? Math.min(100, Math.round(100 * progress /
-    Math.max(1, specs[current] ? specs[current].cost * speed : 1))) : 0;
+    Math.max(1, specs[current] ? studyCost(kind, current) : 1))) : 0;
   const verb = techs ? "Researching" : "Studying";
   const tally = {done: 0, avail: 0};
   // Switching study is not a client choice to offer: the engine enumerates a
@@ -34818,7 +34864,7 @@ function openTree(kind) {
       if (completed) { doneHere++; tally.done++; } else if (avail) tally.avail++;
       const canPick = avail && !current;
       const planned = plan.indexOf(n);
-      const turns = completed ? null : nodeTurns(s.cost, n);
+      const turns = completed ? null : nodeTurns(n);
       const unlocks = treeUnlocks(s).map(u => titleCase(u.id));
       const why = completed
         ? `Already ${techs ? "researched" : "studied"}`
@@ -34829,7 +34875,7 @@ function openTree(kind) {
             : avail
               ? `Click to study this after ${heldBy}`
               : `Click to plan the path here. Needs ${s.requires.map(r => studyName(kind, r)).join(", ")}`;
-      const tip = `${studyName(kind, n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
+      const tip = `${studyName(kind, n)} — ${why}. Cost ${studyCost(kind, n)}` + changeWords(n) +
         (unlocks.length ? `. Unlocks ${unlocks.join(", ")}` : "");
       // Studied nodes fold to one line: late in a game they are most of the
       // tree, and what is worth the room is what is still to come.
@@ -34865,7 +34911,7 @@ function openTree(kind) {
     `${techs ? "Technology tree" : "Civics tree"}` +
     `<small class="tree-study"><span>` + (current
       ? `${verb} <b>${escapeAttr(studyName(kind, current))}</b> · ${studied}%` +
-        (nodeTurns(specs[current].cost, current) ? ` · ${turnsText(nodeTurns(specs[current].cost, current))}` : "")
+        (nodeTurns(current) ? ` · ${turnsText(nodeTurns(current))}` : "")
       : (tally.avail ? `Nothing under way — pick a gold node` : `Nothing under way`)) +
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
@@ -38544,7 +38590,7 @@ function actionOptionsFor(next) {
     return entries.slice(0, ACTION_OPTION_CAP).map(entry => {
       const key = itemKey(entry.item);
       const cost = orderCost(entry.sites[0]);
-      const turns = turnsFor(cost, perTurn, 0);
+      const turns = orderTurns(entry.sites[0], perTurn);
       const several = entry.sites.length > 1;
       const name = itemPlainName(entry.item);
       return actionOption({icon: entry.item.unit ? "⚔" : prodGlyph(entry.item),
@@ -38554,7 +38600,7 @@ function actionOptionsFor(next) {
         onclick: several ? `beginSitePick(${cityId},${JSON.stringify(key)})`
           : `send(${JSON.stringify(entry.sites[0])})`,
         title: several ? "Several tiles could take it — choose one on the map"
-          : `Produce ${name} in ${city ? city.name : "this city"}`});
+          : `Produce ${name} in ${city ? city.name : "this city"}${orderWords(entry.sites[0])}`});
     }).join("") + actionMore(entries.length, screen, `${city ? city.name : "City"} — city screen`);
   }
   if (kind === "units") {

@@ -123,7 +123,7 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
-ATOMIC = re.compile(r"[\w.%()/*+-]+(==|~=|<=|>=|<|>)[\w.%()/*+-]+")
+ATOMIC = re.compile(r"[\w.%()\[\]/*+-]+(==|~=|<=|>=|<|>)[\w.%()\[\]/*+-]+")
 
 
 # The word-at-a-time byte search in Rust's slice routines and iterators.
@@ -706,8 +706,13 @@ class Function:
                 q = "x"
             self.emit(f"z={q}%4")
             self.emit(f"y=m[({q}-z)/4]")
-            self.emit("z=W[z]")
-            self.emit(f"{out.lo}=(y-y%z)/z%{size}")
+            if bits == 16:
+                # A naturally aligned half word starts at byte zero or two.
+                # Lua treats zero as true, so even a zero low half wins here.
+                self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
+            else:
+                self.emit("z=W[z]")
+                self.emit(f"{out.lo}=(y-y%z)/z%{size}")
         out.top = size - 1
         return out
 
@@ -938,6 +943,11 @@ class Function:
                     return
                 # The comparison of a zero-byte test wants to see the call.
                 if len(parts) <= 4 and not zero_byte_test(f"N.band({a.lo},{k})"):
+                    # The UTF-8 scanner checks two words for high bytes.
+                    # Pass both operands once, even if these are memory loads.
+                    if k == 0x80808080 and a.lo.startswith("N.bor(") and closing(a.lo, 5) == len(a.lo) - 1:
+                        done("N.byte_high_bits" + a.lo[5:], top=k, zeros=7)
+                        return
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
                     terms = []

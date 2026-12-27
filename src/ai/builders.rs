@@ -322,8 +322,7 @@ impl BasicAi {
                 })
                 .flatten();
         }
-        // The live bridge has no order for a Wonder yet.
-        (!live && g.owns_civ_unique(pid, "China"))
+        g.owns_civ_unique(pid, "China")
             .then(|| Self::charge_pays_for(g, pid, uid, 0.15, Game::first_emperor_site))
             .flatten()
     }
