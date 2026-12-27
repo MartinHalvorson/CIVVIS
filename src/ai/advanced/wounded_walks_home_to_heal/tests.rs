@@ -137,3 +137,82 @@ fn nothing_safe_in_reach_is_left_to_the_rotation() {
     let (g, _, uid) = wounded_far_from_home(20);
     assert!(seat(true).wounded_walks_home(&g, 0, uid, &[]).is_none());
 }
+
+fn coastal_water_board() -> (Game, Pos, Pos) {
+    let mut g = Game::new_full(2, 32, 20, 612_901, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    // Left strip (x <= 5) is grassland; right sea (x >= 6) is coast water.
+    for tile in g.map.tiles.values_mut() {
+        let x = tile.pos.0 + tile.pos.1 / 2;
+        tile.terrain = if x <= 5 {
+            crate::name!("grassland")
+        } else {
+            crate::name!("coast")
+        };
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let home = crate::hex::offset_to_axial(5, 10);
+    let sea_post = crate::hex::offset_to_axial(10, 10);
+    g.found_city_for(0, home, None);
+    g.found_city_for(1, crate::hex::offset_to_axial(2, 2), None);
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[0].techs.insert(crate::name!("sailing"));
+    let all: Vec<Pos> = g.map.tiles.values().map(|t| t.pos).collect();
+    g.players[0].explored.extend(all);
+    g.current = 0;
+    g.turn = 95;
+    g.board_written();
+    (g, home, sea_post)
+}
+
+#[test]
+fn embarked_wounded_scout_leaves_zero_heal_water_for_shore() {
+    let (mut g, home, sea_post) = coastal_water_board();
+    let uid = g.spawn_test_unit("scout", 0, sea_post);
+    g.units.get_mut(&uid).unwrap().hp = 40;
+    g.board_written();
+    assert_eq!(g.unit_heal_rate_at(uid, sea_post), 0);
+
+    let mut legacy_board = g.clone();
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_battle_planner_2();
+    rotate(&mut legacy, &mut legacy_board);
+    assert_eq!(
+        legacy_board.units[&uid].pos, sea_post,
+        "frozen legacy chair holds forever on zero-heal water"
+    );
+
+    let mut planning = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    planning.enable_battle_planner_2();
+    rotate(&mut planning, &mut g);
+    assert!(
+        g.wdist(g.units[&uid].pos, home) < g.wdist(sea_post, home),
+        "embarked wounded scout must step toward healing shore: {:?} -> {:?}",
+        sea_post,
+        g.units[&uid].pos
+    );
+}
+
+#[test]
+fn wounded_combat_ship_in_neutral_water_sails_home_to_friendly_water() {
+    let (mut g, home, sea_post) = coastal_water_board();
+    let uid = g.spawn_test_unit("galley", 0, sea_post);
+    g.units.get_mut(&uid).unwrap().hp = 40;
+    g.board_written();
+    assert_eq!(g.unit_heal_rate_at(uid, sea_post), 0);
+
+    let mut planning = AdvancedAi::targeting(VictoryTarget::Domination);
+    planning.enable_battle_planner_2();
+    rotate(&mut planning, &mut g);
+    assert!(
+        g.wdist(g.units[&uid].pos, home) < g.wdist(sea_post, home),
+        "wounded combat ship in neutral water must sail toward friendly water: {:?} -> {:?}",
+        sea_post,
+        g.units[&uid].pos
+    );
+}
