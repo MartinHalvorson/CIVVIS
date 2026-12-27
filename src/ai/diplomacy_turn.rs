@@ -326,7 +326,8 @@ impl BasicAi {
             .map(|o| o.id)
             .collect();
         for o in &others {
-            if g.is_at_war(pid, *o)
+            if !self.minor
+                && g.is_at_war(pid, *o)
                 // A city-state follows its Suzerain into a derived war. It
                 // cannot settle that principal conflict itself, so only ask
                 // for peace when this pair is present in the declared set.
@@ -335,7 +336,11 @@ impl BasicAi {
                 && !g.fight_to_the_last(pid, *o)
                 && my_power < self.w.peace_ratio * g.military_power(*o)
             {
-                let _ = g.apply(pid, &Action::MakePeace { player: *o });
+                if g.players[*o].is_minor {
+                    let _ = g.apply(pid, &Action::MakePeace { player: *o });
+                } else if !g.peace_offer_waits(pid, *o) {
+                    let _ = g.apply(pid, &Action::offer_peace(*o));
+                }
             }
         }
         if self.minor {

@@ -621,7 +621,6 @@ impl AdvancedAi {
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
-        self.base.corporations(g, pid);
         self.advanced_products(g, pid, plan.strategy);
     }
 

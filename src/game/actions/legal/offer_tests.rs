@@ -133,6 +133,58 @@ fn nobody_who_was_denounced_is_offered_friendship() {
     assert_eq!(offered_and_taken(&game, &befriend), NEITHER);
 }
 
+/// Two civilizations and a city-state that have met, player 0 long at war with both.
+fn an_old_war_on_two_fronts() -> (Game, usize) {
+    let mut game = Game::new_full(2, 24, 16, 41_009, 120, 1, false);
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    for enemy in [1, minor] {
+        game.record_contact(0, enemy);
+        game.at_war.insert(pair(0, enemy));
+    }
+    game.turn = 60;
+    game.board_written();
+    (game, minor)
+}
+
+#[test]
+fn a_war_with_a_civilization_ends_only_when_both_agree() {
+    let (mut game, _) = an_old_war_on_two_fronts();
+    let alone = Action::MakePeace { player: 1 };
+    assert_eq!(offered_and_taken(&game, &alone), NEITHER);
+    let offer = Action::offer_peace(1);
+    assert_eq!(offered_and_taken(&game, &offer), BOTH);
+
+    game.apply(0, &offer).unwrap();
+    assert!(game.is_at_war(0, 1), "an offer ends nothing");
+    assert!(!game.legal_actions(0).contains(&offer), "one offer waits");
+    let deal = game.pending_deals[0].id;
+    game.current = 1;
+    let mut refused = game.clone();
+    refused.apply(1, &Action::RejectDeal { deal }).unwrap();
+    assert!(refused.is_at_war(0, 1));
+    game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    assert!(!game.is_at_war(0, 1));
+}
+
+#[test]
+fn a_city_state_signs_when_asked_and_never_asks() {
+    let (mut game, minor) = an_old_war_on_two_fronts();
+    let peace = Action::MakePeace { player: minor };
+    assert_eq!(offered_and_taken(&game, &peace), BOTH);
+
+    let mut theirs = game.clone();
+    theirs.current = minor;
+    theirs.board_written();
+    let sue = Action::MakePeace { player: 0 };
+    assert!(!theirs.legal_actions(minor).contains(&sue));
+    assert!(theirs.apply(minor, &sue).is_err());
+
+    game.apply(0, &peace).unwrap();
+    assert!(!game.is_at_war(0, minor));
+}
+
 #[test]
 fn an_emergency_holds_a_whole_team_to_its_war() {
     let mut game = Game::new_full(4, 24, 16, 41_006, 120, 0, false);
@@ -147,7 +199,7 @@ fn an_emergency_holds_a_whole_team_to_its_war() {
         }
     }
     game.turn = 60;
-    let peace = Action::MakePeace { player: 2 };
+    let peace = Action::offer_peace(2);
     assert_eq!(offered_and_taken(&game, &peace), BOTH);
     // Player 1 is sworn to an Emergency against player 3; players 0 and 2 are
     // their teammates, and a peace of theirs would end that war too.
