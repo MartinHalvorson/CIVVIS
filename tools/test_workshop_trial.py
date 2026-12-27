@@ -151,11 +151,16 @@ class TrialTests(unittest.TestCase):
         log = self.root / "Automation.log"
         game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "siege", w.RULESETS[0], 211, first=210,
                        map_script="InlandSea.lua", start_era="ERA_INFORMATION")
-        human = dict(map="InlandSea.lua", size="MAPSIZE_DUEL", walled=True)
-        good = "CIVVISLAB board 208 ERA_INFORMATION false\n"
+        human = dict(map="InlandSea.lua", size="MAPSIZE_DUEL", walled=True,
+                     start_era="ERA_INFORMATION", players=2, speed="GAMESPEED_ONLINE", victories={"conquest": True})
+        good = "CIVVISLAB board 208 ERA_INFORMATION false false\n"
         log.write_text(good * 2, encoding="utf-8")
         self.assertEqual(game.board(log, human)["origin"], 208)
-        for changed in (dict(map="Continents.lua"), dict(size="MAPSIZE_SMALL"), dict(walled=None)):
+        self.assertFalse(game.board(log, human)["quick_turns"])
+        log.write_text(good.replace("false false", "false true"), encoding="utf-8")
+        self.assertTrue(game.board(log, human)["quick_turns"])
+        for changed in (dict(map="Continents.lua"), dict(size="MAPSIZE_SMALL"), dict(walled=None),
+                        dict(players=3), dict(start_era="ERA_ANCIENT"), dict(speed="?"), dict(victories={})):
             with self.assertRaisesRegex(ValueError, "board"):
                 game.board(log, human | changed)
         for wrong in ("", good + good.replace("208", "209"), good.replace("208", "1"),
@@ -165,16 +170,20 @@ class TrialTests(unittest.TestCase):
                 game.board(log, human)
 
     def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
-        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
+        board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION",
+                     players=2, speed="GAMESPEED_ONLINE", victories={"conquest": True, "religious": False})
         report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
                       ruleset=w.RULESETS[0], modes=["GAMEMODE_HEROES"])
         who = dict(kind="seat", local_player=1, map=board["map"], walled=True, size=report["size"],
-                   ruleset=report["ruleset"], modes=report["modes"])
+                   ruleset=report["ruleset"], modes=report["modes"], computer=True, is_human=True,
+                   players=2, speed=board["speed"], start_era=board["start_era"], victories=board["victories"],
+                   replan_frames=True, replan_frame_limit=2, moves_at_turn_start=True, tile_delta=True,
+                   order_queue=True, settler_escort_sync=True)
 
-        def observed(seat, turns):
+        def observed(seat, turns, frames=None):
             stream = []
             for index, t in enumerate(turns):
-                prefix = [dict(seat=1, turn=t)]
+                prefix = [dict(seat=1, turn=t, frame=frames[index] if frames else 0)]
                 if not index and seat:
                     prefix.append(seat)
                 prefix.append(dict(kind="state", turn=t))
@@ -182,8 +191,19 @@ class TrialTests(unittest.TestCase):
             w.check_board(1, stream, report)
 
         observed(who, [3, 4])
+        observed(who, [3, 3, 3, 3, 4], [0, 1, 2, 3, 0])  # A contact can open an extra frame.
+        for frames in ([0, 2, 0], [1, 2, 0], [0, 1, 1], [0, 0, 0], [0, True, 0]):
+            with self.subTest(frames=frames), self.assertRaisesRegex(ValueError, "frame"):
+                observed(who, [3, 3, 4], frames)
+        for key in ("computer", "tile_delta", "replan_frames", "order_queue", "moves_at_turn_start",
+                    "settler_escort_sync", "replan_frame_limit"):
+            for value in (False, None, 1):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "planning"):
+                    observed(who | {key: value}, [3, 4])
         for changed in ({"modes": []}, {"local_player": 2}, {"walled": False}, {"map": "Continents.lua"},
-                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}):
+                        {"ruleset": "RULESET_STANDARD"}, {"size": "MAPSIZE_SMALL"}, {"players": 3},
+                        {"speed": "GAMESPEED_STANDARD"}, {"victories": {"conquest": False}},
+                        {"start_era": "ERA_ANCIENT"}):
             with self.assertRaisesRegex(ValueError, "board"):
                 observed(who | changed, [3, 4])
         for turns in ([210, 211], [1, 2], [4, 3], [3]):
@@ -191,6 +211,16 @@ class TrialTests(unittest.TestCase):
                 observed(who, turns)
         with self.assertRaisesRegex(ValueError, "board"):
             observed(None, [3, 4])
+
+        # Identical policy-only replies do not exercise the opening.
+        report.update(first=208, last=209)
+        first = (b'{"seat":1,"turn":1,"frame":0}\n' + json.dumps(who).encode() + b"\n",
+                 b"1\t0\t1\ncombat_policy\t\tdefend\t\t\n")
+        second = b'{"seat":1,"turn":2,"frame":0}\n'
+        with self.assertRaisesRegex(ValueError, "no opening"):
+            w.check_board(1, [first, (second, b"2\t0\t0\n")], report)
+        for order in (b"unit\t12\tFOUND_CITY", b"produce\t7\tUNIT_SCOUT"):
+            w.check_board(1, [first, (second, b"2\t0\t1\n" + order + b"\t\t\n")], report)
 
     def test_simulated_human_stops_after_the_requested_round_in_a_later_era(self):
         self.write_controller_manifest()
@@ -363,14 +393,18 @@ class TrialTests(unittest.TestCase):
             f.write(f"GameplayScripts - Registering {script}\n")
         events = t.out / "events.jsonl"
         events.write_text('{"kind":"seat","local_player":0,"ruleset":"RULESET_EXPANSION_2",'
-                          '"map":"Continents.lua","size":"MAPSIZE_DUEL"}\n')
-        (t.out / "Automation.log").write_text("CIVVISLAB board 1 ERA_ANCIENT true\n")
+                          '"map":"Continents.lua","size":"MAPSIZE_DUEL","start_era":"ERA_ANCIENT",'
+                          '"players":2,"speed":"GAMESPEED_ONLINE","victories":{"conquest":true}}\n')
+        (t.out / "Automation.log").write_text("CIVVISLAB board 1 ERA_ANCIENT true false\n")
         result = dict(first=1, last=1, reported_applied=1)
         with patch.object(w.workshop_game, "verify", return_value=result), \
                 patch.object(w, "_resolved_setup", return_value=("site", None)) as setup:
+            with self.assertRaisesRegex(ValueError, "tactical profile"):
+                t.report()
+            result["live_rules"] = False
             self.assertEqual(t.report()["lineup"], "site")
             with patch.object(t, "native", self.root / "worker"), \
-                    patch("workshop_live_replay.capture", return_value={1: [(b'{"turn":1}\n', b"reply")]}):
+                    patch("workshop_live_replay.capture", return_value={1: [(b'{"turn":1,"frame":0}\n', b"reply")]}):
                 with self.assertRaisesRegex(ValueError, "missing board"):
                     t.report()
             t.live_rules = True
@@ -384,14 +418,14 @@ class TrialTests(unittest.TestCase):
             t.modes = ["GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
             with self.assertRaisesRegex(ValueError, "game modes"):
                 t.report()
-            row = events.read_text()
-            events.write_text(row.replace("}", ',"modes":["GAMEMODE_HEROES","GAMEMODE_BARBARIAN_CLANS"]}'))
+            row = json.loads(events.read_text())
+            events.write_text(json.dumps(dict(row, modes=list(reversed(t.modes)))))
             self.assertEqual(t.report()["modes"], t.modes)
             t.modes = []
             with self.assertRaisesRegex(ValueError, "game modes"):
                 t.report()
-            events.write_text(row.replace("}", ',"modes":[]}'))
-            for key in result:
+            events.write_text(json.dumps(dict(row, modes=[])))
+            for key in ("first", "last", "reported_applied"):
                 result[key] = 0
                 with self.assertRaisesRegex(ValueError, "incomplete"):
                     t.report()

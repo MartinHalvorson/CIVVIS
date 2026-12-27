@@ -536,6 +536,7 @@ mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
 mod build_speed;
+use build_speed::OrderKind;
 mod built_from_beside;
 mod city;
 pub(crate) use city::CITY_WORK_RANGE;
@@ -1585,10 +1586,25 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
     (a.min(b), a.max(b))
 }
 
+/// The largest number below one half. Added before the fraction is cut off, it
+/// rounds as [`f64::round`] does; a half itself would take 0.49999999999999994 to 1.
+const BELOW_HALF: f64 = 0.5 - f64::EPSILON / 4.0;
+
+/// [`f64::round`] in steps that are cheap everywhere. WebAssembly has no such
+/// instruction, and the planner inside the game took its place from the sign bit.
+#[inline]
+fn nearest_whole(x: f64) -> f64 {
+    if x >= 0.0 {
+        (x + BELOW_HALF).floor()
+    } else {
+        (x - BELOW_HALF).ceil()
+    }
+}
+
 fn cube_round(q: f64, r: f64, s: f64) -> Pos {
-    let mut rq = q.round();
-    let mut rr = r.round();
-    let rs = s.round();
+    let mut rq = nearest_whole(q);
+    let mut rr = nearest_whole(r);
+    let rs = nearest_whole(s);
     let q_delta = (rq - q).abs();
     let r_delta = (rr - r).abs();
     let s_delta = (rs - s).abs();
@@ -6714,6 +6730,16 @@ pub struct HostUnitUpgradeResource {
     pub cost: f64,
 }
 
+/// Deploy stations offered to this fighter from its current base. The
+/// fighter itself can be on patrol, several hexes away from that base.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostFighterDeployment {
+    pub turn: u32,
+    pub origin: Pos,
+    pub kind: Name,
+    pub plots: Vec<Pos>,
+}
+
 /// What an authoritative host said about one of the mirrored seat's units
 /// that the board used to derive from its own rules (docs/FIDELITY.md, "The
 /// one-to-one map", item 9). Keyed by CIVVIS unit id; empty in a native game,
@@ -6726,6 +6752,9 @@ pub struct HostUnitFacts {
     /// this identity instead of by the transient CIVVIS id.
     #[serde(default)]
     pub civ6_id: Option<i64>,
+    /// A missing reading leaves the simulation's patrol radius in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fighter_deployment: Option<Box<HostFighterDeployment>>,
     /// Firaxis Rock Band activation highlights, in axial coordinates. An empty
     /// set means no host-legal concert destination; None keeps model behavior
     /// for headless games and older or unreadable exports.
@@ -6905,16 +6934,21 @@ impl ProductionKey {
     /// output. Allocate only at that boundary; an internal comparison should
     /// use the key itself instead of calling this.
     fn to_block_string(self) -> String {
-        match self {
-            ProductionKey::Formation(unit, formation) => format!("formation:{unit}:{formation}"),
-            ProductionKey::Unit(unit) => format!("unit:{unit}"),
-            ProductionKey::Building(building) => format!("building:{building}"),
-            ProductionKey::District(district) => format!("district:{district}"),
-            ProductionKey::Wonder(wonder) => format!("wonder:{wonder}"),
-            ProductionKey::Repair(repair) => format!("repair:{repair}"),
-            ProductionKey::Project(project) => format!("project:{project}"),
-            ProductionKey::Product(product) => format!("product:{product}"),
-        }
+        let (kind, name) = match self {
+            ProductionKey::Formation(unit, formation) => {
+                return format!("formation:{unit}:{formation}")
+            }
+            ProductionKey::Unit(unit) => ("unit:", unit),
+            ProductionKey::Building(building) => ("building:", building),
+            ProductionKey::District(district) => ("district:", district),
+            ProductionKey::Wonder(wonder) => ("wonder:", wonder),
+            ProductionKey::Repair(repair) => ("repair:", repair),
+            ProductionKey::Project(project) => ("project:", project),
+            ProductionKey::Product(product) => ("product:", product),
+        };
+        // Joined, not formatted: a live board asks for thousands a turn, and to
+        // the planner inside the game `format!` is a long way round.
+        [kind, name.as_str()].concat()
     }
 }
 
@@ -7348,6 +7382,11 @@ pub struct City {
     /// in this city left in it.
     #[serde(default, skip_serializing_if = "crate::rules::CityKeepsakes::is_empty")]
     pub keepsakes: crate::rules::CityKeepsakes,
+    /// The City Center and the districts that were finished when Kenzo Tange
+    /// acted here, each with how many of his charges reached it. His rows are
+    /// `RunOnce`: a district finished later pays no Tourism for its adjacency.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tourist_districts: Vec<(Pos, i16)>,
 }
 
 /// Public city information frozen at the moment a player last had sight of
@@ -11382,12 +11421,9 @@ pub struct HostMirror {
     pub observed_wall_tier_rules: bool,
     /// `trade-quotes-pay-the-lump`: the seat whose own quick-deal quotes are
     /// paid as one rounded-up Gold lump whenever the payer's treasury covers
-    /// it, instead of the floored lump plus a per-turn sliver that
-    /// `quoted_payment` checks against `empire_gold_per_turn`. That proxy (4
-    /// Gold a city less unit and building upkeep, floored at zero) reads zero
-    /// from about turn 100 for a built-up empire whose real income is 30-200,
-    /// so every fractional quote it is party to vanishes. Set by the seat each
-    /// turn; `None` changes nothing.
+    /// it, instead of the floored lump plus a per-turn sliver, which a payer
+    /// without income to spare cannot promise. Set by the seat each turn;
+    /// `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves

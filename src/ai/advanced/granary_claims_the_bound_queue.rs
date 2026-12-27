@@ -283,7 +283,8 @@ impl AdvancedAi {
                     if near_done_head
                         || (self.plays_planning_rules()
                             && (self.capital_door_defender_holds(g, pid, cid, item)
-                                || self.post_peace_defender_holds(g, pid, item)))
+                                || self.post_peace_defender_holds(g, pid, item)
+                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)))
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.first_capital_training_holds(g, pid, cid, item)
                         // `campus-and-library-before-the-claims`: its first

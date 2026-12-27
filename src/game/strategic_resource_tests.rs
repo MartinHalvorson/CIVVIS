@@ -176,7 +176,7 @@ fn hattusas_bonus_ends_with_any_improvement_on_the_resource_and_not_with_a_distr
 }
 
 #[test]
-fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
+fn a_stockpile_below_its_cap_takes_a_whole_delivery_and_keeps_the_cap_of_it() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
     let tile = resource_tile(&game, 0);
@@ -186,11 +186,18 @@ fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
     source.improvement = Some(crate::name!("mine"));
     game.players[0].strategic_resources.insert(iron, 24.0);
 
+    // Room for one is room for the whole of a delivery.
     let mut delivery = DealItems::default();
-    delivery.resources.insert("iron".to_string(), 1);
+    delivery.resources.insert("iron".to_string(), 10);
     assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
     assert!(game.strategic_receipts_fit(0, &delivery));
     assert_eq!(game.strategic_resource_rate(0, "iron"), 2.0);
+    let mut delivered = game.clone();
+    delivered.players[1].strategic_resources.insert(iron, 10.0);
+    delivered.transfer_strategic_items(1, 0, &delivery);
+    assert_eq!(delivered.strategic_stockpile(0, iron), 34.0, "for the turn");
+    delivered.process_strategic_resources(0);
+    assert_eq!(delivered.strategic_stockpile(0, iron), 25.0);
     game.process_strategic_resources(0);
     assert_eq!(game.strategic_stockpile(0, iron), 25.0);
     assert!(!game.strategic_receipts_fit(0, &delivery));
@@ -767,7 +774,7 @@ fn strategic_trade_is_an_immediate_permanent_stockpile_transfer() {
     assert!(game.active_trade_deals.is_empty());
 
     game.turn += STANDARD_DEAL_TURNS + 1;
-    game.process_trade_deals(0);
+    game.process_trade_deals();
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
     assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 10.0);
 }

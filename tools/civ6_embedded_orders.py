@@ -243,6 +243,10 @@ class Instance:
     def reset(self):
         self.proc.stdin.write(bytes(4))
 
+    def start_match(self, seat: int):
+        """Wasm gets the seat from decision headers. Lua needs it at construction."""
+        self.reset()
+
     def roster(self) -> dict[str, str]:
         """Deployment strategy IDs and handles compiled into this exact worker."""
         result = json.loads(self.ask(dict(format="roster", seat=0, turn=0, plan="civvis")))
@@ -287,8 +291,10 @@ while true do
     if n == 0 then
         seat = nil
         collectgarbage("collect")
+    elseif not seat then
+        -- The first positive word selects a player. Zero always means reset.
+        seat = assert(CivvisPlanner.new(n - 1))
     else
-        seat = seat or CivvisPlanner.new(0)
         local request = assert(io.read(n))
         assert(#request == n)
         local answer = seat:decide(request)
@@ -301,9 +307,32 @@ end
 
 class PackagedPlanner(Instance):
     def __enter__(self):
+        self.actor = None
         self.proc = subprocess.Popen(["lua5.1", "-e", LUA_RUNNER], cwd=self.path,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         return self
+
+    def reset(self):
+        self.actor = None
+        super().reset()
+
+    def _select(self, seat: int):
+        if type(seat) is not int or not 0 <= seat < 2**32 - 1:
+            raise ValueError(f"invalid seat: {seat}")
+        self.proc.stdin.write((seat + 1).to_bytes(4, "little"))
+        self.actor = seat
+
+    def start_match(self, seat: int):
+        self.reset()
+        self._select(seat)
+
+    def ask(self, header: dict, events: bytes = b"") -> bytes:
+        seat = header.get("seat", 0)
+        if self.actor is None:  # Direct requests need no roster or genome probe.
+            self._select(seat)
+        elif header.get("format") not in ("roster", "genome") and seat != self.actor:
+            raise ValueError(f"wrong seat: expected {self.actor}, got {seat}")
+        return super().ask(header, events)
 
 
 def frames(source: Path, limit: int):
@@ -472,8 +501,10 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
         if not plans:
             plans = ["workshop:" + name for name in instance.roster()]
         live = live_profiles(native, run, plans)
+        # The genome probe uses seat zero even for a nonzero player's board.
+        seat = next(frames(events, 1))[0]["seat"]
         for plan in plans:
-            instance.reset()
+            instance.start_match(seat)
             tags = live.get(plan, [])
             told = table or replay_table(events, plan)
             command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False, table=told).command()

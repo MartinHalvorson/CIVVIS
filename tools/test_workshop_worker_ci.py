@@ -319,6 +319,16 @@ echo '{}'
             return (root / "calls").read_text()
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
+    def test_failed_source_check_starts_neither_build(self):
+        for failure in ("unittest discover", CONTROLLER):
+            with self.subTest(check=failure):
+                calls = self.exercise("qualification/civvis.wasm", fail=failure, publish=True)
+                self.assertNotIn("publisher", calls)
+                self.assertNotIn("workshop_planner.py", calls)
+                self.assertNotIn("workshop_parity.mjs", calls)
+                self.assertIn(failure, calls.splitlines()[-1])
+
+    @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_replay_uses_the_available_cores_up_to_four_unless_given_a_budget(self):
         for cores, jobs, expected in ((1, "", 1), (4, "", 4), (32, "", 4), (0, "", 2), (4, "1", 1)):
             with self.subTest(cores=cores, jobs=jobs):
@@ -345,7 +355,7 @@ echo '{}'
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_matching_site_is_reused_and_the_app_build_gets_a_fresh_one(self):
         site = self.exercise("qualification/civvis.wasm")
-        self.assertTrue(site.startswith("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n"))
+        self.assertIn("python3 -u tools/workshop_planner.py --jobs 2 --refresh\n", site)
         self.assertLess(site.index("workshop.py build "), site.index("workshop.py verify "))
         self.assertIn("workshop_parity.mjs qualification/civvis.wasm target/release/civvis_orders ", site)
         self.assertNotIn("cargo rustc", site)
@@ -354,6 +364,9 @@ echo '{}'
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
         self.assertIn("compiled " + "a" * 40 + "\n", app)
         for calls in (site, app):
+            for check in ("unittest discover", CONTROLLER):
+                self.assertEqual(calls.count(check), 1)
+                self.assertLess(calls.index(check), calls.index("workshop_planner.py"))
             check = "workshop_archive.py check-source " + "a" * 40 + " "
             self.assertLess(calls.index("workshop_parity.mjs"), calls.index(check))
             self.assertTrue(calls.split(check)[1].strip().endswith("/parity.json"))
