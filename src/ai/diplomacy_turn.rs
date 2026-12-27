@@ -141,7 +141,7 @@ impl BasicAi {
         }
     }
 
-    pub(super) fn diplomacy(&self, g: &mut Game, pid: usize) {
+    pub(crate) fn diplomacy(&self, g: &mut Game, pid: usize) {
         choose_dedications(g, pid, self.w.dedication_choice);
         let incoming: Vec<u32> = g
             .pending_deals
@@ -155,6 +155,9 @@ impl BasicAi {
                 .iter()
                 .find(|deal| deal.id == deal_id)
                 .is_some_and(|deal| {
+                    if let Some(worth) = g.trade_offer_worth(deal) {
+                        return worth > 0.25;
+                    }
                     let partner_power = g.military_power(deal.from);
                     let grievance = g.players[pid]
                         .grievances
@@ -701,7 +704,8 @@ impl BasicAi {
             }
             _ => return 0.0,
         };
-        if self.minor || self.barb {
+        // A person would have to agree first, and the war is declared this turn.
+        if self.minor || self.barb || g.is_human_seat(target) {
             return 0.0;
         }
         let mut raised = 0.0;

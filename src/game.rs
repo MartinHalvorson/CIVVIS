@@ -950,6 +950,8 @@ mod envoy_contact_tests;
 mod agenda_cache_tests;
 
 #[cfg(test)]
+mod person_trade_tests;
+#[cfg(test)]
 mod trade_deal_tests;
 
 #[cfg(test)]
@@ -7629,7 +7631,18 @@ pub struct DiplomaticDeal {
     /// Refusal is a diplomatic event and therefore carries a grievance.
     #[serde(default)]
     pub demand: bool,
+    /// An `Action::Trade` with a person, who has yet to answer it. No other field of the
+    /// proposal says anything then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
+}
+
+/// The two sides of a trade: what the one who proposes it gives, and what they ask for.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+pub struct TradeTerms {
+    pub offer: DealItems,
+    pub request: DealItems,
 }
 
 /// One civilization's side of a Civ VI-style trade. Lump Gold, Favor, and

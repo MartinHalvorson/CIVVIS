@@ -5035,6 +5035,7 @@ impl Game {
             joint_war_target,
             promise,
             demand: demand_gold.is_some(),
+            trade: None,
             expires: self.turn + self.standard_duration(10),
         });
     }
@@ -6189,6 +6190,35 @@ impl Game {
                 Err("both civilizations must benefit from the trade".into())
             };
         }
+        self.trade_can_be_carried_out(from, to, offer, request)?;
+        let utilities = self.trade_utilities(from, to, offer, request);
+        // ★ A GIFT IS LEGAL, AND THIS ENGINE PRICES IT AT NOTHING. A one-sided
+        // deal that only GIVES proposes and the recipient accepts. Civilization
+        // VI pays for it: `Leaders.xml` STANDARD_DIPLOMATIC_ONE_SIDED_TRADES
+        // gives one opinion point per 10 value of a deal in the AI's favour,
+        // up to 20, fading a point every two turns (live 222639Z t115: 80
+        // Gold, -3 to +7). `relationship_opinion` has no such term, a known
+        // gap, so a screen cannot price `tribute-buys-the-friendship`. Until
+        // 2026-08-24 the engine refused the gift outright, which was stricter
+        // than the game it mirrors and hid the question the live seat
+        // actually faces. An
+        // exchange must still pay both sides; the AI never gives without
+        // receiving (`gifts_given` is the counter that says so).
+        let gift = request.is_empty();
+        if utilities.1 <= 0.25 || (!gift && utilities.0 <= 0.25) {
+            return Err("both civilizations must benefit from the trade".into());
+        }
+        Ok(utilities)
+    }
+
+    /// Whether the two could hand over what a trade says, whatever it is worth to them.
+    pub(super) fn trade_can_be_carried_out(
+        &self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
@@ -6251,24 +6281,7 @@ impl Game {
         {
             return Err("Open Borders requires Early Empire for both civilizations".into());
         }
-        let utilities = self.trade_utilities(from, to, offer, request);
-        // ★ A GIFT IS LEGAL, AND THIS ENGINE PRICES IT AT NOTHING. A one-sided
-        // deal that only GIVES proposes and the recipient accepts. Civilization
-        // VI pays for it: `Leaders.xml` STANDARD_DIPLOMATIC_ONE_SIDED_TRADES
-        // gives one opinion point per 10 value of a deal in the AI's favour,
-        // up to 20, fading a point every two turns (live 222639Z t115: 80
-        // Gold, -3 to +7). `relationship_opinion` has no such term, a known
-        // gap, so a screen cannot price `tribute-buys-the-friendship`. Until
-        // 2026-08-24 the engine refused the gift outright, which was stricter
-        // than the game it mirrors and hid the question the live seat
-        // actually faces. An
-        // exchange must still pay both sides; the AI never gives without
-        // receiving (`gifts_given` is the counter that says so).
-        let gift = request.is_empty();
-        if utilities.1 <= 0.25 || (!gift && utilities.0 <= 0.25) {
-            return Err("both civilizations must benefit from the trade".into());
-        }
-        Ok(utilities)
+        Ok(())
     }
 
     pub(super) fn transfer_gold(&mut self, payer: usize, receiver: usize, amount: f64) {
@@ -6464,6 +6477,22 @@ impl Game {
         if from == MIRRORED_SEAT && !self.host_observed.is_empty() {
             return Ok(());
         }
+        // A computer player signs what pays it. A person is asked.
+        if self.is_human_seat(to) {
+            return self.offer_trade(from, to, offer, request);
+        }
+        self.carry_out_trade(from, to, offer, request);
+        Ok(())
+    }
+
+    /// Hand over both sides of a trade that both have agreed to.
+    pub(super) fn carry_out_trade(
+        &mut self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
@@ -6528,7 +6557,6 @@ impl Game {
             self.record_gift(from, to);
             self.score_aid_gift(from, to, offer.gold);
         }
-        Ok(())
     }
 
     /// The gift ledger: what a seat gave for nothing, and what it was given.
