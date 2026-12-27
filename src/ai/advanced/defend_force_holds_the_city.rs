@@ -224,6 +224,20 @@ fn is_shooter(g: &Game, uid: u32) -> bool {
         .is_some_and(|unit| g.rules.units[unit.kind].has_ranged_attack())
 }
 
+fn is_field_shooter(g: &Game, uid: u32) -> bool {
+    g.units.get(&uid).is_some_and(|unit| {
+        let spec = &g.rules.units[unit.kind];
+        spec.has_ranged_attack() && !spec.siege
+    })
+}
+
+fn is_siege_shooter(g: &Game, uid: u32) -> bool {
+    g.units.get(&uid).is_some_and(|unit| {
+        let spec = &g.rules.units[unit.kind];
+        spec.has_ranged_attack() && spec.siege
+    })
+}
+
 /// A ring soldier: melee-capable without a ranged attack; melee and
 /// anti-cavalry before cavalry.
 fn ring_rank(g: &Game, uid: u32) -> Option<u8> {
@@ -631,8 +645,12 @@ impl AdvancedAi {
     /// The centre post (step 1 of the module), pushed onto `posts`: a
     /// shooter keeps it, a melee occupant swaps with an adjacent shooter, an
     /// empty centre takes the nearest shooter in reach, else the strongest
-    /// melee.
+    /// melee. Under `centre-garrison-prefers-field-arms`, Siege units (`-17`
+    /// vs land units, low melee strength) never displace field shooters or
+    /// melee/cavalry defenders from the City Center and yield the center to
+    /// an adjacent field shooter or stronger melee garrison.
     fn hold_the_centre(
+        &self,
         g: &mut Game,
         pid: usize,
         cid: u32,
@@ -640,6 +658,10 @@ impl AdvancedAi {
         candidates: &[u32],
         posts: &mut Vec<(u32, HoldPost)>,
     ) {
+        if self.centre_garrison_prefers_field_arms {
+            Self::hold_the_centre_field_arms(g, pid, cid, at, candidates, posts);
+            return;
+        }
         let post = |at_tile: Pos, role: HoldRole| HoldPost {
             city: cid,
             at: at_tile,
@@ -759,6 +781,208 @@ impl AdvancedAi {
         }
     }
 
+    /// `centre-garrison-prefers-field-arms` twin of [`Self::hold_the_centre`]:
+    /// Tier 0 non-siege field shooters, Tier 1 strongest melee/anti-cavalry/
+    /// cavalry defenders (lifting City Defense), Tier 2 Siege engines as last
+    /// resort only.
+    fn hold_the_centre_field_arms(
+        g: &mut Game,
+        pid: usize,
+        cid: u32,
+        at: Pos,
+        candidates: &[u32],
+        posts: &mut Vec<(u32, HoldPost)>,
+    ) {
+        let post = |at_tile: Pos, role: HoldRole| HoldPost {
+            city: cid,
+            at: at_tile,
+            role,
+        };
+        let occupant = g.unit_ids_at(at).iter().copied().find(|id| {
+            let unit = &g.units[id];
+            let spec = &g.rules.units[unit.kind];
+            unit.owner == pid
+                && spec.class == "military"
+                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+        });
+        let occupant_ours = occupant.filter(|id| candidates.contains(id));
+        if let Some(holder) = occupant {
+            if is_field_shooter(g, holder) {
+                if occupant_ours.is_some() {
+                    posts.push((holder, post(at, HoldRole::Centre)));
+                }
+                return;
+            }
+        }
+        let field_shooter = candidates
+            .iter()
+            .copied()
+            .filter(|uid| Some(*uid) != occupant && is_field_shooter(g, *uid))
+            .filter(|uid| {
+                let pos = g.units[uid].pos;
+                match occupant {
+                    Some(_) => occupant_ours.is_some() && g.wdist(pos, at) == 1,
+                    None => can_reach(g, *uid, at),
+                }
+            })
+            .min_by_key(|uid| {
+                let unit = &g.units[uid];
+                (
+                    std::cmp::Reverse((g.rules.units[unit.kind].ranged_strength * 100.0) as i64),
+                    g.wdist(unit.pos, at),
+                    *uid,
+                )
+            });
+        if let Some(shooter) = field_shooter {
+            let from = g.units[&shooter].pos;
+            match occupant_ours {
+                Some(prev) => {
+                    if g.apply(
+                        pid,
+                        &Action::Swap {
+                            unit: shooter,
+                            other: prev,
+                        },
+                    )
+                    .is_ok()
+                        && g.units.get(&shooter).is_some_and(|unit| unit.pos == at)
+                    {
+                        posts.push((shooter, post(at, HoldRole::Centre)));
+                        let prev_role = if is_siege_shooter(g, prev) {
+                            HoldRole::Shooter
+                        } else {
+                            HoldRole::Ring
+                        };
+                        posts.push((prev, post(from, prev_role)));
+                        return;
+                    }
+                }
+                None => {
+                    if from == at
+                        || (g
+                            .apply(
+                                pid,
+                                &Action::MoveTo {
+                                    unit: shooter,
+                                    to: at,
+                                },
+                            )
+                            .is_ok()
+                            && g.units.get(&shooter).is_some_and(|unit| unit.pos == at))
+                    {
+                        posts.push((shooter, post(at, HoldRole::Centre)));
+                        return;
+                    }
+                }
+            }
+        }
+        // If a Siege engine sits in the center, swap it out for an adjacent
+        // stronger melee/anti-cavalry/cavalry defender so City Defense rises.
+        if let Some(siege_holder) = occupant_ours.filter(|id| is_siege_shooter(g, *id)) {
+            let holder_melee = g.rules.units[g.units[&siege_holder].kind].strength;
+            let melee_swap = candidates
+                .iter()
+                .copied()
+                .filter(|uid| {
+                    *uid != siege_holder
+                        && ring_rank(g, *uid).is_some()
+                        && g.wdist(g.units[uid].pos, at) == 1
+                        && g.rules.units[g.units[uid].kind].strength > holder_melee
+                })
+                .max_by_key(|uid| {
+                    let unit = &g.units[uid];
+                    (
+                        (crate::game::effective_strength(g.unit_strength(unit, true), unit.hp)
+                            * 100.0) as i64,
+                        std::cmp::Reverse(*uid),
+                    )
+                });
+            if let Some(melee) = melee_swap {
+                let from = g.units[&melee].pos;
+                if g.apply(
+                    pid,
+                    &Action::Swap {
+                        unit: melee,
+                        other: siege_holder,
+                    },
+                )
+                .is_ok()
+                    && g.units.get(&melee).is_some_and(|unit| unit.pos == at)
+                {
+                    posts.push((melee, post(at, HoldRole::Centre)));
+                    posts.push((siege_holder, post(from, HoldRole::Shooter)));
+                    return;
+                }
+            }
+        }
+        if let Some(holder) = occupant_ours {
+            posts.push((holder, post(at, HoldRole::Centre)));
+            return;
+        }
+        if occupant.is_some() {
+            return;
+        }
+        // Empty center: strongest reachable melee/anti-cavalry/cavalry first.
+        let melee = candidates
+            .iter()
+            .copied()
+            .filter(|uid| ring_rank(g, *uid).is_some() && can_reach(g, *uid, at))
+            .max_by_key(|uid| {
+                let unit = &g.units[uid];
+                (
+                    (crate::game::effective_strength(g.unit_strength(unit, true), unit.hp) * 100.0)
+                        as i64,
+                    std::cmp::Reverse(*uid),
+                )
+            });
+        if let Some(melee) = melee {
+            let arrived = g.units[&melee].pos == at
+                || (g
+                    .apply(
+                        pid,
+                        &Action::MoveTo {
+                            unit: melee,
+                            to: at,
+                        },
+                    )
+                    .is_ok()
+                    && g.units.get(&melee).is_some_and(|unit| unit.pos == at));
+            if arrived {
+                posts.push((melee, post(at, HoldRole::Centre)));
+                return;
+            }
+        }
+        // Last resort: a Siege unit if zero field shooters or melee can reach.
+        let siege = candidates
+            .iter()
+            .copied()
+            .filter(|uid| is_siege_shooter(g, *uid) && can_reach(g, *uid, at))
+            .min_by_key(|uid| {
+                let unit = &g.units[uid];
+                (
+                    g.wdist(unit.pos, at),
+                    std::cmp::Reverse((g.unit_strength(unit, true) * 100.0) as i64),
+                    *uid,
+                )
+            });
+        if let Some(siege) = siege {
+            let arrived = g.units[&siege].pos == at
+                || (g
+                    .apply(
+                        pid,
+                        &Action::MoveTo {
+                            unit: siege,
+                            to: at,
+                        },
+                    )
+                    .is_ok()
+                    && g.units.get(&siege).is_some_and(|unit| unit.pos == at));
+            if arrived {
+                posts.push((siege, post(at, HoldRole::Centre)));
+            }
+        }
+    }
+
     fn hold_one_city(
         &mut self,
         g: &mut Game,
@@ -803,7 +1027,7 @@ impl AdvancedAi {
         };
 
         // 1. The centre.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        self.hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // 2. The ring tiles the enemy melee can take the city from.
@@ -2077,7 +2301,7 @@ impl AdvancedAi {
             role,
         };
         // 1. The centre, as version one.
-        Self::hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
+        self.hold_the_centre(g, pid, cid, at, &candidates, &mut posts);
         let mut posted: BTreeSet<u32> = posts.iter().map(|(uid, _)| *uid).collect();
 
         // Whether blocking matters, and whether we are outclassed.

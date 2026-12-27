@@ -4826,6 +4826,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `centre-garrison-prefers-field-arms`: City Center garrison prefers
+    /// non-siege field shooters and strong melee/cavalry defenders over Siege
+    /// engines. See `advanced/defend_force_holds_the_city.rs`. Off by default.
+    centre_garrison_prefers_field_arms: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11843,6 +11847,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            centre_garrison_prefers_field_arms: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

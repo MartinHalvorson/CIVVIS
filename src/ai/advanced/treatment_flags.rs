@@ -206,6 +206,11 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `centre-garrison-prefers-field-arms`: prefer non-siege
+        /// field shooters and strong melee/cavalry defenders over Siege
+        /// engines for the City Center garrison; see
+        /// `advanced/defend_force_holds_the_city.rs`.
+        centre_garrison_prefers_field_arms => enable_centre_garrison_prefers_field_arms, disable_centre_garrison_prefers_field_arms;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

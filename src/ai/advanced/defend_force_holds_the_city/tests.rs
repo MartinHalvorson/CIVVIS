@@ -1752,3 +1752,76 @@ fn breach_relief_focus_fire() {
         "3+ adjacent melee capturers must not trigger the 1-2 sole-taker focus-fire window"
     );
 }
+
+#[test]
+fn centre_garrison_prefers_field_arms_is_opt_in() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "centre-garrison-prefers-field-arms",
+        |ai| ai.centre_garrison_prefers_field_arms,
+    );
+}
+
+#[test]
+fn centre_garrison_prefers_field_arms_over_siege_units() {
+    // 1. Melee garrison in center does NOT swap out for an adjacent Trebuchet when ON.
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    let ring = ring_tile_toward(&g, city, at(12, 8));
+    let musket = spawn(&mut g, "musketman", 0, city);
+    let treb = spawn(&mut g, "trebuchet", 0, ring);
+    let mut posts_on = Vec::new();
+    let mut ai_on = gene_on();
+    ai_on.enable_centre_garrison_prefers_field_arms();
+    ai_on.hold_the_centre(&mut g, 0, cid, city, &[musket, treb], &mut posts_on);
+    assert_eq!(
+        g.units[&musket].pos, city,
+        "on: healthy musketman keeps center instead of swapping for trebuchet"
+    );
+
+    // Off: legacy behavior swaps the trebuchet into the center.
+    let (mut g_off, city_off) = front();
+    let cid_off = g_off.city_at(city_off).unwrap();
+    let ring_off = ring_tile_toward(&g_off, city_off, at(12, 8));
+    let musket_off = spawn(&mut g_off, "musketman", 0, city_off);
+    let treb_off = spawn(&mut g_off, "trebuchet", 0, ring_off);
+    let mut posts_off = Vec::new();
+    gene_on().hold_the_centre(
+        &mut g_off,
+        0,
+        cid_off,
+        city_off,
+        &[musket_off, treb_off],
+        &mut posts_off,
+    );
+    assert_eq!(
+        g_off.units[&treb_off].pos, city_off,
+        "off: legacy hold_the_centre swaps trebuchet in"
+    );
+
+    // 2. Empty center with adjacent Trebuchet and adjacent Musketman takes Musketman.
+    let (mut g2, city2) = front();
+    let cid2 = g2.city_at(city2).unwrap();
+    let nbrs: Vec<Pos> = g2.nbrs(city2).to_vec();
+    let treb2 = spawn(&mut g2, "trebuchet", 0, nbrs[0]);
+    let musket2 = spawn(&mut g2, "musketman", 0, nbrs[1]);
+    let mut posts2 = Vec::new();
+    ai_on.hold_the_centre(&mut g2, 0, cid2, city2, &[treb2, musket2], &mut posts2);
+    assert_eq!(
+        g2.units[&musket2].pos, city2,
+        "on: empty center prefers musketman over trebuchet"
+    );
+
+    // 3. Trebuchet occupying center swaps out for adjacent stronger Musketman.
+    let (mut g3, city3) = front();
+    let cid3 = g3.city_at(city3).unwrap();
+    let ring3 = ring_tile_toward(&g3, city3, at(12, 8));
+    let treb3 = spawn(&mut g3, "trebuchet", 0, city3);
+    let musket3 = spawn(&mut g3, "musketman", 0, ring3);
+    let mut posts3 = Vec::new();
+    ai_on.hold_the_centre(&mut g3, 0, cid3, city3, &[treb3, musket3], &mut posts3);
+    assert_eq!(
+        g3.units[&musket3].pos, city3,
+        "on: trebuchet yields center to adjacent stronger musketman"
+    );
+    assert_eq!(g3.units[&treb3].pos, ring3);
+}
