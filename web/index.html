@@ -7154,6 +7154,14 @@
       grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
     }
     body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow, body.civ6-frame .action-sub { display: none; }
+    /* A vote, a dedication and a proposal have no screen to open: what there
+       is to choose stands over the button, and the unit's orders over that. */
+    body.civ6-frame #actionpanel.asks #actionoptions { display: grid; grid-column: 1 / -1; order: -1; max-height: 30vh; }
+    body.civ6-frame #actionpanel.asks #actionoptions .action-sub { display: block; }
+    body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
+    body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
+    body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
+    body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
     body.civ6-frame #ubar {
