@@ -175,10 +175,16 @@ impl Game {
             district,
             ..
         } = place;
+        // Only those of the General's or the Admiral's own domain are in the way: a
+        // soldier who has embarked is none to an Admiral.
         let soldiers = || {
-            self.unit_ids_at(at)
-                .iter()
-                .any(|unit| self.rules.units[self.units[unit].kind].class == "military")
+            let by_sea = person.kind == "admiral";
+            self.unit_ids_at(at).iter().any(|unit| {
+                let spec = &self.rules.units[self.units[unit].kind];
+                spec.class == "military"
+                    && spec.domain.as_deref() != Some("air")
+                    && (spec.domain.as_deref() == Some("sea")) == by_sea
+            })
         };
         if with.is_some() && self.soldier_with_commander(pid, person, at).is_none()
             || alone && soldiers()

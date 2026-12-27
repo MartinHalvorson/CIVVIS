@@ -6331,3 +6331,91 @@ play is what it was.
 
 A profile of the result has these questions at 2% of the samples
 (`modifier_grants_ability`), and nothing above 5%.
+
+## 2026-12-26 — a bundle that says nothing of units costs a unit nothing
+
+Several short ways through the engine were open only to a seat that carries no
+bundle at all. Every rival of a `--rival-mod` field carries six, and not one of
+those names a unit's sight, shores, rivers, hills or woods: they are discounts,
+stockpiles and one permission for siege units that is asked of the seat. So
+five of the six major seats of a whole Deity game took the long way each time:
+
+- `player_has_unit_effect_modifiers` said yes for any bundle, so a rival's sight
+  was put together unit by unit on every look, past the union and the stamp
+  that are kept for a seat whose units see as their kind does;
+- `unit_modifier_effect` worked out what the unit is and does, then found no
+  bundle that asked;
+- `player_modifier_effect_in_collections` looked in each bundle's own table by
+  text;
+- `card_effects` asked for its effects one at a time instead of adding up the
+  cards once;
+- `modifier_grants_ability` asked all six bundles whether they grant any
+  ability, whichever one was meant (`BundleIndex::ability` now looks for that
+  one among the three the shipped bundles grant).
+
+Each now asks the index of the entry above whether a bundle of the seat names
+the effect, and takes the long way only then.
+
+### A kept view that was not dropped
+
+The new test for this failed on an old fault. `attach_modifier_to_player` and
+`detach_modifier_from_player` dropped two of the three things kept of a seat's
+sight and left the third, the stamps its finished view is found by. A seat
+given a bundle with two more tiles of sight went on seeing 37 tiles until one
+of its units moved. Both now go through `forget_kept_sight`, which drops all
+three. No game that was played is touched: a screen hands its bundles out
+before the first turn.
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`6da9da2eeb`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -9.4% | -9.9% to -8.0% | -4.6% (±2.0) | yes |
+| 6 whole Deity games, seeds from 951000406 | -10.0% | -11.0% to -7.4% | -4.6% (±3.1) | yes |
+
+A third of that is the ability question: before it was asked about one ability,
+the same twelve games read -6.4% and -6.7%.
+
+`tools/compare_games.py` played 100 random games on both, one in ten of them
+against this field: 1,040,854 lines, 0 differ.
+
+## 2026-12-26 — one reading for a pass over the cities, one budget a siege
+
+Two answers of a whole Deity game were worked out again where nothing had
+changed since the last time.
+
+- `follow_live_yields` pulls the field's rivals toward the yields live ones
+  make, once a world turn, and asks every rival city what it makes. Each city
+  opened a `QueryMemo` of its own, so what it reads of its empire (the
+  luxuries, the Amenities, the shares in per cent) was worked out once a city.
+  The pass now opens one for all of them, as `public_science_and_culture` does,
+  and shuts it before the factors are written.
+- `assess_siege` asked whether the damage budget was ready, which works the
+  budget out, and on the next line worked out the same budget for its own use.
+  Each one draws a firing post for every gun of the train. It is now worked out
+  once and asked whether it is ready (`conversion_siege_budget_is_ready`).
+
+### Evidence
+
+`tools/speed_ab.py --workload deity`, against the commit this branch left
+`main` at (`fffa19fd3c`):
+
+| games | instructions | game by game | time a turn | same games |
+| --- | ---: | ---: | ---: | --- |
+| 6 whole Deity games, seeds from 951000400 | -2.3% | -2.7% to -1.9% | -1.9% (±3.4) | yes |
+| 6 whole Deity games, seeds from 951000406 | -2.4% | -3.8% to -2.0% | -1.5% (±3.8) | yes |
+
+The time is inside what the runs can tell apart; the count is the measure.
+`tools/compare_games.py` played 100 random games on both: 1,040,952 lines, 0
+differ.
+
+### What is not left there
+
+A private build counted, by the asker, every question for a city's yields that
+no memo was open for. With the first change in, six whole games spend 0.37
+seconds in all of them together, about half a per cent. The rest of what city
+yields cost (an eighth of a game) is asked under a memo already, so another
+memo buys nothing.
