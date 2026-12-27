@@ -66,7 +66,8 @@ def source_id() -> str:
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
-                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py",
+                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
         files.extend(planner.HERE.glob(pattern))
@@ -205,7 +206,12 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
         worker.build(wasm, jobs, symbols=True)
     with worker.Instance(wasm) as instance:
         roster = instance.roster()
-    names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), solo.planner_lanes())
+    lanes = solo.planner_lanes()
+    names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), lanes)
+    # Both the original all-rounder and the ranked adaptive player select
+    # civvis in experimental mode. Replay each distinct worker configuration.
+    additional = sorted(set(lanes.values()))
+    profiles = names + additional
     # Separate Lua processes have separate heaps. Limit parallelism even
     # on large build hosts, and still test more than one match per image.
     slots = max(1, min(jobs, 4, len(names) // 2))
@@ -217,11 +223,14 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
                         "--jobs", str(max(1, jobs - 1)), "--target-dir", str(worker.CARGO_DIR)],
                        cwd=ROOT, check=True)
         pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
+        receipt["live_replay"] = {}
         for events in EVENTS:
             print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
             rows = [{} if samples is not None else None for _ in range(slots)]
-            checks = [pool.submit(replay, directory, wasm, events, names[i::slots], rows[i]) for i in range(slots)]
-            receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
+            checks = [pool.submit(replay, directory, wasm, events, profiles[i::slots], rows[i]) for i in range(slots)]
+            stats = {k: v for check in checks for k, v in check.result().items()}
+            receipt["replay"][events.name] = {name: stats[name] for name in names}
+            receipt["live_replay"][events.name] = {name: stats[name] for name in additional}
             if samples is not None:
                 samples[events.name] = rows
     return pages, receipt
@@ -248,15 +257,19 @@ def has_actions(row: dict) -> bool:
             and sum(counts.values()) == row["orders"])
 
 
-def validate_replay(report: dict, agents: list[str]) -> None:
+def validate_replay(report: dict, agents: list[str], *, require_live: bool = True) -> None:
+    groups = [("replay", agents)]
+    if require_live:
+        groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
     for event in EVENTS:
-        stats = report["replay"][event.name]
         stamps = [h for h, _ in worker.frames(event, 0)]
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
-        if (not agents or set(stats) != set(agents) or not replans
-                or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
-                       for row in stats.values())):
-            raise ValueError(f"incomplete planner coverage for {event.name}")
+        for key, names in groups:
+            stats = report.get(key, {}).get(event.name, {})
+            if (not names or set(stats) != set(names) or not replans
+                    or any(row["frames"] != frames or row["replans"] != replans or not has_actions(row)
+                           for row in stats.values())):
+                raise ValueError(f"incomplete planner coverage for {event.name} ({key})")
 
 
 def read_cache(archive: Path, source: str) -> tuple[dict[str, str], dict] | None:

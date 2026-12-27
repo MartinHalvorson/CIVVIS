@@ -17,6 +17,7 @@ import json
 import copy
 import hashlib
 import io
+import subprocess
 import tarfile
 import unittest
 from pathlib import Path
@@ -552,6 +553,90 @@ class TheArchiveIsReadOnce(unittest.TestCase):
                 with mock.patch.object(gene_fires, "ROOT", root), \
                         self.assertRaisesRegex(SystemExit, "invalid captured action-pair evidence"):
                     gene_fires.captured_action_pair_fired(artifact)
+
+
+class TheAuthorIsTold(unittest.TestCase):
+    """`record_advice`: what the gate will say, on the machine the rule is
+    written on."""
+
+    RULE = ('    Gene {{ tag: "{0}", field: "x", kind: Kind::OptIn, '
+            'enable: AdvancedAi::enable_x, disable: AdvancedAi::disable_x }},\n')
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+        self.git("init", "-q", "-b", "main")
+        self.write("tools/gene_fire_waivers.json", "{}")
+        self.registry("old-rule")
+        self.commit()
+        self.git("branch", "trunk")
+
+    def git(self, *args):
+        subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=noreply@anthropic.com",
+                        "-c", "commit.gpgsign=false", *args), cwd=self.repo, check=True,
+                       capture_output=True)
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def registry(self, *tags):
+        self.write(str(gene_fires.genes.REGISTRY), "pub const GENES: &[Gene] = &[\n"
+                   + "".join(self.RULE.format(tag) for tag in tags) + "];\n")
+
+    def record(self, tag, **stats):
+        self.write(f"docs/gene_screens/fires/{tag}.json", json.dumps(_screen([_row(tag, **stats)])))
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "work")
+
+    def said(self):
+        return gene_fires.record_advice(self.repo, "trunk")
+
+    def test_a_new_rule_without_a_record_is_named_with_what_makes_one(self):
+        self.registry("old-rule", "new-rule")
+        self.commit()
+        self.assertIn("no committed record shows that new-rule ever changes a game", self.said())
+        self.assertIn("--genes new-rule ", self.said())
+        # The build line builds: this binary is behind a feature.
+        self.assertIn("--features developer-tools --bin gene_screen\n", self.said())
+        self.assertRegex((gene_fires.ROOT / "Cargo.toml").read_text(encoding="utf-8"),
+                         r'name = "gene_screen"\npath = [^\n]*\nrequired-features = \["developer-tools"\]')
+        self.assertIn("--json docs/gene_screens/fires/new-rule.json", self.said())
+        self.assertNotIn("old-rule", self.said())
+
+    def test_a_record_counts_once_it_is_committed_and_shows_a_change(self):
+        self.registry("old-rule", "new-rule")
+        self.record("new-rule")
+        self.commit()
+        self.assertIn("new-rule", self.said(), "a row of zeroes is a rule that never fired")
+        self.git("rm", "-q", "docs/gene_screens/fires/new-rule.json")
+        self.commit()
+        self.record("new-rule", win_delta_pp=1.5)
+        self.assertIn("new-rule", self.said(), "the gate reads what is pushed")
+        self.commit()
+        self.assertEqual(self.said(), "")
+
+    def test_a_reason_excuses_a_rule(self):
+        self.registry("old-rule", "new-rule")
+        self.write("tools/gene_fire_waivers.json", json.dumps({"new-rule": "why"}))
+        self.commit()
+        self.assertEqual(self.said(), "")
+
+    def test_nothing_is_said_of_other_work_or_where_it_cannot_look(self):
+        self.assertEqual(self.said(), "")
+        self.write("notes.txt", "text")
+        self.commit()
+        self.assertEqual(self.said(), "")
+        self.registry("old-rule", "new-rule")
+        self.record("new-rule", win_delta_pp=1.5)
+        self.commit()
+        (self.repo / "docs/gene_screens/fires/new-rule.json").unlink()
+        self.assertEqual(self.said(), "", "a sparse checkout left the record out")
+        self.assertEqual(gene_fires.record_advice(self.repo, "no-such-branch"), "")
 
 
 class Waivers(unittest.TestCase):

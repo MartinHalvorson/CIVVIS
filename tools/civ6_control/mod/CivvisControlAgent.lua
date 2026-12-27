@@ -1602,6 +1602,8 @@ local function resolveActions()
 		"UNITCOMMAND_CONDEMN_HERETIC",
 		"UNITCOMMAND_PROJECT_PRODUCTION",
 		"UNITCOMMAND_DISTRICT_PRODUCTION",
+		"UNITCOMMAND_BUILDING_PRODUCTION",
+		"UNITCOMMAND_WONDER_PRODUCTION",
 		-- Cancels a unit's queued path; see CivvisBoard.cancelQueuedPaths.
 		"UNITCOMMAND_CANCEL",
 	}) do
@@ -13685,9 +13687,23 @@ function CivvisTiles.pillageState(plot, pid, x, y)
 end
 
 
+-- How many tiles a finished district of this kind shoots, or 0. Not the city
+-- center, which has orders of its own. Expansion2_Schema.sql:180-188 puts
+-- AttackRange in Districts_XP2, keyed by DistrictType;
+-- Expansion2_Districts.xml:45-46 gives defending forts 2. The standard rules
+-- and Rise and Fall have no such table, and their forts shoot all the same
+-- (Base CityBannerManager.lua:1694): the districts with hit points of their
+-- own. Civ VI still says yes or no to each shot (`CanStartCommand`).
+function CivvisTiles.defenseRange(row)
+    if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER" then return 0; end
+    if GameInfo.Districts_XP2 ~= nil then
+        local fort = GameInfo.Districts_XP2[row.DistrictType];
+        return tonumber(fort and fort.AttackRange) or 0;
+    end
+    return (tonumber(row.HitPoints) or 0) > 0 and 2 or 0;
+end
+
 -- CityBannerManager.lua:715-718 reads these two independent defense pools.
--- Expansion2_Schema.sql:180-188 puts AttackRange in Districts_XP2, keyed
--- by DistrictType; Expansion2_Districts.xml:45-46 gives defending forts 2.
 -- City-center health uses the city record.
 -- Refresh only visible completed districts; fog retains the last observation.
 function CivvisTiles.healthState(plot, pid, x, y)
@@ -13701,13 +13717,7 @@ function CivvisTiles.healthState(plot, pid, x, y)
             CivvisTiles.districtHealth[key] = nil;
             cached = nil;
         end
-        local attackRange = row and row.AttackRange;
-        if row ~= nil and GameInfo.Districts_XP2 ~= nil then
-            local defenseRow = GameInfo.Districts_XP2[row.DistrictType];
-            attackRange = defenseRow and defenseRow.AttackRange or 0;
-        end
-        if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER"
-            or type(attackRange) ~= "number" or attackRange <= 0 then
+        if CivvisTiles.defenseRange(row) <= 0 then
             CivvisTiles.districtHealth[key] = nil;
             return nil;
         end
@@ -21172,11 +21182,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				or try(function() return district:IsPillaged(); end, true) ~= false then
 			return false, "district_strike_unavailable";
 		end
-		local base = try(function() return GameInfo.Districts[district:GetType()]; end, nil);
-		local name = base and base.DistrictType;
-		local rangeRow = name and try(function() return GameInfo.Districts_XP2[name]; end, nil);
-		local range = tonumber(rangeRow and rangeRow.AttackRange);
-		if name == "DISTRICT_CITY_CENTER" or range == nil or range <= 0 then
+		if try(function()
+			return CivvisTiles.defenseRange(GameInfo.Districts[district:GetType()]);
+		end, 0) <= 0 then
 			return false, "district_strike_not_defending";
 		end
 		local params = {};
@@ -25107,17 +25115,25 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			emit("project_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
 			return true, "project_contribution_requested";
 		end
-		-- Base/Assets/Gameplay/Data/UnitCommands.xml defines this command
-		-- with no InterfaceMode. The coordinates are a stale-position guard.
-		if verb == "CONTRIBUTE_DISTRICT" then
-			if x == nil or y == nil then return false, "no_district_position"; end
-			if unit:GetX() ~= x or unit:GetY() ~= y then return false, "district_position_changed"; end
-			local hash = CMD["UNITCOMMAND_DISTRICT_PRODUCTION"];
+		-- These commands act on the current plot. The barrier command exists
+		-- only in Gathering Storm (Expansion2_UnitCommands.xml).
+		if verb == "CONTRIBUTE_DISTRICT" or verb == "CONTRIBUTE_BUILDING" or verb == "CONTRIBUTE_WONDER" then
+			local kind, hash;
+			if verb == "CONTRIBUTE_DISTRICT" then
+				kind, hash = "district", CMD["UNITCOMMAND_DISTRICT_PRODUCTION"];
+			elseif verb == "CONTRIBUTE_BUILDING" then
+				kind, hash = "building", CMD["UNITCOMMAND_BUILDING_PRODUCTION"];
+			else
+				kind, hash = "wonder", CMD["UNITCOMMAND_WONDER_PRODUCTION"];
+			end
+			if x == nil or y == nil then return false, "no_" .. kind .. "_position"; end
+			if unit:GetX() ~= x or unit:GetY() ~= y then return false, kind .. "_position_changed"; end
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
 			local ok, why = commandUnit(unit, hash);
-			if not ok then return false, why or "cannot_district_production"; end
-			emit("district_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
-			return true, "district_contribution_requested";
+			if not ok then return false, why or "cannot_" .. kind .. "_production"; end
+			local event = kind .. "_contribution_requested";
+			emit(event, {turn = turn, unit = subject, x = x, y = y});
+			return true, event;
 		end
 		-- Anything else is a named operation from the resolved table: FORTIFY,
 		-- ALERT, SKIP_TURN, HEAL, BUILD_IMPROVEMENT,
@@ -29115,7 +29131,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
 		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
-		local peers = {};
+		local peers, forming = {}, nil;
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
@@ -29124,8 +29140,20 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
 								and tonumber(planned.subject) == holder.id then
-							local px, py = tonumber(planned.x), tonumber(planned.y);
-							departs = planned.verb == row.verb
+							-- At Cuenca, a wounded escort joined a ram before leaving
+							-- the ring. Its replacement saw only ENTER_FORMATION and
+							-- lost its walk. Follow the actual queued walk, never the
+							-- formation command's owner and unit id as coordinates.
+							local step = planned;
+							if not rebase and pos < index and (planned.verb == "ENTER_FORMATION"
+									or planned.verb == "EXIT_FORMATION") then
+								local ahead = CivvisQueue.pending[holder.id];
+								step = ahead and ahead.rows[ahead.next];
+								if not step or step.verb ~= "MOVE_TO" then return nil; end
+								forming = ahead;
+							end
+							local px, py = tonumber(step.x), tonumber(step.y);
+							departs = step.verb == row.verb
 								and px ~= nil and py ~= nil
 								and (px ~= x or py ~= y) and (px ~= ux or py ~= uy);
 							if rebase then
@@ -29170,6 +29198,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 			if capped ~= false or why ~= "no_path" then return nil; end
 		end
 		claims[claim] = subject;
+		if forming ~= nil then forming.formation_walk = forming.rows[forming.next]; end
 		return { x = x, y = y, peers = peers, move = true, verb = rebase and row.verb or nil };
 	end, nil);
 end;
@@ -30695,6 +30724,11 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
+						elseif row == entry.formation_walk and entry.wait <= 2 and entry.wait < grace
+								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
+							-- On the first callback the escort can still have no route
+							-- through its replacement. Give the formation two callbacks
+							-- to settle. No move has been sent or refused yet.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil

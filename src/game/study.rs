@@ -51,6 +51,64 @@ impl Game {
         }
     }
 
+    /// Learn the technology under study if what went into it is its price.
+    pub(super) fn finish_paid_technology(&mut self, pid: usize) -> bool {
+        let Some(tech) = self.players[pid].research.clone() else {
+            return false;
+        };
+        let cost = self.tech_cost(&tech);
+        let player = &mut self.players[pid];
+        if player.research_progress < cost {
+            return false;
+        }
+        player.research = None;
+        let first = player.techs.insert(Name::new(&tech));
+        player.research_overflow += player.research_progress - cost;
+        player.research_progress = 0.0;
+        self.note(
+            pid,
+            "Science",
+            format!("researched {}", pretty(&tech)),
+            None,
+        );
+        self.apply_tree_completion(pid, true, &tech, first);
+        if first {
+            self.share_team_technology_boost(pid, &tech);
+        }
+        for city in self.player_city_ids(pid) {
+            self.modernize_unit_queue(pid, city);
+        }
+        self.drop_obsolete_production(pid);
+        true
+    }
+
+    /// Complete the civic under study if what went into it is its price.
+    pub(super) fn finish_paid_civic(&mut self, pid: usize) -> bool {
+        let Some(civic) = self.players[pid].civic.clone() else {
+            return false;
+        };
+        let cost = self.civic_cost(&civic);
+        let player = &mut self.players[pid];
+        if player.civic_progress < cost {
+            return false;
+        }
+        player.civic = None;
+        let first = player.civics.insert(Name::new(&civic));
+        player.civic_overflow += player.civic_progress - cost;
+        player.civic_progress = 0.0;
+        self.note(
+            pid,
+            "Culture",
+            match crate::pedia::title_in("civics", &civic) {
+                name if name.starts_with("The ") => format!("completed {name} civic"),
+                name => format!("completed the {name} civic"),
+            },
+            None,
+        );
+        self.apply_tree_completion(pid, false, &civic, first);
+        true
+    }
+
     /// Culture that went into a civic, however it was paid, raises the count of
     /// home tourists. An arena has no Culture economy.
     pub(super) fn count_culture_spent(&mut self, pid: usize, spent: f64) {

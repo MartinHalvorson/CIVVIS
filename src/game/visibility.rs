@@ -806,10 +806,17 @@ impl Game {
     }
 
     /// Whether a resource is revealed to a player by its technology/civic, or
-    /// by a Great Person they have used.
+    /// by a Great Person they have used. A city-state also sees what its
+    /// Suzerain does (`GameCore_XP2.dll`, `a0e9d0`), so its Mine on Coal brings
+    /// Coal from the turn the Suzerain has Industrialization.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
         (self.rules.resources.get_key_value(res)).is_some_and(|(name, spec)| {
-            self.unlocked(pid, &spec.tech, &spec.civic) || self.shown_by_a_great_person(pid, *name)
+            let sees = |pid: usize| {
+                self.unlocked(pid, &spec.tech, &spec.civic)
+                    || self.shown_by_a_great_person(pid, *name)
+            };
+            sees(pid)
+                || (self.players[pid].is_city_state() && self.suzerain_of(pid).is_some_and(sees))
         })
     }
 
