@@ -343,3 +343,57 @@ fn paused_district_yields_to_pillaged_repair_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix behavior"
     );
 }
+
+#[test]
+fn the_war_handoff_leaves_a_defensive_head_for_the_paused_foundation_claim() {
+    let (mut g, cid, campus, warrior, mut ai) = board();
+    ai.enable_garrison_under_fire();
+    ai.victory_planning = true;
+    ai.victory_target = Some(VictoryTarget::Religion);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&warrior));
+    assert!(ai
+        .preemptive_major_war_defense_item(&g, 0, cid, Some(cid), true, false)
+        .is_some());
+
+    // Live planning seat: the undamaged city has a <= 2-turn paused district
+    // with no imminent attack, so the defense handoff leaves it for
+    // `claim_paused_district_finishes` instead of retaining `warrior` and
+    // clobbering the paused foundation right back to `warrior` on the same
+    // turn (Series 3 Game 6 p4 t85 Ziz).
+    let claim = ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(cid));
+    assert!(
+        claim.is_none(),
+        "handoff should leave the city for paused-district-finishes"
+    );
+    ai.claim_paused_district_finishes(&mut g, 0);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
+    ai.reapply_confirmed_defense_queue(&mut g, 0, claim.as_ref());
+    assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
+
+    // Any city damage still retains the defensive head as authoritative.
+    let (mut damaged, d_cid, _, d_warrior, mut d_ai) = board();
+    d_ai.enable_garrison_under_fire();
+    d_ai.victory_planning = true;
+    d_ai.victory_target = Some(VictoryTarget::Religion);
+    damaged.cities.get_mut(&d_cid).unwrap().hp -= 10;
+    let damaged_claim = d_ai.redirect_unsafe_city_queue_for_defense(&mut damaged, 0, Some(d_cid));
+    assert_eq!(damaged_claim, Some((d_cid, d_warrior)));
+
+    // Frozen rival chair and legacy AI remain bit-identical to pre-fix behavior.
+    let (mut frozen_g, f_cid, _, f_warrior, mut frozen_ai) = board();
+    frozen_ai.enable_garrison_under_fire();
+    frozen_ai.victory_planning = true;
+    frozen_ai.victory_target = Some(VictoryTarget::Religion);
+    frozen_ai.set_rival_rules_frozen();
+    let frozen_claim =
+        frozen_ai.redirect_unsafe_city_queue_for_defense(&mut frozen_g, 0, Some(f_cid));
+    assert_eq!(frozen_claim, Some((f_cid, f_warrior)));
+
+    let (mut legacy_g, l_cid, _, l_warrior, _) = board();
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_garrison_under_fire();
+    legacy.enable_paused_district_finishes();
+    assert!(!legacy.plays_planning_rules());
+    let legacy_claim = legacy.redirect_unsafe_city_queue_for_defense(&mut legacy_g, 0, Some(l_cid));
+    assert_eq!(legacy_claim, Some((l_cid, l_warrior)));
+}

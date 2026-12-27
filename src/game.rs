@@ -7694,8 +7694,8 @@ pub struct DiplomaticDeal {
     /// Refusal is a diplomatic event and therefore carries a grievance.
     #[serde(default)]
     pub demand: bool,
-    /// An `Action::Trade` with a person, who has yet to answer it. No other field of the
-    /// proposal says anything then.
+    /// An `Action::Trade` with a person, who has yet to answer it, or a Delegation or an
+    /// Embassy to one. No other field of the proposal says anything then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
@@ -7706,6 +7706,9 @@ pub struct DiplomaticDeal {
 pub struct TradeTerms {
     pub offer: DealItems,
     pub request: DealItems,
+    /// `delegation` or `embassy`, with its price as the offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
 }
 
 /// One civilization's side of a Civ VI-style trade. Lump Gold, Favor, and
@@ -8701,6 +8704,11 @@ pub struct PlayerAside {
     /// empire does not have.
     #[serde(default)]
     pub live_great_person_offer_blockers: BTreeMap<String, String>,
+    /// Great Person classes whose current live offer this player has already
+    /// passed (`patron_gold` / `patron_faith` at Civ VI's `i32::MAX` sentinel).
+    /// Empty on native boards and older exports.
+    #[serde(default)]
+    pub live_great_person_offer_passed: BTreeSet<String>,
     /// Physical Great People in a mirrored Civilization VI game for whom the
     /// host currently exposes no legal activation plot. This is mirror input,
     /// never persistent policy; an empty/default value preserves ordinary
@@ -10642,7 +10650,9 @@ pub struct GameOptions {
     /// screen picks the person's own civilization here; every seat it does
     /// not name is filled from [`Self::leader_pool`], skipping anything
     /// already chosen so no two majors share an identity by accident. Empty
-    /// uses that pool's stock order.
+    /// uses that pool's stock order. An entry may name a leader instead
+    /// (`Ramses II`, `LEADER_RAMSES`), who then leads his or her civilization
+    /// in that seat: see [`crate::leaders`].
     pub civs: Vec<String>,
     /// Roster from which every unnamed seat is filled. Civilization VI leaders
     /// are the default and the only tier with modeled leader/civilization
@@ -11011,8 +11021,9 @@ impl PlayOnMode {
 }
 
 /// The result a game most recently played on past. Keeping its exact winner
-/// and path prevents a persistent victory condition from immediately stopping
-/// the resumed world on the same verdict.
+/// and path, and those of every result before it, prevents a persistent
+/// victory condition from immediately stopping the resumed world on a verdict
+/// it has already given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decided {
     pub winner: usize,
@@ -11029,9 +11040,23 @@ pub struct Decided {
     /// one civilization owning every city.
     #[serde(default)]
     pub mode: PlayOnMode,
+    /// The results this world had already been played on past before this one,
+    /// oldest first: who won, and how. Those conditions still hold as well, so
+    /// each of them would end the world again on its next turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<(usize, String)>,
 }
 
 impl Decided {
+    /// Whether this world has already been given this result and played on.
+    pub fn already_given(&self, winner: usize, victory_type: &str) -> bool {
+        (self.winner == winner && self.victory_type == victory_type)
+            || self
+                .earlier
+                .iter()
+                .any(|(who, how)| *who == winner && how == victory_type)
+    }
+
     /// How this past result is written down and shown. See
     /// [`Game::victory_label`].
     pub fn victory_label(&self) -> String {
@@ -11314,11 +11339,15 @@ pub struct HostMirror {
     /// Our Spies on their way to another city, whom no board shows: the host takes
     /// them off the map until they arrive. They keep their slots.
     pub observed_spies_travelling: Option<i64>,
-    /// Exact Firaxis leader type for mirrored seats. CIVVIS models one leader
-    /// per civilization, while Civ VI can seat alternates and personas; keeping
-    /// the host type separate preserves identity without claiming their rules
-    /// have been folded into the modeled civilization.
+    /// The leader of each seat whose leader is known, by the type of the shipped
+    /// tables. `data/civs.json` names one for each civilization, who plays it in
+    /// a seat missing here. A live board fills this from its host, and a new
+    /// game from the leaders its [`GameOptions::civs`] name.
     pub observed_leader_types: Arc<BTreeMap<usize, String>>,
+    /// Whether those leaders were picked when this game was set up. Without it a
+    /// seat with a known leader makes the board a live one: see
+    /// [`Game::leaders_come_from_a_host`].
+    pub leaders_were_picked: bool,
     /// The Great Generals, Great Admirals and Comandante Generals on the map,
     /// which help the units beside them. The host shows them to a live board;
     /// a simulated game keeps the list in step with its units
@@ -11920,8 +11949,11 @@ pub(crate) struct LeaderUnit {
     pub(crate) civ: &'static str,
     pub(crate) unit: &'static str,
     pub(crate) replaces: &'static str,
-    /// The leaders with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
-    leaders: &'static [&'static str],
+    /// The leader with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
+    leader: &'static str,
+    /// Whether that is the leader `data/civs.json` gives the civilization, who
+    /// plays it in every game of ours.
+    ours: bool,
 }
 
 /// ⚠ The other leaders train the ORDINARY unit. While our rules gave Harald
@@ -11929,36 +11961,44 @@ pub(crate) struct LeaderUnit {
 /// and Victoria (Age of Steam) the Redcoat and Lincoln the Rough Rider, those seats
 /// could train neither unit: 46 live games offered the unique one 0 times and the
 /// ordinary one on 17,726 city turns, and it was never once built.
+///
+/// The other Teddy Roosevelt has no Rough Riders either: the persona's file takes
+/// them from him. His cities were offered the Cuirassier on 1,174 city-turns.
 pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     LeaderUnit {
         civ: "America",
         unit: "rough_rider",
         replaces: "cuirassier",
-        leaders: &["LEADER_T_ROOSEVELT", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+        leader: "LEADER_T_ROOSEVELT_ROUGHRIDER",
+        ours: false,
     },
     LeaderUnit {
         civ: "Byzantium",
         unit: "tagma",
         replaces: "knight",
-        leaders: &["LEADER_BASIL"],
+        leader: "LEADER_BASIL",
+        ours: true,
     },
     LeaderUnit {
         civ: "England",
         unit: "redcoat",
         replaces: "line_infantry",
-        leaders: &["LEADER_VICTORIA"],
+        leader: "LEADER_VICTORIA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Norway",
         unit: "viking_longship",
         replaces: "galley",
-        leaders: &["LEADER_HARDRADA"],
+        leader: "LEADER_HARDRADA",
+        ours: true,
     },
     LeaderUnit {
         civ: "Ottomans",
         unit: "janissary",
         replaces: "musketman",
-        leaders: &["LEADER_SULEIMAN"],
+        leader: "LEADER_SULEIMAN",
+        ours: true,
     },
 ];
 
@@ -12342,7 +12382,7 @@ pub struct Game {
     pub last_special_session: u32,
     pub pending_emergencies: Vec<EmergencyProposal>,
     pub active_emergencies: Vec<Emergency>,
-    /// The units on each tile, in the order they arrived. Asked about one
+    /// The units on each tile, in the order of their ids. Asked about one
     /// tile at a time by every movement flood, zone-of-control test and combat
     /// reach, so it is hashed rather than ordered: nothing iterates it.
     occ: pos_map::UnitIndex,
@@ -13104,8 +13144,21 @@ impl Game {
         if !player.is_major() {
             return None;
         }
+        // The agenda is the leader's, and only one leader of each has his or hers here.
+        let known = self.observed_leader_types.get(&pid);
+        let first = crate::leaders::who_plays(&player.civ).map(|leader| leader.host);
+        if known.is_some_and(|known| first != Some(known.as_str())) {
+            return None;
+        }
         let civ = self.rules.civs.get(player.civ.as_str())?;
         self.rules.agendas.get(civ.agenda.as_ref()?)
+    }
+
+    /// Whether this is a live board that has named somebody's leader. Such a
+    /// board knows only what its own seat has seen of the others. A game that was
+    /// set up with leaders knows everything, as one without does.
+    pub(crate) fn leaders_come_from_a_host(&self) -> bool {
+        !self.observed_leader_types.is_empty() && !self.leaders_were_picked
     }
 
     /// Whether this leader carries a named preference trait, as the shipped
@@ -14100,13 +14153,11 @@ impl Game {
     /// The unique unit this seat's civilization has but its leader does not, after
     /// the unit it would replace: `(knight, tagma)` for Theodora.
     ///
-    /// `None` for every seat whose host leader is unknown, as in a simulated game,
-    /// except the Byzantine ones [`Self::byzantium_uses_basil_kit`] speaks for.
+    /// Where nobody named a leader, a simulated game plays the one of
+    /// `data/civs.json`, so Lincoln's America trains Cuirassiers there. On a live
+    /// board a rival whose leader is not known yet may have the unit.
     pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
         let player = self.players.get(pid)?;
-        if self.observed_leader_types.is_empty() && player.civ != "Byzantium" {
-            return None;
-        }
         let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
         if !self.uses_civ6_content(pid) {
             return None;
@@ -14114,9 +14165,10 @@ impl Game {
         let fields_it = if row.civ == "Byzantium" {
             self.byzantium_uses_basil_kit(pid)
         } else {
-            self.observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
+            match self.observed_leader_types.get(&pid) {
+                Some(leader) => leader == row.leader,
+                None => row.ours || self.leaders_come_from_a_host(),
+            }
         };
         (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
     }
@@ -14244,31 +14296,9 @@ impl Game {
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
         if converted {
-            // Indulgence Vendor: 100 Gold when the unit "converts a city to
-            // your Religion for the first time".
-            let indulgence = self.promotion_effect(&u, crate::name!("gold_per_conversion"));
-            if indulgence > 0.0 {
-                let key = format!("indulgence_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    self.players[pid].gold += indulgence;
-                }
-            }
+            self.reward_a_first_conversion(pid, &u, cid, &religion);
             self.break_promises_on_conversion(pid, target_owner);
-            self.call_religious_emergency(cid, &religion);
-            if self.grants_city_state_unique_bonus(pid, "Fez")
-                && self.players[pid].religion.as_deref() == Some(religion.as_str())
-            {
-                let key = format!("fez_first_conversion:{cid}");
-                if self.players[pid].counters.insert(key, 1).is_none() {
-                    let population = self.cities[&cid].pop as f64;
-                    let science = self
-                        .rules
-                        .abilities
-                        .minor_civ_fez_initiation_science_population
-                        * population;
-                    self.players[pid].research_overflow += self.game_speed.scale(science);
-                }
-            }
+            self.cities_turned(&[(cid, previous_religion)]);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;
@@ -14378,15 +14408,9 @@ impl Game {
             .clone()
             .ok_or_else(|| "Inquisitor has no religion".to_string())?;
         let cid = self
-            .city_at(inquisitor.pos)
-            .filter(|cid| self.cities[cid].owner == pid)
-            .ok_or_else(|| "Remove Heresy requires a friendly City Center".to_string())?;
-        let left = self.heresy_left(pid);
-        for (name, pressure) in self.cities.get_mut(&cid).unwrap().pressure.iter_mut() {
-            if *name != religion {
-                *pressure *= left;
-            }
-        }
+            .heresy_city(pid, inquisitor.pos)
+            .ok_or_else(|| "Remove Heresy requires one of our cities within a tile".to_string())?;
+        self.remove_heresy_from(cid, &inquisitor, &religion);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.charges -= 1;
         unit.moves_left = 0.0;
@@ -14403,8 +14427,8 @@ impl Game {
         if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
-        if !self.is_an_inquisition_seat(pid, apostle.pos) {
-            return Err("Apostle must be at its Holy City or its Holy Site".into());
+        if !self.stands_on_own_land(&apostle) {
+            return Err("Apostle must stand in its owner's territory".into());
         }
         // "These uses consume the Apostle", except under the Dark Age card,
         // where the launch is one charge and the Apostle stays, spent for the
@@ -14424,126 +14448,6 @@ impl Game {
             Some("MOMENT_INQUISITION_LAUNCHED_FIRST_IN_WORLD"),
         );
         Ok(())
-    }
-
-    /// Passive spread: cities pressure other cities within ten tiles, while
-    /// active Trade Routes exchange additional pressure per turn — 1 to the
-    /// route's destination and 0.5 back to its origin.
-    #[inline(never)]
-    fn process_pressure(&mut self, pid: usize) {
-        if !self.cities.values().any(|c| !c.pressure.is_empty()) {
-            return;
-        }
-        let sources: Vec<(Pos, String, f64, i32, usize)> = self
-            .cities
-            .values()
-            .filter_map(|c| {
-                self.city_religion(c).map(|r| {
-                    let strength = self.passive_pressure_base(c, r)
-                        * (1.0 + self.belief_pressure_pct(c, r) / 100.0)
-                        * (1.0
-                            + (self.governor_effect(
-                                c.owner,
-                                c.id,
-                                crate::name!("religious_pressure_pct"),
-                            ) + self.city_active_project_effect(c, "religious_pressure_pct"))
-                                / 100.0);
-                    let range = self.pressure_range(c, r);
-                    (c.pos, r.to_string(), strength, range, c.owner)
-                })
-            })
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let targets: Vec<u32> = self.player_city_ids(pid);
-        // Exodus of the Evangelists pays for the first time each city takes
-        // the founder's religion; only `targets` receive pressure below.
-        let before = self.religions_of(&targets);
-        let mut route_religions: Vec<(String, f64)> = Vec::new();
-        for cid in targets {
-            let cpos = self.cities[&cid].pos;
-            let mut passive_hits: Vec<(usize, f64)> = Vec::new();
-            for (sidx, (spos, r, amt, range, presser)) in sources.iter().enumerate() {
-                if *spos != cpos
-                    && self.wdist(*spos, cpos) <= *range
-                    && !self.city_ignores_foreign_religion(&self.cities[&cid], r)
-                    && !self.religious_alliance_blocks_pressure(&self.cities[&cid], r)
-                {
-                    let allied = self.allied_pressure(*presser, &self.cities[&cid]);
-                    passive_hits.push((sidx, *amt * allied));
-                }
-            }
-            if !passive_hits.is_empty() {
-                let city = self.cities.get_mut(&cid).unwrap();
-                for (sidx, amt) in passive_hits {
-                    let r = &sources[sidx].1;
-                    if let Some(v) = city.pressure.get_mut(r.as_str()) {
-                        *v += amt;
-                    } else {
-                        city.pressure.insert(r.clone(), amt);
-                    }
-                }
-            }
-            if !self.routes.is_empty() {
-                let to_origin = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_origin;
-                let to_destination = self
-                    .rules
-                    .parameters
-                    .religion_spread_trade_route_pressure_for_destination;
-                route_religions.clear();
-                for route in &self.routes {
-                    // A route is directional: the shipped
-                    // RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_DESTINATION is
-                    // 1.0 and _FOR_ORIGIN is 0.5, so the city the trader
-                    // travels *to* takes twice the pressure the origin does.
-                    let (other, share) = if route.origin == cid {
-                        (route.dest, to_origin)
-                    } else if route.dest == cid {
-                        (route.origin, to_destination)
-                    } else {
-                        continue;
-                    };
-                    if let Some(city) = self.cities.get(&other) {
-                        if let Some(religion) = self.city_religion(city) {
-                            let amt = share
-                                * self.leader_route_pressure(route.owner)
-                                * self.allied_pressure(city.owner, &self.cities[&cid]);
-                            route_religions.push((religion.to_string(), amt));
-                        }
-                    }
-                }
-                if !route_religions.is_empty() {
-                    let mut accepted: Vec<(usize, f64)> = Vec::new();
-                    for (ridx, (religion, amount)) in route_religions.iter().enumerate() {
-                        if self.city_ignores_foreign_religion(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        if self.religious_alliance_blocks_pressure(&self.cities[&cid], religion) {
-                            continue;
-                        }
-                        accepted.push((ridx, *amount));
-                    }
-                    if !accepted.is_empty() {
-                        let city = self.cities.get_mut(&cid).unwrap();
-                        for (ridx, amount) in accepted {
-                            let religion = &route_religions[ridx].0;
-                            if let Some(v) = city.pressure.get_mut(religion.as_str()) {
-                                *v += amount;
-                            } else {
-                                city.pressure.insert(religion.clone(), amount);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        self.award_conversion_era_score(&before);
-        self.answer_for_turned_holy_cities(&before);
-        self.check_religious_victory();
     }
 
     /// Religious victory: "make your Religion the predominant Religion for
@@ -16928,7 +16832,8 @@ impl Game {
         let targeted_total = player.targeted_tourism.values().copied().sum::<f64>();
         let secular = (player.tourism_lifetime - religious - targeted_total).max(0.0);
         let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
-        (secular + targeted) * self.international_tourism_multiplier(source, target, false)
+        targeted
+            + secular * self.international_tourism_multiplier(source, target, false)
             + religious * self.international_tourism_multiplier(source, target, true)
     }
 
@@ -17307,7 +17212,7 @@ impl Game {
                             .or_insert(0.0) += pressure;
                     }
                 }
-                self.answer_for_turned_holy_cities(&before);
+                self.cities_turned(&before);
                 self.check_religious_victory();
             }
         }

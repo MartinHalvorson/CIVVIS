@@ -642,3 +642,61 @@ fn post_peace_defender_holds_against_monuments_and_producer_zone_with_frozen_par
         "frozen rival preserves pre-fix Workshop displacement"
     );
 }
+
+#[test]
+fn post_peace_defender_gold_reserve_blocks_idle_trader_and_keeps_frozen_parity() {
+    let mut g = post_peace_fixture(2, 6, 0);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    g.players[0].gold = 220.0;
+    g.players[0].gold_per_turn = 10.0;
+    g.board_written();
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_gold_buys_the_idle_trader();
+    ai.post_peace_hold_until = g.turn + 10;
+
+    let reserve = ai.post_peace_defender_gold_reserve(&g, 0);
+    assert!(
+        reserve > 0.0,
+        "outmatched post-peace hold with zero land soldiers reserves defender Gold"
+    );
+    assert!(
+        ai.watched_capital_defender_reserve(&g, 0) >= reserve,
+        "watched_capital_defender_reserve includes post-peace defender Gold reserve"
+    );
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut live_g = g.clone();
+    assert!(
+        !ai.idle_trader_purchase(&mut live_g, 0, &plan),
+        "idle Trader purchase must not spend the post-peace defender reserve"
+    );
+
+    // Once every city has a land garrison soldier, the reserve releases.
+    let mut covered = g.clone();
+    for cid in covered.player_city_ids(0) {
+        let pos = covered.cities[&cid].pos;
+        covered.spawn_test_unit("warrior", 0, pos);
+    }
+    assert_eq!(
+        ai.post_peace_defender_gold_reserve(&covered, 0),
+        0.0,
+        "post-peace defender Gold reserve clears once every city has garrison cover"
+    );
+
+    // Frozen rival chair stays bit-identical (zero reserve).
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.post_peace_defender_gold_reserve(&g, 0),
+        0.0,
+        "frozen rival chair preserves pre-fix zero reserve"
+    );
+}

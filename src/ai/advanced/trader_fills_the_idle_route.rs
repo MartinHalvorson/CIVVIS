@@ -310,7 +310,8 @@ impl AdvancedAi {
             }
             if self.plays_planning_rules()
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
-                    || self.paused_district_finish_item(g, pid, cid).is_some())
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                    || self.launch_pad_holds_city(g, pid, cid))
             {
                 continue;
             }
@@ -325,6 +326,8 @@ impl AdvancedAi {
                             && (self.near_done_head_holds(g, pid, cid, plan, item)
                                 || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                                 || self.science_road_build_holds(g, pid, cid, plan, item)
+                                || self.keep_royal_society_launch_item(g, pid, cid, item)
+                                || self.plaza_claim_holds(g, pid, cid, plan, item)
                                 || self.capital_door_defender_holds(g, pid, cid, item)
                                 || self.post_peace_defender_holds(g, pid, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)

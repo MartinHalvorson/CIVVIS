@@ -1421,6 +1421,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            if self.plays_planning_rules()
+                && paused_finish
+                    .as_ref()
+                    .is_some_and(|paused| committed.as_ref() != Some(paused))
+            {
+                continue;
+            }
             let finish_sortie = total_damage == 0
                 && committed.as_ref().is_some_and(|head| {
                     self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)

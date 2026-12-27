@@ -923,8 +923,16 @@ pub fn city_citizen(session: &mut Session, parsed: &Value) -> Value {
 /// `POST /forecast` — what a blow would do, before it is struck.
 ///
 /// Read-only, and it answers only for a strike the seat could order right now
-/// (`Game::combat_forecast`), so it reveals nothing the map does not show.
+/// (`Game::combat_forecast`), so it reveals nothing the map does not show. A
+/// strike of the seat's own city is asked about by the order itself, `action`.
 pub fn forecast(session: &Session, parsed: &Value) -> Value {
+    if !parsed["action"].is_null() {
+        let strike = serde_json::from_value::<crate::game::Action>(parsed["action"].clone());
+        let blow = strike
+            .ok()
+            .and_then(|strike| session.game.city_strike_forecast(0, &strike));
+        return forecast_answer(session, blow);
+    }
     let unit = parsed["unit"].as_u64().map(|unit| unit as u32);
     let target = parsed["target"]
         .as_array()
@@ -933,7 +941,14 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
         return json!({"error": "a forecast needs a unit and a target"});
     };
     let ranged = parsed["ranged"].as_bool().unwrap_or(false);
-    let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
+    forecast_answer(
+        session,
+        session.game.combat_forecast(0, unit, target, ranged),
+    )
+}
+
+fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>) -> Value {
+    let Some(blow) = blow else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
     let parameters = &session.game.rules.parameters;
@@ -950,6 +965,7 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
             "defender_strength": blow.defender_strength,
             "defender_name": blow.defender_name,
             "defender_is_city": blow.defender_is_city,
+            "defender_is_fort": blow.defender_is_fort,
             "defender_hp": blow.defender_hp,
             "defender_walls": blow.defender_walls,
             "defender_walls_max": blow.defender_walls_max,

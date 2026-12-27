@@ -119,6 +119,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       - uses: dtolnay/rust-toolchain@stable
         id: rust

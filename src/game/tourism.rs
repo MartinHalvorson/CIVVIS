@@ -696,7 +696,7 @@ impl Game {
 
     /// A teammate's tourists count like anybody's: only whom a side has to beat
     /// leaves its own members out (`COLLECTION_MAJOR_OPPOSING_PLAYERS`).
-    fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
+    pub(super) fn visiting_tourists_from(&self, source: usize, target: usize, divisor: f64) -> i64 {
         if source == target
             || !self.players[source].alive
             || !self.players[target].alive
@@ -923,12 +923,8 @@ impl Game {
             return player
                 .pre_contact_tourism_pressure
                 .get(&target)
+                .or_else(|| player.targeted_tourism.get(&target))
                 .copied()
-                .or_else(|| {
-                    player.targeted_tourism.get(&target).map(|raw| {
-                        raw * self.international_tourism_multiplier(source, target, false)
-                    })
-                })
                 .unwrap_or(0.0);
         }
         player

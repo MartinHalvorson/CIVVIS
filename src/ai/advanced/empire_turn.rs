@@ -114,6 +114,7 @@ impl AdvancedAi {
         // nothing they were chosen from has moved.
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
+        self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {
                 first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, plan),
@@ -1128,6 +1129,9 @@ impl AdvancedAi {
         // the turn still win). Exact no-op while the gene is off. See
         // `advanced/science_denial_trains_spies.rs`.
         self.claim_queues_for_denial_spies(g, pid, plan);
+        // Train one home Counterspy when a standing Spaceport has no Spy
+        // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
+        self.claim_queue_for_spaceport_guard(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.
