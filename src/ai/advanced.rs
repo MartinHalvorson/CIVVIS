@@ -8969,6 +8969,10 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `traders-bootstrap-young-cities`: transfer idle Traders from developed
+    /// hubs to safe young, low-Production cities for internal snowball routes.
+    /// See `advanced/traders_bootstrap_young_cities.rs`. Off by default.
+    traders_bootstrap_young_cities: bool,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -10777,6 +10781,9 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
+/// `traders-bootstrap-young-cities`: see
+/// `advanced/traders_bootstrap_young_cities.rs`.
+mod traders_bootstrap_young_cities;
 /// `tribute-and-friendship-land`: see
 /// `advanced/tribute_and_friendship_land.rs`.
 mod tribute_and_friendship_land;
@@ -11891,6 +11898,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            traders_bootstrap_young_cities: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
@@ -22421,6 +22429,9 @@ impl AdvancedAi {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
         value += self.early_route_production_premium(g, yields);
+        // `traders-bootstrap-young-cities`: domestic Production+Food snowball
+        // routes out of safe young, low-Production cities. Zero off.
+        value += self.young_city_internal_route_premium(g, pid, origin, city, yields);
 
         value
     }

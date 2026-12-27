@@ -1159,6 +1159,9 @@ impl AdvancedAi {
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `traders-bootstrap-young-cities`; see
+        /// `advanced/traders_bootstrap_young_cities.rs`.
+        traders_bootstrap_young_cities => enable_traders_bootstrap_young_cities, disable_traders_bootstrap_young_cities;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

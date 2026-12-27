@@ -84,6 +84,7 @@ impl AdvancedAi {
                 .or_else(|| {
                     self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
                 })
+                .or_else(|| self.trader_transfers_to_young_city(g, pid, uid, from, strategy))
         }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
