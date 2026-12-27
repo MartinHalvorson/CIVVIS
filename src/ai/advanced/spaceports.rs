@@ -85,7 +85,8 @@ impl AdvancedAi {
         } else {
             1
         };
-        desired.min(SCIENCE_SPACEPORT_CAP).min(city_count)
+        let base = desired.min(SCIENCE_SPACEPORT_CAP).min(city_count);
+        self.laser_pad_desired_count_from(g, pid, base)
     }
 
     /// A standing Spaceport keeps a city busy with one project at a time;

@@ -70,6 +70,8 @@ mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see
 /// `advanced/frame_steps_past_a_refusal.rs`.
 mod frame_steps_past_a_refusal;
+/// `laser-pads-multiply-exoplanet-speed`: see `advanced/laser_pads_multiply_exoplanet_speed.rs`.
+mod laser_pads_multiply_exoplanet_speed;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -7512,6 +7514,8 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// Opt-in gene `laser-pads-multiply-exoplanet-speed`: build admitted 2nd and 3rd Spaceports in high-Production cities for parallel Laser Stations and launch redundancy. See `advanced/laser_pads_multiply_exoplanet_speed.rs`.
+    laser_pads_multiply_exoplanet_speed: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -11882,6 +11886,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            laser_pads_multiply_exoplanet_speed: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
@@ -18757,6 +18762,9 @@ impl AdvancedAi {
             });
             // `industrial-zone-in-the-producers`: a queued Industrial Zone or
             // Workshop finishes before routine rescoring can claim the city.
+            let laser_spaceport_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.laser_spaceport_holds(g, pid, cid, plan, item));
             let industrial_zone_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 (self
                     .base
@@ -18832,6 +18840,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || discounted_district_commitment
+                    || laser_spaceport_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18866,6 +18875,7 @@ impl AdvancedAi {
                     || anti_cavalry_defense_commitment
                     || pillaged_repair_commitment
                     || discounted_district_commitment
+                    || laser_spaceport_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {

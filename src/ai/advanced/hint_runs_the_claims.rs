@@ -267,6 +267,9 @@ impl AdvancedAi {
         // `discounted-districts-lock-the-bargain`: peacetime claim to lock a
         // 40%-discounted core specialty district before inflation closes it.
         self.claim_discounted_district(g, pid, plan);
+        // `laser-pads-multiply-exoplanet-speed`: build admitted 2nd/3rd
+        // Spaceports in high-Production cities for parallel Laser Stations.
+        self.claim_laser_spaceport(g, pid, plan);
         // `pillaged-districts-repair-first`: a pillaged district's repair,
         // after every claim above so none of them takes the queue back.
         // Exact no-op while the gene is off. See
