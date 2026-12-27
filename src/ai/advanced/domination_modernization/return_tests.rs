@@ -430,3 +430,58 @@ fn fogged_enemy_unit_or_unexplored_city_does_not_block_upgrade_return() {
         "an unexplored enemy city must not block upgrade return"
     );
 }
+
+#[test]
+fn all_lanes_return_obsolete_units_to_upgrade_moves_science_archer_home_and_is_noop_when_off() {
+    let (mut g, mut ai, mut plan, uid) = fixture();
+    ai.victory_target = Some(VictoryTarget::Science);
+    plan.strategy = GrandStrategy::Science;
+    plan.target_player = None;
+    g.at_war.insert((0, 1));
+
+    let mut off_g = g.clone();
+    assert!(!ai.all_lanes_return_obsolete_units_to_upgrade);
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut off_g, 0, uid, &plan),
+        None,
+        "gene off restricts upgrade return walks to Domination"
+    );
+
+    ai.enable_all_lanes_return_obsolete_units_to_upgrade();
+    let before = g.units[&uid].pos;
+    assert_eq!(
+        ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),
+        Some(true),
+        "gene on walks a Science seat's obsolete Archer back inside borders during war"
+    );
+    assert!(g.units[&uid].pos.0 < before.0);
+
+    // At peace against a stronger met non-friend neighbor: returns home before war starts.
+    let (mut peace_g, mut peace_ai, mut peace_plan, peace_uid) = fixture();
+    peace_ai.victory_target = Some(VictoryTarget::Culture);
+    peace_plan.strategy = GrandStrategy::Culture;
+    peace_plan.target_player = None;
+    peace_g.at_war.clear();
+    peace_g.players[0].gold = 300.0;
+    peace_g.record_contact(0, 1);
+    for col in 16..20 {
+        peace_g.spawn_test_unit("knight", 1, (col, 8));
+    }
+    assert!(
+        peace_g.military_power(1) >= 1.25 * peace_g.military_power(0),
+        "fixture: rival must outgun us at peace ({} vs {})",
+        peace_g.military_power(1),
+        peace_g.military_power(0)
+    );
+    let mut peace_off = peace_g.clone();
+    assert_eq!(
+        peace_ai.domination_upgrade_return_step(&mut peace_off, 0, peace_uid, &peace_plan),
+        None
+    );
+    peace_ai.enable_all_lanes_return_obsolete_units_to_upgrade();
+    assert_eq!(
+        peace_ai.domination_upgrade_return_step(&mut peace_g, 0, peace_uid, &peace_plan),
+        Some(true),
+        "gene on prepares obsolete units inside borders before a stronger unfriendly rival attacks"
+    );
+}

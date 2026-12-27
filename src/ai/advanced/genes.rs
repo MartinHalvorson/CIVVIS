@@ -3554,6 +3554,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `all-lanes-return-obsolete-units-to-upgrade`: extends obsolete land unit
+    // return-to-upgrade walks and lowers the upgrade-card wave bar across all
+    // victory lanes. See `advanced/domination_modernization.rs`.
+    Gene { tag: "all-lanes-return-obsolete-units-to-upgrade", field: "all_lanes_return_obsolete_units_to_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_all_lanes_return_obsolete_units_to_upgrade, disable: AdvancedAi::disable_all_lanes_return_obsolete_units_to_upgrade },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

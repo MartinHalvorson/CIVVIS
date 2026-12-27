@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `all-lanes-return-obsolete-units-to-upgrade`; see
+        /// `advanced/domination_modernization.rs`.
+        all_lanes_return_obsolete_units_to_upgrade => enable_all_lanes_return_obsolete_units_to_upgrade, disable_all_lanes_return_obsolete_units_to_upgrade;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

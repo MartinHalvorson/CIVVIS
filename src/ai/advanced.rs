@@ -4412,6 +4412,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `all-lanes-return-obsolete-units-to-upgrade`: extends obsolete land
+    /// upgrade return walks and lowers the upgrade-card wave bar across all
+    /// victory lanes. See `advanced/domination_modernization.rs`. Opt-in.
+    all_lanes_return_obsolete_units_to_upgrade: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11841,6 +11845,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            all_lanes_return_obsolete_units_to_upgrade: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
