@@ -122,7 +122,7 @@ impl AdvancedAi {
         let next = (distance > GUARD_POST_RADIUS)
             .then(|| g.route_step(uid, center, GUARD_POST_RADIUS))
             .flatten()
-            .filter(|&next| g.wdist(next, center) < distance && g.can_move(uid, next));
+            .filter(|&next| g.can_move(uid, next));
         // A guard that cannot advance this frame still holds, rather than
         // letting a lower step send it away on the errand the row prevents.
         let acted = match next {

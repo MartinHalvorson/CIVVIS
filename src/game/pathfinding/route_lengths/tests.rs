@@ -6,7 +6,7 @@ use crate::rng::Rng;
 #[test]
 fn one_walk_measures_what_a_search_for_each_tile_does() {
     let mut rng = Rng::new(20_261_226);
-    let (mut asked, mut far, mut none, mut shut) = (0, 0, 0, 0);
+    let (mut asked, mut far, mut none, mut shut, mut longer) = (0, 0, 0, 0, 0);
     for seed in 0..12u64 {
         let mut game = Game::new_full(3, 36, 22, 9_100 + seed, 250, 2, false);
         let land: Vec<_> = game
@@ -52,12 +52,13 @@ fn one_walk_measures_what_a_search_for_each_tile_does() {
             let lengths = game.route_lengths(uid);
             for &to in &tiles {
                 let searched = game.route_distance(uid, to, 0);
-                assert_eq!(
-                    lengths.to(&game, to),
-                    searched,
-                    "board {seed}, unit {uid} from {:?} to {to:?}",
+                let fewest = lengths.to(&game, to);
+                assert!(
+                    fewest.is_some() == searched.is_some() && fewest <= searched,
+                    "board {seed}, unit {uid} from {:?} to {to:?}: {fewest:?} {searched:?}",
                     game.units[&uid].pos
                 );
+                longer += usize::from(fewest < searched);
                 asked += 1;
                 far += usize::from(searched.is_some_and(|steps| steps > 8));
                 none += usize::from(searched.is_none());
@@ -72,5 +73,6 @@ fn one_walk_measures_what_a_search_for_each_tile_does() {
         }
     }
     // The boards have something to say.
+    assert!(longer > 100, "the quickest road is not always the shortest");
     assert!(asked > 30_000 && far > 1_000 && none > 1_000 && shut > 20);
 }

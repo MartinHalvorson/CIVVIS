@@ -195,9 +195,13 @@ fn a_blocked_job_and_a_safe_one() -> (Game, AdvancedAi, u32, Pos, Pos) {
                 .into_iter()
                 .filter(|job| *job != start && open(&game, *job))
                 .find(|job| {
+                    // No tile nearer to it is safe either.
+                    let far = game.wdist(start, *job);
+                    let mut nearer = game.nbrs(start).into_iter();
                     trial
                         .route_step(unit, *job, 0)
                         .is_some_and(|next| reach.covers(&game, next))
+                        && nearer.all(|at| game.wdist(at, *job) >= far || reach.covers(&game, at))
                 })?;
             // The city both jobs belong to stands clear of the reach.
             let site = game.wdisk(start, 2).into_iter().find(|site| {

@@ -1,9 +1,10 @@
 //! How far one unit is from many tiles.
 //!
 //! [`Game::route_distance`] looks for one destination at a time. A Rock Band
-//! asks it of every stage abroad, up to a hundred a turn, and each answer was
-//! a search of its own. A route is measured in steps, so one walk over the
-//! map from the unit has all of them.
+//! asks how far it is to every stage abroad, up to a hundred a turn, and each
+//! answer was a search of its own. One walk over the map from the unit has the
+//! fewest steps to each. The road it then takes is the one of fewest turns,
+//! which can have more.
 
 use super::*;
 
@@ -27,8 +28,8 @@ struct Walked {
 }
 
 impl RouteLengths {
-    /// What `route_distance(uid, to, 0)` answers, on the board the walk was
-    /// made on.
+    /// The fewest steps to `to` on the board the walk was made on: no more than
+    /// `route_distance(uid, to, 0)`, and nothing where that finds no road.
     pub(crate) fn to(&self, g: &Game, to: Pos) -> Option<usize> {
         let Some(walked) = &self.walked else {
             return g.route_distance(self.uid, to, 0);
@@ -78,7 +79,7 @@ fn tables_let_in(
 }
 
 impl Game {
-    /// [`Game::route_distance`] for any number of destinations, from one walk.
+    /// The fewest steps to any number of destinations, from one walk.
     ///
     /// The walk keeps no path, and forgets the one kept for this unit: the
     /// next step toward the destination it chooses is searched for afresh.

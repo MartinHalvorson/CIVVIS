@@ -54,7 +54,20 @@ fn fewest_turns(g: &Game, uid: u32, to: Pos) -> Option<u32> {
     for turn in 1..=60 {
         let mut next = BTreeMap::new();
         for (from, moves) in ends {
-            for (end, _) in g.flow(uid, from, moves) {
+            // Rested by what it would have there, not where it stands now.
+            let whole = g.unit_base_max_moves_at(uid, from);
+            let mut reached: Vec<(Pos, f64)> = Vec::new();
+            g.flow_past_core_into(
+                uid,
+                from,
+                moves,
+                Some(whole),
+                None,
+                false,
+                &mut reached,
+                None,
+            );
+            for (end, _) in reached {
                 if end == to {
                     return Some(turn);
                 }
@@ -109,6 +122,23 @@ fn a_road_follows_the_railroad_out_of_its_way() {
     assert!(road.len() > straight, "{road:?}");
     // Nine or ten steps at a quarter each, against eight tiles at one each.
     assert_eq!(road.last().unwrap().1, 1, "{road:?}");
+}
+
+#[test]
+fn of_two_roads_as_quick_it_takes_the_one_of_fewer_tiles() {
+    let (mut g, start) = plains();
+    // Two hills in a row at the end: the point left over on the first day buys nothing, and
+    // could be spent on a step to the side.
+    let to = (start.0 + 3, start.1);
+    let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in tiles.into_iter().filter(|pos| pos.0 >= start.0 + 2) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.hills = true;
+        tile.feature = Some(crate::name!("forest"));
+    }
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    rest(&mut g, uid);
+    assert_eq!(g.route_distance(uid, to, 0), Some(3));
 }
 
 #[test]
@@ -184,7 +214,12 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
                 let uid = g.spawn_test_unit(kind, 0, from);
                 rest(&mut g, uid);
                 let quickest = fewest_turns(&g, uid, to);
-                assert_eq!(g.route_step(uid, to, 0).is_some(), quickest.is_some());
+                let road = g.route_preview(uid, to);
+                assert_eq!(
+                    road.is_some(),
+                    quickest.is_some(),
+                    "{kind} {from:?} {to:?} {road:?}"
+                );
                 if let Some(quickest) = quickest {
                     trips += 1;
                     let marched = march(&mut g, uid, to).expect("it arrives");

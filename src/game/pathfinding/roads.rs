@@ -21,12 +21,13 @@ const PER_TILE: u32 = 4;
 /// No tile comes before the first.
 const NONE: u32 = u32::MAX;
 
-/// The best way found to one tile: what it spends, and the tile before it.
+/// The best way found to one tile: what it spends, the tile before it, and how many tiles.
 #[derive(Clone, Copy, Default)]
 struct Reached {
     search: u32,
     spent: u32,
     before: u32,
+    steps: u32,
 }
 
 /// One search's tiles, and those still to look on from. These wait by the least that a road
@@ -147,8 +148,8 @@ impl<'a> RoadGround<'a> {
 
 impl Game {
     /// The whole road, both ends included, that brings `unit` within `range` of `to` soonest,
-    /// and of two as soon the one that leaves it more movement. The first step reads who
-    /// stands there now, later ones only the ground.
+    /// of two as soon the one that leaves it more movement, and of two alike the one of fewer
+    /// tiles. The first step reads who stands there now, later ones only the ground.
     pub(super) fn quickest_road(
         &self,
         unit: &Unit,
@@ -192,6 +193,7 @@ impl Game {
             search,
             spent: least,
             before: NONE,
+            steps: 0,
         };
         let kind = ahead(unit.pos) as usize;
         roads.held = (kind, kind);
@@ -205,6 +207,7 @@ impl Game {
             if kind as u32 + least == spent {
                 return Some(roads.road_to(at, tiles));
             }
+            let steps = roads.reached[at].steps + 1;
             let left = (day - spent % day) % day;
             let night = spent + left;
             let whole = whole_on(position(from)).min(day - 1);
@@ -229,7 +232,8 @@ impl Game {
             for (index, through) in beside.chain(ways) {
                 let there = roads.reached[index];
                 let known = there.search == search;
-                if known && spent >= there.spent {
+                let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
+                if no_better(spent) {
                     continue;
                 }
                 let tile = &tiles[index];
@@ -256,7 +260,7 @@ impl Game {
                 } else {
                     (night, left)
                 };
-                if known && night - left.saturating_sub(cost) >= there.spent {
+                if no_better(night - left.saturating_sub(cost)) {
                     continue;
                 }
                 // No tile leaves a unit more than it would have there after a night, and one
@@ -272,7 +276,7 @@ impl Game {
                 };
                 let after = night - left;
                 debug_assert!(after >= spent && (left > 0 || after > least));
-                if known && after >= there.spent {
+                if no_better(after) {
                     continue;
                 }
                 let open = if at == start {
@@ -291,6 +295,7 @@ impl Game {
                     search,
                     spent: after,
                     before: at as u32,
+                    steps,
                 };
                 let kind = after + ahead(tile.pos) - least;
                 roads.wait(kind as usize, after, index as u32);

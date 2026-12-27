@@ -6943,13 +6943,24 @@ fn generic_pathing_does_not_reverse_its_last_step_in_the_same_turn() {
     let unit = game.spawn_test_unit("warrior", 0, start);
     let ai = BasicAi::new();
 
+    // The nearest tile is a dead end, and the road goes round it.
     assert!(ai.step_toward(&mut game, 0, unit, target));
-    assert_eq!(game.units[&unit].pos, trap);
-    assert!(
-        !ai.step_toward(&mut game, 0, unit, target),
-        "the unit should wait instead of spending its next point returning to its source"
-    );
-    assert_eq!(game.units[&unit].pos, trap);
+    let first = game.units[&unit].pos;
+    assert_ne!(first, trap);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert!(![start, trap].contains(&game.units[&unit].pos));
+    // Where there is no road the unit still draws near, and it stays there rather than
+    // spend its next point on the way back.
+    for position in game.nbrs(target) {
+        game.map.tiles.get_mut(&position).unwrap().terrain = crate::name!("mountain");
+    }
+    game.remove_unit(unit);
+    let unit = game.spawn_test_unit("warrior", 0, start);
+    assert!(ai.step_toward(&mut game, 0, unit, target));
+    let near = game.units[&unit].pos;
+    assert_ne!(near, start);
+    ai.step_toward(&mut game, 0, unit, target);
+    assert_ne!(game.units[&unit].pos, start);
 }
 
 #[test]
