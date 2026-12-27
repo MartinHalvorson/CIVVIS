@@ -279,6 +279,136 @@ local function reset()
 	queue.reset(7)
 end
 
+-- single-20261225T165520Z-p2, turn 88 frame 0. The Pike's strike record
+-- named (49,10) as the first of two steps to a city at 200/200 damage.
+-- The Musketman occupied that step on its way to attack (48,9). The Pike
+-- actually went to (50,12), then back to (49,11), leaving its attack unused.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local before = {}
+	for _, key in ipairs({"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}) do
+		before[key] = rawget(config, key)
+	end
+	local oldSolo, oldUnits, oldWar = rawget(_G, "CivvisSolo"), GameInfo.Units, player.GetDiplomacy
+	local oldLayer = rawget(_G, "Units")
+	local oldPath, oldRequest = UnitManager.GetMoveToPathEx, UnitManager.RequestOperation
+	local oldPlot, oldIndex, oldDist = Map.GetPlot, Map.GetPlotIndex, Map.GetPlotDistance
+	local oldByIndex, oldEnd, oldVisibility = Map.GetPlotByIndex, UI.HasSentTurnComplete, rawget(PlayersVisibility, PID)
+	local lead, pike, other = 14024775, 11534354, 13172806
+	local mode, conflict
+	local function index(x, y) return y * 100 + x end
+	Map.GetPlotIndex = index
+	Map.GetPlotByIndex = function(i)
+		return { GetX = function() return i % 100 end, GetY = function() return math.floor(i / 100) end }
+	end
+	Map.GetPlotDistance = function(x, y, a, b)
+		local dq = a - math.floor(b / 2) - x + math.floor(y / 2)
+		return math.max(math.abs(dq), math.abs(b - y), math.abs(dq + b - y))
+	end
+	Map.GetPlot = function(x, y)
+		return {
+			IsCity = function() return x == 48 and y == 10 and mode ~= "field" end,
+			GetOwner = function() return mode == "captured" and PID or 1 end,
+		}
+	end
+	Units = { GetUnitsInPlotLayerID = function(x, y)
+		if mode == "unreadable" then return nil end
+		if mode == "occupied" then return {{ GetOwner = function() return PID end }} end
+		return {}
+	end }
+	player.GetDiplomacy = function() return { IsAtWarWith = function(_, owner) return owner == 1 and mode ~= "peace" end } end
+	CivvisSolo = { seat = PID, person = function() return mode == "human" and PID or 2 end, open = function() return true end }
+	UI.HasSentTurnComplete = function() return mode == "closed" end
+	PlayersVisibility[PID] = { IsVisible = function() return mode ~= "fog" end }
+	GameInfo.Units = {}
+	for _, kind in ipairs({"UNIT_MUSKETMAN", "UNIT_PIKE_AND_SHOT", "UNIT_COURSER"}) do
+		GameInfo.Units[kind] = { UnitType = kind, Domain = "DOMAIN_LAND", Combat = 55, FormationClass = "FORMATION_CLASS_LAND_COMBAT" }
+	end
+	UnitManager.GetMoveToPathEx = function(unit, dest)
+		local from = index(unit:GetX(), unit:GetY())
+		if unit:GetID() == pike and dest == 1048 then
+			if mode == "unknown" then return nil end
+			return { plots = { mode == "stale" and 1148 or from, mode == "different" and 1148 or 1049, dest },
+				turns = { 0, 1, mode == "later" and 2 or 1 } }
+		end
+		return { plots = { from, dest }, turns = { 0, 1 } }
+	end
+	UnitManager.RequestOperation = function(unit, hash, params)
+		oldRequest(unit, hash, params)
+		if unit:GetID() == pike and host.units[lead].y ~= 9 then
+			conflict = true
+			host.units[pike].pendingX, host.units[pike].pendingY = 50, 12
+		end
+	end
+	local function begin(case)
+		reset(); LOG = {}; mode, conflict = case, false
+		rawset(config, "SoloSeat", case ~= "ordinary")
+		rawset(config, "CivvisDecides", true)
+		rawset(config, "OrderQueueGraceTicks", 5)
+		rawset(config, "Hotseat", true) -- install.solo_seat_config enables both flags.
+		host.units[lead] = { id = lead, kind = "UNIT_MUSKETMAN", x = 50, y = 11, moves = 3 }
+		host.units[pike] = { id = pike, kind = "UNIT_PIKE_AND_SHOT", x = 49, y = 11, moves = 2 }
+		host.units[other] = { id = other, kind = "UNIT_COURSER", x = 48, y = 11, moves = 5 }
+		local rows = { row(lead, "MOVE_TO", 49, 10), row(lead, "ATTACK", 48, 9),
+			row(pike, "ATTACK", 48, 10), row(other, "MOVE_TO", 48, 12) }
+		if case == "stationary" then table.remove(rows, 2) end
+		if case == "same_city" then rows[2].y = 10 end
+		if case == "already_there" then host.units[lead].x, host.units[lead].y = 49, 10 end
+		if case == "embarked" then host.units[lead].embarked = true end
+		if case == "no_attack" then host.units[pike].attacks = 0 end
+		if case == "refused" then host.refuse[lead] = { UNITOPERATION_MOVE_TO = true } end
+		applyOrders(player, PID, 7, rows)
+		host.arrive(other)
+	end
+	local function drain() queue.drain(player, PID, 7) end
+	begin()
+	check("city approach: no premature diversion to (50,12)", conflict, false)
+	check("city approach: unrelated walk proceeds immediately", host.ops[2] and host.ops[2].id, other)
+	check("city approach: identifies earlier mover", field(lastEvent("queue_city_approach_wait"), "ahead"), lead)
+	drain()
+	check("city approach: a still empty tile is reserved", ops(pike), "")
+	host.arrive(lead); drain()
+	check("city approach: peer attacks before the Pike", host.ops[3] and host.ops[3].id, lead)
+	check("city approach: accepted peer attack is not vacancy", ops(pike), "")
+	host.arrive(lead); drain(); drain()
+	check("city approach: original attack sent once", ops(pike), "UNITOPERATION_MOVE_TO")
+	check("city approach: correct target x", host.units[pike].pendingX, 48)
+	check("city approach: correct target y", host.units[pike].pendingY, 10)
+	check("city approach: no remaining orders", queue.pendingCount(), 0)
+	check("city approach: both queued requests issued", field(lastEvent("orders_queue"), "strikes_landed"), 2)
+	for _, case in ipairs({"stationary", "refused", "unknown", "stale", "different", "later", "field",
+			"peace", "human", "closed", "ordinary", "fog", "same_city", "already_there", "embarked", "no_attack"}) do
+		begin(case)
+		check("city approach: no new wait for " .. case, queue.pending[pike], nil)
+	end
+	for _, case in ipairs({"stuck", "occupied", "unreadable", "peace", "fog", "human", "closed", "captured",
+			"different", "illegal", "peer_refusal", "missing"}) do
+		begin()
+		if case == "peer_refusal" then host.refuse[lead] = { UNITOPERATION_MOVE_TO = true } end
+		host.arrive(lead); drain()
+		mode = case
+		if case ~= "stuck" then host.arrive(lead) end
+		if case == "missing" then host.units[lead].gone = true end
+		if case == "illegal" then host.refuse[pike] = { UNITOPERATION_MOVE_TO = true } end
+		for _ = 1, 5 do drain() end
+		check("city approach: no request after " .. case, ops(pike), "")
+		check("city approach: bounded after " .. case, queue.pendingCount(), 0)
+		check("city approach: refusal counted after " .. case, field(lastEvent("orders_queue"), "refused"), case == "peer_refusal" and 2 or 1)
+		check("city approach: no credit after " .. case, field(lastEvent("orders_queue"), "strikes_landed"), case == "peer_refusal" and 0 or 1)
+	end
+	for _, key in ipairs({"SoloSeat", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}) do rawset(config, key, before[key]) end
+	Units = oldLayer
+	CivvisSolo, GameInfo.Units, player.GetDiplomacy = oldSolo, oldUnits, oldWar
+	UnitManager.GetMoveToPathEx, UnitManager.RequestOperation = oldPath, oldRequest
+	Map.GetPlot, Map.GetPlotIndex, Map.GetPlotDistance = oldPlot, oldIndex, oldDist
+	Map.GetPlotByIndex, UI.HasSentTurnComplete, PlayersVisibility[PID] = oldByIndex, oldEnd, oldVisibility
+	reset()
+end
+
 -- Quoted path turn indices come from the two exact archived Deity orders.
 -- This fake-host test drives the shipped bridge. It does not model native combat.
 do
