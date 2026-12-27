@@ -84,6 +84,10 @@ impl Game {
     /// At setup: what every player of this start era has, and what a computer player has on
     /// top for its difficulty. Those that come with cities are only noted.
     pub(super) fn deal_start_units(&mut self, pid: usize, pos: Pos) {
+        self.arming_no_city(pid, |game| game.place_start_units(pid, pos));
+    }
+
+    fn place_start_units(&mut self, pid: usize, pos: Pos) {
         let era = self.opening_era();
         for &(kind, count, place) in era.units {
             let kind = self.opening_kind(kind);
@@ -124,10 +128,12 @@ impl Game {
         let era = self.opening_era();
         let extra = self.difficulty_spec().order.saturating_sub(4);
         let soldiers = std::iter::repeat_n(&era.city_state_soldier, extra);
-        for kind in era.city_state_units.iter().chain(soldiers) {
-            let kind = self.opening_kind(kind);
-            self.place_city_state_starting_unit(kind, pid, pos);
-        }
+        self.arming_no_city(pid, |game| {
+            for kind in era.city_state_units.iter().chain(soldiers) {
+                let kind = game.opening_kind(kind);
+                game.place_city_state_starting_unit(kind, pid, pos);
+            }
+        });
     }
 
     /// A city `pid` has just founded at `pos` brings the next of them, one of each kind.
@@ -271,6 +277,32 @@ mod tests {
         assert_eq!(units(&game, 1, "gaesatae"), 2);
         assert_eq!(units(&game, 2, "warrior"), 2);
         assert_eq!(units(&game, 0, "warrior") + units(&game, 1, "warrior"), 0);
+    }
+
+    /// The first Aztec city of 48 logged games: 13 on its banner until another
+    /// Eagle Warrior is trained, and then 21.
+    #[test]
+    fn the_units_one_starts_with_arm_no_city() {
+        let mut options = GameOptions::new(2, 44, 30, 88_106, 100, 0);
+        options.civs = ["Aztec", "Rome"].map(str::to_string).to_vec();
+        options.barbarians = false;
+        let mut game = Game::new_with(options);
+        assert_eq!(units(&game, 0, "eagle_warrior"), 1);
+        found(&mut game, 0);
+        let city = game.player_city_ids(0)[0];
+        let at = game.cities[&city].pos;
+        for unit in game.units_at(at) {
+            game.remove_unit(unit);
+        }
+        assert_eq!(game.city_banner_strength(city), 13.0);
+        game.arming_no_city(0, |game| game.spawn_unit("swordsman", 0, at));
+        for unit in game.units_at(at) {
+            game.remove_unit(unit);
+        }
+        assert_eq!(game.city_banner_strength(city), 13.0, "nor does a prisoner");
+        let trained = game.spawn_unit("eagle_warrior", 0, at);
+        game.remove_unit(trained);
+        assert_eq!(game.city_banner_strength(city), 21.0);
     }
 
     #[test]

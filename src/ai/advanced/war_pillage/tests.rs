@@ -5,7 +5,7 @@ use crate::game::{Action, Game};
 use std::collections::BTreeSet;
 
 fn war_board() -> (Game, Pos, Pos) {
-    let mut g = Game::new_full(2, 24, 16, 42_101, 250, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 42_102, 250, 0, false);
     g.turn = 60;
     g.world_era = 2;
     for pid in 0..2 {

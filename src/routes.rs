@@ -404,7 +404,7 @@ pub fn map_search_buildings(session: &Session) -> Value {
 /// `GET /save` — the in-memory game save envelope, written as text at the end
 /// of `out`. False if the game could not be written.
 pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
-    crate::protocol::write_save(&session.game, out).is_ok()
+    crate::protocol::write_save(&session.game, session.rival_strategy_name(), out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -630,14 +630,14 @@ pub fn new_game(session: &mut Session, parsed: &Value) -> Result<(), String> {
 /// Load an uploaded save (as opposed to native's named-on-disk save). Parsing,
 /// mod safety, and replacing the live session are identical in both builds.
 pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String> {
-    let loaded: Result<crate::game::Game, String> = if !parsed["game"].is_null() {
-        crate::protocol::game_from_save(parsed["game"].clone())
+    let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
+        crate::protocol::saved_from(parsed["game"].clone())
     } else if parsed.get("save_format_version").is_some() {
-        crate::protocol::game_from_save(parsed.clone())
+        crate::protocol::saved_from(parsed.clone())
     } else {
         Err("load needs a game".to_string())
     };
-    let game = loaded?;
+    let crate::protocol::Saved { game, rivals } = loaded?;
     let active = crate::mods::active_names();
     if game.mods != active {
         return Err(format!(
@@ -678,7 +678,7 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
         next.set_spectator_paused(true);
         next
     } else {
-        Session::from_saved_game(params, game)
+        Session::from_save(params, crate::protocol::Saved { game, rivals })
     };
     *session = next;
     Ok(())
