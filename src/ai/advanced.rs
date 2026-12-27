@@ -21679,8 +21679,7 @@ impl AdvancedAi {
                         *building,
                         self.dig_museum_bonus(g, pid, *building) > 0.0,
                     )
-                    + if (building == "monument"
-                        || spec.replaces == Some(crate::name!("monument")))
+                    + if (building == "monument" || spec.replaces == Some(crate::name!("monument")))
                         && g.turn < 120
                     {
                         240.0
