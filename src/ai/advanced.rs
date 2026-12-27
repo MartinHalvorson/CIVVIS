@@ -8965,6 +8965,11 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// `strategic-resource-cards-fuel-the-empire`: slots `resource_management`,
+    /// `drill_manuals`, `equestrian_orders`, and `retinues` in Military slots
+    /// when strategic resource income or upgrade stockpiles are tight. See
+    /// `advanced/strategic_resource_cards_fuel_the_empire.rs`. Off by default.
+    strategic_resource_cards_fuel_the_empire: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -9887,6 +9892,9 @@ mod formation_refusals;
 mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
+/// `strategic-resource-cards-fuel-the-empire`: see
+/// `advanced/strategic_resource_cards_fuel_the_empire.rs`.
+mod strategic_resource_cards_fuel_the_empire;
 
 /// `fog-yields-to-a-stranded-settler`: see `advanced/fog_yields_stranded.rs`.
 mod fog_yields_stranded;
@@ -11886,6 +11894,7 @@ impl AdvancedAi {
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
+            strategic_resource_cards_fuel_the_empire: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,

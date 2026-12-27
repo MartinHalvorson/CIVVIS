@@ -5463,6 +5463,12 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // Military policy cards resource_management (+1 Oil/+1 Aluminum),
+    // drill_manuals (+1 Niter/+1 Coal), equestrian_orders (+1 Iron/+1 Horses),
+    // and retinues (-50% strategic upgrade cost) were absent from deck.rs and
+    // invisible to measured_worth. Opt-in; see
+    // `advanced/strategic_resource_cards_fuel_the_empire.rs`.
+    Gene { tag: "strategic-resource-cards-fuel-the-empire", field: "strategic_resource_cards_fuel_the_empire", kind: Kind::OptIn, enable: AdvancedAi::enable_strategic_resource_cards_fuel_the_empire, disable: AdvancedAi::disable_strategic_resource_cards_fuel_the_empire },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
