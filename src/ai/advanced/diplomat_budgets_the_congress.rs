@@ -410,13 +410,13 @@ impl AdvancedAi {
             .iter()
             .filter(|r| r.id != "world_leader" && !r.ballots.contains_key(&pid))
             .collect();
-        let is_free_non_prediction = |r: &CongressResolution| {
+        let is_free_non_prediction = |g: &Game, r: &CongressResolution| {
             Game::competition_voted_on(&r.id).is_some()
                 || g.emergency_proposal_for_resolution(&r.id).is_some()
         };
         let predictable_total = remaining
             .iter()
-            .filter(|r| !is_free_non_prediction(r))
+            .filter(|r| !is_free_non_prediction(g, r))
             .count();
         let world_leader_max_delta: i64 = session
             .resolutions
@@ -439,7 +439,7 @@ impl AdvancedAi {
         let mut left = remaining.len();
         let mut predictable_left = predictable_total;
         for resolution in remaining {
-            let non_prediction = is_free_non_prediction(resolution);
+            let non_prediction = is_free_non_prediction(g, resolution);
             let Some(choice) = self.congress_choice(g, pid, resolution, strategy) else {
                 left = left.saturating_sub(1);
                 if !non_prediction {
