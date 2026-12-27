@@ -780,6 +780,11 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `late-military-diplo-and-gpp-cards`: evaluate
+        /// Machiavellianism, Third Alternative, Invention, Finest Hour,
+        /// Martial Law, Future Counter-Diplomatic, and Public Transport; see
+        /// `advanced/late_military_diplo_and_gpp_cards.rs`.
+        late_military_diplo_and_gpp_cards => enable_late_military_diplo_and_gpp_cards, disable_late_military_diplo_and_gpp_cards;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
