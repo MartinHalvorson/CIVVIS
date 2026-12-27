@@ -220,7 +220,7 @@ mod tests {
     use super::*;
 
     fn valletta_and_moksha_fixture() -> (Game, u32) {
-        let mut g = Game::new_full(2, 32, 22, 96_301, 250, 0, false);
+        let mut g = Game::new_full(2, 32, 22, 96_301, 250, 1, false);
         g.units.clear();
         g.turn = 90;
         for tile in g.map.tiles.values_mut() {
@@ -235,12 +235,18 @@ mod tests {
         g.found_city_for(1, crate::hex::offset_to_axial(24, 10), None);
         g.cities.get_mut(&cap).unwrap().pop = 5;
 
-        // Add Valletta as a living city-state with seat 0 as Suzerain.
-        let valletta_id = g.players.len();
-        let mut valletta = crate::game::Player::new(valletta_id, "Valletta", true);
-        valletta.alive = true;
-        g.players.push(valletta);
-        g.found_city_for(valletta_id, crate::hex::offset_to_axial(18, 16), None);
+        // Configure the spawned minor city-state as Valletta with seat 0 as Suzerain.
+        let valletta_id = g
+            .players
+            .iter()
+            .find(|p| p.is_minor && !p.is_barbarian)
+            .expect("spawned city-state")
+            .id;
+        g.players[valletta_id].civ = "Valletta".to_string();
+        g.players[valletta_id].alive = true;
+        if g.player_city_ids(valletta_id).is_empty() {
+            g.found_city_for(valletta_id, crate::hex::offset_to_axial(18, 16), None);
+        }
         g.players[0].met.insert(valletta_id);
         g.players[valletta_id].met.insert(0);
         g.players[0].envoys.push((valletta_id, 6));
