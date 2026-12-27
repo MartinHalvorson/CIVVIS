@@ -431,13 +431,14 @@ fn autocracy_counts_active_government_buildings_and_boosts_wonders() {
         .unwrap()
         .pillaged_buildings
         .remove(&Name::new("consulate"));
+    // The mark of the district alone stops nothing that stands whole in it.
     game.map
         .tiles
         .get_mut(&diplomatic_quarter)
         .unwrap()
         .pillaged = true;
     let baseline = without_government(&game);
-    assert_yield_delta(game.city_yields(city), baseline.city_yields(city), 2.0);
+    assert_yield_delta(game.city_yields(city), baseline.city_yields(city), 3.0);
 
     let wonder = Item::Wonder {
         wonder: crate::name!("pyramids"),

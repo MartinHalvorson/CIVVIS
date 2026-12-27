@@ -52,13 +52,11 @@ pub(crate) struct BuildingDistrictLookup {
     district_family: Vec<Option<Name>>,
     /// `family.id()` -> whether any distinct district in the ruleset resolves to this family.
     family_has_replacement: Vec<bool>,
-    encampment: Name,
 }
 
 impl BuildingDistrictLookup {
     fn build(rules: &crate::rules::Rules) -> Self {
         let city_center = crate::name!("city_center");
-        let encampment = crate::name!("encampment");
         let mut building_district: Vec<Option<Option<Name>>> = Vec::new();
         for (&bname, bspec) in &rules.buildings {
             let id = bname.id() as usize;
@@ -98,7 +96,6 @@ impl BuildingDistrictLookup {
             building_district,
             district_family,
             family_has_replacement,
-            encampment,
         }
     }
 
@@ -2955,6 +2952,7 @@ impl Game {
                         .as_ref()
                         .is_some_and(|family| self.district_is_family(district, family))
                 })
+                .filter(|building| !self.stands_elsewhere(&self.cities[&cid], **building, pos))
                 .max_by(|a, b| {
                     self.rules.buildings[a]
                         .cost
@@ -5614,105 +5612,27 @@ impl Game {
             .count()
     }
 
+    /// Has `city` the district this building needs? That one being pillaged says nothing
+    /// about the building: each has its own mark, and only its own stops a building
+    /// (`docs/FIDELITY.md`, "A building renamed by its new owner stands whole").
     #[inline]
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
-        self.building_district_is_active_name(city, building.as_name())
-    }
-
-    fn building_district_is_active_name(&self, city: &City, bname: Name) -> bool {
+        let building = building.as_name();
         with_building_district_lookup(&self.rules, |table| {
-            let Some(host) = table.building_host(bname) else {
-                return self.building_district_is_active_uncached(city, bname);
-            };
-            let Some(family) = host else {
+            let own = || self.rules.buildings[building].district;
+            let host = table.building_host(building).unwrap_or_else(own);
+            let Some(family) = host.filter(|family| *family != crate::name!("city_center")) else {
                 return true;
             };
-            if city.districts.0.is_empty() {
-                return false;
-            }
-            // Fast path: the exact district named by the building is present and active.
-            // Scans `city.districts.0` with a single `Name` compare per entry and skips
-            // `district_family_of` / `has_replacement` on the common hit.
-            for &(district, ref positions) in &city.districts.0 {
-                if district == family {
-                    if city.encampment_pillaged && district == table.encampment {
-                        break;
-                    }
-                    let map_tiles = self.map.tiles.values().as_slice();
-                    for &pos in positions {
-                        let pillaged = match self.map.tiles.index_of(pos) {
-                            Some(idx) => map_tiles[idx].pillaged,
-                            None => self.map.tiles[&pos].pillaged,
-                        };
-                        if !pillaged {
-                            return true;
-                        }
-                    }
-                    break;
-                }
+            let districts = &city.districts.0;
+            if districts.iter().any(|(kind, _)| *kind == family) {
+                return true;
             }
             let wanted = table.district_family_of(family);
-            if wanted == family && !table.has_replacement(wanted) {
-                return false;
-            }
-            self.building_district_is_active_replacement(city, table, family, wanted)
-        })
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn building_district_is_active_replacement(
-        &self,
-        city: &City,
-        table: &BuildingDistrictLookup,
-        family: Name,
-        wanted: Name,
-    ) -> bool {
-        if city.encampment_pillaged && wanted == table.encampment {
-            return false;
-        }
-        let map_tiles = self.map.tiles.values().as_slice();
-        for &(district, ref positions) in &city.districts.0 {
-            if district != family && table.district_family_of(district) == wanted {
-                for &pos in positions {
-                    let pillaged = match self.map.tiles.index_of(pos) {
-                        Some(idx) => map_tiles[idx].pillaged,
-                        None => self.map.tiles[&pos].pillaged,
-                    };
-                    if !pillaged {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn building_district_is_active_uncached(&self, city: &City, building: Name) -> bool {
-        let Some(family) = self.rules.buildings[building].district else {
-            return true;
-        };
-        if family == crate::name!("city_center") {
-            return true;
-        }
-        if city.districts.is_empty() {
-            return false;
-        }
-        if city
-            .districts
-            .positions(family)
-            .iter()
-            .any(|&pos| self.district_is_active(city, family, pos))
-        {
-            return true;
-        }
-        let wanted = self.district_family(family);
-        city.districts.iter().any(|(district, position)| {
-            *district != family
-                && self.district_family(*district) == wanted
-                && self.district_is_active(city, district, *position)
+            (family != wanted || table.has_replacement(wanted))
+                && districts
+                    .iter()
+                    .any(|(kind, _)| table.district_family_of(*kind) == wanted)
         })
     }
 

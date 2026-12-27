@@ -7,14 +7,14 @@ use std::sync::Arc;
 
 const TARGET: Pos = (18, 8);
 
-/// `air_surge::declaration_capture`'s Strike-phase board: two majors on open
-/// grassland, our base city at (10, 8) with four Jet Bombers, six Modern
+/// `air_surge::declaration_capture`'s Strike-phase board: `majors` of them on
+/// open grassland, a third one unmet and without a city, our base city at (10, 8) with four Jet Bombers, six Modern
 /// Armor beside the walled target city at (18, 8), Advanced Flight, Aluminum
 /// and Gold in hand, both war types open. With `strong`, the target also
 /// fields forty Modern Armor at the far edge of the map, out of the
 /// objective's fight but in its power.
-fn strike_board(strong: bool) -> (Game, AdvancedAi) {
-    let mut g = Game::new_full(2, 36, 22, 4176, 250, 0, false);
+fn strike_board(majors: usize, strong: bool) -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(majors, 36, 22, 4176, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -91,7 +91,7 @@ fn air_surge_needs_the_edge_is_opt_in() {
 /// gene the surge declares exactly as without it.
 #[test]
 fn a_surge_with_the_edge_still_declares() {
-    let (mut g, mut ai) = strike_board(false);
+    let (mut g, mut ai) = strike_board(3, false);
     ai.enable_air_surge_needs_the_edge();
     assert!(
         ai.declaration_edge_2(&g, 0, 1).passes(),
@@ -107,7 +107,7 @@ fn a_surge_with_the_edge_still_declares() {
 /// surge holds, spends the turn's decision, and stays at peace.
 #[test]
 fn a_surge_short_of_the_edge_holds_its_declaration() {
-    let (g, ai) = strike_board(true);
+    let (g, ai) = strike_board(3, true);
     let reading = ai.declaration_edge_2(&g, 0, 1);
     assert!(
         !reading.passes(),
@@ -134,4 +134,19 @@ fn a_surge_short_of_the_edge_holds_its_declaration() {
         declared_off,
         "fixture: without the gene the surge declares on its capture alone"
     );
+}
+
+/// The same strong target in a duel: the wing that proves its capture goes to
+/// war with the gene as without it.
+#[test]
+fn a_duel_does_not_wait_for_the_edge() {
+    let (mut g, mut ai) = strike_board(2, true);
+    ai.enable_air_surge_needs_the_edge();
+    assert!(
+        !ai.declaration_edge_2(&g, 0, 1).passes(),
+        "fixture: short of the edge"
+    );
+    assert!(!ai.air_surge_lacks_the_edge(&g, 0, 1, 4));
+    assert!(ai.air_surge_opening(&mut g, 0, 1));
+    assert!(g.is_at_war(0, 1), "the surge declares");
 }

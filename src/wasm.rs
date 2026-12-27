@@ -653,6 +653,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
 
         ("POST", "/route") => with_session(|session| crate::routes::route_step(session, &parsed)),
         ("POST", "/forecast") => with_session(|session| crate::routes::forecast(session, &parsed)),
+        ("POST", "/shop") => with_session(|session| crate::routes::shop(session, &parsed)),
         ("POST", "/city-citizen") => with_session(|session| {
             let mut out = crate::routes::city_citizen(session, &parsed);
             decorate_browser(&mut out);

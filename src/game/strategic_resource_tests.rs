@@ -218,6 +218,8 @@ fn a_stockpile_below_its_cap_takes_a_whole_delivery_and_keeps_the_cap_of_it() {
     }
     assert!(game.strategic_receipts_fit(0, &delivery));
     game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+    let fallen = ["barracks", "armory", "military_academy"].map(Name::new);
+    game.pillage_buildings(city, fallen);
     assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
     assert!(!game.strategic_receipts_fit(0, &delivery));
 }
@@ -265,6 +267,8 @@ fn england_gets_storage_from_each_active_harbor_building() {
             assert_eq!(game.strategic_stockpile_capacity(pid), 35.0);
         }
         game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+        let fallen = ["lighthouse", "shipyard", "seaport"].map(Name::new);
+        game.pillage_buildings(city, fallen);
         assert_eq!(game.strategic_stockpile_capacity(pid), 25.0);
     }
 }
