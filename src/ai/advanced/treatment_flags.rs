@@ -554,6 +554,11 @@ impl AdvancedAi {
         /// city start its Walls at any power ratio. See
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
+        /// Opt-in gene `faith-buys-unlocked-buildings-and-districts`: spend
+        /// surplus Faith on Valletta, Jesuit Education, Worship, and Moksha
+        /// Divine Architect buildings and districts; see
+        /// `advanced/faith_buys_unlocked_buildings_and_districts.rs`.
+        faith_buys_unlocked_buildings_and_districts => enable_faith_buys_unlocked_buildings_and_districts, disable_faith_buys_unlocked_buildings_and_districts;
         // ---- append: g-k --------------------------------------------
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.

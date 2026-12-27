@@ -6573,6 +6573,11 @@ pub struct AdvancedAi {
     /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
+    /// `faith-buys-unlocked-buildings-and-districts`: spend surplus Faith on
+    /// unlocked Valletta, Jesuit Education, Commercial Hub, Worship, and Moksha
+    /// Divine Architect buildings and districts. See
+    /// `advanced/faith_buys_unlocked_buildings_and_districts.rs`. Opt-in.
+    faith_buys_unlocked_buildings_and_districts: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
@@ -10918,6 +10923,9 @@ mod emptied_camp_is_taken;
 mod faith_bank_raises_the_chapel;
 #[cfg(test)]
 mod faith_bank_raises_the_chapel_tests;
+/// `faith-buys-unlocked-buildings-and-districts`: see
+/// `advanced/faith_buys_unlocked_buildings_and_districts.rs`.
+mod faith_buys_unlocked_buildings_and_districts;
 /// `first-ship-closes-the-dark-age`: see
 /// `advanced/first_ship_closes_the_age.rs`.
 mod first_ship_closes_the_age;
@@ -11848,6 +11856,7 @@ impl AdvancedAi {
             founding_raider_holds: BTreeMap::new(),
             frontier_walls_read_the_massing: false,
             frontier_massings: BTreeMap::new(),
+            faith_buys_unlocked_buildings_and_districts: false,
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -16316,6 +16325,9 @@ impl AdvancedAi {
             }
             purchased = true;
             purchased_units += is_unit as usize;
+        }
+        if self.faith_buy_unlocked_buildings_and_districts(g, pid, plan) {
+            purchased = true;
         }
         purchased
     }
