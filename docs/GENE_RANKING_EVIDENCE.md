@@ -151,8 +151,11 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `buildings-price-board-and-housing-multipliers` | off (unmeasured) | Opt-in gene `buildings-price-board-and-housing-multipliers`; see `advanced/buildings_price_board_and_housing_multipliers.rs`. | 1 \| 1 |
+| `cities-build-flood-barriers-before-sea-rise` | off (unmeasured) | Opt-in gene `cities-build-flood-barriers-before-sea-rise`; see `advanced/cities_build_flood_barriers_before_sea_rise.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `formations-combine-fleets-corps-and-veterans` | off (unmeasured) | Opt-in gene `formations-combine-fleets-corps-and-veterans`; see `advanced/formations_combine_fleets_corps_and_veterans.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `upgrades-modernize-siege-naval-air-and-vets` | off (unmeasured) | Opt-in gene `upgrades-modernize-siege-naval-air-and-vets`; see `advanced/upgrades_modernize_siege_naval_air_and_vets.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 
 ## Removed from the code
