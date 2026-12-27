@@ -4766,6 +4766,12 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // Evaluates seven high-impact non-Dark-Age Military/Diplomatic/Wildcard/
+    // Neighborhood cards currently absent from src/ai/: machiavellianism,
+    // third_alternative, invention, finest_hour, martial_law,
+    // future_counter_diplomatic, and public_transport. Opt-in; see
+    // `advanced/late_military_diplo_and_gpp_cards.rs`.
+    Gene { tag: "late-military-diplo-and-gpp-cards", field: "late_military_diplo_and_gpp_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_late_military_diplo_and_gpp_cards, disable: AdvancedAi::disable_late_military_diplo_and_gpp_cards },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

@@ -7513,6 +7513,11 @@ pub struct AdvancedAi {
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
+    /// `late-military-diplo-and-gpp-cards`: slot Machiavellianism, Third
+    /// Alternative, Invention, Finest Hour, Martial Law, Future
+    /// Counter-Diplomatic, and Public Transport when the board pays. See
+    /// `advanced/late_military_diplo_and_gpp_cards.rs`. Off by default.
+    late_military_diplo_and_gpp_cards: bool,
     // ---- append: p-r ------------------------------------------------
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
@@ -9831,6 +9836,9 @@ mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
+/// `late-military-diplo-and-gpp-cards`: see
+/// `advanced/late_military_diplo_and_gpp_cards.rs`.
+mod late_military_diplo_and_gpp_cards;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
 /// Nobody stays on contaminated ground who can walk off it. See
@@ -11884,6 +11892,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            late_military_diplo_and_gpp_cards: false,
             // ---- append: p-r ----------------------------------------
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
