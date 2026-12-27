@@ -319,7 +319,7 @@ fn extract_traversable_from_bits(
 
 const ROUTE_CITY_MASK_WORDS: usize = 8;
 const ROUTE_CITY_MASK_LIMIT: usize = ROUTE_CITY_MASK_WORDS * 64;
-const BOARD_OWNER_CITY_CACHE_CAP: usize = 16;
+const BOARD_OWNER_CITY_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 const OWNER_CITY_GEN_FAST_SLOTS: usize = 16;
 
 static NEXT_OWNER_CITY_GEN: AtomicU64 = AtomicU64::new(1);
@@ -799,7 +799,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 16;
+const BOARD_ZONES_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 
 #[derive(Clone, Copy, Default)]
 struct AStarNode {
@@ -2389,11 +2389,19 @@ impl Game {
     ) -> Option<(Pos, usize)> {
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
-        // A trip through the mountains is one step however long it is, so
-        // where there are tunnels no distance says how many steps are left.
-        // What a search did not reach is kept by what lies beside what it did.
-        let farthest = if tunnels.is_some() { 1 } else { i32::MAX };
+        // What a search did not reach is kept by what lies beside what it did,
+        // which says nothing of a trip through the mountains.
         let neg_key = neg_key.filter(|_| tunnels.is_none());
+        // No fewer steps than this are left from a tile that far from `to`. A
+        // trip is one step however long it is, so where there are tunnels the
+        // way to one and on from another may be shorter than the way across.
+        let to_at = to_index.or_else(|| self.map.tiles.index_of(to));
+        let steps_left = |index: usize, away: i32| {
+            let across = (away - range).max(0);
+            tunnels.map_or(across, |tunnels| {
+                across.min(to_at.map_or(1, |to_at| tunnels.fewest_steps(index, to_at, range)))
+            })
+        };
         let map_tiles = self.map.tiles.values().as_slice();
         let tile_count = map_tiles.len();
         let mut game_guard = self.route_scratch.borrow_mut();
@@ -2513,7 +2521,7 @@ impl Game {
                             .and_then(|row| row.distance_from(n))
                             .unwrap_or_else(|| self.wdist(n, to))
                     };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
+                    let estimate = next_distance + steps_left(index, to_go);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             } else {
@@ -2558,7 +2566,7 @@ impl Game {
                                 .unwrap_or_else(|| self.wdist(n, to))
                         }
                     };
-                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
+                    let estimate = next_distance + steps_left(index, to_go);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             }
@@ -3848,10 +3856,8 @@ impl Game {
                             let cur_min_rem = (rem - cur_min_exit).max(0.0);
                             let source = position(cur_tile);
                             let source_is_water = tables.is_water(cur_tile);
-                            let cur_river_check = cur_tile.river_edges != [false; 6]
-                                && !source_is_water
-                                && terms.amphibious <= 0.0
-                                && !terms.ignores_river_movement_cost;
+                            let cur_river_check =
+                                cur_tile.river_edges != [false; 6] && !source_is_water;
                             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                             let cur_dest_only =
                                 dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -4118,10 +4124,8 @@ impl Game {
                         let cur_min_rem = (rem - cur_min_exit).max(0.0);
                         let source = position(cur_tile);
                         let source_is_water = tables.is_water(cur_tile);
-                        let cur_river_check = cur_tile.river_edges != [false; 6]
-                            && !source_is_water
-                            && terms.amphibious <= 0.0
-                            && !terms.ignores_river_movement_cost;
+                        let cur_river_check =
+                            cur_tile.river_edges != [false; 6] && !source_is_water;
                         let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                         let cur_dest_only =
                             dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
@@ -4374,10 +4378,7 @@ impl Game {
                 let source = position(cur_tile);
                 let source_is_water = tables.is_water(cur_tile);
                 let cur_road = cur_tile.road;
-                let cur_river_check = cur_tile.river_edges != [false; 6]
-                    && !source_is_water
-                    && terms.amphibious <= 0.0
-                    && !terms.ignores_river_movement_cost;
+                let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
                 let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                 let cur_dest_only = dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
                 let mut cur_embark_fac: Option<bool> = None;
@@ -7089,10 +7090,7 @@ impl Game {
             let source = position(cur_tile);
             let source_is_water = tables.is_water(cur_tile);
             let cur_road = cur_tile.road;
-            let cur_river_check = cur_tile.river_edges != [false; 6]
-                && !source_is_water
-                && terms.amphibious <= 0.0
-                && !terms.ignores_river_movement_cost;
+            let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
             let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
             let mut cur_embark_fac: Option<bool> = None;
             let fresh = cur_index == start_index && rem >= max_moves;

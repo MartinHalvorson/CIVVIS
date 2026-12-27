@@ -5,8 +5,21 @@ name: wasm-qualify
 # merge with source_ref=<their exact SHA>; the publisher comes from the
 # workflow revision, just as the production pipeline builds a pinned lane.
 # The PR self-test builds the base revision to exercise that cross-ref path.
+#
+# A DRAFT IS NOT BUILT; MARKING IT READY BUILDS IT, as `speed.yml` does for
+# `paired-cost`. `ship` waits for this check, so nothing merges without it. In
+# the 12.6 hours to 2026-12-27 02:35Z this ran 254 times for 77 merges, 49 of
+# its hours: 232 runs were of drafts, and for 58 of the 77 merges the run that
+# counted began within a minute of `ship` marking the pull request ready. The
+# price: a head that had passed as a draft waits for this once it is ready,
+# 14 minutes at the median (14 of the 77).
+#
+# To have a draft built, start it by hand, which needs nothing pushed again:
+#   gh workflow run wasm-qualify.yml --ref <its branch>
+# or begin its title with `Experiment`, and every push of it is built.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/wasm-qualify.yml
       # Full replay belongs on changes to the boundary, deployment roster or
@@ -16,6 +29,7 @@ on:
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
       - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-foundation/src/specmap.rs
@@ -76,12 +90,26 @@ permissions:
 
 # Independent of deployments and of other source refs. Never cancel another
 # manual build merely because a new experiment was requested.
+#
+# On a pull request a newer push does end the run before it: `ship` reads the
+# checks of the newest commit and no other. Left at work, the older run held
+# its runner to the end, and the newer one stood behind it, a group having one
+# run at work. In six hours of 2026-12-26 a push arrived under 42 of 172 runs:
+# 6.6 of their 32.9 runner-hours went to a commit nobody would merge, and 31
+# newer runs started a median of 9.8 minutes late, while some 120 jobs of the
+# gate waited for a runner. `tools/test_workflow_concurrency.py` holds every
+# workflow of a pull request to this.
 concurrency:
   group: wasm-qualify-${{ github.ref }}-${{ inputs.source_ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   wasm-qualify:
+    # GitHub shows a skipped job by this expression itself, so a draft has no
+    # check called `wasm-qualify`, and `ship` reads from it that one is owed
+    # (`checks_held_to` in tools/civvis_collab.py).
+    name: ${{ github.event.pull_request.draft && !startsWith(github.event.pull_request.title, 'Experiment') && 'wasm-qualify waits until the pull request is ready' || 'wasm-qualify' }}
+    if: ${{ !github.event.pull_request.draft || startsWith(github.event.pull_request.title, 'Experiment') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

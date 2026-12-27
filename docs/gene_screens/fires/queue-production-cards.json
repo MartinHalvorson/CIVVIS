@@ -1,0 +1,26 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "queue-production-cards",
+  "scope": "First snapshots with a free policy change and a relevant card offered through turn 159 of two Quick games, using the same player mirror up to each observation. Of 160 matched decisions, these are the 12 with a difference in orders. Evidence for order changes only. Each board is read independently. No claim about execution, military strength or wins.",
+  "commit": "f0aac1e67c69a1c8ed743cd717a316533531e78f",
+  "hosted_check": 52037058840,
+  "binary_sha256": "f0a2fb873fa9820785de9875e15a292e29fac881d647f9df1baf876a386a5286",
+  "archive": {
+    "path": "docs/eval/2026-12-26-queue-production-cards.native-queries.tar.xz",
+    "sha256": "1089b81ce6e57d81205b33a8b82755cbbb34ee1dac24059dddf584e79e27e7d9"
+  },
+  "members": [
+    "g1-p3-t051.json",
+    "g1-p3-t068.json",
+    "g1-p4-t050.json",
+    "g1-p4-t054.json",
+    "g2-p0-t041.json",
+    "g2-p0-t043.json",
+    "g2-p0-t066.json",
+    "g2-p0-t120.json",
+    "g2-p0-t148.json",
+    "g2-p1-t031.json",
+    "g2-p1-t107.json",
+    "g2-p2-t059.json"
+  ]
+}

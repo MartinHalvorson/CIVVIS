@@ -1826,6 +1826,7 @@ impl AdvancedAi {
             self.propose_protective_friendship(g, pid);
         }
         self.answer_deals(g, pid, plan);
+        self.note_congress_results(g);
         self.vote_in_congress(g, pid, plan.strategy);
         self.call_special_session(g, pid, plan.strategy);
         let denied = plan.target_player.filter(|target| {

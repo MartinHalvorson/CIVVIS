@@ -10,6 +10,7 @@
 //! everything here, so every path is unchanged. Items the rest of `mirror`
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
+use super::plot_index::Known;
 use super::*;
 
 /// Fold `improved` events onto the assembled map, so a finished improvement is
@@ -142,22 +143,18 @@ fn plots_to_restore(
     laid: u64,
     resources: &std::collections::BTreeSet<Name>,
 ) -> Option<Vec<(i32, i32)>> {
-    let vocab = Vocabulary::embedded();
     let written = game.map.tiles.writes_since(laid)?;
     let mut places: Vec<(i32, i32)> = written
         .into_iter()
         .map(|(q, r)| crate::hex::axial_to_offset(q, r))
         .collect();
-    for (x, y) in snapshot.revealed_positions() {
-        let (Some(plot), Some(tile)) = (
-            snapshot.plot((x, y)),
-            game.map.get(crate::hex::offset_to_axial(x, y)),
-        ) else {
+    for ((x, y), known) in snapshot.revealed.iter() {
+        let Some(tile) = game.map.get(crate::hex::offset_to_axial(x, y)) else {
             continue;
         };
         // A plot whose terrain has no name here is unknown ground to the frontier.
         let assumed = tile.assumed_traversable || tile.assumed_navigable;
-        if assumed || tile.resource != resource_of(plot, vocab, resources) {
+        if assumed || tile.resource != resource_of(known, resources) {
             places.push((x, y));
         }
     }
@@ -191,15 +188,8 @@ fn resources_in_view(game: &crate::game::Game) -> std::collections::BTreeSet<Nam
 }
 
 /// The resource a plot shows this seat.
-fn resource_of(
-    plot: &Plot,
-    vocab: &Vocabulary,
-    resources: &std::collections::BTreeSet<Name>,
-) -> Option<Name> {
-    let resource = plot.r.as_ref().and_then(|name| match vocab.resource(name) {
-        Resolved::Known(value) => Some(value),
-        _ => None,
-    });
+fn resource_of(known: &Known, resources: &std::collections::BTreeSet<Name>) -> Option<Name> {
+    let resource = known.ground().resource;
     resource.filter(|resource| resources.contains(resource))
 }
 
@@ -211,7 +201,6 @@ fn write_plots(
     places: &[(i32, i32)],
     resources: &std::collections::BTreeSet<Name>,
 ) {
-    let vocab = Vocabulary::embedded();
     let unknown = Name::new("unknown");
     // A developed board repeats names (163 improvements from 14 distinct
     // host names in the Trajan t150 capture). Translate each once, including
@@ -224,7 +213,7 @@ fn write_plots(
         let Some(tile) = game.map.tiles.get_mut(&pos) else {
             continue;
         };
-        let Some(plot) = snapshot.plot((x, y)) else {
+        let Some(known) = snapshot.revealed.known(&(x, y)) else {
             // Keep `assumed_traversable`: `grow_frontier` owns that planning
             // prior and recalculates it after this pass. Everything else came
             // from the generated placeholder world and must be erased.
@@ -257,16 +246,10 @@ fn write_plots(
             tile.disaster_culture = 0;
             continue;
         };
+        let (plot, ground) = (known.plot(), known.ground());
         tile.assumed_traversable = false;
         tile.assumed_navigable = false;
-        let resolved = plot
-            .t
-            .as_deref()
-            .and_then(|name| match vocab.terrain(name) {
-                Resolved::Known(value) => Some(value),
-                Resolved::Excluded(_) | Resolved::Unknown(_) => None,
-            });
-        let (terrain, hills) = resolved.unwrap_or((unknown, false));
+        let (terrain, hills) = ground.terrain.unwrap_or((unknown, false));
         tile.terrain =
             if plot.w && plot.lk == Some(true) && matches!(terrain.as_str(), "coast" | "ocean") {
                 crate::name!("lake")
@@ -274,11 +257,8 @@ fn write_plots(
                 terrain
             };
         tile.hills = hills;
-        tile.feature = plot.f.as_ref().and_then(|name| match vocab.feature(name) {
-            Resolved::Known(value) => Some(value),
-            _ => None,
-        });
-        tile.resource = resource_of(plot, vocab, resources);
+        tile.feature = ground.feature;
+        tile.resource = resource_of(known, resources);
         // ★★★ WHAT IS ALREADY IMPROVED. An unimproved-looking world makes CIVVIS
         // order builders forever: 19 of them for one city in one measured run.
         // ⚠ Mapped by name with no vocabulary, so a Civ 6 improvement CIVVIS does
@@ -383,7 +363,7 @@ fn settle_the_ground(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .map
         .tiles
         .iter()
-        .filter(|(_, tile)| tile.improvement.as_deref() == Some("barbarian_camp"))
+        .filter(|(_, tile)| tile.improvement == Some(crate::name!("barbarian_camp")))
         .map(|(pos, _)| *pos)
         .collect();
     game.barb_camps.clear();
@@ -473,10 +453,8 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
     if !blank {
         game.map.clear_rivers();
     }
-    for (x, y) in snapshot.revealed_positions() {
-        let Some(plot) = snapshot.plot((x, y)) else {
-            continue;
-        };
+    for ((x, y), known) in snapshot.revealed.iter() {
+        let plot = known.plot();
         let pos = crate::hex::offset_to_axial(x, y);
         // `ri` is `Plot:IsRiver()`, the host's own answer to "is this plot riverside".
         // `rv` carries the six edges, but a segment whose Firaxis holder is an
@@ -550,38 +528,31 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 /// safe here because every consumer compares ids **within one reconstruction**, and the
 /// whole map is rebuilt from the snapshot on each sync anyway.
 pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    // Sorted so the numbering is a function of the snapshot and nothing else.
-    let mut names: Vec<&str> = snapshot
-        .revealed_positions()
-        .filter_map(|pos| snapshot.plot(pos)?.ct.as_deref())
-        .collect();
+    // Sorted so the numbering is a function of the snapshot and nothing else. A
+    // board repeats a handful of names, so a list finds one as soon as a map would.
+    let mut names: Vec<&str> = Vec::new();
+    for name in (snapshot.revealed.values()).filter_map(|plot| plot.ct.as_deref()) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
     names.sort_unstable();
-    names.dedup();
-    let index_of: BTreeMap<&str, usize> = names
-        .iter()
-        .enumerate()
-        .map(|(index, name)| (*name, index))
-        .collect();
 
     // Rebuilt from the plots on every apply, like the landmass: a plot whose
-    // reading lapsed keeps none.
-    Arc::make_mut(&mut game.observed_appeal).clear();
-    Arc::make_mut(&mut game.observed_fresh_water).clear();
-    for (x, y) in snapshot.revealed_positions() {
-        let Some(plot) = snapshot.plot((x, y)) else {
-            continue;
-        };
-        let pos = crate::hex::offset_to_axial(x, y);
-        let Some(tile) = game.map.tiles.get_mut(&pos) else {
+    // reading lapsed keeps none. The map holds its tiles in the order of these
+    // tables, so each is built in one go instead of searched for every entry.
+    let mut appeals = Vec::new();
+    let mut fresh_water = Vec::new();
+    for tile in game.map.tiles.values_mut() {
+        let place = crate::hex::axial_to_offset(tile.pos.0, tile.pos.1);
+        let Some(plot) = snapshot.plot(place) else {
             continue;
         };
         // ⚠ Assigned unconditionally, including the `None` case. A plot the export says
         // has no continent must LOSE the generated one rather than keep it, which is
         // the whole defect.
-        tile.continent = plot
-            .ct
-            .as_deref()
-            .and_then(|name| index_of.get(name).copied());
+        tile.continent = (plot.ct.as_deref())
+            .and_then(|name| names.iter().position(|continent| *continent == name));
         // PlotTooltip_Expansion2.lua displays a native 0 as one metre, not
         // safe ground. The model stores metres and reserves 0 for no band.
         tile.coastal_lowland = match plot.cl {
@@ -590,14 +561,12 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
         };
         // The host's own appeal, which `Game::tile_appeal` prefers to its
         // derivation from the six neighbours it can see.
-        if let Some(appeal) = plot.ap {
-            Arc::make_mut(&mut game.observed_appeal).insert(pos, appeal);
-        }
+        appeals.extend(plot.ap.map(|appeal| (tile.pos, appeal)));
         // The host's fresh-water answer, which `Game::city_water` prefers.
-        if let Some(fresh) = plot.fw {
-            Arc::make_mut(&mut game.observed_fresh_water).insert(pos, fresh);
-        }
+        fresh_water.extend(plot.fw.map(|fresh| (tile.pos, fresh)));
     }
+    game.observed_appeal = Arc::new(appeals.into_iter().collect());
+    game.observed_fresh_water = Arc::new(fresh_water.into_iter().collect());
 }
 
 /// The cliffs Civilization VI has, and none of the generated map's.
@@ -615,10 +584,11 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
             tile.cliff_edges = [false; 6];
         }
     }
-    for (x, y) in snapshot.revealed_positions() {
-        let Some(plot) = snapshot.plot((x, y)).filter(|plot| plot.cf != 0) else {
+    for ((x, y), known) in snapshot.revealed.iter() {
+        let plot = known.plot();
+        if plot.cf == 0 {
             continue;
-        };
+        }
         let pos = crate::hex::offset_to_axial(x, y);
         for neighbour in game.map.neighbors(pos) {
             let Some(direction) = game.map.direction_to(pos, neighbour) else {
@@ -687,6 +657,9 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 ///
 /// Idempotent.
 pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    if !game.keeps_tile_memory() {
+        return;
+    }
     let turn = snapshot.turn.max(1);
     // The memory is in the order of axial positions, the snapshot in that of the
     // host's columns.
@@ -753,58 +726,57 @@ pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapsho
 ///    through their own readers, and a plot's `GetYield` is the ground under
 ///    them.
 pub(super) fn apply_observed_plot_yields(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    for (x, y) in snapshot.revealed_positions().collect::<Vec<_>>() {
-        if !snapshot.is_current((x, y)) {
-            continue;
-        }
-        let Some(host) = snapshot.plot((x, y)).and_then(Plot::host_yields) else {
-            continue;
-        };
-        let pos = crate::hex::offset_to_axial(x, y);
-        let Some(tile) = game.map.get(pos) else {
-            continue;
-        };
-        if tile.district.is_some()
-            || tile.district_foundation.is_some()
-            || tile.wonder.is_some()
-            || game.city_at(pos).is_some()
-        {
-            continue;
-        }
-        if game.observed_tile_yield_adjustments.contains_key(&pos) {
-            continue;
-        }
-        let model = game.modeled_tile_yields(pos);
-        let delta = crate::rules::Yields {
-            food: host.food - model.food,
-            production: host.production - model.production,
-            gold: host.gold - model.gold,
-            science: host.science - model.science,
-            culture: host.culture - model.culture,
-            faith: host.faith - model.faith,
-        };
-        // ⚠ ONLY WHERE THE MODEL IS ACTUALLY WRONG. Most of a map is ordinary
-        // ground the catalogue prices exactly, and a zero correction is a
-        // no-op that would still be cloned into every planning copy of the
-        // board and written into every saved mirror. Recording only the
-        // disagreements keeps this map the size of the problem — and makes it
-        // readable as "the plots the host and CIVVIS do not agree on", which is
-        // what `tools/civ6_yield_drift.py` wants from it.
-        if [
-            delta.food,
-            delta.production,
-            delta.gold,
-            delta.science,
-            delta.culture,
-            delta.faith,
-        ]
+    let told = &game.observed_tile_yield_adjustments;
+    // Nothing is written until the last plot is priced, so what a city adds to
+    // its tiles is worked out once for all of them.
+    let kept = game.query_memo();
+    let corrections: Vec<_> = snapshot
+        .revealed
         .iter()
-        .all(|value| value.abs() < 1e-9)
-        {
-            continue;
-        }
-        Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(pos, delta);
-    }
+        .filter(|(_, known)| known.written().0 >= snapshot.turn)
+        .filter_map(|((x, y), known)| {
+            let host = known.plot().host_yields()?;
+            let pos = crate::hex::offset_to_axial(x, y);
+            let tile = game.map.get(pos)?;
+            if tile.district.is_some()
+                || tile.district_foundation.is_some()
+                || tile.wonder.is_some()
+                || game.city_at(pos).is_some()
+                || told.contains_key(&pos)
+            {
+                return None;
+            }
+            let model = game.modeled_tile_yields_uncached(tile);
+            let delta = crate::rules::Yields {
+                food: host.food - model.food,
+                production: host.production - model.production,
+                gold: host.gold - model.gold,
+                science: host.science - model.science,
+                culture: host.culture - model.culture,
+                faith: host.faith - model.faith,
+            };
+            // ⚠ ONLY WHERE THE MODEL IS ACTUALLY WRONG. Most of a map is ordinary
+            // ground the catalogue prices exactly, and a zero correction is a
+            // no-op that would still be cloned into every planning copy of the
+            // board and written into every saved mirror. Recording only the
+            // disagreements keeps this map the size of the problem — and makes it
+            // readable as "the plots the host and CIVVIS do not agree on", which is
+            // what `tools/civ6_yield_drift.py` wants from it.
+            let agrees = [
+                delta.food,
+                delta.production,
+                delta.gold,
+                delta.science,
+                delta.culture,
+                delta.faith,
+            ]
+            .iter()
+            .all(|value| value.abs() < 1e-9);
+            (!agrees).then_some((pos, delta))
+        })
+        .collect();
+    drop(kept);
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(corrections);
 }
 
 pub(super) fn apply_territory(
@@ -863,29 +835,36 @@ pub(super) fn apply_territory(
             .is_some_and(|p| seat != 0 && p.is_major())
     };
     let mut improved_abroad: Vec<crate::Pos> = Vec::new();
+    // A plot mostly has the owner of the one before it.
+    let holder = |player: i32| {
+        let seat = seat_of.get(&player).copied();
+        (player, seat, seat.and_then(|seat| centres.get(&seat)))
+    };
+    let mut held = holder(-1);
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {
             let Some(plot) = snapshot.plot((x, y)) else {
                 continue;
             };
             let pos = crate::hex::offset_to_axial(x, y);
-            if !game.map.tiles.contains_key(&pos) {
+            let Some(tile) = game.map.get(pos) else {
                 continue;
-            }
+            };
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
-            let improver =
-                (game.map.get(pos)).and_then(|tile| tile.improvement.and(improvement_owner));
-            if game.map.tiles[&pos].improvement_owner != improver {
+            let improver = tile.improvement.and(improvement_owner);
+            if tile.improvement_owner != improver {
                 game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
             }
+            if held.0 != plot.o {
+                held = holder(plot.o);
+            }
+            let (_, seat, cities) = held;
             // What this seat's Builders made in a city-state it leads or led.
-            let in_a_city_state = seat_of
-                .get(&plot.o)
-                .is_some_and(|&holder| game.players[holder].is_city_state());
+            let in_a_city_state = seat.is_some_and(|seat| game.players[seat].is_city_state());
             if improvement_owner == Some(0) && in_a_city_state {
                 improved_abroad.push(pos);
             }
-            let Some(&seat) = seat_of.get(&plot.o) else {
+            let Some(seat) = seat else {
                 // `o = -1` is nobody, and Civilization VI is authoritative about that
                 // too: a tile CIVVIS thinks it owns and the game says is neutral is
                 // the same class of error in the other direction.
@@ -931,10 +910,10 @@ pub(super) fn apply_territory(
             };
             // Legacy recordings and ordinary foreign ground name only the
             // player. Explicit purchase/district parents override proximity.
-            let nearest = centres.get(&seat).and_then(|list| {
-                list.iter()
-                    .min_by_key(|(cid, centre)| (game.wdist(pos, *centre), *cid))
-                    .map(|(cid, centre)| (*cid, game.wdist(pos, *centre)))
+            let nearest = cities.filter(|_| plot.oc.is_none()).and_then(|cities| {
+                (cities.iter())
+                    .map(|(cid, centre)| (game.wdist(pos, *centre), *cid))
+                    .min()
             });
             // City IDs belong to native players, not a global namespace.
             // An observed district may belong to a farther city; assigning it
@@ -962,7 +941,7 @@ pub(super) fn apply_territory(
                     .and_then(|city| game.city_at(crate::hex::offset_to_axial(city.x, city.y)))
                     .filter(|cid| game.cities.get(cid).is_some_and(|city| city.owner == seat))
             } else {
-                nearest.map(|(cid, _)| cid)
+                nearest.map(|(_, cid)| cid)
             };
             if let Some(cid) = owner {
                 if is_major(seat)
@@ -979,7 +958,7 @@ pub(super) fn apply_territory(
                 // settlement Loyalty guard.
                 if is_major(seat)
                     && plot.oc.is_none()
-                    && nearest.is_some_and(|(_, distance)| distance >= CIV6_CITY_OWNERSHIP_REACH)
+                    && nearest.is_some_and(|(distance, _)| distance >= CIV6_CITY_OWNERSHIP_REACH)
                 {
                     unseen_major.insert(pos);
                 }

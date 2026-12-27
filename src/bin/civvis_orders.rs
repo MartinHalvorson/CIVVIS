@@ -1581,19 +1581,19 @@ fn border_buy_exploration_targets(
             continue;
         }
         let border = civvis::hex::offset_to_axial(x, y);
-        if !border_leads_to_fog(snapshot, game, border) {
+        let can_reach = |uid: &&u32| {
+            game.wdist(game.units[*uid].pos, border) <= BORDER_BUY_EXPLORER_APPROACH
+                && game.unit_can_traverse(**uid, border)
+        };
+        let mut near = explorers.iter().filter(can_reach).peekable();
+        // Most borders have no explorer near them, and looking for fog around
+        // one reads every tile of a disk.
+        if near.peek().is_none() || !border_leads_to_fog(snapshot, game, border) {
             continue;
         }
-        for uid in &explorers {
-            let unit = &game.units[uid];
-            if game.wdist(unit.pos, border) <= BORDER_BUY_EXPLORER_APPROACH
-                && game.unit_can_traverse(*uid, border)
-            {
-                let (eyes, frontier) = targets.entry(seat).or_default();
-                eyes.insert(*uid);
-                frontier.insert(border);
-            }
-        }
+        let (eyes, frontier) = targets.entry(seat).or_default();
+        eyes.extend(near);
+        frontier.insert(border);
     }
     targets
         .into_iter()
@@ -4784,7 +4784,7 @@ fn filter_live_fortify_orders(
     before - orders.len()
 }
 
-/// Combat, raids and a drop spend the unit's opportunity to fortify.
+/// Combat, raids, drops and jumps spend the unit's opportunity to fortify.
 /// Remember them both in the current batch and on later boards this turn.
 fn spends_unit_action(verb: &str) -> bool {
     matches!(
@@ -4795,6 +4795,7 @@ fn spends_unit_action(verb: &str) -> bool {
             | "PILLAGE"
             | "PRIORITY_TARGET"
             | "PARADROP"
+            | "MOVE_JUMP"
             | "PLUNDER_TRADE_ROUTE"
             | "BUILD_RAILROAD"
     )

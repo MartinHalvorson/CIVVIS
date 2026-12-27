@@ -4825,6 +4825,9 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The option and target that won each kind of World Congress resolution
+    /// last (`racer-spends-its-idle-favor`).
+    congress_results: BTreeMap<String, String>,
     /// The victory this seat was dealt when `keeps_its_assignment` was set. A
     /// live game's mod reads this one for its Congress ballot
     /// (`config.VictoryLane`) even after the planner took another lane.
@@ -6806,6 +6809,12 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
+    /// purchases while a standing land combat unit has a legal, resource-ready
+    /// upgrade within four turns of income, and run city-lifting upgrades
+    /// ahead of discretionary spending and unit movement. See
+    /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`. Opt-in.
+    obsolete_army_holds_its_upgrade_gold: bool,
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
     /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
@@ -7487,7 +7496,22 @@ pub struct AdvancedAi {
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
+    /// `near-home-walk-keeps-out-of-reach`: the walk of
+    /// `settler-founds-close-to-home` takes no step onto a tile a raider in
+    /// sight could take next turn, unless it founds there at once. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Read free policy offers again after the cities pick their builds.
+    /// See `advanced/queue_production_cards.rs`. Opt-in.
+    queue_production_cards: bool,
+    /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
+    /// splits the Favor its World Leader ballot left over the session's other
+    /// resolutions and repeats the vote that won one before. Live only, like
+    /// `science_seat_races_the_congress`. See
+    /// `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_spends_its_idle_favor: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -8931,6 +8955,10 @@ pub struct AdvancedAi {
     settler_founds_close_to_home: bool,
     /// The site each Settler holds under `settler-founds-close-to-home`.
     settler_home_sites: BTreeMap<u32, Pos>,
+    /// `settler-turns-home-at-once`: the walk of `settler-founds-close-to-home`
+    /// starts on the Settler's first turn. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -10617,6 +10645,9 @@ mod nuclear_launcher;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
+/// `obsolete-army-holds-its-upgrade-gold`: see
+/// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+mod obsolete_army_holds_its_upgrade_gold;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
@@ -10626,6 +10657,7 @@ mod outgunned_seat_opens_armed;
 /// Pass on a Great Person only while a rival can claim them: see
 /// `advanced/passed_person_needs_a_taker.rs`.
 mod passed_person_needs_a_taker;
+mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
@@ -11789,6 +11821,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
@@ -11818,6 +11851,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
@@ -12575,8 +12609,22 @@ impl AdvancedAi {
         self.war_policy_observe(g, pid);
     }
 
+    // Both native transfers and the live board remap keep the location of
+    // a captured city. Its new owner can be a third party, even while the
+    // intended rival is alive and still a legal target.
+    fn campaign_city_changed(g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        plan.target_city.is_some_and(|id| {
+            g.cities
+                .get(&id)
+                .is_none_or(|city| city.owner == pid || plan.target_player != Some(city.owner))
+        })
+    }
+
     fn plan_stale(&self, g: &Game, pid: usize) -> bool {
         let Some(plan) = &self.plan else { return true };
+        if Self::campaign_city_changed(g, pid, plan) {
+            return true;
+        }
         // `capture-go-or-stand-down`: the ledger stood the target down this
         // turn; re-assess now rather than on the cadence.
         if plan
@@ -12632,11 +12680,6 @@ impl AdvancedAi {
                 || (plan.target_player != Some(forced)
                     && self.campaign_target_legal(g, pid, forced))
             {
-                return true;
-            }
-        }
-        if let Some(cid) = plan.target_city {
-            if !g.cities.get(&cid).map(|c| c.owner != pid).unwrap_or(false) {
                 return true;
             }
         }
@@ -12725,13 +12768,18 @@ impl AdvancedAi {
         if !self.modernize_before_spending || g.players[pid].is_barbarian {
             return 0;
         }
+        let lifted = if self.obsolete_army_holds_its_upgrade_gold {
+            self.upgrades_that_lift_every_city(g, pid)
+        } else {
+            0
+        };
         let at_major_war = g.at_war_with_a_major(pid);
         let threatened = at_major_war
             || self.threatened_city(g, pid).is_some()
             || BasicAi::barbarian_military_gap(g, pid);
         let gap = Self::modernization_gap(g, pid);
         if !threatened && gap < MODERNIZATION_GAP {
-            return 0;
+            return lifted;
         }
         let floor = if threatened {
             WARTIME_UPGRADE_FLOOR
@@ -12747,7 +12795,7 @@ impl AdvancedAi {
                    "{taken} upgrade(s) taken {}; the best offer gained {gap:.0} strength",
                    if threatened { "under threat" } else { "on a breakthrough" });
         }
-        taken + usize::from(garrison)
+        lifted + taken + usize::from(garrison)
     }
 
     /// The largest combat-strength step any standing military unit is
@@ -12775,6 +12823,17 @@ impl AdvancedAi {
     }
 
     fn threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
+        self.ranked_threatened_city(g, pid, |_| true)
+    }
+
+    /// Rank only critical threats. The planner can prefer cities that still
+    /// need relief, while tactical callers keep the raw threat ranking.
+    fn ranked_threatened_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        preferred: impl Fn(u32) -> bool,
+    ) -> Option<u32> {
         let visible = g.player_vision_frame(pid);
         let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
         g.player_city_ids(pid)
@@ -12843,8 +12902,11 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
-                critical.then_some((
-                    u8::from(active_breach),
+                if !critical {
+                    return None;
+                }
+                Some((
+                    (preferred(cid), active_breach),
                     // A city that just lost health is the one the enemy is
                     // actually shooting. The active-breach tier handles a
                     // breached city with a current attack envelope; within

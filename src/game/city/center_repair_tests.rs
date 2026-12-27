@@ -59,13 +59,16 @@ fn a_conquered_city_can_repair_its_center_buildings() {
     );
     assert_eq!(offered.len(), 2, "and nothing else: {offered:?}");
 
-    // A quarter of the building, as the host quotes it.
+    // A quarter of the building, in whole numbers and rounded up.
     let monument = Item::Building {
         building: crate::name!("monument"),
     };
-    let share = game.item_cost_for_city(0, taken, &wanted[1])
-        / game.item_cost_for_city(0, taken, &monument);
-    assert!((share - 0.25).abs() < 1e-9, "{share}");
+    let whole = game.item_cost_for_city(0, taken, &monument);
+    let asked = game.item_cost_for_city(0, taken, &wanted[1]);
+    assert_eq!(asked, (whole / 4.0).ceil());
+    game.game_speed = GameSpeed::Online;
+    assert_eq!(game.item_cost_for_city(0, taken, &monument), 30.0);
+    assert_eq!(game.item_cost_for_city(0, taken, &wanted[1]), 8.0);
 
     assert!(game.complete_item(0, taken, &wanted[1]));
     assert_eq!(repairs(&game, 0, taken), [repair("granary", center)]);
@@ -157,4 +160,40 @@ fn a_ruined_palace_does_not_go_with_the_city() {
     assert_eq!(game.cities[&theirs].owner, 0);
     assert!(game.cities[&theirs].ruined.is_empty());
     assert!(game.city_has_palace(&game.cities[&ours]));
+}
+
+/// The menu has a pillaged district at the price it was placed at, whatever a new one
+/// costs by now.
+#[test]
+fn a_district_is_repaired_at_a_quarter_of_the_price_it_was_placed_at() {
+    let (mut game, ours, _) = two_capitals(81_011);
+    game.game_speed = GameSpeed::Online;
+    let campus = crate::name!("campus");
+    let center = game.cities[&ours].pos;
+    let pos = game.map.neighbors(center)[0];
+    let foundation = crate::world::DistrictFoundation {
+        district: campus,
+        cost: 41.0,
+    };
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.owner_city = Some(ours);
+    tile.district_foundation = Some(foundation);
+    let placed = Item::District {
+        district: campus,
+        pos,
+    };
+    assert!(game.complete_item(0, ours, &placed));
+    assert_eq!(game.cities[&ours].district_prices, [(campus, 41.0)]);
+
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    let mend = repair("district", pos);
+    // Forty-one, of which thirty are done.
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 11.0);
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 11.0);
+
+    // A save from before the prices were kept has the bare price: 27 on Online.
+    game.cities.get_mut(&ours).unwrap().district_prices.clear();
+    assert_eq!(game.item_cost_for_city(0, ours, &mend), 7.0);
 }

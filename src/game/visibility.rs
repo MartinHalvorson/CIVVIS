@@ -4140,7 +4140,7 @@ impl Game {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let tile_stamp = self.tile_memory_stamp(pid);
         let cur_chain = self.map.tiles.write_chain();
         let mut same_world_turn = false;
@@ -4750,7 +4750,7 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = self.players[pid].is_major();
-        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.keeps_tile_memory();
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
         let mut remembered_a_new_city = false;

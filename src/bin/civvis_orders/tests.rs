@@ -41,6 +41,60 @@ fn startup_genome_keeps_default_and_forced_identity_without_withholds() {
 }
 
 #[test]
+fn the_current_menu_alone_authorizes_our_request_for_disaster_aid() {
+    use civvis::mirror::{self, LiveMirror};
+    let mut state = mirror::state_from_json(
+        r#"{"turn":121,"favor":30,"request_aid_cost":30,
+        "cities":[{"id":1,"name":"Roma","x":3,"y":3,"pop":5,"capital":true}]}"#,
+    )
+    .unwrap();
+    state.seat.players = 4;
+    state.seat.local_player = 2;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: state.turn,
+        width: 16,
+        height: 16,
+        chunk: 1,
+        plots: vec![grass(3, 3)],
+    }]);
+    let mut board = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let offers = board.game.requests_open_to(0);
+    assert_eq!(offers.len(), 1);
+    assert_eq!((offers[0].kind.as_str(), offers[0].target), ("send_aid", 0));
+    let ask = Action::CallSpecialSession {
+        request: offers[0].id,
+    };
+    board.game.apply(0, &ask).unwrap();
+    assert_eq!(board.game.players[0].diplomatic_favor, 0.0);
+    let row = translate(&ask, &board, &state).unwrap();
+    assert_eq!(
+        (row.kind, row.verb.as_deref()),
+        ("request_aid", Some("WC_EMERGENCY_REQUEST_AID"))
+    );
+    assert_eq!((row.subject, row.pos), (None, None));
+    let other = Action::CallSpecialSession { request: 42 };
+    assert!(translate(&other, &board, &state).is_none());
+
+    for (frame, favor, cost) in [
+        (1, Some(30.0), Some(30.0)),
+        (0, Some(29.0), Some(30.0)),
+        (0, None, Some(30.0)),
+        (0, Some(40.0), Some(31.0)),
+        (0, Some(40.0), None),
+    ] {
+        state.frame = frame;
+        state.favor = favor;
+        state.request_aid_cost = cost;
+        board.sync(&snapshot, &state, 0);
+        assert!(board.game.requests_open_to(0).is_empty());
+        assert!(translate(&ask, &board, &state).is_none());
+    }
+    state.request_aid_cost = Some(30.0);
+    board.sync(&snapshot, &state, 0);
+    assert_eq!(board.game.requests_open_to(0).len(), 1);
+}
+
+#[test]
 fn royal_society_contribution_reaches_the_native_command_at_its_intended_district() {
     use civvis::mirror::StateDistrict;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -4058,6 +4112,7 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
             (8, 6),
         ),
         (Action::Paradrop { unit, to }, "PARADROP", (7, 5)),
+        (Action::Jump { unit, to: target }, "MOVE_JUMP", (8, 6)),
         (Action::BuildRailroad { unit }, "BUILD_RAILROAD", (5, 5)),
         (
             Action::PlunderTradeRoute { unit },
@@ -4097,12 +4152,15 @@ fn tactical_commands_keep_the_host_id_and_the_planned_plot() {
     );
     send(Action::Paradrop { unit, to: target }).unwrap();
     assert!(send(Action::Move { unit, to: target }).is_none());
+    send(Action::Jump { unit, to }).unwrap();
+    assert!(send(Action::Move { unit, to }).is_none());
     for missing in [
         Action::PriorityTarget {
             unit: u32::MAX,
             target,
         },
         Action::Paradrop { unit: u32::MAX, to },
+        Action::Jump { unit: u32::MAX, to },
         Action::BuildRailroad { unit: u32::MAX },
         Action::PlunderTradeRoute { unit: u32::MAX },
     ] {
@@ -4138,6 +4196,10 @@ fn tactical_commands_need_actual_receipts() {
         )
     };
     assert!(matches!(check("PARADROP", &after, &[]), Verdict::Verified));
+    assert!(matches!(check("MOVE_JUMP", &after, &[]), Verdict::Verified));
+    assert!(
+        matches!(check("MOVE_JUMP", &before, &[]), Verdict::Failed(reason) if reason == "not_jumped")
+    );
     assert!(
         matches!(check("PARADROP", &before, &[]), Verdict::Failed(reason) if reason == "not_paradropped")
     );

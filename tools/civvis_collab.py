@@ -277,7 +277,8 @@ HELD_UNLESS_RED_ON_MAIN = {
 HELD_WHERE_STARTED = {
     "site-rehearsal": "site-rehearsal / publish",
     # The targeted planner and release PRs must pass the real native,
-    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it,
+    # and a draft gets it when it is marked ready.
     "wasm-qualify": "wasm-qualify",
     "archive-parity": "archive-parity",
 }
@@ -285,8 +286,16 @@ HELD_WHERE_STARTED = {
 
 def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The checks this pull request has to pass: the required ones, and those
-    of `HELD_WHERE_STARTED` that were started for it."""
-    names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    of `HELD_WHERE_STARTED` that were started for it.
+
+    A draft's job that waits for the pull request to be ready is skipped under
+    a name that says so (`wasm-qualify waits until the pull request is ready`,
+    inside the expression GitHub shows for it). The check it stands for is
+    owed from then on, also in the seconds before the run that marking it
+    ready starts is on the list."""
+    shown = [str(row.get("name") or row.get("context") or "") for row in rows]
+    names = {name.split(" / ")[0] for name in shown}
+    names |= {job for job in HELD_WHERE_STARTED if any(f"{job} waits until " in name for name in shown)}
     # GitHub adds the comparison only after the platform matrix finishes.
     # A faster Rust gate must not let a packaging PR merge in that interval.
     if any(name.startswith("hotseat-bundle (") for name in names):
@@ -1147,6 +1156,29 @@ def drop_pin_only_collisions(
     ]
 
 
+def drop_rebuilt_by_ship(collisions: Sequence[str]) -> List[str]:
+    """Remove the documents `ship` rebuilds by itself from a collision list.
+
+    A document in `REGENERATED_ON_MERGE` is written by a tool from sources in
+    the tree. When two pull requests change its same lines, the one that
+    merges second meets a conflict there, and `settle_merge_conflict` settles
+    it by running the tool on the merged sources: no author decides anything.
+    The same-lines refusal still asked for a note in the other pull request
+    and its number in this body first. On 2026-12-26 one ship of a new rule
+    left that note on four pull requests in a minute, each saying "Nothing to
+    do by hand: `ship` regenerates it", because every change that adds a rule
+    adds a row to the same short table of `docs/GENE_RANKING_EVIDENCE.md`.
+
+    Only those documents. What a generator reads (`docs/gene_ledger.json`,
+    the registry) is a source, a conflict there is the author's, and it is
+    compared as before; so is a set of names (`MERGED_AS_NAME_SETS`), where
+    two changes to which rules are armed are worth each other's notice. And a
+    pull request that collides in such a document and in a source besides is
+    still refused, for the source.
+    """
+    return [path for path in collisions if path not in REGENERATED_ON_MERGE]
+
+
 def as_range_map(
     files: Iterable[str],
     ranges: Optional[Dict[str, Optional[List[Tuple[int, int]]]]],
@@ -1306,9 +1338,19 @@ def validate_pr(
         shared = sorted(set(mine) & set(theirs))
         if not shared:
             continue
-        collisions = drop_pin_only_collisions(
+        on_the_same_lines = drop_pin_only_collisions(
             colliding_paths(mine, theirs), added_lines
         )
+        collisions = drop_rebuilt_by_ship(on_the_same_lines)
+        if not collisions and on_the_same_lines:
+            # See `drop_rebuilt_by_ship`: there is nothing for two authors to
+            # agree on in a document neither of them writes.
+            notes.append(
+                f"PR #{other_number} edits the same lines of "
+                f"{', '.join(on_the_same_lines[:5])}, which `ship` rebuilds from "
+                "the merged sources for whichever merges second, no action needed"
+            )
+            continue
         if not collisions:
             # Same file, disjoint regions. Git merges this cleanly, so it is
             # information for the author, never a gate.
@@ -1779,6 +1821,25 @@ def from_outside(pr: Dict[str, Any]) -> bool:
     return (head["repo"] or {}).get("full_name") != base["repo"].get("full_name")
 
 
+#: How the title of a pull request that is only an experiment begins
+#: (`docs/VERSION_CONTROL.md`, "An experiment on a runner"; the gate measures
+#: such a draft's cost by the same word, `.github/workflows/speed.yml`).
+EXPERIMENT_TITLE = "Experiment"
+
+
+def experiment_draft(pr: Dict[str, Any]) -> bool:
+    """Whether a pull request is a draft titled as an experiment: made to
+    measure something, and never merged.
+
+    Both must hold. Marked ready it can merge, and without the title it is
+    ordinary work that is not finished yet. The word stands alone: a change to
+    the site's Experiments page is titled `Experiments page: ...` and merges.
+    """
+    draft = pr.get("draft", pr.get("isDraft", False))
+    title = str(pr.get("title") or "")
+    return bool(draft) and re.match(rf"{EXPERIMENT_TITLE}(?![A-Za-z])", title) is not None
+
+
 #: What two pull requests are compared on: for each other one that shares a
 #: path with this one, the lines it rewrites, and the numbers it coordinates with.
 OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
@@ -1791,11 +1852,22 @@ def edits_of_other_prs(
 
     One from outside is not waited for: anybody can open one, and it would
     refuse every change to the lines it names for as long as it stays open.
+
+    Nor is a draft titled as an experiment (`experiment_draft`). It is never
+    merged, so no change of ours will have to merge with its lines, and it
+    stays open for hours over hundreds of files. None of the 56 opened from
+    2026-12-23 to 12-26 merged. On 12-26 two of them (#10498 over 357 files,
+    #10531 over 450) were named by at least 42 refused ships in ten hours,
+    each answered with a note on a pull request nobody will merge and a
+    second ship. When such a pull request is itself checked, it is compared
+    with every other one as before.
     """
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
-        if int(other["number"]) != number and not from_outside(other)
+        if int(other["number"]) != number
+        and not from_outside(other)
+        and not experiment_draft(other)
     ]
     other_rows = other_pr_file_rows(
         repository,

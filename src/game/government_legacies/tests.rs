@@ -4,7 +4,7 @@
 use super::*;
 
 fn board(government: &str) -> (Game, u32) {
-    let mut g = Game::new_full(2, 24, 16, 207, 200, 0, false);
+    let mut g = Game::new_full(2, 24, 16, 208, 200, 0, false);
     let cid = g.found_city_for(0, (6, 8), None);
     g.install_government(0, government);
     (g, cid)

@@ -167,7 +167,7 @@
       const games = r.kind === "level" || r.kind === "mod"
         ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
-          ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
+          ? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
         + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
@@ -335,7 +335,7 @@
           if (x) cell.append(make("small", !x.baseline && unsure(x) ? "is-unsure" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
           if (provisional(x)) cell.append(make("span", "fair-elo-result", result(r, x)));
           const gap = behind(r, key);
-          cell.title = said(r, key) + (gap ? "\n" + Math.round(gap.by) + " behind " + gap.first + ": " + (gap.clear ? "over" : "under") + " the " + gap.needs + " that luck could make" : "");
+          cell.title = said(r, key) + (gap ? "\n" + Math.round(gap.by) + " behind " + gap.first + (gap.clear ? ": more than the " + gap.needs + " luck alone can make" : ": too close to call, as luck alone can make " + gap.needs) : "");
           row.append(cell);
         }
         body.append(row);

@@ -509,3 +509,33 @@ fn a_science_seat_claims_through_the_war_outside_the_soldiers_reach() {
         "the plan's threatened city keeps its queue"
     );
 }
+
+#[test]
+fn fogged_rival_soldier_does_not_mark_city_under_arms() {
+    let mut g = Game::new_full(2, 32, 20, 7_959, 200, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.found_city_for(0, (4, 8), None);
+    g.found_city_for(1, (20, 8), None);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let fogged = (9, 8);
+    assert!(g.wdist(home, fogged) <= MONUMENT_THREAT_RADIUS);
+    g.spawn_test_unit("warrior", 1, fogged);
+    assert!(
+        !AdvancedAi::monument_city_under_arms(&g, 0, home),
+        "an unseen rival soldier in fog must not trip monument_city_under_arms"
+    );
+    g.spawn_test_unit("scout", 0, (8, 8));
+    assert!(
+        AdvancedAi::monument_city_under_arms(&g, 0, home),
+        "once spotted by a friendly unit, the rival soldier marks the city under arms"
+    );
+}

@@ -27,7 +27,19 @@ from civ6_control import install, planner, rivals, solo
 
 ROOT = worker.ROOT
 CACHE = ROOT / "target/workshop-planner.zip"
-EVENTS = (worker.FIXTURE, worker.FIXTURE.with_name("live_mirror_midgame_events.jsonl"))
+
+
+def recordings(opening: Path) -> tuple[Path, ...]:
+    """Include new recordings automatically. A partial checkout must fail closed."""
+    found = set(opening.parent.glob("live_mirror*events.jsonl"))
+    required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
+                for case in ("midgame", "war", "assault")}
+    if missing := (required | {opening}) - found:
+        raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
+    return (opening, *sorted(found - {opening}))
+
+
+EVENTS = recordings(worker.FIXTURE)
 MODES = {"site", "split", "strong", "mixed", "firaxis"}
 
 
@@ -227,7 +239,7 @@ def _translate(wasm: Path, directory: Path, roster: dict[str, str]) -> tuple[dic
 
 
 def has_actions(row: dict) -> bool:
-    # Both recordings exercise movement and production. Verification receipts
+    # Every recording exercises movement and production. Verification receipts
     # and combat policies also occupy TSV rows, even when the AI does nothing.
     counts = row.get("by_kind")
     return (isinstance(counts, dict) and "unit" in counts and "produce" in counts

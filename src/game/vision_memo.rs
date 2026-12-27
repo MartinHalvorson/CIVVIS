@@ -130,7 +130,35 @@ fn unit_sight_key(
     super::vision_avalanche(key)
 }
 
+/// How many boards a store of derived maps remembers on one thread: the
+/// routing zones, the owners of tiles, the land areas. Self-play thinks about
+/// many boards at once. The planner that runs inside Civilization VI has one
+/// seat of one game, and its memory is what is short: a map of 4,000 tiles
+/// takes four times its size in the game's Lua.
+pub(super) const BOARDS_KEPT: usize = if cfg!(feature = "embedded-orders") {
+    4
+} else {
+    16
+};
+/// The same for [`Game::map_vision_geometry_stamp`].
+const GEOMETRIES_KEPT: usize = if cfg!(feature = "embedded-orders") {
+    4
+} else {
+    24
+};
+
 impl Game {
+    /// Whether what a seat saw of each tile is written down for later. The
+    /// throwaway boards of a search leave it out, and so does the planner that
+    /// runs inside Civilization VI: the host keeps the fog there, and nothing
+    /// that plans asks what a tile looked like when it was last in sight. The
+    /// switch is in this file because a change here replays whole games
+    /// against the app (`wasm-qualify.yml`).
+    pub(crate) fn keeps_tile_memory(&self) -> bool {
+        self.planning_role != PlanningRole::Seat
+            && !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+    }
+
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
     /// look out over it.
@@ -215,8 +243,9 @@ impl Game {
             stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 24]> =
-                const { std::cell::RefCell::new([const { None }; 24]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<
+                [Option<TlsMapGeometryEntry>; GEOMETRIES_KEPT],
+            > = const { std::cell::RefCell::new([const { None }; GEOMETRIES_KEPT]) };
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {

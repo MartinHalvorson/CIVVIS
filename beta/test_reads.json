@@ -136,6 +136,7 @@
   "src/",
   "tools/"
  ],
+ "keep_your_game_test.py": [],
  "lean_page_test.py": [],
  "link_preview_test.py": [],
  "live_check_test.py": [],
@@ -146,6 +147,10 @@
  "order_answer_test.py": [
   "src/routes.rs",
   "src/wasm.rs"
+ ],
+ "orders_and_globe_steps_test.py": [
+  "src/game.rs",
+  "src/game/"
  ],
  "overlay_every_page_test.py": [],
  "page_jump_test.py": [],
@@ -241,6 +246,7 @@
  "standings_rows_test.py": [],
  "standings_shed_first_test.py": [],
  "standings_type_remembered_test.py": [],
+ "strange_back_test.py": [],
  "strange_boxes_test.py": [],
  "strange_memory_test.py": [],
  "strange_rest_test.py": [],

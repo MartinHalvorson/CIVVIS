@@ -1127,6 +1127,10 @@
    "grassland",
    "plains"
   ],
+  "flat_terrain": [
+   "grassland",
+   "plains"
+  ],
   "effects": {
    "adjacent_pasture_food": 1,
    "adjacent_pasture_production_after_steam_power": 1,

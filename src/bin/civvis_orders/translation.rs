@@ -51,12 +51,17 @@ pub(crate) fn translate_with_pos(
     match action {
         // ---- a unit moves
         Action::MoveTo { unit, to } | Action::Move { unit, to } => bridge.step(*unit, *to),
-        // A drop changes where the next order starts, even though it uses
-        // a command rather than MOVE_TO (WorldInput_Expansion1.lua:36-42).
-        Action::Paradrop { unit, to } => {
-            let drop = bridge.aim(*unit, "PARADROP", *to)?;
+        // Both landings set the origin of the next order. Each has its own
+        // command (WorldInput_Expansion1.lua:36-42, WorldInput_Expansion2.lua:97-108).
+        Action::Paradrop { unit, to } | Action::Jump { unit, to } => {
+            let verb = if matches!(action, Action::Jump { .. }) {
+                "MOVE_JUMP"
+            } else {
+                "PARADROP"
+            };
+            let landing = bridge.aim(*unit, verb, *to)?;
             bridge.running_pos.insert(*unit, *to);
-            Some(drop)
+            Some(landing)
         }
         Action::Swap { unit, other } => bridge.swap(*unit, *other),
         Action::AirRebase { unit, to } => bridge.aim(*unit, "REBASE", *to),
@@ -312,6 +317,19 @@ pub(crate) fn translate_with_pos(
         Action::SendEnvoy { player } => bridge.minor("envoy", *player, "GIVE_INFLUENCE_TOKEN"),
         // The mod pays the host's own price, or refuses.
         Action::LevyMilitary { player } => bridge.minor("levy", *player, "LEVY_MILITARY"),
+        // Only the host's current, unblocked offer for our own civilization
+        // crosses. Calling a hostile Emergency can put its members at war.
+        Action::CallSpecialSession { request } => {
+            let cost = civvis::game::SPECIAL_SESSION_FAVOR;
+            if *request != mirror::HOST_AID_REQUEST
+                || state.frame != 0
+                || state.request_aid_cost != Some(cost)
+                || !state.favor.is_some_and(|f| f.is_finite() && f >= cost)
+            {
+                return None;
+            }
+            seat("request_aid", "WC_EMERGENCY_REQUEST_AID")
+        }
 
         // ---- not sent
         //
@@ -324,7 +342,6 @@ pub(crate) fn translate_with_pos(
         Action::AcceptDeal { .. }
         | Action::RejectDeal { .. }
         | Action::CongressVote { .. }
-        | Action::CallSpecialSession { .. }
         | Action::EndTurn
         | Action::AssignGovernor { .. }
         // The caller folds every policy change into one order for the deck.
@@ -341,8 +358,7 @@ pub(crate) fn translate_with_pos(
         | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::RequestPromise { .. }
-        | Action::Upgrade { .. }
-        | Action::Jump { .. } => None,
+        | Action::Upgrade { .. } => None,
     }
 }
 

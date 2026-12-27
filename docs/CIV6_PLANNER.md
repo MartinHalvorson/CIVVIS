@@ -63,9 +63,15 @@ uses the same gate for `vdf`. The build itself never uploads anything.
 
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
-2. For every plan, run the recorded opening and midgame in the native process
-   and the memory entry point. Compare the planner settings and every ordered
-   action, including replans.
+2. Run every plan on every `live_mirror*events.jsonl` recording in
+   `tests/fixtures/differential`. The opening and midgame are joined by two
+   battles. On turn 101 a rival goes from a legal target to an active enemy
+   between decisions. On turns 185 and 186 a Winged Hussar lands beside
+   Macedon's last city and the city falls to zero health with Religious
+   Victory disabled. Compare the planner settings and every ordered action
+   between the native process and the memory entry point, including replans.
+   These are recorded boards. The next observation comes from the recording,
+   so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
    compare every output byte, including the genome and frame headers.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
