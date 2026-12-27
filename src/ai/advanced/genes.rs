@@ -4756,6 +4756,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // `projects-price-live-great-people`: evaluate the actual live Great Person
+    // offered across all classes and victory lanes in district_project_value,
+    // and price carbon_recapture, carnival, court_festival, and lijia_food
+    // effects. Opt-in; see `advanced/projects_price_live_great_people.rs`.
+    Gene { tag: "projects-price-live-great-people", field: "projects_price_live_great_people", kind: Kind::OptIn, enable: AdvancedAi::enable_projects_price_live_great_people, disable: AdvancedAi::disable_projects_price_live_great_people },
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
