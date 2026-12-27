@@ -224,6 +224,16 @@ fn is_shooter(g: &Game, uid: u32) -> bool {
         .is_some_and(|unit| g.rules.units[unit.kind].has_ranged_attack())
 }
 
+/// True ranged (non-siege) shooters. Siege guns (Catapult, Trebuchet, Bombard)
+/// suffer -17 CS against land units, so when an adjacent true ranged shooter
+/// can garrison the City Center we prefer swapping the true shooter in.
+fn is_non_siege_shooter(g: &Game, uid: u32) -> bool {
+    g.units.get(&uid).is_some_and(|unit| {
+        let spec = &g.rules.units[unit.kind];
+        spec.has_ranged_attack() && !spec.siege
+    })
+}
+
 /// A ring soldier: melee-capable without a ranged attack; melee and
 /// anti-cavalry before cavalry.
 fn ring_rank(g: &Game, uid: u32) -> Option<u8> {
@@ -653,8 +663,19 @@ impl AdvancedAi {
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
         });
         let occupant_ours = occupant.filter(|id| candidates.contains(id));
+        let prefer_true_ranged = self.plays_planning_rules();
+        let occupant_keeps_centre = occupant.is_some_and(|holder| {
+            if prefer_true_ranged {
+                is_non_siege_shooter(g, holder)
+            } else {
+                is_shooter(g, holder)
+            }
+        });
+        let occupant_is_siege = prefer_true_ranged
+            && occupant
+                .is_some_and(|holder| is_shooter(g, holder) && !is_non_siege_shooter(g, holder));
         match occupant {
-            Some(holder) if is_shooter(g, holder) => {
+            Some(holder) if occupant_keeps_centre => {
                 if occupant_ours.is_some() {
                     posts.push((holder, post(at, HoldRole::Centre)));
                 }
@@ -663,7 +684,14 @@ impl AdvancedAi {
                 let shooter = candidates
                     .iter()
                     .copied()
-                    .filter(|uid| Some(*uid) != occupant && is_shooter(g, *uid))
+                    .filter(|uid| {
+                        Some(*uid) != occupant
+                            && if occupant_is_siege {
+                                is_non_siege_shooter(g, *uid)
+                            } else {
+                                is_shooter(g, *uid)
+                            }
+                    })
                     .filter(|uid| {
                         let pos = g.units[uid].pos;
                         match occupant {
@@ -673,9 +701,16 @@ impl AdvancedAi {
                     })
                     .min_by_key(|uid| {
                         let unit = &g.units[uid];
+                        let siege = g.rules.units[unit.kind].siege;
+                        let dist = g.wdist(unit.pos, at);
+                        let primary = if prefer_true_ranged {
+                            (siege as u8, dist)
+                        } else {
+                            (0u8, dist)
+                        };
                         (
-                            g.wdist(unit.pos, at),
-                            g.rules.units[unit.kind].siege,
+                            primary,
+                            siege,
                             std::cmp::Reverse((g.unit_strength(unit, true) * 100.0) as i64),
                             *uid,
                         )
@@ -684,19 +719,24 @@ impl AdvancedAi {
                 if let Some(shooter) = shooter {
                     let from = g.units[&shooter].pos;
                     match occupant_ours {
-                        Some(melee) => {
+                        Some(displaced) => {
                             if g.apply(
                                 pid,
                                 &Action::Swap {
                                     unit: shooter,
-                                    other: melee,
+                                    other: displaced,
                                 },
                             )
                             .is_ok()
                                 && g.units.get(&shooter).is_some_and(|unit| unit.pos == at)
                             {
+                                let displaced_role = if is_shooter(g, displaced) {
+                                    HoldRole::Shooter
+                                } else {
+                                    HoldRole::Ring
+                                };
                                 posts.push((shooter, post(at, HoldRole::Centre)));
-                                posts.push((melee, post(from, HoldRole::Ring)));
+                                posts.push((displaced, post(from, displaced_role)));
                                 filled = true;
                             }
                         }
@@ -2655,6 +2695,9 @@ impl AdvancedAi {
         struck
     }
 }
+
+#[cfg(test)]
+mod doomed_handoff_tests;
 
 #[cfg(test)]
 mod tests;

@@ -4026,6 +4026,18 @@ impl AdvancedAi {
             // step before fortifying — the ladder's attack stays denied;
             // one that is also exposed rotates like any other.
             if doomed.contains(&uid) && !(wounded || exposed) {
+                // Healthy unexposed defenders earmarked for `hold_the_cities`
+                // must keep their movement so the city-defense pass can post
+                // them into an empty City Center or threatened ring tile
+                // rather than fortifying them in place outside the walls.
+                if self.plays_planning_rules() && self.defend_hold_members.contains(&uid) {
+                    think!(self.journal(), Military, Decision,
+                        "Battle plan: handing vetoed {} at {:?} to city defense hold",
+                        plain(unit.kind.as_str()), unit.pos;
+                        "{} hp, danger {here:.0}; leaving moves intact so the threatened city hold can post it",
+                        unit.hp; unit.pos);
+                    continue;
+                }
                 let advanced = self.advance_vetoed_siege_unit(g, pid, uid, field);
                 let escaped = !advanced && self.escape_vetoed_recon(g, pid, uid, field);
                 let pillaged = !advanced
