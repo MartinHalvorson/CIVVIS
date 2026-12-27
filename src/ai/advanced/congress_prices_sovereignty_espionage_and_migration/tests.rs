@@ -47,8 +47,7 @@ fn migration_treaty_votes_growth_for_loyal_science_seat_and_loyalty_when_stresse
         ballots: BTreeMap::new(),
     };
 
-    let mut stock = AdvancedAi::new();
-    stock.enable_victory_planning();
+    let stock = AdvancedAi::new();
     assert_eq!(
         stock
             .congress_choice(&g, 0, &res, GrandStrategy::Science)
@@ -58,7 +57,6 @@ fn migration_treaty_votes_growth_for_loyal_science_seat_and_loyalty_when_stresse
     );
 
     let mut treated = AdvancedAi::new();
-    treated.enable_victory_planning();
     treated.enable_congress_prices_sovereignty_espionage_and_migration();
     assert_eq!(
         treated
@@ -102,7 +100,6 @@ fn espionage_pact_bans_disrupt_rocketry_for_spaceport_owner() {
     };
 
     let mut treated = AdvancedAi::new();
-    treated.enable_victory_planning();
     treated.enable_congress_prices_sovereignty_espionage_and_migration();
     assert_eq!(
         treated
@@ -115,7 +112,7 @@ fn espionage_pact_bans_disrupt_rocketry_for_spaceport_owner() {
 
 #[test]
 fn sovereignty_protects_own_suzerain_type_and_targets_rival_suzerain_type() {
-    let mut g = congress_game();
+    let g = congress_game();
     // Add a scientific city-state via player roster or inspect choice scores directly.
     let res = CongressResolution {
         id: "sovereignty".to_string(),
@@ -129,7 +126,6 @@ fn sovereignty_protects_own_suzerain_type_and_targets_rival_suzerain_type() {
         ballots: BTreeMap::new(),
     };
     let mut treated = AdvancedAi::new();
-    treated.enable_victory_planning();
     treated.enable_congress_prices_sovereignty_espionage_and_migration();
     // With no Suzerains on the board, Science seat prefers A:scientific over disabling anything.
     assert_eq!(
