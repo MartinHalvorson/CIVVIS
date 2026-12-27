@@ -49,12 +49,25 @@ const DIPLOMATIC_LEAGUE_WAIT_TURNS: f64 = 3.0;
 const DIPLOMATIC_LEAGUE_FIRST_ENVOY_BONUS: i64 = 30;
 
 impl AdvancedAi {
+    /// Raw Envoy tokens placed by `pid` at `minor` (excluding Amani's bonus,
+    /// matching `Game::raw_envoys_at` for `Diplomatic League`'s trigger).
+    pub(super) fn raw_envoys_at(g: &Game, pid: usize, minor: usize) -> i64 {
+        g.players[pid]
+            .envoys
+            .iter()
+            .find(|(m, _)| *m == minor)
+            .map(|(_, n)| *n)
+            .unwrap_or(0)
+    }
+
     /// Met, alive, peaceful City-States where we currently hold zero raw
     /// Envoys (each eligible for `Diplomatic League`'s +1 bonus Envoy).
     pub(super) fn diplomatic_league_zero_envoy_targets(g: &Game, pid: usize) -> usize {
         g.players
             .iter()
-            .filter(|minor| g.can_send_envoy(pid, minor.id) && g.raw_envoys_at(pid, minor.id) == 0)
+            .filter(|minor| {
+                g.can_send_envoy(pid, minor.id) && Self::raw_envoys_at(g, pid, minor.id) == 0
+            })
             .count()
     }
 
@@ -116,7 +129,7 @@ impl AdvancedAi {
         {
             return false;
         }
-        let Some(civic) = player.civic else {
+        let Some(civic) = player.civic.as_deref() else {
             return false;
         };
         let unlocked_at_swap = (g.policy_available(pid, crate::name!("diplomatic_league"))
@@ -126,7 +139,7 @@ impl AdvancedAi {
             return false;
         }
         let rate = Self::research_rate(g, pid, false);
-        let left = g.culture_left(pid, civic);
+        let left = g.culture_left(pid, Name::new(civic));
         rate.is_finite()
             && rate > 0.0
             && left.is_finite()
@@ -147,7 +160,7 @@ impl AdvancedAi {
             && g.players[pid]
                 .policies
                 .contains(&crate::name!("diplomatic_league"))
-            && g.raw_envoys_at(pid, minor) == 0
+            && Self::raw_envoys_at(g, pid, minor) == 0
         {
             DIPLOMATIC_LEAGUE_FIRST_ENVOY_BONUS
         } else {

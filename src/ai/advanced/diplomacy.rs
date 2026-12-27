@@ -2008,7 +2008,7 @@ impl AdvancedAi {
                     // Diplomatic League swap, only spend on already-opened
                     // City-States where we can immediately take or defend
                     // Suzerainty this turn.
-                    if g.raw_envoys_at(pid, minor.id) == 0 {
+                    if Self::raw_envoys_at(g, pid, minor.id) == 0 {
                         return false;
                     }
                     let mine = g.envoys_at(pid, minor.id);

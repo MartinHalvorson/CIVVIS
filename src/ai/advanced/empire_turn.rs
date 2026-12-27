@@ -601,7 +601,7 @@ impl AdvancedAi {
     }
 
     /// Envoys, Governors, the government and its corporations.
-    fn govern(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+    pub(super) fn govern(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let swapped_for_league =
             if self.victory_planning && self.diplomatic_league_swaps_before_envoys(g, pid) {
                 self.strategic_government(g, pid, plan.strategy);
