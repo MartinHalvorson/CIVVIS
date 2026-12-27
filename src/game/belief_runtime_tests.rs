@@ -92,7 +92,7 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
             "{players} majors should aim for three camps each"
         );
         let opening = g.barb_camps.len();
-        let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
+        let wanted = g.barbarian_camps_wanted(&g.watched_by_civilizations());
         assert!(
             (1..=(wanted * 33 / 100).max(1)).contains(&opening),
             "{players} majors should open against a third of what the world wants, \
