@@ -11557,21 +11557,39 @@ captured and a 3 is killed.
 The engine rolled success alone, then 25% or 70% for being detected, and never
 captured or killed a Spy without an escape first.
 
-**The escape.** A second roll must exceed `ESPIONAGE_ESCAPE_BASE_CHANCE` (10),
-less one for each level gained and four for Ace Driver. The two rolls just short
-of it are captured and the rest killed. Failed missions of both sides, by level:
+**The escape.** A second roll must reach `ESPIONAGE_ESCAPE_BASE_CHANCE` (10), less one
+for each level gained and four for Ace Driver, and four more when the police wait at the
+way out the Spy took (`ae5ae0` in the shipped library). They pick one finished exit of
+the city, each as often as 5 less its `Districts.TravelTime`: City Center 1, Commercial
+Hub 2, Harbor 3, Aerodrome 4 (`ae7d54`). So they always wait where there is only a City
+Center. The two rolls just short of the needed one are captured and the rest killed. A
+Counterspy changes nothing: the game passes none.
 
-| Level | Spies | Escaped | Expected |
-|---|---|---|---|
-| 1 | 294 | 50% | 50% |
-| 2 | 114 | 56% | 63% |
-| 3 | 59 | 71% | 74% |
-| 4 | 102 | 87% | 84% |
+Until 2026-12-26 a fresh Spy needed 11 everywhere, which is what the mixture looks like
+over all cities. Rival Spies caught after a failed mission in our own cities, whose
+exits we know, in 101 games without a mod that favours the computer players' Spies:
 
-The parameters also name a Counterspy and a police guess. Neither showed in
-these games, so neither is modelled. An escaped Spy is home after the four turns
-of the City Center's `Districts.TravelTime` (426 of 510), the way out our seat
-always picks. Game speed does not shorten it.
+| Exits | Spies | Escaped | This rule, leaving by the City Center | 11 everywhere |
+|---|---:|---:|---:|---:|
+| City Center alone | 32 | 8 | 7.0 | 18.0 |
+| and a Commercial Hub | 117 | 74 | 68.5 | 73.7 |
+| others | 55 | 33 | 35.5 | 33.7 |
+| all | 204 | 115 | 111.0 | 125.4 |
+
+The way out is the player's to choose, and a nearer one brings the Spy home sooner. 🟡
+Here every Spy leaves by the City Center, which the police watch least. It is home after
+the four turns of its `TravelTime` (426 of 510), and game speed does not shorten it.
+
+**A city-state takes no prisoners.** Where the roll says captured, in the mission or in
+the escape, and the city is a city-state's, the game kills the Spy instead (`2d97d4`,
+`ae7988`). Here the city-state held it for good. That is from the library alone.
+
+**A Counterspy** takes `EnemyProbChange` 3 levels off an intruder and one more for each
+level it has gained (`ae82ac`); we charged a fresh one 4. Fabricate Scandal has no such
+columns, so a Counterspy does nothing there. Seduction's 2 levels are for the six
+missions its rows name, not for Foment Unrest, Neutralize Governor or Breach Dam, though
+its text names no exception. Surveillance adds one level at the post and beside it, as
+its text says.
 
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)

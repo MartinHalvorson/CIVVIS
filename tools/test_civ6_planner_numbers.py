@@ -110,7 +110,11 @@ class Numbers(unittest.TestCase):
         # are nonzero. Include the opposite table corner and both orders
         # of the byte/word case. Neither operand is a compile-time mask.
         words = [0, 1, 255, 256, 0x80000000, 0xFFFFFFFF, 0x00FF0000,
-                 0xAA005500000000FF, 0xFFFFFFFF00000000, 0x8000000080000000]
+                 0xAA005500000000FF, 0xFFFFFFFF00000000, 0x8000000080000000,
+                 # Complement either half, or both. Equal upper words can
+                 # have completely different partners in the low half.
+                 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF12345678, 0x12345678FFFFFFFF,
+                 0x12345678ABCDEF00, 0x1234567800000000]
         module = bench.Builder()
         second = bench.i32(bench.REQUEST) + bench.access(0x29, 3, 16) + put(4)
         asked = []

@@ -342,6 +342,9 @@ pub fn keep(g: &mut Game, pid: usize) -> bool {
         .player_city_ids(pid)
         .into_iter()
         .filter(|&city| g.can_produce(pid, city, &item))
+        // A wonder under way is not put off either: `rival_wonders` started
+        // it for the live count, and another city can train the Settler.
+        .filter(|city| !matches!(g.cities[city].queue.first(), Some(Item::Wonder { .. })))
         // The siege train (`host_tactics`) plays ahead of this hook and looks
         // for its unit at the head of a queue: taking that queue would have
         // the two swap it every turn.
@@ -498,6 +501,24 @@ mod tests {
         }];
         assert!(keep(&mut g, 1));
         assert!(g.cities[&city].queue.first().is_some_and(is_settler));
+    }
+
+    #[test]
+    fn a_city_that_builds_a_wonder_keeps_it() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        let wonder = g
+            .rules
+            .wonders
+            .keys()
+            .next()
+            .copied()
+            .expect("fixture: a wonder");
+        let pos = g.cities[&city].pos;
+        let building = Item::Wonder { wonder, pos };
+        g.cities.get_mut(&city).unwrap().queue = vec![building.clone()];
+        assert!(!keep(&mut g, 1), "the chair's one city is on a wonder");
+        assert_eq!(g.cities[&city].queue, vec![building]);
     }
 
     #[test]
