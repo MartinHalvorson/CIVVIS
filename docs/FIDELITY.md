@@ -4996,7 +4996,7 @@ before and the turn after our seat gained or lost the city-state.
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city
   stands in for where Vatican City's pressure starts.
-- 🟡 Fez is read from its row and text alone.
+- 🟡 Fez is read from its row, its text and the library alone.
 
 ## Which religion is a player's (2026-12-26)
 
@@ -5016,7 +5016,7 @@ founded a religion went without.
 | A new religious unit, a Warrior Monk | the city's, else founded, else most (`0x31fa60`) | the city's, else founded |
 | Kotoku-in | may be built without any; the Monks need one of the three above | not on the menu without the city's or a founded one |
 | Religious Rock, religious Tourism | founded (`0xaf26b4`, `0x8e8694`) | the same |
-| Jadwiga's Culture Bomb | most (`0xae0088`) | the same |
+| Jadwiga's Culture Bomb | most (`0xae0088`), once she has founded one | without the condition until 2026-12-27 |
 | Wars of Religion, Philip II | founded, else most, of both sides (`0xcefc1c`) | the same |
 
 **Warrior Monks go by the city's religion** (2026-12-26). `BELIEF_WARRIOR_MONKS` was
@@ -5148,6 +5148,28 @@ Suzerain can see the resource. So its Mine on Coal brings it Coal from the turn 
 Suzerain learns Industrialization (item 25 of issue #10766). CIVVIS waited for the
 city-state's own discovery. No log shows a city-state's stockpile.
 
+## Governors, the Government Plaza, levies and walls by the game's own functions (2026-12-27)
+
+Issue #11321 named these. Each was read in `GameCore_XP2.dll` before it was changed.
+
+- **A Governor remembers a city for a while.** Each turn in a city counts toward being
+  established there. Each turn away takes one of those back (`709f94`), and a Governor who
+  returns goes on from what is left (`709f0c`). So one who was established and is away for
+  two turns needs two more, not five. In 660 logged games 424 of 427 returns took as long
+  as this says. Of these 185 were short enough for it to matter, and 184 of them fit. The
+  same holds for a Governor a Spy has driven out. A city that changes hands is a new one.
+  CIVVIS started from nothing each time.
+- **The Government Plaza's buildings ask for the present government.** `2aa78c` compares the
+  building's tier with that of the government in force, so none can be begun in Anarchy, nor
+  one of the second tier after a return to a first-tier government. One that stands stays.
+  CIVVIS took the highest tier the player had ever had.
+- **A levy takes the support units too.** `ba6380` asks for any combat, ranged or bombard
+  strength, or the class SUPPORT. A city-state's Battering Ram is priced and comes along; its
+  Builders do not. CIVVIS left it at home.
+- **The next Walls wait for every broken one.** `2c1588` takes the most damage to the outer
+  defenses of any of the city's districts, so a breached Encampment holds up Medieval Walls
+  as the City Center does. CIVVIS asked the City Center alone.
+
 ## What a city-state asks, and when (2026-12-24)
 
 `Quests.xml` names eight quests and their reward, one Envoy. Nothing shipped says
@@ -5168,10 +5190,27 @@ turns or more (the first three rows from 80 of them), all at Online speed.
 | A district that already stands may be asked for: a new one counts | 98 of 328 | never |
 
 The few technologies, civics and units of an earlier era are probably from the
-turn on which the player entered a new one. A district or unit now counts when
-there are more of them than when the city-state asked, so one that is captured
-counts too; the logs do not say whether it should. The next quest is drawn evenly
+turn on which the player entered a new one. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
+
+**The Envoy comes as the thing is done (2026-12-27).** In `GameCore_XP2.dll` each kind
+of quest listens for one event, and pays when it comes (`a9152c`). CIVVIS looked once a
+turn, before the next one began (points of issue #11321).
+
+- **A unit** counts as it comes into being for the player (`a94784`): trained, bought,
+  given, levied, or upgraded to the kind asked for, as the game makes a new unit of
+  one that is upgraded or changes hands. In 660 logged games all 454 quests to train a
+  unit were done when one of the kind appeared, 117 of them by an upgrade. CIVVIS asked
+  for more of them than there were when the city-state asked, so whoever had lost one
+  in between had to train two.
+- **A district** counts as it is complete, and so do those of a city that changes hands
+  (`a97408`; the transfer at `320840` completes each anew). CIVVIS counted these too, but
+  not where another had been lost.
+- **The same kind is not asked for twice running.** The draw (`6c688c`) leaves out the
+  kind the player last did for that city-state. One that ended undone may come again. In
+  330 logged games the next quest was of the same kind after 14 of 1,027 that seemed done
+  (our Envoys there rose that turn; in 10 of the 14 some were sent by hand), and after
+  120 of 753 that ended otherwise. CIVVIS drew from all.
 
 **Any Barbarian Outpost near by will do (2026-12-26).** Its quest names none. When one
 falls, `GameCore_XP2.dll` (`a91e58`) looks at every quest of this kind. It is done, at
@@ -5241,27 +5280,58 @@ Read in the game's own library, and compared with the host's pressure rows.
 | Rule | The game | CIVVIS had |
 |---|---|---|
 | Scripture's 25%, and 25% more with Printing | the founder's own cities | every city of the faith |
-| Itinerant Preachers' 13 plots | the founder's own cities | every city of the faith |
-| Religious Alliance, Level 3 | +20% from either ally's cities, on a city with no follower of the other ally's faith | nothing |
 | Moksha's Bishop, +100% | the pressure of the city | that of its Trade Routes too |
 | Citadel of God, its owner founded no religion | stops nothing | stopped every faith |
 | Citadel of God and a theological kill | the owner's faith never loses there and no other gains | the kill changed nothing there |
 | Citadel of God and a Missionary or an Emergency's burst | not stopped | stopped |
 | Citadel of God and a Great Person under Vatican City | stopped, by the function of a theological kill | stopped, then from 2026-12-25 to 12-26 not stopped |
 
-- **Itinerant Preachers.** Cities of ours whose only seen source stood 11 to 13 plots
-  away. A source of the founder's added pressure in 80 of 80 turns (5 games). One of
-  another player's added none in 963 of 1,729 (11 games). The rest of those have a
-  Trade Route or a source we could not see.
 - **Scripture.** One game. A single source of another player's gave a plain 2 in 6 of 8
   turns, where our rule wanted 2.5 or 3.
 - **Citadel of God.** 35 games. Our city's owner had founded a religion: a foreign faith
   pressed in 21 of 793 rows. It had founded none: 90 of 130. After theological
   kills beside such a city our own faith gained 250 and the loser's lost 250.
-- 🟡 The Alliance, Bishop and Missionary rows are read in the library only.
+- 🟡 The Bishop and Missionary rows are read in the library only.
+- Itinerant Preachers and the Level 3 Religious Alliance stood in this table until
+  2026-12-27, with what the city screen shows. See the next section.
 
 The computer player skipped cities with Citadel of God when it looked for one to
 convert. It no longer does.
+
+## What a religion's pressure really is, and what its units may do (2026-12-27)
+
+The game works out a city's pressure a turn twice, in two functions that disagree. One
+fills the city screen and the logs' own column (`0x32ec0c`). The other adds the
+pressure (`0x9fcf24`, on the turn of the religion's founder). Earlier readings here
+took the first for the rule.
+
+| Rule | What the game does | CIVVIS had |
+|---|---|---|
+| Whose turn | the founder's: each city of the religion, whoever holds it, presses on all in range | the pressed city's owner's |
+| The founder is out of the game | no city and no Trade Route presses for that religion | pressed on |
+| Itinerant Preachers' 13 plots | every city of the religion | the founder's own cities |
+| Religious Alliance, Level 3, +20% | shown on the city screen, never added | added |
+| Remove Heresy, where | an own city under the Inquisitor or one tile from it (`0xbdaa20`) | on the City Center |
+| Remove Heresy, what | takes 75% of the other religions' pressure, then adds 150 of its own, less the Inquisitor's damage, by the function of a Missionary's spread (`0xbda3a4`) | took the 75% |
+| Launch Inquisition | any tile its owner holds (`0xbcdac0`) | the Holy City, one tile from it, its Holy Site |
+| Evangelize Belief | any tile its owner holds (`0xbca8a8`) | anywhere |
+| A Guru's charge | heals every religious unit of its religion on its tile and the six around, whoever owns it (`0xbd6850`) | its owner's alone |
+| World Church, Cross-Cultural Dialogue, an older ruleset's Tithe | a quarter for each follower (`0x9fe268`) | a whole one for each four |
+| Jadwiga's Culture Bomb | converts to the religion most of Poland's cities follow, if she has founded one (`0xae0158`) | founded or not |
+| A Culture Bomb on a National Park | leaves another player's park tile alone (`0xae00f0`) | took it |
+| What turns a city, for Exodus of the Evangelists' Era Score and the two Moments of a city that changes religion | anything: the followers are counted anew after every change of pressure (`0x32db3c`, `0x5baf0c`) | passive pressure alone, so nothing for a Missionary's or an Apostle's city |
+| "For the first time", for an Indulgence Vendor and Fez | the city never followed that religion before, whoever turned it (`0x32edf0`) | this player's units had not turned it before |
+| Fez | any religion the unit carries (`0xfc0cac`) | the one its owner founded |
+
+- **Itinerant Preachers.** 330 games, a city of ours whose only seen source stood 11 to
+  13 plots away and belonged to another than the founder. In 331 readings the screen
+  showed nothing a turn and the pressure rose.
+- **A founder gone.** 330 games. Three turns or more after the founder was last seen,
+  a city beside one of its religion was shown a pressure in all 252 readings and got
+  none in 242.
+- **World Church.** The empire's Culture above the sum of its cities' went 1, 1.25,
+  1.5, 1.75 from turn 57 to turn 60 of `civvis-t12-20261220T113021Z`.
+- 🟡 The other rows are read in the library only.
 
 ## Closed: what a spread and a theological kill do to a city
 
@@ -5364,6 +5434,15 @@ The clearest single case is Jayavarman's: on the turn Oil was revealed, one
 finished Holy Site and one unfinished Aerodrome stood on it, and the host paid
 6 a turn, both sources in full.
 
+**What is paid by the source is paid for these too (2026-12-27).** `a11900` in the
+installed library goes through the sources of a city, those that are improved and those
+under a district that is not pillaged. To each it adds the policy card's unit, the
+government's or project's, England's, and the Grand Bazaar's. Only then does it apply
+the percentage for the ground, which is Canada's 100% on Tundra and Snow. CIVVIS left
+Corporate Libertarianism's unit out under a district, and doubled the source's own units
+alone: a Mine on Iron in the Tundra brings Canada 6 with Equestrian Orders, not 5 (point
+14 of issue #11321).
+
 Hattusa's bonus (+2 of each strategic resource its Suzerain has none improved
 of) asks a different question. `REQUIREMENT_PLAYER_HAS_RESOURCE_IMPROVED`, read
 in the game's own library (2026-12-25), counts the plots with the resource that
@@ -5416,10 +5495,9 @@ there, and had the rest right. A Llanero counts its own player's only
 Marauding, takes a City Center and any finished district that is not pillaged. A
 wonder's tile is none (`InternalOnly`). CIVVIS counted a pillaged district.
 
-Not settled by these games: whether the "+1 per improved source" policies and
-governments count such a source, since nobody used them over one. The policies
-do here, as they already did for a City Center; the governments do not. A newly
-improved source can reach the host's income one turn after ours.
+The "+1 per improved source" policies and governments count such a source: see "What is
+paid by the source is paid for these too", above. A newly improved source can reach the
+host's income one turn after ours.
 
 ## Measured: the live economy against the host, city by city (2026-08-16)
 
@@ -6644,7 +6722,7 @@ the tiles export.
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |
-| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians, takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
+| `UNIT_KILLED_CIVILIAN`, `UNIT_DAMAGE_LAND` 50–100 HP, `IMPROVEMENT_PILLAGED`, turns 0–2 | each burning turn kills civilians except those that retreat ("Whom a disaster kills"), takes 50–100 HP from every other unit and pillages a buildable improvement; Reinforced Materials spares the tile |
 | `Features.Settlement="false"` on the four fire features | no city is founded on Burning or Burnt ground |
 
 The timing and the spread were also measured from those exports. On 40 of
@@ -9551,6 +9629,50 @@ from its other builds.
 Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
 `Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
+## Coastal Raids, escorts, Corps and nuclear strikes by the game's own functions (2026-12-27)
+
+A visitor who read the game's library sent a list of places where CIVVIS differs. Those
+about units were checked in the installed library one by one, and all of them hold. The
+library has two versions of many orders, the base game's and Gathering Storm's; the second
+is in force, and it is the one named here.
+
+| Rule | The game | The engine had |
+|---|---|---|
+| A ship's Movement after a Coastal Raid (`fbecd0`) | none; a Barbary Corsair keeps all of it | 3 less; the same for the Corsair |
+| What a raid asks for (`add2d8`) | all of the ship's Movement or 3 of it; nothing of a Corsair | the same, but a Corsair some |
+| Where the ship is | at sea, not in port | anywhere |
+| Who may stand on the tile (`fbf354`) | unarmed units of an enemy's | anybody |
+| An enemy's Settler or Builder there | is taken aboard, and the raid plunders nothing | stayed, and the tile was plundered |
+| A support unit there; one that can retreat | destroyed; retreats | stayed |
+| Nobody's land | what another built there, and a tribal village, which the ship claims | no raid |
+| A captured Settler or Builder (`36b514`) | no Movement left that turn | kept what it had |
+| Pillaging nobody's land (`fbfae4`) | allowed | refused |
+| A pillaged district with a whole building in it | cannot be pillaged further | the building could |
+| A nuclear strike's nearest target (`be7d98`, a Silo's `2c9f1c`) | farther off than the blast reaches | any |
+| Who a blast may touch (`adc710`) | on every tile, land and units of enemies and of the launcher alone | empty land of anybody |
+| Who may join a formation (`b80d10`, `54f828`) | no religious unit, Trader or Spy | all three |
+| Who needs Movement for a Corps or an Army (`b819cc`, `b7fbd0`) | the unit that gives the order | both |
+| Who repairs an improvement (`fc0880`) | any unit with a build charge left, on its owner's land, that of a city-state it is Suzerain of, or nobody's; the charge stays | a Builder, not on nobody's land |
+| Who clears Woods, Rainforest and Marsh (`bd6c74`) | any unit with a build charge, on its owner's land: a Legion, a Toa or a Military Engineer too. A harvest and new Woods are for civilians (`bccd04`, `bd3dc4`) | a Builder |
+| Disbanding a levied unit (`b7ec04`) | refused; a wounded one too | allowed |
+| A Scout's experience for a village and a natural wonder (`985aa8`, `bee3bc`) | 5 and 10, times what multiplies its experience, rounded down: 10 and 20 with Survey | 5 and 10 |
+| A village's experience for a computer player's Scout | none | 5 |
+
+The logs agree where they show it. In 330 games, 401 captured Builders and 66 captured
+Settlers had no Movement in the turn they were taken, and 3 Builders had 2. Without
+Survey a Scout that met nobody gained 5 or 10. With the card there are only three
+readings, all of 10 and none of 5.
+
+A seat plays as a person here when it has none of the computer's difficulty bonuses.
+
+🟡 A formation can hold one land unit, one support unit, one civilian and one ship at once,
+so a Warrior leads a Battering Ram and a Settler together. CIVVIS links two.
+
+🟡 The game lets a strike on a civilization at peace go ahead where a surprise war could
+be declared, and asks to declare it first. Here the war has to be declared before.
+
+🟡 The game disbands without paying anything, and so does CIVVIS.
+
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
 Each of these had a row or a text of its own that the engine read differently.
@@ -9587,8 +9709,8 @@ where it was gone; those may have dropped the card on the same turn.
 **Where it is launched, live.** Our Apostles launch it at the Holy City or one
 tile from it, which is where our rule let them. On December 16, 2026 one launched
 it from the Holy City's Holy Site two tiles out, and the game took it: an
-Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
-refused for the tile it stood on, so the game's true limit may be wider still.
+Inquisitor was bought the same turn. No order was refused for the tile it stood on.
+Since 2026-12-27 any tile of its owner's will do, as the library has it.
 
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
@@ -10899,7 +11021,9 @@ the first row ask for the terrain alone, so for them Ice and lakes still count.
 
 **Sailing's Eureka** ("Found a city on the Coast") asks for the sea. In the same games the
 first city with water beside it brought the Eureka 117 times of 117 by the sea and 2 times
-of 49 by a lake. CIVVIS gave it for a lake.
+of 49 by a lake. CIVVIS gave it for a lake. Only a city the player founds counts: the
+handler (`58440`) leaves out one that comes from another player. CIVVIS counted any it held
+(2026-12-27, issue #11321).
 
 ## Whom Cyber Warfare and an alliance's strength are against (2026-12-25)
 
@@ -11498,6 +11622,25 @@ civilization. 18 of 41 concerts on Wonders under the card started from 1,500, an
 703 without it. CIVVIS sent half to every civilization at peace with the band's owner
 and nothing more to the host.
 
+**What it counts for.** A concert's Tourism joins the running total toward its host as it
+is (`8e89e0`, from the concert's start `fc2e5c`; the turn's own goes through `8e8694`
+first). Open borders, trade routes and governments change what a turn sends, and the
+visitor count (`8e8c78`) only divides the total by 200 and by the number of players.
+CIVVIS put the concert through the turn's percentages too, up to half as much again with a
+route and open borders, so a Culture victory by concerts came early. A turn's own Tourism
+arrives between turns, so the visitors gained inside one turn across our concerts show it. In 43 logged games of six
+players, by the civilization that owns the tile:
+
+| | Stretches | Tourism, shared by the six players | Visitors | Tourism for one |
+|---|---:|---:|---:|---:|
+| A route of ours to it, and open borders | 253 | 147,759 | 724 | 204 |
+| A route alone | 225 | 114,493 | 567 | 202 |
+| Open borders alone | 22 | 17,136 | 85 | 202 |
+| Neither | 80 | 35,583 | 175 | 203 |
+
+With 25% each for the route and the borders the first row would show about 133. The half that "Goes to 11" sends to the
+neighbours and a Court Festival's Tourism use the same function and count the same way.
+
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 
 A live board counted the Luxuries on our own plots, in the city-states we lead and
@@ -11878,6 +12021,12 @@ Center to its least after everything but Russia's Tundra and the pantheons:
 The same goes for St. Basil's Cathedral on Tundra, Etemenanki on Floodplains and the
 Palgum beside a river.
 
+**A Preserve claims free land only (2026-12-27).** When one is finished, the unowned tiles
+beside it, up to three from its city, join the city. A rival's do not
+(`MAJOR_PLAYERS_ACTIVATE_PRESERVE_CULTURE_BOMB`, `CaptureOwnedTerritory` False). In 990
+logged games Preserves of the rivals we could see claimed 168 free tiles and none of the
+85 that belonged to somebody else. CIVVIS took those too.
+
 **A Preserve pays every tile of its empire beside it**, whichever city the tile belongs to,
 and each Preserve pays for itself: the library asks who owns the plot, and whether the
 city of the district has the Grove or the Sanctuary. CIVVIS paid the tiles of the
@@ -12056,9 +12205,38 @@ The rules are in `game/leader_scholars.rs`, Roosevelt's in `city/leader_land.rs`
 on the unit (`cb4930` adds to it), so a promotion's 100%, a Great Person's 50% and the
 Sultan's 100% make 3.5 times 2. Ours multiplied the Great Person's by the rest.
 
-🟡 Not here: Wu Zetian buys Spies with Faith, and Qin (Unifier)'s melee units turn
-Barbarians to his side. On a live board the host's own menu lists the first; no order
-of ours asks for the second.
+**Wu Zetian's cities sell Spies for Faith** (`WU_ZETIAN_PURCHASE_SPY`), at twice their
+Production as any unit: 300 for one of 150. In 17 games of hers a city offered one 2,628
+times, counted once a turn, always for Faith alone. In 53 games of Qin's and Yongle's a
+city that could train one offered it 0 times of 9,886.
+
+**Qin (Unifier)'s melee units turn Barbarians to his side** (`ABILITY_QIN_MELEE_UNITS`),
+all of them beside the unit, which is gone afterwards. That is the rows and the text; no
+logged game used it. 🟡 Our own player never asks for it, nor buys a Spy with Faith.
+
+## A seat may be given any of the 77 leaders (2026-12-27)
+
+`crates/civvis-rules/src/leaders.rs`. A player of Civilization VI picks a leader, and 19
+of the 50 civilizations have more than one. CIVVIS had the rules of the others for the
+sake of live games, but a game of its own seated each civilization under the one leader
+of `data/civs.json`. Now `--civs "Ramses II,Rome,Gorgo"` and the server's `civs` take a
+leader's name, or its type (`LEADER_RAMSES`), wherever they take a civilization's. A seat
+with no leader named plays as it did.
+
+- The pairs are the shipped `CivilizationLeaders`, the names those of the game's leader list.
+- **The first city is the leader's** (`CapitalName`): Gorgo opens with Sparta and
+  Ludwig II with Munich, 12 of 12 logged games each. Our lists have the older names of
+  Seoul, Tokyo and Delhi, and keep them.
+- The setup page lists all 77, and the Create Game screen shows what each can do. A
+  civilization's page in the Civilopedia has a line for every other leader of it.
+- 🟡 The other leaders' agendas are not here, so such a seat has none. Their lines tell
+  of the shipped rules, also where a mod of ours changes them.
+
+**The Rough Rider's Envoys count twice along a Trade Route** (`ROOSEVELT_COROLLARY`). The
+text says a route of his to the city-state. The game takes one from the city-state to him
+as well (`GameCore_XP2`, `9a7b48` and `b5eba0`). In his 15 logged games, 8 of 8 Envoys sent
+along a route of ours counted twice. Of the 67 others, 10 did, each to a city-state whose
+Trader had been seen within 12 turns. The two other Americans' 10 along a route counted once.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -12089,7 +12267,13 @@ now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
-which the Varangian does not have. Not modelled: his Influence from a Stave Church.
+which the Varangian does not have.
+
+**A Stave Church pays the Varangian 1 Influence a turn (2026-12-27).** Under Theocracy
+with five of them two Envoys came every 7 or 8 turns, where 5 Influence a turn toward 75
+takes 15. Of 60 gaps between two such payments in his games, 13 fit only with the Influence
+of his Stave Churches and none fit only without it; 4 fit both, and 43 have Envoys from
+quests among them. CIVVIS paid him nothing for one.
 
 ## Governed and captured cities (2026-12-24)
 
@@ -12269,6 +12453,37 @@ none of those games had it.
 Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
+
+## Only one Teddy Roosevelt has Rough Riders (2026-12-27)
+
+`LEADER_UNITS` in `src/game.rs`. The Rough Rider hangs on a leader, and
+`TeddyRoosevelt_RemoveData.xml` takes it from `LEADER_T_ROOSEVELT` for the second persona.
+What the cities of each leader of America were offered, in the 33 logged games that got
+that far:
+
+| Leader | Rough Rider | Cuirassier |
+|---|---:|---:|
+| Teddy Roosevelt (Rough Rider) | 3,458 city-turns | 0 |
+| Teddy Roosevelt | 0 | 1,174 |
+| Abraham Lincoln | 0 | 2,919 |
+
+CIVVIS gave them to both Roosevelts on a live board. In its own games, where Lincoln leads
+America, it gave them to him, because no leader is named there.
+
+## Sundiata Keita's Writings, and what he pays for Great People (2026-12-27)
+
+`game/leader_great_works.rs`. Of the four rows of `TRAIT_LEADER_SUNDIATA_KEITA` only
+the two Writing slots of his Markets were in. Mansa Musa has none of them.
+
+| Row | What it does | Logged |
+|---|---|---|
+| `SUNDIATA_KEITA_GREAT_WORK_GOLD_WRITING` 4 | 4 Gold more for each Great Work of Writing | 686 of 686 city-turns, 46 of them in cities he took |
+| `SUNDIATA_KEITA_GREAT_WORK_PRODUCTION_WRITING` 2 | 2 Production more for each | the same 686 |
+| `SUNDIATA_KEITA_PURCHASE_GREAT_PEOPLE` 20 | a Great Person costs 20% less Gold, and as much Faith as ever | 85,259 of 85,259 prices |
+
+The game holds the 20% as 51 parts of 256 and rounds what is left up: 650 Gold
+becomes 521 and 455 becomes 365. In 160 games of other leaders 216,713 prices were the
+full 200 and 15 a point.
 
 ## First Emperor is Qin's, and his Builders work on Wonders (2026-12-25)
 
@@ -12468,6 +12683,24 @@ missions its rows name, not for Foment Unrest, Neutralize Governor or Breach Dam
 its text names no exception. Surveillance adds one level at the post and beside it, as
 its text says.
 
+**What a catch does to it (2026-12-27).** A Counterspy that catches a Spy at its mission
+gains a level, goes back to the City Center and waits there for a new order (`ae7244`):
+26 of 26 in 1,000 logged games. Whoever is caught on the way out is the police's catch
+(`ae7810`): the Counterspy gains nothing and stays at its post, both times it was seen.
+CIVVIS gave it a level in both cases and left it on duty. The defender's Science for a
+lost Spy is paid either way.
+
+**What a Chancery pays for it (2026-12-27).** `CHANCERY_COUNTERYSPY_SCIENCE` is 50 Science
+for each level of the lost Spy at Standard speed: the library scales the amount as it does
+costs (`6c3aac`, `ade784`), halves and all. The logged games are Online. In 189 of their
+turns our seat held a Chancery, caught a Spy and kept to one technology with none learned;
+the progress beyond the turn's Science was 25 a level in 115, 25 for one level less in 26,
+50 a level in 5. CIVVIS paid 50 at every speed.
+
+If several could answer, the first in the owner's list of units does, whoever is best
+(`ae4da8`); CIVVIS took the best. 🟡 A Spy joins the list when it arrives, in the place of
+a unit lost before or at the end. Here the first to have arrived answers.
+
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
 shortened by game speed, plus the time to settle in abroad. Over 1,246 trips the
@@ -12485,11 +12718,46 @@ district to come in by took the longer of the two usual times 8 times of 52 unde
 dedication in a Golden Age, and 494 times of 1,130 without. 🟡 Those 8 are not explained.
 
 **Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
-mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
+mission took (`be2e34`): 506 of 511 hauls divide by those
 turns, and of the rivals' hauls from our own cities, whose Gold we know, 1,227 fit with
 the one and 56 without. The engine left it out until 2026-12-26, and before that took
 eight turns at every speed. A mission whose reductions leave no turns still takes one,
 and brought nothing all 15 times.
+
+**When it pays, and who loses it (2026-12-27).** The haul is looked at in every turn of
+the mission before the last and only grows (`be2af4`), so the city's best turn counts. A
+mission of one turn has no such turn, which is why those 15 brought nothing. Where our
+city's Gold changed during the mission, the best turn before the last explains 335 of 409
+hauls and the last one 150.
+
+The thief has it all at once, however little the victim owns: 247 of 947 hauls from our
+cities were more than we had. The victim's treasury is left alone. The city owes the sum,
+and its whole Gold a turn stays away until that is paid (`a52bb8`); the empire's rate on
+the screen does not show it. The median of 310 thefts from our own cities, as a share of
+the city's Gold a turn:
+
+| Turn after the theft | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Missing from the treasury | 98% | 98% | 98% | 97% | 25% | 2% |
+
+CIVVIS took the whole sum out of the treasury at once, and no more than was in it. A city
+that changes hands owes nothing. 🟡 That last is read, not seen.
+
+**The loot of a Spy that has to run (2026-12-27).** Gold, a technology and a Great Work
+belong to their thief only once the Spy is out (`ae7fa8`), and so do the level it gains and
+all else that a success brings. Caught on the way, it brings nothing, and the city loses
+nothing. What the other missions break is broken before the Spy runs (`f75e64` and its
+like). CIVVIS paid for all of them before the escape. Our own hauls in 330 logged games,
+as the share of the haul our treasury gained:
+
+| The mission ended | Hauls | By the same turn | A turn later |
+|---|---:|---:|---:|
+| Not detected | 372 | 100% | 0 |
+| Detected, escaped | 63 | 0 | 101% |
+| Detected, caught | 16 | 0 | 0 |
+
+Rivals' hauls from our cities agree: nothing went missing after the 24 whose Spy was
+caught.
 
 **Grievances.** 25, only when the Spy is captured or killed, and only in peace.
 With no grievances standing, the target gained them after 147 of 198 Spies lost
@@ -14816,6 +15084,7 @@ In 72 whole games of all setups it found these offered and then refused, and non
   Boats by standing on them. A computer raider takes the first raid on its list, so such an offer
   cost it the turn's raid.
 - 🟢 A Guru's healing when the only wounded were another empire's, or not religious units.
+  Another empire's of the Guru's own religion count since 2026-12-27.
 - 🟢 An Inquisition by an Apostle of a faith that is not its owner's.
 - 🟢 Friendship, alone or with an alliance, between two who have denounced each other.
 - 🟢 Peace, while an Emergency binds a teammate of either side to the war. A peace covers both
@@ -14833,3 +15102,42 @@ Each offer now asks the function that the order itself asks. The save check foun
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
 - 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
   the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+
+## A full stockpile stays full while its income covers the fuel (2026-12-27)
+
+A visitor wrote that the cap on a strategic resource comes after the turn's fuel (#11321).
+The engine cut the income to the cap first and took the fuel from what was left, so 25 Oil at a
+cap of 25, with 6 a turn coming in and 3 burnt, was 22 on the next turn. In the live games it
+is 25. The logs give the stock, the income, the cap and the units on every turn:
+
+| Turns on which the orders of cap and fuel give different stocks | cap last | cap first |
+|---|---|---|
+| fuel of the units, 94 games | 2,489 | 87 |
+| fuel of the Coal Power Plants as well, 195 games | 3,822 | 15 |
+
+- 🟢 The stock a turn begins with is what was held, plus income, less what the units and the
+  Power Plants burn, and then no more than the cap.
+- The stock is never above the cap in between. The visitor expected 52 Oil to spend at a cap of
+  50; in 28,093 readings of 60 games, at the start of a turn and during it, none is above.
+  The library cuts it (`a14530`) as the player's turn is switched off.
+- 🟢 Only a major civilization's cities need Power: the count of what a city needs (`329a3c`)
+  asks for that first. A city that needs none is powered (`32a2d8`). City-states and Free Cities
+  burn no fuel, warm no climate, and their buildings pay in full.
+
+## Whom a disaster kills (2026-12-27)
+
+From the same visitor, and read in the installed library. A row of `RandomEvent_Damages` is rolled
+once for a tile and strikes every unit there that it is about.
+
+| Unit | Flood, storm, eruption, reactor | Fire |
+|---|---|---|
+| Settler, Builder, Trader, religious unit | killed by `UNIT_KILLED_CIVILIAN` (`647f40`) | killed |
+| Great General, Great Admiral, Archaeologist, Naturalist, Rock Band: `CanRetreatWhenCaptured` | nothing | nothing |
+| support unit | wounded as a soldier is (`6482d4`) | wounded |
+
+- 🟢 The engine killed all who have no Combat Strength: a flood drowned a Battering Ram or a
+  Great General whole. A fire killed Great Generals and only wounded religious units.
+- 🟢 An Encampment loses garrison and walls as a City Center does. The library asks whether the
+  district on the tile has any (`648884`, `648690`), not which one it is.
+- 🟢 The damage is the lower bound plus a roll of the difference, so the upper bound itself
+  never comes up. Fires had this already.

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
+use crate::leaders::{self, Leader};
 use crate::rules::{CivSpec, RuleSheet};
 
 /// The three deliberately ordered leader collections exposed by setup.
@@ -318,6 +319,8 @@ pub struct BrowserLeaderPool<'a> {
     pub description: &'static str,
     pub available: bool,
     pub leaders: Vec<&'a LeaderRosterEntry>,
+    /// The leaders a seat has only when it asks for them by name.
+    pub other_leaders: Vec<&'static Leader>,
 }
 
 pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
@@ -331,6 +334,10 @@ pub fn browser_pools() -> Vec<BrowserLeaderPool<'static>> {
                 description: pool.description(),
                 available: !leaders.is_empty(),
                 leaders,
+                other_leaders: match pool {
+                    LeaderPool::Civ6 => leaders::others(None).collect(),
+                    _ => Vec::new(),
+                },
             }
         })
         .collect()

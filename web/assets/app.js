@@ -9354,10 +9354,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // list's own "Random leader" entry, so the seat has to be real before any
     // of this runs.
     const leaderSelect = document.getElementById("leader");
-    const seatCiv = st.players.find(player => player.id === st.view_player)?.civ || "";
-    if (leaderSelect && seatCiv &&
-        [...leaderSelect.options].some(option => option.value === seatCiv))
-      leaderSelect.value = seatCiv;
+    const seat = st.players.find(player => player.id === st.view_player);
+    // Under a leader's own name, or the civilization's for its usual one.
+    const seatPick = leaderSelect && seat?.civ && [seat.leader, seat.civ].find(pick =>
+      pick && [...leaderSelect.options].some(option => option.value === pick));
+    if (seatPick) leaderSelect.value = seatPick;
     const difficultySelect = document.getElementById("difficulty");
     if (difficultySelect && st.difficulty &&
         [...difficultySelect.options].some(option => option.value === st.difficulty))
@@ -9597,7 +9598,7 @@ function finishTurnPicture(st, newWorld) {
   drawCityScreen();
   if (newWorld) {
     unitOrders.clear(); cityQueues.clear(); noticeLog = []; noticeDismissed.clear();
-    loopTurn = null; noticeSeenTurn = 0;
+    loopTurn = null; noticeSeenTurn = 0; eventsHeard.clear();
   }
   openTurnIfNew();
   drawDiplomacy();
@@ -28793,8 +28794,8 @@ function drawDossierWindows(majors, rankById, relationById) {
 // Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
-function civAbilityLine(civ) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+function civAbilityLine(civ, leader) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
   if (!ability?.text) return "";
   return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
 }
@@ -28979,7 +28980,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ, p.leader) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -29548,12 +29549,18 @@ function drawCivTop() {
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
+  const turnWords = `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}`;
+  // On a phone the timeline and its tools open from here (`debugToggleFold`).
+  const timeline = window.debugFoldable?.() === true, shut = timeline && debugFolded();
   const html =
     `<div class="civtop-left">${yields}${meters}${empire ? soloResourceChips(me) : ""}</div>` +
     `<div class="civtop-right">` +
       soloEraChip(me) +
-      `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">` +
-        `<small>Turn</small><b>${state.turn}</b>${cap ? `<small>/${cap}</small>` : ""}</span>` +
+      (timeline
+        ? `<button class="civtop-turn civtop-timeline" type="button" onclick="debugToggleFold()" aria-expanded="${!shut}" ` +
+          `title="${shut ? "Open" : "Close"} the timeline: go to another turn, auto-play, or leave Single player">` +
+          `${turnWords}<i aria-hidden="true">${shut ? "▾" : "▴"}</i></button>`
+        : `<span class="civtop-turn" title="${escapeAttr(turnTitle)}">${turnWords}</span>`) +
       `<button class="civtop-btn" type="button" onclick="toggleSound()" ` +
         `title="${soundButtonLabel()}" aria-label="${soundButtonLabel()}" ` +
         `aria-pressed="${soundEnabled}">${soundEnabled ? "♪" : "∅"}</button>` +
@@ -31092,6 +31099,13 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
+// A Missionary spreads the religion of the city that sells it, a rival's too.
+function soldFaithNote(unit, city) {
+  const spec = RULES?.units?.[unit], own = state.me?.religion;
+  if (spec?.class !== "religious" || !city.religion) return "";
+  const named = `${spec.religious_spread ? "spreads" : "follows"} ${escapeAttr(titleCase(city.religion))}`;
+  return own && own !== city.religion ? `<span class="ubar-warn"><b>⚠ ${named}, not your ${escapeAttr(titleCase(own))}</b></span>` : named;
+}
 function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
@@ -31583,7 +31597,8 @@ function drawCityScreen() {
           // The engine quotes every purchase it offers. A server that
           // predates the quote still gets a row that says what it is for.
           const price = offers[0].cost;
-          return lead + cityBuildRow({glyph, name, note,
+          return lead + cityBuildRow({glyph, name,
+            note: [note, soldFaithNote(entry.item.unit, city)].filter(Boolean).join(" · "),
             cost: price === undefined ? `<b>Buy</b>`
               : `<b>${Math.round(price)}</b><small>${titleCase(cityBuildTab)}</small>`,
             onclick: offers.length > 1
@@ -37852,6 +37867,8 @@ function standingNotices() {
   // envoys — belong to a world. A battlefield has none of those and never
   // says otherwise, whatever a seat's counters happen to read.
   const empire = !watchingBattlefield();
+  for (const {lane, rival, last, label, detail} of victoryThreats().filter(threat => !threat.passing))
+    out.push({kind: `race:${lane}:${rival}:${last}`, icon: "⚠", tone: "bad", label, detail, act: () => toggleRankingsReport(true)});
   for (const act of empire ? legal("recruit_great_person") : [])
     out.push({kind: `gp:${act.kind}`, icon: "★", tone: "good", topic: act.kind,
       label: `${titleCase(act.kind)} may be recruited`,
@@ -37900,8 +37917,7 @@ const NOTICE_TONES = { War: "bad", World: "warn", Diplomacy: "warn" };
 // never tell different stories about the same turn.
 let knownLaws = null;
 function captureTurnNotices() {
-  const fresh = (state.events || []).filter(e => e.turn > noticeSeenTurn);
-  noticeSeenTurn = state.turn;
+  const fresh = freshEvents(), losses = tellLosses(true);
   announceMoments(fresh);
   // The log has no line for a resolution that passes, so its notice is here.
   const laws = congressLaws();
@@ -37920,6 +37936,8 @@ function captureTurnNotices() {
       tone: NOTICE_TONES[event.category] || "good",
       label: event.text, detail: `${event.category === "CityState" ? "City-states" : event.category} · turn ${event.turn}`});
   }
+  // Newest last, and the rail shows the newest first: the worst loss leads.
+  noticeLog.push(...losses.reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeLog = noticeLog.filter(n => state.turn - n.turn < NOTICE_LIFE).slice(-14);
 }
 function focusSection(id) {
@@ -38239,7 +38257,7 @@ function escapeAttr(text) {
 // that happened while the rivals played, and hand the player their first unit.
 function openTurnIfNew() {
   if (!state || SPEC) return;
-  if (loopTurn === state.turn) { drawTurnLoop(); return; }
+  if (loopTurn === state.turn) { announceMoments(freshEvents()); tellLosses(false); drawTurnLoop(); return; }
   refreshSaves();
   const first = loopTurn === null;
   loopTurn = state.turn;

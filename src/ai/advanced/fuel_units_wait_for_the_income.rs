@@ -240,6 +240,80 @@ impl AdvancedAi {
                  a unit needs to heal");
         }
     }
+
+    /// Hold fuel-starved units out of `BasicAi::cities` during
+    /// `delegated_cities` so `production-first` seats obey
+    /// `fuel-units-wait-for-the-income` the same way `advanced_production`
+    /// does (Series 3 Game 5 p5 Khmer t217 Cullen queued an Oil-burning
+    /// `destroyer` while 13 Oil units burned +9/turn income, which
+    /// `advanced_production` immediately displaced at `-10000` on t218).
+    ///
+    /// Gated on `self.plays_planning_rules()` and
+    /// `self.fuel_units_wait_for_the_income` so `AdvancedAi::legacy()`,
+    /// frozen rival chairs, and runs with the gene off stay bit-identical.
+    pub(super) fn reserve_delegated_fuel_production(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<super::recovery_holds_the_muster::HeldProduction> {
+        if !self.plays_planning_rules() || !self.fuel_units_wait_for_the_income {
+            return None;
+        }
+        let fuel_units: Vec<Name> = g
+            .rules
+            .units
+            .iter()
+            .filter_map(|(&unit, spec)| {
+                (spec.requires_resource.is_some()
+                    && spec.resource_maintenance > 0.0
+                    && spec
+                        .tech
+                        .is_none_or(|tech| g.players[pid].techs.contains(&tech)))
+                .then_some(unit)
+            })
+            .collect();
+        if fuel_units.is_empty() {
+            return None;
+        }
+        let mut additions: Vec<(u32, Vec<String>)> = Vec::new();
+        for cid in g.player_city_ids(pid) {
+            if !g.cities[&cid].queue.is_empty() {
+                continue;
+            }
+            let mut keys = Vec::new();
+            for &unit in &fuel_units {
+                let item = Item::Unit { unit };
+                if g.can_produce(pid, cid, &item)
+                    && !self.fuel_income_item(g, pid, cid, &item, plan)
+                {
+                    keys.push(Game::production_block_key(&item));
+                }
+            }
+            if !keys.is_empty() {
+                additions.push((cid, keys));
+            }
+        }
+        if additions.is_empty() {
+            return None;
+        }
+        let previous = std::sync::Arc::clone(&g.blocked_production);
+        let mut blocked = (*previous).clone();
+        for (cid, keys) in additions {
+            blocked.entry(cid).or_default().extend(keys);
+        }
+        g.replace_blocked_production(blocked);
+        Some(previous)
+    }
+
+    pub(super) fn restore_delegated_fuel_production(
+        g: &mut Game,
+        held: Option<super::recovery_holds_the_muster::HeldProduction>,
+    ) {
+        if let Some(held) = held {
+            g.replace_blocked_production((*held).clone());
+        }
+    }
 }
 
 #[cfg(test)]

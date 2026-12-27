@@ -63,14 +63,15 @@ fn neither_a_non_zulu_native_seat_nor_a_standalone_zulu_changes_its_corps_unlock
 }
 
 #[test]
-fn native_early_formation_still_requires_a_ready_pair_and_enough_bodies() {
+fn native_early_formation_still_requires_a_ready_unit_and_enough_bodies() {
     let (mut g, archer, partner) = formation_board("Zulu", true, crate::name!("mercenaries"));
     let ai = AdvancedAi::new();
-    g.units.get_mut(&partner).unwrap().moves_left = 0.0;
+    // The one that gives the order needs Movement; the one that joins it does not.
+    g.units.get_mut(&archer).unwrap().moves_left = 0.0;
     ai.advanced_formations(&mut g, 0);
     assert_eq!(g.units[&archer].formation, 0);
 
-    g.units.get_mut(&partner).unwrap().moves_left = 2.0;
+    g.units.get_mut(&archer).unwrap().moves_left = 2.0;
     let reserve_body = g
         .player_unit_ids(0)
         .into_iter()
