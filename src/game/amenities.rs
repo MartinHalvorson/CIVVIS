@@ -307,12 +307,13 @@ impl Game {
         // running samples on its own.
         let tables = amenity_rule_tables(&self.rules);
         let names = AmenityNames::get();
-        let mut mexico_city_regional_range: Option<bool> = None;
+        // Even a Palace makes the building list nonempty. Look up both
+        // empire bonuses only when the first active regional building pays.
+        let mut bonuses = None;
         // A city with its own Factory takes the better of that one, with
         // Watt's 2, and the best other in reach, without them. Khmer's
         // cities in civvis-20261223T060358Z were paid 6 with no Power of
         // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
-        let watt = self.great_person_bonus(pid, "great_person:factory_production");
         let mut slots = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -320,8 +321,6 @@ impl Game {
                 if source.buildings.is_empty() {
                     continue;
                 }
-                let mexico = *mexico_city_regional_range
-                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
                 let has_pillaged = !source.pillaged_buildings.is_empty();
                 let keepsakes = &source.keepsakes;
                 let any_kept = !keepsakes.is_empty();
@@ -334,6 +333,12 @@ impl Game {
                     {
                         continue;
                     }
+                    let (mexico, watt) = *bonuses.get_or_insert_with(|| {
+                        (
+                            self.grants_city_state_unique_bonus(pid, "Mexico City"),
+                            self.great_person_bonus(pid, "great_person:factory_production"),
+                        )
+                    });
                     let mut range = regional.range;
                     if mexico {
                         range += regional.mexico_city_range;
