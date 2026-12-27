@@ -420,9 +420,10 @@ fn persia_has_a_route_more_with_political_philosophy_and_better_roads() {
     };
     let (persia, rome) = (gained("Persia"), gained("Rome"));
     assert_eq!((persia.0, rome.0), (1, 0));
-    // Whoever lays a road on Persia's land lays a better one, and Persia none elsewhere.
-    assert_eq!((persia.1, persia.2), ([2, 1, 1], [2, 1, 1]));
-    assert_eq!((rome.1, rome.2), ([1; 3], [1; 3]));
+    // The civic brings the first of the two into the Classical era, whose roads are a level
+    // better. Whoever lays one on Persia's land lays it better still, and Persia none elsewhere.
+    assert_eq!((persia.1, persia.2), ([3, 2, 2], [2, 1, 1]));
+    assert_eq!((rome.1, rome.2), ([2; 3], [1; 3]));
 }
 
 #[test]
