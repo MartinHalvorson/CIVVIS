@@ -4425,6 +4425,13 @@ pub const GENES: &[Gene] = &[
     // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
+    // `faith-buys-unlocked-buildings-and-districts`: spends surplus Faith on
+    // unlocked Faith-purchasable buildings and districts (Valletta instant
+    // Walls/Flood Barriers/Granaries/Monuments/Encampment buildings, Jesuit
+    // Education Libraries/Universities/Labs/Museums, Worship buildings, and
+    // Moksha Divine Architect instant Spaceports/districts) across every lane.
+    // See `advanced/faith_buys_unlocked_buildings_and_districts.rs`.
+    Gene { tag: "faith-buys-unlocked-buildings-and-districts", field: "faith_buys_unlocked_buildings_and_districts", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_buys_unlocked_buildings_and_districts, disable: AdvancedAi::disable_faith_buys_unlocked_buildings_and_districts },
     // ---- append: g-k ------------------------------------------------
     // `governors-relocate-to-peak-cities`: relocates Pingala to peak
     // Science/Culture population hubs, Magnus (Vertical Integration) to
