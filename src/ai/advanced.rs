@@ -2248,6 +2248,8 @@ pub struct AdvancedAi {
     pub(crate) production_stands: bool,
     /// Whether that frame kept them.
     production_kept: bool,
+    /// TEMPORARY: why the last plan weighed production.
+    pub why_weighed: String,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
