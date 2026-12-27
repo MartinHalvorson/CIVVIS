@@ -426,7 +426,7 @@ impl AdvancedAi {
             .map_or(0, |(choice, _)| {
                 let (outcome, target) = Game::congress_choice_parts(choice);
                 let own_id = pid.to_string();
-                match (outcome, target == own_id) {
+                match (outcome, target == own_id.as_str()) {
                     ("A", true) => WORLD_LEADER_WORTH,
                     ("B", true) => -1,
                     _ => 1,
