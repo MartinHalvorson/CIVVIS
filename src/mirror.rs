@@ -96,6 +96,7 @@ mod seat;
 pub(crate) use seat::*;
 mod settlement_loyalty;
 mod spy_posting;
+mod stand_ins;
 mod state;
 pub use state::*;
 mod strategic_income;
@@ -7352,7 +7353,8 @@ fn art_object(object: &str) -> Option<crate::name::Name> {
     }
 }
 
-fn great_work_kind(object: &str) -> Option<&'static str> {
+/// The inventory class an observed Great Work counts toward in a trade.
+pub fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
         "GREATWORKOBJECT_LANDSCAPE" | "GREATWORKOBJECT_PORTRAIT" | "GREATWORKOBJECT_SCULPTURE" => {
@@ -8974,6 +8976,16 @@ pub fn rebuild_from_state(
                         ));
                         name = rep.to_string();
                     }
+                }
+            }
+            // Neither, but it fights: a zombie, a vampire. See `stand_ins`.
+            if !game.rules.units.contains_key(&name) {
+                if let Some(rep) = stand_ins::by_strength(&game.rules, u.combat, u.ranged) {
+                    dropped.push(format!(
+                        "{}@{},{}:approximated_as_{rep}_by_strength",
+                        u.kind, u.x, u.y
+                    ));
+                    name = rep.to_string();
                 }
             }
         }
@@ -10606,6 +10618,12 @@ impl LiveMirror {
                         if let Some(name) =
                             civvis_node_name(&self.game.rules.buildings, civ6, "BUILDING_")
                         {
+                            // As on rebuild, city_has_palace pays the capital
+                            // once. Listing it again adds a second Palace to
+                            // the policy forecast after the first refresh.
+                            if name == "palace" {
+                                continue;
+                            }
                             let named = crate::name::Name::new(&name);
                             if !live.buildings.contains(&named) {
                                 live.buildings.push(named);
@@ -11069,6 +11087,9 @@ mod native_levy_tests;
 
 #[cfg(test)]
 mod ruined_center_tests;
+
+#[cfg(test)]
+mod palace_sync_tests;
 
 #[cfg(test)]
 mod flood_state_tests;

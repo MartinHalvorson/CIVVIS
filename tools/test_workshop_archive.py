@@ -52,30 +52,43 @@ class ArchiveParity(unittest.TestCase):
         for asset in gate.REQUIRED_ARCHIVE_ASSETS:
             self.bundle(asset, self.reference)
 
-    def bundle(self, asset, report, *, change=None, alias="../Resources/deploy", stale_manifest=False):
+    def bundle(self, asset, report, *, change=None, alias="../Resources/deploy",
+               controller_alias="../Resources/civ6_control", stale_manifest=None):
         path = self.folder / asset
         worker, manifest = archive.members(asset)
         binary = asset.encode()
         sha = archive.digest(binary)
-        deploy = {file.relative_to(gate.pack.REPO).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
-                  for file in [*gate.pack.deploy_files(), *gate.pack.lane_files()]}
+        files = {file.relative_to(gate.pack.REPO).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
+                 for file in [*gate.pack.deploy_files(), *gate.pack.lane_files()]}
+        controller = [*gate.pack.mod_files(), gate.pack.WORKSHOP_LOADER, gate.pack.RIVALS_WORKSHOP,
+                      *(gate.pack.RIVALS_WORKSHOP.with_name(name) for name in gate.pack.RIVALS_BONUSES)]
+        files.update({file.relative_to(gate.pack.TOOLS).as_posix(): file.read_bytes().replace(b"\r\n", b"\n")
+                      for file in controller})
         if asset != gate.MACOS_ASSET:
-            deploy = {name: body.replace(b"\n", b"\r\n") for name, body in deploy.items()}
+            files = {name: body.replace(b"\n", b"\r\n") for name, body in files.items()}
         if change:
-            change(deploy)
-        lists = {"deploy": {}, "lanes": {}}
-        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as target:
+            change(files)
+        lists = {"deploy": {}, "lanes": {}, "mod": {}}
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as target:
             target.writestr(worker, binary)
-            if asset == gate.MACOS_ASSET and alias:
-                link = zipfile.ZipInfo("CIVVIS.app/Contents/Frameworks/deploy")
-                link.external_attr = 0o120755 << 16
-                target.writestr(link, alias)
-            for name, body in deploy.items():
+            if asset == gate.MACOS_ASSET:
+                for folder, dest in (("deploy", alias), ("civ6_control", controller_alias)):
+                    if dest:
+                        link = zipfile.ZipInfo(f"CIVVIS.app/Contents/Frameworks/{folder}")
+                        link.external_attr = 0o120755 << 16
+                        target.writestr(link, dest)
+            for name, body in files.items():
                 target.writestr(manifest.removesuffix("bundle.json") + name, body)
-                group = "lanes" if name.startswith("deploy/lane-force-on/") else "deploy"
+                if name.startswith("deploy/"):
+                    group = "lanes" if name.startswith("deploy/lane-force-on/") else "deploy"
+                elif name.startswith("civ6_control/mod/"):
+                    group = "mod"
+                else:
+                    continue
                 lists[group][Path(name).name] = archive.digest(body)
             if stale_manifest:
-                lists["lanes"]["domination.txt"] = "0" * 64
+                group, name = stale_manifest
+                lists[group][name] = "0" * 64
             target.writestr(manifest, json.dumps(dict(platform=path.stem.removeprefix("civvis-hotseat-"),
                 revision=REVISION, civvis_orders=dict(packaged_sha256=sha), **lists)))
         receipt = dict(report, worker=sha, archive=archive.sha256_file(path))
@@ -101,7 +114,7 @@ class ArchiveParity(unittest.TestCase):
                     self.bundle(asset, self.reference, change=change)
                     with self.assertRaisesRegex(ValueError, "deploy"):
                         archive.compare(self.folder, REVISION, self.reference)
-            self.bundle(asset, self.reference, stale_manifest=True)
+            self.bundle(asset, self.reference, stale_manifest=("lanes", "domination.txt"))
             with self.assertRaisesRegex(ValueError, "manifest"):
                 archive.compare(self.folder, REVISION, self.reference)
             self.bundle(asset, self.reference)
@@ -111,9 +124,37 @@ class ArchiveParity(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "deploy"):
                 archive.compare(self.folder, REVISION, self.reference)
 
+    def test_archive_must_install_the_controller_for_the_replayed_worker(self):
+        seat = "civ6_control/mod/CivvisSoloSeat.lua"
+        loader = "civ6_control/workshop_loader.lua"
+        for asset in gate.KNOWN_ARCHIVE_ASSETS:
+            # Reissue the receipt and the bundle's own manifest for each bad build.
+            for label, change in (
+                    ("stale seat", lambda files: files.update(
+                        {seat: files[seat].replace(b"SoloCongressLanes", b"SoloCongressOff__")})),
+                    ("missing agent", lambda files: files.pop("civ6_control/mod/CivvisControlAgent.lua")),
+                    ("extra script", lambda files: files.update({seat + ".old": files[seat]})),
+                    ("case alias", lambda files: files.update({seat.lower(): files[seat]})),
+                    ("stale loader", lambda files: files.update({loader: b"-- no settings\n"}))):
+                with self.subTest(asset=asset, change=label):
+                    self.bundle(asset, self.reference, change=change)
+                    with self.assertRaisesRegex(ValueError, "civ6_control"):
+                        archive.compare(self.folder, REVISION, self.reference)
+            self.bundle(asset, self.reference, stale_manifest=("mod", "CivvisSoloSeat.lua"))
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                archive.compare(self.folder, REVISION, self.reference)
+            self.bundle(asset, self.reference)
+            self.assertTrue(archive.compare(self.folder, REVISION, self.reference))
+        for link in (None, "../Resources/old"):
+            self.bundle(gate.MACOS_ASSET, self.reference, controller_alias=link)
+            with self.assertRaisesRegex(ValueError, "civ6_control"):
+                archive.compare(self.folder, REVISION, self.reference)
+
     def test_comparison_checks_out_the_deployment_files(self):
         job = FLOW.read_text().split("\n  archive-parity:", 1)[1].split("\n  hotseat-release:", 1)[0]
-        self.assertIn("/deploy/", job.split("sparse-checkout: |", 1)[1].split("- uses:", 1)[0])
+        checkout = job.split("sparse-checkout: |", 1)[1].split("- uses:", 1)[0]
+        self.assertIn("/deploy/", checkout)
+        self.assertIn("/tools/", checkout)
 
     def test_reference_checks_genome_and_replans_even_when_settings_and_counts_match(self):
         binary = self.root / "worker.py"

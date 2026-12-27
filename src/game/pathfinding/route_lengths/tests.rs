@@ -62,6 +62,8 @@ struct Seen {
     trips: usize,
     /// The unit's next step is the trip.
     at_once: usize,
+    /// The road of fewest turns has more steps than the shortest.
+    longer: usize,
 }
 
 /// The steps to the nearest tile within `range` of `to`, read off the walk.
@@ -77,7 +79,8 @@ fn nearest(game: &Game, walked: &super::Walked, to: Pos, range: i32) -> Option<u
         .min()
 }
 
-/// Every tile's length from one walk is the length of its own search.
+/// The walk reaches what a search for each tile does, and in no more steps:
+/// the search takes the road of fewest turns.
 fn compare(game: &Game, walkers: &[u32], seen: &mut Seen, board: &str) {
     let tiles: Vec<_> = game.map.tiles.keys().copied().collect();
     for &uid in walkers {
@@ -86,18 +89,22 @@ fn compare(game: &Game, walkers: &[u32], seen: &mut Seen, board: &str) {
         let walked = lengths.walked.as_ref().expect("one walk is enough here");
         for (at, &to) in tiles.iter().enumerate() {
             let searched = game.route_distance(uid, to, 0);
-            assert_eq!(
-                lengths.to(game, to),
-                searched,
-                "{board}, unit {uid} from {start:?} to {to:?}"
+            let fewest = lengths.to(game, to);
+            let agree = |fewest: Option<usize>, searched: Option<usize>| {
+                fewest.is_some() == searched.is_some() && fewest <= searched
+            };
+            assert!(
+                agree(fewest, searched),
+                "{board}, unit {uid} from {start:?} to {to:?}: {fewest:?} {searched:?}"
             );
             // A search that may stop short of its goal looks ahead as well.
             let range = 1 + (at % 3) as i32;
             if at % 4 == 0 {
-                assert_eq!(
-                    game.route_distance(uid, to, range),
-                    nearest(game, walked, to, range),
-                    "{board}, unit {uid} from {start:?} to {range} from {to:?}"
+                let searched = game.route_distance(uid, to, range);
+                let fewest = nearest(game, walked, to, range);
+                assert!(
+                    agree(fewest, searched),
+                    "{board}, unit {uid} from {start:?} to {range} from {to:?}: {fewest:?} {searched:?}"
                 );
             }
             seen.asked += 1;
@@ -111,8 +118,9 @@ fn compare(game: &Game, walkers: &[u32], seen: &mut Seen, board: &str) {
                         .is_some_and(|tile| tile.owner_city.is_some()),
             );
             let away = game.wdist(start, to) as usize;
-            seen.trips += usize::from(searched.is_some_and(|steps| steps < away));
-            seen.at_once += usize::from(searched == Some(1) && away > 1);
+            seen.trips += usize::from(fewest.is_some_and(|steps| steps < away));
+            seen.at_once += usize::from(fewest == Some(1) && away > 1);
+            seen.longer += usize::from(fewest < searched);
         }
     }
 }
@@ -130,6 +138,10 @@ fn one_walk_measures_what_a_search_for_each_tile_does() {
     // The boards have something to say.
     assert!(seen.asked > 30_000 && seen.far > 1_000 && seen.none > 1_000 && seen.shut > 20);
     assert_eq!((seen.trips, seen.at_once), (0, 0));
+    assert!(
+        seen.longer > 100,
+        "the quickest road is not always the shortest"
+    );
 }
 
 /// The same where a wall of mountains with tunnels in it crosses the map, and
