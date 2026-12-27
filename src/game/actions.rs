@@ -3385,20 +3385,6 @@ impl Game {
         Self::round_purchase_cost(base * 2.0)
     }
 
-    /// Warrior Monks are a religious-unit unlock attached to the player's
-    /// founded religion, not a generic faith discount for military units.
-    /// Keeping this separate from the Theocracy/Masonry faith-purchase gate
-    /// prevents the unit from becoming available to every military-faith
-    /// buyer once the roster contains it.
-    fn player_has_warrior_monks_belief(&self, pid: usize) -> bool {
-        self.players
-            .get(pid)
-            .and_then(|player| player.religion.as_deref())
-            .is_some_and(|religion| {
-                self.religion_belief_effect(religion, crate::name!("warrior_monk_purchase")) > 0.0
-            })
-    }
-
     /// What the city asks its owner for the unit, or `None` where it does not sell it so.
     /// Kept for the life of one [`QueryMemo`] guard, the span in which nothing the price
     /// reads (units on their tiles, the head of the queue) can change.
@@ -3523,7 +3509,11 @@ impl Game {
             .ok_or_else(|| "no space to place unit".to_string())?;
 
         self.finish_new_unit(pid, cid, placed, formation);
-        if self.rules.units[unit].class == "religious" || unit == crate::name!("warrior_monk") {
+        if unit == crate::name!("warrior_monk") {
+            // In India a city sells them for a religion that is not its own.
+            let faith = self.faith_of_new_monks(pid, self.cities[&cid].pos);
+            self.units.get_mut(&placed).unwrap().religion = faith.map(str::to_string);
+        } else if self.rules.units[unit].class == "religious" {
             self.units.get_mut(&placed).unwrap().religion =
                 self.city_religion(&self.cities[&cid]).map(str::to_string);
         }
@@ -3541,7 +3531,12 @@ impl Game {
 
     /// The strategic resource that `cid` charges for a bought unit beside its price, and how
     /// much of it.
-    fn purchase_resource(&self, cid: u32, unit: Name, formation: u8) -> Option<(Name, f64)> {
+    pub(super) fn purchase_resource(
+        &self,
+        cid: u32,
+        unit: Name,
+        formation: u8,
+    ) -> Option<(Name, f64)> {
         let item = match formation {
             0 => Item::Unit { unit },
             _ => Item::Formation { unit, formation },

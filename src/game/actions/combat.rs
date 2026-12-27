@@ -777,8 +777,8 @@ impl Game {
             defense += 5.0;
         }
         let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
+        let dealt = self.blow_on_an_encampment(attack, defense);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
         self.defending_district_take_damage(
             cid,
@@ -799,11 +799,11 @@ impl Game {
             return Ok(());
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
-            self.award_initiated_combat_xp(uid, 10.0);
+            self.award_initiated_combat_xp(uid, defender, 10.0);
             self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
-            self.award_initiated_combat_xp(uid, 3.0);
+            self.award_initiated_combat_xp(uid, defender, 3.0);
         }
         Ok(())
     }
@@ -889,12 +889,8 @@ impl Game {
             + self.siege_trait_bonus(&attacker)
             - self.ranged_district_penalty(&attacker);
         let attack = strength_in_a_blow(attack_base, attacker.hp);
-        let dealt = damage(
-            attack,
-            self.defending_district_strength(cid, target),
-            &self.rules.parameters,
-            &mut self.rng,
-        );
+        let dealt =
+            self.blow_on_an_encampment(attack, self.defending_district_strength(cid, target));
         let share = self.ranged_wall_share(&attacker);
         self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
@@ -910,6 +906,20 @@ impl Game {
             self.award_shot_at_district_xp(uid, defender, target, 3.0);
         }
         Ok(())
+    }
+
+    /// Write what a blow left of `struck` into the picture its attacker's seat
+    /// has of this turn, before the attacker, which fell, takes its sight along.
+    /// With nobody else to see it the picture kept the health of before the
+    /// blow: a Warrior at 49 was drawn at 71. Only what a seat is shown reads it.
+    fn picture_the_struck(&mut self, pid: usize, struck: u32) {
+        if !self.players[pid].turn_units.contains_key(&struck) {
+            return;
+        }
+        if let Some(unit) = self.units.get(&struck).cloned() {
+            let memory = self.players.sight_mut(pid).memory();
+            memory.turn_units.insert(struck, unit);
+        }
     }
 
     pub(in crate::game) fn do_attack(
@@ -1085,6 +1095,7 @@ impl Game {
                 if self.units.contains_key(&uid) {
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
+                    self.picture_the_struck(pid, did);
                     self.remove_unit(uid);
                     self.on_unit_lost(pid);
                 }
@@ -1118,8 +1129,8 @@ impl Game {
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, defender);
                 self.leave_a_battle(target, pid, defender, false);
-                let dmg_out = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
                 let dmg_in = damage(cs, att, &self.rules.parameters, &mut self.rng);
+                let dmg_out = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
@@ -1137,17 +1148,17 @@ impl Game {
                 }
                 if self.cities[&cid].hp <= 0 {
                     if self.players[pid].is_barbarian {
-                        self.award_initiated_combat_xp(uid, 3.0);
+                        self.award_initiated_combat_xp(uid, defender, 3.0);
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
-                        self.award_initiated_combat_xp(uid, 10.0);
+                        self.award_initiated_combat_xp(uid, defender, 10.0);
                         self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);
                     }
                 } else {
-                    self.award_initiated_combat_xp(uid, 3.0);
+                    self.award_initiated_combat_xp(uid, defender, 3.0);
                 }
             } else if self.players[pid].is_barbarian {
                 self.cities.get_mut(&cid).unwrap().hp = 1;
@@ -1366,7 +1377,7 @@ impl Game {
             self.record_emergency_attack_on_city(pid, defender);
             self.leave_a_battle(target, pid, defender, false);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
-            let dmg = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
+            let dmg = blow_on_a_city(att, cs, &self.rules.parameters, &mut self.rng);
             let mult = self.ranged_wall_share(&self.units[&uid]);
             self.city_take_damage(pid, cid, dmg, mult, false);
             if starting_hp <= 0 {

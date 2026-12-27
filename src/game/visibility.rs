@@ -474,8 +474,6 @@ impl UnitVisionTable {
 
 struct VisibilityNames {
     mountain: Name,
-    forest: Name,
-    jungle: Name,
     encampment: Name,
     sight: Name,
     see_through_woods: Name,
@@ -490,8 +488,6 @@ impl VisibilityNames {
         static NAMES: OnceLock<VisibilityNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
             mountain: crate::name!("mountain"),
-            forest: crate::name!("forest"),
-            jungle: crate::name!("jungle"),
             encampment: crate::name!("encampment"),
             sight: crate::name!("sight"),
             see_through_woods: crate::name!("see_through_woods"),
@@ -1070,11 +1066,9 @@ impl Game {
         let Some(feature) = tile.feature else {
             return base;
         };
+        // Whatever grows or stands on it: a Natural Wonder too.
         if see_through_woods {
-            let names = VisibilityNames::get();
-            if feature == names.forest || feature == names.jungle {
-                return base;
-            }
+            return base;
         }
         base + self.feature_sight_through_name(Some(feature))
     }

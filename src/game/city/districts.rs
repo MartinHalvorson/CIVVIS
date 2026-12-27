@@ -42,7 +42,7 @@ impl Game {
         wall_hp: i32,
     ) -> f64 {
         let city = &self.cities[&cid];
-        let mut strength = self.militia_or_garrison_strength(city.owner, pos);
+        let mut strength = self.militia_or_garrison_strength(city, pos);
         if wall_hp > 0 && !city.buildings.is_empty() {
             strength += 3.0
                 * city

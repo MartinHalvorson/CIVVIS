@@ -647,7 +647,7 @@ fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
         let mut probe = g.clone();
         let city = probe.cities.get_mut(&capital).unwrap();
         city.wall_hp = max;
-        probe.city_take_damage(0, capital, 20, multiplier, false);
+        probe.city_take_damage(0, capital, (20, 20), multiplier, false);
         max - probe.cities[&capital].wall_hp
     };
     assert_eq!(
@@ -658,11 +658,17 @@ fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
     assert_eq!(wall_after(&g, 0.5), 10, "ranged puts half");
     assert_eq!(wall_after(&g, 1.0), 20, "a Bombard puts all of it");
 
+    // What walls lose is cut to a whole number: 15% of 26 is 3, of 6 nothing.
+    assert_eq!(
+        [26, 7, 6].map(|roll| Game::wall_loss(roll, 0.15)),
+        [3, 1, 0]
+    );
+
     // And the city behind full walls takes 1, not the roll.
     let city = g.cities.get_mut(&capital).unwrap();
     city.wall_hp = max;
     let hp = city.hp;
-    g.city_take_damage(0, capital, 20, 0.15, false);
+    g.city_take_damage(0, capital, (20, 20), 0.15, false);
     assert_eq!(g.cities[&capital].hp, hp - 1);
 }
 
@@ -681,10 +687,10 @@ fn an_encampment_takes_the_share_of_the_roll_its_walls_have_lost() {
         let mut state = probe.defending_district_state(cid, ring[0]).unwrap();
         (state.hp, state.wall_hp) = (100, wall);
         probe.set_defending_district_state(cid, state);
-        probe.defending_district_take_damage(cid, ring[0], 40, 0.15, false);
+        probe.defending_district_take_damage(cid, ring[0], (40, 40), 0.15, false);
         100 - probe.defending_district_state(cid, ring[0]).unwrap().hp
     };
-    assert_eq!([100, 85, 50, 30, 0].map(hp_lost), [1, 6, 20, 28, 40]);
+    assert_eq!([100, 85, 50, 30, 0].map(hp_lost), [1, 7, 20, 29, 40]);
 }
 
 #[test]
@@ -707,15 +713,16 @@ fn a_walled_city_takes_the_share_of_the_roll_its_walls_have_lost() {
         let city = probe.cities.get_mut(&capital).unwrap();
         city.wall_hp = wall;
         city.hp = 200;
-        probe.city_take_damage(0, capital, 40, 0.15, false);
+        probe.city_take_damage(0, capital, (40, 40), 0.15, false);
         200 - probe.cities[&capital].hp
     };
     assert_eq!(hp_lost(&g, 100), 1, "full walls: the floor of 1");
-    assert_eq!(hp_lost(&g, 85), 6, "85% walls: 15% of the roll");
+    assert_eq!(hp_lost(&g, 85), 7, "85% walls hold back 33 of 40");
     assert_eq!(hp_lost(&g, 50), 20, "half the walls: half the roll");
-    assert_eq!(hp_lost(&g, 30), 28, "30% walls: 70% of the roll");
+    assert_eq!(hp_lost(&g, 30), 29, "30% walls hold back 11 of 40");
     assert_eq!(hp_lost(&g, 0), 40, "no walls: the whole roll");
-    assert_eq!(Game::city_damage_through_walls(40, 10, 100), 36);
+    assert_eq!(hp_lost(&g, 96), 2, "38 of 40 held back, and not 38.4");
+    assert_eq!(Game::city_damage_through_walls(40, 10, 100), 37);
     assert_eq!(Game::city_damage_through_walls(40, 0, 0), 40);
 }
 
@@ -4467,6 +4474,35 @@ fn theological_combat_and_condemnation_change_nearby_pressure() {
     .unwrap();
     assert!(!g.units.contains_key(&missionary));
     assert_eq!(g.cities[&cid].pressure["B"], 375.0);
+}
+
+#[test]
+fn condemning_one_heretic_clears_the_tile() {
+    let (mut g, center, ring) = controlled_game(3164);
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    g.at_war.insert(crate::game::pair(0, 1));
+    let soldier = g.spawn_unit("warrior", 0, center);
+    let theirs = ["missionary", "apostle", "missionary"].map(|kind| {
+        let uid = g.spawn_unit(kind, 1, ring[0]);
+        g.units.get_mut(&uid).unwrap().religion = Some("B".to_string());
+        uid
+    });
+    // One of them preaches our own faith, and is let be.
+    g.units.get_mut(&theirs[2]).unwrap().religion = Some("A".to_string());
+    for uid in theirs {
+        g.relocate(uid, center);
+    }
+    g.apply(
+        0,
+        &Action::CondemnHeretic {
+            unit: soldier,
+            target_unit: theirs[0],
+        },
+    )
+    .unwrap();
+    let left = theirs.map(|uid| g.units.contains_key(&uid));
+    assert_eq!(left, [false, false, true]);
 }
 
 #[test]

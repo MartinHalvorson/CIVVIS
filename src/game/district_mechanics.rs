@@ -564,9 +564,23 @@ fn adjacency_rounding_policies_wonders_and_unique_families_are_runtime_correct()
     assert_eq!(
         game.district_yields(crate::name!("hansa"), position)
             .production,
-        2.0,
-        "a unique Commercial Hub satisfies Hansa's family adjacency"
+        0.0,
+        "the Hansa's row names the Commercial Hub, and no row names the Suguba"
     );
+    for (district, neighbor, culture) in [
+        // 1 for any district, and 2 more for the one its row names.
+        ("acropolis", "street_carnival", 1.0),
+        ("acropolis", "entertainment_complex", 3.0),
+        // Rows of its own name the Theater Square's.
+        ("theater_square", "street_carnival", 2.0),
+    ] {
+        game.map.tiles.get_mut(&ring[0]).unwrap().district = Some(Name::new(neighbor));
+        assert_eq!(
+            game.district_yields(Name::new(district), position).culture,
+            culture,
+            "{district} beside {neighbor}"
+        );
+    }
 
     let center = game.cities[&city].pos;
     let harbor = game.nbrs(center)[0];
@@ -4954,7 +4968,7 @@ fn war_strength_is_unit_only_and_saw_action_counts_distinct_units() {
 
     // District defense never enters any of the three military measures.
     let capital = game.player_city_ids(0)[0];
-    game.city_take_damage(1, capital, 20, 0.5, false);
+    game.city_take_damage(1, capital, (20, 20), 0.5, false);
     game.sync_war_log();
     let participant = game.wars[&pair(0, 1)]
         .participants
