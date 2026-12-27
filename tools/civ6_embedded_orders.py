@@ -396,6 +396,8 @@ def order_counts(orders: list[dict]) -> Counter:
 
 WAR_OPENINGS = {f"live_mirror_{rules}_events.jsonl" for rules in ("war", "standard_rules", "rise_and_fall")}
 ASSAULT = "live_mirror_assault_events.jsonl"
+#: Turn 94, where a race makes a difference and nobody who knows nobody takes one up.
+TOLD = "live_mirror_midgame_events.jsonl"
 
 
 def battle_actions(board: dict, orders: list[dict]) -> set[str]:
@@ -482,9 +484,10 @@ def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[s
 def replay_table(events: Path, plan: str) -> str | None:
     """Who else of ours plays in a certified replay, as `civ6_solo.told` writes it. One
     recording tells the agents without a victory of their own, so every build proves that
-    it hears the table. In the others they choose as if they knew nobody."""
+    it hears the table. In the others they choose as if they knew nobody: on the opening
+    turns that is Religion, the one decision that sets them apart from ProdMaxxer."""
     name = plan.removeprefix("workshop:")
-    if events.name == FIXTURE.name and plan != name and name in ("jack", "forward"):
+    if events.name == TOLD and plan != name and name in ("jack", "forward"):
         return f"tourist,{name}:me,holy"
     return None
 

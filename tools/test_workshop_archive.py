@@ -97,6 +97,18 @@ class ArchiveParity(unittest.TestCase):
         path.with_suffix(".json").write_text(json.dumps(receipt))
         return path
 
+    def test_one_replay_tells_the_table_and_it_is_not_the_opening(self):
+        """There JackOfAllTrades opens on Religion, and only that sets it apart from ProdMaxxer."""
+        from workshop_planner import EVENTS
+        worker = archive.worker
+        told = {plan: {events.name: worker.replay_table(events, plan) for events in EVENTS}
+                for plan in ("workshop:jack", "workshop:forward", "workshop:foundry", "jack")}
+        for name in ("jack", "forward"):
+            table = f"tourist,{name}:me,holy"
+            self.assertEqual({k: v for k, v in told["workshop:" + name].items() if v}, {worker.TOLD: table})
+        self.assertNotEqual(worker.TOLD, worker.FIXTURE.name)
+        self.assertEqual({*told["workshop:foundry"].values(), *told["jack"].values()}, {None})
+
     def test_downloads_must_supply_the_replayed_profiles_to_the_frozen_app(self):
         # Keep the same worker and receipts. Even a fresh manifest and ZIP
         # checksum do not prove the frozen app loads the checkout's inputs.
