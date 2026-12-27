@@ -436,3 +436,38 @@ fn no_plot_costs_less_than_the_least_price() {
     Arc::make_mut(&mut game.host_plot_purchases).insert(capital, Vec::new());
     assert_eq!(game.least_plot_price(0), 0.0);
 }
+
+#[test]
+fn gold_buys_all_turn_yield_and_resource_tiles_buys_late_strategic_iron() {
+    let (mut game, capital) = grassland_capital(500.0).unwrap();
+    let hill = forested_hill(&mut game, capital).unwrap();
+    // Place visible Iron on a desert hill (0 food) past the turn-150 cutoff.
+    game.turn = game.standard_duration(PRODUCTION_TILE_END_STANDARD) + 10;
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    {
+        let tile = game.map.tiles.get_mut(&hill).unwrap();
+        tile.terrain = crate::name!("desert");
+        tile.hills = true;
+        tile.feature = None;
+        tile.resource = Some(crate::name!("iron"));
+    }
+    game.board_written();
+
+    let off = armed();
+    assert!(!off.gold_buys_all_turn_yield_and_resource_tiles);
+    let plan = off.assess(&game, 0);
+    assert_eq!(
+        off.production_tile_choice(&game, 0, &plan),
+        None,
+        "gene off stops past turn 150 and skips 0-food strategic tiles"
+    );
+
+    let mut on = armed();
+    on.enable_gold_buys_all_turn_yield_and_resource_tiles();
+    let choice = on
+        .production_tile_choice(&game, 0, &plan)
+        .expect("gene on buys late visible Iron deposit");
+    assert_eq!(choice.1, capital);
+    assert_eq!(choice.2, hill);
+    assert!(!AdvancedAi::legacy().gold_buys_all_turn_yield_and_resource_tiles);
+}

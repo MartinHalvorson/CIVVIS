@@ -48,8 +48,8 @@ pub(crate) const PRODUCTION_TILE_MIN_PRODUCTION: f64 = 2.0;
 /// A city attacked within this many turns is not where the tile is bought.
 const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
 
-/// One candidate: (production, food, cheaper-first price, city, tile).
-type Candidate = (i64, i64, i64, u32, Pos);
+/// One candidate: (resource tier, production, food, cheaper-first price, city, tile).
+type Candidate = (u8, i64, i64, i64, u32, Pos);
 
 /// An observed city may keep the citizen on the better Food tile. Only
 /// screen the bare minimum purchase. A richer tile or a resource can pay
@@ -124,11 +124,12 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(f64, u32, Pos)> {
+        let all_turn_resources = self.gold_buys_all_turn_yield_and_resource_tiles;
         if !self.gold_buys_the_production_tile
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()
-            || g.turn >= g.standard_duration(PRODUCTION_TILE_END_STANDARD)
+            || (!all_turn_resources && g.turn >= g.standard_duration(PRODUCTION_TILE_END_STANDARD))
         {
             return None;
         }
@@ -147,6 +148,22 @@ impl AdvancedAi {
         if budget <= 0.0 || g.least_plot_price(pid) > budget + 1e-9 {
             return None;
         }
+        let owned_luxuries: BTreeSet<Name> = if all_turn_resources {
+            g.cities
+                .values()
+                .filter(|city| city.owner == pid)
+                .flat_map(|city| city.owned_tiles.iter())
+                .filter_map(|pos| g.map.tiles.get(pos)?.resource)
+                .filter(|res| {
+                    g.rules
+                        .resources
+                        .get(res)
+                        .is_some_and(|spec| spec.class == "luxury")
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let mut best: Option<(Candidate, f64)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
@@ -171,15 +188,32 @@ impl AdvancedAi {
                 if cost > budget + 1e-9 {
                     continue;
                 }
+                let resource_tier = if all_turn_resources {
+                    g.map
+                        .tiles
+                        .get(&pos)
+                        .and_then(|tile| tile.resource)
+                        .filter(|res| g.resource_visible_to(pid, res.as_str()))
+                        .and_then(|res| g.rules.resources.get(&res).map(|spec| (res, spec)))
+                        .map_or(0, |(res, spec)| match spec.class.as_str() {
+                            "strategic" => 2,
+                            "luxury" if !owned_luxuries.contains(&res) => 1,
+                            _ => 0,
+                        })
+                } else {
+                    0
+                };
                 let yields = g.modeled_tile_yields(pos);
-                if yields.production < PRODUCTION_TILE_MIN_PRODUCTION
-                    || yields.food < 1.0
-                    || poorest.is_none_or(|poorest| yields.production < poorest + 1.0)
-                    || plain_tile_lacks_upgrade(g, pid, cid, pos)
+                if resource_tier == 0
+                    && (yields.production < PRODUCTION_TILE_MIN_PRODUCTION
+                        || yields.food < 1.0
+                        || poorest.is_none_or(|poorest| yields.production < poorest + 1.0)
+                        || plain_tile_lacks_upgrade(g, pid, cid, pos))
                 {
                     continue;
                 }
                 let key: Candidate = (
+                    resource_tier,
                     (yields.production * 100.0).round() as i64,
                     (yields.food * 100.0).round() as i64,
                     -((cost * 100.0).round() as i64),
@@ -191,7 +225,7 @@ impl AdvancedAi {
                 }
             }
         }
-        best.map(|((_, _, _, inverse_city, pos), cost)| (cost, u32::MAX - inverse_city, pos))
+        best.map(|((_, _, _, _, inverse_city, pos), cost)| (cost, u32::MAX - inverse_city, pos))
     }
 }
 

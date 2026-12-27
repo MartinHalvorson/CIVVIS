@@ -4434,6 +4434,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `gold-buys-all-turn-yield-and-resource-tiles`: removes the standard turn
+    // 150 cutoff on Gold tile purchases and buys visible ring-2/3 strategic
+    // deposits and unowned luxury deposits ahead of ordinary production plots.
+    // See `advanced/gold_buys_the_production_tile.rs`.
+    Gene { tag: "gold-buys-all-turn-yield-and-resource-tiles", field: "gold_buys_all_turn_yield_and_resource_tiles", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_buys_all_turn_yield_and_resource_tiles, disable: AdvancedAi::disable_gold_buys_all_turn_yield_and_resource_tiles },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
