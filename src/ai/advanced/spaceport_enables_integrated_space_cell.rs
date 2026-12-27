@@ -22,6 +22,7 @@
 //! remain bit-identical.
 
 use super::*;
+use crate::ai::advanced::hint_runs_the_claims::HINT_ATTACK_MEMORY;
 
 const ISC_ENABLER_MAX_TURNS: f64 = 10.0;
 const ISC_PREREQ_MAX_TURNS: f64 = 8.0;
@@ -205,7 +206,7 @@ mod tests {
         let p = plan(GrandStrategy::Science, g.turn);
 
         // Off stays inert.
-        let off = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut off = AdvancedAi::targeting(VictoryTarget::Science);
         let mut g_off = g.clone();
         off.claim_spaceport_integrated_cell_enabler(&mut g_off, 0, &p);
         assert!(g_off.cities[&cap].queue.is_empty());
