@@ -21,13 +21,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Whether `congress-prices-sovereignty-espionage-and-migration` is active
-    /// for this controller.
-    #[inline]
-    pub(crate) fn congress_prices_sovereignty_espionage_and_migration_active(&self) -> bool {
-        self.congress_prices_sovereignty_espionage_and_migration
-    }
-
     /// Score override for `sovereignty`, `espionage_pact`, and
     /// `migration_treaty` inside [`Self::congress_choice`]. Returns `None` when
     /// the gene is off or the resolution is handled by stock logic.

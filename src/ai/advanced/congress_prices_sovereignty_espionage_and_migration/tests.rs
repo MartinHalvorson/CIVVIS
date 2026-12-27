@@ -23,11 +23,11 @@ fn congress_game() -> Game {
 #[test]
 fn congress_sovereignty_espionage_migration_is_reversible_and_off_by_default() {
     let mut ai = AdvancedAi::new();
-    assert!(!ai.congress_prices_sovereignty_espionage_and_migration_active());
+    assert!(!ai.congress_prices_sovereignty_espionage_and_migration);
     ai.enable_congress_prices_sovereignty_espionage_and_migration();
-    assert!(ai.congress_prices_sovereignty_espionage_and_migration_active());
+    assert!(ai.congress_prices_sovereignty_espionage_and_migration);
     ai.disable_congress_prices_sovereignty_espionage_and_migration();
-    assert!(!ai.congress_prices_sovereignty_espionage_and_migration_active());
+    assert!(!ai.congress_prices_sovereignty_espionage_and_migration);
 }
 
 #[test]
