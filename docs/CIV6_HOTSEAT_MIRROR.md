@@ -53,8 +53,17 @@ Two things follow from "read only in sight":
 - The game itself redraws some things in the fog as they change. The mirror
   does not: it is the stricter of the two.
 
-Not on the board: the person's research, policies, production, buildings and
-diplomacy. The mirror is a map of what they see, not a record of their play.
+The board omits research, policies, production queues, buildings and diplomacy.
+
+## Dev Playtesting
+
+For a game launched with `--name dev --person-board`, the standings show
+whole-empire totals for every major, including those the person has yet to
+meet. The installer adds the same read-only counters that the ladder uses.
+They write a separate `mirror_standings` record before each board, even when
+the only change was to an empire's totals. There are no locations in that
+record. The map and city lists still follow the rules above. Other people’s
+boards keep the ordinary visibility rules for the standings as well.
 
 ## It plays nothing
 
