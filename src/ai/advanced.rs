@@ -8128,6 +8128,10 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `settlements-price-inner-ring-and-aqueduct-water`: price
+    /// Ring-1 opening tiles and dry-site Aqueduct fresh-water access. See
+    /// `advanced/settlements_price_inner_ring_and_aqueduct_water.rs`.
+    settlements_price_inner_ring_and_aqueduct_water: bool,
     /// `spies-promote-and-target-by-board-payoff`: selects Spy promotions and
     /// offensive mission priorities from public board payoffs (counterspy
     /// Surveillance/Seduction/Quartermaster, active-war Listening Post CS,
@@ -11907,6 +11911,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
+            settlements_price_inner_ring_and_aqueduct_water: false,
             spies_promote_and_target_by_board_payoff: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

@@ -153,6 +153,9 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `districts-price-neighbor-adjacency-lifts` | off (unmeasured) | Opt-in gene `districts-price-neighbor-adjacency-lifts`; see `advanced/districts_price_neighbor_adjacency_lifts.rs`. | 1 \| 1 |
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `research-unlocks-early-luxuries-and-improvements` | off (unmeasured) | Opt-in gene `research-unlocks-early-luxuries-and-improvements`; see `advanced/research_unlocks_early_luxuries_and_improvements.rs`. | 1 \| 1 |
+| `settlements-price-inner-ring-and-aqueduct-water` | off (unmeasured) | Opt-in gene `settlements-price-inner-ring-and-aqueduct-water`; see `advanced/settlements_price_inner_ring_and_aqueduct_water.rs`. | 1 \| 1 |
+| `spies-promote-and-target-by-board-payoff` | off (unmeasured) | Opt-in gene `spies-promote-and-target-by-board-payoff`; see `advanced/spies_promote_and_target_by_board_payoff.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 
 ## Removed from the code
