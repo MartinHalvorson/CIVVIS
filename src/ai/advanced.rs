@@ -6574,6 +6574,11 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `harbor-buildings-price-coast`: price coastal tile effects
+    /// on Lighthouse, Shipyard, Seaport, and Aquarium in `production_value`
+    /// and claim high-ROI Shipyards in standing Lighthouse Harbors. See
+    /// `advanced/harbor_buildings_price_coast.rs`.
+    harbor_buildings_price_coast: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -9972,14 +9977,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -9998,6 +10003,7 @@ mod duel_war_learns_the_castle;
 mod duel_war_learns_the_castle_2;
 /// `duel-war-learns-the-castle-3`: see `advanced/duel_war_learns_the_castle_3.rs`.
 mod duel_war_learns_the_castle_3;
+mod harbor_buildings_price_coast;
 /// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
@@ -21514,8 +21520,11 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
+                let coastal_tile_value =
+                    self.coastal_building_tile_value(g, city, spec, plan.strategy, housing_need);
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
+                    + coastal_tile_value
                     + power_unlock
                     + powered_now
                     + multiplied_science

@@ -4426,6 +4426,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // `harbor-buildings-price-coast`: price coastal tile effects on Lighthouse,
+    // Shipyard, Seaport, and Aquarium in `production_value` and claim high-ROI
+    // Shipyards in standing Lighthouse Harbors. See
+    // `advanced/harbor_buildings_price_coast.rs`.
+    Gene { tag: "harbor-buildings-price-coast", field: "harbor_buildings_price_coast", kind: Kind::OptIn, enable: AdvancedAi::enable_harbor_buildings_price_coast, disable: AdvancedAi::disable_harbor_buildings_price_coast },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
