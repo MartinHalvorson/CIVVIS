@@ -566,6 +566,12 @@ impl<'a> NextBuild<'a> {
         if !self.major {
             return None;
         }
+        if self
+            .ai
+            .magnus_provision_defers_settler(self.g, self.pid, self.cid)
+        {
+            return None;
+        }
         let (ai, g, pid, cid) = (self.ai, self.g, self.pid, self.cid);
         let Holdings {
             cities, settlers, ..

@@ -80,6 +80,10 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `magnus-provision-leads-the-settlers`: prefer the
+        /// Magnus Provision hub for Settler production; see
+        /// `ai/magnus_provision_leads_the_settlers.rs`.
+        base.magnus_provision_leads_the_settlers => enable_magnus_provision_leads_the_settlers, disable_magnus_provision_leads_the_settlers;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

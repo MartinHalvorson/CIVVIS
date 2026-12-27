@@ -20917,7 +20917,17 @@ impl AdvancedAi {
                         })
                     };
                     if let Some(site) = site {
-                        (920.0 + site.1 * 4.0) * self.settler_price
+                        let mut score = (920.0 + site.1 * 4.0) * self.settler_price;
+                        if self.base.magnus_provision_leads_the_settlers
+                            && self.plays_planning_rules()
+                        {
+                            if BasicAi::city_has_magnus_provision(g, pid, cid) {
+                                score += BasicAi::MAGNUS_SETTLER_PRODUCTION_BONUS;
+                            } else if self.base.magnus_provision_defers_settler(g, pid, cid) {
+                                return -10_000.0;
+                            }
+                        }
+                        score
                     } else {
                         -10_000.0
                     }

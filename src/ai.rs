@@ -447,6 +447,7 @@ mod gold_spending;
 mod great_people;
 mod industrial_zones;
 mod launch_pad_resume;
+mod magnus_provision_leads_the_settlers;
 /// `monument-first`: the capital's Monument is the opening's second build.
 /// See `ai/monument_opens_the_city.rs`.
 mod monument_opens_the_city;
@@ -3211,6 +3212,10 @@ pub struct BasicAi {
     /// bridge); native constructors and the frozen anchor keep the burning
     /// slot. See `cities` and `play_pending_book_settler`.
     pub(crate) opening_settler_waits: bool,
+    /// Opt-in gene `magnus-provision-leads-the-settlers`: prefer the city
+    /// holding Magnus Provision (`settler_no_population`) for Settler
+    /// production. See `ai/magnus_provision_leads_the_settlers.rs`.
+    pub(crate) magnus_provision_leads_the_settlers: bool,
     /// Each owned Settler's last seen tile and how many consecutive turns it
     /// has stood on it. See [`BasicAi::stranded_settlers`] for why the
     /// expansion gate needs this and nothing else does.
@@ -4302,6 +4307,7 @@ impl BasicAi {
             pantheon_for_the_prophet_race: false,
             fertility_rites_last: false,
             opening_settler_waits: false,
+            magnus_provision_leads_the_settlers: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
             journal: Journal::default(),
@@ -8685,6 +8691,8 @@ mod civilian_pursuit_tests;
 #[cfg(test)]
 mod settlement_site_tests;
 
+#[cfg(test)]
+mod magnus_provision_leads_the_settlers_tests;
 #[cfg(test)]
 mod rock_band_tour_tests;
 

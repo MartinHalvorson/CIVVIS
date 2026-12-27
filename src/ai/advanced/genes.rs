@@ -4505,6 +4505,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `magnus-provision-leads-the-settlers`: route Settler production to the
+    // unthreatened city holding Magnus Provision (`settler_no_population`) so
+    // Settlers consume zero population instead of shrinking small satellites.
+    // Opt-in; see `ai/magnus_provision_leads_the_settlers.rs`.
+    Gene { tag: "magnus-provision-leads-the-settlers", field: "magnus_provision_leads_the_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_provision_leads_the_settlers, disable: AdvancedAi::disable_magnus_provision_leads_the_settlers },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

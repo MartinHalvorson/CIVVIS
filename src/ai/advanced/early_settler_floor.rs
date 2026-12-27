@@ -306,7 +306,7 @@ impl AdvancedAi {
         } else {
             0
         };
-        let mut best: Option<(f64, u32)> = None;
+        let mut best: Option<(f64, f64, u32)> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
             if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
@@ -340,13 +340,19 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
-                    // `no-city-limit`: the city's Settler modifiers count, so
-                    // the Ancestral Hall's city and a Colonization empire
-                    // train where the Settler is really cheapest.
-                    / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
-            });
+            let magnus_routing =
+                self.base.magnus_provision_leads_the_settlers && self.plays_planning_rules();
+            let turns = if magnus_routing {
+                BasicAi::effective_settler_turns(g, pid, cid)
+            } else {
+                g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                    g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
+                        // `no-city-limit`: the city's Settler modifiers count, so
+                        // the Ancestral Hall's city and a Colonization empire
+                        // train where the Settler is really cheapest.
+                        / wide.map_or(1.0, |_| g.item_prod_mult(pid, cid, Some(&item)).max(0.1))
+                })
+            };
             if turns > max_turns {
                 continue;
             }
@@ -367,13 +373,18 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            if best.is_none_or(|(old, old_city)| {
-                turns + 1e-9 < old || ((turns - old).abs() <= 1e-9 && cid < old_city)
+            let rank = if magnus_routing && BasicAi::city_has_magnus_provision(g, pid, cid) {
+                turns * BasicAi::MAGNUS_FLOOR_TURN_FACTOR
+            } else {
+                turns
+            };
+            if best.is_none_or(|(old_rank, _, old_city)| {
+                rank + 1e-9 < old_rank || ((rank - old_rank).abs() <= 1e-9 && cid < old_city)
             }) {
-                best = Some((turns, cid));
+                best = Some((rank, turns, cid));
             }
         }
-        let Some((turns, cid)) = best else {
+        let Some((_, turns, cid)) = best else {
             return;
         };
         if n_cities >= 4
