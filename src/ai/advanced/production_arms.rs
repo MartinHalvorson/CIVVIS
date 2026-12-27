@@ -786,7 +786,9 @@ impl AdvancedAi {
             + self.yield_value(spec.citizen_yields, pricing_lane) * 24.0
             + spec.defense * if threatened { 5.0 } else { 1.5 }
             + housing_gain * (32.0 + housing_need * 18.0)
-            + amenity_gain * (55.0 + amenity_need * 35.0)
+            + amenity_gain
+                * (55.0 + amenity_need * 35.0)
+                * self.amenity_surplus_weight(g.city_amenity_surplus(city))
             + expansion_path
             + spec.loyalty * if city.loyalty < 76.0 { 22.0 } else { 7.0 }
             + spec.air_slots.max(0) as f64

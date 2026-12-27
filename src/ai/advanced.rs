@@ -93,6 +93,10 @@ mod domination_governors;
 mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
+/// `ecstatic-cities-skip-redundant-amenities`: taper marginal amenity
+/// production weights once a city is already Happy or Ecstatic. See
+/// `advanced/ecstatic_cities_skip_redundant_amenities.rs`.
+mod ecstatic_cities_skip_redundant_amenities;
 mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
@@ -5869,6 +5873,10 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `ecstatic-cities-skip-redundant-amenities`: taper marginal amenity
+    /// production weights once a city is already Happy or Ecstatic. See
+    /// `advanced/ecstatic_cities_skip_redundant_amenities.rs`. Off by default.
+    ecstatic_cities_skip_redundant_amenities: bool,
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
     /// `bin/civvis_orders/friend_price.rs`. Off by default.
@@ -11841,6 +11849,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            ecstatic_cities_skip_redundant_amenities: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -21479,7 +21488,7 @@ impl AdvancedAi {
                 // own city within `regional_range`; priced as one city's
                 // +1 it never outbid a Library. See `amenity_district_path`.
                 let regional_amenity_reach = if self.amenity_district_path {
-                    Self::regional_amenity_reach(g, pid, city, building, spec)
+                    self.regional_amenity_reach_weighted(g, pid, city, building, spec)
                 } else {
                     0.0
                 };
@@ -21571,7 +21580,10 @@ impl AdvancedAi {
                     + industrial_debt
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
-                    + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + spec.amenity
+                        * ((30.0 + amenity_need * 22.0)
+                            * self.amenity_surplus_weight(g.city_amenity_surplus(city))
+                            + regional_amenity_reach)
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0

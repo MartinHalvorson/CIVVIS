@@ -459,6 +459,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `ecstatic-cities-skip-redundant-amenities`: taper
+        /// marginal amenity weights once a city is Happy or Ecstatic; see
+        /// `advanced/ecstatic_cities_skip_redundant_amenities.rs`.
+        ecstatic_cities_skip_redundant_amenities => enable_ecstatic_cities_skip_redundant_amenities, disable_ecstatic_cities_skip_redundant_amenities;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

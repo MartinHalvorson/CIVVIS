@@ -4200,6 +4200,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `ecstatic-cities-skip-redundant-amenities`: taper marginal Amenity
+    // production weights once a city is Happy (+3/+4) and zero them once
+    // Ecstatic with a growth cushion (>= +6), preserving regional Zoo/Stadium
+    // credit for non-Ecstatic neighbors. Opt-in; see
+    // `advanced/ecstatic_cities_skip_redundant_amenities.rs`.
+    Gene { tag: "ecstatic-cities-skip-redundant-amenities", field: "ecstatic_cities_skip_redundant_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_ecstatic_cities_skip_redundant_amenities, disable: AdvancedAi::disable_ecstatic_cities_skip_redundant_amenities },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.
