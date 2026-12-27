@@ -254,8 +254,11 @@ impl AdvancedAi {
     pub(super) fn trade_district_claims_open(&self, g: &Game, _pid: usize) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
-            && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.coastal_trade_claims_harbor_and_shipyard)
+            && (self.trade_claim_anchor(g).is_some()
+                || self.trade_district_before_the_library
+                || self.coastal_trade_claims_harbor_and_shipyard)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
@@ -351,6 +354,20 @@ impl AdvancedAi {
             .find_map(|(_, building)| BasicAi::civ_building(g, pid, cid, building))
     }
 
+    fn trade_claim_building_for(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        if let Some(item) = Self::trade_claim_building(g, pid, cid) {
+            return Some(item);
+        }
+        if !self.coastal_trade_claims_harbor_and_shipyard {
+            return None;
+        }
+        let city = g.cities.get(&cid)?;
+        if !g.city_has_district_family(city, crate::name!("harbor")) {
+            return None;
+        }
+        BasicAi::civ_building(g, pid, cid, "shipyard")
+    }
+
     /// The Commercial Hub or Harbor `cid` would start: the one already in its
     /// queue, else, for a city with the seat's `anchor` district and building
     /// (a Campus and its Library, or a Theater Square and its Amphitheater)
@@ -358,6 +375,7 @@ impl AdvancedAi {
     /// site or the Harbor where the Harbor's site pays more Gold.
     /// `anchor` is `None` when `trade-district-before-the-library` waives it.
     fn trade_claim_district(
+        &self,
         g: &Game,
         pid: usize,
         cid: u32,
@@ -404,8 +422,23 @@ impl AdvancedAi {
             let gold = g.district_yields(*district, *pos).gold;
             Some((item, gold))
         };
+        let coast_tiles = if self.coastal_trade_claims_harbor_and_shipyard {
+            city.owned_tiles
+                .iter()
+                .filter(|pos| g.map.get(**pos).is_some_and(|t| g.rules.is_water(t)))
+                .count()
+                .min(8) as f64
+        } else {
+            0.0
+        };
         match (offer("commercial_hub"), offer("harbor")) {
-            (Some((_, hub_gold)), Some((harbor, harbor_gold))) if harbor_gold > hub_gold => {
+            (Some((_, hub_gold)), Some((harbor, harbor_gold)))
+                if if self.coastal_trade_claims_harbor_and_shipyard {
+                    harbor_gold * 3.0 + coast_tiles * 0.5 > hub_gold
+                } else {
+                    harbor_gold > hub_gold
+                } =>
+            {
                 Some(harbor)
             }
             (Some((hub, _)), _) => Some(hub),
@@ -460,7 +493,7 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let (item, kind) = match Self::trade_claim_building(g, pid, cid) {
+        let (item, kind) = match self.trade_claim_building_for(g, pid, cid) {
             Some(building) => (building, TradeClaim::Building),
             None => {
                 // During a major war, only start a new trade district when no
@@ -487,7 +520,7 @@ impl AdvancedAi {
                     (false, None) => return None,
                 };
                 (
-                    Self::trade_claim_district(g, pid, cid, anchor)?,
+                    self.trade_claim_district(g, pid, cid, anchor)?,
                     TradeClaim::District,
                 )
             }
@@ -513,7 +546,8 @@ impl AdvancedAi {
     ) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
-            || self.trade_district_before_the_library)
+            || self.trade_district_before_the_library
+            || self.coastal_trade_claims_harbor_and_shipyard)
             && self
                 .trade_claim_item(g, pid, cid, plan)
                 .is_some_and(|(claimed, _, _)| claimed == *item)

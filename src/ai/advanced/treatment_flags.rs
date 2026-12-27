@@ -2587,6 +2587,9 @@ impl AdvancedAi {
         /// Opt-in gene `near-done-work-finishes`; see
         /// `advanced/near_done_work_finishes.rs`.
         near_done_work_finishes => enable_near_done_work_finishes, disable_near_done_work_finishes;
+        /// Opt-in gene `coastal-trade-claims-harbor-and-shipyard`; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        coastal_trade_claims_harbor_and_shipyard => enable_coastal_trade_claims_harbor_and_shipyard, disable_coastal_trade_claims_harbor_and_shipyard;
         /// Opt-in gene `outclassed-siege-stands-down`; see
         /// [`Self::outclassed_siege_stands_down`].
         outclassed_siege_stands_down => enable_outclassed_siege_stands_down, disable_outclassed_siege_stands_down;

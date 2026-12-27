@@ -867,3 +867,51 @@ fn trade_district_claim_spares_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Market claim"
     );
 }
+
+#[test]
+fn coastal_trade_claims_harbor_and_shipyard_is_opt_in_and_claims_shipyard() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "coastal-trade-claims-harbor-and-shipyard",
+        |ai| ai.coastal_trade_claims_harbor_and_shipyard,
+    );
+
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("SHIPYARDCLAIM", &soldier);
+    game.players[0].techs.insert(Name::new("mass_production"));
+    let city = ranked[1];
+    let pos = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| {
+            *p != game.cities[&city].pos && game.map.get(*p).is_some_and(|t| t.district.is_none())
+        })
+        .unwrap();
+    {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.district = Some(crate::name!("harbor"));
+        tile.owner_city = Some(city);
+        tile.pillaged = false;
+    }
+    let c = game.cities.get_mut(&city).unwrap();
+    c.districts.insert(crate::name!("harbor"), pos);
+    c.buildings.push(crate::name!("lighthouse"));
+    game.board_written();
+
+    let off = floor_controller(VictoryTarget::Science);
+    let mut on = floor_controller(VictoryTarget::Science);
+    on.enable_coastal_trade_claims_harbor_and_shipyard();
+
+    let p = plan();
+    assert!(
+        off.trade_claim_item(&game, 0, city, &p).is_none(),
+        "off: Harbor with Lighthouse claims no Shipyard"
+    );
+    assert_eq!(
+        on.trade_claim_item(&game, 0, city, &p)
+            .map(|(item, kind, _)| (item, kind)),
+        Some((building("shipyard"), TradeClaim::Building)),
+        "on: Harbor with Lighthouse claims Shipyard once Mass Production is known"
+    );
+}

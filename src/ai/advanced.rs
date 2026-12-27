@@ -6736,6 +6736,12 @@ pub struct AdvancedAi {
     /// at the head of its queue over a deferrable head. See
     /// `advanced/industrial_zone_claims_the_factory.rs`. Off by default.
     industrial_zone_claims_the_factory: bool,
+    /// `coastal-trade-claims-harbor-and-shipyard`: prices Shipyard Production
+    /// when choosing Harbor vs Commercial Hub in trade district claims and
+    /// claims Shipyards in standing Harbor cities once Mass Production is
+    /// known. See `advanced/trade_district_follows_the_campus.rs`. Off by
+    /// default.
+    coastal_trade_claims_harbor_and_shipyard: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
