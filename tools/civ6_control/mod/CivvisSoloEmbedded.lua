@@ -30,6 +30,14 @@ do
 		unread[kind] = true;
 	end
 
+	-- A seat counts its turns from the start of the game, and one that starts in a
+	-- later era does not begin at turn 1 (CivvisSoloSeat.lua). What is open here,
+	-- what was missed and the log go by the game's own turns.
+	local function late()
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
+		return math.max(0, start - 1);
+	end
+
 	-- A complete batch or no answer at all. Match the brain's SQLite rows,
 	-- including the per-frame sequence numbers and its government guard.
 	local function number(field)
@@ -220,7 +228,7 @@ do
 		end
 		local function advance(open, dt)
 			if not live() then return; end
-			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn) then
+			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn + late()) then
 				fail(pending.open.seat, "turn changed while deciding");
 				return;
 			end
@@ -341,7 +349,7 @@ do
 			function port.whole() return w.whole == true; end
 			function port.closing(turn)
 				local open = X.CivvisSoloOpen;
-				return open and open.seat == seat and open.turn == turn and open.close == "agent";
+				return open and open.seat == seat and open.turn == turn + late() and open.close == "agent";
 			end
 			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
@@ -353,14 +361,15 @@ do
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
 				if kind == "state" and port.closing(payload.turn) then return; end
+				local turn = (tonumber(payload.turn) or 0) + late();
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
 					-- Another seat's receipt cannot confirm a retry. Wait for
 					-- each missed rival to dispatch on a later turn.
 					local state = X.CivvisRivalsEngine;
 					if state == "ready" or state == "missed turn" then
-						for id, turn in pairs(missed) do
-							if (seat == id and payload.turn > turn) or not Players[id]:IsAlive() then
+						for id, since in pairs(missed) do
+							if (seat == id and turn > since) or not Players[id]:IsAlive() then
 								missed[id] = nil;
 							end
 						end
@@ -369,7 +378,7 @@ do
 					-- Counts from the dispatcher, not the board, plan or order details.
 					pcall(function()
 						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d queued=%d\n",
-							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
+							seat, turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
 					end);
 				elseif kind == "strike_reserve_released" and w.plan and type(payload.rows) == "number" then
 					-- A reserve whose target disappeared leaves the queue
@@ -383,7 +392,7 @@ do
 					-- replan drains only watches. A rollover can arrive late.
 					pcall(function()
 						Automation.Log(string.format("CIVVIS_SOLO queue seat=%d turn=%d queued=%d applied=%d refused=%d released=%d\n",
-							seat, payload.turn, payload.queued, payload.applied, payload.refused,
+							seat, turn, payload.queued, payload.applied, payload.refused,
 							w.releaseTurn == payload.turn and w.released or 0));
 					end);
 				end
@@ -395,7 +404,7 @@ do
 				local open = X.CivvisSoloOpen;
 				local frame = payload.frame or 0;
 				if not started or not w.plan or not open or open.seat ~= seat
-						or open.turn ~= payload.turn or open.close or pending
+						or open.turn ~= turn or open.close or pending
 						or (w.answer and (w.answer.turn > payload.turn
 							or (w.answer.turn == payload.turn and w.answer.frame >= frame))) then
 					fail(seat, "unexpected board");
@@ -410,9 +419,9 @@ do
 				if w.government then w.seen[w.government] = true; end
 				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
 				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"%s","format":"tsv"}',
-					seat, open.turn, frame, w.plan);
+					seat, payload.turn, frame, w.plan);
 				w.events[0], w.events[#w.events + 1] = head, "";
-				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
+				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
 			end
@@ -421,7 +430,7 @@ do
 			-- fast computer. Counted in checkpoints and not by the clock, so
 			-- a game plays the same on every computer.
 			function port.costly(turn)
-				return quickTurns and w.turn == turn and w.spent * seats > 75000;
+				return quickTurns and w.turn == turn + late() and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;

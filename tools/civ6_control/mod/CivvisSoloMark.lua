@@ -1014,8 +1014,11 @@ local function announce(list, lineup, agents)
 		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
+		-- As the seats count it: from the start of the game (CivvisSoloSeat.lua).
+		local start = GameConfiguration.GetStartTurn and tonumber(GameConfiguration.GetStartTurn()) or 1;
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag),
+			Game.GetCurrentGameTurn() - math.max(1, start) + 1,
 			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 		if #list == 0 then return; end
