@@ -233,6 +233,24 @@ impl<'a> Readings<'a> {
                 println!("CITY {} {} {} {} {} {}", hx_seed(), game.turn, c.owner, c.id, c.pos.0, c.pos.1);
             }
         }
+        if std::env::var_os("HX_WASTE").is_some() && game.turn % 25 == 0 {
+            HX_LINES.with_borrow_mut(|lines| {
+                for &seat in &self.seating.majors {
+                    let mut kinds = std::collections::BTreeMap::<String, f64>::new();
+                    let mut made = 0.0;
+                    for c in game.cities.values().filter(|c| c.owner == seat) {
+                        made += game.city_yields(c.id).production;
+                        for (key, value) in &c.production_progress {
+                            let kind = key.split(':').next().unwrap_or("?").to_string();
+                            *kinds.entry(kind).or_default() += *value;
+                        }
+                    }
+                    let count = |name: &str| game.players[seat].counters.get(name).copied().unwrap_or(0);
+                    lines.push(format!("W {} {seat} {made:.0} {} {} {kinds:.0?} F {:.0} {} G {:.0}", game.turn, count("hx_wonders_lost"),
+                        count("hx_wonder_lost"), game.players[seat].faith, game.players[seat].religion.is_some(), game.players[seat].gold));
+                }
+            });
+        }
         if std::env::var_os("HX_BLD").is_some() && game.turn <= 140 {
             HX_LINES.with_borrow_mut(|lines| {
                 for &seat in &self.seating.majors {

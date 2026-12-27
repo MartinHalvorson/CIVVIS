@@ -15526,6 +15526,8 @@ impl AdvancedAi {
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
+                || (crate::ai::hx("HX_IDLE", pid).is_some()
+                    && self.active_victory_target(g) != Some(VictoryTarget::Religion))
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
                     && !g.victory_conditions.religious));
         let age_deadline = self.age_closing_deadline(g, pid);

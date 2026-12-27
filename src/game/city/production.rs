@@ -413,11 +413,15 @@ impl Game {
         let city = self.cities.get_mut(&cid).unwrap();
         let leftover = Self::leftover_production(city);
         city.queue.remove(0);
+        let hx_lost = ((city.production - leftover) / 2.0) as i64;
         city.leftover_production = leftover + (city.production - leftover) / 2.0;
         city.production = city.leftover_production;
         if let Some(next) = city.queue.first().cloned() {
             city.production += Self::take_saved_item_progress(city, &next);
         }
+        let owner = city.owner;
+        *self.players[owner].counters.entry("hx_wonder_lost".into()).or_insert(0) += hx_lost;
+        *self.players[owner].counters.entry("hx_wonders_lost".into()).or_insert(0) += 1;
     }
 
     /// Whether a pillage leaves `item` what it needs in `city`: the district it is
