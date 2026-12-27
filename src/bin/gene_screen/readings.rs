@@ -293,6 +293,9 @@ impl<'a> Readings<'a> {
         let readings = std::mem::take(&mut self.seats[seat]);
         row.starting_land = readings.starting_land;
         row.trajectory = readings.trajectory;
+        if seat == 0 {
+            row.scratch = AdvancedAi::hx_lines();
+        }
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;

@@ -88,7 +88,74 @@ const CRUSADE_MAJORS: usize = 4;
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
+std::thread_local! {
+    static TRUE_SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static MOVED: std::cell::RefCell<std::collections::BTreeSet<usize>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
 impl AdvancedAi {
+    pub fn hx_true_seed(seed: u64) {
+        TRUE_SEED.set(seed);
+        LINES.take();
+        MOVED.take();
+    }
+
+    pub fn hx_lines() -> Vec<String> {
+        LINES.take()
+    }
+
+    /// SCRATCH HX_RSW=1: at turn 60, 80 or 100 half the seats move to a race drawn at
+    /// random from the open ones and stay in it. True once a seat has moved.
+    fn random_switch(&mut self, g: &Game, pid: usize) -> bool {
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("HX_RSW").is_some()) || self.plays_industry_first {
+            return false;
+        }
+        if MOVED.with_borrow(|m| m.contains(&pid)) {
+            return true;
+        }
+        let mut x = TRUE_SEED.get().wrapping_mul(64).wrapping_add(pid as u64);
+        let mut draw = |n: u64| {
+            x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = x;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (z ^ (z >> 31)) % n
+        };
+        let turn = [60, 80, 100][draw(3) as usize];
+        let moves = draw(2) == 0;
+        let which = draw(12) as usize;
+        if g.turn != turn {
+            return false;
+        }
+        let rules = &g.victory_conditions;
+        let us = &g.players[pid];
+        let mut lanes = Vec::new();
+        if rules.culture { lanes.push(Culture); }
+        if rules.science { lanes.push(Science); }
+        if rules.diplomatic { lanes.push(Diplomacy); }
+        if rules.religious && us.religion.is_some() { lanes.push(Religion); }
+        let lane = lanes[which % lanes.len()];
+        let count = |name: &str| g.cities.values().filter(|c| c.owner == pid && c.districts.keys().any(|d| d.as_str() == name)).count();
+        let best = g.players.iter().filter(|p| p.id != pid && p.alive && p.is_major()).map(|p| p.dvp).max().unwrap_or(0);
+        let standing = Self::science_standing(g, pid);
+        let line = format!(
+            "R {} {pid} {} {} n{} dvp {} {} favor {:.0} cam {} the {} com {} ind {} har {} holy {} sci {:.0} {:.0} con {} rel {}",
+            g.turn, self.victory_target.map_or("none", |t| t.as_str()), if moves { lane.as_str() } else { "stay" }, lanes.len(),
+            us.dvp, best, us.diplomatic_favor, count("campus"), count("theater_square"), count("commercial_hub"), count("industrial_zone"),
+            count("harbor"), count("holy_site"), standing.own_science, standing.best_rival_science,
+            u8::from(Self::religion_is_contested(g, pid)), u8::from(us.religion.is_some()),
+        );
+        LINES.with_borrow_mut(|l| if !l.contains(&line) { l.push(line) });
+        if moves {
+            MOVED.with_borrow_mut(|m| m.insert(pid));
+            self.retarget(lane);
+        }
+        moves
+    }
+
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
     /// opening. Never redirect an enabled assignment or a counter-campaign.
@@ -97,6 +164,9 @@ impl AdvancedAi {
             || !self.victory_planning
             || self.forced_target_player.is_some()
         {
+            return;
+        }
+        if self.random_switch(g, pid) {
             return;
         }
         if self.victory_target.is_some() {

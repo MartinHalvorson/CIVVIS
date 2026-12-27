@@ -28,6 +28,7 @@ pub(super) fn play_game_with_target(
     genomes: &[Vec<bool>],
     change: Option<&replay::Target>,
 ) -> Vec<Row> {
+    AdvancedAi::hx_true_seed(seed);
     let started = Instant::now();
     let cpu_started = thread_cpu_seconds();
     let table = Table::new(profile, genes, game, seed, genomes, change);

@@ -1949,6 +1949,8 @@ impl TraceSample {
 /// `--analyze`. A game yields one row per major seat.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 struct Row {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scratch: Vec<String>,
     #[serde(default)]
     player_target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3779,6 +3781,7 @@ fn row_for_seat(
             .unwrap_or(0)
     };
     Row {
+            scratch: Vec::new(),
         player_target: String::new(),
         victory_portfolio: None,
         trajectory: Vec::new(),
@@ -8566,6 +8569,12 @@ fn main() {
         flags::usage();
     }
     flags::check(&args).unwrap_or_else(|why| refuse(why));
+    if let Some(at) = args.iter().position(|arg| arg == "--hx") {
+        for pair in args[at + 1].split(',') {
+            let (name, value) = pair.split_once('=').expect("--hx NAME=VALUE,...");
+            std::env::set_var(name, value);
+        }
+    }
     let run = Run::from_args(&args);
     let replay_game = replay::asked(&args).then(|| {
         replay::index(&args, run.games)
@@ -9005,6 +9014,7 @@ mod tests {
 
     fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
         Row {
+            scratch: Vec::new(),
             player_target: String::new(),
             victory_portfolio: None,
             trajectory: Vec::new(),
