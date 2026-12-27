@@ -616,3 +616,48 @@ fn victory_planning_avoids_outmatched_field_battles_without_blocking_siege_salli
         .is_empty());
     assert_eq!(legacy_w, own);
 }
+
+#[test]
+fn a_land_raider_cannot_disarm_the_alarm_about_a_fleet() {
+    let (mut g, city, _) = board(14);
+    g.at_war.insert((0, 1));
+    let home = g.cities[&city].pos;
+    let ring = g.nbrs(home);
+    g.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    g.spawn_unit("swordsman", 0, ring[1]);
+    let ai = with(AdvancedAi::enable_napoleon_marches_to_meet_it);
+    let galley = g.spawn_test_unit("galley", 1, ring[0]);
+    assert!(g.attack_reach(galley).contains(&home));
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.spawn_unit("scout", 1, ring[2]);
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(galley);
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
+}
+
+#[test]
+fn the_ship_must_be_able_to_strike_this_city() {
+    let (mut g, city, _) = board(14);
+    g.at_war.insert((0, 1));
+    let home = g.cities[&city].pos;
+    let ring = g.nbrs(home);
+    let lake = g
+        .nbrs(ring[0])
+        .into_iter()
+        .find(|p| g.wdist(home, *p) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&lake).unwrap().terrain = crate::name!("coast");
+    g.spawn_unit("swordsman", 0, ring[0]);
+    g.spawn_unit("scout", 1, ring[1]);
+    let ai = with(AdvancedAi::enable_napoleon_marches_to_meet_it);
+    let galley = g.spawn_test_unit("galley", 1, lake);
+    assert!(!g.attack_reach(galley).contains(&home));
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(galley);
+    let frigate = g.spawn_test_unit("frigate", 1, lake);
+    assert!(g.attack_reach(frigate).contains(&home));
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(frigate);
+    g.spawn_test_unit("frigate", 0, lake);
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
+}

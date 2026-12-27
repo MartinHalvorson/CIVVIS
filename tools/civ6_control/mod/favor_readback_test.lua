@@ -5,10 +5,13 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local entries = assert(source:match("(\n\t\tdvp = .-)\n\t\t%-%- The World Congress standing"))
 local points = assert(source:match("(function CivvisK%.diplomaticPoints%(player%).-\nend)"))
-local function snapshot(player)
+local function snapshot(player, menu, frame, eventKind)
  local chunk = assert(loadstring(points .. "\nreturn {" .. entries .. "\n}"))
  setfenv(chunk, setmetatable({
   CivvisK = {},
+  cfg = { CivvisDecides = menu ~= nil },
+  CivvisCongressAvailable = menu,
+  pid = 2, turn = 80, frame = frame, eventKind = eventKind,
   player = player,
   try = function(fn, fallback)
    local ok, value = pcall(fn)
@@ -35,6 +38,18 @@ local row = snapshot({ GetFavor = function() return 0 end })
 assert(row.favor == 0 and row.favor_per_turn == nil and row.favor_sources == nil,
  "an unavailable API is unknown, never a synthetic zero rate")
 assert(row.dvp == nil)
+local reads = 0
+local function menu(pid, turn)
+ reads = reads + 1
+ assert(pid == 2 and turn == 80)
+ return 30
+end
+assert(snapshot(player(0), menu).request_aid_cost == 30)
+assert(snapshot(player(0), menu, 1).request_aid_cost == nil)
+assert(snapshot(player(0), menu, nil, "action_transition_before").request_aid_cost == nil)
+assert(reads == 1, "read the current offer only on the opening board")
+local unknown = snapshot(player(-1), function() error("Congress unavailable") end)
+assert(unknown.request_aid_cost == nil and unknown.favor == 227 and unknown.favor_per_turn == -1)
 local stats = { GetDiplomaticVictoryPoints = function() return 4 end }
 assert(snapshot({ GetStats = function() return stats end }).dvp == 4)
 local p = player(-17, "unused")

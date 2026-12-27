@@ -9775,5 +9775,57 @@ class AuditTests(unittest.TestCase):
             f"unmanaged mutating CIVVIS launch agents remain installed: {agents / 'com.civvis.autosync.plist'}"])
 
 
+class ADocumentShipRebuildsIsNobodysToAgreeOn(unittest.TestCase):
+    """Two pull requests that change the same lines of a generated document
+    have nothing to agree on: `ship` rebuilds it from the merged sources for
+    whichever merges second (`settle_merge_conflict`). On 2026-12-26 one ship
+    of a new rule was refused until it had left a note on four pull requests,
+    each saying there was nothing to do by hand."""
+
+    branch = "agent/render-win-02/codex-47/government-cleanup-20260723T210500Z-a31f"
+    TABLE = "docs/GENE_RANKING_EVIDENCE.md"
+
+    def judged(self, mine, theirs, *, draft=False):
+        advisories = []
+        errors = collab.validate_pr(
+            pr(self.branch, body(paths=", ".join(f"`{path}`" for path in mine)), draft=draft),
+            files=list(mine),
+            commit_subjects=[],
+            other_files={5: set(theirs)},
+            advisories=advisories,
+        )
+        return errors, advisories
+
+    def test_two_new_rules_ship_without_a_note(self):
+        errors, advisories = self.judged([self.TABLE], [self.TABLE])
+        self.assertEqual(errors, [])
+        self.assertTrue(any("PR #5" in note and "rebuilds" in note for note in advisories), advisories)
+
+    def test_every_document_ship_rebuilds_and_no_other_file(self):
+        for path in collab.REGENERATED_ON_MERGE:
+            with self.subTest(path=path):
+                self.assertEqual(self.judged([path], [path])[0], [])
+        # What the generators read is a source, a set of names is a decision,
+        # and neither is settled without its author.
+        for path in ("docs/gene_ledger.json", "src/ai/advanced/genes.rs", *collab.MERGED_AS_NAME_SETS):
+            with self.subTest(path=path):
+                errors, _ = self.judged([path], [path])
+                self.assertTrue(any("collide with PR #5" in error for error in errors), errors)
+
+    def test_a_source_beside_it_is_still_refused_and_named_alone(self):
+        errors, _ = self.judged([self.TABLE, "src/ai/advanced/genes.rs"], [self.TABLE, "src/ai/advanced/genes.rs"])
+        refusal = [error for error in errors if "collide with PR #5" in error]
+        self.assertEqual(len(refusal), 1, errors)
+        self.assertIn("src/ai/advanced/genes.rs", refusal[0])
+        self.assertNotIn(self.TABLE, refusal[0])
+
+    def test_what_is_dropped_is_what_a_conflict_is_settled_in(self):
+        """The list is the one `settle_merge_conflict` regenerates from, so a
+        document cannot be let through here and left to its author there."""
+        self.assertEqual(
+            collab.drop_rebuilt_by_ship([*collab.REGENERATED_ON_MERGE, "src/game.rs"]), ["src/game.rs"])
+        self.assertIn(self.TABLE, collab.REGENERATED_ON_MERGE)
+
+
 if __name__ == "__main__":
     unittest.main()

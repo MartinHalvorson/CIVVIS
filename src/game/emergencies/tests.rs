@@ -771,6 +771,30 @@ fn a_request_waits_until_somebody_pays_to_call_a_session() {
     assert_eq!(open(&game, 1), [ids[1]]);
 }
 
+#[test]
+fn the_live_seat_can_ask_only_for_its_own_disaster_aid() {
+    let mut game = two_ask_for_aid();
+    game.congress_host_joiners.insert(0);
+    game.players[0].diplomatic_favor = SPECIAL_SESSION_FAVOR - 1.0;
+    assert!(game.requests_open_to(0).is_empty());
+    game.players[0].diplomatic_favor += 1.0;
+    let available = game.requests_open_to(0);
+    assert_eq!(available.len(), 1);
+    assert_eq!(available[0].target, 0);
+    let request = available[0].id;
+    let disaster = &mut game.pending_emergencies[0];
+    assert_eq!(disaster.id, request);
+    disaster.kind = "send_military_aid".into();
+    assert!(game.requests_open_to(0).is_empty());
+    game.pending_emergencies[0].kind = "send_aid".into();
+    game.do_call_special_session(0, request).unwrap();
+    assert_eq!(game.players[0].diplomatic_favor, 0.0);
+    assert_eq!(game.pending_emergencies[0].called_by, Some(0));
+    game.players[0].diplomatic_favor = SPECIAL_SESSION_FAVOR;
+    assert!(game.do_call_special_session(0, request).is_err());
+    assert_eq!(game.players[0].diplomatic_favor, SPECIAL_SESSION_FAVOR);
+}
+
 /// 435 live games held 714 hostile Emergencies, and our seat voted on none.
 #[test]
 fn a_seat_that_plays_as_the_live_one_votes_on_aid_alone() {

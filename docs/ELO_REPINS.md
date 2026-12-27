@@ -4107,3 +4107,16 @@ The engine before this change measures **17,518 decisions /
 `0xd7c5_71c2_2faa_951b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v156 (2026-12-26) — camps, volcanoes, storms and antiquity sites follow the shipped library
+
+A Barbarian camp rises where nobody at all is looking, volcanoes wake sooner while the world is
+short of them, a storm strikes half as often on its last turn, and Antiquity Sites and Shipwrecks
+lie where the library puts them, each at its own civic. A visitor listed them (#10766). The rules
+are in `FIDELITY.md`.
+
+The engine before this change measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The corrected engine measures **16,687 decisions /
+`0xce24_e101_7c56_1862`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
