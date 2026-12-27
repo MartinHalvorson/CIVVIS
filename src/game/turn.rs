@@ -895,6 +895,7 @@ impl Game {
                 city.leftover_production = city.production;
             }
         }
+        self.leave_a_held_site(cid);
         let completion_ready = {
             let city = &self.cities[&cid];
             match city.queue.first() {

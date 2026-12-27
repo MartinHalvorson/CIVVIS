@@ -1,6 +1,7 @@
 """Ahead-of-time compilation of the in-memory CIVVIS decision module to Lua 5.1."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 from itertools import pairwise
 import re
@@ -69,10 +70,15 @@ def _literal(data: bytes) -> str:
 # little-endian words holding small numbers. Give each a printable two-byte
 # spelling. A literal tilde has its own entry so even a string of codes is
 # unambiguous. Keep the table and the encoder on the same list of bytes.
-_RUN = re.compile(rb"\x00{2,63}|\xff{2,17}|[\x01-\x0f]\x00{3}|~")
-_BLOCKS = ([bytes(n) for n in range(2, 64)] + [b"\xff" * n for n in range(2, 18)]
-           + [bytes([n, 0, 0, 0]) for n in range(1, 16)] + [b"~"])
-_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, range(33, 127), strict=True)}
+# Reserve long runs first. Most other runs fit in 32 zero bytes or eight
+# 0xff bytes, leaving space for four-byte integers through 51. Skip both
+# characters that need escaping even in the most common codes.
+_RUN = re.compile(rb"\xff{64}|\xff{16}|\x00{64}|\x00{2,32}|\xff{2,8}|[\x01-\x33]\x00{3}|~")
+_BLOCKS = ([b"\xff" * 64, b"\xff" * 16, bytes(64)]
+           + [bytes(n) for n in range(2, 33)] + [b"\xff" * n for n in range(2, 9)]
+           + [n.to_bytes(4, "little") for n in range(1, 52)] + [b"~"])
+_CODES = [c for c in range(32, 127) if c not in b'"\\']
+_PACK = {block: b"~" + bytes([c]) for block, c in zip(_BLOCKS, _CODES, strict=True)}
 
 
 def _image(m: Module):
@@ -187,9 +193,8 @@ def _links(m: Module):
         yield f"D.link({start},{{{','.join(run)}}})\n"
 
 
-def _chunks(m: Module):
+def _functions(m: Module):
     own = natives(m)
-    yield from _image(m)
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -213,6 +218,29 @@ def _chunks(m: Module):
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
         if i in own:
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
+
+
+_FUNCTION = re.compile(r"\bF\[(\d+)\]")
+
+
+def _chunks(m: Module):
+    yield from _image(m)
+    if len(m.code) <= 10:
+        yield from _functions(m)
+    else:
+        # Give the most frequent direct calls the shortest private slots.
+        # Keep zero out of the hot set (Lua arrays start at one), and leave
+        # the loader's exports and the indirect call table at their Wasm IDs.
+        fixed = set(m.exports.values()) | set(m.table.values())
+        slots = [i for i in range(1, len(m.code)) if i not in fixed]
+        parts = list(_functions(m))
+        uses = Counter(int(i) for part in parts for i in _FUNCTION.findall(part))
+        ranked = sorted(slots, key=uses.get, reverse=True)
+        names = {str(i): f"F[{slot}]" for i, slot in zip(ranked, slots) if i != slot}
+        # Rewrite definitions, aliases, wrappers and calls together, before
+        # template sharing can turn a function number into a parameter.
+        for part in parts:
+            yield _FUNCTION.sub(lambda m: names.get(m[1], m[0]), part)
     # Finalize aliases and native wrappers before resolving any indirect call.
     yield from _links(m)
 
