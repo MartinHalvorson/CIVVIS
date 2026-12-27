@@ -239,6 +239,18 @@ pub(crate) fn translate_with_pos(
             let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));
             seat("religion", format!("{follower},{founder}"))
         }
+        // CIVVIS pays for a Merchant and upgrades the Industry in one action.
+        // Recruitment is a separate step in Civ VI. Carry the site with the
+        // recruit, even though the simulated map already has the Corporation.
+        Action::FoundCorporation { pos } => {
+            super::corporation::enabled(state).then_some(())?;
+            order(
+                "gp_recruit",
+                None,
+                civ6_great_person_class("merchant"),
+                Some(plot(*pos)),
+            )
+        }
         // The mod finds which person the class offers now.
         Action::RecruitGreatPerson { kind } => seat("gp_recruit", civ6_great_person_class(kind)),
         Action::PatronizeGreatPerson { kind, currency } if currency == "faith" => {
@@ -353,9 +365,9 @@ pub(crate) fn translate_with_pos(
         // The caller folds every policy change into one order for the deck.
         | Action::SlotPolicy { .. }
         | Action::UnslotPolicy { .. }
-        // Game modes the live seat does not play, and CIVVIS's own Future Era.
+        // CivvisK.leadSociety spends the host's Governor Title before planning.
         | Action::ChooseSecretSociety { .. }
-        | Action::FoundCorporation { .. }
+        // CIVVIS's own Future Era.
         | Action::AimMassDriver { .. }
         | Action::MassDriverStrike { .. }
         // Orders the host has and the bridge does not send yet.

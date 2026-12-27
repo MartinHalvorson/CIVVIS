@@ -21,8 +21,6 @@ enum LeaderProduction {
     Hardrada,
     /// Hojo Tokimune: +100% toward Encampments, Holy Sites and Theater Squares.
     Hojo,
-    /// Dido: +50% toward districts in the city with the Government Plaza.
-    Dido,
     /// Iteru: +15% toward districts on a river. (Wonders: `item_prod_mult`.)
     Egypt,
     /// Treasure Fleet: +25% toward districts off the Capital's continent.
@@ -45,7 +43,6 @@ impl LeaderProduction {
             "Nubia" => Self::Nubia,
             "Norway" => Self::Hardrada,
             "Japan" => Self::Hojo,
-            "Phoenicia" => Self::Dido,
             "Egypt" => Self::Egypt,
             "Spain" => Self::Spain,
             "Hungary" => Self::Hungary,
@@ -62,7 +59,6 @@ impl LeaderProduction {
         match self {
             Self::Hardrada => Some("LEADER_HARDRADA"),
             Self::Hojo => Some("LEADER_HOJO"),
-            Self::Dido => Some("LEADER_DIDO"),
             _ => None,
         }
     }
@@ -72,6 +68,28 @@ impl Game {
     /// Whether `at` lies across a river from the city's center, beside it.
     fn across_the_river(&self, city: &City, at: Pos) -> bool {
         self.wdist(city.pos, at) == 1 && self.crosses_river(city.pos, at)
+    }
+
+    /// Dido's `PRODUCTION_GOVERNMENT_DISTRICT`: +50% toward any district in the city
+    /// with the Government Plaza. Part of the city's own Production
+    /// ([`Game::order_production_pct`]).
+    pub(super) fn government_plaza_district_pct(&self, city: &City) -> f64 {
+        let pid = city.owner;
+        let hers = self.players[pid].is_major()
+            && self.owns_civ_unique(pid, "Phoenicia")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_DIDO")
+            && city
+                .districts
+                .keys()
+                .any(|placed| self.district_is_family(*placed, crate::name!("government_plaza")));
+        if hers {
+            50.0
+        } else {
+            0.0
+        }
     }
 
     /// The percentage `pid`'s civilization and leader add toward `item` in
@@ -123,13 +141,6 @@ impl Game {
                     } else {
                         0.0
                     }
-                }
-                LeaderProduction::Dido
-                    if city.districts.keys().any(|placed| {
-                        self.district_is_family(*placed, crate::name!("government_plaza"))
-                    }) =>
-                {
-                    50.0
                 }
                 LeaderProduction::Egypt
                     if self.map.get(*pos).is_some_and(|tile| tile.has_river()) =>

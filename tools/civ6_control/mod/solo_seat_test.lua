@@ -217,6 +217,7 @@ local function game(refuse, set, X0)
 					if set and set.liveRules ~= nil then return set.liveRules end
 					return
 				end
+				if key == "RULESET" then return set and set.rules or "RULESET_EXPANSION_2" end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
 					if value ~= nil then return value end
@@ -1812,8 +1813,11 @@ do
 	local _, rosters = table.concat(late.log):gsub('"kind":"solo_alive"', "")
 	assert(games == 1 and rosters == 3 and original == late.X.CivvisSoloSeats)
 end
-g = game(0, { age = 1, lineup = "firaxis" }); fire(g.hooks.loaded); g.open(0); g.close(0)
-assert(g.slot[1] == 1, "the original AI's game is left alone")
+for _, left in ipairs({ { age = 1, lineup = "firaxis" }, { age = 1, lineup = "site", rules = "RULESET_SCENARIO_POLAND" },
+		{ age = 1, lineup = "mixed", rules = "RULESET_TUTORIAL" } }) do
+	g = game(0, left); fire(g.hooks.loaded); g.open(0); g.close(0)
+	assert(g.slot[1] == 1 and g.hidden == nil, "the original AI's game, a scenario and the tutorial are left alone")
+end
 
 -- Without the program nothing is marked, whether it was never there, came after the
 -- game loaded, or went away: Civ VI and the mod's own AI play on.
@@ -2016,10 +2020,13 @@ assert(same.CivvisHandicapReports == nil)
 -- In Single Player, load the agent for a full seat or a seat whose roster
 -- details have yet to arrive. The game mode is already known.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
-local multi, lineup = false, "mixed"
+local multi, lineup, rules = false, "mixed", "RULESET_EXPANSION_2"
 local asked = setmetatable({ CivilizationLevelTypes = { CIVILIZATION_LEVEL_FULL_CIV = 1 },
 	GameConfiguration = { IsAnyMultiplayer = function() return multi end,
-		GetValue = function(key) assert(key == "CIVVIS_LINEUP"); return lineup end },
+		GetValue = function(key)
+			if key == "RULESET" then return rules end
+			assert(key == "CIVVIS_LINEUP"); return lineup
+		end },
 	PlayerConfigurations = setmetatable({}, { __index = function(_, seat)
 		return seats[seat] and { IsParticipant = function() return seats[seat][1] end,
 			GetCivilizationLevelTypeID = function() return seats[seat][2] end } or nil end }) },
@@ -2038,6 +2045,13 @@ lineup = "split"
 assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
 lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
+for set, ours in pairs({ none = true, RULESET_STANDARD = true, RULESET_EXPANSION_1 = true, RULESET_TUTORIAL = false,
+		RULESET_SCENARIO_VIKINGS = false, RULESET_OF_A_MOD = false }) do
+	for _, picked in ipairs({ "site", "split" }) do
+		rules, lineup = set ~= "none" and set or nil, picked
+		assert(asked.CivvisSoloLineup() == (ours and picked or "firaxis") and asked.CivvisSoloSeated(1) == ours, set)
+	end
+end
 -- The Workshop can find an old app database while the current control
 -- seat is playing. Even the first probe must leave its orders alias free.
 local function heartbeat(age, missing, windows)

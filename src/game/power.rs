@@ -26,6 +26,10 @@ pub(crate) fn terrestrial_laser_key(city: u32) -> String {
     format!("terrestrial_laser:{city}")
 }
 
+/// The counter that names the city a player's Exoplanet Expedition left from,
+/// on that player's `counters`. See `Game::expedition_light_year`.
+pub(crate) const EXPEDITION_CITY: &str = "expedition_city";
+
 /// One plant that burns fuel, on the turn its owner's cities are powered.
 struct FuelPlant {
     city: u32,

@@ -35,7 +35,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules")}
+                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -137,6 +137,9 @@ class _LuaCases(worker.Instance):
 
     def record(self, events: Path, agents: list[str], stream) -> dict:
         self.stream = stream
+        # Solo constructs the engine for the board's seat. The genome
+        # request preceding each replay has a placeholder seat of zero.
+        self.seat = next(worker.frames(events, 1))[0]["seat"]
         self.genomes = []
         self.turns = []
         self.frames = Counter()
@@ -149,7 +152,7 @@ class _LuaCases(worker.Instance):
 
     def reset(self):
         super().reset()
-        self.stream.write(b"reset 0 0\n")
+        self.stream.write(f"reset {self.seat} 0\n".encode())
 
     def ask(self, header: dict, events: bytes = b"") -> bytes:
         expected = super().ask(header, events)
@@ -296,8 +299,12 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
     genomes = {}
     if require_live:
         groups.append(("live_replay", sorted(set(solo.planner_lanes().values()))))
+    rival_replan = False
     for event in EVENTS:
         stamps = [h for h, _ in worker.frames(event, 0)]
+        # Single Player normally reserves seat zero for the human.
+        rival_replan |= any(a["seat"] == b["seat"] > 0 and a["turn"] == b["turn"] and a["frame"] == 0 < b["frame"]
+                            for a, b in zip(stamps, stamps[1:]))
         frames, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
         for key, names in groups:
             stats = report.get(key, {}).get(event.name, {})
@@ -315,6 +322,9 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
                 if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
                     raise ValueError(f"invalid battle actions for {name} on {event.name}")
                 worker.require_battle(event.name, name, set(actions))
+
+    if not rival_replan:
+        raise ValueError("missing planner replan on a nonzero seat")
 
     # A common fallback in every worker can pass cross-build comparison.
     # Two plans may agree on any one board. Require a witness somewhere in
