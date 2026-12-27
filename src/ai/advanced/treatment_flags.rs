@@ -590,6 +590,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `non-religious-preserves-faith-bank`: preserve saved
+        /// Faith on non-Religious seats when no rival threatens Religious
+        /// Victory; see `advanced/non_religious_preserves_faith_bank.rs`.
+        non_religious_preserves_faith_bank => enable_non_religious_preserves_faith_bank, disable_non_religious_preserves_faith_bank;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
