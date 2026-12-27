@@ -8974,6 +8974,9 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
+    /// The race whoever dealt this table told the seat to open on
+    /// ([`AdvancedAi::take_a_race_beside`]).
+    table_dealt_the_opening: Option<VictoryTarget>,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.

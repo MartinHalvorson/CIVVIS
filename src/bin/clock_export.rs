@@ -40,11 +40,16 @@
 //!   difficulty. Give `--roster FILE` with one table per seed, in seat order.
 //!   The two seats of `--players 2 --start-seed 42 --games 1` could play
 //!   `{"agents":{"a":"jack@science","b":"jack@culture"},"tables":{"42":["a","b"]}}`.
-//!   Names accept the same switches as `strategies::build_named`. The same
+//!   Names accept the same switches as `strategies::build_named`. An agent can
+//!   also be `{"name":"jack","level":4,"live":true,"opens":"science",
+//!   "one_faith":true}`: with the bonuses of that level (4 is Deity's), by the
+//!   rules of a live seat (`AdvancedAi::set_keeps_its_assignment`), and told what
+//!   the table says to it (`AdvancedAi::take_a_race_beside`). One with
+//!   `"person":true` sits in a person's chair and stands in for them. The same
 //!   file works across runner slices via `tools/hosted_games.py play --program
 //!   clock_export`. Keep it alongside the results, which name the seat keys.
 use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
-use civvis::ai::{AdvancedAi, Ai, BasicAi};
+use civvis::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
@@ -58,14 +63,67 @@ use std::sync::Mutex;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Roster {
-    agents: BTreeMap<String, String>,
+    agents: BTreeMap<String, Agent>,
     tables: BTreeMap<u64, Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Agent {
+    Named(String),
+    Dealt(Dealt),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dealt {
+    name: String,
+    #[serde(default)]
+    level: usize,
+    #[serde(default)]
+    person: bool,
+    #[serde(default)]
+    live: bool,
+    opens: Option<String>,
+    #[serde(default)]
+    one_faith: bool,
+}
+
+impl Agent {
+    fn level(&self) -> usize {
+        match self {
+            Agent::Named(_) => 0,
+            Agent::Dealt(dealt) => dealt.level,
+        }
+    }
+
+    fn is_person(&self) -> bool {
+        matches!(self, Agent::Dealt(dealt) if dealt.person)
+    }
+
+    fn build(&self) -> Result<Box<dyn Ai + Send>, String> {
+        let dealt = match self {
+            Agent::Named(name) => return Ok(civvis::strategies::build_named(name)?.0),
+            Agent::Dealt(dealt) => dealt,
+        };
+        let (mut ai, _) = civvis::strategies::planner_named(&dealt.name)?;
+        if dealt.live {
+            ai.set_keeps_its_assignment();
+        }
+        let opens = dealt
+            .opens
+            .as_deref()
+            .map(str::parse::<VictoryTarget>)
+            .transpose()?;
+        ai.take_a_race_beside(opens, dealt.one_faith);
+        Ok(Box::new(ai))
+    }
 }
 
 impl Roster {
     fn check(&self, first: u64, games: usize, players: usize) -> Result<(), String> {
-        for (label, name) in &self.agents {
-            let (ai, _) = civvis::strategies::build_named(name)?;
+        for (label, agent) in &self.agents {
+            let ai = agent.build()?;
             if !ai.uses_player_observation() {
                 return Err(format!("{label} does not use player observation"));
             }
@@ -265,9 +323,18 @@ fn main() {
                 },
                 size.default_city_states,
             );
-            if roster.is_some() {
+            if let Some(plan) = &roster {
                 options.handicap_exempt = (0..players).collect();
                 options.barbarian_difficulty.clone_from(&difficulty);
+                for (seat, label) in plan.tables[&seed].iter().enumerate() {
+                    let agent = &plan.agents[label];
+                    if agent.level() > 0 {
+                        options.seat_cheat_levels.insert(seat, agent.level());
+                    }
+                    if agent.is_person() {
+                        options.human_seats.insert(seat);
+                    }
+                }
             }
             let game = Game::new_with(GameOptions {
                 start_era,
@@ -310,10 +377,10 @@ fn main() {
                 let labels = &plan.tables[&seed];
                 assert_eq!(seats.len(), labels.len());
                 for (seat, label) in seats.into_iter().zip(labels) {
-                    assert!(game.is_handicap_exempt(seat) && game.ai_handicap_spec(seat).is_none());
-                    ais[seat] = civvis::strategies::build_named(&plan.agents[label])
-                        .expect("checked strategy")
-                        .0;
+                    let agent = &plan.agents[label];
+                    assert!(game.is_handicap_exempt(seat));
+                    assert_eq!(game.ai_handicap_spec(seat).is_some(), agent.level() > 0);
+                    ais[seat] = agent.build().expect("checked strategy");
                 }
             } else {
                 let table = civvis::strategies::table(seats.len(), game.seed);
@@ -521,7 +588,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::Roster;
+    use super::{Agent, Roster};
 
     fn deal() -> Roster {
         serde_json::from_str(
@@ -548,7 +615,36 @@ mod tests {
         let mut plan = deal();
         plan.tables.get_mut(&43).unwrap()[0] = "other".to_string();
         assert!(plan.check(42, 2, 2).is_err());
-        plan.agents.insert("other".into(), "unknown-player".into());
+        let unknown = Agent::Named("unknown-player".into());
+        plan.agents.insert("other".into(), unknown);
         assert!(plan.check(42, 2, 2).is_err());
+    }
+
+    #[test]
+    fn an_agent_takes_a_level_and_what_its_table_says_to_it() {
+        let plan: Roster = serde_json::from_str(
+            r#"{
+                "agents":{
+                    "plain":"jack",
+                    "deity":{"name":"jack","level":4,"live":true,"opens":"science","one_faith":true},
+                    "guest":{"name":"jack@culture","person":true}
+                },
+                "tables":{"7":["plain","deity","guest"]}
+            }"#,
+        )
+        .unwrap();
+        plan.check(7, 1, 3).unwrap();
+        assert_eq!(plan.agents["plain"].level(), 0);
+        assert_eq!(plan.agents["deity"].level(), 4);
+        let guests: Vec<_> = plan.agents.values().map(Agent::is_person).collect();
+        assert_eq!(guests, [false, true, false]);
+        for wrong in [
+            r#"{"name":"jack","opens":"fishing"}"#,
+            r#"{"name":"nobody"}"#,
+        ] {
+            let agent: Agent = serde_json::from_str(wrong).unwrap();
+            assert!(agent.build().is_err(), "{wrong}");
+        }
+        assert!(serde_json::from_str::<Agent>(r#"{"name":"jack","bonus":4}"#).is_err());
     }
 }

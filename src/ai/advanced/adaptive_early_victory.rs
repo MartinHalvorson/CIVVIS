@@ -89,6 +89,16 @@ const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {
+    /// What whoever dealt the table tells this seat: the race it opens on where it
+    /// has no victory assigned, and whether another seat plays for Religion, which
+    /// it then leaves to that one (`one_faith_at_the_table.rs`). A live Civilization
+    /// VI board shows a seat nothing of the others' plans, so it takes them all for
+    /// strangers. At a table of our own rivals they are not.
+    pub fn take_a_race_beside(&mut self, opening: Option<VictoryTarget>, one_faith: bool) {
+        self.table_dealt_the_opening = opening;
+        self.table_has_one_faith = one_faith;
+    }
+
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
     /// opening. Never redirect an enabled assignment or a counter-campaign.
@@ -124,7 +134,11 @@ impl AdvancedAi {
         if !us.alive || us.is_minor || us.is_barbarian {
             return;
         }
+        let dealt = self
+            .table_dealt_the_opening
+            .filter(|lane| g.victory_conditions.is_enabled(lane.as_str()));
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
+            Some(_) if dealt.is_some() => dealt,
             None => Self::team_opening(g, pid),
             Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
                 self.opening_among_strangers(g, pid, majors)
@@ -160,7 +174,7 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
-        self.table_has_one_faith = Self::a_computer_plays_for_religion(g, pid);
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
