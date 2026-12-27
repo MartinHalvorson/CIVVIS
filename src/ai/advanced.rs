@@ -5873,6 +5873,7 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    march_rival: RefCell<BTreeMap<u32, (usize, u32)>>,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See

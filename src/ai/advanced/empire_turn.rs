@@ -677,6 +677,7 @@ impl AdvancedAi {
             };
             // See `advanced/culture_band_bank.rs`.
             let reserve = reserve.max(self.culture_band_bank(g, pid));
+            self.hx_flog(g, pid, offensive, reserve);
             self.religious_spending_with_reserve(g, pid, offensive, reserve);
         }
         // See `lane_culture_spending`: the Culture reserve that keeps a

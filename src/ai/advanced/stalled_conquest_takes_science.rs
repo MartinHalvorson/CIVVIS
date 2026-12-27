@@ -115,6 +115,14 @@ impl AdvancedAi {
     /// Diplomatic points, and 7% of the others.
     pub(super) fn a_race_given_up_goes_to_diplomacy(&self, g: &Game, pid: usize) -> bool {
         let rules = &g.victory_conditions;
+        // SCRATCH HX_NODIPALL: the rule before #11085; HX_DIP: half of the seats.
+        if Self::rivals_without_teams(g, pid) != Some(2)
+            && (std::env::var_os("HX_NODIPALL").is_some()
+                || (std::env::var_os("HX_DIP").is_some()
+                    && crate::ai::hx("HX_DIP", pid).is_none()))
+        {
+            return false;
+        }
         rules.diplomatic
             && rules.religious
             && Self::on_level_terms(g)

@@ -32,14 +32,23 @@ impl AdvancedAi {
     /// Whether this seat's research goes to Cartography now. See the module.
     pub(super) fn religion_founder_needs_the_ocean(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        self.religion_founder_heads_for_the_ocean
+        // SCRATCH HX_OCEAN: 1 the gene, 2 also for a rival met without a city on
+        // our map and through a war.
+        let how = hx_ocean();
+        let missing = BasicAi::contact_fleet_missing_majors(g, pid);
+        (self.religion_founder_heads_for_the_ocean || how > 0)
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && player.religion.is_some()
             && !player.techs.contains(&crate::name!("cartography"))
-            && !g.at_war_with_a_major(pid)
-            && BasicAi::contact_fleet_missing_majors(g, pid).0 > 0
+            && (how > 1 || !g.at_war_with_a_major(pid))
+            && missing.0 + if how > 1 { missing.1 } else { 0 } > 0
             && BasicAi::empire_is_coastal(g, pid)
     }
+}
+
+fn hx_ocean() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("HX_OCEAN").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
 #[cfg(test)]

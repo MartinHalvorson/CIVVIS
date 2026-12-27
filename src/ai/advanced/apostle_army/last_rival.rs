@@ -106,12 +106,19 @@ impl AdvancedAi {
                     && unit.religion.as_deref() == Some(faith)
                     && open
                         .iter()
-                        .any(|(_, city)| g.wdist(unit.pos, *city) <= PRESS_REACH)
+                        .any(|(_, city)| g.wdist(unit.pos, *city) <= if hx_press() & 1 > 0 { 12 } else { PRESS_REACH })
             })
-            .map(|unit| unit.charges.min(PRESS_TURNS))
+            .map(|unit| unit.charges.min(if hx_press() & 1 > 0 { 6 } else { PRESS_TURNS }))
             .sum();
-        (wave as u32 >= PRESS_COVER * asked).then_some(rival)
+        let cover = if hx_press() & 1 > 0 { 1 } else { PRESS_COVER };
+        (hx_press() & 4 > 0 || wave as u32 >= cover * asked).then_some(rival)
     }
+}
+
+/// SCRATCH HX_PRESS: 1 a lower bar, 2 the last rival's city-states too, 4 no bar.
+pub(super) fn hx_press() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("HX_PRESS").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
 #[cfg(test)]

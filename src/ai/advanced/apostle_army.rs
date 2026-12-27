@@ -498,7 +498,10 @@ impl AdvancedAi {
             .collect();
         if press && !soldiers.is_empty() {
             if let Some(last) = self.last_rival_to_press(g, pid) {
-                soldiers.retain(|soldier| soldier.owner != last);
+                soldiers.retain(|soldier| {
+                    soldier.owner != last
+                        && !(last_rival::hx_press() & 2 > 0 && g.players[soldier.owner].is_minor)
+                });
                 think!(self.journal(), Faith, Detail,
                     "{} {} presses the last rival", g.units[&uid].kind, uid;
                     "corps-comes-home-alive: only civilization {} is left to convert, it is at war with us, and the spreaders beside it hold the charges its majority asks twice over",

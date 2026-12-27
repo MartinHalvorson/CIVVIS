@@ -106,7 +106,9 @@ impl AdvancedAi {
     /// cities.
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
-            && (self.is_the_persons_faith(g, rival)
+            && ((self.is_the_persons_faith(g, rival)
+                && !(std::env::var_os("HX_RPEACE").is_some()
+                    && self.victory_target == Some(VictoryTarget::Religion)))
                 || (Self::has_more_bonuses(g, pid, rival)
                     && Self::another_is_no_stronger(g, pid, rival)))
     }

@@ -151,6 +151,24 @@ impl AdvancedAi {
         uid: u32,
         offensive: bool,
     ) -> bool {
+        if std::env::var_os("HX_FLOG").is_none() || !self.table_has_one_faith {
+            return self.advanced_missionary_step_(g, pid, uid, offensive);
+        }
+        let from = (g.units[&uid].pos, g.units[&uid].charges, g.units[&uid].moves_left);
+        HX_WHY.with(|w| w.borrow_mut().clear());
+        let acted = self.advanced_missionary_step_(g, pid, uid, offensive);
+        let to = g.units.get(&uid).map(|u| (u.pos, u.charges, u.moves_left));
+        eprintln!("FW {} t{} {} {:?} -> {:?} acted {} | {}", crate::game::HX_TRUE_SEED.get(), g.turn, uid, from, to, acted, HX_WHY.with(|w| w.borrow().join("; ")));
+        acted
+    }
+
+    fn advanced_missionary_step_(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> bool {
         // A non-founder can still buy a Missionary of a purchase city's
         // adopted majority faith to repel a competing conversion. That unit
         // has no player-owned religion to read, so its own faith is the
@@ -159,26 +177,26 @@ impl AdvancedAi {
         // reach leaves it before anything else, the heal included — a
         // condemned unit heals nothing.
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
-            return acted;
+            hx_why(|| "early 1".into()); return acted;
         }
         // `charge-spent-at-the-gate`: the owed city it stands beside comes
         // before every other errand. False off.
         if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
-            return true;
+            hx_why(|| "early 2".into()); return true;
         }
         // `spreader-steps-out-of-the-apostle`: out of a rival Apostle's reach
         // before the heal, too — a unit killed in a fight heals nothing.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
-            return acted;
+            hx_why(|| "early 3".into()); return acted;
         }
         // `corps-comes-home-alive`: a wounded unit walks to a Holy Site of
         // ours and heals there. See `advanced/apostle_army.rs`.
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
-            return acted;
+            hx_why(|| "early 4".into()); return acted;
         }
         if offensive {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
-                return acted;
+                hx_why(|| "early 5".into()); return acted;
             }
             // Apostles have already checked after adjacent combat. A scout
             // can take the deciding city before it leaves to chart the map.
@@ -187,7 +205,7 @@ impl AdvancedAi {
                 && unit.charges == 1
                 && self.take_adjacent_holdout_flip(g, pid, uid, offensive)
             {
-                return true;
+                hx_why(|| "early 6".into()); return true;
             }
         }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
@@ -196,55 +214,55 @@ impl AdvancedAi {
             .army_apostle_step(g, pid, uid)
             .or_else(|| self.scout_missionary_step(g, pid, uid))
         {
-            return acted;
+            hx_why(|| "early 7".into()); return acted;
         }
         let Some(religion) = g.units[&uid]
             .religion
             .clone()
             .or_else(|| g.players[pid].religion.clone())
         else {
-            return false;
+            hx_why(|| "early 8".into()); return false;
         };
         // See `founder_holds_a_foreign_spreader` (`founder-spreads-only-its-faith`).
         if self.founder_holds_a_foreign_spreader(g, pid, &religion) {
             think!(self.journal(), Faith, Decision,
                 "Holding a {} spreader", religion;
                 "founder-spreads-only-its-faith: we founded our own faith, and a charge of another one spent in our cities converts them away from it");
-            return false;
+            hx_why(|| "early 9".into()); return false;
         }
         if !self.adopted_faith_spread_allowed(g, pid, &religion) {
             think!(self.journal(), Faith, Decision,
                 "Holding an adopted {} spreader", religion;
                 "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
-            return false;
+            hx_why(|| "early 10".into()); return false;
         }
         if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
-            return true;
+            hx_why(|| "early 11".into()); return true;
         }
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
-            return acted;
+            hx_why(|| "early 12".into()); return acted;
         }
         if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
-            return true;
+            hx_why(|| "early 13".into()); return true;
         }
         if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
-            return true;
+            hx_why(|| "early 14".into()); return true;
         }
         if offensive && self.convert_before_scouting(g, pid, uid, &religion) {
-            return true;
+            hx_why(|| "early 15".into()); return true;
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
         // `advanced/religion_seat_seeks_the_unseen_rival.rs`.
         if self.religion_seat_seeker_step(g, pid, uid, &religion, offensive) {
-            return true;
+            hx_why(|| "early 16".into()); return true;
         }
         // `religion-seat-charts-the-rivals`: the corps' scout charts an
         // under-charted rival while the rest work. False off.
         if self.religion_seat_scout_charts(g, pid, uid, &religion, offensive) {
-            return true;
+            hx_why(|| "early 17".into()); return true;
         }
         let current = g.units[&uid].pos;
         // `religious_veto_defence`: our cities the threat faith holds or is
@@ -258,6 +276,15 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
+        // SCRATCH HX_STICK=n: a spreader keeps the rival it marches on for n turns.
+        let stick = hx_stick();
+        let kept = (stick > 0 && offensive)
+            .then(|| self.march_rival.borrow().get(&uid).copied())
+            .flatten()
+            .filter(|&(rival, since)| {
+                g.turn < since + stick && g.players[rival].alive && g.players[rival].is_major()
+            })
+            .map(|(rival, _)| rival);
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
             .values()
@@ -265,7 +292,8 @@ impl AdvancedAi {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (offensive
                         && city.owner != pid
-                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
+                        && (kept == Some(city.owner)
+                            || self.religion_target_war_allowed(g, pid, city.owner, &religion))
                         && self.religion_campaign_needs_city(g, pid, city, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
@@ -342,6 +370,20 @@ impl AdvancedAi {
                 }
             }
         }
+        if stick > 0 && offensive {
+            let owner = |pos: &Pos| g.city_at(*pos).map(|id| g.cities[&id].owner);
+            if let Some(rival) = kept {
+                if targets.first().is_some_and(|t| owner(&t.3) != Some(pid)) {
+                    targets.sort_by_key(|t| owner(&t.3) != Some(rival));
+                }
+            }
+            if let Some(rival) = targets.first().and_then(|t| owner(&t.3)) {
+                if rival != pid && kept != Some(rival) {
+                    self.march_rival.borrow_mut().insert(uid, (rival, g.turn));
+                }
+            }
+        }
+        hx_why(|| format!("targets {:?}", targets.iter().take(4).map(|t| (g.cities.values().find(|c| c.pos == t.3).map(|c| c.owner), t.3, t.1)).collect::<Vec<_>>()));
         // `missionary_last_charge_explores*`: the third charge is the unit's
         // life, and the fog is worth more than a third pass at the same city.
         // Version two is an intentionally separate long-range expedition, so
@@ -378,6 +420,7 @@ impl AdvancedAi {
                             if let Some(decision) =
                                 self.pick_apostle_aware_step(g, pid, uid, cand, 1, &ctx.apostle)
                             {
+                                hx_why(|| format!("{:?} {}", cand, match &decision { None => "none", Some(super::apostle_evasion::ApostleMarchDecision::Hold { .. }) => "HOLD", Some(_) => "go" }));
                                 match decision {
                                     Some(super::apostle_evasion::ApostleMarchDecision::Hold {
                                         target,
@@ -2010,3 +2053,19 @@ impl AdvancedAi {
 #[cfg(test)]
 #[path = "units/surprise_garrison_tests.rs"]
 mod surprise_garrison_tests;
+
+thread_local! {
+    static HX_WHY: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(super) fn hx_why(f: impl FnOnce() -> String) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("HX_FLOG").is_some()) {
+        HX_WHY.with(|w| w.borrow_mut().push(f()));
+    }
+}
+
+fn hx_stick() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("HX_STICK").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+}

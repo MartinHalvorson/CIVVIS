@@ -61,6 +61,44 @@ impl AdvancedAi {
         self.table_has_one_faith && g.is_human_seat(rival) && g.players[rival].religion.is_some()
     }
 
+    /// SCRATCH HX_FLOG: the Religion seat's race, a line a turn.
+    pub(super) fn hx_flog(&self, g: &Game, pid: usize, offensive: bool, reserve: f64) {
+        if std::env::var_os("HX_FLOG").is_none()
+            || !self.table_has_one_faith
+            || self.victory_target != Some(VictoryTarget::Religion)
+        {
+            return;
+        }
+        let Some(faith) = g.players[pid].religion.as_deref() else { return; };
+        let mut kinds = std::collections::BTreeMap::<String, (usize, i32)>::new();
+        for uid in g.player_unit_ids(pid) {
+            let u = &g.units[&uid];
+            if u.religion.is_some() {
+                let e = kinds.entry(u.kind.to_string()).or_default();
+                e.0 += 1;
+                e.1 += u.charges;
+            }
+        }
+        let rivals: Vec<String> = g.players.iter().filter(|p| p.is_major() && p.alive && p.id != pid).map(|p| {
+            let cities = g.player_city_ids(p.id);
+            let ours = cities.iter().filter(|c| g.city_religion(&g.cities[c]) == Some(faith)).count();
+            format!("{}{}{}{}:{}/{}", p.id, if g.is_human_seat(p.id) {"H"} else {""}, if p.religion.is_some() {"r"} else {""}, if g.is_at_war(pid, p.id) {"!"} else {""}, ours, cities.len())
+        }).collect();
+        let price = |kind: &str| g.player_city_ids(pid).into_iter().filter_map(|c| g.unit_purchase_cost(pid, c, kind, "faith")).fold(f64::INFINITY, f64::min);
+        for uid in g.player_unit_ids(pid) {
+            let u = &g.units[&uid];
+            if u.religion.is_none() || u.charges == 0 { continue; }
+            let mut near: Vec<(i32, String)> = g.cities.values().filter(|c| c.owner != pid && g.city_religion(c) != Some(faith)).map(|c| {
+                let d = g.wdist(u.pos, c.pos);
+                (d, format!("{}{}@{:?}d{}{}", c.owner, if g.is_at_war(pid, c.owner) {"!"} else {""}, c.pos, d, if g.path_to(uid, c.pos).is_some() {"p"} else {""}))
+            }).collect();
+            near.sort();
+            eprintln!("FU {} t{} {} {} {:?} hp{} ch{} emb{} | {}", crate::game::HX_TRUE_SEED.get(), g.turn, uid, u.kind, u.pos, u.hp, u.charges, g.map.tiles.get(&u.pos).is_some_and(|t| g.rules.is_water(t)) as u8, near.iter().take(3).map(|x| x.1.clone()).collect::<Vec<_>>().join(" "));
+        }
+        let has = |t: &str| g.players[pid].techs.iter().any(|x| x.as_str() == t) as u8;
+        eprintln!("FLOG {} t{} p{} S{}C{} off{} faith {:.0} res {:.0} ap {:.0} mi {:.0} {:?} | {}", crate::game::HX_TRUE_SEED.get(), g.turn, pid, has("shipbuilding"), has("cartography"), offensive as u8, g.players[pid].faith, reserve, price("apostle"), price("missionary"), kinds, rivals.join(" "));
+    }
+
     pub(super) fn has_met_the_persons_faith(&self, g: &Game, pid: usize) -> bool {
         g.human_seats
             .iter()
