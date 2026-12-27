@@ -17490,7 +17490,8 @@ CivvisTrade.seatRoom = function(player, turn, board)
 		board.great_work_room = room;
 	end
 	local resources = try(function() return player:GetResources(); end, nil);
-	if resources ~= nil then
+	-- Standard and Rise and Fall have resources but no strategic stockpiles.
+	if resources ~= nil and resources.GetResourceStockpileCap ~= nil then
 		local caps = {};
 		CivvisK.guard(function()
 			for row in GameInfo.Resources() do
