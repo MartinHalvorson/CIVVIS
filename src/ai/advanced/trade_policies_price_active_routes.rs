@@ -48,9 +48,10 @@ impl AdvancedAi {
             if dest_owner != pid {
                 international += 1;
                 let allied = g.alliance_with(pid, dest_owner).is_some();
-                let suzerained_cs = g.players.get(dest_owner).is_some_and(|p| {
-                    p.is_minor && !p.is_barbarian && g.suzerain_of(dest_owner) == Some(pid)
-                });
+                let suzerained_cs = g
+                    .players
+                    .get(dest_owner)
+                    .is_some_and(|p| p.is_city_state() && g.suzerain_of(dest_owner) == Some(pid));
                 if allied || suzerained_cs {
                     allied_or_suzerain += 1;
                 }
