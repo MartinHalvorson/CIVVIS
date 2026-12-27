@@ -363,6 +363,75 @@ impl AdvancedAi {
         Some((own, item))
     }
 
+    /// Whether `item`, currently at the head of `cid`'s queue, is a valid
+    /// `domination-target-gets-its-breaker` reservation that must survive
+    /// `advanced_production` rescoring (where `support_unit_value` prices
+    /// Rams and Towers at `-10,000` before war is declared) and be preserved
+    /// by `restore_wall_breaker_queues` before war opens.
+    ///
+    /// Releases immediately if the gene or planning rules are off, the city is
+    /// threatened or recently attacked, the treasury needs recovery, the
+    /// target is gone/allied/unwalled, walls outgrew this breaker kind, a
+    /// matching breaker is already alive, or another city of ours already
+    /// holds a matching breaker ahead of `cid`.
+    pub(super) fn domination_breaker_claim_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules() || !self.domination_breaker_active(g) {
+            return false;
+        }
+        let Item::Unit { unit } = item else {
+            return false;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || !g.can_produce(pid, cid, item)
+        {
+            return false;
+        }
+        let counts = self.counts(g, pid);
+        let recovery_due = g.players[pid].gold_per_turn < -0.5
+            && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
+        if recovery_due || self.live_war_economy_requires_recovery(g, pid, &counts) {
+            return false;
+        }
+        let Some(target) = self.domination_breach_target(g, pid, plan) else {
+            return false;
+        };
+        if !Self::domination_breaker_wanted(g, target) {
+            return false;
+        }
+        let kinds = Self::domination_breaker_kinds(g, pid, target);
+        if !kinds.iter().any(|(_, k)| k == unit) {
+            return false;
+        }
+        let held = g
+            .units
+            .values()
+            .any(|u| u.owner == pid && kinds.iter().any(|(_, k)| k == &u.kind));
+        if held {
+            return false;
+        }
+        // Hold at most one matching breaker queue across the empire so two
+        // cities cannot both lock their queues on duplicate pre-war Rams.
+        let other_leads = g.player_city_ids(pid).into_iter().any(|other| {
+            other < cid
+                && g.cities[&other].queue.first().is_some_and(|head| {
+                    matches!(head, Item::Unit { unit: k } if kinds.iter().any(|(_, want)| want == k))
+                })
+        });
+        !other_leads
+    }
+
     /// Buy the target's breaker when the war or the declaration waits on it
     /// and nothing queued arrives soon. True when one was bought. See the
     /// module.
