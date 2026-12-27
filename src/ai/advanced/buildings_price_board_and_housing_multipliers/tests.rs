@@ -130,7 +130,7 @@ fn water_mill_and_zoo_price_cereal_and_jungle_tiles() {
                 tile.feature = None;
             } else {
                 tile.resource = None;
-                tile.feature = Some(crate::name!("rainforest"));
+                tile.feature = Some(crate::name!("jungle"));
             }
         }
         let city = g.cities.get_mut(&cid).unwrap();

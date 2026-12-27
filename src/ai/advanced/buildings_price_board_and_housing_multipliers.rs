@@ -119,10 +119,7 @@ impl AdvancedAi {
                 if tile.feature.is_some_and(|f| f == "reef") {
                     reef_tiles += 1;
                 }
-                if tile
-                    .feature
-                    .is_some_and(|f| f == "rainforest" || f == "marsh")
-                {
+                if tile.feature.is_some_and(|f| f == "jungle" || f == "marsh") {
                     jungle_marsh_tiles += 1;
                 }
                 if coastal_wonder_tourism > 0.0
