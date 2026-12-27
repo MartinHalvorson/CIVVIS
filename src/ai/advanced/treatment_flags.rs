@@ -791,6 +791,9 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `royal-society-scales-multi-pad-crew`; see
+        /// `advanced/royal_society_feeds_the_launch.rs`.
+        royal_society_scales_multi_pad_crew => enable_royal_society_scales_multi_pad_crew, disable_royal_society_scales_multi_pad_crew;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.
