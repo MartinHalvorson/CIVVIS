@@ -950,6 +950,9 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `settler-shelters-from-barbarian-raiders`; see
+        /// `advanced/settler_shelters_from_the_war.rs`.
+        settler_shelters_from_barbarian_raiders => enable_settler_shelters_from_barbarian_raiders, disable_settler_shelters_from_barbarian_raiders;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
