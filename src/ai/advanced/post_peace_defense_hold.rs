@@ -305,7 +305,7 @@ impl AdvancedAi {
                 g.rules
                     .units
                     .get(g.units[uid].kind)
-                    .is_some_and(UnitSpec::is_land_soldier)
+                    .is_some_and(crate::rules::UnitSpec::is_land_soldier)
             })
             .count();
         let missing = cities.len().saturating_sub(land_soldiers);
