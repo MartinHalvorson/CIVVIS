@@ -3761,6 +3761,23 @@ class DeadlineRotation(unittest.TestCase):
         self.assertEqual(outcome, "active_segment")
         status.assert_not_called()
 
+    def test_restarted_scheduler_builds_the_next_source_beside_that_child(self):
+        # 2026-12-27: a daemon restarted in the middle of a batch only watched the
+        # games it had inherited. An hour before their end no build had started.
+        state = scheduler.new_state(1_300, 10)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update({"launch_state": "running", "pid": 4242, "process_group": 4242})
+        prebuilder = mock.Mock()
+        with mock.patch.object(scheduler, "process_is_alive", return_value=True):
+            for error in (None, scheduler.SchedulerError("no such worktree")):
+                prebuilder.poll.side_effect = error
+                self.assertEqual(scheduler.tick(
+                    Path("/state"), Path("/state/scheduler-state.json"), state,
+                    repo=Path("/repo"), jobs=1, machine="machine", agent="agent", publish=True,
+                    prebuilder=prebuilder), "active_segment")
+        self.assertEqual(prebuilder.poll.call_args_list,
+                         [mock.call(Path("/state"), state)] * 2)
+
 
 class CrashedSegment(unittest.TestCase):
     """A segment that ends early is replaced at once if it played games, after the poll if not.
