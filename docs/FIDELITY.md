@@ -13253,6 +13253,11 @@ Most of these games had RHAI in them, a mod that rewrites some rules for every
 player (`docs/CHEAT_SCALE.md`). The 24 without it say the same: of the first turns
 that fit one reading alone, 51 fit the work and 3 the city's Production.
 
+**The share is kept in 256ths** (2026-12-27), and what is over is dropped: 15% is 38 of them
+(14.84%) and 30% is 76 (29.69%). Porto, on 94 Production, was paid 27.906 Gold and not 28.2.
+In 330 logged games, 183 turns with a project tell the two apart and fit one of them: 176 the
+share in 256ths, 7 the whole percentage.
+
 **No more than the cost.** Of 53 projects begun and finished in one turn, 38 paid
 the share of exactly their cost, 11 of less and 4 of up to 2 Production more. In
 22 of the 38 the city made more than that on its own.
