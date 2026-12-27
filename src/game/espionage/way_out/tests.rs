@@ -8,7 +8,7 @@ use crate::Pos;
 fn seen(seed: u64, exits: &[&str]) -> (Game, u32, u32, SpyMission) {
     let (mut game, _home, target, district) = game_with_spy_cities(seed);
     let city = game.cities.get_mut(&target).unwrap();
-    for (exit, _) in WAYS_OUT {
+    for (exit, ..) in WAYS_OUT {
         city.districts.remove(Name::new(exit));
     }
     let sites: Vec<Pos> = city

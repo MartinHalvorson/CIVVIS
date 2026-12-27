@@ -6,13 +6,15 @@ use super::operation_odds::{self, Escape};
 use super::{Action, Game, Spy, SpyMission};
 use crate::name::Name;
 
-/// The shipped `Districts.TravelTime` of every way out of a city, slowest first:
-/// the turns home, which game speed does not change.
-const WAYS_OUT: [(&str, u32); 4] = [
-    ("city_center", 4),
-    ("commercial_hub", 3),
-    ("harbor", 2),
-    ("aerodrome", 1),
+/// The shipped `Districts.TravelTime` of every way out of a city, slowest first: the
+/// turns home, which game speed does not change. Then the rows of `Districts` that a plain
+/// district of the kind answers to: its own, and that of each district which replaces it
+/// (`6c3df8`), here the Suguba, and the Royal Navy Dockyard and the Cothon.
+const WAYS_OUT: [(&str, u32, usize); 4] = [
+    ("city_center", 4, 1),
+    ("commercial_hub", 3, 2),
+    ("harbor", 2, 3),
+    ("aerodrome", 1, 1),
 ];
 
 /// Player counter of a Spy that has yet to choose: 1, or 2 with a prize on it.
@@ -31,7 +33,12 @@ impl Game {
         let center = crate::name!("city_center");
         WAYS_OUT
             .into_iter()
-            .map(|(family, turns, rows)| (Name::new(family), turns, rows))
+            .map(|(family, turns, rows)| {
+                // One that replaces another answers to its own row and to that one's.
+                let family = Name::new(family);
+                let plain = family == center || city.districts.contains_key(family);
+                (family, turns, if plain { rows } else { rows.min(2) })
+            })
             .filter(|(family, ..)| {
                 *family == center
                     || self.city_has_district_family(city, *family)

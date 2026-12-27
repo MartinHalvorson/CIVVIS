@@ -12769,8 +12769,8 @@ that the city has finished, each as often as 5 less its `TravelTime` (`ae7d54`):
 1, Commercial Hub 2, Harbor 3, Aerodrome 4. "Has" is `HasDistrict` with replacements
 (`2e0b8c`, `6c3df8`), and that works both ways: a plain Commercial Hub also answers to the
 Suguba's row, and a plain Harbor to the Royal Navy Dockyard's and the Cothon's. So a
-Commercial Hub weighs 4 and a Harbor 9, but a Spy only meets the police in the one row it
-leaves by. On foot it meets them always where there is only a City Center, 1 time in 5 beside
+Commercial Hub weighs 4 and a Harbor 9 (a Dockyard or a Cothon 6, for neither replaces the
+other), but a Spy only meets the police in the one row it leaves by. On foot it meets them always where there is only a City Center, 1 time in 5 beside
 a Commercial Hub and 1 in 18 where all four stand. CIVVIS counted each district once.
 
 **The way out is the player's to choose (2026-12-27).** The turn cannot end before a
