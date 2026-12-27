@@ -4524,6 +4524,11 @@ pub const GENES: &[Gene] = &[
     // peacetime or aircraft-free Aircraft Carriers. Opt-in; see
     // `ai/naval_hulls_wait_for_a_fast_port.rs`.
     Gene { tag: "naval-hulls-wait-for-a-fast-port", field: "naval_hulls_wait_for_a_fast_port", kind: Kind::OptIn, enable: AdvancedAi::enable_naval_hulls_wait_for_a_fast_port, disable: AdvancedAi::disable_naval_hulls_wait_for_a_fast_port },
+    // `non-conquest-unchosen-war-seeks-peace`: extend
+    // `unchosen-war-takes-the-first-peace`'s peaceful-lane bypass to every
+    // non-Domination planning seat not campaigning against that rival. Opt-in;
+    // see `advanced/non_conquest_unchosen_war_seeks_peace.rs`.
+    Gene { tag: "non-conquest-unchosen-war-seeks-peace", field: "non_conquest_unchosen_war_seeks_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_non_conquest_unchosen_war_seeks_peace, disable: AdvancedAi::disable_non_conquest_unchosen_war_seeks_peace },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

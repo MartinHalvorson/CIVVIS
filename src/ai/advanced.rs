@@ -6819,6 +6819,12 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `non-conquest-unchosen-war-seeks-peace`: extend
+    /// `unchosen-war-takes-the-first-peace`'s peaceful-lane bypass to every
+    /// non-Domination planning seat not running a Conquest campaign against
+    /// that rival. See `advanced/non_conquest_unchosen_war_seeks_peace.rs`.
+    /// Opt-in.
+    non_conquest_unchosen_war_seeks_peace: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -10447,6 +10453,9 @@ mod near_rival_deterrence;
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
 mod near_rival_deterrence_opens_early;
+/// `non-conquest-unchosen-war-seeks-peace`: see
+/// `advanced/non_conquest_unchosen_war_seeks_peace.rs`.
+mod non_conquest_unchosen_war_seeks_peace;
 /// `rival-pace`: a calibrated rival chair's city horizon follows the live
 /// Immortal field's city count by turn. Not a gene — set only by
 /// `gene_screen --rival-pace` on its rival chairs; see
@@ -11877,6 +11886,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            non_conquest_unchosen_war_seeks_peace: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
