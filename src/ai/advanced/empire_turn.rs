@@ -112,34 +112,8 @@ impl AdvancedAi {
 
         // A frame planned again keeps the queues of the frame before it while
         // nothing they were chosen from has moved.
-        let expected = production_stands;
         let production_stands = production_stands
             && standing_production::production_has_nothing_new(g, pid, spending_begins);
-        // TEMPORARY
-        self.why_weighed = if production_stands {
-            "kept".into()
-        } else if !expected {
-            "first".into()
-        } else {
-            let idle = g
-                .player_city_ids(pid)
-                .iter()
-                .any(|city| g.cities[city].queue.is_empty());
-            let mut names: std::collections::BTreeSet<String> = g
-                .log
-                .since(spending_begins)
-                .filter(|(seat, _)| *seat == pid)
-                .map(|(_, order)| {
-                    let text = format!("{order:?}");
-                    text.split([' ', '{', '(']).next().unwrap_or("").into()
-                })
-                .collect();
-            for quiet in ["Trade", "ProposeDeal", "UpgradeUnit"] {
-                names.remove(quiet);
-            }
-            let names: Vec<String> = names.into_iter().collect();
-            format!("{}{}", if idle { "idle+" } else { "" }, names.join("+"))
-        };
         self.production_kept = production_stands;
         let openings = if production_stands {
             Openings {

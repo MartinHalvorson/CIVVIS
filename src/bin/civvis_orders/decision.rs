@@ -585,9 +585,6 @@ impl Turn<'_> {
             "production_kept",
             usize::from(self.ai.kept_its_production()),
         );
-        // TEMPORARY
-        self.notes
-            .push(format!("production_why={}", self.ai.why_weighed));
         self.note("production_next_hints", hints);
         self.note("production_next_consumed", self.opening.hints_consumed);
         self.note("production_next_expired", self.opening.hints_expired);
