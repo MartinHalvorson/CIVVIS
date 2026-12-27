@@ -699,3 +699,128 @@ fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
     assert_eq!(g.cities[&city].queue.first(), Some(&item));
     assert_eq!(g.item_invested_production(city, &item), banked);
 }
+
+#[test]
+fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    let home = game.cities[&capital].pos;
+    let site =
+        game.wdisk(home, 1)
+            .into_iter()
+            .filter(|pos| *pos != home)
+            .find(|pos| {
+                game.map.tiles.get(pos).is_some_and(|tile| {
+                    !game.rules.is_water(tile) && tile.owner_city == Some(capital)
+                })
+            })
+            .expect("fixture: an owned land tile beside the capital");
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.pop = 6;
+    city.districts.insert(crate::name!("campus"), site);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    tile.pillaged = true;
+
+    let mut ai = armed();
+    ai.enable_pillaged_districts_repair_first();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.pillaged_repair_item(&game, 0, capital).is_some(),
+        "fixture: capital has a ready pillaged district repair"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    ai.claim_pillaged_repairs(&mut live_g, 0);
+    assert_eq!(
+        live_g.cities[&second].queue.first(),
+        Some(&unit("builder")),
+        "clean second city receives the backlog Builder instead of losing it to capital's repair"
+    );
+    assert!(
+        matches!(
+            live_g.cities[&capital].queue.first(),
+            Some(Item::Repair { .. })
+        ),
+        "pillaged capital repairs its Campus without ping-ponging through a Builder"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}
+
+#[test]
+fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity() {
+    let (mut game, capital, second) = backlogged_empire();
+    // Add a third city so `stuck_trade_slot_shortfall` wants >= 2 trade slots.
+    let home = game.cities[&capital].pos;
+    let second_pos = game.cities[&second].pos;
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    let mut founded = false;
+    for site in sites {
+        if game.wdist(site, home) < 4 || game.wdist(site, second_pos) < 4 {
+            continue;
+        }
+        let settler = game.spawn_unit("settler", 0, site);
+        if game.apply(0, &Action::FoundCity { unit: settler }).is_ok() {
+            founded = true;
+            break;
+        }
+        game.remove_unit(settler);
+    }
+    assert!(founded, "fixture: third city founds");
+    game.players[0].techs.insert(crate::name!("currency"));
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 1);
+    crate::game::install_test_district(&mut game, capital, "commercial_hub");
+    let market = building("market");
+    game.cities.get_mut(&capital).unwrap().pop = 6;
+    game.cities.get_mut(&capital).unwrap().queue = vec![market.clone()];
+    // Make `capital` clearly the fastest city so frozen parity is unambiguous
+    // and Market finishes well within `stuck_market_max_turns`.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+    assert!(game.can_produce(0, capital, &market));
+
+    let mut ai = armed();
+    ai.enable_stuck_trade_slot_reclaims_the_market();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.stuck_trade_slot_market_holds(&game, 0, capital, &plan, &market),
+        "fixture: capital's Market is held by stuck-trade-slot-reclaims-the-market"
+    );
+
+    let mut live_g = game.clone();
+    ai.claim_backlog_builder(&mut live_g, 0, &plan);
+    assert_eq!(
+        live_g.cities[&capital].queue.first(),
+        Some(&market),
+        "capital keeps its held Market instead of ping-ponging Builder <-> Market"
+    );
+    assert_eq!(
+        builders_at_head(&live_g),
+        1,
+        "another city receives the backlog Builder instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_backlog_builder(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&capital].queue.first(),
+        Some(&unit("builder")),
+        "frozen rival chair preserves pre-fix selection"
+    );
+}

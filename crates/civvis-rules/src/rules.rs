@@ -953,6 +953,10 @@ pub struct DistrictSpec {
     pub citizen_yields: Yields,
     #[serde(default)]
     pub adjacency: BTreeMap<String, Yields>,
+    /// The districts that `adjacency` names do not include their replacements:
+    /// a Hansa gains nothing special from a Suguba or a Bath.
+    #[serde(default)]
+    pub adjacency_to_originals: bool,
     /// Great Person points produced by the completed district itself.
     /// Buildings contribute their own points separately.
     #[serde(default)]
@@ -2444,18 +2448,16 @@ pub fn grant_ability_effect_key(ability: &str) -> String {
 pub enum EffectFamily {
     BuildingYield = 1,
     UnitPurchase = 2,
-    GrantAbility = 4,
 }
 
 impl EffectFamily {
-    pub const ALL: [Self; 3] = [Self::BuildingYield, Self::UnitPurchase, Self::GrantAbility];
+    pub const ALL: [Self; 2] = [Self::BuildingYield, Self::UnitPurchase];
 
     /// What every key of the family begins with.
     pub const fn prefix(self) -> &'static str {
         match self {
             Self::BuildingYield => BUILDING_YIELD_EFFECT_PREFIX,
             Self::UnitPurchase => UNIT_PURCHASE_EFFECT_PREFIX,
-            Self::GrantAbility => GRANT_ABILITY_EFFECT_PREFIX,
         }
     }
 }
@@ -2476,6 +2478,10 @@ pub struct BundleIndex {
     words: usize,
     /// The [`EffectFamily`] bits of each bundle, in the order of `modifiers`.
     families: Box<[u8]>,
+    /// The bits of every family some bundle names.
+    any_family: u8,
+    /// Each ability some bundle grants, and where its key stands in `effects`.
+    abilities: Box<[(Name, usize)]>,
 }
 
 impl BundleIndex {
@@ -2505,11 +2511,22 @@ impl BundleIndex {
                 }
             }
         }
+        let any_family = families.iter().fold(0, |any, bundle| any | bundle);
+        let abilities = effects
+            .keys()
+            .enumerate()
+            .filter_map(|(at, key)| {
+                let ability = key.as_str().strip_prefix(GRANT_ABILITY_EFFECT_PREFIX)?;
+                Some((Name::new(ability), at))
+            })
+            .collect();
         Self {
             effects,
             bits,
             words,
             families,
+            any_family,
+            abilities,
         }
     }
 
@@ -2520,6 +2537,16 @@ impl BundleIndex {
         self.effects.get_index_key(effect).map(|(at, _)| at)
     }
 
+    /// [`Self::effect`] of the key that grants `ability`, found without putting
+    /// the key together. The shipped bundles grant three.
+    #[inline]
+    pub fn ability(&self, ability: &str) -> Option<usize> {
+        self.abilities
+            .iter()
+            .find(|(granted, _)| granted.as_str() == ability)
+            .map(|&(_, at)| at)
+    }
+
     /// Whether the bundle at `bundle` in `modifiers` names the effect at
     /// `effect` ([`Self::effect`]).
     #[inline]
@@ -2527,6 +2554,12 @@ impl BundleIndex {
         self.bits
             .get(bundle * self.words + (effect >> 6))
             .is_some_and(|word| word & (1 << (effect & 63)) != 0)
+    }
+
+    /// Whether some bundle of these rules names a key of `family`.
+    #[inline]
+    pub fn family_is_named(&self, family: EffectFamily) -> bool {
+        self.any_family & family as u8 != 0
     }
 
     /// Whether the bundle at `bundle` in `modifiers` names a key of `family`.

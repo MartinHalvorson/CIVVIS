@@ -943,6 +943,11 @@ class Function:
                     return
                 # The comparison of a zero-byte test wants to see the call.
                 if len(parts) <= 4 and not zero_byte_test(f"N.band({a.lo},{k})"):
+                    # The UTF-8 scanner checks two words for high bytes.
+                    # Pass both operands once, even if these are memory loads.
+                    if k == 0x80808080 and a.lo.startswith("N.bor(") and closing(a.lo, 5) == len(a.lo) - 1:
+                        done("N.byte_high_bits" + a.lo[5:], top=k, zeros=7)
+                        return
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
                     terms = []
