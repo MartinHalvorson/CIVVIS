@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -368,26 +369,39 @@ def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int,
         return verify_worker(instance, native, events, plans, limit, output)
 
 
-def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
-    import civ6_brain
+def reply_line(stamp: dict, rows: list[tuple]) -> bytes:
+    """Hash the same five ordered columns the game receives, including empty frames."""
+    return json.dumps([stamp, rows], sort_keys=True, separators=(",", ":")).encode() + b"\n"
+
+
+def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[str]]:
     import civ6_hotseat
     import civ6_solo
+    lanes = sorted({p for p in plans if not p.startswith("workshop:")})
+    if not lanes:
+        return {}
+    table = argparse.Namespace(genome="live")
+    civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+    return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
+
+
+def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+    import civ6_brain
     results = {}
     native = native.resolve()
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         if not plans:
             plans = ["workshop:" + name for name in instance.roster()]
-        if any(not p.startswith("workshop:") for p in plans):
-            table = argparse.Namespace(genome="live")
-            civ6_hotseat.live_genome(table, native, run, lambda _: None, roster=civ6_solo.ROSTER_GENES)
+        live = live_profiles(native, run, plans)
         for plan in plans:
             instance.reset()
-            tags = ([] if plan.startswith("workshop:") else
-                    civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, plan))
+            tags = live.get(plan, [])
             command = civ6_brain.Decider(native, run, plan, with_=tags, explain=False).command()
             header = dict(seat=0, turn=0, frame=0, plan=plan, format="genome")
             genome = json.loads(instance.ask(header))
+            genome.pop("revision", None)
+            ordered = hashlib.sha256()
             requests = replans = 0
             counts = Counter()
             with (run / "events.jsonl").open("wb") as f, subprocess.Popen(
@@ -418,6 +432,9 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
                                              f"native {reply['orders'][mismatched:mismatched + 1]}, "
                                              f"embedded {actual[mismatched:mismatched + 1]}")
                         counts.update(order_counts(actual))
+                        ordered.update(reply_line(stamp, [
+                            (o["kind"], o.get("subject"), o.get("verb"), o.get("x"), o.get("y")) for o in actual
+                        ]))
                         requests += 1
                         replans += int(stamp["frame"] > 0)
                 finally:
@@ -430,19 +447,35 @@ def verify_worker(instance: Instance, native: Path, events: Path, plans: list[st
             if not counts:
                 raise ValueError(f"no orders to compare for {plan}")
             results[plan] = dict(frames=requests, replans=replans, orders=sum(counts.values()),
-                                 by_kind=dict(sorted(counts.items())), memory_bytes=instance.memory)
+                                 by_kind=dict(sorted(counts.items())), memory_bytes=instance.memory,
+                                 orders_sha256=ordered.hexdigest(),
+                                 genome_sha256=hashlib.sha256(json.dumps(genome, sort_keys=True).encode()).hexdigest())
     return results
 
 
 def replay_packaged(content: Path, native: Path, names: list[str]) -> dict:
     """Use the same full recordings and coverage rules as the build certificate."""
+    from civ6_control import solo
     from workshop_planner import EVENTS, validate_replay
+    # The named-only replay command also handles earlier standalone images.
+    # A package exposing the new option must exercise both routes through
+    # the supplied companion binary and the exact shipped Lua pages.
+    setup = content / "CivvisSetup.sql"
+    live = setup.is_file() and "CIVVIS_LIVE_RULES" in setup.read_text(encoding="utf-8")
     with PackagedPlanner(content) as instance:
         if not names or sorted(names) != sorted(instance.roster()):
             raise ValueError("release replay needs every deployed strategy exactly once")
         plans = ["workshop:" + name for name in names]
-        replay = {event.name: verify_worker(instance, native, event, plans, 0, "tsv") for event in EVENTS}
-    validate_replay({"replay": replay}, plans)
+        lanes = sorted(set(solo.planner_lanes().values())) if live else []
+        replay, experimental = {}, {}
+        for event in EVENTS:
+            rows = verify_worker(instance, native, event, plans + lanes, 0, "tsv")
+            if set(rows) != set(plans + lanes):
+                raise ValueError(f"incomplete packaged profiles for {event.name}")
+            replay[event.name] = {name: rows[name] for name in plans}
+            experimental[event.name] = {name: rows[name] for name in lanes}
+    validate_replay({"replay": replay, "live_replay": experimental}, plans, require_live=live)
+    # The browser report describes named strategies only.
     return replay
 
 

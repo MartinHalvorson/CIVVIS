@@ -40,7 +40,7 @@ use super::*;
 pub(super) struct HostUnitOrderKey {
     pub(super) verb: String,
     pub(super) pos: Option<(i32, i32)>,
-    // A district contribution is a different action only after a new
+    // A production contribution is a different action only after a new
     // authoritative charge count, not merely another same-turn frame.
     pub(super) builder_charges: Option<i32>,
 }
@@ -303,13 +303,18 @@ impl HostMoveRefusals {
                         | "REBASE"
                         | "PATROL"
                         | "CONTRIBUTE_DISTRICT"
+                        | "CONTRIBUTE_BUILDING"
+                        | "CONTRIBUTE_WONDER"
                 )
             {
-                let district = verb == "CONTRIBUTE_DISTRICT";
+                let contribution = matches!(
+                    verb,
+                    "CONTRIBUTE_DISTRICT" | "CONTRIBUTE_BUILDING" | "CONTRIBUTE_WONDER"
+                );
                 let key = HostUnitOrderKey {
                     verb: verb.to_string(),
                     pos: order.pos,
-                    builder_charges: if district {
+                    builder_charges: if contribution {
                         state
                             .units
                             .iter()
@@ -327,7 +332,7 @@ impl HostMoveRefusals {
                 let retry = verb == "MOVE_TO"
                     && duplicate
                     && self.release_chained_move(unit, order.pos, state);
-                if (frame > 0 || district) && duplicate && !retry {
+                if (frame > 0 || contribution) && duplicate && !retry {
                     if verb == "MOVE_TO" {
                         suppressed_move_units.insert(unit);
                     }

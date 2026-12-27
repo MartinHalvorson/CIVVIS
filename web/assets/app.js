@@ -6662,7 +6662,7 @@ function updateMachineMetricsDisplay() {
   const memoryNear = memory !== null && !memoryOver && memory >= displayResourceCaps.memory * .85;
   panel.classList.toggle("is-unavailable", machineMetrics.status === "unavailable");
   updateDisplayLoadGuidance(cpuOver || cpuNear, memoryOver || memoryNear);
-  const words = machineMetrics.status === "sampling" ? "Sampling the machine serving this viewer…"
+  const words = machineMetrics.status === "sampling" ? "Reading the load of the computer running CIVVIS…"
     : machineMetrics.status === "unavailable" ? "Machine telemetry is unavailable here. Use the display choices below manually."
     : cpuOver && memoryOver ? "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below."
     : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
@@ -13908,7 +13908,7 @@ function drawCityNameplate(c, x, y, S) {
     const mx = bx + tw + (minorPlate ? 8 : 10.5);
     const my = by + bannerHeight / 2, mr = minorPlate ? 8.5 : 11;
     if (counted) {
-      const turns = turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0);
+      const turns = buildTurns(c);
       bannerTurns(turns === Infinity ? "–" : String(turns), mx, my + mr + 7, "#f0b070");
     }
     cx.fillStyle = "#1c2418f2";
@@ -30501,11 +30501,8 @@ function empireCities() {
     .map(city => {
       const yields = city.yields || {};
       const governor = cityGovernor(city);
-      const perTurn = yields.production || 0;
-      const current = (city.queue || [])[0];
-      const cost = city.queue_cost || (current ? itemCost(current) : 0);
-      const left = current && perTurn > 0
-        ? Math.max(1, Math.ceil((cost - (city.production || 0)) / perTurn)) : null;
+      const current = (city.queue || [])[0], turns = current ? buildTurns(city) : Infinity;
+      const left = turns === Infinity ? null : turns;
       const trouble = [];
       if (city.hp !== undefined && city.hp < 200) trouble.push("under attack");
       if (city.amenity_surplus < 0) trouble.push(`${-city.amenity_surplus} amenities short`);
@@ -30859,7 +30856,9 @@ function empireTrade() {
     });
   });
   const corporations = legalFor("found_corporation").map(a => empireCard({
-    title: `Corporation at ${a.pos.join(",")}`, kind: "Corporation",
+    title: [titleCase((TMAP.get(key(a.pos)) || {}).resource || "Corporation"),
+      (state.cities.find(city => (city.owned_tiles || []).some(tile => key(tile) === key(a.pos))) || {}).name].filter(Boolean).join(" near "),
+    kind: "New Corporation",
     note: "Turn a worked luxury into a manufactured product.",
     actions: [empireAct(a, "Found", "primary")],
   }));
@@ -31691,6 +31690,19 @@ function turnsFor(cost, perTurn, banked = 0) {
   if (left <= 0) return 1;
   return perTurn > 0 ? Math.ceil(left / perTurn) : Infinity;
 }
+// Turns until the city finishes what it is building, with what speeds that build.
+function buildTurns(city) {
+  return turnsFor(city.queue_cost || itemCost(city.queue[0]), ((city.yields || {}).production || 0) * (city.queue_speed ?? 1), city.production || 0);
+}
+// The same of an order on offer, with what is already done of it; and why.
+function orderTurns(action, perTurn) {
+  return turnsFor(orderCost(action), perTurn * (action.speed ?? 1), action.done || 0);
+}
+function orderWords(action) {
+  const more = Math.round(((action.speed ?? 1) - 1) * 100);
+  return (more ? `. ${more > 0 ? "+" : "−"}${Math.abs(more)}% Production toward it here` : "") +
+    (action.done ? `. ${Math.round(action.done)} Production already in it` : "");
+}
 // ------------------------------------------------------ the production queue
 // Civilization VI lets a city be told what to build after what it is
 // building. The engine holds one item per city (`do_produce` replaces the
@@ -31915,7 +31927,7 @@ function drawCityScreen() {
     `<div class="city-fact"><span class="small">${label}</span><b>${value}</b></div>`;
   const growth = cityGrowth(city);
   const queueCost = current ? city.queue_cost || itemCost(current) : 0;
-  const queueTurns = current ? turnsFor(queueCost, perTurn, banked) : null;
+  const queueTurns = current ? buildTurns(city) : null;
   let dossier =
     `<div class="city-yields">${CIV6_YIELD_ICON_KINDS.map(yieldChip).join("")}</div>` +
     (cityFocusNote && cityFocusNote.city === city.id && cityFocusNote.turn === state.turn
@@ -32131,7 +32143,7 @@ function drawCityScreen() {
         }
         const cost = orderCost(entry.sites[0]);
         const isCurrent = itemKey(entry.item) === currentKey;
-        const turns = turnsFor(cost, perTurn, isCurrent ? banked : 0);
+        const turns = orderTurns(entry.sites[0], perTurn);
         // One site: a plain order. Several: the choice is made on the map,
         // because where a district goes decides what it is worth.
         const several = entry.sites.length > 1;
@@ -32143,8 +32155,7 @@ function drawCityScreen() {
           onclick: several ? `pickSiteFromCity(event,${city.id},${itemId})`
             : `orderFromCity(event,${JSON.stringify(entry.sites[0])})`,
           title: several ? "See where it could go and what each tile would give"
-            : isCurrent ? "Already in production"
-            : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`});
+            : (isCurrent ? "Already in production" : cityQueueMode ? `Add ${name} to the queue` : `Produce ${name}`) + orderWords(entry.sites[0])});
       }).join("") + `</div></div>`;
   }
   if (!listed) {
@@ -32461,8 +32472,18 @@ function gameSpeedPercent() {
   const speed = RULES.game_speeds.find(candidate => candidate.id === (state && state.game_speed));
   return speed ? speed.cost_percent : 100;
 }
-function techCost(t) { return RULES ? RULES.techs[t].cost * gameSpeedPercent() / 100 : 100; }
-function civicCost(c) { return RULES ? RULES.civics[c].cost * gameSpeedPercent() / 100 : 100; }
+// A technology or civic of an era before the world's costs a fifth less, and
+// one of a later era a fifth more (`Game::tree_cost`): the engine sends each
+// era's change, and the page read the rulebook's price for every one of them.
+function studyChange(tree, name) {
+  const changes = ((state && state.me || {}).study_price_change || {})[tree];
+  return Number((changes || [])[RULES[tree][name].era]) || 0;
+}
+function studyCost(tree, name) {
+  return RULES ? Math.floor(RULES[tree][name].cost * gameSpeedPercent() * (100 + studyChange(tree, name)) / 10000) : 100;
+}
+function techCost(t) { return studyCost("techs", t); }
+function civicCost(c) { return studyCost("civics", c); }
 // Governor assignments are private player knowledge. The engine attaches the
 // viewer's posting to the city it belongs to; spectator mode deliberately
 // stays with the uncluttered public city presentation.
@@ -34792,15 +34813,18 @@ function openTree(kind) {
   // actually running. The raw cost stays in the tooltip, because a tree read
   // at a pace that is about to change is worth reading in both units.
   const perTurn = Number((state.me.yields || {})[techs ? "science" : "culture"]) || 0;
-  const speed = gameSpeedPercent() / 100;
-  const nodeTurns = (cost, name) => {
+  const nodeTurns = name => {
     if (perTurn <= 0) return null;
     const banked = name === current ? progress : studyBanked(kind, name);
-    return Math.max(1, Math.ceil((cost * speed - banked) / perTurn));
+    return Math.max(1, Math.ceil((studyCost(kind, name) - banked) / perTurn));
   };
   const turnsText = turns => turns ? `${turns} turn${turns === 1 ? "" : "s"}` : "";
+  const changeWords = name => {
+    const change = known.has(name) ? 0 : studyChange(kind, name);
+    return change ? ` (${Math.abs(change)}% ${change < 0 ? "less, as its era is before the world's" : "more, as its era is after the world's"})` : "";
+  };
   const studied = current ? Math.min(100, Math.round(100 * progress /
-    Math.max(1, specs[current] ? specs[current].cost * speed : 1))) : 0;
+    Math.max(1, specs[current] ? studyCost(kind, current) : 1))) : 0;
   const verb = techs ? "Researching" : "Studying";
   const tally = {done: 0, avail: 0};
   // Switching study is not a client choice to offer: the engine enumerates a
@@ -34818,7 +34842,7 @@ function openTree(kind) {
       if (completed) { doneHere++; tally.done++; } else if (avail) tally.avail++;
       const canPick = avail && !current;
       const planned = plan.indexOf(n);
-      const turns = completed ? null : nodeTurns(s.cost, n);
+      const turns = completed ? null : nodeTurns(n);
       const unlocks = treeUnlocks(s).map(u => titleCase(u.id));
       const why = completed
         ? `Already ${techs ? "researched" : "studied"}`
@@ -34829,7 +34853,7 @@ function openTree(kind) {
             : avail
               ? `Click to study this after ${heldBy}`
               : `Click to plan the path here. Needs ${s.requires.map(r => studyName(kind, r)).join(", ")}`;
-      const tip = `${studyName(kind, n)} — ${why}. Cost ${Math.round(s.cost * speed)}` +
+      const tip = `${studyName(kind, n)} — ${why}. Cost ${studyCost(kind, n)}` + changeWords(n) +
         (unlocks.length ? `. Unlocks ${unlocks.join(", ")}` : "");
       // Studied nodes fold to one line: late in a game they are most of the
       // tree, and what is worth the room is what is still to come.
@@ -34865,7 +34889,7 @@ function openTree(kind) {
     `${techs ? "Technology tree" : "Civics tree"}` +
     `<small class="tree-study"><span>` + (current
       ? `${verb} <b>${escapeAttr(studyName(kind, current))}</b> · ${studied}%` +
-        (nodeTurns(specs[current].cost, current) ? ` · ${turnsText(nodeTurns(specs[current].cost, current))}` : "")
+        (nodeTurns(current) ? ` · ${turnsText(nodeTurns(current))}` : "")
       : (tally.avail ? `Nothing under way — pick a gold node` : `Nothing under way`)) +
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
@@ -38544,7 +38568,7 @@ function actionOptionsFor(next) {
     return entries.slice(0, ACTION_OPTION_CAP).map(entry => {
       const key = itemKey(entry.item);
       const cost = orderCost(entry.sites[0]);
-      const turns = turnsFor(cost, perTurn, 0);
+      const turns = orderTurns(entry.sites[0], perTurn);
       const several = entry.sites.length > 1;
       const name = itemPlainName(entry.item);
       return actionOption({icon: entry.item.unit ? "⚔" : prodGlyph(entry.item),
@@ -38554,7 +38578,7 @@ function actionOptionsFor(next) {
         onclick: several ? `beginSitePick(${cityId},${JSON.stringify(key)})`
           : `send(${JSON.stringify(entry.sites[0])})`,
         title: several ? "Several tiles could take it — choose one on the map"
-          : `Produce ${name} in ${city ? city.name : "this city"}`});
+          : `Produce ${name} in ${city ? city.name : "this city"}${orderWords(entry.sites[0])}`});
     }).join("") + actionMore(entries.length, screen, `${city ? city.name : "City"} — city screen`);
   }
   if (kind === "units") {

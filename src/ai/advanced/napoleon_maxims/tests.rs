@@ -101,6 +101,54 @@ fn the_cool_head_waits_for_a_second_reading_and_a_second_clear_one() {
     assert_eq!(head.read(1, Some(4), false), None);
 }
 
+fn city_with_two_distant_swordsmen() -> (Game, Pos, u32) {
+    let (mut g, centre) = board();
+    g.turn = 10;
+    g.found_city_for(0, centre, None);
+    let cid = g.player_city_ids(0)[0];
+    let ring2: Vec<Pos> = g
+        .wdisk(centre, 2)
+        .into_iter()
+        .filter(|&pos| g.wdist(pos, centre) == 2)
+        .take(2)
+        .collect();
+    g.spawn_unit("swordsman", 1, ring2[0]);
+    g.spawn_unit("swordsman", 1, ring2[1]);
+    (g, centre, cid)
+}
+
+#[test]
+fn an_undetected_scout_does_not_confirm_a_distant_threat() {
+    let (mut g, centre, cid) = city_with_two_distant_swordsmen();
+    let first_reading = |g: &Game| {
+        let mut ai = AdvancedAi::new();
+        assert_eq!(ai.threatened_city(g, 0), Some(cid));
+        ai.napoleon_read_the_threat(g, 0);
+        ai.planned_threatened_city(g, 0)
+    };
+    assert_eq!(first_reading(&g), None);
+
+    let adjacent = g.nbrs(centre).into_iter().next().unwrap();
+    let scout = g.spawn_unit("scout", 1, adjacent);
+    let camouflage = crate::name!("camouflage");
+    g.units
+        .get_mut(&scout)
+        .unwrap()
+        .promotions
+        .insert(camouflage);
+    assert!(g.sees(&g.player_vision_frame(0), adjacent));
+    assert!(!g.unit_visible_to(scout, 0));
+    assert_eq!(first_reading(&g), None);
+
+    g.units
+        .get_mut(&scout)
+        .unwrap()
+        .promotions
+        .remove(&camouflage);
+    assert!(g.unit_visible_to(scout, 0));
+    assert_eq!(first_reading(&g), Some(cid));
+}
+
 #[test]
 fn cool_head_activates_on_planning_seats_and_stays_off_on_legacy_and_frozen_rivals() {
     let planning = AdvancedAi::new();
@@ -115,18 +163,7 @@ fn cool_head_activates_on_planning_seats_and_stays_off_on_legacy_and_frozen_riva
     assert!(!frozen.napoleon_cool_head_active());
     assert!(explicit_legacy.napoleon_cool_head_active());
 
-    let (mut g, centre) = board();
-    g.turn = 10;
-    g.found_city_for(0, centre, None);
-    let cid = g.player_city_ids(0)[0];
-    let ring2: Vec<Pos> = g
-        .wdisk(centre, 2)
-        .into_iter()
-        .filter(|&pos| g.wdist(pos, centre) == 2)
-        .take(2)
-        .collect();
-    g.spawn_unit("swordsman", 1, ring2[0]);
-    g.spawn_unit("swordsman", 1, ring2[1]);
+    let (mut g, _, cid) = city_with_two_distant_swordsmen();
     assert_eq!(
         planning.threatened_city(&g, 0),
         Some(cid),

@@ -291,9 +291,9 @@ class InstalledHookTests(unittest.TestCase):
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
         self.assertNotEqual(self.on_remote(self.BRANCH), "")
 
-    def with_a_quality_tool(self, text):
+    def with_a_quality_tool(self, text, name="rust_quality"):
         (self.clone / "tools").mkdir(exist_ok=True)
-        (self.clone / "tools" / "rust_quality.py").write_text(text, encoding="utf-8")
+        (self.clone / "tools" / f"{name}.py").write_text(text, encoding="utf-8")
 
     def test_layout_the_gate_will_refuse_is_a_note_and_the_push_goes_on(self):
         self.with_a_quality_tool("def layout_advice(repo):\n    return f'run `rustfmt` in {repo.name}'\n")
@@ -302,6 +302,30 @@ class InstalledHookTests(unittest.TestCase):
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
         self.assertIn("NOTE, the push goes on: run `rustfmt` in clone", pushed.stderr)
         self.assertNotEqual(self.on_remote(self.BRANCH), "")
+
+    def test_a_rule_without_its_record_is_a_note_beside_the_layouts(self):
+        self.with_a_quality_tool("def layout_advice(repo):\n    return 'layout'\n")
+        self.with_a_quality_tool("def record_advice(repo):\n    return f'no record in {repo.name}'\n",
+                                 "gene_fires")
+        self.commit("mine")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertIn("NOTE, the push goes on: layout\n", pushed.stderr)
+        self.assertIn("NOTE, the push goes on: no record in clone\n", pushed.stderr)
+        self.assertNotEqual(self.on_remote(self.BRANCH), "")
+        # A tool that gives up as a program does stops nothing either.
+        self.with_a_quality_tool("def record_advice(repo):\n    raise SystemExit('no screens')\n",
+                                 "gene_fires")
+        self.commit("more")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertNotIn("no screens", pushed.stderr)
+
+    def test_every_adviser_is_a_question_its_tool_answers(self):
+        tools = Path(guard.__file__).parent
+        for tool, question in guard.ADVISERS:
+            self.assertIn(f"\ndef {question}(repo: Path, trunk: str = \"origin/main\") -> str:\n",
+                          (tools / f"{tool}.py").read_text(encoding="utf-8"))
 
     def test_a_note_that_cannot_be_made_stops_nothing(self):
         for at, text in enumerate((None, "def layout_advice(repo):\n    raise ValueError\n", "not python(", "",

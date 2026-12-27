@@ -17,6 +17,7 @@ import json
 import copy
 import hashlib
 import io
+import subprocess
 import tarfile
 import unittest
 from pathlib import Path
@@ -554,6 +555,90 @@ class TheArchiveIsReadOnce(unittest.TestCase):
                     gene_fires.captured_action_pair_fired(artifact)
 
 
+class TheAuthorIsTold(unittest.TestCase):
+    """`record_advice`: what the gate will say, on the machine the rule is
+    written on."""
+
+    RULE = ('    Gene {{ tag: "{0}", field: "x", kind: Kind::OptIn, '
+            'enable: AdvancedAi::enable_x, disable: AdvancedAi::disable_x }},\n')
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+        self.git("init", "-q", "-b", "main")
+        self.write("tools/gene_fire_waivers.json", "{}")
+        self.registry("old-rule")
+        self.commit()
+        self.git("branch", "trunk")
+
+    def git(self, *args):
+        subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=noreply@anthropic.com",
+                        "-c", "commit.gpgsign=false", *args), cwd=self.repo, check=True,
+                       capture_output=True)
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def registry(self, *tags):
+        self.write(str(gene_fires.genes.REGISTRY), "pub const GENES: &[Gene] = &[\n"
+                   + "".join(self.RULE.format(tag) for tag in tags) + "];\n")
+
+    def record(self, tag, **stats):
+        self.write(f"docs/gene_screens/fires/{tag}.json", json.dumps(_screen([_row(tag, **stats)])))
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "work")
+
+    def said(self):
+        return gene_fires.record_advice(self.repo, "trunk")
+
+    def test_a_new_rule_without_a_record_is_named_with_what_makes_one(self):
+        self.registry("old-rule", "new-rule")
+        self.commit()
+        self.assertIn("no committed record shows that new-rule ever changes a game", self.said())
+        self.assertIn("--genes new-rule ", self.said())
+        # The build line builds: this binary is behind a feature.
+        self.assertIn("--features developer-tools --bin gene_screen\n", self.said())
+        self.assertRegex((gene_fires.ROOT / "Cargo.toml").read_text(encoding="utf-8"),
+                         r'name = "gene_screen"\npath = [^\n]*\nrequired-features = \["developer-tools"\]')
+        self.assertIn("--json docs/gene_screens/fires/new-rule.json", self.said())
+        self.assertNotIn("old-rule", self.said())
+
+    def test_a_record_counts_once_it_is_committed_and_shows_a_change(self):
+        self.registry("old-rule", "new-rule")
+        self.record("new-rule")
+        self.commit()
+        self.assertIn("new-rule", self.said(), "a row of zeroes is a rule that never fired")
+        self.git("rm", "-q", "docs/gene_screens/fires/new-rule.json")
+        self.commit()
+        self.record("new-rule", win_delta_pp=1.5)
+        self.assertIn("new-rule", self.said(), "the gate reads what is pushed")
+        self.commit()
+        self.assertEqual(self.said(), "")
+
+    def test_a_reason_excuses_a_rule(self):
+        self.registry("old-rule", "new-rule")
+        self.write("tools/gene_fire_waivers.json", json.dumps({"new-rule": "why"}))
+        self.commit()
+        self.assertEqual(self.said(), "")
+
+    def test_nothing_is_said_of_other_work_or_where_it_cannot_look(self):
+        self.assertEqual(self.said(), "")
+        self.write("notes.txt", "text")
+        self.commit()
+        self.assertEqual(self.said(), "")
+        self.registry("old-rule", "new-rule")
+        self.record("new-rule", win_delta_pp=1.5)
+        self.commit()
+        (self.repo / "docs/gene_screens/fires/new-rule.json").unlink()
+        self.assertEqual(self.said(), "", "a sparse checkout left the record out")
+        self.assertEqual(gene_fires.record_advice(self.repo, "no-such-branch"), "")
+
+
 class Waivers(unittest.TestCase):
     # The committed waivers stay beside the one a test adds: a gene with
     # neither proof nor waiver has every screen read for it, 1.2 GB of them.
@@ -653,8 +738,15 @@ class TheRatchet(unittest.TestCase):
         self.assertEqual(verdict, 1)
         lines = said.splitlines()
         # The remedies lead: a reader of a cut-short message still gets them.
-        self.assertEqual([line[:5] for line in lines[:3]], ["FAIL:"] * 3)
-        self.assertIn("gene_screen --genes <tag> --games 6", lines[0])
+        self.assertTrue(lines[0].startswith("FAIL: 1 genes have no evidence"))
+        self.assertIn(": brand-new-gene. ", lines[0])
+        self.assertEqual([line.split()[0] for line in lines[1:4]],
+                         ["cargo", "target/ci/gene_screen", "target/ci/gene_screen"])
+        self.assertIn("--genes brand-new-gene ", lines[2])
+        self.assertIn("--json docs/gene_screens/fires/brand-new-gene.json", lines[3])
+        self.assertIn("tools/gene_fire_waivers.json", lines[4])
+        lines = lines[:1] + lines[5:]
+        self.assertEqual([line[:5] for line in lines[1:3]], ["FAIL:"] * 2)
         self.assertIn("must be deleted", lines[1])
         self.assertIn("`python3 tools/gene_fires.py --prune-proven`", lines[1])
         self.assertIn("give no reason", lines[2])
@@ -677,7 +769,7 @@ class TheRatchet(unittest.TestCase):
         self.assertEqual((len(result.failures), len(result.errors)), (1, 0))
         failure = result.failures[0][1]
         self.assertIn("the repository does not satisfy its own ratchet:\nFAIL: 1 genes have no evidence", failure)
-        self.assertIn("gene_screen --genes <tag> --games 6", failure)
+        self.assertIn("--genes brand-new-gene --start-seed 1", failure)
         self.assertIn("\n  brand-new-gene ", failure)
 
     def test_a_green_ratchet_prints_nothing_into_the_run(self):
@@ -694,15 +786,23 @@ class TheRatchet(unittest.TestCase):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
                     gene_fires, "firing_evidence", lambda *_: ({}, [])):
-                with mock.patch("sys.argv", ["gene_fires.py", "--max", "0"]):
-                    self.assertEqual(gene_fires.main(), 1)
+                verdict, said = the_ratchet_run("--max", "0")
+        self.assertEqual(verdict, 1)
+        # Every gene is unproven here. The failure names a few of them.
+        self.assertRegex(said.splitlines()[0], r"^FAIL: \d+ genes .*: \S+(, \S+){4} and \d+ more\. ")
+        self.assertEqual(said.count("--start-seed 1"), 5)
 
     def test_the_report_without_a_ratchet_never_fails(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
                     gene_fires, "firing_evidence", lambda *_: ({}, [])):
-                with mock.patch("sys.argv", ["gene_fires.py"]):
-                    self.assertEqual(gene_fires.main(), 0)
+                self.assertEqual(the_ratchet_run()[0], 0)
+
+    def test_no_test_of_this_file_prints_a_verdict_into_the_log(self):
+        """Two did, and a red run ended in 1,700 lines that called all 854
+        rules unproven, with the one that was at line 368."""
+        text = Path(__file__).read_text(encoding="utf-8")
+        self.assertEqual(text.count("gene_fires.main" + "()"), 1, "call it through the_ratchet_run")
 
 
 class AgentsAreToldBeforeTheyPush(unittest.TestCase):
