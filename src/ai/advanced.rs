@@ -7505,6 +7505,12 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// `racer-names-the-likely-winner`: a racing seat that cannot win World
+    /// Leader casts its free vote for the rival with the most points. Live
+    /// only, like `racer_spends_its_idle_favor`. See
+    /// `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_names_the_likely_winner: bool,
     /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
     /// splits the Favor its World Leader ballot left over the session's other
     /// resolutions and repeats the vote that won one before. Live only, like
@@ -11844,6 +11850,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,

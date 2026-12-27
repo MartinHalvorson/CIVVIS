@@ -26050,6 +26050,30 @@ CivvisRacerIdleVotes = function(entries, current, bank, votes, costs, config, ri
 	return n, tonumber(costs[n - 1]) or 0;
 end
 
+-- ★ THE FREE VOTE OF A SEAT THAT CANNOT WIN THE +2 NAMES WHO PROBABLY WILL.
+--
+-- `racer-names-the-likely-winner` (`RacerNamesLikelyWinner`), off unless armed.
+-- Option A on a player gives that player +2 points, and every voter who named
+-- the same player +1. A racing seat short of a claim cast its one free vote on
+-- option B against the leader, and B almost never carries: over 24 filmed
+-- six-player sessions A won 23. One vote on A for the rival with the most
+-- points matched in 49% of 1,695 ballots on the Quick table, where the vote on
+-- B had matched in 11% of 1,027. It reads the points every player sees, no
+-- player's vote and no player's Favor.
+--
+-- The index of the target to name on A, or nil where today's vote stands: the
+-- ballot claims, braces or buys its denial, or the leader is `ganged` (the
+-- rivals' B carries it then) or would win the game with the +2 and its own +1.
+CivvisRacerLikelyWinner = function(targets, leader, leaderPoints, pid, option, votes, mode, ganged, config)
+	if not CivvisCongressRacer(config) or config.RacerNamesLikelyWinner ~= true
+			or option ~= 2 or votes ~= 1 or mode ~= "free" or ganged
+			or (tonumber(leaderPoints) or 0) + 3 >= 20
+			or tonumber(leader) == nil or tonumber(leader) == tonumber(pid) then
+		return nil;
+	end
+	return CivvisCongressTargetIndex(targets, leader);
+end
+
 -- The government more rivals hold than any other, as the World Ideology
 -- ballot names it (`GameInfo.Governments[...].Name`), or nil: another
 -- resolution, no rival's government read, or two governments level. A
@@ -37414,6 +37438,13 @@ local function tick()
 						if mode == "deny" and CivvisCongressRacer(cfg)
 								and not urgentDenial and not CivvisDiploRacer(cfg) then
 							n, mode = 1, "free";
+						end
+						-- See `CivvisRacerLikelyWinner`: a free vote that cannot
+						-- take the +2 names the likely winner, for the +1.
+						do
+							local likely = CivvisRacerLikelyWinner(targets, leader, leaderPoints,
+								pid, option, n, mode, ganged, cfg);
+							if likely ~= nil then option, selection, mode = 1, likely, "likely"; end
 						end
 						-- See `CivvisDvPredict`: who takes the +2, from the rivals'
 						-- spend, recorded every session (`dv_prediction`); and, armed,

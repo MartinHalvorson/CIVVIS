@@ -4759,6 +4759,12 @@ pub const GENES: &[Gene] = &[
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.
     Gene { tag: "queue-production-cards", field: "queue_production_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_queue_production_cards, disable: AdvancedAi::disable_queue_production_cards },
+    // `racer-names-the-likely-winner`: a racing seat that cannot win World
+    // Leader gives its free vote to the rival with the most points instead of
+    // casting it against that rival. Naming the winner is worth a point, and
+    // the vote against matched 11% of 1,027 ballots. Live only; a bench seat
+    // that plays as a live one reads it too.
+    Gene { tag: "racer-names-the-likely-winner", field: "racer_names_the_likely_winner", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_names_the_likely_winner, disable: AdvancedAi::disable_racer_names_the_likely_winner },
     // `racer-spends-its-idle-favor`: a seat that races for the Congress points
     // splits the Favor its World Leader ballot left over the other resolutions
     // and, in a real game, repeats the vote that won one before. In 14 filmed
