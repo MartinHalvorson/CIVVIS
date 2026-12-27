@@ -8109,6 +8109,11 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `projects-snipe-multiplier-great-people`: boost repeatable District
+    /// Projects when claiming or contesting an S-tier permanent empire
+    /// multiplier or victory-closing Great Person.
+    /// See `advanced/projects_snipe_multiplier_great_people.rs`. Opt-in.
+    projects_snipe_multiplier_great_people: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10847,6 +10852,9 @@ mod plaza_waits_for_the_backlog_builder;
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
 mod praetorium_holds_until_loyal_tests;
+/// `projects-snipe-multiplier-great-people`: see
+/// `advanced/projects_snipe_multiplier_great_people.rs`.
+mod projects_snipe_multiplier_great_people;
 /// `prophet-race-holds-the-queue`: see
 /// `advanced/prophet_race_holds_the_queue.rs`.
 mod prophet_race_holds_the_queue;
@@ -11870,6 +11878,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            projects_snipe_multiplier_great_people: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21631,7 +21640,13 @@ impl AdvancedAi {
                 }
             }
             Item::Wonder { wonder, .. } => self.wonder_production_value(&frame, wonder),
-            Item::Project { project } => self.project_production_value(&frame, project),
+            Item::Project { project } => {
+                let base_score = self.project_production_value(&frame, project);
+                base_score
+                    + self.project_snipes_multiplier_gp_bonus(
+                        g, pid, cid, project, plan, turns, base_score,
+                    )
+            }
             Item::Product { product } => {
                 let existing = g
                     .cities
