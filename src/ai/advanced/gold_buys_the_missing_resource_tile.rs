@@ -54,11 +54,11 @@ fn resource_tile_improvable_now(
 ) -> bool {
     let player = &g.players[pid];
     let water = g.rules.is_water(tile);
-    let primary = g.rules.resources[resource].improvement;
+    let primary = g.rules.resources[resource].improvement.as_str();
     g.rules.improvements.iter().any(|(&imp, spec)| {
         spec.builder_buildable
             && spec.water == water
-            && (spec.resources.contains(&resource) || imp.as_str() == primary.as_str())
+            && (spec.resources.contains(&resource) || imp.as_str() == primary)
             && spec.tech.as_ref().is_none_or(|t| player.techs.contains(t))
             && spec
                 .civic
