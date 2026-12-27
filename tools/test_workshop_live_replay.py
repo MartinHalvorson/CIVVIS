@@ -16,10 +16,7 @@ import workshop_dispatch as dispatch
 import workshop_live_replay as live
 import workshop_trial as trial
 
-BOARD = dict(map="Continents.lua", walled=False, origin=1, start_era="ERA_ANCIENT")
-SETUP = dict(board=BOARD, ruleset=trial.RULESETS[0], size="MAPSIZE_DUEL", modes=[], first=2, last=2)
-STATE = (b'{"kind":"seat","local_player":1,"map":"Continents.lua","size":"MAPSIZE_DUEL",'
-         b'"ruleset":"RULESET_EXPANSION_2","modes":[]}\n{"kind":"state","turn":2}\n')
+STATE = b'{"kind":"state","turn":2}\n'
 ANSWER = b"2\t0\t1\nunit\t15\tFORTIFY\t\t\n"
 HEADER = dict(seat=1, turn=2, frame=0, plan="workshop:jack", format="tsv")
 REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
@@ -113,22 +110,6 @@ Automation = {Log=io.write}
         with self.assertRaises(ValueError):
             live.capture(self.log, [1, 2])
 
-    def test_matched_and_mismatched_bytes(self):
-        lua = live.ComparedPlanner(self.content)
-        lua.digest = hashlib.sha256()
-        lua.pending = deque([(REQUEST, ANSWER)])
-        lua.compare(HEADER, STATE, ANSWER)
-        self.assertEqual(lua.digest.hexdigest(), hashlib.sha256(ANSWER).hexdigest())
-        with self.assertRaises(ValueError):
-            lua.compare(HEADER, STATE, ANSWER)
-        for header, state, answer in ((dict(HEADER, seat=2), STATE, ANSWER),
-                                      (dict(HEADER, plan="workshop:holy"), STATE, ANSWER),
-                                      (HEADER, STATE[:-1], ANSWER),
-                                      (HEADER, STATE, ANSWER.replace(b"15", b"14"))):
-            lua.pending = deque([(REQUEST, ANSWER)])
-            with self.assertRaisesRegex(ValueError, "disagree"):
-                lua.compare(header, state, answer)
-
     def test_controller_and_planner_must_observe_the_same_board_and_relative_rounds(self):
         board = dict(origin=208, map="InlandSea.lua", walled=True, start_era="ERA_INFORMATION")
         report = dict(board=board, size="MAPSIZE_DUEL", first=210, last=211,
@@ -157,6 +138,28 @@ Automation = {Log=io.write}
         with self.assertRaisesRegex(ValueError, "board"):
             observed(None, [3, 4])
 
+    def test_real_replay_requires_a_board_before_worker_start(self):
+        report = dict(seats=[1], decisions=1, replans=0, lineup="site", first=2, last=2, ruleset=trial.RULESETS[0],
+                      size="MAPSIZE_DUEL", modes=[], board=dict(origin=1, map="Continents.lua", walled=False))
+        with self.assertRaisesRegex(ValueError, "missing board"):
+            live.verify(self.log, self.content, self.home / "worker", "1=jack", report)
+
+    def test_matched_and_mismatched_bytes(self):
+        lua = live.ComparedPlanner(self.content)
+        lua.digest = hashlib.sha256()
+        lua.pending = deque([(REQUEST, ANSWER)])
+        lua.compare(HEADER, STATE, ANSWER)
+        self.assertEqual(lua.digest.hexdigest(), hashlib.sha256(ANSWER).hexdigest())
+        with self.assertRaises(ValueError):
+            lua.compare(HEADER, STATE, ANSWER)
+        for header, state, answer in ((dict(HEADER, seat=2), STATE, ANSWER),
+                                      (dict(HEADER, plan="workshop:holy"), STATE, ANSWER),
+                                      (HEADER, STATE[:-1], ANSWER),
+                                      (HEADER, STATE, ANSWER.replace(b"15", b"14"))):
+            lua.pending = deque([(REQUEST, ANSWER)])
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                lua.compare(header, state, answer)
+
     def test_ordered_replay_counts_and_checks_receipts(self):
         def worker(lua, native, events, plans, limit, output):
             self.assertEqual(events.read_bytes(), STATE * len(lua.pending))
@@ -167,8 +170,10 @@ Automation = {Log=io.write}
 
         def replay(n):
             return live.verify(self.log, self.content, self.home / "worker", "1=jack",
-                               dict(SETUP, seats=[1], decisions=n, replans=0, lineup="site"))
+                               dict(seats=[1], decisions=n, replans=0, lineup="site", ruleset=trial.RULESETS[0]))
 
+        # These two synthetic frames exercise byte comparisons without a seat observation.
+        self.enterContext(patch.object(live, "check_board"))
         with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
                 patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
                 patch.object(live.worker, "verify_worker", side_effect=worker):
@@ -212,7 +217,9 @@ Automation = {Log=io.write}
         self.assertEqual(len(live.expected_plans(saved([*ranked, ranked[0]]), extra)), len(ranked) + 1)
 
     def test_fixed_plan_uses_setup_even_when_the_wrong_strategy_sends_the_same_orders(self):
-        report = dict(SETUP, lineup="forward", seats=[1], decisions=1, replans=0)
+        # Hold the board fixed and vary only the identity in the worker request.
+        self.enterContext(patch.object(live, "check_board"))
+        report = dict(lineup="forward", seats=[1], decisions=1, replans=0)
         for key in live.solo.planner_lanes():
             self.assertEqual(live.expected_plans(None, dict(report, lineup=key)), {1: "workshop:" + key})
         with self.assertRaises(ValueError):
