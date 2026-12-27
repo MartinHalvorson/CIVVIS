@@ -141,12 +141,29 @@ check("so two in all", #world.sent, 2)
 
 -- What a lane has most use for goes first among those it has met.
 for lane, want in pairs({ religious = "VOIDSINGERS", culture = "VOIDSINGERS", science = "OWLS_OF_MINERVA",
-        domination = "OWLS_OF_MINERVA", diplomatic = "OWLS_OF_MINERVA", civvis = "OWLS_OF_MINERVA" }) do
+        domination = "OWLS_OF_MINERVA", diplomatic = "OWLS_OF_MINERVA", civvis = "OWLS_OF_MINERVA",
+        production = "OWLS_OF_MINERVA" }) do
     reset(true)
     env.cfg = { VictoryLane = lane }
     world.titles, world.met = 1, { VOIDSINGERS = true, OWLS_OF_MINERVA = true, SANGUINE_PACT = true }
     check("a " .. lane .. " seat joins the " .. want, lead(23), want)
+    for era = 1, 2 do
+        reset(true)
+        world.era, world.titles = era, 1
+        world.met = { OWLS_OF_MINERVA = true, VOIDSINGERS = true, HERMETIC_ORDER = true }
+        local preferred = lane == "science" and era == 2 and "HERMETIC_ORDER" or want
+        check(lane .. " with all three invitations in era " .. era, lead(43), preferred)
+        check("only one title spent", #world.sent, 1)
+    end
 end
+-- Without an invitation the Science seat still wants the policy slot.
+reset(true)
+env.cfg = { VictoryLane = "science" }
+world.era, world.titles, world.met = 2, 2, { OWLS_OF_MINERVA = true, VOIDSINGERS = true }
+check("Order unseen", lead(53), "OWLS_OF_MINERVA")
+world.met.HERMETIC_ORDER = true
+check("an invitation cannot replace a society", lead(54), nil)
+check("no second appointment", #world.sent, 1)
 env.cfg = {}
 
 -- The Owls: a card slot at once, the Vault with Banking, the second slot in its era.
