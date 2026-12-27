@@ -1324,12 +1324,15 @@ was no stronger, so inside Civilization VI a rival keeps its strategy.
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
-50 and 19 to 39 at turn 75, against 13 to 27 and 21 to 45 in four of five simulated ones, and
-one of them ended that way on turn 100. For Prince there is no such game yet. The stand-ins did
-nothing to hold a rival's religion up, and a person can. A notice tells them when it has
-reached a third of the civilizations (in half the games 42 turns or more before the end on
-Deity, 53 on Prince) and again at two thirds. A religion of their own, soldiers against
-Missionaries or a war hold it up, and Religious Victory can be switched off in Advanced Setup.
+50 and 19 to 39 at turn 75, against 13 to 27 and 21 to 45 in four of five simulated games by the
+old rule, and one of them ended that way on turn 100. For Prince there is no such game yet.
+
+The stand-in defends itself late. If it has a religion it keeps Inquisitors at home, but its
+soldiers meet a rival's Missionaries only once everybody else is converted. A person can begin
+sooner: a notice tells them when a rival's religion has reached a third of the civilizations
+(in half the games 42 turns or more before the end on Deity, 53 on Prince) and again at two
+thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
+Religious Victory can be switched off in Advanced Setup.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
