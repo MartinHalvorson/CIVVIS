@@ -13444,7 +13444,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- All three Great People fields describe this one board. Discard the
 	-- timeline with the export, including on a mid-turn combat replan.
 	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
-	if eventKind == nil and cfg.SoloEmbedded ~= true then
+	-- Not at a free-for-all table: its logs are read afterwards to check
+	-- what each seat was told about its rivals.
+	if eventKind == nil and cfg.SoloEmbedded ~= true and cfg.HotseatFreeForAll ~= true then
 		CivvisK.guard(function()
 			local rows = CivvisK.mirrorStandings(pid, aliveMajors, publicStats, rivals, publicEmpireStats, suzerainCounts);
 			emit("mirror_standings", { turn = turn, frame = frame or 0, local_player = pid, rows = rows });
