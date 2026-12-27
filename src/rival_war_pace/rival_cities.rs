@@ -512,7 +512,7 @@ mod tests {
         let mut g = chair(1);
         let city = g.player_city_ids(1)[0];
         let before = g.cities[&city].queue.clone();
-        // Live RHAI has three by turn 13; give the chair two more.
+        // Live RHAI has four in a duel by turn 13; give the chair three more.
         let mut sites: Vec<crate::Pos> = g
             .map
             .tiles
@@ -521,17 +521,17 @@ mod tests {
             .map(|(pos, _)| *pos)
             .collect();
         sites.sort_unstable();
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = sites
                 .iter()
                 .copied()
                 .find(|&pos| !g.within_city_range(pos))
-                .expect("fixture: room for three cities");
+                .expect("fixture: room for four cities");
             let settler = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: settler })
                 .expect("fixture: a city");
         }
-        assert_eq!(g.player_city_ids(1).len(), 3);
+        assert_eq!(g.player_city_ids(1).len(), 4);
         assert!(!keep(&mut g, 1));
         assert_eq!(g.cities[&city].queue, before);
     }
@@ -693,9 +693,10 @@ mod tests {
             g.units[&settler].pos, home,
             "one city where live RHAI has ten"
         );
-        // Turn 1: live RHAI has three cities by turn 13, and so has this chair.
+        // Turn 1: live RHAI has four cities in a duel by turn 13, and so has this
+        // chair.
         let mut g = chair(1);
-        for _ in 0..2 {
+        for _ in 0..3 {
             let site = a_site(&g);
             let founder = g.spawn_unit("settler", 1, site);
             g.apply(1, &Action::FoundCity { unit: founder })
