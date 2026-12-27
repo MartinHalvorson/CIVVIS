@@ -221,10 +221,15 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| Self::city_has_spaceport(g, *cid))
             .count();
-        let target = self
+        // The target is already capped. Once standing pads fill it, both
+        // selections below are empty. Ranking all the empire's sites would
+        // still price every eligible city's production for every candidate.
+        let remaining = self
             .science_spaceport_target(g, pid)
-            .max(completed)
-            .min(SCIENCE_SPACEPORT_CAP);
+            .saturating_sub(completed);
+        if remaining == 0 {
+            return BTreeSet::new();
+        }
         let candidates = self.science_spaceport_candidates(g, pid);
         let committed: Vec<u32> = candidates
             .iter()
@@ -234,12 +239,8 @@ impl AdvancedAi {
         // Preserve cities that have already paid the irreversible placement
         // cost first. Only genuinely uncommitted cities may fill the slots
         // left after those foundations and queued pads are accounted for.
-        let mut retained: BTreeSet<u32> = committed
-            .iter()
-            .copied()
-            .take(target.saturating_sub(completed))
-            .collect();
-        let open = target.saturating_sub(completed + committed.len());
+        let mut retained: BTreeSet<u32> = committed.iter().copied().take(remaining).collect();
+        let open = remaining.saturating_sub(committed.len());
         retained.extend(
             candidates
                 .into_iter()
