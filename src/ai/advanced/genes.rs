@@ -4755,6 +4755,12 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // `monumentality-faith-buys-civilians`: during a Golden/Heroic Age with
+    // Monumentality active, spend surplus Faith (and 30%-discounted peacetime
+    // Gold) on Settlers (preferring Magnus Provision), Traders, and 4-move
+    // Builders (preferring Liang). See
+    // `advanced/monumentality_faith_buys_civilians.rs`.
+    Gene { tag: "monumentality-faith-buys-civilians", field: "monumentality_faith_buys_civilians", kind: Kind::OptIn, enable: AdvancedAi::enable_monumentality_faith_buys_civilians, disable: AdvancedAi::disable_monumentality_faith_buys_civilians },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

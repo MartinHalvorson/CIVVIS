@@ -648,6 +648,12 @@ impl AdvancedAi {
         // `advanced/score_sprints_to_the_tally.rs`.
         if defense == DefensePurchase::None {
             self.score_sprint_purchases(g, pid, plan);
+            // `monumentality-faith-buys-civilians`: during a Monumentality
+            // Golden/Heroic Age, turn surplus Faith and 30%-discounted Gold
+            // into Settlers, Traders, and 4-move Builders before generic
+            // patronage/religious spends drain the bank. Exact no-op while
+            // off. See `advanced/monumentality_faith_buys_civilians.rs`.
+            self.monumentality_faith_buy_civilians(g, pid, plan);
         }
         // `culture-faith-patronizes-the-creators`: a Culture seat's idle Faith
         // buys its Writers, Artists and Musicians before the ordinary pass.
