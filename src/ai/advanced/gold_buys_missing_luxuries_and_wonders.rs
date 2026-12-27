@@ -73,7 +73,7 @@ impl AdvancedAi {
         }
         let tile = g.map.tiles.get(&pos)?;
 
-        let mut score = 0.0;
+        let mut score = 0.0_f64;
 
         // 1. Brand-new unowned Luxury resource (+4 Amenities across 4 cities!).
         if let Some(res_name) = tile.resource {
