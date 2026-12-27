@@ -101,6 +101,30 @@ impl AdvancedAi {
         MOVED.take();
     }
 
+    /// HX_PERSON=lane: the plan the strong person opens on.
+    fn hx_person_plan() -> Option<VictoryTarget> {
+        static PLAN: std::sync::OnceLock<Option<VictoryTarget>> = std::sync::OnceLock::new();
+        *PLAN.get_or_init(|| {
+            let lane = std::env::var("HX_PERSON").ok()?;
+            VictoryTarget::ALL.into_iter().find(|t| t.as_str() == lane)
+        })
+    }
+
+    pub(super) fn hx_is_person(g: &Game, pid: usize) -> bool {
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        Self::hx_person_plan().is_some() && TRUE_SEED.get() as usize % majors == pid
+    }
+
+    /// HX_REST=letters: what the seats beside the scarce races open on, dealt in turn
+    /// (C culture, S science, P industry first).
+    fn hx_rest(g: &Game, pid: usize) -> Option<char> {
+        static REST: std::sync::OnceLock<Vec<char>> = std::sync::OnceLock::new();
+        let rest = REST.get_or_init(|| std::env::var("HX_REST").map(|v| v.chars().collect()).unwrap_or_default());
+        if rest.is_empty() { return None; }
+        let at = g.players.iter().take(pid).filter(|p| p.is_major() && !Self::hx_is_person(g, p.id)).count();
+        Some(rest[at % rest.len()])
+    }
+
     pub fn hx_lines() -> Vec<String> {
         LINES.take()
     }
@@ -178,6 +202,12 @@ impl AdvancedAi {
             }
             return;
         }
+        if Self::hx_rest(g, pid) == Some('P') && !Self::hx_is_person(g, pid) && !self.plays_industry_first
+            && Self::rivals_without_teams(g, pid).is_some_and(|r| !matches!(Self::split_opening(g, pid, r + 1), Some(VictoryTarget::Religion | VictoryTarget::Diplomacy)))
+        {
+            self.play_industry_first();
+            return;
+        }
         // ProdMaxxer opens on no race and names its victory later
         // (`production_first`).
         if self.plays_industry_first || g.is_arena() {
@@ -195,6 +225,7 @@ impl AdvancedAi {
             return;
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
+            _ if Self::hx_is_person(g, pid) => Self::hx_person_plan(),
             None => Self::team_opening(g, pid),
             Some(majors) if majors > 2 && self.plays_as_a_live_seat(g, pid) => {
                 self.opening_among_strangers(g, pid, majors)
@@ -355,7 +386,7 @@ impl AdvancedAi {
             .players
             .iter()
             .skip(pid + 1)
-            .filter(|p| p.is_major() && !g.is_human_seat(p.id))
+            .filter(|p| p.is_major() && !g.is_human_seat(p.id) && !Self::hx_is_person(g, p.id))
             .count();
         // Last seat first. A game that starts with its World Congress open is
         // decided there, so a third seat keeps an opponent from having the
@@ -384,6 +415,9 @@ impl AdvancedAi {
             Some(Diplomacy) => return taken,
             Some(Religion) if Self::may_found(g, pid, majors) => return taken,
             _ => {}
+        }
+        if Self::hx_rest(g, pid) == Some('S') {
+            return Some(Science);
         }
         if rules.culture {
             Some(Culture)
