@@ -8109,6 +8109,12 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `pantheons-guide-districts-and-buildings`: price River Goddess Holy
+    /// Site Housing/Amenities, Divine Spark district/Library GPP, City Patron
+    /// Goddess first-district discount, and Earth Goddess Breathtaking Appeal
+    /// crossings. See `advanced/pantheons_guide_districts_and_buildings.rs`.
+    /// Off by default.
+    pantheons_guide_districts_and_buildings: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -10829,6 +10835,9 @@ mod launch_pad_holds_its_queue;
 /// `palace-makes-room-for-the-music`: see
 /// `advanced/palace_makes_room_for_the_music.rs`.
 mod palace_makes_room_for_the_music;
+/// `pantheons-guide-districts-and-buildings`: see
+/// `advanced/pantheons_guide_districts_and_buildings.rs`.
+mod pantheons_guide_districts_and_buildings;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
@@ -11873,6 +11882,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            pantheons_guide_districts_and_buildings: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21697,6 +21707,7 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.pantheon_building_production_bonus(g, pid, *building, plan.strategy)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)

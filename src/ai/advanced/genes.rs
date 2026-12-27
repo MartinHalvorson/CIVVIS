@@ -5062,6 +5062,12 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // Prices active Pantheon belief effects in district and building scoring
+    // (River Goddess +2 Housing/+2 Amenities on river Holy Sites, Divine Spark
+    // district/Library GPP, City Patron Goddess first-district discount, Earth
+    // Goddess Breathtaking Appeal crossings). Opt-in; see
+    // `advanced/pantheons_guide_districts_and_buildings.rs`.
+    Gene { tag: "pantheons-guide-districts-and-buildings", field: "pantheons_guide_districts_and_buildings", kind: Kind::OptIn, enable: AdvancedAi::enable_pantheons_guide_districts_and_buildings, disable: AdvancedAi::disable_pantheons_guide_districts_and_buildings },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
