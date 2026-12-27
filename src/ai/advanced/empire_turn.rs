@@ -1541,6 +1541,9 @@ impl AdvancedAi {
         // `duel-grows-first-then-guards`: the Colosseum's three builds, and
         // the end of the turn's hold on Walls. No-op with the gene off.
         self.claim_the_colosseum(g, pid);
+        // `all-lanes-claim-the-colosseum`: multi-player Colosseum claim across
+        // all victory lanes. Exact no-op with the gene off.
+        self.claim_all_lanes_colosseum(g, pid);
         Self::release_the_early_walls(g, early_walls);
         if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
             self.reassert_early_prod_override(g, pid);

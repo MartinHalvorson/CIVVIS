@@ -4411,6 +4411,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `all-lanes-claim-the-colosseum`: bring the Entertainment
+    /// Complex -> Arena -> Colosseum claim to multi-player games across all
+    /// victory lanes. See `advanced/all_lanes_claim_the_colosseum.rs`.
+    all_lanes_claim_the_colosseum: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9969,6 +9973,10 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod all_lanes_claim_the_colosseum;
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see

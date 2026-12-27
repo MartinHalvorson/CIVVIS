@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `all-lanes-claim-the-colosseum` | off (unmeasured) | Opt-in gene `all-lanes-claim-the-colosseum`; see `advanced/all_lanes_claim_the_colosseum.rs`. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `lane-golden-dedications` | off (unmeasured) | Opt-in gene `lane-golden-dedications`: choose Golden and Heroic Age Dedications for the seat's actual victory lane instead of Domination's conquest list; see `advanced/lane_golden_dedications.rs`. | 1 \| 1 |
