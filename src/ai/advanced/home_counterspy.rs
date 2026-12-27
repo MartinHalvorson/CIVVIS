@@ -161,10 +161,6 @@ impl AdvancedAi {
         let production = g.city_yields(city).production;
         let city_name = g.cities[&city].name.clone();
         if g.apply(pid, &Action::Produce { city, item: spy }).is_ok() {
-            *g.players[pid]
-                .counters
-                .entry("spaceport_guard_spies_trained".to_string())
-                .or_insert(0) += 1;
             think!(self.journal(), Military, Decision,
                 "{city_name} trains a Counterspy to guard our Spaceport";
                 "home-counterspy: standing Spaceport has no Spy covering it and Spy capacity is open ({production:.0} Production a turn here)");
