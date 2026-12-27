@@ -10665,9 +10665,9 @@ mod nusantara_settles_the_shore;
 /// `obsolete-army-holds-its-upgrade-gold`: see
 /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
 mod obsolete_army_holds_its_upgrade_gold;
+mod one_faith_at_the_table;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
-mod one_faith_at_the_table;
 mod one_upgrade_lifts_every_city;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
