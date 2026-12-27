@@ -198,3 +198,61 @@ fn a_ruined_capital_holds_the_chest_only_with_an_army_at_its_door() {
     }
     assert!(armed().besieged_capital_holds_the_chest(&game, 0));
 }
+
+#[test]
+fn wartime_chest_saves_for_defenders_is_opt_in_off_by_default() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "wartime-chest-saves-for-defenders",
+        |ai| ai.wartime_chest_saves_for_defenders,
+    );
+}
+
+#[test]
+fn wartime_chest_holds_civil_buys_for_non_capital_siege_or_outgunned_war() {
+    let (mut game, capital) = board();
+    let home = game.cities[&capital].pos;
+    let outer_site = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            (5..=8).contains(&game.wdist(**pos, home))
+                && !game.rules.is_water(tile)
+                && tile.owner_city.is_none()
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: second city site");
+    let outer = game.found_city_for(0, outer_site, None);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+
+    let mut war_chest = AdvancedAi::new();
+    war_chest.enable_wartime_chest_saves_for_defenders();
+    let capital_only = armed();
+
+    // Non-capital city struck during a major war: capital-only stays silent,
+    // wartime-chest-saves-for-defenders holds civil buys.
+    game.cities.get_mut(&outer).unwrap().hp = 100;
+    assert!(!capital_only.besieged_capital_holds_the_chest(&game, 0));
+    assert!(war_chest.besieged_capital_holds_the_chest(&game, 0));
+
+    // Healthy cities but outgunned by an at-war major while saving for a
+    // defender: holds below defender target, releases once treasury exceeds it.
+    game.cities.get_mut(&outer).unwrap().hp = 200;
+    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(0, 100.0);
+    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 200.0);
+    game.players[0].gold = 150.0;
+    assert!(war_chest.besieged_capital_holds_the_chest(&game, 0));
+
+    game.players[0].gold = 5000.0;
+    assert!(
+        !war_chest.besieged_capital_holds_the_chest(&game, 0),
+        "deep war chest above defender buffer releases civil purchases"
+    );
+
+    // At peace, never holds.
+    game.players[0].gold = 150.0;
+    game.at_war.clear();
+    assert!(!war_chest.besieged_capital_holds_the_chest(&game, 0));
+}

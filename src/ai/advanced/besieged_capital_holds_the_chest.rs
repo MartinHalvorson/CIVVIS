@@ -78,13 +78,31 @@ pub(super) const SIEGE_SOLDIERS: usize = 2;
 /// broken walls, no enemy soldier in sight).
 pub(super) const SIEGE_HEALTH: i32 = 150;
 
+/// At-war major military power ratio above which an outgunned empire saves
+/// its wartime Gold chest for defenders instead of leaking it on civil buys.
+const WARTIME_CHEST_OUTGUN_RATIO: f64 = 1.15;
+
+/// Surplus multiplier above the strongest legal land defender's Gold price
+/// (on top of the wartime reserve) below which an outgunned empire holds
+/// civil Gold purchases so the treasury reaches defender/upgrade prices.
+const WARTIME_CHEST_DEFENDER_BUFFER: f64 = 1.25;
+
 impl AdvancedAi {
-    /// With the gene on, whether our original capital stands besieged this
-    /// turn (see the module). Journals the hold. `false` with the gene off.
+    /// With `besieged-capital-holds-the-chest` or
+    /// `wartime-chest-saves-for-defenders` on, whether civil Gold purchases
+    /// should stand down this turn so Gold stays available for defenders and
+    /// upgrades. `false` with both genes off.
     pub(super) fn besieged_capital_holds_the_chest(&self, g: &Game, pid: usize) -> bool {
-        if !self.besieged_capital_holds_the_chest || self.base.minor || self.base.barb {
+        if self.base.minor || self.base.barb {
             return false;
         }
+        if self.besieged_capital_holds_the_chest && self.original_capital_besieged(g, pid) {
+            return true;
+        }
+        self.wartime_chest_holds_for_defenders(g, pid)
+    }
+
+    fn original_capital_besieged(&self, g: &Game, pid: usize) -> bool {
         let Some(capital) = Self::capital_watch_city(g, pid) else {
             return false;
         };
@@ -109,6 +127,105 @@ impl AdvancedAi {
              tile is bought, {:.0} Gold is kept for the war",
             g.players[pid].gold);
         true
+    }
+
+    /// `wartime-chest-saves-for-defenders`: during a major war, hold civil
+    /// Gold buys (Builders, Traders, Settlers, buildings, plots) while either
+    /// any of our cities stands actively besieged/struck or an at-war major
+    /// outguns our army while our treasury is still accumulating toward a
+    /// modern defender's price. Military purchases and upgrades remain open.
+    fn wartime_chest_holds_for_defenders(&self, g: &Game, pid: usize) -> bool {
+        if !self.wartime_chest_saves_for_defenders || !g.at_war_with_a_major(pid) {
+            return false;
+        }
+        let city_ids = g.player_city_ids(pid);
+        if city_ids.is_empty() {
+            return false;
+        }
+        let besieged_city = city_ids.iter().copied().find(|&cid| {
+            let city = &g.cities[&cid];
+            let struck = !city.center_pillaged
+                && (city.hp <= SIEGE_HEALTH
+                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 2));
+            let crowded = Self::capital_threat_reading(g, pid, cid)
+                .is_some_and(|r| r.soldiers + r.engines >= SIEGE_SOLDIERS);
+            struck || crowded
+        });
+        if let Some(cid) = besieged_city {
+            think!(self.journal(), Economy, Detail,
+                "The wartime treasury holds while {} is under siege", g.cities[&cid].name;
+                "wartime-chest-saves-for-defenders: holding civil Gold buys so {:.0} Gold stays \
+                 available for defenders and upgrades",
+                g.players[pid].gold);
+            return true;
+        }
+
+        let our_power = g.military_power(pid).max(1.0);
+        let strongest_foe = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
+            })
+            .map(|other| g.military_power(other.id))
+            .fold(0.0_f64, f64::max);
+        let military = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| g.rules.units[&g.units[uid].kind].class == "military")
+            .count();
+        if strongest_foe < our_power * WARTIME_CHEST_OUTGUN_RATIO || military >= 2 * city_ids.len()
+        {
+            return false;
+        }
+        let Some(defender_price) = Self::strongest_land_defender_gold_price(g, pid, &city_ids)
+        else {
+            return false;
+        };
+        let reserve = 40.0 + 10.0 * city_ids.len() as f64;
+        if g.players[pid].gold < reserve + defender_price * WARTIME_CHEST_DEFENDER_BUFFER {
+            think!(self.journal(), Economy, Detail,
+                "The wartime treasury saves for a defender against a stronger foe";
+                "wartime-chest-saves-for-defenders: foe power {strongest_foe:.0} vs ours \
+                 {our_power:.0}, {:.0} Gold below {:.0} target; holding civil Gold buys",
+                g.players[pid].gold,
+                reserve + defender_price * WARTIME_CHEST_DEFENDER_BUFFER);
+            return true;
+        }
+        false
+    }
+
+    fn strongest_land_defender_gold_price(g: &Game, pid: usize, city_ids: &[u32]) -> Option<f64> {
+        let mut best: Option<(f64, f64)> = None;
+        for (&name, spec) in &g.rules.units {
+            if spec.class != "military"
+                || spec.siege
+                || spec.promotion_class == "recon"
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            {
+                continue;
+            }
+            let power = spec.strength.max(spec.ranged_attack_strength());
+            let item = Item::Unit { unit: name };
+            let min_price = city_ids
+                .iter()
+                .filter(|&&cid| g.can_produce(pid, cid, &item))
+                .filter_map(|&cid| g.unit_purchase_cost(pid, cid, &name, "gold"))
+                .fold(f64::INFINITY, f64::min);
+            if !min_price.is_finite() {
+                continue;
+            }
+            let replace = match best {
+                None => true,
+                Some((bp, bc)) => {
+                    power > bp + 1e-9 || ((power - bp).abs() < 1e-9 && min_price < bc - 1e-9)
+                }
+            };
+            if replace {
+                best = Some((power, min_price));
+            }
+        }
+        best.map(|(_, price)| price)
     }
 
     /// At war with a living major or city-state (the barbarians and free

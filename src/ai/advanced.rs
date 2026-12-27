@@ -9349,6 +9349,12 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `wartime-chest-saves-for-defenders`: during a major war when any city
+    /// stands besieged or an at-war major outguns our army while our treasury
+    /// is still saving for a defender, hold peacetime civil gold buys so Gold
+    /// accumulates for defenders and upgrades instead of leaking on Builders
+    /// and buildings. See `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
+    wartime_chest_saves_for_defenders: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
