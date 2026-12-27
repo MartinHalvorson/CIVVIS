@@ -8775,6 +8775,32 @@ function nuclearLaunchButtons() {
   }
   return html;
 }
+// What such a strike would do, on its button: two Warriors in reach made two
+// buttons with the same words. The engine is asked once for each strike and
+// turn, and the words come to the button when it answers.
+const strikeOdds = new Map();
+function strikeOddsWords(forecast) {
+  if (!forecast) return "";
+  const {defender_hp: hp, dealt_low: low, dealt_high: high} = forecast;
+  if (low >= hp) return "kills it";
+  return `health ${hp} → ${Math.max(0, hp - high)}${low === high ? "" : `–${hp - low}`}` +
+    (high >= hp ? ", could kill it" : "");
+}
+function cityStrikeOdds(action) {
+  const struck = state.units.filter(unit => unit.owner !== 0 && key(unit.pos) === key(action.target));
+  const ask = [state.seed, state.turn, JSON.stringify(action), ...struck.map(unit => `${unit.id}:${unit.hp}`)].join("|");
+  if (!strikeOdds.has(ask)) {
+    if (strikeOdds.size > 64) strikeOdds.clear();
+    strikeOdds.set(ask, "");
+    fetchJSON("/forecast", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action})})
+      .then(answer => {
+        strikeOdds.set(ask, strikeOddsWords(answer?.forecast));
+        for (const line of document.querySelectorAll(".strike-odds"))
+          if (line.dataset.ask === ask) line.textContent = strikeOdds.get(ask);
+      }).catch(() => strikeOdds.delete(ask));
+  }
+  return `<small class="strike-odds" data-ask="${escapeAttr(ask)}">${escapeAttr(strikeOdds.get(ask))}</small>`;
+}
 // Strikes the city itself can fire. The map click that used to take these was
 // armed by a flag nothing ever set, so they had no way to be given.
 function cityStrikeButtons(cityId) {
@@ -8787,7 +8813,7 @@ function cityStrikeButtons(cityId) {
   let html = "";
   for (const a of state.legal_actions) {
     if (labels[a.type] && a.city === cityId)
-      html += `<button class="danger" onclick='send(${JSON.stringify(a)})'>${labels[a.type]} @ ${escapeAttr(name(a.target))}</button>`;
+      html += `<button class="danger" onclick='send(${JSON.stringify(a)})'>${labels[a.type]} @ ${escapeAttr(name(a.target))}${cityStrikeOdds(a)}</button>`;
   }
   if (legalFor("wmd_strike").some(a => a.city === cityId)) html += nuclearLaunchButtons();
   return html;
@@ -36725,7 +36751,7 @@ cv.addEventListener("click", ev => {
       if (blow && aimed !== aimOf(blow)) {
         tapAim = aimOf(blow);
         tapAimAt = pos;
-        // An Encampment and a preacher have no card, so the words come alone.
+        // A preacher has no card, so the words come alone.
         showForecastAt(pos).then(() => forecastCache.get(forecastShown)).then(answer => {
           if (tapAim === aimOf(blow) && !answer?.forecast)
             showMapHint(ev.clientX, ev.clientY, "Tap again to attack");
@@ -37212,8 +37238,25 @@ function refreshTileTip(reveal = false) {
   tip.innerHTML = lines.join("<br>");
   tip.style.display = "block";
   tileTipVisible = true;
-  tip.style.left = Math.min(clientX + 16, window.innerWidth - 290) + "px";
-  tip.style.top = (clientY + 16) + "px";
+  placeTileTip(clientX, clientY);
+}
+// Beside the pointer and inside the map, and never over the card that says
+// what a blow would do: the box opened on top of it and hid the enemy's half.
+function placeTileTip(clientX, clientY) {
+  let left = Math.min(clientX + 16, window.innerWidth - 290);
+  const roof = Math.max(0, cv.getBoundingClientRect().top) + 8;
+  let top = Math.max(roof, Math.min(clientY + 16, window.innerHeight - tip.offsetHeight - 8));
+  const card = document.getElementById("combat-forecast");
+  if (card && !card.hidden) {
+    const blow = card.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight;
+    if (left < blow.right && left + width > blow.left && top < blow.bottom && top + height > blow.top) {
+      if (blow.top - height - 8 >= roof) top = blow.top - height - 8;
+      else if (blow.right + width + 16 <= window.innerWidth) left = blow.right + 8;
+      else left = Math.max(8, blow.left - width - 8);
+    }
+  }
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
 }
 function queueTileTip(clientX, clientY) {
   // A tap arrives as a mouse move too, and a tooltip that opens on every tap
@@ -37266,19 +37309,23 @@ function paintForecast(answer) {
   if (!card || !forecast || !sel) { hideForecast(); return; }
   const dealt = Math.round(forecast.damage_dealt), taken = Math.round(forecast.damage_taken);
   const defenderMax = forecast.defender_is_city ? 200 : 100;
-  const deadly = !forecast.defender_is_city && forecast.dealt_low >= forecast.defender_hp;
-  const lethal = !forecast.defender_is_city && forecast.dealt_high >= forecast.defender_hp;
+  // An Encampment is stormed as a city is, and pillaged where a city is taken.
+  const fort = forecast.defender_is_fort === true, place = forecast.defender_is_city || fort;
+  const deadly = !place && forecast.dealt_low >= forecast.defender_hp;
+  const lethal = !place && forecast.dealt_high >= forecast.defender_hp;
   const fatal = forecast.taken_low >= sel.hp, risky = forecast.taken_high >= sel.hp;
   // A city's walls lose their own share of the blow, and hold back most of the
   // rest. A sword that takes the last of its health takes the city.
   const walls = forecast.defender_walls > 0;
-  const storms = forecast.defender_is_city && !forecast.ranged;
-  const verdict = fatal ? ["bad", "This would cost you the unit"]
+  const storms = place && !forecast.ranged;
+  const verdict = fort && !(forecast.defender_hp > 0)
+      ? forecast.ranged ? ["warn", "Nobody is left in it to shoot: send a melee unit in"] : ["good", "Nobody defends it: this pillages it"]
+    : fatal ? ["bad", "This would cost you the unit"]
     : deadly ? ["good", "This kills it"]
     : risky ? ["warn", "Your unit could die here"]
     : lethal ? ["good", "This could kill it"]
-    : storms && forecast.dealt_low >= forecast.defender_hp ? ["good", "This takes the city"]
-    : storms && forecast.dealt_high >= forecast.defender_hp ? ["good", "This could take the city"]
+    : storms && forecast.dealt_low >= forecast.defender_hp ? ["good", fort ? "This breaks in and pillages it" : "This takes the city"]
+    : storms && forecast.dealt_high >= forecast.defender_hp ? ["good", fort ? "This could break in and pillage it" : "This could take the city"]
     : walls && forecast.walls_low >= forecast.defender_walls ? ["good", "This brings the walls down"]
     : walls && forecast.walls_high >= forecast.defender_walls ? ["good", "This could bring the walls down"]
     : walls && forecast.walls_high === 0 ? ["warn", "Too weak to dent the walls"]
@@ -37304,6 +37351,7 @@ function paintForecast(answer) {
   card.classList.toggle("by-finger", byFinger);
   if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike">Attack</button>`);
   card.hidden = false;
+  if (tileTipVisible) refreshTileTip();
 }
 document.getElementById("combat-forecast")?.addEventListener("click", event => {
   if (!event.target.closest(".cf-strike")) return;

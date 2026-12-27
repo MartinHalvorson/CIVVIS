@@ -4,13 +4,14 @@
 //! player had to make it blind: the strengths existed only inside the resolver.
 //! This reads the same exchange the resolver will use
 //! (`melee_exchange_strengths`, `ranged_strike_strengths`,
-//! `city_melee_exchange_strengths`, `ranged_city_strengths`) and centres it the
-//! same way (`expected_damage`), so a forecast cannot drift from the blow.
+//! `city_melee_exchange_strengths`, `ranged_city_strengths`, the two of an
+//! Encampment, and `city_unit_strike_strengths` and
+//! `district_unit_strike_strengths` for what a city fires itself) and centres it
+//! the same way (`expected_damage`), so a forecast cannot drift from the blow.
 //!
 //! It answers only for a strike `legal_actions` offers the seat right now. That
 //! is what keeps it from reading a unit through the fog: the enumeration has
-//! already asked about war, range, line of sight and visibility. Encampments
-//! answer nothing rather than something approximate.
+//! already asked about war, range, line of sight and visibility.
 
 use super::*;
 
@@ -24,9 +25,13 @@ pub struct CombatForecast {
     /// The unit type or city name standing in the way.
     pub defender_name: String,
     pub defender_is_city: bool,
+    /// An Encampment, or another district with a garrison of its own. One whose
+    /// garrison is gone (`defender_hp` 0) takes no blow: a melee unit walks in
+    /// and pillages it, and a shot does nothing.
+    pub defender_is_fort: bool,
     pub defender_hp: i32,
-    /// Outer defenses still standing, for a city, and what they stand at when
-    /// whole.
+    /// Outer defenses still standing, for a city or an Encampment, and what they
+    /// stand at when whole.
     pub defender_walls: i32,
     pub defender_walls_max: i32,
     /// The share of a roll the walls lose: 15% to a sword, half to an arrow,
@@ -56,6 +61,9 @@ impl CombatForecast {
 
     /// The lowest, middle and highest this blow can roll.
     fn rolls(&self, parameters: &Parameters) -> [i32; 3] {
+        if self.damage_dealt <= 0.0 {
+            return [0; 3];
+        }
         let cap = if self.defender_is_city {
             CITY_BLOW_CAP
         } else {
@@ -105,8 +113,11 @@ impl Game {
             Action::Ranged { unit, target: to } => ranged && *unit == uid && *to == target,
             _ => false,
         });
-        if !offered || self.defending_district_at(target).is_some() {
+        if !offered {
             return None;
+        }
+        if let Some(cid) = self.defending_district_at(target) {
+            return self.fort_forecast(uid, cid, target, ranged);
         }
         // A garrison cannot be targeted: the blow hits the city.
         let city = self.city_at(target).filter(|cid| {
@@ -139,6 +150,7 @@ impl Game {
             defender_strength,
             defender_name: defender.kind.to_string(),
             defender_is_city: false,
+            defender_is_fort: false,
             defender_hp: defender.hp,
             defender_walls: 0,
             defender_walls_max: 0,
@@ -150,6 +162,109 @@ impl Game {
             } else {
                 self.mean_damage(defender_strength, attacker_strength, 100)
             },
+        })
+    }
+
+    /// What a strike of `pid`'s own city, or of a district of it with walls,
+    /// would do: `action` is one of the three such strikes `legal_actions` offers.
+    pub fn city_strike_forecast(&self, pid: usize, action: &Action) -> Option<CombatForecast> {
+        let (cid, target, from) = match *action {
+            Action::CityStrike { city, target } => (city, target, None),
+            Action::EncampmentStrike { city, target } => {
+                let held = self.cities.get(&city)?;
+                let from = self.city_district_family_position(held, crate::name!("encampment"))?;
+                (city, target, Some(from))
+            }
+            Action::DistrictStrike {
+                city,
+                source,
+                target,
+            } => (city, target, Some(source)),
+            _ => return None,
+        };
+        if !self.legal_actions(pid).contains(action) {
+            return None;
+        }
+        let military = self.unit_ids_at(target).iter().copied().filter(|id| {
+            self.units.get(id).is_some_and(|unit| {
+                unit.owner != pid
+                    && self.is_at_war(pid, unit.owner)
+                    && self.rules.units[unit.kind].class == "military"
+                    && self.unit_currently_visible_to(*id, pid)
+            })
+        });
+        let defender = &self.units[&self.who_is_struck(military)?];
+        let (attacker_strength, defender_strength) = match from {
+            None => self.city_unit_strike_strengths(cid, defender.id)?,
+            Some(from) => {
+                let district = self.defending_district_state(cid, from)?;
+                self.district_unit_strike_strengths(cid, &district, defender)
+            }
+        };
+        Some(CombatForecast {
+            ranged: true,
+            attacker_strength,
+            defender_strength,
+            defender_name: defender.kind.to_string(),
+            defender_is_city: false,
+            defender_is_fort: false,
+            defender_hp: defender.hp,
+            defender_walls: 0,
+            defender_walls_max: 0,
+            walls_share: 0.0,
+            past_the_walls: false,
+            damage_dealt: self.mean_damage(attacker_strength, defender_strength, 100),
+            damage_taken: 0.0,
+        })
+    }
+
+    /// [`Self::city_forecast`] for an Encampment, as `do_encampment_melee` and
+    /// `do_encampment_ranged` ask.
+    fn fort_forecast(
+        &self,
+        uid: u32,
+        cid: u32,
+        target: Pos,
+        ranged: bool,
+    ) -> Option<CombatForecast> {
+        let attacker = self.units.get(&uid)?;
+        let fort = self.defending_district_state(cid, target)?;
+        let ((attacker_strength, defender_strength), walls_share, past_the_walls) = if ranged {
+            let strengths = self.ranged_encampment_strengths(attacker, cid, target);
+            (strengths, self.ranged_wall_share(attacker), false)
+        } else {
+            let spec = &self.rules.units[attacker.kind];
+            let (ram, tower) =
+                self.siege_support_effects(attacker.owner, cid, target, &spec.promotion_class);
+            let afloat = self.is_embarked(attacker);
+            (
+                self.encampment_melee_exchange_strengths(attacker, cid, target, afloat),
+                self.melee_wall_damage(attacker.owner, spec, cid, ram),
+                tower,
+            )
+        };
+        let stands = fort.hp > 0;
+        let mean = |blow: bool, attack: f64, defense: f64| {
+            if blow {
+                self.mean_damage(attack, defense, 100)
+            } else {
+                0.0
+            }
+        };
+        Some(CombatForecast {
+            ranged,
+            attacker_strength,
+            defender_strength,
+            defender_name: fort.kind.to_string(),
+            defender_is_city: false,
+            defender_is_fort: true,
+            defender_hp: fort.hp.max(0),
+            defender_walls: fort.wall_hp,
+            defender_walls_max: self.city_max_wall_hp(&self.cities[&cid]),
+            walls_share,
+            past_the_walls,
+            damage_dealt: mean(stands, attacker_strength, defender_strength),
+            damage_taken: mean(stands && !ranged, defender_strength, attacker_strength),
         })
     }
 
@@ -179,6 +294,7 @@ impl Game {
             defender_strength,
             defender_name: city.name.to_string(),
             defender_is_city: true,
+            defender_is_fort: false,
             defender_hp: city.hp,
             defender_walls: city.wall_hp,
             defender_walls_max: self.city_max_wall_hp(city),
