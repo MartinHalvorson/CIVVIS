@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `builders-harvest-all-near-boosts` | off (unmeasured) | Opt-in gene `builders-harvest-all-near-boosts`: reward 1-step-left near Eureka/Inspiration Builder improvements across all lanes; see `advanced/builders_harvest_all_near_boosts.rs`. | 1 \| 1 |
 | `domination-and-adaptive-race-the-congress` | off (unmeasured) | Opt-in gene `domination-and-adaptive-race-the-congress`: the same live-only ballot change for a Domination seat and for one that chooses its own victory; see `CivvisCongressRacer` in `CivvisControlAgent.lua`. | 1 \| 1 |
 | `duel-grows-first-then-guards` | off (unmeasured) | With one rival: no Walls to turn 60, the Colosseum from turn 85, and from turn 110 an army close to the rival's. | 1 \| 1 |
 | `fleet-threat-triggers-defense-tech` | off (unmeasured) | Opt-in gene `fleet-threat-triggers-defense-tech`; see `advanced/fleet_threat_triggers_defense_tech.rs`. | 1 \| 1 |

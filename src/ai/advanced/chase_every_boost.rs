@@ -185,10 +185,15 @@ impl AdvancedAi {
         improvement: &str,
         value: f64,
     ) -> f64 {
-        if self.eureka_chasing_builder_2 {
-            return self.eureka_builder_v2_premium(g, pos, improvement, value);
+        let mut bonus = if self.eureka_chasing_builder_2 {
+            self.eureka_builder_v2_premium(g, pos, improvement, value)
+        } else {
+            0.0
+        };
+        if self.builders_harvest_all_near_boosts {
+            bonus = bonus.max(self.builders_near_boost_premium(g, pos, improvement, value));
         }
-        0.0
+        bonus
     }
 
     /// The trigger key an item advances, in the chase table's own spelling.

@@ -4411,6 +4411,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `builders-harvest-all-near-boosts`: award a bounded Builder improvement
+    /// premium across all victory lanes when a single charge completes a
+    /// 1-step-left Eureka or Inspiration on a near tech or civic. See
+    /// `advanced/builders_harvest_all_near_boosts.rs`. Opt-in.
+    builders_harvest_all_near_boosts: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -10380,6 +10385,9 @@ pub mod victory_portfolio;
 /// inside `gold-buys-the-opening-builder`: see
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
+/// `builders-harvest-all-near-boosts`: see
+/// `advanced/builders_harvest_all_near_boosts.rs`.
+mod builders_harvest_all_near_boosts;
 mod campus_policy;
 /// `early-settler-floor`: the actuation half of the opening's pace -- a
 /// Settler in the queue while the empire is short of the band floor. One
@@ -11825,6 +11833,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            builders_harvest_all_near_boosts: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
