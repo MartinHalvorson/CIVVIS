@@ -49,6 +49,22 @@ class Growth(unittest.TestCase):
         self.assertNotIn("growth_need - c.food", APP)
         self.assertNotIn("growth_need - city.food", APP)
 
+    def test_a_build_says_what_it_does_what_it_takes_and_what_it_costs_to_keep(self):
+        said = run("""const RULES = {units: {knight: {strength: 50, moves: 4, requires_resource: "iron", maintenance: 4},
+              tank: {strength: 85, requires_resource: "oil", resource_maintenance: 1}},
+            wonders: {kotoku_in: {yields: {}}}, build_words: {kotoku_in: ["4 free Warrior Monks", "+20% Faith in this city"]}};
+          const titleCase = word => word[0].toUpperCase() + word.slice(1), escapeAttr = word => word, yieldWords = () => [];
+          """ + function("itemNote") + """
+          console.log(JSON.stringify([itemNote({unit: "knight"}, 10), itemNote({unit: "tank"}), itemNote({wonder: "kotoku_in"})]));""")
+        self.assertEqual(said, ["50 strength · 4 movement · needs 10 Iron · 4 Gold upkeep",
+                                "85 strength · needs Oil · burns 1 Oil a turn", "4 free Warrior Monks · +20% Faith in this city"])
+
+    def test_a_great_person_says_the_points_a_turn_and_the_turns_left(self):
+        said = run("""const state = {me: {gpp: {writer: 87, musician: 331, admiral: 0}, gpp_per_turn: {writer: 32, musician: 11}}};
+          """ + function("greatPersonPace") + """
+          console.log(JSON.stringify([["writer", 425], ["musician", 270], ["admiral", 120]].map(([kind, points]) => greatPersonPace(kind, {points}))));""")
+        self.assertEqual(said, [", <b>+32</b> a turn (11 turns, if no one is faster)", ", <b>+11</b> a turn", ""])
+
     def test_a_build_and_a_study_take_the_turns_the_engine_takes(self):
         said = run("""const RULES = {techs: {a: {cost: 465, era: 1}, b: {cost: 465, era: 2}, c: {cost: 465, era: 3}}};
           const state = {me: {study_price_change: {techs: [-20, -20, 0, 20]}}}, gameSpeedPercent = () => 50, itemCost = () => 99;

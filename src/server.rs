@@ -3201,6 +3201,10 @@ impl Session {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
                 }
+                let takes = self.game.resource_still_to_pay(action);
+                if takes > 0.0 {
+                    row["takes"] = json!(takes);
+                }
                 // What is done of it already, and how fast this city builds it.
                 if let Action::Produce { city, item } = action {
                     let (done, speed) = offered_work(&self.game, *city, item);

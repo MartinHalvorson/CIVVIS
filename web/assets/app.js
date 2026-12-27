@@ -30175,9 +30175,9 @@ function drawCivTop() {
     (envoys > 0
       ? `<div class="civtop-meter" title="Envoys waiting to be sent to a city-state">` +
         `<span class="civtop-icon">◈</span><b>${envoys}</b></div>` : "") +
-    (favor > 0
-      ? `<div class="civtop-meter" title="Diplomatic Favor — the currency of the World Congress">` +
-        `<span class="civtop-icon">⚖</span><b>${favor}</b></div>` : "");
+    (favor > 0 || me.favor_per_turn
+      ? `<div class="civtop-meter" title="Diplomatic Favor — ${favor} saved, ${soloRate(me.favor_per_turn)} per turn. You vote in the World Congress with it">` +
+        `<span class="civtop-icon">⚖</span><b>${favor}</b><span>${soloRate(me.favor_per_turn)}</span></div>` : "");
   const cap = Number(state.turn_limit ?? state.max_turns) || 0;
   const turnTitle = `Turn ${state.turn}${cap ? ` of ${cap}` : ""} · ` +
     `${titleCase(state.game_speed || "standard")} speed`;
@@ -30707,6 +30707,13 @@ function empireGreatPeople() {
     const points = Math.round((me.gpp || {})[kind] || 0);
     const claimed = (me.gp_claimed || {})[kind] || 0;
     const offer = offered[kind];
+    // Nobody of this kind is left for this empire: its points pay Faith.
+    if ((me.gpp_as_faith || []).includes(kind) && !recruit.has(kind)) return empireCard({
+      title: `Great ${titleCase(kind)}`, kind: "No more to recruit",
+      note: `<div class="empire-meter">You have recruited <b>${claimed}</b></div>` +
+        `${escapeAttr(((offer || {}).blocked || "every one in the game has been recruited").replace(/^./, c => c.toUpperCase()))}. ` +
+        `Your points toward one, <b>+${Math.round(((me.gpp_per_turn || {})[kind] || 0) * 10) / 10}</b> a turn, now come in as Faith.`,
+    });
     const offers = patronise.filter(a => a.kind === kind).map(a => {
       const currency = a.currency || "gold";
       const price = offer ? offer[currency] : null;
@@ -30719,7 +30726,7 @@ function empireGreatPeople() {
         : `Great ${titleCase(kind)}`,
       cls: recruit.has(kind) ? "filled" : "",
       note: `<div class="empire-meter"><b>${points}</b>` +
-        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") +
+        (offer ? ` of <b>${Math.round(offer.points)}</b> points` : " points") + greatPersonPace(kind, offer) +
         ` · you have recruited <b>${claimed}</b></div>` +
         (offer && greatPersonWords(offer.id).length
           ? greatPersonWords(offer.id).map(escapeAttr).join("<br>")
@@ -30746,6 +30753,14 @@ function empireGreatPeople() {
 // What a Governor (`amani`) or a promotion (`amani/emissary`) does, in the
 // Civilopedia's own words (crates/civvis-rules/src/pedia/people.rs).
 const governorWords = key => ((RULES.governor_words || {})[key] || []).join(" · ");
+// The points a kind of Great Person brings in, and the turns until the next
+// one at that pace: whoever has the points first gets them.
+function greatPersonPace(kind, offer) {
+  const pace = Number((state.me.gpp_per_turn || {})[kind]) || 0, left = offer ? offer.points - ((state.me.gpp || {})[kind] || 0) : 0;
+  if (!pace) return "";
+  const turns = Math.ceil(left / pace);
+  return `, <b>+${Math.round(pace * 10) / 10}</b> a turn` + (left > 0 ? ` (${turns} turn${turns === 1 ? "" : "s"}, if no one is faster)` : "");
+}
 function empireGovernors() {
   const me = state.me, specs = RULES.governors || {};
   const appoint = legalFor("appoint_governor");
@@ -31648,7 +31663,7 @@ function yieldWords(yields) {
     .map(([kind, amount]) => `${amount > 0 ? "+" : ""}${Math.round(amount * 10) / 10} ` +
       `${YIELD_MARKS[kind] || ""}${titleCase(kind)}`);
 }
-function itemNote(item) {
+function itemNote(item, takes = 0) {
   if (!RULES) return "";
   if (item.unit) {
     const spec = RULES.units[item.unit];
@@ -31659,14 +31674,19 @@ function itemNote(item) {
     if (spec.bombard_strength) parts.push(`${Math.round(spec.bombard_strength)} bombard`);
     if (spec.moves) parts.push(`${Math.round(spec.moves)} movement`);
     if (spec.charges) parts.push(`${spec.charges} charges`);
-    if (spec.requires_resource) parts.push(`needs ${titleCase(spec.requires_resource)}`);
+    // What it takes to train, as this city is asked for it, and to keep.
+    const resource = titleCase(spec.requires_resource || "");
+    if (resource) parts.push(`needs ${takes ? `${Math.round(takes)} ` : ""}${resource}`);
+    if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
+    if (spec.resource_maintenance) parts.push(`burns ${spec.resource_maintenance} ${resource} a turn`);
     return parts.join(" · ");
   }
   if (item.repair) return "Pillaged. It pays nothing until it is mended.";
   if (item.product) return "A product of this city's corporation.";
   if (item.project) {
     const words = (RULES.project_words || {})[item.project] || [];
-    return words.join(" · ");
+    const resource = titleCase((RULES.projects[item.project] || {}).requires_resource || "");
+    return words.concat(resource && takes ? [`takes ${Math.round(takes)} ${resource}`] : []).join(" · ");
   }
   const spec = item.building ? RULES.buildings[item.building]
     : item.wonder ? RULES.wonders[item.wonder]
@@ -31681,6 +31701,8 @@ function itemNote(item) {
     if (count) parts.push(`${count} ${kind === "any" ? "Great Work" : titleCase(kind)} slot` +
       `${count === 1 ? "" : "s"}`);
   }
+  // What else it does, in the Civilopedia's words.
+  parts.push(...((RULES.build_words || {})[item.building || item.wonder || item.district] || []).map(escapeAttr));
   if (spec.maintenance) parts.push(`${Math.round(spec.maintenance)} Gold upkeep`);
   return parts.join(" · ");
 }
@@ -32124,7 +32146,7 @@ function drawCityScreen() {
         const itemId = JSON.stringify(itemKey(entry.item));
         const name = escapeAttr(itemPlainName(entry.item));
         const glyph = entry.item.unit ? "⚔" : prodGlyph(entry.item);
-        const note = itemNote(entry.item);
+        const note = itemNote(entry.item, (entry.sites[0] || entry.buys[0])?.takes);
         if (purchasing) {
           const offers = entry.buys.filter(action => paidIn(action) === cityBuildTab);
           // A district is bought onto a tile, and which tile is chosen where

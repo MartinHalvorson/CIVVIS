@@ -6863,6 +6863,25 @@ impl Game {
                 .is_some_and(|amount| amount >= cost)
     }
 
+    /// The strategic resource an offered order would still take: none where a
+    /// paused build of it has paid already. A purchase pays every time.
+    pub(crate) fn resource_still_to_pay(&self, action: &Action) -> f64 {
+        match action {
+            Action::Produce { city, item } if !self.unit_resource_is_committed(*city, item) => {
+                self.unit_resource_cost(*city, item)
+            }
+            Action::Buy {
+                city,
+                unit,
+                formation,
+                ..
+            } => self
+                .purchase_resource(*city, *unit, *formation)
+                .map_or(0.0, |(_, amount)| amount),
+            _ => 0.0,
+        }
+    }
+
     /// Commit a unit's or a project's one-time strategic material at
     /// construction start. Pausing and later resuming the same item retains
     /// that commitment.
