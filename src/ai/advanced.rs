@@ -6979,6 +6979,12 @@ pub struct AdvancedAi {
     monument_first: bool,
     /// Opt-in governor relocation; see `governor_dividends`.
     magnus_follows_settlers: bool,
+    /// `magnus-vertical-integration-seeks-cluster`: moves Magnus once he holds
+    /// `vertical_integration` or `industrialist` to the safe friendly city
+    /// where his counterfactual empire Production gain (weighted 1.5x on
+    /// Spaceport-committed cities) is highest. See `advanced/governor_dividends.rs`.
+    /// Off by default.
+    magnus_vertical_integration_seeks_cluster: bool,
     /// `modernize-before-spending` (default on): upgrade the standing army
     /// BEFORE the discretionary purchase pass, at the moments that matter.
     ///

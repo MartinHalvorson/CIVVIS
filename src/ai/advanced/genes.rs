@@ -1427,6 +1427,11 @@ pub const GENES: &[Gene] = &[
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
+    // `magnus-vertical-integration-seeks-cluster`: relocate Magnus with
+    // `vertical_integration` or `industrialist` to the safe friendly city
+    // maximizing counterfactual empire Production (1.5x on Spaceport cities).
+    // See `advanced/governor_dividends.rs`.
+    Gene { tag: "magnus-vertical-integration-seeks-cluster", field: "magnus_vertical_integration_seeks_cluster", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_vertical_integration_seeks_cluster, disable: AdvancedAi::disable_magnus_vertical_integration_seeks_cluster },
     Gene { tag: "pingala-follows-research", field: "pingala_follows_research", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_follows_research, disable: AdvancedAi::disable_pingala_follows_research },
     // `expansion-scales-with-difficulty` (2026-09-09): the measured 4-6 city
     // opening band was read off a King-level field. Above King the rivals take

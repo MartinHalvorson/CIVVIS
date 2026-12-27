@@ -345,3 +345,62 @@ fn pingala_version_two_retains_the_ordinary_research_relocation() {
     assert_ne!(old, new);
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(new));
 }
+
+#[test]
+fn magnus_vertical_integration_seeks_industrial_cluster_is_opt_in() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "magnus-vertical-integration-seeks-cluster",
+        |ai| ai.magnus_vertical_integration_seeks_cluster,
+    );
+
+    let (mut g, mut ai, plan, old, new) = board(
+        "magnus",
+        &["surplus_logistics", "industrialist", "vertical_integration"],
+    );
+    // Place two neighbor cities on opposite sides of `new` (10, 10) so ONLY
+    // `new` sits within 6 tiles of BOTH Industrial Zones (distance 5 each),
+    // while `iz_a` and `iz_b` are 10 tiles apart and `old` is far away.
+    for pos in [(10, 10), (16, 10), (15, 10), (4, 10), (5, 10), (1, 1)] {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+    }
+    let iz_a = g.found_city_for(0, (16, 10), None);
+    let iz_b = g.found_city_for(0, (4, 10), None);
+    for (cid, site) in [(iz_a, (15, 10)), (iz_b, (5, 10))] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.districts.insert(crate::name!("industrial_zone"), site);
+        city.buildings.push(crate::name!("workshop"));
+        city.buildings.push(crate::name!("factory"));
+        if !city.owned_tiles.contains(&site) {
+            city.owned_tiles.push(site);
+        }
+        let tile = g.map.tiles.get_mut(&site).unwrap();
+        tile.district = Some(crate::name!("industrial_zone"));
+        tile.owner_city = Some(cid);
+        tile.pillaged = false;
+    }
+    // Keep `old` well outside 6 tiles of the cluster so Magnus's Vertical
+    // Integration pays zero in `old` and full cluster yield in `new`.
+    let old_pos = g.cities[&old].pos;
+    if g.wdist(old_pos, (15, 10)) <= 6 || g.wdist(old_pos, (5, 10)) <= 6 {
+        g.cities.get_mut(&old).unwrap().pos = (1, 1);
+    }
+    g.board_written();
+
+    ai.enable_magnus_follows_settlers();
+    assert_eq!(
+        ai.governor_dividend_destination(&g, 0, "magnus", &plan),
+        None,
+        "off: magnus-follows-settlers never relocates vertical_integration Magnus"
+    );
+
+    ai.enable_magnus_vertical_integration_seeks_cluster();
+    assert_eq!(
+        ai.governor_dividend_destination(&g, 0, "magnus", &plan),
+        Some(new),
+        "on: vertical_integration Magnus moves into the multi-Factory cluster"
+    );
+}
