@@ -1920,6 +1920,10 @@ class History(unittest.TestCase):
             if own["kind"] == "readings":
                 self.assertLessEqual(stop["seconds"], min(point["seconds"] for point in own["points"]) + 1e-9)
             self.assertEqual(own["pace"]["readings"] >= 1, True)
+            # An estimate is drawn, and no pace is kept from it to a timing.
+            if row["key"] == "firaxis_self_play":
+                self.assertIs(own["points"][0]["worked"], True)
+                self.assertEqual(own["pace"]["readings"], len(own["points"]) - 1)
         tournament = [row["key"] for row in shown["rows"] if any(line["kind"] == "tournament" for line in row["lines"])]
         self.assertEqual(tournament, ["self_play"])
         with tempfile.TemporaryDirectory() as scratch:

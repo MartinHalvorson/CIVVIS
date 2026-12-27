@@ -297,6 +297,7 @@ impl AdvancedAi {
                 Self::spy_displaces(g, head)
                     && !Self::plaza_protected_lane_head(g, head, lane)
                     && !self.chapel_claim_holds(g, pid, cid, plan, head)
+                    && !self.campus_building_claim_holds(g, pid, cid, plan, head)
             })
     }
 
