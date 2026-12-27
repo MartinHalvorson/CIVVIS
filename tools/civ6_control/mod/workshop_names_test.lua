@@ -101,6 +101,29 @@ end
 table.sort(wrong)
 assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
 
+-- The offline whole-game check (rivals/play.lua, `workshop.py verify --play`) needs Civ VI's own files, so GitHub cannot run
+-- it. On 2026-12-26 the interface script began to ask for ContextPtr, which that check did not have. It stopped every game
+-- on the first line, and nobody saw it. So each name the two scripts read is one play.lua has, or stands here: the scripts
+-- ask whether it is there first, or read it in a trade with a person, which that check never holds.
+local absent = set("CityProductionDirectives DealAgreementTypes LuaEvents PlayerOperations UI")
+if not built then
+    local file = assert(io.open("tools/civ6_control/rivals/play.lua"))
+    local offline = "\n" .. file:read("*a")
+    file:close()
+    local gone = {}
+    for _, name in ipairs({"CivvisRivals.lua", "CivvisReport.lua"}) do
+        -- It plays without the report's own page (rivals/play.py).
+        local reads, writes = names((scripts[name]:gsub("\nlocal books = {.*", "")), name)
+        for word, line in pairs(reads) do
+            if not writes[word] and not lua[word] and not absent[word] and not offline:find("%f[%w]" .. word .. "%s*=[^=]") then
+                gone[#gone+1] = word .. " (" .. name .. ":" .. line .. ")"
+            end
+        end
+    end
+    table.sort(gone)
+    assert(#gone == 0, "the offline whole-game check has no " .. table.concat(gone, ", "))
+end
+
 -- Civ VI drops a script without a word when its main function holds too many local variables: with 194 one ran, with 196 it
 -- did not (2026-12-25), though Lua 5.1 takes 200. Every script keeps room for ten more.
 local function room(source, label) return loadstring(source .. "\n" .. ("local spare\n"):rep(10), "=" .. label) ~= nil end

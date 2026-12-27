@@ -16,9 +16,9 @@ class Build(unittest.TestCase):
     def exercise(self, jobs, *, fail=None):
         native, translated = threading.Event(), threading.Event()
         meet = threading.Barrier(2, timeout=5)
-        roster = {"one": "One", "two": "Two"}
+        roster = {f"plan{i}": f"Plan {i}" for i in range(8)}
         plans = ["workshop:" + name for name in roster]
-        lanes = {"one": "civvis", "two": "civvis"}
+        lanes = dict.fromkeys(roster, "civvis")
 
         def compile_worker(path, count, *, symbols):
             self.assertEqual((count, symbols), (jobs, True))
@@ -46,12 +46,13 @@ class Build(unittest.TestCase):
             return {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
                     "CivvisPlanner0000.lua": "-- page\n"}
 
-        def replay(folder, wasm, events, agents, sample):
+        def replay(folder, wasm, recordings, agents, samples):
             self.assertTrue(native.is_set() and translated.is_set())
             self.assertEqual((folder / "CivvisPlanner0000.lua").read_bytes(), b"-- page\n")
             self.assertIn('CivvisPlanner.shared="tested"', (folder / "CivvisPlanner.lua").read_text())
-            sample.update(seats=agents)
-            return {name: events.name for name in agents}
+            self.assertEqual(recordings, release.EVENTS)
+            samples.update({event.name: dict(seats=agents) for event in recordings})
+            return {event.name: {name: event.name for name in agents} for event in recordings}
 
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(release.shutil, "which", return_value=True), \
@@ -72,6 +73,7 @@ class Build(unittest.TestCase):
                 return
             samples = {}
             pages, receipt = release.compile_and_test(jobs, Path(tmp), samples)
+            self.assertEqual(check.call_count, jobs)
             self.assertEqual(receipt["sha256"], release.checksums(pages))
             self.assertEqual(set(samples), {event.name for event in release.EVENTS})
             for rows in samples.values():
@@ -126,7 +128,8 @@ class Replay(unittest.TestCase):
               patch.object(worker, "verify_worker", side_effect=verify),
               patch.object(subprocess, "run", side_effect=lua) as run):
             sample = {}
-            release.replay(Path("."), Path("worker"), Path("events"), plans, sample)
+            release.replay(Path("."), Path("worker"), (Path("events"),), plans, sample)
+            sample = sample["events"]
             self.assertEqual((reset.call_count, ask.call_count, run.call_count), (2, 6, 1))
             self.assertEqual(sample["seats"][plans[0]]["slowest_turn"], 16)
             self.assertEqual(sample["seats"][plans[1]]["slowest_turn"], 9)
@@ -141,8 +144,40 @@ class Replay(unittest.TestCase):
             for failure in (None, ValueError("order mismatch")):
                 verify.side_effect = failure
                 with self.assertRaisesRegex(ValueError, "order mismatch" if failure else "incomplete"):
-                    release.replay(Path("."), Path("worker"), Path("events"), ["jack"])
+                    release.replay(Path("."), Path("worker"), (Path("events"),), ["jack"])
             run.assert_not_called()
+
+    def test_two_recordings_share_wasm_with_fresh_matches_and_lua_processes(self):
+        worker = release.worker
+        boards = (Path("first"), Path("second"))
+
+        def verify(instance, native, events, agents, limit, output):
+            instance.reset()
+            instance.ask(dict(plan="jack", format="genome", turn=0, frame=0))
+            frames = 2 if events == boards[0] else 3
+            for frame in range(frames):
+                instance.ask(dict(plan="jack", format="tsv", turn=1 + frame // 2, frame=frame % 2))
+            return {"jack": dict(frames=frames, orders=1, replans=1)}
+
+        ticks = iter([b"100\n1\n2\n3\n4\n", b"101\n5\n6\n7\n8\n9\n"])
+        with (patch.object(worker.Instance, "__enter__", lambda x: x),
+              patch.object(worker.Instance, "__exit__") as closed,
+              patch.object(worker.Instance, "reset") as reset,
+              patch.object(worker.Instance, "ask", return_value=b""),
+              patch.object(worker, "verify_worker", side_effect=verify),
+              patch.object(subprocess, "run") as lua):
+            def read(cmd, *, stdin, **kwargs):
+                closed.assert_called_once()
+                self.assertTrue(stdin.read().startswith(b"reset 0 0\njack/genome/"))
+                return subprocess.CompletedProcess(cmd, 0, next(ticks))
+
+            lua.side_effect = read
+            samples = {}
+            rows = release.replay(Path("."), Path("worker"), boards, ["jack"], samples)
+            self.assertEqual((reset.call_count, lua.call_count), (2, 2))
+            self.assertEqual([row["jack"]["frames"] for row in rows.values()], [2, 3])
+            self.assertEqual([sample["load"] for sample in samples.values()], [100, 101])
+            self.assertEqual(samples["second"]["seats"]["jack"]["slowest_turn"], 15)
 
 
 if __name__ == "__main__":
