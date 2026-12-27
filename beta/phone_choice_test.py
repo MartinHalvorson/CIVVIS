@@ -5,7 +5,7 @@
 
 These three have no screen of their own. The button used to open the command
 deck for them, which on a phone covered the game and the button itself, so the
-turn could not go on. The page's own code for the button runs in Node here.
+turn could not go on. With the standings open, a unit's orders were covered too. The page's own code for the button runs in Node here.
 """
 
 import json
@@ -89,9 +89,17 @@ class PhoneCorner(unittest.TestCase):
             "#actionpanel.asks #actionoptions": "display: grid",
             ".ballot select": "min-height: 44px",
             ":is(#map-controls-dock, #notify)": "display: none",
-            "#moments": "top: 8px; z-index: 8",
+            "#moments": "top: 8px; z-index: 10",
         }.items():
             self.assertTrue(any(name in key and rule in value for key, value in rules.items()), f"{name}: {found}")
+
+    def test_a_units_orders_stand_over_the_shortcuts_and_under_the_choices(self) -> None:
+        def layer(selector: str, phone: bool) -> int:
+            blocks = re.findall(r"\n" + ("    " if phone else "  ") + r"(?:body\.civ6-frame )?" + selector + r" \{([^}]*)\}", PAGE_CSS)
+            return next(int(at.group(1)) for at in (re.search(r"z-index: (\d+)", block) for block in blocks) if at)
+        shortcuts = max(layer("#hooksbar", False), layer("#launchbar", False))
+        self.assertLess(shortcuts, layer("#ubar", True))
+        self.assertLess(layer("#ubar", True), layer("#actionpanel", True))
 
 
 if __name__ == "__main__":
