@@ -1796,6 +1796,43 @@ def empty_claim_commit(
         return None
 
 
+def compared_pr_commits(
+    current: Dict[str, Any], comparison: Optional[Dict[str, Any]]
+) -> Optional[List[Dict[str, Any]]]:
+    """Reuse a complete comparison of the event's base and head for credit checks.
+
+    A ready PR already asks for this comparison to measure staleness. Its
+    commits are the same REST records as the separate, rate-limited read
+    that failed on #10974. Fall back to the paged list on any uncertainty.
+    """
+    count = current.get("commits")
+    if not comparison or comparison.get("status") not in ("ahead", "diverged"):
+        return None
+    if type(count) is not int or not 1 <= count < 250:
+        return None
+    try:
+        rows = comparison["commits"]
+        if (comparison["base_commit"]["sha"] != current["base"]["sha"]
+                or comparison["total_commits"] != count or comparison["ahead_by"] != count
+                or not isinstance(rows, list) or len(rows) != count
+                or rows[-1]["sha"] != current["head"]["sha"]
+                or len({row["sha"] for row in rows}) != count):
+            return None
+        for row in rows:
+            if not row["sha"] or not row["commit"]["message"]:
+                return None
+            for role in ("author", "committer"):
+                person = row["commit"][role]
+                if not person["name"] or not person["email"]:
+                    return None
+                # Keep an unlinked account. identity_errors must see it.
+                if row[role] is not None and not row[role]["login"]:
+                    return None
+        return rows
+    except (KeyError, TypeError):
+        return None
+
+
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
     """Every commit GitHub lists for the PR (the endpoint stops at 250)."""
     rows: List[Dict[str, Any]] = []
@@ -1981,7 +2018,19 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     rows = [] if claim else pr_file_rows(repository, number, token)
     ranges = file_ranges_of(rows)
     files = sorted(ranges)
-    commits = [claim] if claim else pr_commits(repository, number, token)
+    base_sha = str(current.get("base", {}).get("sha") or "")
+    head_sha = str(current.get("head", {}).get("sha") or "")
+    compare = not current["isDraft"] and bool(base_sha and head_sha)
+    comparison, unmeasured = None, ""
+    if compare:
+        comparison, unmeasured = comparison_or_reason(
+            lambda: github_json(
+                f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
+            )
+        )
+    commits = [claim] if claim else compared_pr_commits(current, comparison)
+    if commits is None:
+        commits = pr_commits(repository, number, token)
     other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(
@@ -2003,26 +2052,18 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
             expected_commits=current.get("commits"),
         )
     )
-    if not current["isDraft"]:
-        base_sha = str(current.get("base", {}).get("sha") or "")
-        head_sha = str(current.get("head", {}).get("sha") or "")
-        if base_sha and head_sha:
-            comparison, unmeasured = comparison_or_reason(
-                lambda: github_json(
-                    f"/repos/{repository}/compare/{base_sha}...{head_sha}", token
-                )
+    if compare:
+        if comparison is None:
+            advisories.append(
+                UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
+        else:
+            verdict = base_staleness(
+                str(comparison.get("status") or ""),
+                int(comparison.get("behind_by") or 0),
             )
-            if comparison is None:
-                advisories.append(
-                    UNMEASURED_BASE_ADVISORY.format(reason=unmeasured))
-            else:
-                verdict = base_staleness(
-                    str(comparison.get("status") or ""),
-                    int(comparison.get("behind_by") or 0),
-                )
-                if verdict is not None:
-                    kind, message = verdict
-                    (errors if kind == "error" else advisories).append(message)
+            if verdict is not None:
+                kind, message = verdict
+                (errors if kind == "error" else advisories).append(message)
     branch_match = BRANCH_RE.fullmatch(str(current["headRefName"]))
     registry = machine_registry()
     if branch_match and registry is not None:
