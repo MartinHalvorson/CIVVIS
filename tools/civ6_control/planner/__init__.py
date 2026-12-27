@@ -48,6 +48,8 @@ _POWERS = {str(1 << n): f"2^{n}" for n in (16, 24, 31, 32)}
 _SHORT = _CALLS | _REGISTERS | _POWERS
 _TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qstvw]\d+\b|(?<!\.)(?:" + "|".join(_POWERS) + r")\b(?!\.|\s*\^))")
 _ASSIGN = re.compile(r"""(?m)^([a-zA-Z_][\w.\[\]+*/%-]*=)(\([^\n"']+\))$""")
+_WORD_SLOT = re.compile(r"m\[\(([qstuvw]\d+|r\[\d+\])\+(\d+)\)/4\]")
+_OPERAND = re.compile(r"(?<=[,(])\(([\w\[\]+*/%^-]+)\)(?=[,)])")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 
 # Lua reads up to three decimal digits after a backslash. Only pad a numeric
@@ -152,8 +154,20 @@ def _ungroup(match: re.Match[str]) -> str:
     return match[0]
 
 
+def _word_slot(match: re.Match[str]) -> str:
+    # Both the wasm32 address and its immediate offset are whole bytes.
+    # Division by four is exact even if their sum goes past the memory.
+    register, offset = match.groups()
+    words, tail = divmod(int(offset), 4)
+    return match[0] if tail else f"m[{register}/4+{words}]"
+
+
 def _shorten(code: str) -> str:
+    code = _WORD_SLOT.sub(_word_slot, code)
     code = _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+    # A complete arithmetic argument is already delimited. Keep grouping
+    # around calls and varargs, which may yield multiple results.
+    code = _OPERAND.sub(r"\1", code)
     return _ASSIGN.sub(_ungroup, code)
 
 
