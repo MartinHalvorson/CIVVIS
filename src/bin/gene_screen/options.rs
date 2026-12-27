@@ -101,6 +101,9 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--scout-walk") {
         let _ = civvis::game::SCOUT_WALK.set(number(args, "--scout-walk", 8) as i32);
     }
+    if present(args, "--first-eyes") {
+        let _ = civvis::game::FIRST_EYES.set(number(args, "--first-eyes", 2) as usize);
+    }
     if present(args, "--gift-contact") {
         let _ = civvis::game::CONTACT_GIFT.set(number(args, "--gift-contact", 45) as u32);
     }

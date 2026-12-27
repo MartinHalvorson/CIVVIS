@@ -5862,6 +5862,9 @@ impl BasicAi {
             if self.play_scout_first_opening(g, pid, *cid) {
                 continue;
             }
+            if self.play_another_first_eye(g, pid, *cid) {
+                continue;
+            }
             // `monument-first`: the capital's Monument follows the opening's
             // first build, ahead of the population-two Settler genes and the
             // book's next slot. See `ai/monument_opens_the_city.rs`.

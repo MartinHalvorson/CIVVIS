@@ -1545,6 +1545,8 @@ pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Experiment only: what each tile of the walk takes from an explorer's goal, in quarters of a tile uncovered.
 pub static SCOUT_WALK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+/// Experiment only: how many land scouts the measured seat wants up to turn 25, before the second city or after it.
+pub static FIRST_EYES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 

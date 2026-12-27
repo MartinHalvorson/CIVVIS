@@ -8,6 +8,30 @@ use crate::think;
 pub(crate) const OPENING_SCOUT_LOSS_TURNS: u32 = 37;
 
 impl BasicAi {
+    /// Experiment only, see `game::FIRST_EYES`: the land scouts asked for up to turn 25, or 0.
+    pub(super) fn first_eyes_wanted(g: &Game, pid: usize) -> usize {
+        match crate::game::FIRST_EYES.get() {
+            Some(&eyes) if g.turn <= 25 && g.is_handicap_exempt(pid) => eyes,
+            _ => 0,
+        }
+    }
+
+    /// Experiment only: the capital follows its first build with the scouts still wanted, before
+    /// the book's next slot.
+    pub(super) fn play_another_first_eye(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
+        if self.book_pos == 0
+            || !g.cities[&cid].is_capital
+            || Self::first_eyes_wanted(g, pid) == 0
+            || !self.recon_is_the_missing_arm(g, pid)
+        {
+            return false;
+        }
+        let item = Item::Unit {
+            unit: crate::name!("scout"),
+        };
+        g.apply(pid, &Action::Produce { city: cid, item }).is_ok()
+    }
+
     pub(super) fn play_scout_first_opening(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
         if !self.scout_first_opening || self.minor || self.barb || self.book_pos != 0 {
             return false;
