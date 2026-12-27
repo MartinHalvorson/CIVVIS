@@ -7510,11 +7510,11 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
-    /// This seat among `table_seats`.
-    place_at_the_table: usize,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `racer-names-the-likely-winner`: a racing seat that cannot win World
     /// Leader casts its free vote for the rival with the most points. Live
     /// only, like `racer_spends_its_idle_favor`. See
@@ -8984,7 +8984,7 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
-    /// A person is at the table and one computer seat plays for Religion, so
+    /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
     table_has_one_faith: bool,
