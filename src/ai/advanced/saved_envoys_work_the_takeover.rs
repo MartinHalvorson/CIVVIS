@@ -62,6 +62,7 @@ const MULTI_TURN_TIER_DISCOUNT: f64 = 0.85;
 /// opening elsewhere.
 const MULTI_TURN_MIN_SCIENCE_YIELD: f64 = 4.0;
 const MULTI_TURN_MIN_LANE_YIELD: f64 = 4.0;
+const MULTI_TURN_MIN_INDUSTRIAL_YIELD: f64 = 2.0;
 
 impl AdvancedAi {
     /// Permanent building-dividend score per Envoy for the best paying type
@@ -76,11 +77,13 @@ impl AdvancedAi {
         minor: usize,
         strategy: GrandStrategy,
     ) -> i64 {
-        if !self.envoy_building_dividends {
+        if !self.envoy_building_dividends && !self.saved_envoys_invest_in_industrial_tiers {
             return 0;
         }
         let all_lanes = self.plays_planning_rules();
-        let active_tier = self.saved_envoys_work_the_takeover || all_lanes;
+        let active_tier = self.saved_envoys_work_the_takeover
+            || all_lanes
+            || self.saved_envoys_invest_in_industrial_tiers;
         if !active_tier || g.at_war_with_a_major(pid) {
             return 0;
         }
@@ -89,7 +92,9 @@ impl AdvancedAi {
         let is_science = strategy == GrandStrategy::Science
             || target == Some(VictoryTarget::Science)
             || self.science_endgame_lane_committed(g, pid);
-        let kind_ok = if all_lanes {
+        let kind_ok = if self.saved_envoys_invest_in_industrial_tiers && kind == "industrial" {
+            true
+        } else if all_lanes {
             match kind {
                 "scientific" => is_science || target != Some(VictoryTarget::Religion),
                 "cultural" => {
@@ -129,7 +134,9 @@ impl AdvancedAi {
         if horizon <= pool {
             return 0;
         }
-        let min_yield = if all_lanes && kind == "scientific" && !is_science {
+        let min_yield = if self.saved_envoys_invest_in_industrial_tiers && kind == "industrial" {
+            MULTI_TURN_MIN_INDUSTRIAL_YIELD
+        } else if all_lanes && kind == "scientific" && !is_science {
             6.0
         } else if kind == "scientific" {
             MULTI_TURN_MIN_SCIENCE_YIELD
@@ -192,7 +199,9 @@ impl AdvancedAi {
         }
         if has_kilwa {
             let kind = g.cs_type(&g.players[minor].civ);
-            if matches!(kind, "scientific" | "cultural" | "trade" | "religious") {
+            if matches!(kind, "scientific" | "cultural" | "trade" | "religious")
+                || (self.saved_envoys_invest_in_industrial_tiers && kind == "industrial")
+            {
                 let other_same_type = g
                     .players
                     .iter()
@@ -210,6 +219,7 @@ impl AdvancedAi {
                     "cultural" => target.culture += y.culture * 0.15,
                     "trade" => target.gold += y.gold * 0.15,
                     "religious" => target.faith += y.faith * 0.15,
+                    "industrial" => target.production += y.production * 0.15,
                     _ => {}
                 };
                 if other_same_type == 0 {
@@ -482,6 +492,78 @@ mod tests {
         assert!(
             second_kilwa > first_kilwa * 2.0,
             "2nd Kilwa Scientific Suzerain pays empire-wide +15%: {second_kilwa} vs {first_kilwa}"
+        );
+    }
+
+    #[test]
+    fn saved_envoys_invest_in_industrial_tiers_is_opt_in_and_prices_kilwa_production() {
+        crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+            "saved-envoys-invest-in-industrial-tiers",
+            |ai| ai.saved_envoys_invest_in_industrial_tiers,
+        );
+
+        let (mut g, ind_a, ind_b) = science_envoy_board();
+        g.players[ind_a].civ = "Brussels".to_string();
+        g.players[ind_b].civ = "Johannesburg".to_string();
+        let cap = g.player_city_ids(0)[0];
+        crate::game::install_test_district(&mut g, cap, "industrial_zone");
+        {
+            let city = g.cities.get_mut(&cap).unwrap();
+            city.buildings.push(crate::name!("workshop"));
+            city.buildings.push(crate::name!("factory"));
+            city.queue.push(Item::Building {
+                building: crate::name!("monument"),
+            });
+        }
+        g.players[0].envoys = vec![(ind_a, 1)];
+        g.players[0].envoys_free = 1;
+        g.board_written();
+
+        let mut off = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+        off.enable_envoy_building_dividends();
+        let mut on = off.clone();
+        on.enable_saved_envoys_invest_in_industrial_tiers();
+
+        assert_eq!(
+            off.multi_turn_tier_dividend(&g, 0, ind_a, GrandStrategy::Diplomacy),
+            0,
+            "off: Diplomatic seat ignores Industrial multi-turn tier"
+        );
+        assert!(
+            on.multi_turn_tier_dividend(&g, 0, ind_a, GrandStrategy::Diplomacy) > 0,
+            "on: Diplomatic seat invests toward Industrial Production tier"
+        );
+
+        let cap_pos = g.cities[&cap].pos;
+        let wonder_pos = g.cities[&cap]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|&p| p != cap_pos && g.map.get(p).is_some_and(|t| t.district.is_none()))
+            .unwrap();
+        g.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("kilwa_kisiwani"));
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .wonders
+            .insert(crate::name!("kilwa_kisiwani"), wonder_pos);
+        g.board_written();
+
+        assert_eq!(
+            off.envoy_suzerain_multiplier_bonus(&g, 0, ind_b, GrandStrategy::Diplomacy),
+            0.0,
+            "off: Kilwa skips Industrial Production Suzerains"
+        );
+        let first = on.envoy_suzerain_multiplier_bonus(&g, 0, ind_b, GrandStrategy::Diplomacy);
+        assert!(
+            first > 0.0,
+            "on: 1st Industrial Kilwa Suzerain pays local +15% Production"
+        );
+        g.players[0].envoys = vec![(ind_a, 3)];
+        let second = on.envoy_suzerain_multiplier_bonus(&g, 0, ind_b, GrandStrategy::Diplomacy);
+        assert!(
+            second > first * 2.0,
+            "on: 2nd Industrial Kilwa Suzerain pays empire-wide +15% Production ({second} vs {first})"
         );
     }
 }

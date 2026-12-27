@@ -6736,6 +6736,12 @@ pub struct AdvancedAi {
     /// at the head of its queue over a deferrable head. See
     /// `advanced/industrial_zone_claims_the_factory.rs`. Off by default.
     industrial_zone_claims_the_factory: bool,
+    /// `saved-envoys-invest-in-industrial-tiers`: extends multi-turn Envoy
+    /// tier investment into Industrial city-states across all victory lanes
+    /// (from 2+ Production/turn) and prices Kilwa Kisiwani's +15% Industrial
+    /// Production Suzerain multiplier. See
+    /// `advanced/saved_envoys_work_the_takeover.rs`. Off by default.
+    saved_envoys_invest_in_industrial_tiers: bool,
     /// `inquisition-defends-the-diplomat`: a Diplomatic seat prepares and
     /// funds the defensive Inquisition as a Domination seat does. See
     /// `advanced/defensive_apostle.rs`. Off by default.
