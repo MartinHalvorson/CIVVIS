@@ -4755,6 +4755,12 @@ pub const GENES: &[Gene] = &[
     // take next turn, unless it founds there at once. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
+    // Series 3 Game 1 (`rhai5-ffa-20261226T195304Z`) + 300-map live baseline:
+    // non-Domination lanes logged 176 unit-turns blocked by foreign/neutral
+    // territory and never routed to Mercenaries (-50% upgrade Gold), while 102
+    // of 112 eliminations fell on those seven lanes. Opt-in; see
+    // `advanced/obsolete_army_seeks_mercenaries.rs`.
+    Gene { tag: "obsolete-army-seeks-mercenaries", field: "obsolete_army_seeks_mercenaries", kind: Kind::OptIn, enable: AdvancedAi::enable_obsolete_army_seeks_mercenaries, disable: AdvancedAi::disable_obsolete_army_seeks_mercenaries },
     // ---- append: p-r ------------------------------------------------
     // Review free production cards after the cities set their queues.
     // See `advanced/queue_production_cards.rs`.

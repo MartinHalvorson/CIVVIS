@@ -780,6 +780,10 @@ impl AdvancedAi {
         /// near home keeps off the tiles a raider in sight could take next
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
+        /// Opt-in gene `obsolete-army-seeks-mercenaries`: extend Mercenaries
+        /// civic routing and bounded upgrade-return to non-Domination planning
+        /// seats; see `advanced/obsolete_army_seeks_mercenaries.rs`.
+        obsolete_army_seeks_mercenaries => enable_obsolete_army_seeks_mercenaries, disable_obsolete_army_seeks_mercenaries;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.

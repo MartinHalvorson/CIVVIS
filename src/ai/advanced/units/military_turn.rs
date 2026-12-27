@@ -321,7 +321,9 @@ impl AdvancedAi {
             self.ordering(OrderStep::Explorer);
             return Some(acted);
         }
-        let acted = self.domination_upgrade_return_step(g, pid, uid, unit.plan)?;
+        let acted = self
+            .domination_upgrade_return_step(g, pid, uid, unit.plan)
+            .or_else(|| self.all_lane_upgrade_return_step(g, pid, uid, unit.plan))?;
         self.ordering(OrderStep::UpgradeReturn);
         Some(acted)
     }
