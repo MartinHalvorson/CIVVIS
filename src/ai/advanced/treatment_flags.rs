@@ -789,6 +789,8 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `runaway-denial-embargoes-leading-rivals`; see `advanced/runaway_denial_embargoes_leading_rivals.rs`.
+        runaway_denial_embargoes_leading_rivals => enable_runaway_denial_embargoes_leading_rivals, disable_runaway_denial_embargoes_leading_rivals;
         /// Opt-in gene `queue-production-cards`: use free policy changes to
         /// shorten Settler and land unit builds after the final queue choices.
         /// See `advanced/queue_production_cards.rs`.

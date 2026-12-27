@@ -7509,6 +7509,8 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `runaway-denial-embargoes-leading-rivals`: Penalize international trade routes to non-allied runaway rivals and refuse deals giving them Open Borders, alliances, or strategic fuels. See `advanced/runaway_denial_embargoes_leading_rivals.rs`.
+    runaway_denial_embargoes_leading_rivals: bool,
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
@@ -11118,6 +11120,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod runaway_denial_embargoes_leading_rivals;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -11883,6 +11886,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            runaway_denial_embargoes_leading_rivals: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -22581,6 +22585,7 @@ impl AdvancedAi {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
         value += self.early_route_production_premium(g, yields);
+        value += self.runaway_trade_route_penalty(g, pid, city.owner, strategy);
 
         value
     }
