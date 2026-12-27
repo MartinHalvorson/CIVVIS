@@ -899,6 +899,10 @@ local function emit(kind, payload)
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	for own, base in pairs(CivvisK.ownKinds and CivvisK.ownKinds.told or {}) do
+		memo = memo or {};
+		memo[own] = base;
+	end
 	-- Hand the very same observations and receipts straight to the planner.
 	-- No board, especially a rival's fogged view, belongs in the user's log.
 	if cfg.SoloEmbedded == true then
@@ -912,6 +916,67 @@ local function emit(kind, payload)
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
+end
+
+-- ★ A CIVILIZATION FROM ANOTHER MOD, WHOSE OWN KINDS THE PLANNER CANNOT NAME.
+--
+-- Its cities find their own district on the menu where others find a Campus. The
+-- planner has no rules for that name and no Campus on offer, so it ordered
+-- neither: in a replay a religious rival with a Holy Site of its own did not ask
+-- for one in 60 turns. So on everything the planner reads, such a kind goes by the
+-- name of what it replaces (`told`, quoted for the encoder's memo), and an order
+-- for that is turned back into the seat's own (`orders`, in `fetchOrders`).
+-- Firaxis' own uniques stand in the planner's rules and keep their names.
+-- (Not a long bracket string: `installed_lua` leaves a script with one unpacked,
+-- and the agent is too large for Civ VI without that.)
+CivvisK.FIRAXIS_KINDS = "UNIT_AMERICAN_P51 UNIT_AMERICAN_ROUGH_RIDER UNIT_ARABIAN_MAMLUK UNIT_AZTEC_EAGLE_WARRIOR " ..
+	"UNIT_BRAZILIAN_MINAS_GERAES UNIT_BYZANTINE_DROMON UNIT_BYZANTINE_TAGMA UNIT_COLOMBIAN_LLANERO " ..
+	"UNIT_CREE_OKIHTCITAW UNIT_DE_ZEVEN_PROVINCIEN UNIT_DIGGER UNIT_ENGLISH_REDCOAT " ..
+	"UNIT_ENGLISH_SEADOG UNIT_ETHIOPIAN_OROMO_CAVALRY UNIT_FRENCH_GARDE_IMPERIALE UNIT_GAUL_GAESATAE " ..
+	"UNIT_GEORGIAN_KHEVSURETI UNIT_GERMAN_UBOAT UNIT_GREEK_HOPLITE UNIT_HUNGARY_BLACK_ARMY " ..
+	"UNIT_HUNGARY_HUSZAR UNIT_INCA_WARAKAQ UNIT_INDONESIAN_JONG UNIT_JAPANESE_SAMURAI " ..
+	"UNIT_KHMER_DOMREY UNIT_KONGO_SHIELD_BEARER UNIT_KOREAN_HWACHA UNIT_MACEDONIAN_HETAIROI " ..
+	"UNIT_MACEDONIAN_HYPASPIST UNIT_MALI_MANDEKALU_CAVALRY UNIT_MAORI_TOA UNIT_MAYAN_HULCHE " ..
+	"UNIT_NORWEGIAN_BERSERKER UNIT_NORWEGIAN_LONGSHIP UNIT_NUBIAN_PITATI " ..
+	"UNIT_OTTOMAN_BARBARY_CORSAIR UNIT_PERSIAN_IMMORTAL UNIT_PHOENICIA_BIREME UNIT_POLISH_HUSSAR " ..
+	"UNIT_PORTUGUESE_NAU UNIT_ROMAN_LEGION UNIT_RUSSIAN_COSSACK UNIT_SCOTTISH_HIGHLANDER " ..
+	"UNIT_SPANISH_CONQUISTADOR UNIT_SULEIMAN_JANISSARY UNIT_SWEDEN_CAROLEAN " ..
+	"UNIT_VIETNAMESE_VOI_CHIEN UNIT_ZULU_IMPI DISTRICT_ACROPOLIS DISTRICT_BATH DISTRICT_COTHON " ..
+	"DISTRICT_HANSA DISTRICT_HIPPODROME DISTRICT_IKANDA DISTRICT_LAVRA DISTRICT_MBANZA " ..
+	"DISTRICT_OBSERVATORY DISTRICT_OPPIDUM DISTRICT_ROYAL_NAVY_DOCKYARD DISTRICT_SEOWON " ..
+	"DISTRICT_STREET_CARNIVAL DISTRICT_SUGUBA DISTRICT_THANH DISTRICT_WATER_STREET_CARNIVAL " ..
+	"BUILDING_BASILIKOI_PAIDES BUILDING_ELECTRONICS_FACTORY BUILDING_FILM_STUDIO " ..
+	"BUILDING_GRAND_BAZAAR BUILDING_MADRASA BUILDING_MARAE BUILDING_NAVIGATION_SCHOOL BUILDING_ORDU " ..
+	"BUILDING_PALGUM BUILDING_PRASAT BUILDING_STAVE_CHURCH BUILDING_SUKIENNICE BUILDING_THERMAL_BATH " ..
+	"BUILDING_TLACHTLI BUILDING_TSIKHE";
+function CivvisK.nameOwnKinds(pid)
+	local config, traits = PlayerConfigurations[pid], {};
+	local civ, leader = config:GetCivilizationTypeName(), config:GetLeaderTypeName();
+	for row in GameInfo.CivilizationTraits() do
+		if row.CivilizationType == civ then traits[row.TraitType] = true; end
+	end
+	for row in GameInfo.LeaderTraits() do
+		if row.LeaderType == leader then traits[row.TraitType] = true; end
+	end
+	local known, kinds = {}, { told = {}, orders = {} };
+	for name in CivvisK.FIRAXIS_KINDS:gmatch("[%w_]+") do known[name] = true; end
+	for _, name in ipairs({ "Unit", "District", "Building" }) do
+		for row in GameInfo[name .. "Replaces"]() do
+			local own, base = row["CivUnique" .. name .. "Type"], row["Replaces" .. name .. "Type"];
+			local made = GameInfo[name .. "s"][own];
+			if made ~= nil and made.TraitType ~= nil and traits[made.TraitType] and not known[own] then
+				kinds.told[own], kinds.orders[base] = wireQuote(base), own;
+			end
+		end
+	end
+	CivvisK.ownKinds = next(kinds.told) ~= nil and kinds or nil;
+end
+function CivvisK.ownOrders(rows)
+	local orders = CivvisK.ownKinds and CivvisK.ownKinds.orders;
+	if orders ~= nil and rows ~= nil then
+		for _, row in ipairs(rows) do row.verb = orders[row.verb] or row.verb; end
+	end
+	return rows;
 end
 
 -- A Single Player rival has no diplomacy choice to close when another
@@ -1739,8 +1804,9 @@ local function enumMembers(getter)
 end
 
 local function survey()
-	if cfg.Survey == false and not CivvisK.savedBonusError then return; end
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	if pid ~= nil and pid >= 0 then CivvisK.guard(function() CivvisK.nameOwnKinds(pid); end); end
+	if cfg.Survey == false and not CivvisK.savedBonusError then return; end
 	local player = (pid ~= nil and pid >= 0) and Players[pid] or nil;
 
 	-- The configuration getters return hashes, not names. Reporting the hash
@@ -14894,7 +14960,9 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
-	if cfg.SoloEmbedded == true then return CivvisSolo.channel.rows(turn, frame or 0); end
+	if cfg.SoloEmbedded == true then
+		return CivvisK.ownOrders(CivvisSolo.channel.rows(turn, frame or 0));
+	end
 	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
@@ -14906,7 +14974,7 @@ local function fetchOrders(turn, frame)
 			if (tonumber(row.frame) or 0) == frame then out[#out + 1] = row; end
 		end
 	end);
-	return out;
+	return CivvisK.ownOrders(out);
 end
 
 -- The newest turn CIVVIS has answered at all, at or before `turn`.
@@ -19040,7 +19108,9 @@ end;
 -- response from here (DiplomacyActionView.lua:530), and at
 -- `MISSION_LIMIT_SECONDS` the session is closed, whatever it says. Every
 -- sender is treated alike, and only a visit is opened: a deal's note belongs
--- to the `deals` board. `OpenForeignMissions = false` turns it off.
+-- to the `deals` board. `OpenForeignMissions = false` turns it off. A Single
+-- Player rival runs with `Hotseat` as well, but visits to it are answered as to
+-- any computer player, and a note of its own must not hold the person's turn.
 CivvisTrade.MISSION_NOTES = {
 	{ tag = "LOC_DIPLOMACY_SEND_DELEGATION_NOTIFICATION_MESSAGE_INITIAL", kind = "DIPLOMATIC_DELEGATION" },
 	{ tag = "LOC_DIPLOMACY_EMBASSY_NOTIFICATION_MESSAGE_INITIAL", kind = "RESIDENT_EMBASSY" },
@@ -19126,7 +19196,7 @@ end;
 -- From `requestEndTurn`, with no deal of ours holding the turn: true while a
 -- visit is open, opening the next one as each closes.
 CivvisTrade.missionHolds = function(turn)
-	if cfg.Hotseat ~= true or CivvisSeat.seat == nil or cfg.CivvisDecides ~= true
+	if cfg.Hotseat ~= true or cfg.SoloSeat == true or CivvisSeat.seat == nil or cfg.CivvisDecides ~= true
 			or cfg.OpenForeignMissions == false then return false; end
 	if CivvisTrade.missionPending(turn) then return true; end
 	local st, pid = CivvisTrade.mission, CivvisSeat.seat;
