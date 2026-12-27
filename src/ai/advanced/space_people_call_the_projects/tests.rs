@@ -571,3 +571,98 @@ fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_befor
         "Pop-10+ Science empire with negative Amenities builds regional Zoo before CRG"
     );
 }
+
+#[test]
+fn space_people_skip_held_spaceport_city_and_preserve_frozen_parity() {
+    let mut g = Game::new_full(1, 28, 18, 91_779, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.hills = true;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.current = 0;
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0].techs.insert(crate::name!("satellites"));
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+
+    let first_pad = g.found_city_for(0, (4, 6), None);
+    let pad_city = g.found_city_for(0, (12, 6), None);
+    let other_city = g.found_city_for(0, (20, 6), None);
+    crate::game::install_test_district(&mut g, first_pad, "spaceport");
+    crate::game::install_test_district(&mut g, pad_city, "industrial_zone");
+    crate::game::install_test_district(&mut g, other_city, "industrial_zone");
+
+    // `pad_city` has an unfinished second Spaceport foundation with 5 turns left
+    // and an empty queue (Game 5 p5 t183 Angkor Thom).
+    let pad_site = g.cities[&pad_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != g.cities[&pad_city].pos && g.map.tiles[p].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&pad_site).unwrap().hills = false;
+    g.map.tiles.get_mut(&pad_site).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district: crate::name!("spaceport"),
+            cost: 900.0,
+        });
+    g.cities.get_mut(&pad_city).unwrap().pop = 12;
+    g.cities.get_mut(&pad_city).unwrap().buildings.extend([
+        crate::name!("workshop"),
+        crate::name!("factory"),
+        crate::name!("coal_power_plant"),
+    ]);
+    let pad_item = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_site,
+    };
+    let pad_key = Game::item_progress_key(&pad_item);
+    g.cities
+        .get_mut(&pad_city)
+        .unwrap()
+        .production_progress
+        .insert(pad_key, 800.0);
+    g.cities.get_mut(&pad_city).unwrap().queue.clear();
+    g.cities.get_mut(&other_city).unwrap().queue = vec![monument()];
+    offer(&mut g, "engineer", "sergei_korolev", 50.0);
+    g.board_written();
+
+    let mut ai = scientist();
+    ai.enable_launch_pad_holds_its_queue();
+    ai.enable_every_pad_holds_its_queue();
+    assert!(
+        ai.every_pad_holds_city(&g, 0, pad_city) && ai.launch_pad_holds_city(&g, 0, pad_city),
+        "fixture: second Spaceport city is held by every-pad-holds-its-queue"
+    );
+
+    // Planning seat skips the held Spaceport city and gives Logistics to `other_city`.
+    let mut live = g.clone();
+    ai.claim_queues_for_the_space_people(&mut live, 0, &plan());
+    assert!(
+        live.cities[&pad_city].queue.is_empty(),
+        "planning seat does not overwrite held Spaceport city with Logistics"
+    );
+    assert_eq!(
+        live.cities[&other_city].queue.first(),
+        Some(&logistics()),
+        "Logistics routes to the next productive non-pad city instead"
+    );
+
+    // Frozen rival chair preserves historical behavior (takes `pad_city`).
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_queues_for_the_space_people(&mut frozen_g, 0, &plan());
+    assert_eq!(
+        frozen_g.cities[&pad_city].queue.first(),
+        Some(&logistics()),
+        "frozen rival chair preserves pre-fix Spaceport-city Logistics selection"
+    );
+}
