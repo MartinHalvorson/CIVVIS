@@ -97,6 +97,9 @@ mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
+/// `price-favor-and-clean-power-buildings`: see
+/// `advanced/price_favor_and_clean_power_buildings.rs`.
+mod price_favor_and_clean_power_buildings;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
@@ -8109,6 +8112,13 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// `price-favor-and-clean-power-buildings`: price Diplomatic Favor
+    /// buildings (`foreign_ministry`, `pagoda`, Monarchy `renaissance_walls`),
+    /// Diplomatic Quarter Influence buildings (`consulate`, `chancery`), and
+    /// clean renewable Power buildings (`hydroelectric_dam`) in
+    /// `production_value_with_ctx`. See
+    /// `advanced/price_favor_and_clean_power_buildings.rs`. Off by default.
+    price_favor_and_clean_power_buildings: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11873,6 +11883,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            price_favor_and_clean_power_buildings: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -21692,6 +21703,14 @@ impl AdvancedAi {
                         0.0
                     }
                     + self.science_drive_production_bonus(g, pid, cid, item)
+                    + self.favor_and_clean_power_building_bonus(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        spec,
+                        plan.strategy,
+                    )
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)

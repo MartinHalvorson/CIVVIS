@@ -5057,6 +5057,12 @@ pub const GENES: &[Gene] = &[
     // were Listening Posts, 215 of them with a technology boost to steal on the
     // same menu; 21 were stolen. Opt-in; see `advanced/racer_spies_steal.rs`.
     Gene { tag: "racer-spies-steal-while-they-wait", field: "racer_spies_steal_while_they_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_spies_steal_while_they_wait, disable: AdvancedAi::disable_racer_spies_steal_while_they_wait },
+    // Price Diplomatic Favor (`foreign_ministry`, `pagoda`, Monarchy
+    // `renaissance_walls`), Diplomatic Quarter Influence (`consulate`,
+    // `chancery`), and clean renewable Power (`hydroelectric_dam`) buildings in
+    // `production_value_with_ctx`. Opt-in; see
+    // `advanced/price_favor_and_clean_power_buildings.rs`.
+    Gene { tag: "price-favor-and-clean-power-buildings", field: "price_favor_and_clean_power_buildings", kind: Kind::OptIn, enable: AdvancedAi::enable_price_favor_and_clean_power_buildings, disable: AdvancedAi::disable_price_favor_and_clean_power_buildings },
     // 300-map live baseline boosted only 42.8% of techs and 32.7% of civics
     // because in-progress study never parks at the 60% boost line when an
     // Eureka or Inspiration is visibly imminent. Opt-in; see

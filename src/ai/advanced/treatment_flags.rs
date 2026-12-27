@@ -936,6 +936,10 @@ impl AdvancedAi {
         /// A Spy waiting in a space racer's city steals from it at good odds.
         /// See `advanced/racer_spies_steal.rs`.
         racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
+        /// Opt-in gene `price-favor-and-clean-power-buildings`: price
+        /// Diplomatic Favor, Influence, and clean renewable Power buildings.
+        /// See `advanced/price_favor_and_clean_power_buildings.rs`.
+        price_favor_and_clean_power_buildings => enable_price_favor_and_clean_power_buildings, disable_price_favor_and_clean_power_buildings;
         /// Opt-in gene `research-parks-at-boost-line`: park an in-progress
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
