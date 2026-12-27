@@ -76,15 +76,21 @@ fn a_coastal_raid_is_offered_against_land_alone() {
 }
 
 #[test]
-fn a_guru_is_offered_only_its_own_empires_wounded() {
+fn a_guru_is_offered_the_wounded_of_its_own_faith_alone() {
     let (mut game, _, ring) = controlled_game(41_003);
     let guru = game.spawn_unit("guru", 0, ring[0]);
     let theirs = game.spawn_unit("missionary", 1, ring[1]);
-    for id in [guru, theirs] {
-        game.units.get_mut(&id).unwrap().religion = Some("Our".to_string());
-    }
+    let follow = |game: &mut Game, unit: u32, faith: &str| {
+        game.units.get_mut(&unit).unwrap().religion = Some(faith.to_string());
+    };
+    follow(&mut game, guru, "Our");
+    follow(&mut game, theirs, "Their");
     game.units.get_mut(&theirs).unwrap().hp = 40;
     let heal = Action::HealReligious { unit: guru };
+    assert_eq!(offered_and_taken(&game, &heal), NEITHER);
+    follow(&mut game, theirs, "Our");
+    assert_eq!(offered_and_taken(&game, &heal), BOTH, "whoever owns it");
+    game.units.get_mut(&theirs).unwrap().hp = 100;
     assert_eq!(offered_and_taken(&game, &heal), NEITHER);
     game.units.get_mut(&guru).unwrap().hp = 60;
     assert_eq!(offered_and_taken(&game, &heal), BOTH);

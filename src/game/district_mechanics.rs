@@ -4114,7 +4114,7 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
         ends: religion.turn + 30,
     });
     let pressure_before = religion.cities[&own_city].pressure["Allied"];
-    religion.process_pressure(0);
+    religion.process_pressure(1);
     assert_eq!(
         religion.cities[&own_city].pressure["Allied"],
         pressure_before

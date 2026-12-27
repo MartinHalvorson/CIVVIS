@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use crate::great_person_words::great_person_words;
 use crate::leader_roster;
+use crate::leaders;
 use crate::name::Name;
 use crate::rules::{BuildingSpec, DifficultySpec, Rules, WonderSpec, Yields, ERA_NAMES};
 use crate::shown_names::shown_name;
@@ -778,6 +779,10 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 vec![("Leader".to_string(), spec.leader.clone())],
             ),
         };
+        // The others who may lead it, each with what he or she does instead.
+        for leader in leaders::others(Some(id.as_str())) {
+            facts.push((format!("Under {}", leader.name), leader.note.to_string()));
+        }
         let mut links = Vec::new();
         if let Some(agenda) = &spec.agenda {
             let name = rules
@@ -792,8 +797,9 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             .units
             .iter()
             .filter(|(name, unit)| {
-                unit.unique_to.as_deref() == Some(id.as_str())
-                    || spec.unique_unit.as_deref() == Some(name.as_str())
+                (unit.unique_to.as_deref() == Some(id.as_str())
+                    || spec.unique_unit.as_deref() == Some(name.as_str()))
+                    && units::trained_here(name)
             })
             .map(|(name, _)| name)
         {
@@ -1106,6 +1112,7 @@ pub fn render(entries: &[Entry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{entries, search, title};
+    use crate::leaders;
     use crate::rules::Rules;
 
     /// A wonder is never offered as a bare name and price: it has words of its
@@ -1315,6 +1322,15 @@ mod tests {
                 assert_eq!(line, format!("{name}: {does}"), "{civ}");
                 assert!(does.ends_with('.') && does.len() < 480, "{civ}: {does}");
             }
+            let others = page
+                .facts
+                .iter()
+                .filter(|fact| fact.0.starts_with("Under "));
+            assert_eq!(
+                others.count(),
+                leaders::others(Some(civ.as_str())).count(),
+                "{civ}"
+            );
         }
         // An agenda's page is its leader's, and what it says of this game is
         // its measure's one sentence: until 2026-12-25 each had a story of its

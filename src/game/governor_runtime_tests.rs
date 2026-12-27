@@ -755,8 +755,8 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
 
     let mut ordinary_source = game.clone();
     ordinary_source.players[0].governor_roster.clear();
-    game.process_pressure(1);
-    ordinary_source.process_pressure(1);
+    game.process_pressure(0);
+    ordinary_source.process_pressure(0);
     assert_eq!(
         game.cities[&rival].pressure["Our Faith"]
             - ordinary_source.cities[&rival].pressure["Our Faith"],
@@ -768,7 +768,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         .get("Other Faith")
         .copied()
         .unwrap_or(0.0);
-    game.process_pressure(0);
+    game.process_pressure(1);
     assert_eq!(
         game.cities[&city]
             .pressure
