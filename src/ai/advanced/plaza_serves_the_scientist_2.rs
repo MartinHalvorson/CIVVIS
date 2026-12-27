@@ -236,7 +236,25 @@ impl AdvancedAi {
                     keep_holy_chain: false,
                 })
             }
-            Some(VictoryTarget::Domination) => None,
+            Some(VictoryTarget::Domination) => {
+                if !self.domination_raises_the_plaza
+                    || !self.plays_planning_rules()
+                    || skip_new_district
+                    || self.base.kristina_builds_here(g, pid)
+                {
+                    return None;
+                }
+                Some(PlazaLanePlan {
+                    lane: "Domination",
+                    tiers: SCIENCE_PLAZA_TIERS,
+                    second_tier_desc:
+                        "Intelligence Agency (a Spy slot and a level on every operation)",
+                    wait_for_theater: false,
+                    wait_for_holy_site: false,
+                    keep_theater_chain: false,
+                    keep_holy_chain: false,
+                })
+            }
         }
     }
 

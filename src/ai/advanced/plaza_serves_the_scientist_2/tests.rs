@@ -663,3 +663,61 @@ fn culture_religion_and_score_lanes_build_plaza_with_guards_and_lane_tiers() {
         );
     }
 }
+
+#[test]
+fn domination_raises_the_plaza_is_opt_in_and_keeps_military_queues_intact() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let warrior = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+
+    // Off by default, legacy, and frozen rivals leave Domination untouched.
+    let (mut g, city) = plaza_city(builder.clone());
+    let off = scientist(VictoryTarget::Domination);
+    off.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("builder"));
+
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_plaza_serves_the_scientist_3();
+    legacy.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("builder"));
+
+    let mut frozen = scientist(VictoryTarget::Domination);
+    frozen.enable_domination_raises_the_plaza();
+    frozen.set_rival_rules_frozen();
+    frozen.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, city).as_deref(), Some("builder"));
+
+    // On: military units keep the head, while routine work yields to
+    // Ancestral Hall and then Intelligence Agency.
+    let mut dom = scientist(VictoryTarget::Domination);
+    dom.enable_domination_raises_the_plaza();
+    let (mut mil_g, mil_city) = plaza_city(warrior);
+    dom.claim_queue_for_the_plaza_tier(&mut mil_g, 0, &plan());
+    assert_eq!(
+        head(&mil_g, mil_city).as_deref(),
+        Some("warrior"),
+        "military units must never be displaced by Plaza tier claims"
+    );
+
+    dom.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("ancestral_hall"),
+        "Domination claims Ancestral Hall as tier 1"
+    );
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("ancestral_hall"));
+    g.cities.get_mut(&city).unwrap().queue = vec![builder];
+    dom.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("intelligence_agency"),
+        "Domination claims Intelligence Agency as tier 2"
+    );
+}

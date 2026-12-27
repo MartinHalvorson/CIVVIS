@@ -3697,6 +3697,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Live Series 3 Game 2 (America Domination) waited until t112 for its
+    // Government Plaza and t146 for Ancestral Hall while building 76
+    // city-turns of Builders because `plaza_lane_plan` returned None only for
+    // Domination (`plaza_serves_the_scientist_2.rs`). Let a peaceful 3+ city
+    // Domination seat claim Plaza -> Ancestral Hall -> Intelligence Agency
+    // ahead of routine non-military work (military units, walls, Settlers stay
+    // protected by `spy_displaces`). Opt-in; see
+    // `advanced/plaza_serves_the_scientist_2.rs`.
+    Gene { tag: "domination-raises-the-plaza", field: "domination_raises_the_plaza", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_raises_the_plaza, disable: AdvancedAi::disable_domination_raises_the_plaza },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:

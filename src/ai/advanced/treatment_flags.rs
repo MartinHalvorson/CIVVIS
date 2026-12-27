@@ -206,6 +206,11 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `domination-raises-the-plaza`: lets a peaceful 3+ city
+        /// Domination seat claim Government Plaza, Ancestral Hall, and
+        /// Intelligence Agency ahead of routine work; see
+        /// `advanced/plaza_serves_the_scientist_2.rs`.
+        domination_raises_the_plaza => enable_domination_raises_the_plaza, disable_domination_raises_the_plaza;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
