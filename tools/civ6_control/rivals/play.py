@@ -101,6 +101,7 @@ class Rules:
         return values
 
     def _xml(self, path: Path) -> None:
+        foreign_keys = None
         for table in ET.parse(path).getroot():
             if table.tag == "Table" or not self.columns(table.tag):
                 self._columns.pop(table.tag, None)
@@ -125,12 +126,19 @@ class Rules:
                 else:
                     continue
                 try:
-                    # Rows that hang from a deleted one go with it.
-                    self.db.execute(f"PRAGMA foreign_keys={'ON' if row.tag == 'Delete' else 'OFF'}")
+                    # Only deletes cascade. Repeating this PRAGMA on each
+                    # insert makes SQLite prepare the same statement again.
+                    cascade = row.tag == "Delete"
+                    if cascade != foreign_keys:
+                        self.db.execute(f"PRAGMA foreign_keys={'ON' if cascade else 'OFF'}")
+                        foreign_keys = cascade
                     self.db.execute(query, given)
                 except sqlite3.Error:
-                    pass  # The game logs such a row of its own files and goes on.
-        self.db.execute("PRAGMA foreign_keys=OFF")
+                    # The game logs a bad row and goes on. Reassert the mode
+                    # in case the error also rolled back a transaction.
+                    foreign_keys = None
+        if foreign_keys is not False:
+            self.db.execute("PRAGMA foreign_keys=OFF")
 
     def load(self, path: Path, strict: bool = False) -> None:
         found = _find(path)

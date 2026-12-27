@@ -536,6 +536,7 @@ mod airborne;
 use actions::Currency;
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
 mod build_speed;
+use build_speed::OrderKind;
 mod built_from_beside;
 mod city;
 pub(crate) use city::CITY_WORK_RANGE;
@@ -2426,7 +2427,7 @@ struct RegionalSlot {
 /// own units between asks: each step moved the roster's counter, and its
 /// sight sweep moved the players' counter, so a site-bench game threw away
 /// 90 thousand floods that a fresh flood then answered with the same tiles,
-/// 98% of all it took. A flood reads the units in exactly three ways (see
+/// 98% of all it took. A flood reads the units in exactly four ways (see
 /// [`KeptThreatReach`]), so each keeps those units and is answered again
 /// while they stand as they stood; and it reads no seat's sight memory, so
 /// the players are compared by [`Players::epoch_beyond_sight`].
@@ -2467,7 +2468,7 @@ impl ThreatReaches {
 
 /// One kept flood, and every unit it read.
 ///
-/// A flood of unit `u` from where it stands reads other units in three
+/// A flood of unit `u` from where it stands reads other units in four
 /// ways, and only these:
 /// - `u` itself and the unit linked to it, in full (its kind, moves,
 ///   promotions, formation, zone-of-control state);
@@ -2475,7 +2476,9 @@ impl ThreatReaches {
 ///   neighbours of each tile the flood tries to enter, which are within two
 ///   tiles of a tile it reached, and the movement terms (`move_terms`,
 ///   `adjacent_support_effect`) read the tiles next to `u`;
-/// - the fighters flying a patrol, wherever they are (`air_patrols`).
+/// - the fighters flying a patrol, wherever they are (`air_patrols`);
+/// - since 2026-12-26 a Great General or Admiral of `u`'s within two tiles of it, for
+///   the full movement it would have: a unit that has all of it may take any one step.
 ///
 /// With `through_units`, which every threat flood passes, the step test
 /// returns before it reads who stands on the tile entered.
@@ -2492,6 +2495,13 @@ struct KeptThreatReach {
     region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
+    /// What a Great General or Admiral adds to the full movement of `u` and of
+    /// the unit linked to it. He does it from two tiles off, where `region` need
+    /// not reach: it goes round what the flood tried to enter, and he may stand
+    /// behind what it could not.
+    commanded: [f64; 2],
+    /// Who and where they all were then: while it is the same list, nobody asks again.
+    commanders: Arc<Vec<GreatCommander>>,
     patrols: AirPatrols,
     /// For a kept [`Game::reachable`] answer, the parents of its flood once
     /// someone walked back from it (`Game::pass_through_destination`). They
@@ -2516,6 +2526,11 @@ impl KeptThreatReach {
             _ => false,
         };
         if !movers_hold {
+            return false;
+        }
+        if !Arc::ptr_eq(&self.commanders, &g.great_commanders)
+            && self.commanded != g.commanded_movement(mover, peer)
+        {
             return false;
         }
         let mut kept = self.occupants.iter();
@@ -6700,6 +6715,16 @@ pub struct HostUnitUpgradeResource {
     pub cost: f64,
 }
 
+/// Deploy stations offered to this fighter from its current base. The
+/// fighter itself can be on patrol, several hexes away from that base.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct HostFighterDeployment {
+    pub turn: u32,
+    pub origin: Pos,
+    pub kind: Name,
+    pub plots: Vec<Pos>,
+}
+
 /// What an authoritative host said about one of the mirrored seat's units
 /// that the board used to derive from its own rules (docs/FIDELITY.md, "The
 /// one-to-one map", item 9). Keyed by CIVVIS unit id; empty in a native game,
@@ -6712,6 +6737,9 @@ pub struct HostUnitFacts {
     /// this identity instead of by the transient CIVVIS id.
     #[serde(default)]
     pub civ6_id: Option<i64>,
+    /// A missing reading leaves the simulation's patrol radius in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fighter_deployment: Option<Box<HostFighterDeployment>>,
     /// Firaxis Rock Band activation highlights, in axial coordinates. An empty
     /// set means no host-legal concert destination; None keeps model behavior
     /// for headless games and older or unreadable exports.
@@ -11368,12 +11396,9 @@ pub struct HostMirror {
     pub observed_wall_tier_rules: bool,
     /// `trade-quotes-pay-the-lump`: the seat whose own quick-deal quotes are
     /// paid as one rounded-up Gold lump whenever the payer's treasury covers
-    /// it, instead of the floored lump plus a per-turn sliver that
-    /// `quoted_payment` checks against `empire_gold_per_turn`. That proxy (4
-    /// Gold a city less unit and building upkeep, floored at zero) reads zero
-    /// from about turn 100 for a built-up empire whose real income is 30-200,
-    /// so every fractional quote it is party to vanishes. Set by the seat each
-    /// turn; `None` changes nothing.
+    /// it, instead of the floored lump plus a per-turn sliver, which a payer
+    /// without income to spare cannot promise. Set by the seat each turn;
+    /// `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
@@ -11493,6 +11518,10 @@ pub struct HostMirror {
     /// proves a strike on a private board (`live_finishing_candidates`) is
     /// refused the same way the picker is.
     pub blocked_strikes: Arc<BTreeSet<(u32, Pos)>>,
+    /// The subset of native city sorties blocked solely by the current sight
+    /// frame. A scout can seek a fresh observation for these pairs. A real
+    /// refusal or cooldown still wins, including when it coincides with fog.
+    pub air_city_fog_only: Arc<BTreeSet<(u32, Pos)>>,
     /// Explicit host declaration refusals, keyed by (actor, target, observed
     /// turn). They mask voluntary war actions only on that observed turn;
     /// hypothetical later turns and games without host facts use normal rules.

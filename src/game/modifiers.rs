@@ -371,6 +371,32 @@ impl Game {
             || self.card_recon_sight(pid) != 0
     }
 
+    /// The counter that what is kept of `pid`'s units' sight is kept under.
+    ///
+    /// `Units::owner_sight_epoch` moves when a unit does. How far units see can
+    /// also change with every one of them standing still: a Recon unit's by a
+    /// policy card, a ship's by Leif Erikson. So both are asked here, as the
+    /// sight itself asks them. A card taken out left its extra ring of tiles in
+    /// sight, and one put in added none, until some unit moved (2026-12-27).
+    /// Bundles and promotions tell of themselves: see `forget_kept_sight`.
+    #[inline]
+    pub(super) fn kept_sight_epoch(&self, pid: usize) -> u64 {
+        let moved = self.units.owner_sight_epoch(pid);
+        let seafarers = self
+            .players
+            .get(pid)
+            .is_some_and(|player| player.counters.has_seafarer_rules());
+        let at_sea = if seafarers {
+            self.great_person_bonus(pid, "great_person:naval_sight") as i32
+        } else {
+            0
+        };
+        match (self.card_recon_sight(pid), at_sea) {
+            (0, 0) => moved,
+            (recon, at_sea) => vision_key(&[moved, recon as u64, at_sea as u64]),
+        }
+    }
+
     /// Sight a policy card gives Recon units (Discipline in the league's rules).
     #[inline]
     fn card_recon_sight(&self, pid: usize) -> i32 {
