@@ -348,6 +348,7 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     live.disable_napoleon_camps_protect_each_other();
     // The full settle-site Loyalty forecast is the Science seat's.
     live.victory_target = Some(VictoryTarget::Science);

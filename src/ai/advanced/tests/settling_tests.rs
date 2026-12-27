@@ -741,6 +741,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let cities_before = game.player_city_ids(0).len();
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     assert!(
         live.frontier_loyalty,
         "the live deployment ships the frontier guard"
@@ -773,6 +774,7 @@ fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     game.units.get_mut(&settler).unwrap().pos = target;
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
+    arriving.disable_settler_turns_home_at_once();
     assert!(arriving.frontier_loyalty);
     arriving.settler_targets.insert(settler, target);
     assert!(
@@ -1955,6 +1957,7 @@ fn a_settler_does_not_repick_a_route_it_cannot_enter_this_turn() {
 
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.disable_settler_turns_home_at_once();
     ai.enable_settler_never_idles();
     assert!(
         ai.settler_target_hysteresis_on(),
