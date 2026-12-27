@@ -378,3 +378,72 @@ fn governor_does_not_devalue_host_confirmed_bombard_after_resource_payment() {
     ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&bombard));
 }
+
+#[test]
+fn live_paid_strategic_unit_survives_when_host_drops_it_from_buildable() {
+    let (mut g, ai, city, bombard, plan) = host_bombard_queue();
+    // Reproduce live Civ VI after queuing a strategic-resource unit: the host
+    // deducts upfront Niter (leaving 3 < cost) and drops the unit from
+    // `host_buildable`, while still actively building it at `queue[0]`.
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .remove(&Game::production_block_key(&bombard));
+    assert!(!g.can_produce(0, city, &bombard));
+    assert!(AdvancedAi::production_commitment_is_legal(
+        &g, 0, city, &bombard
+    ));
+    assert!(!ai.replace_unbuildable_city_production(&mut g, 0, city, &plan));
+    assert_eq!(g.cities[&city].queue.first(), Some(&bombard));
+}
+
+#[test]
+fn live_paid_strategic_unit_still_yields_to_refusal_and_obsolescence() {
+    let (mut g, ai, city, bombard, plan) = host_bombard_queue();
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .remove(&Game::production_block_key(&bombard));
+
+    let mut refused = g.clone();
+    refused.replace_blocked_production(
+        [(
+            city,
+            [Game::production_block_key(&bombard)].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
+    );
+    assert!(!AdvancedAi::production_commitment_is_legal(
+        &refused, 0, city, &bombard
+    ));
+    assert!(ai.replace_unbuildable_city_production(&mut refused, 0, city, &plan));
+    assert_ne!(refused.cities[&city].queue.first(), Some(&bombard));
+
+    let mut obsolete = g;
+    obsolete.players[0]
+        .techs
+        .insert(crate::name!("guidance_systems"));
+    assert!(!AdvancedAi::production_commitment_is_legal(
+        &obsolete, 0, city, &bombard
+    ));
+    assert!(ai.replace_unbuildable_city_production(&mut obsolete, 0, city, &plan));
+    assert_ne!(obsolete.cities[&city].queue.first(), Some(&bombard));
+}
+
+#[test]
+fn simulated_game_without_host_observed_keeps_strict_resource_gate() {
+    let (mut g, ai, city, bombard, plan) = host_bombard_queue();
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .remove(&Game::production_block_key(&bombard));
+    assert!(g.host_observed.is_empty());
+    assert!(!AdvancedAi::production_commitment_is_legal(
+        &g, 0, city, &bombard
+    ));
+    assert!(ai.replace_unbuildable_city_production(&mut g, 0, city, &plan));
+    assert_ne!(g.cities[&city].queue.first(), Some(&bombard));
+}
