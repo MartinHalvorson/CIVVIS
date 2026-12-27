@@ -940,6 +940,11 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `pop-fifteen-housing-lifts-the-multipliers`: price
+        /// Sewer, Food Market, Shopping Mall, and high-Appeal Neighborhoods
+        /// in core cities approaching Pop 10/13/15; see
+        /// `advanced/pop_fifteen_housing_lifts_the_multipliers.rs`.
+        pop_fifteen_housing_lifts_the_multipliers => enable_pop_fifteen_housing_lifts_the_multipliers, disable_pop_fifteen_housing_lifts_the_multipliers;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
