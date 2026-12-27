@@ -51,7 +51,8 @@ fn setup_discounted_iz_game() -> (Game, u32, Pos, StrategicPlan) {
 #[test]
 fn off_by_default_and_frozen_parity() {
     let (g, cid, site, _) = setup_discounted_iz_game();
-    let off = AdvancedAi::new();
+    let mut off = AdvancedAi::new();
+    off.victory_planning = true;
     assert_eq!(
         off.discounted_district_production_bonus(
             &g,
@@ -65,6 +66,8 @@ fn off_by_default_and_frozen_parity() {
     );
 
     let mut frozen = AdvancedAi::legacy();
+    frozen.victory_planning = true;
+    frozen.rival_rules_frozen = true;
     frozen.enable_discounted_districts_lock_the_bargain();
     assert_eq!(
         frozen.discounted_district_production_bonus(
@@ -83,6 +86,7 @@ fn off_by_default_and_frozen_parity() {
 fn prices_and_claims_discounted_industrial_zone_safely() {
     let (mut g, cid, site, plan) = setup_discounted_iz_game();
     let mut ai = AdvancedAi::new();
+    ai.victory_planning = true;
     ai.enable_discounted_districts_lock_the_bargain();
     let bonus = ai.discounted_district_production_bonus(
         &g,
