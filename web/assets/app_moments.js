@@ -473,7 +473,7 @@ function seatLosses(was, now) {
     if (!(route.ends > now.turn) || now.routes.some(({origin, dest, ends}) => origin === route.origin && dest === route.dest && ends === route.ends)) continue;
     if (named(route.origin) && named(route.dest)) tell("⇄", `Trade Route from ${named(route.origin)} to ${named(route.dest)} lost`, "Plundered, or closed by a war");
   }
-  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !(city.wonders || []).includes(old.making.wonder))
+  for (const [old, city] of kept) if (old.making.wonder && city.making.wonder !== old.making.wonder && !city.wonders?.[old.making.wonder])
     tell("★", `Another civilization finished ${titleCase(old.making.wonder)}`, `${city.name} was building it`, city.pos);
   const leaders = new Map(now.players.map(player => [player.id, player]));
   for (const old of was.players) {
