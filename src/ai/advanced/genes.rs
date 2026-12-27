@@ -3554,6 +3554,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `besieged-frontier-buys-emergency-garrison-defender`: During major war, buy the strongest affordable non-siege land ranged or melee garrison defender directly with Gold inside an ungarrisoned besieged city. Opt-in; see `advanced/besieged_frontier_buys_emergency_garrison_defender.rs`.
+    Gene { tag: "besieged-frontier-buys-emergency-garrison-defender", field: "besieged_frontier_buys_emergency_garrison_defender", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_frontier_buys_emergency_garrison_defender, disable: AdvancedAi::disable_besieged_frontier_buys_emergency_garrison_defender },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

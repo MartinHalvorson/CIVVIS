@@ -4412,6 +4412,8 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `besieged-frontier-buys-emergency-garrison-defender`: During major war, buy the strongest affordable non-siege land ranged or melee garrison defender directly with Gold inside an ungarrisoned besieged city. See `advanced/besieged_frontier_buys_emergency_garrison_defender.rs`.
+    besieged_frontier_buys_emergency_garrison_defender: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -11063,6 +11065,7 @@ mod score_takes_what_pays;
 /// `advanced/worked_production.rs`.
 mod worked_production;
 
+mod besieged_frontier_buys_emergency_garrison_defender;
 /// `builders-cover-the-worked-backlog`: the backlog's Builder claims an idle
 /// queue ahead of the routine claims. See `advanced/worked_backlog_claim.rs`.
 mod worked_backlog_claim;
@@ -11841,6 +11844,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            besieged_frontier_buys_emergency_garrison_defender: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
@@ -16072,6 +16076,9 @@ impl AdvancedAi {
         // emergency defence does: a hex bought out of the surplus above the
         // reserve should not also cost the city the Settler it was saving
         // for. See `advanced/camp_buyout.rs`.
+        if self.buy_emergency_frontier_garrison(g, pid) {
+            return true;
+        }
         let bought_out_an_outpost =
             self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy one unowned
