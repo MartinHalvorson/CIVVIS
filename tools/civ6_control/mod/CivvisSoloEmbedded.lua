@@ -3,6 +3,7 @@
 -- code image and a separate, lazily constructed engine for each assigned seat.
 -- The agents call the same order dispatcher in either case. The gameplay
 -- context never runs a planner, and the planner never receives game objects.
+-- Ships in one file with CivvisSoloLive.lua
 do
 	local X = ExposedMembers;
 	X.CivvisRivalsAppLane = nil;
@@ -73,7 +74,7 @@ do
 	end
 
 	local function setup()
-		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then return; end
+		if GameConfiguration.IsAnyMultiplayer() or CivvisSoloLineup() == "firaxis" then return; end
 		local plans = CivvisControlConfig.SoloDeploymentLanes;
 		assert(type(plans) == "table");
 		if CivvisSoloLive() then

@@ -96,6 +96,14 @@ message (`walled`). The planner's board then has a wall at both ends
 (`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
 to the other side of the world.
 
+## Scenarios and other rulesets
+
+The planner knows Standard Rules, Rise and Fall and Gathering Storm. A scenario,
+the tutorial or another mod's ruleset has its own technologies, units, victories
+and turn limit, so no rival there is given to the planner
+(`CivvisSoloLineup` in `CivvisSoloLive.lua`), and the Workshop's priorities stay
+away as well (`civvisGame` in `rivals/Observe.lua`).
+
 ## Optional game modes
 
 The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
@@ -111,10 +119,14 @@ makes of each mode:
 * **Tech and Civic Shuffle.** It plans on the real prerequisites of every
   technology the game has revealed. A civic is chosen from the ordinary tree,
   and Civ VI's own route leads there.
-* **Monopolies and Corporations.** It builds Industries. A city with a
-  Corporation can make its luxury's Product when the project is available.
-  The rival can move a specific copy to another city's empty Product slot.
-  A transfer shares the turn's allowance for moving Great Works.
+* **Monopolies and Corporations.** It builds Industries. When the planner
+  chooses a Corporation, the rival recruits a Great Merchant and sends that
+  individual to the chosen Industry. The Merchant resumes ordinary work
+  if the site is lost or the trip takes 12 turns. Civ VI checks the build
+  on arrival. A city with a Corporation can make its luxury's Product when
+  the project is available. The rival can move a specific copy to another
+  city's empty Product slot. A transfer shares the turn's allowance for
+  moving Great Works.
 * **Secret Societies.** The rival spends its first free Governor Title on a
   society it has met. Culture and Religion prefer the Voidsingers. From the
   Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of

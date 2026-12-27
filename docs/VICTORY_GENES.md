@@ -1370,8 +1370,9 @@ strong person that seat was still on Religion at the end in 84, and won 6.
 
 Beside one person the other computer seats now found no religion, and the seat
 dealt Religion plays its race to the end. In a game among computers nothing
-changes. Nor does it in teams, beside two or more people, where Religion is
-closed, where no seat is dealt it, or on a live Civilization VI board.
+changes. Nor does it in teams, where people are as many as computers or more,
+where Religion is closed, where no seat is dealt it, or on a live Civilization VI
+board.
 
 Measured as before: one seat alone had King's bonuses and counted as the person,
 every victory open, default seats without bonuses, the same maps with the rule
@@ -1390,6 +1391,17 @@ and without. Games the person won, of 24 on each row:
 
 With three players only the Diplomacy seat is left to stand aside, and the
 difference is within chance.
+
+Two people at the table, each stood in for in the same way (either one's wins, 24
+maps for each of the five plans):
+
+| Players | Without | With |
+|---|---:|---:|
+| 6 | 94 of 120 | **77 of 120** |
+| 4 | 98 of 120 | 104 of 120 |
+
+So it holds where computers outnumber people. With five or more players and other
+numbers of people that is an assumption.
 
 The Religion seat wins most of those games, around turn 130. A person set on
 conquest or Diplomacy often finishes by Science, which is why Science wins count

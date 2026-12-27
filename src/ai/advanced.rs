@@ -18785,6 +18785,11 @@ impl AdvancedAi {
             let anti_cavalry_defense_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.spear_defense_holds(g, pid, cid, plan, item));
+            // `pillaged-districts-repair-first`: keep a claimed pillaged repair
+            // ahead of routine `advanced_production` rescoring on safe cities.
+            let pillaged_repair_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.pillaged_repair_holds(g, pid, cid, item));
             if committed.as_ref().is_some_and(|(value, _)| {
                 !self.victory_planning
                     || (value.is_finite() && *value > -1_000.0)
@@ -18818,6 +18823,7 @@ impl AdvancedAi {
                     || industrial_zone_commitment
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
             }) && !recovery_preemption
                 && (finish_investment
                     || science_endgame_commitment
@@ -18850,6 +18856,7 @@ impl AdvancedAi {
                     || industrial_zone_commitment
                     || commercial_hub_commitment
                     || anti_cavalry_defense_commitment
+                    || pillaged_repair_commitment
                     || preempt_margin <= 1.0
                     || economic_recovery)
             {
