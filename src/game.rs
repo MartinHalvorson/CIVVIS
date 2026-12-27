@@ -749,8 +749,8 @@ mod emissions;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
-pub(crate) use power::terrestrial_laser_key;
 pub use power::TERRESTRIAL_LASER_POWER;
+pub(crate) use power::{terrestrial_laser_key, EXPEDITION_CITY};
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod outright_conversion;
@@ -951,6 +951,8 @@ mod envoy_contact_tests;
 #[cfg(test)]
 mod agenda_cache_tests;
 
+#[cfg(test)]
+mod person_trade_tests;
 #[cfg(test)]
 mod trade_deal_tests;
 
@@ -7645,7 +7647,18 @@ pub struct DiplomaticDeal {
     /// Refusal is a diplomatic event and therefore carries a grievance.
     #[serde(default)]
     pub demand: bool,
+    /// An `Action::Trade` with a person, who has yet to answer it. No other field of the
+    /// proposal says anything then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<Box<TradeTerms>>,
     pub expires: u32,
+}
+
+/// The two sides of a trade: what the one who proposes it gives, and what they ask for.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+pub struct TradeTerms {
+    pub offer: DealItems,
+    pub request: DealItems,
 }
 
 /// One civilization's side of a Civ VI-style trade. Lump Gold, Favor, and
@@ -16764,18 +16777,43 @@ impl Game {
     /// Rankings read 1 light year a turn throughout. The race was lost at
     /// 23 of 25. In the ten Deity Science wins read alongside it, every pad
     /// was fully powered and each completion raised the speed by one.
+    ///
+    /// The launch's own light year belongs to the city that finished it: see
+    /// `expedition_light_year`.
     fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
             return 0.0;
         }
-        1.0 + p
-            .counters
-            .get("project:lagrange_laser_station")
-            .copied()
-            .unwrap_or(0) as f64
+        self.expedition_light_year(pid)
+            + p.counters
+                .get("project:lagrange_laser_station")
+                .copied()
+                .unwrap_or(0) as f64
             + self.powered_terrestrial_laser_stations(pid) as f64
             + self.station_flight_bonus(pid, interval_start)
+    }
+
+    /// The light year a turn the Exoplanet Expedition itself flies, which
+    /// stands only while `pid` holds the city that finished it. The shipped
+    /// row hangs it on that city as it does a station's
+    /// (`PROJECT_COMPLETION_EXOPLANET_SCIENCE_VP`, Expansion2_Projects.xml).
+    /// Live: in rhai5-ffa-20261227T061532Z China launched from Chengdu at
+    /// turn 243 and read 1 a turn; Korea took Chengdu at 248 and it read 0
+    /// from 249, 6 light years out, until a Terrestrial station at Xi'an
+    /// made it 1 again, not 2, at 256. A board that never saw the launch
+    /// finish does not know its city and keeps the light year.
+    fn expedition_light_year(&self, pid: usize) -> f64 {
+        match self.players[pid].counters.get(EXPEDITION_CITY) {
+            Some(&launched_from) => {
+                let held = u32::try_from(launched_from)
+                    .ok()
+                    .and_then(|city| self.cities.get(&city))
+                    .is_some_and(|city| city.owner == pid);
+                f64::from(u8::from(held))
+            }
+            None => 1.0,
+        }
     }
 
     /// Terrestrial Laser Stations standing in `pid`'s cities that are fully
