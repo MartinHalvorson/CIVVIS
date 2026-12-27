@@ -10,6 +10,7 @@ use civvis::game::{
     DEFAULT_DISASTER_INTENSITY, GAME_MODES,
 };
 use civvis::leader_roster;
+use civvis::leaders;
 use civvis::rules::Rules;
 use civvis::setup::{
     self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
@@ -357,7 +358,12 @@ fn match_contenders(args: &[String], players: i64, chosen: &[String]) -> Vec<Str
             .filter(|record| record.available)
             .map(|record| civvis::name::Name::new(&record.civ)),
     );
-    civvis::game::seat_civs(players.max(1) as usize, chosen, &known, leader_pool(args))
+    // The match keeps its score by civilization, so a leader stands for his or hers.
+    let chosen: Vec<String> = (chosen.iter())
+        .map(|asked| leaders::find(asked).map_or(asked.as_str(), |leader| leader.civ))
+        .map(str::to_string)
+        .collect();
+    civvis::game::seat_civs(players.max(1) as usize, &chosen, &known, leader_pool(args))
 }
 
 /// An on/off flag that keeps its default when absent, and reads the usual
@@ -586,7 +592,8 @@ fn game_options(
         // Who the player is. `--civ Egypt` seats Egypt at seat 0; `--civs
         // Egypt,Rome` names the leading seats in order. Anything unnamed
         // falls back to the selected stock roster, and a name outside that
-        // roster is refused here rather than silently ignored downstream.
+        // roster is refused here rather than silently ignored downstream. A
+        // leader's name works too: `--civs "Ramses II,Gorgo"`.
         civs: {
             let named = arg_text(args, "--civs", &arg_text(args, "--civ", ""));
             let chosen: Vec<String> = named
@@ -595,16 +602,14 @@ fn game_options(
                 .filter(|civ| !civ.is_empty())
                 .collect();
             for civ in &chosen {
-                if !leader_roster::entry(civ)
-                    .is_some_and(|entry| entry.available && entry.pool == leader_pool)
-                {
+                if !leaders::offered_in(civ, leader_pool) {
                     let mut known: Vec<&str> = leader_pool
                         .entries()
                         .map(|entry| entry.civ.as_str())
                         .collect();
                     known.sort_unstable();
                     eprintln!(
-                        "civilization {civ:?} is not available in {}: choose one of {known:?}",
+                        "{civ:?} is not available in {}: choose one of {known:?}, or a leader of one",
                         leader_pool.name()
                     );
                     std::process::exit(2);
@@ -2302,7 +2307,7 @@ fn usage() -> &'static str {
               [--victories science,culture,religious,diplomatic,domination,score] \
               [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
               [--future-era classic|modified] [--ruleset civ6|bbg] \
-              [--civs Rome,Egypt (the seats in order; --civ is the same)] \
+              [--civs Rome,\"Ramses II\" (civilizations or leaders, the seats in order; --civ is the same)] \
               [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
               [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \

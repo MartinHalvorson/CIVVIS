@@ -7,7 +7,7 @@ pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
 
 /// `controlled_game` with a seat count, for the scenarios that need a third
 /// player standing on the board at peace with us.
-fn controlled_game_of(players: usize, seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game_of(players: usize, seed: u64) -> (Game, Pos, Vec<Pos>) {
     let mut g = Game::new_full(players, 20, 14, seed, 40, 0, false);
     let ids: Vec<u32> = g.units.keys().copied().collect();
     for id in ids {

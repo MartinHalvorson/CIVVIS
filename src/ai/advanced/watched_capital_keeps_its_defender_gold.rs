@@ -54,6 +54,7 @@ impl AdvancedAi {
         self.watched_capital_reserve_detail(g, pid)
             .map_or(0.0, |(_, _, _, reserve)| reserve)
             .max(self.native_capital_crossbow_reserve(g, pid))
+            .max(self.post_peace_defender_gold_reserve(g, pid))
     }
 
     /// (rival, ratio, missing soldiers, reserve) while the reserve holds;
@@ -112,6 +113,13 @@ impl AdvancedAi {
             think!(self.journal(), Economy, Detail,
                 "The treasury keeps the capital's Crossbow upgrade Gold";
                 "a stronger native duel column is visible; keep one {:.0} Gold modernization bill before discretionary investment", crossbow);
+        }
+        let post_peace = self.post_peace_defender_gold_reserve(g, pid);
+        if post_peace > 0.0 {
+            think!(self.journal(), Economy, Detail,
+                "The treasury keeps defender Gold under the post-peace defense hold";
+                "post-peace-defense-hold: holding {:.0} of {:.0} Gold ahead of peacetime civil buys until every city has garrison cover",
+                post_peace, g.players[pid].gold);
         }
         let Some((rival, ratio, missing, reserve)) = self.watched_capital_reserve_detail(g, pid)
         else {

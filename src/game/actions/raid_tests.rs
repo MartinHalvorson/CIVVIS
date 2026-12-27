@@ -2,7 +2,7 @@
 //! where a nuclear device may go off: the tests of the shipped game's own functions.
 
 use super::*;
-use crate::game::combat_scenarios::controlled_game;
+use crate::game::combat_scenarios::{controlled_game, controlled_game_of};
 
 /// Our ship at sea beside a Farm of an enemy's city. Returns the ship, the city and
 /// the Farm.
@@ -222,10 +222,7 @@ fn a_levied_unit_is_not_ours_to_disband() {
 /// A Missile Silo of ours, an enemy's city 5 tiles off, and a third civilization.
 #[test]
 fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
-    let (mut game, from, _) = controlled_game(41_015);
-    let mut third = game.players[1].clone();
-    third.id = 2;
-    game.players.push(third);
+    let (mut game, from, _) = controlled_game_of(3, 41_015);
     let home = game.found_city_for(0, from, None);
     game.install_test_silo(home);
     let devices = "project_effect:nuclear_devices".to_string();
@@ -254,8 +251,7 @@ fn a_device_spares_its_launcher_and_the_land_of_the_peaceful() {
         .iter()
         .find(|pos| game.wdist(from, **pos) == 6)
         .unwrap();
-    let theirs = game.found_city_for(1, edge, None);
-    game.cities.get_mut(&theirs).unwrap().owner = 2;
+    game.found_city_for(2, edge, None);
     game.players[0].explored.insert(target);
     let refused = game.clone().apply(0, &strike(target)).unwrap_err();
     assert!(refused.contains("at peace"), "{refused}");
