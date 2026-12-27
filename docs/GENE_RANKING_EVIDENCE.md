@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
 | `midgame-envoys-break-runaway-suzerainties` | off (unmeasured) | Opt-in gene `midgame-envoys-break-runaway-suzerainties`: Prize flipping a runaway rival's narrow City-State Suzerainty lead within 3 Envoys for double-swing denial and Favor. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
+| `trade-hubs-claim-every-market-and-lighthouse` | off (unmeasured) | Opt-in gene `trade-hubs-claim-every-market-and-lighthouse`: Claim Market and Lighthouse on every calm standing Commercial Hub or Harbor city beyond the three-city floor. | 1 \| 1 |
 
 ## Removed from the code
 
