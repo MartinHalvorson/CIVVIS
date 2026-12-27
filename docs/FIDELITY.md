@@ -12683,6 +12683,24 @@ missions its rows name, not for Foment Unrest, Neutralize Governor or Breach Dam
 its text names no exception. Surveillance adds one level at the post and beside it, as
 its text says.
 
+**What a catch does to it (2026-12-27).** A Counterspy that catches a Spy at its mission
+gains a level, goes back to the City Center and waits there for a new order (`ae7244`):
+26 of 26 in 1,000 logged games. Whoever is caught on the way out is the police's catch
+(`ae7810`): the Counterspy gains nothing and stays at its post, both times it was seen.
+CIVVIS gave it a level in both cases and left it on duty. The defender's Science for a
+lost Spy is paid either way.
+
+**What a Chancery pays for it (2026-12-27).** `CHANCERY_COUNTERYSPY_SCIENCE` is 50 Science
+for each level of the lost Spy at Standard speed: the library scales the amount as it does
+costs (`6c3aac`, `ade784`), halves and all. The logged games are Online. In 189 of their
+turns our seat held a Chancery, caught a Spy and kept to one technology with none learned;
+the progress beyond the turn's Science was 25 a level in 115, 25 for one level less in 26,
+50 a level in 5. CIVVIS paid 50 at every speed.
+
+If several could answer, the first in the owner's list of units does, whoever is best
+(`ae4da8`); CIVVIS took the best. 🟡 A Spy joins the list when it arrives, in the place of
+a unit lost before or at the end. Here the first to have arrived answers.
+
 **Travel.** Distance does not matter: the destination's best way in does, by
 `Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
 shortened by game speed, plus the time to settle in abroad. Over 1,246 trips the
@@ -12700,11 +12718,46 @@ district to come in by took the longer of the two usual times 8 times of 52 unde
 dedication in a Golden Age, and 494 times of 1,130 without. 🟡 Those 8 are not explained.
 
 **Siphon Funds** takes one more than the city's whole Gold a turn, for each turn the
-mission took, up to what its owner has (`be2e34`): 506 of 511 hauls divide by those
+mission took (`be2e34`): 506 of 511 hauls divide by those
 turns, and of the rivals' hauls from our own cities, whose Gold we know, 1,227 fit with
 the one and 56 without. The engine left it out until 2026-12-26, and before that took
 eight turns at every speed. A mission whose reductions leave no turns still takes one,
 and brought nothing all 15 times.
+
+**When it pays, and who loses it (2026-12-27).** The haul is looked at in every turn of
+the mission before the last and only grows (`be2af4`), so the city's best turn counts. A
+mission of one turn has no such turn, which is why those 15 brought nothing. Where our
+city's Gold changed during the mission, the best turn before the last explains 335 of 409
+hauls and the last one 150.
+
+The thief has it all at once, however little the victim owns: 247 of 947 hauls from our
+cities were more than we had. The victim's treasury is left alone. The city owes the sum,
+and its whole Gold a turn stays away until that is paid (`a52bb8`); the empire's rate on
+the screen does not show it. The median of 310 thefts from our own cities, as a share of
+the city's Gold a turn:
+
+| Turn after the theft | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Missing from the treasury | 98% | 98% | 98% | 97% | 25% | 2% |
+
+CIVVIS took the whole sum out of the treasury at once, and no more than was in it. A city
+that changes hands owes nothing. 🟡 That last is read, not seen.
+
+**The loot of a Spy that has to run (2026-12-27).** Gold, a technology and a Great Work
+belong to their thief only once the Spy is out (`ae7fa8`), and so do the level it gains and
+all else that a success brings. Caught on the way, it brings nothing, and the city loses
+nothing. What the other missions break is broken before the Spy runs (`f75e64` and its
+like). CIVVIS paid for all of them before the escape. Our own hauls in 330 logged games,
+as the share of the haul our treasury gained:
+
+| The mission ended | Hauls | By the same turn | A turn later |
+|---|---:|---:|---:|
+| Not detected | 372 | 100% | 0 |
+| Detected, escaped | 63 | 0 | 101% |
+| Detected, caught | 16 | 0 | 0 |
+
+Rivals' hauls from our cities agree: nothing went missing after the 24 whose Spy was
+caught.
 
 **Grievances.** 25, only when the Spy is captured or killed, and only in peace.
 With no grievances standing, the target gained them after 147 of 198 Spies lost
@@ -13040,6 +13093,40 @@ A Library changes the panel because it makes room for a specialist, and the citi
 look for other work only after the city has grown. CIVVIS banked the Food first and let
 only a Settler go before it. It now takes the new Housing, Amenities and the Food the
 building itself brings, and leaves who works where for the next turn.
+
+## A building renamed by its new owner stands whole (2026-12-27)
+
+Saladin's Thăng Long, taken from Vietnam, had a pillaged Campus and a pillaged Library,
+and its Madrasa paid 5 Science for the 16 turns the log goes on. Two things that CIVVIS
+had otherwise:
+
+- **A change of name loses the mark.** When a city changes hands the library
+  (`320840`) first gives every building the new owner's name for it, and only then
+  copies the "pillaged" marks, by name. A University that becomes a Madrasa has none to
+  copy. In 990 logged games, of the buildings some civilization has an own version of, 75
+  stood in a pillaged district under the name they had before: all 75 pillaged. Three had
+  a new name, two Marae that were Amphitheaters now and a Stave Church that was a Temple:
+  all three whole. Those of the City Center are pillaged by the conquest itself, after
+  that, whatever their name. CIVVIS carried the mark over.
+- **A building stops by its own mark alone.** The library asks for the district's as well in
+  two places: whether something may be built there (`2aa78c`), and how many Citizens fit
+  (`2c0568`). Yields, Amenities, Housing, Power and the rest read the building's. The
+  logged games paid all four whole buildings that stood in a city's only district of the
+  kind while it was pillaged. CIVVIS paid them nothing. Everything else that pillages a
+  district pillages its buildings with it, there and here, so nothing but a change of name
+  shows the difference.
+
+## A Shopping Mall stands in one Neighborhood (2026-12-27)
+
+A city can have several Neighborhoods (Mbanzas) and Dams. An order without a plot puts the
+building in the first of them in the city's list that is complete (`2ae454`, `2e086c`),
+and there it stays: 18 of 18 Shopping Malls and Food Markets in 1,320 logged games whose
+city had two or more ready. Another one of the city's Neighborhoods can be pillaged without
+it, and was, in 7 of 40 cases. CIVVIS pillaged the building with whichever Neighborhood was
+hit, by a raid, a storm, a bomb or Recruit Partisans, and offered its repair in each.
+
+🟡 The game's list is in the order the districts were placed, ours in the order they were
+finished. The game also lets a person choose the plot; CIVVIS does not ask.
 
 ## Nothing new on a pillaged building (2026-12-26)
 

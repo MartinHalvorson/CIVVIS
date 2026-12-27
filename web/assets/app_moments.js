@@ -282,7 +282,7 @@ function rivalMoments() {
 // a jump, so it is told from half way: 3 to 15.
 // Only leaders the player has met are named, as in the rankings.
 // The religion that is taking the player's own cities. Half of the games lost to
-// one had lost their own cities to it 6 to 66 turns before it led in most of the
+// one had lost their own cities to it 9 to 66 turns before it led in most of the
 // world, and once all are lost a civilization can buy no Missionaries of its own.
 function foreignFaith(me, rivals) {
   const mine = (state.cities || []).filter(city => city.owner === 0), counts = new Map();
@@ -295,9 +295,12 @@ function foreignFaith(me, rivals) {
   const strangers = state.players.some(player => player.id !== 0 && !player.is_minor && !player.is_barbarian && player.met === false);
   return {name, cities, of: mine.length, needs, leads: cities >= needs, founder: founders.length === 1 && !strangers ? founders[0] : null, help: foreignFaith.help()};
 }
-foreignFaith.help = () => (state.cities || []).some(city => city.owner === 0 && city.religion && city.religion === state.me?.religion)
-  ? `Missionaries from a city that still follows ${state.me.religion} can win cities back.`
-  : "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own.";
+foreignFaith.help = () => {
+  const own = state.me?.religion, faithful = (state.cities || []).filter(city => city.owner === 0 && own && city.religion === own);
+  if (faithful.length) return `Missionaries from a city that still follows ${own} can win cities back.` +
+    (faithful.some(city => (city.buildings || []).includes("shrine")) ? " Buy them there with Faith." : " One with a Shrine sells them for Faith.");
+  return "Missionaries of another religion can win cities back, and in a war your soldiers can condemn its own.";
+};
 const RACE_WORDS = {religious: "Religious", science: "Science", culture: "Culture", diplomatic: "Diplomatic", domination: "Domination"};
 function victoryThreats() {
   // A decided game that is played on has nothing left to lose, nor has a watcher,

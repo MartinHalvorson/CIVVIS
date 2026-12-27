@@ -183,9 +183,10 @@ impl<'g> EmpireAmenities<'g> {
             let Some(row) = self.tables.buildings.get_interned(*building) else {
                 continue;
             };
+            // Its own mark alone stops it, whatever its district looks like.
             if city.pillaged_buildings.contains(building)
                 || matches!(row.seat, Seat::District(family)
-                    if !game.city_has_active_district_family(city, family))
+                    if !game.city_has_district_family(city, family))
             {
                 continue;
             }

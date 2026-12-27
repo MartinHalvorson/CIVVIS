@@ -132,6 +132,8 @@ fn answer(sh: &Shared, method: &str, target: &str, body: &Value) -> Option<Value
         ("POST", "/intel") => ask(sh, |session| routes::intel(session, body)),
         // What a blow would do, read before it is struck.
         ("POST", "/forecast") => ask(sh, |session| routes::forecast(session, body)),
+        // What a city sells that the seat has not the Gold or Faith for yet.
+        ("POST", "/shop") => ask(sh, |session| routes::shop(session, body)),
         // Where a unit would step next on its way somewhere far. `path_to`
         // only searches this turn's movement, so a click on a distant tile is
         // "unreachable" and the client has no way to offer Civ 6's "go there".

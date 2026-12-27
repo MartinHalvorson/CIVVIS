@@ -8473,6 +8473,10 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
+    // A city's purchase menu asks its own question in each of the three too.
+    assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/shop\")"));
+    assert!(include_str!("../../beta/shim.js").contains("\"/shop\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
         .split_once("async function showForecastAt(pos) {")
