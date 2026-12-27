@@ -4826,6 +4826,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `districts-price-neighbor-adjacency-lifts`: price exact neighbor
+    /// district adjacency lifts, `+4` threshold crossings, and Government
+    /// Plaza open-ring hubs. See
+    /// `advanced/districts_price_neighbor_adjacency_lifts.rs`. Opt-in.
+    districts_price_neighbor_adjacency_lifts: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -10161,6 +10166,7 @@ mod site_lookahead;
 /// plots, and the tile a very valuable site needs bought. Opt-in gene
 /// `district-planning`. See `advanced/district_planning.rs`.
 mod district_planning;
+mod districts_price_neighbor_adjacency_lifts;
 /// `science-heads-keep-their-queue`: see `advanced/science_heads_keep_their_queue.rs`.
 mod science_heads_keep_their_queue;
 /// `seen-pad-starts-the-denial`: see `advanced/seen_pad_starts_the_denial.rs`.
@@ -11847,6 +11853,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            districts_price_neighbor_adjacency_lifts: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
@@ -19166,6 +19173,7 @@ impl AdvancedAi {
                         })
                         .collect::<Vec<_>>();
                 self.seowon_protection_expand_menu(g, pid, cid, &mut items);
+                self.neighbor_adjacency_expand_menu(g, pid, cid, &mut items, plan.strategy);
                 self.encampment_pass_expand_menu(g, pid, cid, &mut items);
                 // See `district_planning`: the plan's sites join the menu
                 // and a reserved plot is withdrawn from a rival district —

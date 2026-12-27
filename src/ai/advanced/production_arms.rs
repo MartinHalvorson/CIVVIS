@@ -778,8 +778,11 @@ impl AdvancedAi {
         }
         let bounded_neighbor_nudge =
             self.iz_support_neighbor_adjacency_nudge(g, pid, *district, *pos, pricing_lane);
+        let neighbor_lift =
+            self.neighbor_adjacency_lift_bonus(g, pid, *district, *pos, pricing_lane);
         self.yield_value(site, pricing_lane) * 60.0
             + bounded_neighbor_nudge
+            + neighbor_lift
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
             + rationalism_triangle_bonus
