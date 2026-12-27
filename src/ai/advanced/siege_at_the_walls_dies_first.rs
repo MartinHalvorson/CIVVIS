@@ -180,6 +180,7 @@ fn open_city_pressure(g: &Game, pid: usize, enemy: u32) -> f64 {
 /// engine's centre roll on `Game::ranged_city_strengths`, at half against
 /// standing walls for a shooter that is not siege (`city_take_damage`'s 50%).
 /// Zero for anything else.
+#[cfg(test)]
 pub(super) fn shooter_wall_damage(g: &Game, pid: usize, enemy: u32) -> f64 {
     shooter_wall_damage_in(g, pid, enemy, false)
 }
@@ -221,6 +222,7 @@ pub(super) fn shooter_wall_damage_in(g: &Game, pid: usize, enemy: u32, include_s
 
 /// Whether hostile unit `enemy` threatens the walls of a city of `pid`: see
 /// the module. Read regardless of the gene; the gene gates the premium.
+#[cfg(test)]
 pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
     threatens_our_walls_in(g, pid, enemy, false)
 }
