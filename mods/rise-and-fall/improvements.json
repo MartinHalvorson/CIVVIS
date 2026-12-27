@@ -1,0 +1,68 @@
+{
+  "camp": {
+    "yields": {
+      "gold": 1
+    }
+  },
+  "corporation": {
+    "disaster_resistant": null
+  },
+  "fishery": {
+    "housing": 0
+  },
+  "geothermal_plant": null,
+  "great_wall": {
+    "disaster_resistant": null,
+    "yields": null
+  },
+  "ice_hockey_rink": null,
+  "lumber_mill": {
+    "tech": "machinery",
+    "yields": {
+      "production": 1
+    }
+  },
+  "maori_pa": null,
+  "meteor_goody": null,
+  "mine": {
+    "hills_or_resource": true,
+    "hills_or_resource_or_feature": null
+  },
+  "moai": null,
+  "monastery": {
+    "housing": 0
+  },
+  "mound": null,
+  "mountain_tunnel": null,
+  "nazca_line": null,
+  "offshore_wind_farm": null,
+  "oil_well": {
+    "tech": "steel"
+  },
+  "open_air_museum": null,
+  "qhapaq_nan": null,
+  "rock_hewn_church": {
+    "disaster_resistant": null,
+    "hills_or_feature": null,
+    "requires_hills": true
+  },
+  "seastead": null,
+  "ski_resort": null,
+  "solar_farm": null,
+  "sphinx": {
+    "terrain": [
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
+      "tundra"
+    ]
+  },
+  "stepwell": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "terrace_farm": null,
+  "wind_farm": null
+}

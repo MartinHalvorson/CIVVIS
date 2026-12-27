@@ -1,0 +1,32 @@
+{
+  "city_amenities_for_free": 1,
+  "experience_maximum_one_combat": 10,
+  "happiness": {
+    "displeased": {
+      "loyalty": 0,
+      "yields": -5
+    },
+    "ecstatic": {
+      "from": 3,
+      "loyalty": 0,
+      "yields": 10
+    },
+    "happy": {
+      "from": 1,
+      "loyalty": 0,
+      "yields": 5
+    },
+    "revolt": {
+      "loyalty": 0,
+      "yields": -60
+    },
+    "unhappy": {
+      "loyalty": 0,
+      "yields": -10
+    },
+    "unrest": {
+      "loyalty": 0
+    }
+  },
+  "science_percentage_yield_per_pop": 70
+}

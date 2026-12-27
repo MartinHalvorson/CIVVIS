@@ -1,0 +1,23 @@
+{
+  "barays_faith_population": 0,
+  "black_army_adjacent_levy": 0,
+  "commemoration_infrastructure_builder_discount_modifier": 0,
+  "commemoration_infrastructure_settler_discount_modifier": 0,
+  "genghis_khan_heavy_cavalry": 0,
+  "great_turkish_bombard_strength": 0,
+  "levy_military_two_free_envoys": 0,
+  "minor_civ_fez_initiation_science_population": 0,
+  "minor_civ_ngazargamu_armory_purchase_bonus": 0,
+  "requires_campus_has_high_adjacency": 0,
+  "requires_city_has_high_population": 0,
+  "requires_commercial_hub_has_high_adjacency": 0,
+  "requires_holy_site_has_high_adjacency": 0,
+  "requires_theater_square_has_high_adjacency": 0,
+  "toa_negative_combat_modifier": 0,
+  "trait_adjust_alliance_adjust_combat_strength": 0,
+  "trait_citadelcivilization_liberation_production_xp2": 0,
+  "trait_leader_faith_kills": 0,
+  "trait_pottery_add_trader": 0,
+  "trait_powered_buildings_more_production": 0,
+  "trait_toqui_combat_bonus_vs_golden_age_civ": 0
+}

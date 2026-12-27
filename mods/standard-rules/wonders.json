@@ -1,0 +1,50 @@
+{
+  "amundsen_scott_research_station": null,
+  "biosphere": {
+    "effects": {
+      "renewable_power_pct": null,
+      "renewable_power_tourism": null
+    },
+    "yields": {
+      "science": 8
+    }
+  },
+  "casa_de_contratacion": null,
+  "colosseum": {
+    "amenity": 3,
+    "regional_loyalty": null
+  },
+  "etemenanki": {
+    "feature": [
+      "floodplains",
+      "marsh"
+    ]
+  },
+  "golden_gate_bridge": null,
+  "great_bath": null,
+  "great_library": {
+    "great_person_points": {
+      "writer": null
+    }
+  },
+  "hagia_sophia": {
+    "tech": "education"
+  },
+  "kilwa_kisiwani": null,
+  "kotoku_in": null,
+  "machu_picchu": null,
+  "meenakshi_temple": null,
+  "mont_st_michel": {
+    "feature": [
+      "floodplains",
+      "marsh"
+    ]
+  },
+  "orszaghaz": null,
+  "panama_canal": null,
+  "st_basils_cathedral": null,
+  "statue_of_liberty": null,
+  "taj_mahal": null,
+  "temple_artemis": null,
+  "university_of_sankore": null
+}

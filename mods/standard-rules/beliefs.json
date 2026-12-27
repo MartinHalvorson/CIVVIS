@@ -1,0 +1,96 @@
+{
+  "enhancer": {
+    "holy_waters": {
+      "effects": {
+        "holy_waters_heal": null
+      }
+    }
+  },
+  "follower": {
+    "feed_the_world": {
+      "effects": {
+        "shrine_food": null,
+        "shrine_housing": null,
+        "temple_food": null,
+        "temple_housing": null
+      }
+    },
+    "religious_community": {
+      "effects": {
+        "trade_gold_per_holy_building": null
+      }
+    },
+    "work_ethic": {
+      "effects": {
+        "holy_site_production_from_adjacency": null
+      }
+    }
+  },
+  "founder": {
+    "cross_cultural_dialogue": {
+      "effects": {
+        "foreign_followers_per_science": 5,
+        "science_per_followers": null
+      }
+    },
+    "tithe": {
+      "effects": {
+        "gold_per_city": null
+      }
+    },
+    "world_church": {
+      "effects": {
+        "culture_per_followers": null,
+        "foreign_followers_per_culture": 5
+      }
+    }
+  },
+  "pantheon": {
+    "divine_spark": {
+      "effects": {
+        "library_gpp": null
+      }
+    },
+    "earth_goddess": {
+      "effects": {
+        "breathtaking_appeal_faith": null
+      }
+    },
+    "fertility_rites": {
+      "effects": {
+        "free_builder": null
+      }
+    },
+    "goddess_of_fire": {
+      "effects": {
+        "volcanic_geothermal_faith": null
+      }
+    },
+    "goddess_of_the_hunt": {
+      "effects": {
+        "camp_production": null
+      }
+    },
+    "initiation_rites": {
+      "effects": {
+        "camp_cleared_heal": null
+      }
+    },
+    "lady_of_the_reeds_and_marshes": {
+      "effects": {
+        "reeds_production": null
+      }
+    },
+    "religious_settlements": {
+      "effects": {
+        "free_settler": null
+      }
+    },
+    "river_goddess": {
+      "effects": {
+        "river_holy_site_amenities": null,
+        "river_holy_site_housing": null
+      }
+    }
+  }
+}

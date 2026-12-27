@@ -1,0 +1,262 @@
+{
+  "aircraft_carrier": {
+    "requires_resource": "oil"
+  },
+  "artillery": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "barbary_corsair": null,
+  "battering_ram": {
+    "upgrade_to": "medic"
+  },
+  "battleship": {
+    "resource_cost": 0,
+    "resource_maintenance": 0,
+    "tech": "steel"
+  },
+  "berserker": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "biplane": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "black_army": null,
+  "bombard": {
+    "resource_cost": 0
+  },
+  "bomber": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "carolean": null,
+  "cavalry": {
+    "resource_cost": 0
+  },
+  "conquistador": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "cossack": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "courser": null,
+  "cuirassier": null,
+  "de_zeven_provincien": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "destroyer": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "fighter": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "frigate": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "garde_imperiale": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "giant_death_robot": null,
+  "helicopter": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "hetairoi": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "horseman": {
+    "resource_cost": 0,
+    "upgrade_to": "cavalry"
+  },
+  "huszar": null,
+  "hypaspist": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "immortal": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "infantry": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "ironclad": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "janissary": null,
+  "jet_bomber": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "jet_fighter": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "keshig": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "khevsureti": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "knight": {
+    "cost": 180,
+    "maintenance": 3,
+    "resource_cost": 0,
+    "upgrade_to": "tank"
+  },
+  "kongo_shield_bearer": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "legion": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "line_infantry": {
+    "resource_cost": 0
+  },
+  "mamluk": {
+    "cost": 180,
+    "maintenance": 3,
+    "requires_resource": null,
+    "resource_cost": 0,
+    "upgrade_to": "tank"
+  },
+  "man_at_arms": {
+    "resource_cost": 0
+  },
+  "mandekalu_cavalry": null,
+  "maryannu_chariot_archer": {
+    "cost": 120,
+    "maintenance": 2,
+    "replaces": "heavy_chariot"
+  },
+  "mechanized_infantry": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "military_engineer": {
+    "builds": [
+      "fort",
+      "airstrip",
+      "missile_silo"
+    ]
+  },
+  "minas_geraes": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "missile_cruiser": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "modern_armor": {
+    "requires_resource": "uranium",
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "mountie": null,
+  "musketman": {
+    "resource_cost": 0
+  },
+  "naturalist": {
+    "cost": 800,
+    "cost_per_copy": 100
+  },
+  "nuclear_submarine": {
+    "requires_resource": "uranium"
+  },
+  "okihtcitaw": {
+    "upgrade_to": "ranger"
+  },
+  "oromo_cavalry": {
+    "replaces": null,
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "p51_mustang": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "pikeman": {
+    "cost": 200,
+    "maintenance": 3
+  },
+  "redcoat": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "rock_band": null,
+  "rocket_artillery": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "rough_rider": {
+    "replaces": null
+  },
+  "samurai": {
+    "requires_resource": null,
+    "resource_cost": 0
+  },
+  "scout": {
+    "upgrade_to": "ranger"
+  },
+  "siege_tower": {
+    "tech": "construction"
+  },
+  "skirmisher": null,
+  "submarine": {
+    "requires_resource": null,
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "swordsman": {
+    "resource_cost": 0
+  },
+  "tagma": {
+    "cost": 180,
+    "maintenance": 3,
+    "requires_resource": null,
+    "resource_cost": 0,
+    "upgrade_to": "tank"
+  },
+  "tank": {
+    "resource_cost": 0,
+    "resource_maintenance": 0
+  },
+  "toa": null,
+  "varu": {
+    "maintenance": 3,
+    "upgrade_to": "tank"
+  },
+  "warakaq": null,
+  "winged_hussar": {
+    "replaces": null,
+    "requires_resource": null,
+    "resource_cost": 0
+  }
+}

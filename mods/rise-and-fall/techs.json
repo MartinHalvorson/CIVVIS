@@ -1,0 +1,170 @@
+{
+  "advanced_ai": null,
+  "advanced_ballistics": {
+    "boost": {
+      "count": 2,
+      "trigger": "building:nuclear_power_plant"
+    },
+    "cost": 1410
+  },
+  "advanced_flight": {
+    "boost": {
+      "count": 3
+    },
+    "cost": 1410
+  },
+  "advanced_power_cells": null,
+  "astronomy": {
+    "cost": 660
+  },
+  "ballistics": {
+    "cost": 845
+  },
+  "banking": {
+    "cost": 540
+  },
+  "buttress": null,
+  "cartography": {
+    "cost": 540,
+    "requires": [
+      "shipbuilding"
+    ]
+  },
+  "chemistry": {
+    "cost": 1250,
+    "requires": [
+      "sanitation"
+    ]
+  },
+  "combined_arms": {
+    "cost": 1410
+  },
+  "combustion": {
+    "cost": 1250,
+    "requires": [
+      "rifling",
+      "steel"
+    ]
+  },
+  "computers": {
+    "cost": 1580
+  },
+  "cybernetics": null,
+  "economics": {
+    "cost": 970
+  },
+  "electricity": {
+    "boost": {
+      "count": 3
+    },
+    "cost": 1250
+  },
+  "flight": {
+    "cost": 1140
+  },
+  "future_tech": {
+    "cost": 2500,
+    "era": 7,
+    "random_prereqs": false,
+    "requires": [
+      "nanotechnology",
+      "nuclear_fusion",
+      "robotics",
+      "satellites"
+    ]
+  },
+  "gunpowder": {
+    "cost": 540
+  },
+  "industrialization": {
+    "boost": {
+      "count": 3
+    },
+    "cost": 845
+  },
+  "lasers": {
+    "boost": null
+  },
+  "mass_production": {
+    "cost": 540,
+    "requires": [
+      "education",
+      "shipbuilding"
+    ]
+  },
+  "metal_casting": {
+    "cost": 660
+  },
+  "military_science": {
+    "cost": 845
+  },
+  "nuclear_fission": {
+    "cost": 1580
+  },
+  "nuclear_fusion": {
+    "boost": null
+  },
+  "offworld_mission": null,
+  "plastics": {
+    "cost": 1410
+  },
+  "predictive_systems": null,
+  "printing": {
+    "cost": 540
+  },
+  "radio": {
+    "cost": 1250
+  },
+  "refining": null,
+  "replaceable_parts": {
+    "cost": 1140
+  },
+  "rifling": {
+    "cost": 970
+  },
+  "robotics": {
+    "requires": [
+      "computers"
+    ]
+  },
+  "rocketry": {
+    "cost": 1410
+  },
+  "sanitation": {
+    "cost": 970
+  },
+  "satellites": {
+    "boost": null
+  },
+  "scientific_theory": {
+    "cost": 845
+  },
+  "seasteads": null,
+  "siege_tactics": {
+    "cost": 660
+  },
+  "smart_materials": null,
+  "square_rigging": {
+    "cost": 660
+  },
+  "steam_power": {
+    "cost": 970
+  },
+  "steel": {
+    "cost": 1140
+  },
+  "stirrups": {
+    "requires": [
+      "horseback_riding"
+    ]
+  },
+  "synthetic_materials": {
+    "cost": 1580
+  },
+  "telecommunications": {
+    "boost": {
+      "count": 2,
+      "trigger": "building:broadcast_center"
+    }
+  }
+}

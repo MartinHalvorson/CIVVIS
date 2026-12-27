@@ -1,0 +1,13 @@
+{
+  "military": {
+    "grant_experience": {
+      "weight": 30
+    },
+    "grant_scout": {
+      "weight": 40
+    },
+    "heal": {
+      "weight": 30
+    }
+  }
+}

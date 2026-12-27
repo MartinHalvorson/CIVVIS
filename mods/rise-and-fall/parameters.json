@@ -1,0 +1,24 @@
+{
+  "city_amenities_for_free": 1,
+  "dark_age_score_base_threshold": 12,
+  "experience_maximum_one_combat": 10,
+  "happiness": {
+    "displeased": {
+      "yields": -5
+    },
+    "ecstatic": {
+      "from": 3,
+      "yields": 10
+    },
+    "happy": {
+      "from": 1,
+      "yields": 5
+    },
+    "revolt": {
+      "yields": -60
+    },
+    "unhappy": {
+      "yields": -10
+    }
+  }
+}

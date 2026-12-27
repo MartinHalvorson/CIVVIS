@@ -1,0 +1,48 @@
+{
+  "carbon_recapture": null,
+  "convert_reactor_to_coal": null,
+  "convert_reactor_to_oil": null,
+  "convert_reactor_to_uranium": null,
+  "cothon_capital_move": null,
+  "decommission_coal_power_plant": null,
+  "decommission_nuclear_power_plant": null,
+  "decommission_oil_power_plant": null,
+  "exoplanet_expedition": null,
+  "industrial_zone_logistics": {
+    "full_power_while_active": null,
+    "ongoing_yields": {
+      "gold": 15
+    }
+  },
+  "lagrange_laser_station": null,
+  "launch_mars_colony": null,
+  "launch_mars_habitation": {
+    "cost": 1800,
+    "district": "spaceport",
+    "requires": [
+      "launch_moon_landing"
+    ],
+    "tech": "robotics"
+  },
+  "launch_mars_hydroponics": {
+    "cost": 1800,
+    "district": "spaceport",
+    "requires": [
+      "launch_moon_landing"
+    ],
+    "tech": "nanotechnology"
+  },
+  "launch_mars_reactor": {
+    "cost": 1800,
+    "district": "spaceport",
+    "requires": [
+      "launch_moon_landing"
+    ],
+    "tech": "nuclear_fusion"
+  },
+  "recommission_reactor": null,
+  "send_aid": null,
+  "terrestrial_laser_station": null,
+  "train_astronauts": null,
+  "train_athletes": null
+}

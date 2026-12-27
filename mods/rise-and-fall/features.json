@@ -1,0 +1,29 @@
+{
+  "eye_of_the_sahara": {
+    "yields": {
+      "production": 1,
+      "science": null
+    }
+  },
+  "eyjafjallajokull": {
+    "adjacent_yields": {
+      "food": 2
+    },
+    "volcano": false
+  },
+  "floodplains": {
+    "blocks_district": true,
+    "stays_under_districts": false,
+    "yields": {
+      "food": 3
+    }
+  },
+  "kilimanjaro": {
+    "volcano": false
+  },
+  "yosemite": {
+    "adjacent_yields": {
+      "food": null
+    }
+  }
+}

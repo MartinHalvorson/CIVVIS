@@ -1,0 +1,131 @@
+{
+  "acropolis": {
+    "adjacency": {
+      "entertainment_complex": null,
+      "government_plaza": null,
+      "pamukkale": null,
+      "water_park": null,
+      "wonder": {
+        "culture": 1
+      }
+    }
+  },
+  "aerodrome": {
+    "air_slots": 4
+  },
+  "aqueduct": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "bath": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "campus": {
+    "adjacency": {
+      "geothermal_fissure": null,
+      "government_plaza": null,
+      "pamukkale": null,
+      "reef": null
+    }
+  },
+  "canal": null,
+  "commercial_hub": {
+    "adjacency": {
+      "government_plaza": null,
+      "pamukkale": null
+    }
+  },
+  "copacabana": null,
+  "cothon": null,
+  "dam": null,
+  "diplomatic_quarter": {
+    "effects": {
+      "diplomatic_favor_per_foreign_mission": null
+    }
+  },
+  "entertainment_complex": {
+    "excludes": null
+  },
+  "government_plaza": null,
+  "hansa": {
+    "adjacency": {
+      "aqueduct": null,
+      "canal": null,
+      "dam": null,
+      "government_plaza": null
+    }
+  },
+  "harbor": {
+    "adjacency": {
+      "government_plaza": null
+    }
+  },
+  "hippodrome": {
+    "excludes": null
+  },
+  "holy_site": {
+    "adjacency": {
+      "government_plaza": null,
+      "pamukkale": null
+    }
+  },
+  "ikanda": null,
+  "industrial_zone": {
+    "adjacency": {
+      "aqueduct": null,
+      "canal": null,
+      "dam": null,
+      "government_plaza": null,
+      "lumber_mill": null,
+      "mine": {
+        "production": 1
+      },
+      "strategic_resource": null
+    }
+  },
+  "lavra": {
+    "adjacency": {
+      "government_plaza": null,
+      "pamukkale": null
+    }
+  },
+  "observatory": {
+    "adjacency": {
+      "government_plaza": null,
+      "pamukkale": null
+    }
+  },
+  "oppidum": {
+    "adjacency": {
+      "government_plaza": null
+    }
+  },
+  "royal_navy_dockyard": {
+    "adjacency": {
+      "government_plaza": null
+    },
+    "effects": {
+      "foreign_continent_loyalty": null
+    }
+  },
+  "seowon": null,
+  "street_carnival": {
+    "excludes": null
+  },
+  "suguba": null,
+  "theater_square": {
+    "adjacency": {
+      "entertainment_complex": null,
+      "government_plaza": null,
+      "pamukkale": null,
+      "water_park": null,
+      "wonder": {
+        "culture": 1
+      }
+    }
+  },
+  "water_park": null
+}

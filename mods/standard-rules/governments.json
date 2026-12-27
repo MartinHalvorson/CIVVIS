@@ -1,0 +1,75 @@
+{
+  "autocracy": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "capital_yields": {
+        "culture": null,
+        "faith": null,
+        "food": null,
+        "gold": null,
+        "production": null,
+        "science": null
+      }
+    },
+    "tourism_intolerance": 2
+  },
+  "chiefdom": {
+    "diplomatic_favor_per_turn": null
+  },
+  "classical_republic": {
+    "diplomatic_favor_per_turn": null,
+    "tourism_intolerance": 1
+  },
+  "communism": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "governor_production_per_pop": null,
+      "science_pct": null
+    },
+    "tourism_intolerance": 6
+  },
+  "corporate_libertarianism": null,
+  "democracy": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "alliance_points": null,
+      "allied_suzerain_trade_food": null,
+      "allied_suzerain_trade_production": null
+    },
+    "tourism_intolerance": 3
+  },
+  "digital_democracy": null,
+  "fascism": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "war_weariness_reduction_pct": null
+    },
+    "tourism_intolerance": 5
+  },
+  "merchant_republic": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "governor_gold_pct": null
+    },
+    "tourism_intolerance": 2
+  },
+  "monarchy": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "walled_city_diplomatic_favor": null
+    },
+    "tourism_intolerance": 3
+  },
+  "oligarchy": {
+    "diplomatic_favor_per_turn": null,
+    "tourism_intolerance": 2
+  },
+  "synthetic_technocracy": null,
+  "theocracy": {
+    "diplomatic_favor_per_turn": null,
+    "effects": {
+      "governor_faith_per_pop": null
+    },
+    "tourism_intolerance": 4
+  }
+}

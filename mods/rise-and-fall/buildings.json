@@ -1,0 +1,221 @@
+{
+  "airport": {
+    "cost": 600,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null,
+    "yields": {
+      "production": 3
+    }
+  },
+  "aquarium": {
+    "cost": 445
+  },
+  "aquatics_center": {
+    "amenity": 2,
+    "cost": 660,
+    "effects": {
+      "powered_amenity": null
+    },
+    "power": null
+  },
+  "armory": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "broadcast_center": {
+    "cost": 580,
+    "effects": {
+      "powered_culture": null
+    },
+    "power": null,
+    "yields": {
+      "culture": 4
+    }
+  },
+  "coal_power_plant": null,
+  "electronics_factory": {
+    "cost": 390,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null,
+    "yields": {
+      "production": 4
+    }
+  },
+  "factory": {
+    "cost": 390,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null
+  },
+  "ferris_wheel": {
+    "yields": null
+  },
+  "film_studio": {
+    "cost": 580,
+    "effects": {
+      "powered_culture": null
+    },
+    "power": null,
+    "yields": {
+      "culture": 4
+    }
+  },
+  "flood_barrier": null,
+  "food_market": {
+    "cost": 465,
+    "effects": {
+      "powered_food": null
+    },
+    "power": null,
+    "yields": {
+      "food": 3
+    }
+  },
+  "foreign_ministry": {
+    "effects": {
+      "diplomatic_favor": null
+    },
+    "excludes": [
+      "intelligence_agency",
+      "grand_masters_chapel"
+    ]
+  },
+  "grand_bazaar": null,
+  "grand_masters_chapel": {
+    "excludes": [
+      "foreign_ministry",
+      "intelligence_agency"
+    ],
+    "yields": null
+  },
+  "gurdwara": {
+    "housing": 0
+  },
+  "hangar": {
+    "cost": 465
+  },
+  "hydroelectric_dam": null,
+  "intelligence_agency": {
+    "excludes": [
+      "foreign_ministry",
+      "grand_masters_chapel"
+    ]
+  },
+  "marae": null,
+  "medieval_walls": {
+    "cost": 225
+  },
+  "military_academy": {
+    "cost": 390,
+    "yields": {
+      "production": 3
+    }
+  },
+  "national_history_museum": {
+    "cost": 580,
+    "requires_any": [
+      "foreign_ministry",
+      "intelligence_agency",
+      "grand_masters_chapel"
+    ]
+  },
+  "nuclear_power_plant": {
+    "cost": 580,
+    "effects": {
+      "co2_per_power": null,
+      "power_generated": null,
+      "reactor_accident_risk": null,
+      "uranium_per_power": null
+    },
+    "excludes": null,
+    "tech": "electricity",
+    "yields": {
+      "science": null
+    }
+  },
+  "oil_power_plant": null,
+  "pagoda": {
+    "effects": {
+      "diplomatic_favor": null
+    },
+    "housing": 1
+  },
+  "palace": {
+    "amenity": 1
+  },
+  "queens_bibliotheque": null,
+  "renaissance_walls": {
+    "cost": 305
+  },
+  "research_lab": {
+    "cost": 580,
+    "effects": {
+      "powered_science": null
+    },
+    "power": null,
+    "yields": {
+      "science": 5
+    }
+  },
+  "royal_society": {
+    "cost": 580,
+    "requires_any": [
+      "foreign_ministry",
+      "intelligence_agency",
+      "grand_masters_chapel"
+    ]
+  },
+  "seaport": {
+    "cost": 580
+  },
+  "shopping_mall": {
+    "cost": 580,
+    "effects": {
+      "powered_amenity": null,
+      "powered_gold": null
+    },
+    "power": null,
+    "yields": null
+  },
+  "stadium": {
+    "amenity": 2,
+    "cost": 660,
+    "effects": {
+      "powered_amenity": null
+    },
+    "power": null
+  },
+  "stock_exchange": {
+    "cost": 390,
+    "effects": {
+      "powered_gold": null
+    },
+    "power": null,
+    "yields": {
+      "gold": 7
+    }
+  },
+  "thermal_bath": null,
+  "war_department": {
+    "cost": 580,
+    "requires_any": [
+      "foreign_ministry",
+      "intelligence_agency",
+      "grand_masters_chapel"
+    ]
+  },
+  "workshop": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "zoo": {
+    "cost": 445
+  }
+}

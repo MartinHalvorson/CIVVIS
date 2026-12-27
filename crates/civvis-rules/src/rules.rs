@@ -4297,7 +4297,8 @@ static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::
 /// The active ruleset with each pick of overlays a lobby can ask for merged
 /// on, built at most once per process and shared exactly like the stock one.
 /// See [`Rules::variant`].
-static VARIANTS: [OnceLock<Arc<Rules>>; 4] = [const { OnceLock::new() }; 4];
+static VARIANTS: [OnceLock<Arc<Rules>>; 2 * crate::setup::BaseRuleset::ALL.len()] =
+    [const { OnceLock::new() }; 2 * crate::setup::BaseRuleset::ALL.len()];
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
@@ -4417,6 +4418,71 @@ pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
         include_str!("../../../mods/better-balanced-game/wonders.json"),
     ),
 ];
+
+/// The files of an overlay folder under `mods/`, embedded.
+macro_rules! overlay_files {
+    ($folder:literal, $($file:literal),* $(,)?) => {
+        [$((
+            $file,
+            include_str!(concat!("../../../mods/", $folder, "/", $file, ".json")),
+        )),*]
+    };
+}
+
+/// What Rise and Fall does otherwise than Gathering Storm, and the base game
+/// otherwise than both. `tools/civ6_older_rules_overlay.py` writes the folders
+/// from the installed game's own files.
+pub const RISE_AND_FALL_FILES: [(&str, &str); 22] = overlay_files!(
+    "rise-and-fall",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "difficulties",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
+pub const STANDARD_RULES_FILES: [(&str, &str); 23] = overlay_files!(
+    "standard-rules",
+    "abilities",
+    "beliefs",
+    "buildings",
+    "civics",
+    "civs",
+    "difficulties",
+    "districts",
+    "features",
+    "goody_huts",
+    "governments",
+    "governors",
+    "great_people",
+    "improvements",
+    "modifiers",
+    "parameters",
+    "policies",
+    "projects",
+    "promotions",
+    "resources",
+    "techs",
+    "tree_effects",
+    "units",
+    "wonders",
+);
 
 /// Merge one embedded overlay into a ruleset's JSON.
 fn merge_embedded(
@@ -4591,20 +4657,22 @@ impl Rules {
         base_ruleset: crate::setup::BaseRuleset,
         future_era: crate::setup::FutureEra,
     ) -> Arc<Rules> {
-        let balanced = base_ruleset == crate::setup::BaseRuleset::Bbg;
+        use crate::setup::BaseRuleset;
+        let overlay: Option<(&str, &[(&str, &str)])> = match base_ruleset {
+            BaseRuleset::Civ6 => None,
+            BaseRuleset::Bbg => Some(("Better Balanced Game", &BETTER_BALANCED_GAME_FILES)),
+            BaseRuleset::RiseAndFall => Some(("Rise and Fall", &RISE_AND_FALL_FILES)),
+            BaseRuleset::Standard => Some(("the base game", &STANDARD_RULES_FILES)),
+        };
         let modified = future_era == crate::setup::FutureEra::Modified;
-        if !balanced && !modified {
+        if overlay.is_none() && !modified {
             return Self::shared();
         }
-        VARIANTS[usize::from(balanced) * 2 + usize::from(modified)]
+        VARIANTS[base_ruleset as usize * 2 + usize::from(modified)]
             .get_or_init(|| {
                 let mut values = Rules::active_values();
-                if balanced {
-                    merge_embedded(
-                        &mut values,
-                        "Better Balanced Game",
-                        &BETTER_BALANCED_GAME_FILES,
-                    );
+                if let Some((what, files)) = overlay {
+                    merge_embedded(&mut values, what, files);
                 }
                 if modified {
                     merge_embedded(
@@ -4627,6 +4695,11 @@ impl Rules {
             crate::setup::BaseRuleset::Civ6,
             crate::setup::FutureEra::Modified,
         )
+    }
+
+    /// The active ruleset as `base_ruleset` has it, with the classic Future Era.
+    pub fn base(base_ruleset: crate::setup::BaseRuleset) -> Arc<Rules> {
+        Self::variant(base_ruleset, crate::setup::FutureEra::Classic)
     }
 
     /// The active ruleset with Better Balanced Game's numbers.

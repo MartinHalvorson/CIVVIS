@@ -369,6 +369,94 @@ mod tests {
         assert!(both.projects.contains_key("mass_driver"));
     }
 
+    /// The two older rule sets of the game, written by
+    /// `tools/civ6_older_rules_overlay.py`: the folders are what the engine
+    /// embeds, nothing in them hangs in the air, and one number of each kind.
+    #[test]
+    fn the_older_rule_sets_load_and_validate() {
+        use crate::setup::BaseRuleset;
+        for (folder, name, base, files) in [
+            (
+                "rise-and-fall",
+                "Rise and Fall",
+                BaseRuleset::RiseAndFall,
+                &crate::rules::RISE_AND_FALL_FILES[..],
+            ),
+            (
+                "standard-rules",
+                "Standard Rules",
+                BaseRuleset::Standard,
+                &crate::rules::STANDARD_RULES_FILES[..],
+            ),
+        ] {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../mods")
+                .join(folder);
+            let (rules, loaded) = load(std::slice::from_ref(&path)).expect("the folder loads");
+            assert_eq!(loaded[0].name, name);
+            let embedded = crate::rules::Rules::base(base);
+            assert_eq!(embedded.source_fingerprint(), rules.source_fingerprint());
+            let embedded_files: Vec<_> = files.iter().map(|(file, _)| *file).collect();
+            assert_eq!(embedded_files, loaded[0].files);
+            let errors: Vec<_> = crate::validate::validate(&embedded)
+                .into_iter()
+                .filter(|finding| finding.severity == crate::validate::Severity::Error)
+                .collect();
+            assert!(errors.is_empty(), "{name}: {errors:?}");
+
+            // What Gathering Storm brought is gone.
+            for tech in [
+                "buttress",
+                "refining",
+                "smart_materials",
+                "offworld_mission",
+            ] {
+                assert!(!rules.techs.contains_key(tech), "{name} has {tech}");
+            }
+            assert!(!rules.projects.contains_key("exoplanet_expedition"));
+            assert!(!rules.units.contains_key("courser"));
+            // The three parts of the Mars colony, each behind its own technology.
+            for (part, tech) in [
+                ("launch_mars_reactor", "nuclear_fusion"),
+                ("launch_mars_habitation", "robotics"),
+                ("launch_mars_hydroponics", "nanotechnology"),
+            ] {
+                let part = &rules.projects[part];
+                assert_eq!(part.tech, Some(crate::name::Name::new(tech)));
+                assert_eq!(part.requires, ["launch_moon_landing"]);
+                assert_eq!(part.cost, 1800.0);
+            }
+            // A Swordsman needs Iron and is not paid for with it.
+            let swordsman = &rules.units["swordsman"];
+            assert_eq!(swordsman.requires_resource.as_deref(), Some("iron"));
+            assert_eq!(swordsman.resource_cost, 0.0);
+            // Nothing runs on electricity, and the Palace gives one Amenity.
+            assert_eq!(rules.buildings["factory"].power, 0.0);
+            assert!(!rules.buildings["factory"]
+                .effects
+                .contains_key("powered_production"));
+            assert_eq!(rules.buildings["palace"].amenity, 1.0);
+            // Only the base game pays 0.7 Science a citizen, has no loyalty and
+            // no Governors, and doubles a Campus without conditions.
+            let standard = base == BaseRuleset::Standard;
+            let science = rules.parameters.science_percentage_yield_per_pop;
+            assert_eq!(science, if standard { 70.0 } else { 50.0 });
+            assert_eq!(rules.districts.contains_key("government_plaza"), !standard);
+            assert_eq!(
+                rules.buildings["monument"]
+                    .effects
+                    .contains_key("loyalty_per_turn"),
+                !standard
+            );
+            let least = rules.abilities.requires_city_has_high_population;
+            assert_eq!(least, if standard { 0.0 } else { 10.0 });
+            assert_eq!(
+                rules.policies["rationalism"].effects["campus_building_science_pct"],
+                100.0
+            );
+        }
+    }
+
     /// The Modified Future Era ships as a mod folder as well as a lobby
     /// setting, and the folder on disk is the same bytes the setting embeds.
     /// If the two ever part company, one of the two doors leads somewhere

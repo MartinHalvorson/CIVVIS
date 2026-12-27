@@ -1,0 +1,172 @@
+{
+  "after_action_reports": null,
+  "arsenal_of_democracy": {
+    "civic": "suffrage",
+    "effects": {
+      "allied_suzerain_trade_food": 2,
+      "allied_suzerain_trade_production": 2
+    },
+    "slot": "diplomatic"
+  },
+  "automated_workforce": null,
+  "civil_prestige": null,
+  "collectivism": null,
+  "collectivization": {
+    "effects": {
+      "domestic_trade_production": null
+    }
+  },
+  "colonial_offices": {
+    "effects": {
+      "foreign_continent_city_loyalty": null
+    },
+    "replaces": "urban_planning",
+    "slot": "economic"
+  },
+  "colonial_taxes": {
+    "slot": "economic"
+  },
+  "communications_office": null,
+  "craftsmen": {
+    "slot": "economic"
+  },
+  "cyber_warfare": null,
+  "defense_of_motherland": {
+    "effects": {
+      "support_production_pct": null
+    },
+    "slot": "military"
+  },
+  "disinformation_campaign": null,
+  "drill_manuals": null,
+  "economic_union": {
+    "civic": "suffrage"
+  },
+  "elite_forces": null,
+  "equestrian_orders": null,
+  "finest_hour": {
+    "effects": {
+      "air_production_pct": 50
+    },
+    "slot": "military",
+    "unit_eras": [
+      5,
+      6
+    ]
+  },
+  "five_year_plan": {
+    "civic": "class_struggle"
+  },
+  "flower_power": null,
+  "force_modernization": null,
+  "future_counter_culture": null,
+  "future_counter_diplomatic": null,
+  "future_counter_domination": null,
+  "future_counter_science": null,
+  "future_victory_culture": null,
+  "future_victory_diplomatic": null,
+  "future_victory_domination": null,
+  "future_victory_science": null,
+  "gov_autocracy": null,
+  "gov_classical_republic": null,
+  "gov_communism": null,
+  "gov_democracy": null,
+  "gov_fascism": null,
+  "gov_merchant_republic": null,
+  "gov_monarchy": null,
+  "gov_oligarchy": null,
+  "gov_theocracy": null,
+  "gunboat_diplomacy": {
+    "civic": "totalitarianism"
+  },
+  "inquisition": null,
+  "isolationism": null,
+  "letters_of_marque": null,
+  "lightning_warfare": {
+    "civic": "totalitarianism"
+  },
+  "limitanei": null,
+  "martial_law": {
+    "effects": {
+      "garrison_loyalty": null
+    },
+    "slot": "military"
+  },
+  "meritocracy": {
+    "civic": "civil_service",
+    "effects": {
+      "culture_per_district": 1
+    },
+    "slot": "economic"
+  },
+  "monasticism": null,
+  "music_censorship": null,
+  "new_deal": {
+    "replaces": [
+      "liberalism",
+      "medina_quarter"
+    ]
+  },
+  "patriotic_war": {
+    "civic": "class_struggle",
+    "effects": {
+      "support_production_pct": 100
+    },
+    "slot": "military",
+    "unit_eras": [
+      5,
+      6,
+      7
+    ]
+  },
+  "police_state": {
+    "civic": "ideology",
+    "effects": {
+      "city_amenities": -1,
+      "enemy_spy_level": -2
+    },
+    "slot": "diplomatic"
+  },
+  "praetorium": null,
+  "rationalism": {
+    "replaces": null
+  },
+  "resource_management": {
+    "slot": "economic"
+  },
+  "retinues": null,
+  "robber_barons": null,
+  "rogue_state": null,
+  "sack": {
+    "civic": "mercenaries",
+    "effects": {},
+    "slot": "military"
+  },
+  "second_strike_capability": null,
+  "strategic_air_force": {
+    "replaces": "finest_hour",
+    "unit_era_gaps": {
+      "air_bomber": null,
+      "air_fighter": null,
+      "naval_carrier": [
+        5
+      ]
+    },
+    "unit_eras": [
+      5,
+      6,
+      7
+    ]
+  },
+  "third_alternative": {
+    "slot": "economic"
+  },
+  "total_war": {
+    "replaces": [
+      "raid",
+      "sack"
+    ]
+  },
+  "twilight_valor": null,
+  "wisselbanken": null
+}

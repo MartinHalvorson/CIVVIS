@@ -1,0 +1,84 @@
+{
+  "acropolis": {
+    "adjacency": {
+      "entertainment_complex": null,
+      "pamukkale": null,
+      "water_park": null
+    }
+  },
+  "aerodrome": {
+    "air_slots": 4
+  },
+  "aqueduct": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "bath": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "campus": {
+    "adjacency": {
+      "geothermal_fissure": null,
+      "pamukkale": null,
+      "reef": null
+    }
+  },
+  "canal": null,
+  "commercial_hub": {
+    "adjacency": {
+      "pamukkale": null
+    }
+  },
+  "cothon": null,
+  "dam": null,
+  "diplomatic_quarter": {
+    "effects": {
+      "diplomatic_favor_per_foreign_mission": null
+    }
+  },
+  "hansa": {
+    "adjacency": {
+      "aqueduct": null,
+      "canal": null,
+      "dam": null
+    }
+  },
+  "holy_site": {
+    "adjacency": {
+      "pamukkale": null
+    }
+  },
+  "industrial_zone": {
+    "adjacency": {
+      "aqueduct": null,
+      "canal": null,
+      "dam": null,
+      "lumber_mill": null,
+      "mine": {
+        "production": 1
+      },
+      "strategic_resource": null
+    }
+  },
+  "lavra": {
+    "adjacency": {
+      "pamukkale": null
+    }
+  },
+  "observatory": {
+    "adjacency": {
+      "pamukkale": null
+    }
+  },
+  "suguba": null,
+  "theater_square": {
+    "adjacency": {
+      "entertainment_complex": null,
+      "pamukkale": null,
+      "water_park": null
+    }
+  }
+}

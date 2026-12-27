@@ -1,0 +1,294 @@
+{
+  "capitalism": {
+    "boost": {
+      "count": 3,
+      "percent": 50
+    },
+    "cost": 1560
+  },
+  "civil_engineering": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 920
+  },
+  "civil_service": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 275
+  },
+  "class_struggle": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1715
+  },
+  "cold_war": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "colonialism": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 725
+  },
+  "conservation": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1255
+  },
+  "corporate_libertarianism": null,
+  "craftsmanship": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "cultural_hegemony": null,
+  "cultural_heritage": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "defensive_tactics": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "digital_democracy": null,
+  "diplomatic_service": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540
+  },
+  "divine_right": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 290
+  },
+  "drama_poetry": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "early_empire": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "environmentalism": null,
+  "exodus_imperative": null,
+  "exploration": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 400
+  },
+  "feudalism": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 275
+  },
+  "foreign_trade": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "future_civic": {
+    "cost": 3200,
+    "era": 7,
+    "random_prereqs": false,
+    "requires": [
+      "globalization",
+      "social_media"
+    ]
+  },
+  "games_recreation": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "global_warming_mitigation": null,
+  "globalization": {
+    "boost": {
+      "count": 3,
+      "percent": 50
+    }
+  },
+  "guilds": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 385
+  },
+  "humanism": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 540
+  },
+  "ideology": {
+    "cost": 660
+  },
+  "information_warfare": null,
+  "mass_media": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1410
+  },
+  "medieval_faires": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 385
+  },
+  "mercantilism": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 655
+  },
+  "mercenaries": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 290
+  },
+  "military_tradition": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "military_training": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "mobilization": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1410,
+    "requires": [
+      "urbanization"
+    ]
+  },
+  "mysticism": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "nationalism": {
+    "cost": 920
+  },
+  "natural_history": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 870
+  },
+  "naval_tradition": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 200
+  },
+  "near_future_governance": null,
+  "nuclear_program": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "opera_ballet": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 725
+  },
+  "political_philosophy": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "professional_sports": {
+    "boost": {
+      "count": 4,
+      "percent": 50
+    }
+  },
+  "rapid_deployment": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "recorded_history": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "reformed_church": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 400
+  },
+  "scorched_earth": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1060
+  },
+  "smart_power_doctrine": null,
+  "social_media": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "space_race": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "state_workforce": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "suffrage": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1715
+  },
+  "synthetic_technocracy": null,
+  "the_enlightenment": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 655
+  },
+  "theology": {
+    "boost": {
+      "percent": 50
+    }
+  },
+  "totalitarianism": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1715
+  },
+  "urbanization": {
+    "boost": {
+      "percent": 50
+    },
+    "cost": 1060
+  }
+}

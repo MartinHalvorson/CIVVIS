@@ -1,0 +1,212 @@
+{
+  "airport": {
+    "cost": 600,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null,
+    "yields": {
+      "production": 3
+    }
+  },
+  "ancestral_hall": null,
+  "aquarium": null,
+  "aquatics_center": null,
+  "arena": {
+    "yields": null
+  },
+  "armory": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "audience_chamber": null,
+  "broadcast_center": {
+    "cost": 580,
+    "effects": {
+      "powered_culture": null
+    },
+    "power": null,
+    "yields": {
+      "culture": 4
+    }
+  },
+  "coal_power_plant": null,
+  "electronics_factory": {
+    "cost": 390,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null,
+    "yields": {
+      "production": 4
+    }
+  },
+  "factory": {
+    "cost": 390,
+    "effects": {
+      "powered_production": null
+    },
+    "power": null
+  },
+  "ferris_wheel": null,
+  "film_studio": {
+    "cost": 580,
+    "effects": {
+      "powered_culture": null
+    },
+    "power": null,
+    "yields": {
+      "culture": 4
+    }
+  },
+  "flood_barrier": null,
+  "food_market": null,
+  "foreign_ministry": null,
+  "grand_bazaar": null,
+  "grand_masters_chapel": null,
+  "gurdwara": {
+    "housing": 0
+  },
+  "hangar": {
+    "cost": 465
+  },
+  "hydroelectric_dam": null,
+  "intelligence_agency": null,
+  "lighthouse": {
+    "yields": {
+      "food": 1,
+      "gold": 1
+    }
+  },
+  "marae": null,
+  "market": {
+    "yields": {
+      "gold": 3
+    }
+  },
+  "medieval_walls": {
+    "cost": 225
+  },
+  "military_academy": {
+    "cost": 390,
+    "yields": {
+      "production": 3
+    }
+  },
+  "monument": {
+    "effects": {
+      "full_loyalty_culture": null,
+      "loyalty_per_turn": null
+    },
+    "yields": {
+      "culture": 2
+    }
+  },
+  "national_history_museum": null,
+  "nuclear_power_plant": {
+    "cost": 580,
+    "effects": {
+      "co2_per_power": null,
+      "power_generated": null,
+      "reactor_accident_risk": null,
+      "uranium_per_power": null
+    },
+    "excludes": null,
+    "tech": "electricity",
+    "yields": {
+      "science": null
+    }
+  },
+  "oil_power_plant": null,
+  "old_god_obelisk": {
+    "effects": {
+      "full_loyalty_culture": null,
+      "loyalty_per_turn": null
+    }
+  },
+  "ordu": null,
+  "pagoda": {
+    "effects": {
+      "diplomatic_favor": null
+    },
+    "housing": 1
+  },
+  "palace": {
+    "amenity": 1
+  },
+  "prasat": {
+    "effects": {
+      "culture_per_population": null
+    },
+    "great_work_slots": {
+      "relic": 2
+    },
+    "yields": {
+      "faith": 4
+    }
+  },
+  "queens_bibliotheque": null,
+  "renaissance_walls": {
+    "cost": 305
+  },
+  "research_lab": {
+    "cost": 580,
+    "effects": {
+      "powered_science": null
+    },
+    "power": null,
+    "yields": {
+      "science": 5
+    }
+  },
+  "royal_society": null,
+  "seaport": {
+    "cost": 580
+  },
+  "shipyard": {
+    "maintenance": 2,
+    "yields": null
+  },
+  "shopping_mall": null,
+  "stadium": {
+    "amenity": 2,
+    "cost": 660,
+    "effects": {
+      "powered_amenity": null
+    },
+    "power": null
+  },
+  "stock_exchange": {
+    "cost": 390,
+    "effects": {
+      "powered_gold": null
+    },
+    "power": null,
+    "yields": {
+      "gold": 7
+    }
+  },
+  "sukiennice": {
+    "yields": {
+      "gold": 3
+    }
+  },
+  "thermal_bath": null,
+  "tlachtli": {
+    "yields": {
+      "culture": 1
+    }
+  },
+  "tsikhe": null,
+  "war_department": null,
+  "warlords_throne": null,
+  "workshop": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "zoo": {
+    "cost": 445
+  }
+}

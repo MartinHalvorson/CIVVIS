@@ -1,0 +1,114 @@
+{
+  "camp": {
+    "yields": {
+      "gold": 1
+    }
+  },
+  "chemamull": null,
+  "city_park": null,
+  "corporation": {
+    "disaster_resistant": null
+  },
+  "fishery": null,
+  "fishing_boats": {
+    "resources": [
+      "crabs",
+      "fish",
+      "pearls",
+      "whales"
+    ]
+  },
+  "geothermal_plant": null,
+  "golf_course": null,
+  "great_wall": {
+    "disaster_resistant": null,
+    "yields": null
+  },
+  "ice_hockey_rink": null,
+  "lumber_mill": {
+    "tech": "machinery",
+    "yields": {
+      "production": 1
+    }
+  },
+  "maori_pa": null,
+  "mekewap": null,
+  "meteor_goody": null,
+  "mine": {
+    "hills_or_resource": true,
+    "hills_or_resource_or_feature": null,
+    "resources": [
+      "aluminum",
+      "coal",
+      "copper",
+      "diamonds",
+      "iron",
+      "jade",
+      "mercury",
+      "niter",
+      "salt",
+      "silver",
+      "uranium"
+    ]
+  },
+  "mission": {
+    "effects": {
+      "foreign_continent_city_loyalty": null
+    }
+  },
+  "moai": null,
+  "monastery": {
+    "housing": 0
+  },
+  "mound": null,
+  "mountain_tunnel": null,
+  "nazca_line": null,
+  "offshore_wind_farm": null,
+  "oil_well": {
+    "tech": "steel"
+  },
+  "open_air_museum": null,
+  "plantation": {
+    "resources": [
+      "bananas",
+      "citrus",
+      "cocoa",
+      "coffee",
+      "cotton",
+      "dyes",
+      "incense",
+      "silk",
+      "spices",
+      "sugar",
+      "tea",
+      "tobacco",
+      "wine"
+    ]
+  },
+  "polder": null,
+  "qhapaq_nan": null,
+  "rock_hewn_church": {
+    "disaster_resistant": null,
+    "hills_or_feature": null,
+    "requires_hills": true
+  },
+  "seastead": null,
+  "ski_resort": null,
+  "solar_farm": null,
+  "sphinx": {
+    "terrain": [
+      "desert",
+      "grassland",
+      "plains",
+      "snow",
+      "tundra"
+    ]
+  },
+  "stepwell": {
+    "effects": {
+      "drought_protection": null
+    }
+  },
+  "terrace_farm": null,
+  "wind_farm": null
+}

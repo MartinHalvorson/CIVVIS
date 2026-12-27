@@ -1,0 +1,139 @@
+{
+  "arsenal_of_democracy": {
+    "civic": "suffrage",
+    "effects": {
+      "allied_suzerain_trade_food": 4,
+      "allied_suzerain_trade_production": 4
+    },
+    "replaces": "wisselbanken",
+    "slot": "diplomatic"
+  },
+  "automated_workforce": null,
+  "collectivization": {
+    "effects": {
+      "domestic_trade_production": null
+    }
+  },
+  "colonial_offices": {
+    "replaces": "urban_planning",
+    "slot": "economic"
+  },
+  "colonial_taxes": {
+    "slot": "economic"
+  },
+  "craftsmen": {
+    "slot": "economic"
+  },
+  "cyber_warfare": null,
+  "defense_of_motherland": {
+    "effects": {
+      "support_production_pct": null
+    },
+    "slot": "military"
+  },
+  "disinformation_campaign": null,
+  "drill_manuals": null,
+  "economic_union": {
+    "civic": "suffrage"
+  },
+  "equestrian_orders": null,
+  "finest_hour": {
+    "effects": {
+      "air_production_pct": 50
+    },
+    "slot": "military",
+    "unit_eras": [
+      5,
+      6
+    ]
+  },
+  "five_year_plan": {
+    "civic": "class_struggle"
+  },
+  "flower_power": null,
+  "force_modernization": null,
+  "future_counter_culture": null,
+  "future_counter_diplomatic": null,
+  "future_counter_domination": null,
+  "future_counter_science": null,
+  "future_victory_culture": null,
+  "future_victory_diplomatic": null,
+  "future_victory_domination": null,
+  "future_victory_science": null,
+  "gov_democracy": {
+    "legacy_effects": {
+      "alliance_points": null,
+      "allied_suzerain_trade_food": null,
+      "allied_suzerain_trade_production": null
+    }
+  },
+  "gov_monarchy": {
+    "legacy_effects": {
+      "walled_city_diplomatic_favor": null
+    }
+  },
+  "gunboat_diplomacy": {
+    "civic": "totalitarianism"
+  },
+  "lightning_warfare": {
+    "civic": "totalitarianism"
+  },
+  "martial_law": {
+    "effects": {
+      "garrison_loyalty": 2
+    },
+    "replaces": "limitanei",
+    "slot": "military"
+  },
+  "music_censorship": null,
+  "new_deal": {
+    "replaces": [
+      "liberalism",
+      "medina_quarter"
+    ]
+  },
+  "patriotic_war": {
+    "civic": "class_struggle",
+    "effects": {
+      "support_production_pct": 100
+    },
+    "slot": "military",
+    "unit_eras": [
+      5,
+      6,
+      7
+    ]
+  },
+  "police_state": {
+    "civic": "ideology",
+    "effects": {
+      "enemy_spy_level": -2
+    },
+    "slot": "diplomatic"
+  },
+  "rationalism": {
+    "replaces": null
+  },
+  "resource_management": {
+    "slot": "economic"
+  },
+  "retinues": null,
+  "strategic_air_force": {
+    "replaces": "finest_hour",
+    "unit_era_gaps": {
+      "air_bomber": null,
+      "air_fighter": null,
+      "naval_carrier": [
+        5
+      ]
+    },
+    "unit_eras": [
+      5,
+      6,
+      7
+    ]
+  },
+  "third_alternative": {
+    "slot": "economic"
+  }
+}
