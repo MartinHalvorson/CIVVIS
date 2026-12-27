@@ -146,7 +146,7 @@ impl AdvancedAi {
                     if g.rules
                         .resources
                         .get(res)
-                        .is_some_and(|spec| spec.kind == "luxury")
+                        .is_some_and(|spec| spec.class == "luxury")
                     {
                         *counts.entry(res).or_insert(0) += 1;
                     }
