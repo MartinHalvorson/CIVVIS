@@ -810,7 +810,7 @@ impl Ai for PacedSeat {
                     rival_eras::keep(g, pid, pace.seed, &pace.targets);
                 }
                 rival_army::keep(g, pid, pace.seed);
-                rival_wonders::keep(g, pid);
+                rival_wonders::keep(g, pid, &pace.targets);
             }
             // A measured seat's own declaration is answered on the same
             // footing. See `answer_the_seats_wars`.
