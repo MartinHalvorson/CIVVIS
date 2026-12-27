@@ -820,7 +820,7 @@ fn naval_recon_skips_recovery_and_obsolete_unheld_hulls_with_frozen_parity() {
     let mut peace_live = game.clone();
     live.reserve_idle_naval_recon(&mut peace_live, 0, &plan(80));
     assert!(
-        peace_live.cities[&city].queue.first().is_some()
+        !peace_live.cities[&city].queue.is_empty()
             && peace_live.cities[&city].queue.first() != Some(&unit("quadrireme")),
         "planning seat avoids obsolete unheld quadrireme, picked {:?}",
         peace_live.cities[&city].queue.first()
