@@ -361,8 +361,9 @@ spent planning a turn again, and 94 in 100 of those replans ordered no
 production. The next frame now keeps the queues when the last one reached its
 ordinary orders, had no production refused and ended with the same cities, no
 queue is empty, and the frame has ordered only trades, deals or unit upgrades
-so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
-every frame in full.
+so far (`src/ai/advanced/standing_production.rs`). The live ladder still plans
+every frame in full. A rival of the Workshop mod keeps its queues the same way
+since 2026-12-27, from its second look at a turn on.
 
 | Kept against planned again | Games | Result |
 |---|---:|---:|
