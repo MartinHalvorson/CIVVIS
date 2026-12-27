@@ -131,6 +131,7 @@
 
 use super::AdvancedAi;
 use crate::game::Game;
+use crate::shared_sort::SharedSort;
 
 /// The turn the free Settler appears: our second city is founded at turn 17
 /// at the median and the third at 27, and a Settler taken at a first meeting
@@ -544,7 +545,7 @@ impl AdvancedAi {
             .iter()
             .map(|&cid| (g.city_yields(cid).production, cid))
             .collect();
-        cities.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        cities.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, cid) in cities {
             if self.priced_levers.paid_archers >= PAID_ARCHERS {
                 break;
