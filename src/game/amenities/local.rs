@@ -103,6 +103,7 @@ impl<'g> EmpireAmenities<'g> {
             self.tables.free_amenities,
             self.paid_by_palace(city),
             f64::from(city.keepsakes.amenities),
+            game.start_amenities(city) as f64,
             game.leader_amenities(city),
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
             game.city_active_project_effect(city, "amenity_while_active"),

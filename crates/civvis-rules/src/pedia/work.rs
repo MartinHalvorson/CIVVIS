@@ -148,6 +148,12 @@ fn project_lines(id: &str, spec: &ProjectSpec) -> Vec<String> {
             signed(spec.competition_score)
         ));
     }
+    if spec.gold_to_the_target > 0.0 {
+        lines.push(format!(
+            "{} Gold for the player who asked for aid",
+            signed(spec.gold_to_the_target)
+        ));
+    }
     lines
 }
 

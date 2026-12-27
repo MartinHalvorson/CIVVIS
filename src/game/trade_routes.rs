@@ -1053,34 +1053,34 @@ impl Game {
         if owner == pid || !self.players[owner].is_major() {
             return;
         }
-        let post_key = format!("trading_post_in:{owner}");
-        let added = match self.players[pid].counters.entry(post_key) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(1);
-                true
-            }
-            std::collections::btree_map::Entry::Occupied(_) => false,
+        // Once for each civilization (`616d78`), and for the last of them the Moment of a
+        // post with every living one in its place: 30 of 30 logged ones came alone.
+        let post_in = |game: &Self, host: usize, but: Option<u32>| {
+            let posts = &game.players[pid].counters;
+            game.player_city_ids(host).into_iter().any(|cid| {
+                Some(cid) != but && posts.contains_key(&format!("trading_post_city:{cid}"))
+            })
         };
-        if added {
-            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
-            self.boost_from_first_post(pid);
+        if post_in(self, owner, Some(city)) {
+            return;
         }
-        let every_other_major = self
-            .players
-            .iter()
+        let post_key = format!("trading_post_in:{owner}");
+        let first_here = self.players[pid].counters.insert(post_key, 1).is_none();
+        let everywhere = (self.players.iter())
             .filter(|player| player.id != pid && player.alive && player.is_major())
-            .all(|player| {
-                self.players[pid]
-                    .counters
-                    .contains_key(&format!("trading_post_in:{}", player.id))
-            });
-        if every_other_major {
+            .all(|player| post_in(self, player.id, None));
+        if everywhere {
             self.first_historic_moment(
                 pid,
                 "trading_posts_in_every_civilization",
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV"),
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV_FIRST_IN_WORLD"),
             );
+        } else if first_here {
+            self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+        }
+        if first_here {
+            self.boost_from_first_post(pid);
         }
     }
 
