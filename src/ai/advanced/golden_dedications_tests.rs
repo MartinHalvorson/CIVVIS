@@ -1,0 +1,106 @@
+//! Unit tests for all-lane Golden and Heroic Age dedication mastery
+//! (`golden_dedications.rs`).
+
+use super::*;
+use crate::hex::offset_to_axial;
+
+fn golden_board(world_era: u32) -> (Game, u32) {
+    let mut g = Game::new_full(2, 32, 20, 99_401, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let cap = g.found_city_for(0, offset_to_axial(6, 8), None);
+    g.found_city_for(1, offset_to_axial(24, 8), None);
+    g.current = 0;
+    g.world_era = world_era;
+    g.players[0].age = "golden".to_string();
+    g.players[0].dedication_choices = 1;
+    g.board_written();
+    (g, cap)
+}
+
+#[test]
+fn faith_rich_culture_seat_picks_monumentality_over_alphabetical_exodus() {
+    let (mut g, _) = golden_board(1); // Classical era
+    g.players[0].faith = 300.0;
+    g.board_written();
+
+    let mut legacy = AdvancedAi::legacy();
+    let mut legacy_board = g.clone();
+    legacy.dedicate_the_age(&mut legacy_board, 0);
+    assert!(
+        legacy_board.players[0]
+            .dedications
+            .contains("exodus_of_the_evangelists"),
+        "frozen legacy chair keeps alphabetical Exodus fallback; got {:?}",
+        legacy_board.players[0].dedications
+    );
+
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.dedicate_the_age(&mut g, 0);
+    assert!(
+        g.players[0].dedications.contains("monumentality"),
+        "Faith-rich Culture seat must pick Monumentality instead of dead Exodus; got {:?}",
+        g.players[0].dedications
+    );
+}
+
+#[test]
+fn atomic_culture_seat_picks_wish_you_were_here_and_science_picks_sky_and_stars() {
+    let (base, _) = golden_board(7); // Information era (offers automaton_warfare, sky_and_stars, wish_you_were_here, bodyguard_of_lies)
+
+    let mut culture_game = base.clone();
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.dedicate_the_age(&mut culture_game, 0);
+    assert!(
+        culture_game.players[0]
+            .dedications
+            .contains("wish_you_were_here"),
+        "Culture seat must pick Wish You Were Here (+100% Park Tourism) over alphabetical Automaton Warfare; got {:?}",
+        culture_game.players[0].dedications
+    );
+
+    let mut science_game = base.clone();
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.dedicate_the_age(&mut science_game, 0);
+    assert!(
+        science_game.players[0].dedications.contains("sky_and_stars"),
+        "Science seat must pick Sky and Stars (+2 Aluminum & Eurekas) over alphabetical Automaton Warfare; got {:?}",
+        science_game.players[0].dedications
+    );
+}
+
+#[test]
+fn industrial_science_seat_with_campuses_picks_heartbeat_of_steam() {
+    let (mut g, cap) = golden_board(4); // Industrial era
+    let campus_pos = g.nbrs(g.cities[&cap].pos)[0];
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_pos);
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    for n in g.nbrs(campus_pos) {
+        if n != g.cities[&cap].pos {
+            if let Some(tile) = g.map.tiles.get_mut(&n) {
+                tile.terrain = crate::name!("mountain");
+            }
+        }
+    }
+    g.board_written();
+
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.dedicate_the_age(&mut g, 0);
+    assert!(
+        g.players[0].dedications.contains("heartbeat_of_steam"),
+        "Industrial Science seat with high Campus adjacency must pick Heartbeat of Steam; got {:?}",
+        g.players[0].dedications
+    );
+}
