@@ -3301,7 +3301,7 @@ impl Game {
         job: Name,
     ) -> (Yields, BTreeMap<String, f64>) {
         let tile = &self.map.tiles[&pos];
-        let mut after = tile.clone();
+        let mut after = *tile;
         match job.as_str() {
             "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
             "harvest_resource" => after.resource = None,
