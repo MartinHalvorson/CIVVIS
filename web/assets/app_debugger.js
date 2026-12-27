@@ -936,6 +936,19 @@ function debugSay(text, pos = null) {
   debugNotePos = pos;
   drawDebugBar();
 }
+// The engine turns an order down in its own short words. These are the ones a
+// press on the bar can bring, as a sentence; any other keeps its words.
+function debugRefusalWords(error) {
+  const unread = /^(\S+) \S+ needs a number to hold it to$/.exec(error);
+  if (unread) return `Type the number to compare "${debugReadName(unread[1])}" with, then add it again`;
+  if (error === "this game has no turn left to play") return "This game is over: no turns are left to play";
+  if (error.startsWith("the rivals are playing;")) return "The other civilizations are still playing this turn. Let them finish, or go back to its start";
+  return error.replace(/^./, first => first.toUpperCase());
+}
+function debugFailureWords(error) {
+  return error.name === "AbortError" ? "The game took too long to answer. Try that again"
+    : `That did not work: ${error.message || error}`;
+}
 // Standing orders the page keeps for the person — a unit walking somewhere, a
 // city's queue — act by themselves when a turn opens. A turn that was walked
 // to is shown as it stood, so they are dropped rather than re-issued into it.
@@ -984,7 +997,7 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
     }, timeoutMs);
     if (run) run.ahead = null;
     const next = await (ahead || ask());
-    if (next.error) { debugSay(next.error); return next; }
+    if (next.error) { debugSay(debugRefusalWords(next.error)); return next; }
     if (run && run.more(next)) run.ahead = ask();
     debugTwinned = led && !!(next.debug && next.debug.twinned);
     if (debugHolding && next.turn !== before) {
@@ -1007,7 +1020,7 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       window.parent.postMessage({civvis: "pane-did", pane: DEBUG_PANE, body, twinned: debugTwinned}, location.origin);
     return next;
   } catch (error) {
-    debugSay(`The debugger could not ${body.op}: ${error.message || error}`);
+    debugSay(debugFailureWords(error));
     return null;
   } finally {
     // A run with a turn asked for is still busy: nothing else is to be
@@ -1031,7 +1044,7 @@ async function debugRefresh() {
     if (next.turn !== before) debugForgetStandingOrders(next.turn);
     render(next);
   } catch (error) {
-    debugSay(`The debugger could not read this half: ${error.message || error}`);
+    debugSay(debugFailureWords(error));
   } finally {
     debugBusy = false;
     drawDebugBar();

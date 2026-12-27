@@ -7169,6 +7169,15 @@ pub struct City {
     pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
+    /// The Production each finished district was placed at, at this game's speed.
+    /// Repairing one costs a quarter of it. A district that is not listed, as on a
+    /// live board or in an older save, is repaired at its bare price.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub district_prices: Vec<(Name, f64)>,
+    /// Pillaged buildings that a nuclear strike hit. It cancels the city's work on
+    /// them, three quarters of the repair included, so they are paid for in full.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub repaid_buildings: BTreeSet<Name>,
     #[serde(default)]
     pub wonders: BTreeMap<Name, Pos>,
     pub owned_tiles: Vec<Pos>,
