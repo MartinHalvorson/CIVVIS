@@ -4200,6 +4200,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // `envoys-price-suzerain-board-bonuses`: price board-grounded empire payoffs of Gathering Storm / Rise & Fall City-State Suzerain bonuses inside advanced_envoys.
+    // See `advanced/envoys_price_suzerain_board_bonuses.rs`.
+    Gene {
+        tag: "envoys-price-suzerain-board-bonuses",
+        field: "envoys_price_suzerain_board_bonuses",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_envoys_price_suzerain_board_bonuses,
+        disable: AdvancedAi::disable_envoys_price_suzerain_board_bonuses,
+    },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.
