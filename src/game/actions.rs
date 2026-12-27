@@ -2605,7 +2605,10 @@ impl Game {
         if peace_pct > 0.0 && !self.at_war_with_a_major(host) {
             tourism = (tourism * (1.0 + peace_pct / 100.0)).floor();
         }
+        let per_visitor = self.tourism_per_visitor();
+        let visitors = self.visiting_tourists_from(pid, host, per_visitor);
         self.add_targeted_tourism(pid, host, tourism);
+        let drawn = self.visiting_tourists_from(pid, host, per_visitor) - visitors;
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
             1,
@@ -2657,6 +2660,20 @@ impl Game {
             self.check_religious_victory();
         }
 
+        let gains_a_level = promotes && band.level < 4;
+        self.announce_concert(
+            [pid, host],
+            &self.cities[&host_city].name.clone(),
+            position,
+            [tourism as i64, drawn],
+            if retires {
+                "The band broke up".to_string()
+            } else if gains_a_level {
+                format!("{album_sales} albums sold, and the band went up a level")
+            } else {
+                format!("{album_sales} albums sold")
+            },
+        );
         if retires {
             self.remove_unit(uid);
         } else {
@@ -2664,12 +2681,39 @@ impl Game {
             unit.album_sales += album_sales;
             unit.moves_left = 0.0;
             unit.acted = true;
-            if promotes && unit.level < 4 {
+            if gains_a_level {
                 unit.level += 1;
                 unit.xp = Self::promotion_threshold(unit.level);
             }
         }
         Ok(())
+    }
+
+    /// Tell a band's owner and its host how a concert went. Civilization VI
+    /// shows the owner a card with the Tourism, the albums sold and whether the
+    /// band is lost, and the others read of it as gossip. A Culture victory won
+    /// by concerts shows in no figure of Tourism a turn, so the host is told
+    /// how many of its citizens the band has just turned into tourists.
+    fn announce_concert(
+        &mut self,
+        [player, host]: [usize; 2],
+        city: &str,
+        position: Pos,
+        [tourism, drawn]: [i64; 2],
+        band: String,
+    ) {
+        let [player_civ, host_civ] = [player, host].map(|pid| self.civ_name(pid));
+        let tourists = match drawn {
+            ..=0 => format!("no new tourist from {host_civ}"),
+            1 => format!("1 more tourist from {host_civ}"),
+            _ => format!("{drawn} more tourists from {host_civ}"),
+        };
+        let text = format!(
+            "{player_civ} played a concert in {city}: {tourism} Tourism, {tourists}. {band}"
+        );
+        for reader in [player, host] {
+            self.note(reader, "Culture", text.clone(), Some(position));
+        }
     }
 
     pub(crate) fn pillageable_at(&self, pid: usize, pos: Pos) -> bool {
