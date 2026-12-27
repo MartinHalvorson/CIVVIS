@@ -4,7 +4,8 @@
 The agent wraps its work in guards so one bad unit cannot end a turn, which also
 means a bug in a handler is a decision that quietly never happens. It reports
 each distinct message as an ``agent_error`` event (``CivvisK.noteError``). This
-adds those up.
+adds those up. The installed agent's local variables have short names:
+``python3 tools/civ6_control/lua_names.py subjec`` says that one is ``subject``.
 
 Usage::
 

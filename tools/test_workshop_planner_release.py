@@ -13,7 +13,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_planner as release  # noqa: E402
-from test_workshop_battles import sample_actions  # noqa: E402
+from test_workshop_battles import sample_actions, sample_orders  # noqa: E402
 from civ6_control import rivals, solo, workshop  # noqa: E402
 
 PAGES = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n', "CivvisPlanner0000.lua": "-- local test\n"}
@@ -143,11 +143,12 @@ class Package(unittest.TestCase):
             for e in release.EVENTS:
                 stamps = [h for h, _ in release.worker.frames(e, 0)]
                 scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps),
-                                             orders_sha256="a" * 64, genome_sha256="b" * 64,
+                                             orders_sha256=sample_orders(name), genome_sha256="b" * 64,
                                              battle_actions=sample_actions(e.name),
                                              by_kind={"unit": 1, "produce": 1, "order_verified": 1})
                                   for name in release.plans(roster, sql, solo.planner_lanes())}
-            live = {file: {lane: dict(next(iter(rows.values()))) for lane in set(solo.planner_lanes().values())}
+            live = {file: {lane: dict(next(iter(rows.values())), orders_sha256=sample_orders(lane))
+                           for lane in set(solo.planner_lanes().values())}
                     for file, rows in scores.items()}
             return PAGES, {"roster": roster, "sha256": release.checksums(PAGES),
                            "replay": scores, "live_replay": live}
