@@ -594,6 +594,8 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in `mausoleum-doubles-engineer-charges`; see `advanced/mausoleum_doubles_engineer_charges.rs`.
+        mausoleum_doubles_engineer_charges => enable_mausoleum_doubles_engineer_charges, disable_mausoleum_doubles_engineer_charges;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
