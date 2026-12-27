@@ -47,7 +47,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::DealItems;
+    use crate::game::DiplomaticDeal;
 
     fn space_pact_board() -> Game {
         let mut g = Game::new_full(3, 30, 20, 197_001, 250, 0, false);
@@ -89,7 +89,8 @@ mod tests {
         let g = space_pact_board();
         let plan = StrategicPlan {
             strategy: GrandStrategy::Diplomacy,
-            target_rival: None,
+            target_player: None,
+            target_city: None,
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: g.turn,
@@ -105,13 +106,32 @@ mod tests {
         assert!(!on.space_launcher_bars_pact(&g, 0, 2));
 
         // Incoming Friendship deal from player 1 is rejected when on.
-        let friend_deal = DealItems {
+        let make_friend_deal = |from: usize| DiplomaticDeal {
+            id: 1,
+            from,
+            to: 0,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            request_gpt: 0.0,
+            open_borders: false,
             friendship: true,
-            ..DealItems::default()
+            peace: false,
+            alliance: None,
+            joint_war_target: None,
+            promise: None,
+            demand: false,
+            trade: None,
+            expires: g.turn + 5,
         };
-        assert!(off.deal_items_value(&g, 0, 1, &friend_deal, &plan) > 0.0);
-        assert_eq!(on.deal_items_value(&g, 0, 1, &friend_deal, &plan), -1_000.0);
-        assert!(on.deal_items_value(&g, 0, 2, &friend_deal, &plan) > 0.0);
+        let from_launcher = make_friend_deal(1);
+        let from_other = make_friend_deal(2);
+        assert!(off.incoming_deal_value(&g, 0, &from_launcher, &plan) > 0.0);
+        assert_eq!(
+            on.incoming_deal_value(&g, 0, &from_launcher, &plan),
+            -1_000.0
+        );
+        assert!(on.incoming_deal_value(&g, 0, &from_other, &plan) > 0.0);
 
         // Score-seat-keeps-friends lease spares player 1 when on.
         let mut score_on = AdvancedAi::targeting(VictoryTarget::Score);
