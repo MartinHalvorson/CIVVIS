@@ -368,3 +368,65 @@ fn campus_building_claim_skips_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix University selection"
     );
 }
+
+#[test]
+fn campus_building_claim_skips_trade_building_reclaim_and_keeps_frozen_parity() {
+    let (mut game, ranked) = with_education("CAMPUSMARKET", 94_205, 1);
+    game.players[0].civ = "Gran Colombia".into();
+    game.players[0]
+        .techs
+        .insert(crate::name!("military_tactics"));
+    let pikeman = unit("pikeman");
+    all_queue(&mut game, &ranked, &pikeman);
+    let first = ranked[0];
+    let second = ranked[1];
+    crate::game::install_test_district(&mut game, first, "commercial_hub");
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_trade_district_follows_the_campus();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        ai.trade_claim_item(&game, 0, first, &plan)
+            .is_some_and(|(item, kind, _)| {
+                item == building("market")
+                    && kind == super::super::trade_district_follows_the_campus::TradeClaim::Building
+            }),
+        "fixture: fastest Campus city is ready for its Market claim"
+    );
+    assert!(
+        ai.trade_claim_may_pass(
+            &game,
+            0,
+            first,
+            &plan,
+            &building("university"),
+            super::super::trade_district_follows_the_campus::TradeClaim::Building,
+        ),
+        "fixture: Market claim would immediately overwrite the University on the same frame"
+    );
+
+    let mut live = game.clone();
+    ai.claim_campus_building(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, first),
+        Some(pikeman),
+        "city about to be reclaimed by a Market keeps its queue instead of wasting the 1/turn University claim"
+    );
+    assert_eq!(
+        head(&live, second),
+        Some(building("university")),
+        "second Campus city receives the 1/turn University claim instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_campus_building(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        head(&frozen_g, first),
+        Some(building("university")),
+        "frozen rival chair preserves pre-fix University selection"
+    );
+}
