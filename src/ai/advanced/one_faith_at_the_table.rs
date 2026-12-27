@@ -14,10 +14,17 @@
 //!
 //! TABLE
 //!
+//! With only one founder of their own the seats turn sooner to the person's
+//! faith: a strong Religion player won 12 of 24 games, 10 before. So they answer
+//! that faith as they do a stronger founder's (`table_guards_its_faith`): no
+//! friendship with the person, soldiers at home against the Missionaries, and
+//! war at the first city that turns. With that it was 2.
+//!
 //! Only beside one person. In a game among computers a seat that founds nothing
-//! hands the game to another, and more people were not tried. With Religion closed, in teams, where no computer
-//! seat is dealt Religion and on a live Civilization VI board nothing changes. A
-//! seat with a religion already keeps it.
+//! hands the game to another, and more people were not tried. With Religion
+//! closed, in teams, where no computer seat is dealt Religion and on a live
+//! Civilization VI board nothing changes. A seat with a religion already keeps
+//! it.
 
 use super::*;
 
@@ -45,6 +52,19 @@ impl AdvancedAi {
         self.table_has_one_faith
             && g.players[pid].religion.is_none()
             && self.victory_target != Some(VictoryTarget::Religion)
+    }
+
+    /// Whether `rival` is the person beside such a table and has founded a
+    /// religion. The seats answer it as they do a stronger founder's
+    /// ([`AdvancedAi::meets_the_converter_early`]).
+    pub(super) fn is_the_persons_faith(&self, g: &Game, rival: usize) -> bool {
+        self.table_has_one_faith && g.is_human_seat(rival) && g.players[rival].religion.is_some()
+    }
+
+    pub(super) fn has_met_the_persons_faith(&self, g: &Game, pid: usize) -> bool {
+        g.human_seats
+            .iter()
+            .any(|&rival| g.has_met(pid, rival) && self.is_the_persons_faith(g, rival))
     }
 }
 
