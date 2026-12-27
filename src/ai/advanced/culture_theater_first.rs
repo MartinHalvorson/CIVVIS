@@ -436,6 +436,12 @@ impl AdvancedAi {
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
+            if self.plays_planning_rules()
+                && (self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some())
+            {
+                continue;
+            }
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
@@ -449,6 +455,10 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                    || (self.plays_planning_rules()
+                        && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                            || self.science_road_build_holds(g, pid, cid, plan, item)
+                            || self.capital_door_defender_holds(g, pid, cid, item)))
                     || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 {
                     continue;
@@ -559,6 +569,12 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, &campus).unwrap_or_else(|| {
                     g.item_cost_for(pid, &campus) / g.city_yields(cid).production.max(0.5)
                 });
+                if self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, cid).is_some()
+                        || self.paused_district_finish_item(g, pid, cid).is_some())
+                {
+                    continue;
+                }
                 if let Some(item) = city.queue.first() {
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
@@ -567,6 +583,10 @@ impl AdvancedAi {
                         || self.idle_route_trader_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
+                        || (self.plays_planning_rules()
+                            && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                                || self.science_road_build_holds(g, pid, cid, plan, item)
+                                || self.capital_door_defender_holds(g, pid, cid, item)))
                         || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
@@ -832,6 +852,12 @@ impl AdvancedAi {
                 {
                     return None;
                 }
+                if self.plays_planning_rules()
+                    && (self.pillaged_repair_item(g, pid, cid).is_some()
+                        || self.paused_district_finish_item(g, pid, cid).is_some())
+                {
+                    return None;
+                }
                 if let Some(head) = city.queue.first() {
                     // The Campus claim already selected this short University.
                     // Another city can open the first art slots, or this city
@@ -849,6 +875,10 @@ impl AdvancedAi {
                         || self.backlog_builder_holds(g, pid, cid, plan, head)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                         || university_held
+                        || (self.plays_planning_rules()
+                            && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                                || self.science_road_build_holds(g, pid, cid, plan, head)
+                                || self.capital_door_defender_holds(g, pid, cid, head)))
                         || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                     {
                         return None;
