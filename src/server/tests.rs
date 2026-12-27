@@ -8531,7 +8531,11 @@ fn a_phone_keeps_the_map() {
     assert!(
         EMBEDDED_INDEX.contains("body.civ6-frame #actionoptions, body.civ6-frame .action-eyebrow")
     );
-    assert!(EMBEDDED_INDEX.contains("white-space: nowrap; overflow: auto hidden;"));
+    // Every order of a unit is in view: a row that scrolled sideways had
+    // Skip and Explore past the edge, and nothing said so.
+    assert!(EMBEDDED_INDEX.contains("max-height: 42vh; overflow: hidden auto;"));
+    // What floats over the map stands clear of them, however many there are.
+    assert_eq!(EMBEDDED_INDEX.matches("var(--above-unit)").count(), 5);
 }
 
 #[test]

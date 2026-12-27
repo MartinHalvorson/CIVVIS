@@ -35697,9 +35697,20 @@ function modeline() {
   if (tackMode) m.push("MAP TACK — click a tile to put a 📍 there or take it away (Shift+A or Esc to stop)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
-  setTextIfChanged(el, m.join("   "));
+  setTextIfChanged(el, window.CIVVIS_PHONE ? wordsForATap(m.join("   ")) : m.join("   "));
   el.style.display = m.length ? "block" : "none";
 }
+// A phone has no pointer to click with and no Escape: the words themselves are the way out.
+function wordsForATap(words) {
+  return words.replace(/\bclick\b/g, "tap").replace(/\((?:Shift\+A or )?Esc (?:to )?(cancel|clears|stop)\)/g,
+    (_, does) => `(tap here to ${does.replace(/s$/, "")})`);
+}
+document.getElementById("modeline").onclick = () => {
+  if (clearInterfaceMode()) return;
+  if (tackMode) tackMode = false;
+  else if (!clearUnitIntel()) return;
+  syncMapLensControls(); modeline(); draw();
+};
 syncMapLensControls();
 modeline();
 
