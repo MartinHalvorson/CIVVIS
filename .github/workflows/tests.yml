@@ -233,6 +233,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -467,6 +468,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -524,6 +526,8 @@ jobs:
             !/docs/gene_screens/*-standard-continuous-*.json
             !/docs/eval/**/*.xz
             !/docs/eval/**/*.gz
+            !/docs/gene_screens/**/*.gz
+            !/docs/performance/**/*.gz
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       # `tools/test_no_personal_information.py` holds a pull request to the
@@ -755,6 +759,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -853,6 +858,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -947,6 +953,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
@@ -1023,6 +1030,7 @@ jobs:
             /*
             !/docs/eval/
             !/docs/gene_screens/
+            !/docs/performance/**/*.gz
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
