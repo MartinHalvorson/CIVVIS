@@ -130,11 +130,18 @@ impl AdvancedAi {
                 }
             }
             Item::Building { building } => {
-                !g.rules.is_wall(*building) && !matches!(building.as_str(), "shrine" | "temple")
+                !g.rules.is_wall(*building)
+                    && !matches!(building.as_str(), "shrine" | "temple")
+                    && g.rules
+                        .buildings
+                        .get(building)
+                        .is_none_or(|spec| spec.district.as_deref() != Some("government_plaza"))
             }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
-                family != crate::name!("aqueduct") && family != crate::name!("holy_site")
+                family != crate::name!("aqueduct")
+                    && family != crate::name!("holy_site")
+                    && family != crate::name!("government_plaza")
             }
             _ => false,
         }
@@ -251,6 +258,10 @@ impl AdvancedAi {
                         // `monument-first`: so does the Monument the city
                         // opened on.
                         || self.opening_monument_holds(g, pid, cid, plan, item)
+                        // `science-road-builds-its-eurekas`: keep a short
+                        // Science-road Eureka build instead of displacing it on
+                        // the next frame.
+                        || self.science_road_build_holds(g, pid, cid, plan, item)
                         // `backlog-builder-takes-the-queue`: so does the
                         // Builder this Granary has just waited for.
                         || (self.backlog_builder_holds(g, pid, cid, plan, item)

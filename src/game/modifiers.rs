@@ -17,9 +17,7 @@
 
 use super::*;
 use crate::effect_map::EffectRows;
-use crate::rules::{
-    BUILDING_YIELD_EFFECT_PREFIX, GRANT_ABILITY_EFFECT_PREFIX, UNIT_PURCHASE_EFFECT_PREFIX,
-};
+use crate::rules::EffectFamily;
 use std::cell::Cell;
 
 /// What a player's cards and attachments add of `N` effects
@@ -138,24 +136,46 @@ impl Game {
 
     /// Whether a bundle this seat carries names `effect`, whatever the bundle
     /// requires. Where none does, the index alone answers for the seat.
+    ///
+    /// This is asked behind nearly every effect lookup of a seat that
+    /// carries bundles, and the answer is nearly always no. The rules know
+    /// what each of their bundles names ([`crate::rules::BundleIndex`]): an
+    /// effect none of them names ends here, before the seat's are looked at.
     #[inline]
-    fn attachments_carry(&self, pid: usize, effect: &str) -> bool {
-        self.attachments(pid)
-            .any(|modifier| modifier.effects.contains_key(effect))
+    fn attachments_carry(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> bool {
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        if player.attached_modifiers.is_empty() {
+            return false;
+        }
+        let index = self.rules.bundle_index();
+        let Some(effect) = index.effect(effect) else {
+            return false;
+        };
+        player.attached_modifiers.iter().any(|&name| {
+            self.rules
+                .modifiers
+                .position_of(name)
+                .is_some_and(|bundle| index.names(bundle, effect))
+        })
     }
 
     /// [`Self::attachments_carry`] for a whole namespaced effect family.
     #[inline]
-    fn attachments_carry_family(&self, pid: usize, prefix: &str) -> bool {
-        use std::ops::Bound::{Included, Unbounded};
-        self.attachments(pid).any(|modifier| {
-            // The keys are sorted, so the first one from the prefix on tells.
-            let from = modifier
-                .effects
-                .range::<str, _>((Included(prefix), Unbounded));
-            from.into_iter()
-                .next()
-                .is_some_and(|(key, _)| key.starts_with(prefix))
+    fn attachments_carry_family(&self, pid: usize, family: EffectFamily) -> bool {
+        let Some(player) = self.players.get(pid) else {
+            return false;
+        };
+        if player.attached_modifiers.is_empty() {
+            return false;
+        }
+        let index = self.rules.bundle_index();
+        player.attached_modifiers.iter().any(|&name| {
+            self.rules
+                .modifiers
+                .position_of(name)
+                .is_some_and(|bundle| index.names_family(bundle, family))
         })
     }
 
@@ -640,7 +660,7 @@ impl Game {
     #[inline]
     pub fn policy_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
         let player = self.players.get(pid);
-        let no_attachments = !self.attachments_carry(pid, effect.text());
+        let no_attachments = !self.attachments_carry(pid, effect);
         let tracing = self.query_memo.policy_reads_on.get();
         if no_attachments && !tracing {
             let Some(p) = player else {
@@ -773,7 +793,7 @@ impl Game {
         // all six, so it is dropped before a key is built for it — but only
         // where the index speaks for every source, which excludes a seat whose
         // runtime attachments name one.
-        if !self.attachments_carry_family(city.owner, BUILDING_YIELD_EFFECT_PREFIX) {
+        if !self.attachments_carry_family(city.owner, EffectFamily::BuildingYield) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -816,7 +836,7 @@ impl Game {
             selectors[len] = replaced.as_str();
             len += 1;
         }
-        if !self.attachments_carry_family(city.owner, UNIT_PURCHASE_EFFECT_PREFIX) {
+        if !self.attachments_carry_family(city.owner, EffectFamily::UnitPurchase) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -842,7 +862,7 @@ impl Game {
         // Assembling the key allocates, and this is asked behind every
         // `has_ability` call, so rule the question out on the borrowed name.
         if !self.rules.effect_index.grants_ability(ability)
-            && !self.attachments_carry_family(pid, GRANT_ABILITY_EFFECT_PREFIX)
+            && !self.attachments_carry_family(pid, EffectFamily::GrantAbility)
         {
             return false;
         }
