@@ -594,6 +594,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `outmatched-war-mobilizes-before-siege`: mobilize land
+        /// defenders before an outmatched war reaches the gates and lower the
+        /// threatened-war ratio floor; see
+        /// `advanced/outmatched_war_prices_the_army.rs`.
+        outmatched_war_mobilizes_before_siege => enable_outmatched_war_mobilizes_before_siege, disable_outmatched_war_mobilizes_before_siege;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see

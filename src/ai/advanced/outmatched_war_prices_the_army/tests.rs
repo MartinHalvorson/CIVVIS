@@ -111,3 +111,78 @@ fn only_an_outmatched_threatened_land_gap_is_priced() {
         0.0
     );
 }
+
+#[test]
+fn outmatched_war_mobilizes_before_siege_is_opt_in() {
+    opt_in_off_in_both_controllers("outmatched-war-mobilizes-before-siege", |ai| {
+        ai.outmatched_war_mobilizes_before_siege
+    });
+}
+
+#[test]
+fn pre_siege_mobilization_fires_early_and_at_lower_threatened_ratio() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_outmatched_war_mobilizes_before_siege();
+
+    // Unthreatened Science posture facing a 2.0x enemy at war: mobilizes at 65%.
+    let pre_siege = ai.outmatched_war_unit_premium(
+        &board(true, 1000.0, 2000.0),
+        0,
+        &plan(GrandStrategy::Science),
+        true,
+        3.0,
+    );
+    assert!((pre_siege - OUTMATCHED_UNIT_PREMIUM * OUTMATCHED_PRE_SIEGE_SCALE * 2.0).abs() < 1e-9);
+
+    // Threatened home city facing a 1.25x enemy at war: mobilizes at full 1.25x.
+    let threatened_close = ai.outmatched_war_unit_premium(
+        &board(true, 1000.0, 1250.0),
+        0,
+        &plan(GrandStrategy::Recovery),
+        true,
+        2.0,
+    );
+    assert!((threatened_close - OUTMATCHED_UNIT_PREMIUM * 1.25).abs() < 1e-9);
+
+    // At peace, parity, filled gap, or naval unit: remains zero.
+    assert_eq!(
+        ai.outmatched_war_unit_premium(
+            &board(false, 577.0, 3377.0),
+            0,
+            &plan(GrandStrategy::Science),
+            true,
+            4.0
+        ),
+        0.0
+    );
+    assert_eq!(
+        ai.outmatched_war_unit_premium(
+            &board(true, 1000.0, 1050.0),
+            0,
+            &plan(GrandStrategy::Recovery),
+            true,
+            4.0
+        ),
+        0.0
+    );
+    assert_eq!(
+        ai.outmatched_war_unit_premium(
+            &board(true, 1000.0, 2000.0),
+            0,
+            &plan(GrandStrategy::Science),
+            true,
+            0.0
+        ),
+        0.0
+    );
+    assert_eq!(
+        ai.outmatched_war_unit_premium(
+            &board(true, 1000.0, 2000.0),
+            0,
+            &plan(GrandStrategy::Science),
+            false,
+            4.0
+        ),
+        0.0
+    );
+}
