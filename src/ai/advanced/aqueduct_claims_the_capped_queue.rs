@@ -97,6 +97,20 @@ impl AdvancedAi {
     ) -> Option<(Item, f64, f64)> {
         let over = self.capped_aqueduct_city_need(g, pid, cid, plan)?;
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
+        if let Some(pos) = self.priced_aqueduct_site(g, pid, cid, aqueduct) {
+            let item = Item::District {
+                district: aqueduct,
+                pos,
+            };
+            let production = g.city_yields(cid).production;
+            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                let remaining =
+                    g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
+                remaining.max(0.0) / production.max(0.5)
+            });
+            return (turns <= g.standard_duration(CAPPED_AQUEDUCT_MAX_STANDARD) as f64)
+                .then_some((item, turns, over));
+        }
         let pos = g
             .district_sites(cid, aqueduct)
             .into_iter()

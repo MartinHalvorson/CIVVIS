@@ -205,6 +205,11 @@ impl AdvancedAi {
         /// Governor we can send, and it goes at once; see
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `aqueduct-site-prices-industry-and-amenity`: score
+        /// Aqueduct sites by Industrial Zone adjacency, Geothermal Fissure
+        /// amenity, and displaced-tile yield loss; see
+        /// `advanced/aqueduct_site_prices_industry_and_amenity.rs`.
+        aqueduct_site_prices_industry_and_amenity => enable_aqueduct_site_prices_industry_and_amenity, disable_aqueduct_site_prices_industry_and_amenity;
         // ---- append: c-d --------------------------------------------
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
