@@ -292,3 +292,53 @@ fn monumentality_respects_normal_age_religion_reserve_and_legacy() {
     let leg_plan = legacy.assess(&leg_game, 0);
     assert!(!legacy.monumentality_faith_purchase(&mut leg_game, 0, &leg_plan));
 }
+
+#[test]
+fn gold_buys_late_and_charged_builders_lifts_cutoff_policy_block_and_prefers_liang() {
+    let (mut game, _, second) = fixture(2_000.0);
+    // Past standard turn 225, with Public Works slotted (+30% prod, +2 charges)
+    // and Liang established in `second`.
+    game.turn = game.standard_duration(BACKLOG_BUILDER_END_STANDARD) + 5;
+    game.players[0]
+        .policies
+        .insert(crate::name!("public_works"));
+    game.players[0].governor_roster.insert(
+        "liang".to_string(),
+        crate::game::GovernorState {
+            city: Some(second),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        },
+    );
+    game.players[0].governors.push(second);
+    let base_charges = game.builder_charges(0);
+
+    let off = armed();
+    assert!(!off.gold_buys_late_and_charged_builders);
+    let mut off_g = game.clone();
+    let plan = off.assess(&off_g, 0);
+    assert!(off.backlog_builder_shortfall(&off_g, 0, &plan).is_none());
+    assert!(!off.backlog_builder_purchase(&mut off_g, 0, &plan));
+    assert_eq!(builders(&off_g), 0);
+
+    let mut on = armed();
+    on.enable_gold_buys_late_and_charged_builders();
+    let mut on_g = game.clone();
+    let plan = on.assess(&on_g, 0);
+    assert!(on.backlog_builder_shortfall(&on_g, 0, &plan).is_some());
+    assert!(on.backlog_builder_purchase(&mut on_g, 0, &plan));
+    assert_eq!(builders(&on_g), 1);
+    let uid = on_g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| on_g.units[uid].kind == "builder")
+        .unwrap();
+    assert_eq!(
+        on_g.units[&uid].pos, on_g.cities[&second].pos,
+        "gene on buys the late Gold Builder in Liang's city even under Public Works"
+    );
+    assert!(on_g.units[&uid].charges > base_charges);
+
+    assert!(!AdvancedAi::legacy().gold_buys_late_and_charged_builders);
+}

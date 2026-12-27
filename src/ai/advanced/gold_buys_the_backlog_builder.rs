@@ -412,7 +412,8 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.threatened_city.is_some()
-            || g.turn >= g.standard_duration(BACKLOG_BUILDER_END_STANDARD)
+            || (!self.gold_buys_late_and_charged_builders
+                && g.turn >= g.standard_duration(BACKLOG_BUILDER_END_STANDARD))
             || self.opening_builder_purchase_open(g, pid, plan)
         {
             return None;
@@ -445,9 +446,21 @@ impl AdvancedAi {
         if held >= most {
             return None;
         }
-        let quota = BasicAi::unimproved_worked_tiles(g, pid)
-            .div_ceil(3)
-            .min(most);
+        let mut work_tiles = BasicAi::unimproved_worked_tiles(g, pid);
+        if self.gold_buys_late_and_charged_builders {
+            let repair_tiles: usize = cities
+                .iter()
+                .map(|cid| {
+                    g.cities[cid]
+                        .owned_tiles
+                        .iter()
+                        .filter(|pos| g.repairable_improvement_owner(**pos) == Some(pid))
+                        .count()
+                })
+                .sum();
+            work_tiles += repair_tiles;
+        }
+        let quota = work_tiles.div_ceil(3).min(most);
         (held < quota).then_some((quota, held))
     }
 
@@ -474,10 +487,12 @@ impl AdvancedAi {
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
-        // Most unimproved worked tiles first, then a city at (or one short
-        // of) its housing, then the weakest producer, then the cheapest
-        // price, then the lowest id.
-        let mut best: Option<(std::cmp::Reverse<usize>, bool, i64, i64, u32)> = None;
+        let late_and_charged = self.gold_buys_late_and_charged_builders;
+        // Liang extra charges first (when `gold-buys-late-and-charged-builders`
+        // is on), then most unimproved/repair worked tiles, then a city at (or
+        // one short of) its housing, then the weakest producer, then the
+        // cheapest price, then the lowest id.
+        let mut best = None;
         {
             let _memo = g.query_memo();
             let visible = g.player_vision_frame(pid);
@@ -495,12 +510,27 @@ impl AdvancedAi {
                     || raided
                     || !g.can_produce(pid, cid, &builder)
                     || g.purchase_is_blocked(cid, &builder)
-                    || g.item_prod_mult(pid, cid, Some(&builder)) > 1.0 + 1e-9
+                    || (!late_and_charged
+                        && g.item_prod_mult(pid, cid, Some(&builder)) > 1.0 + 1e-9)
                 {
                     continue;
                 }
-                let own = BasicAi::unimproved_worked_tiles_in(g, pid, cid);
-                if own == 0 {
+                let own_unimproved = BasicAi::unimproved_worked_tiles_in(g, pid, cid);
+                let own_repairs = if late_and_charged {
+                    city.owned_tiles
+                        .iter()
+                        .filter(|pos| g.repairable_improvement_owner(**pos) == Some(pid))
+                        .count()
+                } else {
+                    0
+                };
+                let own = own_unimproved + own_repairs;
+                let extra_charges = if late_and_charged {
+                    g.governor_effect(pid, cid, crate::name!("builder_charges")) as i32
+                } else {
+                    0
+                };
+                if own == 0 && extra_charges <= 0 {
                     continue;
                 }
                 let Some(price) = price_in(g, cid) else {
@@ -512,6 +542,7 @@ impl AdvancedAi {
                 let production = g.city_yields(cid).production;
                 let capped = g.city_housing(city) - f64::from(city.pop) < 2.0;
                 let key = (
+                    std::cmp::Reverse(extra_charges),
                     std::cmp::Reverse(own),
                     !capped,
                     (production * 100.0).round() as i64,
@@ -523,7 +554,7 @@ impl AdvancedAi {
                 }
             }
         }
-        let Some((std::cmp::Reverse(own), _, _, price, cid)) = best else {
+        let Some((_, std::cmp::Reverse(own), _, _, price, cid)) = best else {
             return faith_bought;
         };
         if g.apply(
