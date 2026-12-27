@@ -10446,6 +10446,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 						end);
 						if info ~= nil then
 							greatWorks[#greatWorks + 1] = {
+								instance = workIndex,
 								type = info.GreatWorkType,
 								object = info.GreatWorkObjectType,
 								era = info.EraType,
