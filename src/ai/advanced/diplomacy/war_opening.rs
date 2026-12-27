@@ -77,6 +77,11 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         my_power: f64,
     ) {
+        // Deals can change ownership after assessment. Never use the army
+        // staged at somebody else's city to open war on its former owner.
+        if Self::campaign_city_changed(g, pid, plan) {
+            return;
+        }
         // While the air surge beelines and arms, a lane seat assesses no
         // rival, so its target stands in for the plan's (`air-surge-2`).
         let Some(target) = plan
@@ -515,3 +520,6 @@ impl AdvancedAi {
                "{blocker}; {:.0} power against their {:.0}", war.my_power, war.their_power);
     }
 }
+
+#[cfg(test)]
+mod tests;

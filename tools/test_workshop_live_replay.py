@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import workshop_dispatch as dispatch
 import workshop_live_replay as live
 import workshop_trial as trial
 
@@ -23,7 +24,8 @@ REQUEST = json.dumps(HEADER, separators=(",", ":")).encode() + b"\n" + STATE
 
 def record(seat=1, req=REQUEST, reply=ANSWER):
     prefix = live.PREFIX.encode()
-    return (prefix + f"start {seat} {len(req)} {len(reply)}\n".encode()
+    return (f"{dispatch.PREFIX}{seat} 1 {len(reply)} {reply.hex()}\n".encode()
+            + prefix + f"start {seat} {len(req)} {len(reply)}\n".encode()
             + prefix + b"in " + req.hex().encode() + b"\n"
             + prefix + b"out " + reply.hex().encode() + b"\n")
 
@@ -37,7 +39,11 @@ class LiveReplayTests(unittest.TestCase):
             root.mkdir()
         self.source = self.content / "CivvisSoloMark.lua"
         self.copy = self.lab / self.source.name
-        self.source.write_text(live.ANCHOR)
+        self.body = self.lab / "CivvisSoloBody.lua"
+        self.body.write_text(dispatch.ANCHOR)
+        shutil.copy2(self.body, self.content / self.body.name)
+        self.mark = "function port.emit(kind, payload, line, queued)\nend\n" + live.ANCHOR
+        self.source.write_text(self.mark)
         shutil.copy2(self.source, self.copy)
         self.log = self.home / "Automation.log"
         self.log.write_bytes(record())
@@ -45,7 +51,9 @@ class LiveReplayTests(unittest.TestCase):
     def test_tap_only_touches_verified_private_copy(self):
         live.instrument(self.home, self.lab, self.content)
         self.assertIn(live.TRACE, self.copy.read_text())
-        self.assertEqual(self.source.read_text(), live.ANCHOR)
+        self.assertIn(dispatch.TRACE, self.body.read_text())
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
+        self.assertEqual(self.source.read_text(), self.mark)
         for dest in (self.content, self.lab):
             with self.assertRaises(ValueError):
                 live.instrument(self.home, dest, self.content)
@@ -57,7 +65,17 @@ class LiveReplayTests(unittest.TestCase):
         self.copy.hardlink_to(self.source)
         with self.assertRaises(ValueError):
             live.instrument(self.home, self.lab, self.content)
-        self.assertEqual(self.source.read_text(), live.ANCHOR)
+        self.assertEqual(self.source.read_text(), self.mark)
+
+    def test_changed_or_linked_dispatcher_leaves_both_scripts_untouched(self):
+        self.body.write_text("wrong script")
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                live.instrument(self.home, self.lab, self.content)
+            self.assertEqual(self.copy.read_text(), self.mark)
+            self.body.unlink()
+            self.body.symlink_to(self.content / self.body.name)
+        self.assertEqual((self.content / self.body.name).read_text(), dispatch.ANCHOR)
 
     def test_refuse_non_lab_location_or_ambiguous_anchor(self):
         with self.assertRaises(ValueError):
@@ -93,6 +111,36 @@ Automation = {Log=io.write}
         with self.assertRaises(ValueError):
             live.capture(self.log, [1, 2])
 
+    def test_caught_controller_error_before_or_after_an_otherwise_valid_request(self):
+        error = b"CIVVISLAB replay error 1\n"
+        for data in (error + record(), record() + error):
+            self.log.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "controller error for seat 1"):
+                live.capture(self.log, [1])
+
+    def test_missing_or_duplicate_error_hook_leaves_both_files_alone(self):
+        for text in (live.ANCHOR, self.mark.replace(live.ANCHOR, "") + self.mark):
+            self.source.write_text(text)
+            self.copy.write_text(text)
+            with self.assertRaisesRegex(ValueError, "identify"):
+                live.instrument(self.home, self.lab, self.content)
+            self.assertEqual(self.copy.read_text(), text)
+            self.assertEqual(self.body.read_text(), dispatch.ANCHOR)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_caught_error_is_visible_even_after_the_last_request_and_omits_payload(self):
+        live.instrument(self.home, self.lab, self.content)
+        # Use the actual insertion in a stub seat. A refused order is ordinary game feedback.
+        before, _ = self.copy.read_text().split(live.TRACE)
+        code = """local seat, port = 3, {}
+Automation = {Log=io.write}
+""" + before + """
+port.emit("orders", {refused=1}, "", 0)
+port.emit("agent_error", {message="private detail", turn=10}, "private event", 0)
+"""
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()),
+                         b"CIVVISLAB replay error 3\n")
+
     def test_matched_and_mismatched_bytes(self):
         lua = live.ComparedPlanner(self.content)
         lua.digest = hashlib.sha256()
@@ -127,6 +175,7 @@ Automation = {Log=io.write}
             proof = replay(1)
             self.assertTrue(proof["instrumented_lab_copy"])
             self.assertEqual(proof["rows"], 1)
+            self.assertEqual(proof["dispatch"]["rows"], 1)
             self.assertEqual(proof["replies_sha256"], hashlib.sha256(ANSWER).hexdigest())
             with self.assertRaisesRegex(ValueError, "receipts"):
                 replay(2)
@@ -145,6 +194,14 @@ Automation = {Log=io.write}
         draw = saved(ranked)
         self.assertEqual(live.expected_plans(draw, report),
                          {i: "workshop:" + key for i, key in zip(seats, ranked, strict=True)})
+        lanes = live.solo.planner_lanes()
+        self.assertEqual(live.expected_plans(draw, dict(report, live_rules=True)),
+                         {i: lanes[key] for i, key in zip(seats, ranked, strict=True)})
+        for key, lane in lanes.items():
+            fixed = dict(report, lineup=key, seats=[1, 2])
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=True)), {1: lane, 2: lane})
+            self.assertEqual(live.expected_plans(None, dict(fixed, live_rules=False)),
+                             {1: "workshop:" + key, 2: "workshop:" + key})
         for bad in (None, saved(ranked[:-1]), draw + ",1=jack", saved([*ranked[:-1], "unknown"]),
                     saved([*ranked[:-1], ranked[0]])):
             with self.subTest(draw=bad), self.assertRaises(ValueError):

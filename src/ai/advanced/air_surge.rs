@@ -2460,7 +2460,8 @@ impl AdvancedAi {
     /// Turns this city needs for `item`, at its current production.
     fn air_surge_item_turns(g: &Game, pid: usize, cid: u32, item: &Item) -> f64 {
         g.item_remaining_cost_for_city(pid, cid, item)
-            / (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item))).max(0.1)
+            / (g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item)))
+                .max(0.1)
     }
 
     /// The airfield or Bomber this package item is, if it is one.
@@ -2491,7 +2492,7 @@ impl AdvancedAi {
             .filter(|cid| !held.contains(&Some(*cid)))
             .map(|cid| {
                 (
-                    g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item)),
+                    g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item)),
                     cid,
                 )
             })
@@ -2542,7 +2543,7 @@ impl AdvancedAi {
         let Some(fastest) = Self::air_surge_fastest_rate(g, pid, item, held) else {
             return false;
         };
-        let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+        let rate = g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
         let cost = g.item_remaining_cost_for_city(pid, cid, item);
         let here = cost / rate.max(0.1);
         let there = g.item_cost_for_city(pid, cid, item) / fastest.max(0.1);
@@ -2757,7 +2758,27 @@ impl AdvancedAi {
         // switched Bogotá from an outer-defense repair to an 18-turn Bomber
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
-        let held = [confirmed_defense_city, threatened, air_cover_queue];
+        // Multi-front sieges can also leave a second city damaged or actively
+        // besieged outside the single `confirmed_defense_city` slot (live
+        // Game 3 `p4` Barinas t202–205 ping-ponged `bomber <-> cuirassier` 11
+        // times across 4 turns); keep every damaged or besieged city out of
+        // the surge's comparison and claim so a safe city builds the wing.
+        let mut held = vec![confirmed_defense_city, threatened, air_cover_queue];
+        if self.plays_planning_rules() {
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                let recently_struck =
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3;
+                let damaged = city.hp < super::CITY_MAX_HP
+                    || (recently_struck && city.wall_hp < g.city_max_wall_hp(city));
+                let besieged = (self.base.garrison_under_fire
+                    && self.base.besieged_city_item(g, pid, cid).is_some())
+                    || self.native_emergency_item(g, pid, cid).is_some();
+                if damaged || besieged {
+                    held.push(Some(cid));
+                }
+            }
+        }
         let status = self.air_surge_status;
         let field = Self::air_surge_field(g, pid);
         let bomber = Self::air_surge_bomber(g, pid);
@@ -2784,8 +2805,9 @@ impl AdvancedAi {
         let launch_missing = AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(status.bombers_committed);
         let wing_turns = |city| {
             let item = Item::Unit { unit: bomber? };
-            let rate = (g.city_yields(city).production * g.item_prod_mult(pid, city, Some(&item)))
-                .max(0.1);
+            let rate = (g.city_production_for_item(city, &item)
+                * g.item_prod_mult(pid, city, Some(&item)))
+            .max(0.1);
             Some(launch_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
         };
         // A single slow base can monopolize the whole wing while the rest of
@@ -2808,7 +2830,7 @@ impl AdvancedAi {
                         .filter_map(|cid| {
                             let waiting = g.cities[&cid].queue.first().map_or(0.0, |item| {
                                 g.item_remaining_cost_for_city(pid, cid, item)
-                                    / (g.city_yields(cid).production
+                                    / (g.city_production_for_item(cid, item)
                                         * g.item_prod_mult(pid, cid, Some(item)))
                                     .max(0.1)
                             });
@@ -2846,7 +2868,7 @@ impl AdvancedAi {
                     .filter_map(|cid| {
                         let waiting = g.cities[&cid].queue.first().map_or(0.0, |item| {
                             g.item_remaining_cost_for_city(pid, cid, item)
-                                / (g.city_yields(cid).production
+                                / (g.city_production_for_item(cid, item)
                                     * g.item_prod_mult(pid, cid, Some(item)))
                                 .max(0.1)
                         });

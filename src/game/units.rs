@@ -450,15 +450,11 @@ impl Game {
     /// for a Cuirassier was a Cuirassier: same strength, same movement, no
     /// unique. This is the missing half.
     ///
-    /// Civilization VI pushes the loser directly away from its attacker and
-    /// damages it further when it cannot go. "Away" is every neighbour strictly
-    /// farther from the attacker than the defender's own tile, which on a hex
-    /// board is at most three tiles and on a globe is whatever the sphere says.
-    /// The choice is the first legal one in map order — deliberately not a
-    /// random pick, because combat already consumes the RNG and a retreat that
-    /// drew from it would move every later roll in the game.
-    ///
-    /// With a `partner`, the tile has to take the two of them.
+    /// Civilization VI pushes a unit that took more damage than it gave
+    /// (`LOC_ABILITY_PUSHBACK_DESCRIPTION`) directly away from its attacker, else to
+    /// that tile's neighbour clockwise, else to the other one (`374c4c` in the installed
+    /// library, with its tables at `138e368` and `138e380`), and damages it further when
+    /// it can go to none of them. A unit linked to it has to find room there too.
     fn forced_retreat_tile(
         &self,
         defender: u32,
@@ -467,9 +463,16 @@ impl Game {
     ) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
-        self.wdisk(from, 1)
+        let toward = self.map.direction_to(from, attacker_at)?;
+        let sides = match self.map.sphere() {
+            Some(_) => self.map.neighbors(from).len(),
+            None => 6,
+        };
+        let away = toward + sides / 2;
+        // A heading grows anticlockwise.
+        [away, away + sides - 1, away + 1]
             .into_iter()
-            .filter(|pos| *pos != from)
+            .filter_map(|heading| self.map.step(from, heading))
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
             .find(|pos| {
                 let mut both = std::iter::once(defender).chain(partner);
@@ -477,9 +480,8 @@ impl Game {
             })
     }
 
-    /// Push `defender` off its tile, away from `attacker_at`. The unit linked to
-    /// it goes along, or stays behind without the link where no tile takes both.
-    /// False when the defender has nowhere to go.
+    /// Push `defender` off its tile, away from `attacker_at`, with the unit linked to
+    /// it. False when they have nowhere to go.
     pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
         let Some(unit) = self.units.get(&defender) else {
             return false;
@@ -488,21 +490,12 @@ impl Game {
         let partner = unit
             .linked_to
             .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
-        if partner.is_some() {
-            if let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) {
-                for unit in std::iter::once(defender).chain(partner) {
-                    self.relocate(unit, to);
-                }
-                return true;
-            }
-        }
-        let Some(to) = self.forced_retreat_tile(defender, None, attacker_at) else {
+        let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) else {
             return false;
         };
-        for unit in partner.into_iter().chain([defender]) {
-            self.units.get_mut(&unit).unwrap().linked_to = None;
+        for unit in std::iter::once(defender).chain(partner) {
+            self.relocate(unit, to);
         }
-        self.relocate(defender, to);
         true
     }
 

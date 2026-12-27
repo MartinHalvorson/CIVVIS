@@ -309,6 +309,36 @@ fn the_reach_gene_is_opt_in() {
     });
 }
 
+/// A new Settler waits three Online turns, and none under the gene, unless it
+/// plays by the rules of a live board.
+#[test]
+fn a_new_settler_turns_home_at_once() {
+    for (at_once, live, walks) in [
+        (false, false, false),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let (mut game, _, settler) = board();
+        let start = game.units[&settler].pos;
+        let mut ai = waiting(&game, settler, 0);
+        ai.keeps_its_assignment = live;
+        if at_once {
+            ai.enable_settler_turns_home_at_once();
+        }
+        let acted = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(acted.is_some(), walks, "at once {at_once}, live {live}");
+        let stays = game.units.get(&settler).map(|unit| unit.pos) == Some(start);
+        assert_eq!(stays, !walks, "at once {at_once}, live {live}");
+    }
+}
+
+#[test]
+fn the_wait_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("settler-turns-home-at-once", |ai| {
+        ai.settler_turns_home_at_once
+    });
+}
+
 #[test]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("settler-founds-close-to-home", |ai| {

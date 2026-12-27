@@ -75,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xd7c5_71c2_2faa_951b;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x85f0_ae91_eab0_a51b;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 17_525;
+const ANCHOR_DECISIONS: usize = 16_171;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -841,9 +841,12 @@ fn main() {
         }
     }
     refuse_unhonoured_entrant_flag(cmd, &args);
-    if let Some((word, near)) = unknown_option(&args) {
+    let unknown = unknown_option(&args).map(|(word, near)| {
         let hint = near.map_or(String::new(), |near| format!(" Did you mean {near}?"));
-        eprintln!("civvis has no option {word}.{hint} `civvis --help` lists them.");
+        format!("civvis has no option {word}.{hint} `civvis --help` lists them.")
+    });
+    if let Some(wrong) = unknown.or_else(|| misread_value(&args)) {
+        eprintln!("{wrong}");
         // Whoever runs the viewer sees what they got, and a service with an
         // option since retired has to stay up. Everywhere else the answer
         // would be to another question than the one asked.
@@ -2193,6 +2196,44 @@ fn unknown_option(args: &[String]) -> Option<(&str, Option<&'static str>)> {
     Some((word, near.map(|(_, option)| option)))
 }
 
+/// What `usage` says comes after `option`: `N`, `flat|planet|...`, or nothing.
+fn listed_value(option: &str) -> &'static str {
+    let Some((_, rest)) = usage().split_once(&format!("{option} ")) else {
+        return "";
+    };
+    rest.split([' ', ']']).next().unwrap_or_default()
+}
+
+/// What is wrong with the first number, map or shape on the command line that cannot be
+/// read. The other choices are refused where they are read.
+///
+/// Such a value used to be dropped in silence for the option's own default:
+/// `--map continent` played a Tennis Ball, and `--players six` four civilizations (2026-12-27).
+fn misread_value(args: &[String]) -> Option<String> {
+    args.iter().enumerate().find_map(|(at, option)| {
+        if !option.starts_with("--") {
+            return None;
+        }
+        let value = args.get(at + 1).map_or("", String::as_str);
+        let listed = listed_value(option);
+        let (reads, takes) = match option.as_str() {
+            // Portals is a shape, and `--map` still takes it.
+            "--map" => (
+                MapScript::from_id(value).is_some() || value == MapTopology::Portals.id(),
+                listed,
+            ),
+            "--shape" => (MapTopology::from_id(value).is_some(), listed),
+            "--poles" => (MapPoles::from_id(value).is_some(), listed),
+            _ if listed == "N" => (value.parse::<i64>().is_ok(), "a whole number"),
+            _ => return None,
+        };
+        (!reads).then(|| {
+            let takes = takes.replace('|', ", ");
+            format!("{option} takes {takes}; got {value:?}")
+        })
+    })
+}
+
 /// How many letters have to be added, dropped or changed to make `a` into `b`.
 fn edits(a: &str, b: &str) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -2288,10 +2329,10 @@ fn usage() -> &'static str {
 mod tests {
 
     use super::{
-        game_options, jobs_arg, listed_options, map_topology, question,
-        simultaneous_soak_job_split, single_simulation_jobs_arg, start_era, tactics_rules,
-        turn_structure, unknown_option, version_line, Question, ANCHOR_BEHAVIOUR_FNV,
-        ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
+        game_options, jobs_arg, listed_options, listed_value, map_topology, misread_value,
+        question, simultaneous_soak_job_split, single_simulation_jobs_arg, start_era,
+        tactics_rules, turn_structure, unknown_option, version_line, Question,
+        ANCHOR_BEHAVIOUR_FNV, ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
     };
     use civvis::ai::AdvancedAi;
     use civvis::game::{Action, Game};
@@ -2361,6 +2402,61 @@ mod tests {
         }
         for line in ["play", "soak --games 8 --chaos -1", "pedia archer"] {
             assert_eq!(ask(line), None, "civvis {line}");
+        }
+    }
+
+    #[test]
+    fn a_value_its_option_cannot_be_is_refused_and_not_replaced_by_the_default() {
+        let ask = |line: &str| {
+            let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            misread_value(&args)
+        };
+        for (line, said) in [
+            (
+                "simulate --players six",
+                "--players takes a whole number; got \"six\"",
+            ),
+            ("soak --games", "--games takes a whole number; got \"\""),
+            (
+                "soak --games --jobs 4",
+                "--games takes a whole number; got \"--jobs\"",
+            ),
+            (
+                "simulate --seed 99999999999999999999",
+                "--seed takes a whole number; got \"99999999999999999999\"",
+            ),
+            (
+                "play --map earth --shape round",
+                "--shape takes flat, planet, tetrahedron, mobius, portals; got \"round\"",
+            ),
+            (
+                "play --poles none",
+                "--poles takes poles, randomized; got \"none\"",
+            ),
+        ] {
+            assert_eq!(ask(line).as_deref(), Some(said), "civvis {line}");
+        }
+        let map = ask("simulate --map continent").unwrap();
+        assert!(map.starts_with("--map takes land_only, "), "{map}");
+        assert!(map.ends_with("; got \"continent\""), "{map}");
+
+        for line in [
+            "play",
+            "play --spectate --watch --port 8765",
+            "soak --games 8 --chaos -1 --start-seed 0",
+            "evolve --generations 2 --pop 4 --threads 1 --dir out",
+            "simulate --map tennis_ball --turns 5",
+            "simulate --map pangea",
+            "simulate --map portals",
+            "pedia archer",
+        ] {
+            assert_eq!(ask(line), None, "civvis {line}");
+        }
+        // Every map and shape the help offers is one.
+        for option in ["--map", "--shape", "--poles"] {
+            for choice in listed_value(option).split('|') {
+                assert_eq!(ask(&format!("simulate {option} {choice}")), None);
+            }
         }
     }
 
@@ -2855,7 +2951,10 @@ mod tests {
             assert!(until > game.turn, "the gate must advance the clock");
             game.turn = until;
         }
-        game.apply(0, &Action::MakePeace { player: 1 }).unwrap();
+        game.apply(0, &Action::offer_peace(1)).unwrap();
+        let deal = game.pending_deals[0].id;
+        game.current = 1;
+        game.apply(1, &Action::AcceptDeal { deal }).unwrap();
 
         assert!(
             game.wars.is_empty(),

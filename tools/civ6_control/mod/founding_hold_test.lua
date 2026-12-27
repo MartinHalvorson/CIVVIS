@@ -25,8 +25,9 @@
 --   4. a refused found owes no city: no hold;
 --   5. outside hotseat (the ladder): no stamp, no hold, the end in the same
 --      pass as before.
---   6. a ladder replan can see the new city and the same Settler still in
---      the founding operation. Only that confirmed founder leaves the board.
+--   6. a replan can see the new city and the same Settler still in the
+--      founding operation. Only that confirmed founder leaves the board:
+--      on the ladder, at a Hot Seat table and for a Single Player rival.
 --
 -- Run: lua5.1 tools/civ6_control/mod/founding_hold_test.lua
 
@@ -478,7 +479,25 @@ founder.activity = nil
 check("an unknown activity leaves the Settler visible", present(board(8), 18), true)
 founder.activity = ActivityTypes.ACTIVITY_OPERATION
 check("the next turn does not inherit the request", present(board(9), 18), true)
+
+-- The opening of vw-quick-20261208T091155Z, seat 3: the second look sent the
+-- Settler of the capital, and with it the Warrior, one tile north.
 CivvisControlConfig.Hotseat = true
+for turn = 10, 11 do
+	local solo = turn == 11
+	local name = solo and "Single Player rival: " or "Hot Seat: "
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.ExportState = solo, false
+	host.cities = { capital }
+	newTurn(turn)
+	check(name .. "the found is applied", foundAndFortify(turn) ~= nil, true)
+	CivvisControlConfig.ExportState = true
+	local id = 10 + turn
+	host.units[id].gone, host.units[id].activity = false, ActivityTypes.ACTIVITY_OPERATION
+	check(name .. "a request alone leaves its Settler visible", present(board(turn), id), true)
+	addCity(id, 2, 1)
+	check(name .. "its founder has been consumed", present(board(turn), id), false)
+	check(name .. "the escort remains", present(board(turn), 50 + turn), true)
+end
 
 if failures > 0 then
 	say(string.format("\n%d check(s) failed", failures))

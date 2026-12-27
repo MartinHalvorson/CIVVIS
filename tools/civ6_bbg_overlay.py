@@ -443,8 +443,8 @@ NOTES = {
     ],
     "civs/Persia": [
         (
-            "+2 Movement for 10 turns after declaring a Surprise War, which causes",
-            "+3 Combat Strength for units that attack. A Surprise War causes",
+            "+2 Movement for 10 turns after declaring a Surprise War. Declaring one causes",
+            "+3 Combat Strength for units that attack. Declaring a Surprise War causes",
         ),
     ],
     "civs/Scythia": [

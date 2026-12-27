@@ -102,9 +102,8 @@ fn wanted(game: &Game, state: &StateSnapshot, orders: &[Order]) -> bool {
         };
         for project in projects {
             match project.as_str() {
-                "PROJECT_LAUNCH_MOON_LANDING" | "PROJECT_LAUNCH_MARS_BASE" => {
-                    rival_has_moon = true;
-                }
+                "PROJECT_LAUNCH_MOON_LANDING" => rival_has_moon = true,
+                part if part.starts_with("PROJECT_LAUNCH_MARS_") => rival_has_moon = true,
                 "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" => {
                     rival_has_moon = true;
                     let Some(turns) = clock(

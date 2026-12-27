@@ -204,3 +204,195 @@ fn a_pillaged_academy_trains_no_corps() {
     g.board_written();
     assert!(!corps(&g));
 }
+
+#[test]
+fn a_pillaged_aerodrome_trains_no_biplane() {
+    let (mut g, cid) = capital();
+    let field = install_test_district(&mut g, cid, "aerodrome");
+    g.players[0].techs.insert(Name::new("flight"));
+    g.players[0]
+        .strategic_resources
+        .insert(Name::new("oil"), 20.0);
+    g.board_written();
+    let biplane = Item::Unit {
+        unit: Name::new("biplane"),
+    };
+    let listed = |g: &Game| g.clone().producible_items(0, cid).contains(&biplane);
+    assert!(listed(&g));
+    g.map.tiles.get_mut(&field).unwrap().pillaged = true;
+    g.board_written();
+    assert!(!listed(&g));
+}
+
+/// One satellite is launched, by whichever city is at work on it; a second order for one
+/// that is up is dropped before it takes any more Production.
+#[test]
+fn a_one_off_project_is_run_in_one_city_at_a_time() {
+    let (mut g, first) = capital();
+    let at = g.cities[&first].pos;
+    let site = g
+        .wdisk(at, 6)
+        .into_iter()
+        .filter(|pos| g.wdist(at, *pos) >= 5)
+        .find(|pos| {
+            let tile = g.map.get(*pos);
+            tile.is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+        })
+        .unwrap();
+    let second = g.found_city_for(0, site, None);
+    for cid in [first, second] {
+        install_test_district(&mut g, cid, "spaceport");
+    }
+    g.players[0].techs.insert(Name::new("rocketry"));
+    g.board_written();
+    let launch = Item::Project {
+        project: Name::new("launch_earth_satellite"),
+    };
+    assert!(g.can_produce(0, first, &launch) && g.can_produce(0, second, &launch));
+
+    g.cities.get_mut(&first).unwrap().queue = vec![launch.clone()];
+    g.board_written();
+    assert!(g.can_produce(0, first, &launch) && !g.can_produce(0, second, &launch));
+
+    g.cities.get_mut(&second).unwrap().queue = vec![launch.clone()];
+    let done = "launch_earth_satellite".to_string();
+    g.players[0].science_projects.insert(done);
+    g.board_written();
+    g.stop_work_on_pillaged_ground(second);
+    assert!(g.cities[&second].queue.is_empty());
+}
+
+/// An order's place on the host's menu: its kind, then its name.
+#[test]
+fn an_order_is_filed_under_its_kind_and_name() {
+    let (name, pos) = (crate::name!("library"), (3, 4));
+    for (item, key) in [
+        (Item::Unit { unit: name }, "unit:library"),
+        (Item::Building { building: name }, "building:library"),
+        (
+            Item::District {
+                district: name,
+                pos,
+            },
+            "district:library",
+        ),
+        (Item::Wonder { wonder: name, pos }, "wonder:library"),
+        (Item::Repair { repair: name, pos }, "repair:library"),
+        (Item::Project { project: name }, "project:library"),
+        (Item::Product { product: name }, "product:library"),
+        (
+            Item::Formation {
+                unit: name,
+                formation: 2,
+            },
+            "formation:library:2",
+        ),
+    ] {
+        assert_eq!(Game::production_block_key(&item), key);
+    }
+}
+
+/// On a live board the host's menu and its refusals close what the tree leaves open, to
+/// the list and to the question about one item alike, and open nothing the tree closes.
+/// A district leaves the list with its last site (`Game::district_sites`), not here.
+#[test]
+fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
+    let (mut g, cid) = capital();
+    let center = g.cities[&cid].pos;
+    for pos in g.wdisk(center, 1) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos).filter(|_| pos != center) {
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+            tile.resource = None;
+            tile.improvement = None;
+            tile.hills = false;
+        }
+    }
+    let sanitation = crate::name!("sanitation");
+    let techs: Vec<Name> = g.rules.techs.keys().copied().collect();
+    let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+    for tech in techs.into_iter().filter(|&tech| tech != sanitation) {
+        g.players[0].techs.insert(tech);
+    }
+    for civic in civics {
+        g.players[0].civics.insert(civic);
+    }
+    for district in ["campus", "encampment"] {
+        install_test_district(&mut g, cid, district);
+    }
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 12;
+    for name in ["library", "barracks", "armory", "military_academy"] {
+        city.buildings.push(Name::new(name));
+    }
+    city.pillaged_buildings.insert(crate::name!("library"));
+    g.board_written();
+
+    let open = g.clone().producible_items(0, cid);
+    let keys: BTreeSet<String> = open.iter().map(Game::production_block_key).collect();
+    for kind in [
+        "unit:",
+        "formation:",
+        "building:",
+        "district:",
+        "wonder:",
+        "repair:",
+        "project:",
+    ] {
+        assert!(keys.iter().any(|key| key.starts_with(kind)), "{kind}");
+    }
+    let sewer = Item::Building {
+        building: crate::name!("sewer"),
+    };
+    assert!(!keys.contains("building:sewer"));
+
+    // Each key in turn is offered, offered but lately refused, and left out.
+    for shift in 0..3 {
+        let place = |item: &Item| {
+            let key = Game::production_block_key(item);
+            (keys.iter().position(|other| *other == key).unwrap() + shift) % 3
+        };
+        // The host files a repair under what is broken, so its own key only refuses it.
+        let mut offered = BTreeMap::from(
+            ["building:sewer", "building:library"]
+                .map(|key| (key.to_string(), HostMenuEntry::default())),
+        );
+        let mut refused = BTreeSet::new();
+        for item in &open {
+            let key = Game::production_block_key(item);
+            match place(item) {
+                0 => drop(offered.insert(key, HostMenuEntry::default())),
+                1 => {
+                    offered.insert(key.clone(), HostMenuEntry::default());
+                    refused.insert(key);
+                }
+                _ => {}
+            }
+        }
+        let stands = |item: &Item| match place(item) {
+            0 => true,
+            1 => false,
+            _ => matches!(item, Item::Repair { .. }),
+        };
+        // A pair or a three is trained where the unit alone is.
+        let is_open = |item: &Item| match *item {
+            Item::Formation { unit, .. } => stands(item) && stands(&Item::Unit { unit }),
+            _ => stands(item),
+        };
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_buildable).insert(cid, offered);
+        Arc::make_mut(&mut live.blocked_production).insert(cid, refused);
+        live.board_written();
+        let mut expected = open.clone();
+        expected.retain(|item| is_open(item) || matches!(item, Item::District { .. }));
+        assert_eq!(live.producible_items(0, cid), expected, "{shift}");
+        for item in &open {
+            let asked = live.can_produce(0, cid, item);
+            assert_eq!(asked, is_open(item), "{shift}: {item:?}");
+        }
+        assert!(!live.can_produce(0, cid, &sewer));
+        live.players[0].techs.insert(sanitation);
+        live.board_written();
+        assert!(live.can_produce(0, cid, &sewer));
+    }
+}

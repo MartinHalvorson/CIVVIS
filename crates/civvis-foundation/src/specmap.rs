@@ -391,6 +391,16 @@ impl<T> SpecMap<T> {
         self.keys.iter()
     }
 
+    /// The keys that begin with `stem`, in order. A binary search finds the
+    /// first of them, where a walk over [`Self::keys`] reads every one.
+    pub fn keys_beginning<'a>(&'a self, stem: &'a str) -> impl Iterator<Item = &'static str> + 'a {
+        let first = self.texts.partition_point(|text| *text < stem);
+        self.texts[first..]
+            .iter()
+            .copied()
+            .take_while(move |text| text.starts_with(stem))
+    }
+
     #[inline]
     pub fn values(&self) -> std::slice::Iter<'_, T> {
         self.values.iter()
@@ -582,6 +592,22 @@ mod tests {
         let keys: Vec<&str> = map.keys().map(|name| name.as_str()).collect();
         assert_eq!(keys, ["archer", "slinger", "warrior"]);
         assert_eq!(map.values().copied().collect::<Vec<_>>(), [2, 3, 1]);
+    }
+
+    #[test]
+    fn the_keys_of_a_stem_are_those_a_walk_finds() {
+        let words = "a ab ab_ ab_a ab_b aba b government_plaza neighborhood";
+        let map: SpecMap<usize> = (words.split(' ').enumerate())
+            .map(|(value, key)| (key.to_string(), value))
+            .collect();
+        for stem in "a ab ab_ ab_b ab_c abb b c government_ z"
+            .split(' ')
+            .chain([""])
+        {
+            let walked = words.split(' ').filter(|key| key.starts_with(stem));
+            assert!(map.keys_beginning(stem).eq(walked), "{stem:?}");
+        }
+        assert_eq!(SpecMap::<i32>::new().keys_beginning("a").count(), 0);
     }
 
     #[test]

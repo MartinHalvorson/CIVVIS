@@ -102,7 +102,7 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
         0x218a_26ab_7724_9a48,
     ),
     (777, FLAT, MapScript::GrandCanalsTwo, 0xc64b_6eae_d39c_338b),
-    (1013, GLOBE, MapScript::Pangaea, 0x3108_4131_5063_350a),
+    (1013, GLOBE, MapScript::Pangaea, 0x82ec_574c_633e_aeb9),
     (777, FLAT, MapScript::Pangaea, 0xabc4_6828_9327_d119),
     (
         1013,
@@ -254,7 +254,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(thaw.iter().flatten().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&thaw)),
-        "3dea34208111f1c0",
+        "2db1261b619cc168",
         "the polar thaw differs across platforms"
     );
 }
@@ -1673,6 +1673,44 @@ fn a_poled_world_grows_snow_tundra_and_a_sea_ice_band() {
                 .any(|tile| tile.feature.as_deref() == Some("ice")),
             "{topology:?}: the poled control grew no sea ice"
         );
+    }
+}
+
+/// A large rise can cross several rows in one step. Even then, each tile
+/// has to be reachable from an edge through the ice melting with it.
+#[test]
+fn polar_ice_opens_from_the_rim_on_both_shapes() {
+    let rules = Rules::embedded();
+    for shape in [FLAT, GLOBE] {
+        let (world, _) = generate_with_script(
+            &rules,
+            74,
+            46,
+            6,
+            9,
+            4,
+            3,
+            MapScript::Continents,
+            shape,
+            POLED,
+            &mut Rng::new(75742),
+        );
+        let mut ice: BTreeSet<_> = world
+            .tiles
+            .values()
+            .filter(|t| t.feature.as_deref() == Some("ice"))
+            .map(|t| t.pos)
+            .collect();
+        let initial = ice.len();
+        for &p in world.polar_thaw.iter().flatten() {
+            if ice.remove(&p) {
+                assert!(
+                    world.neighbors(p).into_iter().any(|n| !ice.contains(&n)),
+                    "{shape:?} enclosed thaw at {p:?}"
+                );
+            }
+        }
+        assert!(!ice.is_empty() && ice.len() < initial);
     }
 }
 

@@ -12,6 +12,7 @@ for, and those take the helpers of Memory.lua, as do bytes and half words.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 import re
 from dataclasses import dataclass, field
@@ -123,7 +124,7 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
-ATOMIC = re.compile(r"[\w.%()/*+-]+(==|~=|<=|>=|<|>)[\w.%()/*+-]+")
+ATOMIC = re.compile(r"[\w.%()\[\]/*+-]+(==|~=|<=|>=|<|>)[\w.%()\[\]/*+-]+")
 
 
 # The word-at-a-time byte search in Rust's slice routines and iterators.
@@ -242,6 +243,13 @@ def lower(module: Module, index: int) -> Function:
     return fn
 
 
+@lru_cache(maxsize=512)
+def local_names(i: int) -> tuple[str, str, frozenset[str], frozenset[str]]:
+    """Register text and dependencies are immutable across functions."""
+    lo, hi = f"v{i}", f"w{i}"
+    return lo, hi, frozenset((lo,)), frozenset((lo, hi))
+
+
 class Function:
     def __init__(self, module: Module, index: int, facts: list[Fact] | None = None, loops: dict | None = None):
         self.facts = facts
@@ -272,18 +280,19 @@ class Function:
     def local(self, i: int) -> Value:
         # Also one that is only ever read: the compiler does that for a value
         # it does not care about, and it has to be declared.
-        self.names.add(f"v{i}")
+        lo, hi, single, pair = local_names(i)
+        self.names.add(lo)
         self.seen[i].sp &= self.seen[i].set
         fact = self.facts[i] if self.facts and i >= self.params else None
         if self.types[i] == I64:
             if fact and fact.htop == 0:
-                return Value(I64, f"v{i}", "0", deps=frozenset((f"v{i}",)), top=fact.top)
-            self.names.add(f"w{i}")
-            v = Value(I64, f"v{i}", f"w{i}", deps=frozenset((f"v{i}", f"w{i}")))
+                return Value(I64, lo, "0", deps=single, top=fact.top)
+            self.names.add(hi)
+            v = Value(I64, lo, hi, deps=pair)
             if fact:
                 v.top, v.htop = fact.top, fact.htop
             return v
-        v = Value(self.types[i], f"v{i}", deps=frozenset((f"v{i}",)))
+        v = Value(self.types[i], lo, deps=single)
         if v.ty == I32:
             v.base = i, 0
             if fact:
@@ -706,8 +715,13 @@ class Function:
                 q = "x"
             self.emit(f"z={q}%4")
             self.emit(f"y=m[({q}-z)/4]")
-            self.emit("z=W[z]")
-            self.emit(f"{out.lo}=(y-y%z)/z%{size}")
+            if bits == 16:
+                # A naturally aligned half word starts at byte zero or two.
+                # Lua treats zero as true, so even a zero low half wins here.
+                self.emit(f"{out.lo}=z==0 and y%65536 or (y-y%65536)/65536")
+            else:
+                self.emit("z=W[z]")
+                self.emit(f"{out.lo}=(y-y%z)/z%{size}")
         out.top = size - 1
         return out
 
@@ -938,6 +952,11 @@ class Function:
                     return
                 # The comparison of a zero-byte test wants to see the call.
                 if len(parts) <= 4 and not zero_byte_test(f"N.band({a.lo},{k})"):
+                    # The UTF-8 scanner checks two words for high bytes.
+                    # Pass both operands once, even if these are memory loads.
+                    if k == 0x80808080 and a.lo.startswith("N.bor(") and closing(a.lo, 5) == len(a.lo) - 1:
+                        done("N.byte_high_bits" + a.lo[5:], top=k, zeros=7)
+                        return
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
                     terms = []

@@ -81,10 +81,11 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
             .collect::<std::collections::BTreeMap<_, _>>(),
         // What each side of a World Congress resolution does.
         "congress_words": crate::game::congress_words(r),
-        // What a Governor, a city project, a city-state and a node of either
+        // What a Governor, a city project, a building, a city-state and a node of either
         // tree does: the Civilopedia's own lines, for the screens that offer them.
         "governor_words": crate::pedia::governor_words(r),
         "project_words": crate::pedia::project_words(r),
+        "build_words": crate::pedia::build_words(r),
         "city_state_words": crate::pedia::city_state_words(r),
         "tree_words": crate::pedia::tree_words(r),
         "map_sizes": CIV6_MAP_SIZES,
@@ -937,7 +938,10 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     };
     let parameters = &session.game.rules.parameters;
     let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
-    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    // What the defender's health loses, not the blow: a city's walls hold back
+    // most of one, and lose their own share of it.
+    let [dealt_low, dealt, dealt_high] = blow.health_lost(parameters);
+    let [walls_low, walls_lost, walls_high] = blow.walls_lost(parameters);
     let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
@@ -948,7 +952,11 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
             "defender_is_city": blow.defender_is_city,
             "defender_hp": blow.defender_hp,
             "defender_walls": blow.defender_walls,
-            "damage_dealt": blow.damage_dealt,
+            "defender_walls_max": blow.defender_walls_max,
+            "walls_lost": walls_lost,
+            "walls_low": walls_low,
+            "walls_high": walls_high,
+            "damage_dealt": dealt,
             "damage_taken": blow.damage_taken,
             "dealt_low": dealt_low,
             "dealt_high": dealt_high,
@@ -1038,7 +1046,7 @@ pub fn action(
         .and_then(|action| match action {
             crate::game::Action::MoveTo { unit, to } => {
                 let start = session.game.units.get(&unit)?.pos;
-                let mut path = session.game.path_to(unit, to)?;
+                let mut path = session.game.path_as_seen(unit, to)?;
                 path.insert(0, start);
                 Some((unit, path))
             }

@@ -200,6 +200,12 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
             """)), [("CivvisQuickTurns", "Faster CIVVIS turns", "bool", 0)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_LIVE_RULES' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+            """)), [("CivvisLiveRules", "CIVVIS experimental tactics", "bool", 0)])
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -258,6 +264,12 @@ class RivalsBuild(unittest.TestCase):
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
+            # The tutorial and the scenarios show the same setup rows. Their opponents are not ours.
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId FROM Parameters WHERE ParameterId GLOB 'Civvis*' AND ParameterId NOT IN (
+                    SELECT ParameterId FROM ParameterDependencies
+                    WHERE ConfigurationId='RULESET' AND Operator='Exists'
+                      AND ConfigurationValue='RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2')""")), [])
 
     def test_bonus_check_reads_the_actual_package_before_replaying_sql(self):
         payload = rivals.bonuses()
@@ -629,6 +641,11 @@ class RivalsBuild(unittest.TestCase):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
                 db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisQuickTurns'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
+            with self.assertRaisesRegex(ValueError, "CIVVIS experimental tactics"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisLiveRules'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)

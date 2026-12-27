@@ -128,6 +128,30 @@ fn land_is_cut_across_its_longer_side_into_as_many_parts_as_the_table_says() {
     assert_eq!(worth(&cut(31, 10, 2)), [640, 600]);
 }
 
+/// The library moves one edge of a region for each plot, so a last row that
+/// only makes the region wider is counted in its worth and is no part of it.
+#[test]
+fn a_last_row_that_only_widens_the_land_is_left_out_of_it() {
+    let rules = Rules::embedded();
+    for (last_row, reach) in [(3, false), (20, true)] {
+        let mut wm = island(4, 3, 20, 10, "grassland");
+        let tip = wm.tiles.get_mut(&at(last_row, 13)).unwrap();
+        tile_like(tip, "grassland");
+        let ground = ground(&rules, &wm);
+        let (parts, _) = ground.major_regions(MapScript::Continents, 1);
+        assert_eq!(parts[0].fertility, 201 * 4);
+        let offered = ground.for_a_major(&parts[0]);
+        assert_eq!(offered.contains(&at(last_row, 13)), reach);
+        assert_eq!(offered.len(), 200 + usize::from(reach));
+    }
+}
+
+/// Land of the first continent.
+fn tile_like(tile: &mut Tile, terrain: &str) {
+    tile.terrain = terrain.into();
+    tile.continent = Some(0);
+}
+
 #[test]
 fn seats_go_where_each_would_have_the_most_and_poor_land_to_city_states() {
     let rules = Rules::embedded();

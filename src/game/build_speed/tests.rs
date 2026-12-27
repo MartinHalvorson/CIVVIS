@@ -172,10 +172,40 @@ fn a_pantheon_speeds_early_soldiers_early_wonders_or_a_first_district() {
     assert_eq!(pct(&g, cid, &alhambra), 0);
 
     g.players[0].pantheon = Some("city_patron_goddess".to_string());
-    assert_eq!(pct(&g, cid, &campus), 25);
+    let first = |g: &Game| g.order_production_pct(&g.cities[&cid], OrderKind::District);
+    assert_eq!(first(&g), 25.0);
+    assert_eq!(
+        pct(&g, cid, &campus),
+        0,
+        "it is in the city's own Production"
+    );
     let districts = &mut g.cities.get_mut(&cid).unwrap().districts;
     districts.insert(crate::name!("holy_site"), pos);
-    assert_eq!(pct(&g, cid, &campus), 0, "no longer the city's first");
+    assert_eq!(first(&g), 0.0, "no longer the city's first");
+}
+
+/// `2f8b28`: a percentage for any district joins the ones for Amenities and Loyalty.
+#[test]
+fn a_percentage_for_every_district_adds_to_the_city_s_own_instead_of_multiplying() {
+    let (mut g, cid, pos) = board();
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos,
+    };
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    let loyal = g.city_yields(cid).production;
+    // Wavering Loyalty takes 25 points of the same base.
+    g.cities.get_mut(&cid).unwrap().loyalty = 70.0;
+    let wavering = g.city_yields(cid).production;
+    assert!(wavering < loyal);
+
+    g.players[0].pantheon = Some("city_patron_goddess".to_string());
+    assert_eq!(g.city_yields(cid).production, wavering, "nothing on order");
+    assert!((g.city_production_for_item(cid, &campus) - loyal).abs() < 1e-9);
+    g.cities.get_mut(&cid).unwrap().queue = vec![campus.clone()];
+    g.board_written();
+    assert!((g.city_yields(cid).production - loyal).abs() < 1e-9);
+    assert!((g.city_production_for_item(cid, &unit("warrior")) - wavering).abs() < 1e-9);
 }
 
 #[test]

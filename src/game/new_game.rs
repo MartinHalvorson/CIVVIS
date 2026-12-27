@@ -86,12 +86,14 @@ impl Game {
         g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
-        let known = crate::name!("natural_history");
-        if g.players
-            .iter()
-            .any(|p| p.is_major() && p.civics.contains(&known))
-        {
-            g.lay_antiquities();
+        for civic in ["natural_history", "cultural_heritage"] {
+            let known = Name::new(civic);
+            if g.players
+                .iter()
+                .any(|p| p.is_major() && p.civics.contains(&known))
+            {
+                g.lay_antiquities_for(civic);
+            }
         }
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
@@ -147,6 +149,7 @@ impl GameOptions {
             "team assignments must be empty or contain one entry per major player"
         );
         self.leader_pool = self.leader_pool.available_or_default();
+        self.victory_conditions.diplomatic &= rules.congress_meets();
         assert!(
             rules.difficulties.contains_key(&self.difficulty),
             "unknown difficulty {}",
@@ -180,6 +183,9 @@ impl GameOptions {
             leader_roster::all()
                 .iter()
                 .filter(|record| record.available)
+                // One of Civilization VI's own is known by its rules alone: the
+                // older rule sets do not have them all.
+                .filter(|record| !leader_roster::uses_civ6_mechanics(&record.civ))
                 .map(|record| Name::new(&record.civ)),
         );
         // A scenario names both sides. Its seats are the two fleets rather
@@ -374,7 +380,9 @@ impl GameOptions {
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
             antiquities: CowMap::new(),
+            past_events: CowMap::new(),
             antiquities_laid: false,
+            wrecks_laid: false,
             routes: Vec::new(),
             route_ways: Vec::new(),
             world_era: self.start_era,
@@ -443,13 +451,11 @@ impl Game {
             if script.is_battlefield() {
                 self.deploy_an_arena_side(options, seat, pos);
             } else {
-                self.spawn_unit("settler", seat, pos);
-                self.place_start_soldier("warrior", seat, pos);
                 // Above Prince the AI seats open with extra soldiers, and their
                 // first cities bring extra Settlers and Builders, as the shipped
                 // `Eras.xml` bonus start table describes. An exempt seat opens
-                // like a human one: Settler and Warrior only. A seat dealt its own
-                // cheat level gets that level's units instead.
+                // like a human one. A seat dealt its own cheat level gets that
+                // level's units instead.
                 self.deal_start_units(seat, pos);
             }
             self.reveal(seat, pos, 3);
@@ -572,10 +578,7 @@ impl Game {
             // one more per difficulty step from Emperor onward. City-states do
             // not receive the major AI's Builders or Settlers from the general
             // handicap table.
-            let warriors = 2 + self.difficulty_spec().order.saturating_sub(4);
-            for _ in 0..warriors {
-                self.place_city_state_starting_unit("warrior", pid, pos);
-            }
+            self.deal_city_state_start_units(pid, pos);
             // The shipped `StartingBuildings` table grants completed Ancient
             // Walls to every city-state from Immortal upward. Which rungs and
             // which building is `difficulties.json`'s to say now, rather than
@@ -624,22 +627,27 @@ impl Game {
             .map(|row| Name::new(&row.building))
             .collect();
         for building in granted {
-            if self.cities[&cid].buildings.contains(&building) {
-                continue;
-            }
-            let outer_defense = self.rules.buildings[&building].outer_defense;
-            // Setup runs before `open_in_start_era` moves the world era, so a
-            // start-era grant is stamped with the Ancient era the shipped row
-            // itself names.
-            let era = self.world_era;
+            self.put_up_complete(cid, building);
+        }
+    }
+
+    /// `building` stands in `cid`, unless it does already.
+    pub(super) fn put_up_complete(&mut self, cid: u32, building: Name) {
+        if self.cities[&cid].buildings.contains(&building) {
+            return;
+        }
+        let outer_defense = self.rules.buildings[&building].outer_defense;
+        // Setup hands out the difficulty's before `open_in_start_era` moves the
+        // world era, so those are stamped with the Ancient era the shipped row
+        // itself names.
+        let era = self.world_era;
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.buildings.push(building);
+        city.building_eras.insert(building, era);
+        if outer_defense > 0 {
+            let pool = self.city_max_wall_hp(&self.cities[&cid]);
             let city = self.cities.get_mut(&cid).unwrap();
-            city.buildings.push(building);
-            city.building_eras.insert(building, era);
-            if outer_defense > 0 {
-                let pool = self.city_max_wall_hp(&self.cities[&cid]);
-                let city = self.cities.get_mut(&cid).unwrap();
-                city.wall_hp = (city.wall_hp + outer_defense).min(pool);
-            }
+            city.wall_hp = (city.wall_hp + outer_defense).min(pool);
         }
     }
 

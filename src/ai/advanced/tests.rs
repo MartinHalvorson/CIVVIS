@@ -10594,6 +10594,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
             tile.wonder = None;
         }
     }
+    game.map.clear_rivers();
     let settler = game.spawn_test_unit("settler", 0, home);
     let open = |g: &Game, position: Pos| {
         g.map.get(position).is_some_and(|tile| {
@@ -15202,6 +15203,79 @@ fn the_missing_land_eye_claims_one_idle_queue() {
     );
 }
 
+#[test]
+fn idle_land_recon_skips_slow_baby_city_and_keeps_frozen_parity() {
+    let (mut game, capital, home) = empire_with_a_capital(71_127);
+    let second = found_nearby_test_city(&mut game, 0, home);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let known: Vec<Pos> = game.wdisk(home, 3);
+    game.players[0].explored.clear();
+    game.players[0].explored.extend(known);
+    game.players[0].techs.insert(Name::new("machinery"));
+    game.turn = game.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS) + 10;
+    game.cities.get_mut(&capital).unwrap().queue = vec![Item::Building {
+        building: crate::name!("granary"),
+    }];
+    game.cities.get_mut(&second).unwrap().queue.clear();
+    game.board_written();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+    let skirmisher = Item::Unit {
+        unit: crate::name!("skirmisher"),
+    };
+    let slow_turns = game.item_remaining_cost_for_city(0, second, &skirmisher)
+        / game.city_yields(second).production.max(1.0);
+    let cap = f64::from(game.standard_duration(land_eye_keeps_its_queue::LAND_EYE_MAX_STANDARD));
+    assert!(
+        slow_turns > cap,
+        "fixture: baby city Skirmisher ({slow_turns:.1}t) exceeds cap ({cap:.1}t)"
+    );
+
+    let mut live = AdvancedAi::new();
+    live.enable_live_bridge_universe();
+    let mut live_g = game.clone();
+    live.reserve_idle_land_recon(&mut live_g, 0, &plan);
+    assert!(
+        live_g.cities[&second].queue.is_empty(),
+        "live planning seat refuses to lock a slow baby city on a {slow_turns:.1}-turn Skirmisher"
+    );
+
+    let mut frozen = live.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game.clone();
+    frozen.reserve_idle_land_recon(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&second].queue.first(),
+        Some(&skirmisher),
+        "frozen rival chair preserves uncapped pre-fix idle land recon"
+    );
+
+    let mut fast_g = game;
+    fast_g.cities.get_mut(&capital).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut fast_g.observed_city_yield_adjustments).insert(
+        capital,
+        crate::rules::Yields {
+            production: 30.0,
+            ..Default::default()
+        },
+    );
+    fast_g.board_written();
+    live.reserve_idle_land_recon(&mut fast_g, 0, &plan);
+    assert_eq!(
+        fast_g.cities[&capital].queue.first(),
+        Some(&skirmisher),
+        "a fast idle city within LAND_EYE_MAX_STANDARD still reserves the Skirmisher"
+    );
+}
+
 /// Three mutually adjacent land tiles with nothing on them, and a unit with
 /// movement to spare, so a whole loop fits inside one turn.
 fn hex_triangle(game: &crate::game::Game) -> Option<[(i32, i32); 3]> {
@@ -18005,6 +18079,7 @@ fn deal_board() -> Game {
             .unwrap();
         game.found_city_for(pid, game.units[&settler].pos, None);
         game.players[pid].gold = 500.0;
+        game.players[pid].gold_per_turn = 10.0;
         game.players[pid].diplomatic_favor = 100.0;
         game.players[pid]
             .civics
@@ -18065,7 +18140,6 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
-            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },
@@ -18383,6 +18457,7 @@ fn a_live_early_settler_returns_home_after_it_is_pushed_too_far() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    live.disable_settler_turns_home_at_once();
     live.remember_early_settler_home(&game, 0, settler);
     game.relocate(settler, far);
     live.settler_targets.insert(settler, remote_target);

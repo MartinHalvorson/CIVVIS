@@ -1308,7 +1308,7 @@ async function refreshSaves() {
         `<span>Turn ${save.turn}${save.civ ? ` · ${escapeAttr(save.civ)}` : ""}` +
         `${save.difficulty ? ` · ${titleCase(save.difficulty)}` : ""}</span></div>` +
         `<button onclick='loadSave(${JSON.stringify(save.name)})'>Load</button></div>`).join("")
-    : `<div class="empty-state">No saves yet. Start a game; each completed turn is saved automatically.</div>`;
+    : `<div class="empty-state">No saves yet. In a game you play, each turn you end is saved here by itself.</div>`;
 }
 async function loadSave(name) {
   try {
@@ -7493,14 +7493,68 @@ function turnsLeftWords(ends) {
   const turns = Math.max(0, ends - state.turn);
   return `${turns} turn${turns === 1 ? "" : "s"} left`;
 }
+// One more than half: at exactly half the target has held out
+// (src/game/emergencies.rs, `emergency_outcome`).
+function religiousTurnsNeeded(emergency) { return Math.floor((emergency.ends - emergency.started) / 2) + 1; }
+// When the members of an Emergency win. One still to be voted on has no end yet.
+function emergencyGoal(emergency) {
+  const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
+  const city = (state.cities || []).find(each => each.id === emergency.city)?.name;
+  if (emergency.kind === "religious") {
+    const turns = emergency.ends ? `${religiousTurnsNeeded(emergency)} turns in all` : "more than half of the time";
+    return `once ${city || "the Holy City"} has spent ${turns} without ` +
+      `${emergency.religion ? titleCase(emergency.religion) : "the new faith"} as its religion`;
+  }
+  const capital = emergency.kind === "nuclear" || emergency.kind === "betrayal";
+  return `if ${target} loses ${capital ? `its Capital${city ? `, ${city},` : ""}` : city || "the city it took"} in time`;
+}
 function emergencyRow(emergency, seat) {
   const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
-  const progress = (emergency.kind === "religious"
-    ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
-    (emergency.members?.includes(seat)
-      ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
-  return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
-    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div>`;
+  const religious = emergency.kind === "religious", member = emergency.members?.includes(seat);
+  const progress = (religious ? ` · ${emergency.turns_held || 0} of ${religiousTurnsNeeded(emergency)} turns done` : "") +
+    (member ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
+  // Canada's ability doubles what a member earns, not what a target does.
+  const words = `Its members win ${emergencyGoal(emergency)}.` + (member
+    ? ` Score 1 a turn for each ${religious ? "religious unit in that city's land"
+      : `military unit in ${target}'s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
+      ` If they win, any score above 0 earns ${state.players[seat]?.civ === "Canada" ? 200 : 100} Favor.`
+    : seat === emergency.target ? ` If they do not, ${SPEC ? `${target} earns` : "you earn"} 200 Favor.` : "");
+  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span>` +
+    `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div><div class="action-sub">${escapeAttr(words)}</div>`;
+}
+// What calling a Special Session for a request leads to.
+function sessionWords(request) {
+  const vote = "The World Congress votes on it next turn.";
+  if (String(request.kind).startsWith("send_")) return `${vote} Those who vote for it compete to send you Gold.`;
+  const target = state.players[request.target]?.civ || `player ${request.target}`;
+  return `${vote} Those who vote for it ${request.kind === "religious" ? "" : `go to war with ${target} and `}win ${emergencyGoal(request)}.`;
+}
+// What each World Congress competition counts, and the Diplomatic Victory
+// points of first place (src/game/city/competitions.rs, `NATIVE_COMPETITIONS`).
+const COMPETITION_SCORES = {
+  EMERGENCY_WORLDS_FAIR: ["1 for each Great Person point earned", 1],
+  EMERGENCY_WORLD_GAMES: ["50 for each Train Athletes project, and each turn 1 for every Stadium and Aquatics Center", 1],
+  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter's; 100 for each power plant decommissioned", 2],
+  EMERGENCY_SPACE_STATION: ["30 for each Train Astronauts project, and each turn 5 for every Spaceport and 1 for every Campus", 1],
+  EMERGENCY_SEND_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked, or more CO₂ than average, costs points", 2],
+  EMERGENCY_SEND_MILITARY_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked costs points", 2],
+};
+function competitionWords(kind) {
+  const [scores, points] = COMPETITION_SCORES[kind] || [];
+  return scores ? `Score: ${scores}. First place earns ${points} Diplomatic Victory Point${points === 1 ? "" : "s"}.` : "";
+}
+// What a vote for a Special Session's request, or for a competition, commits
+// the voter to if it passes. `request` is absent for a competition.
+function supportWords(id, request) {
+  const passes = "It goes ahead if this side wins";
+  if (request && request.target === state.player) return `${passes}.`;
+  if (!request || request.kind.startsWith("send_")) {
+    const kind = request ? `EMERGENCY_${request.kind.toUpperCase()}` : id.replace("competition:", "");
+    return `${passes}, and you take part. ${competitionWords(kind)}`.trim();
+  }
+  const target = state.players[request.target]?.civ || `player ${request.target}`;
+  return request.kind === "religious" ? `${passes}, and you take part. You win ${emergencyGoal(request)}.`
+    : `${passes}. You then go to war with ${target}, unless a peace treaty holds, and win ${emergencyGoal(request)}.`;
 }
 function competitionRow(running, seat) {
   const scores = running.scores || {};
@@ -7511,10 +7565,12 @@ function competitionRow(running, seat) {
       : `${seatOwn(seat)} score ${compactStat(scores[seat] || 0)}`;
   const ahead = best > 0 && Number(leader) !== seat
     ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+  const words = running.target === seat || (running.members?.length && !running.members.includes(seat))
+    ? "" : competitionWords(running.kind);
   const asker = Number.isInteger(running.target) && running.target !== seat
     ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
   return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
-    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>`;
+    `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>${words ? `<div class="action-sub">${words}</div>` : ""}`;
 }
 
 // The markup of one entry of the AI strategy log, made once: a turn adds a few

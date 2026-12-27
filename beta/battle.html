@@ -879,7 +879,9 @@
   <script data-battle-os>
   // Windows, Mac: a row of tabs over two panels. The page opens on
   // the visitor's own system (or the one a link names, #windows or #mac),
-  // on Windows when it cannot tell. Arrow keys move along the row.
+  // on Windows when it cannot tell. Arrow keys move along the row. Such a
+  // link, the README has both, also brings the steps into view: they stand
+  // below the Steam mod. Not on a phone, whose own note is at the top.
   (() => {
     const tabs = [...document.querySelectorAll('.bt-os [role="tab"]')];
     const show = (os, focus) => {
@@ -891,9 +893,11 @@
         if (on && focus) tab.focus();
       }
     };
+    const named = () => tabs.map((tab) => tab.dataset.os).find((os) => os === location.hash.slice(1).toLowerCase());
+    const note = document.getElementById("bt-phone");
+    const arrive = () => { if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView(); };
     const guess = () => {
-      const named = location.hash.slice(1).toLowerCase();
-      if (tabs.some((tab) => tab.dataset.os === named)) return named;
+      if (named()) return named();
       const platform = `${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent || ""}`.toLowerCase();
       if (/iphone|ipad|android/.test(platform)) return "windows";
       if (/mac/.test(platform)) return "mac";
@@ -914,12 +918,12 @@
       });
     }
     show(guess(), false);
-    addEventListener("hashchange", () => show(guess(), false));
+    addEventListener("hashchange", () => { show(guess(), false); arrive(); });
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch
     // screen): what can be done from here, and the page to take along.
     const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
     if (/iphone|ipad|ipod|android/i.test(device) || (/mac/i.test(device) && navigator.maxTouchPoints > 1)) {
-      const note = document.getElementById("bt-phone"), send = note.querySelector("button"), words = send.textContent;
+      const send = note.querySelector("button"), words = send.textContent;
       note.hidden = false;
       send.addEventListener("click", async () => {
         const url = location.origin + location.pathname;
@@ -934,6 +938,8 @@
         setTimeout(() => { send.textContent = words; }, 4000);
       });
     }
+    // Last, now that everything above the steps has its height.
+    arrive();
     // Copy the Terminal line.
     for (const button of document.querySelectorAll(".bt-copy")) {
       button.addEventListener("click", async () => {

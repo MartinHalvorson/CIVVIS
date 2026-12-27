@@ -49,6 +49,17 @@
 //! with movement left and so founds before the raider moves. A walk with no
 //! open tile nearer to the site goes to the cautious routine, which calls a
 //! guard or steps back. Off, the walk is as it merged.
+//!
+//! ## `settler-turns-home-at-once`
+//!
+//! Under this third gene the walk starts on the Settler's first turn and not
+//! after three: what those turns buy is a longer walk. 600 simulated games of
+//! six seats at Prince with Deity barbarians (2026-12-26), every second seat
+//! of a game under the gene: 0.23 more cities at turn 75 (z 5.2) and 0.25 at
+//! turn 100 (z 4.8), 0.47 points more of the table's score (z 3.6), and the
+//! winner of 323 games against 277 (z 1.9). Barbarians took 0.97 Settlers a
+//! seat against 0.64. A live Civilization VI seat keeps the three turns until
+//! a screen on that field says otherwise.
 
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
@@ -193,7 +204,11 @@ impl AdvancedAi {
         self.settler_home_sites
             .retain(|other, _| g.units.contains_key(other));
         let (began, _) = self.note_settler_walk(g, pid, uid);
-        let patience = g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS).max(1);
+        let at_once = self.settler_turns_home_at_once && !self.plays_as_a_live_seat(g, pid);
+        let patience = match at_once {
+            true => 0,
+            false => g.standard_duration(CLOSE_TO_HOME_STANDARD_TURNS).max(1),
+        };
         if g.turn.saturating_sub(began) < patience {
             return None;
         }

@@ -768,10 +768,26 @@ pub(super) fn apply_observed_city_economy(
             })
             .collect();
         by_id.sort_by_key_shared(|(cid, _)| cid.unwrap_or(u32::MAX));
+        let products = game.game_mode("monopolies");
         for (cid, city) in by_id {
+            if products {
+                if let Some(id) = cid.filter(|id| !game.cities[id].products.is_empty()) {
+                    game.cities.get_mut(&id).unwrap().products.clear();
+                }
+            }
             for work in city.great_works.as_deref().unwrap_or_default() {
                 if !seen.insert(work.kind.clone()) {
                     continue;
+                }
+                if products && work.object == "GREATWORKOBJECT_PRODUCT" {
+                    if let (Some(id), Some(resource)) = (cid, product_resource(&game.rules, work)) {
+                        game.cities
+                            .get_mut(&id)
+                            .unwrap()
+                            .products
+                            .push(resource.to_string());
+                        continue;
+                    }
                 }
                 match great_work_kind(&work.object) {
                     Some(kind) => {
@@ -831,6 +847,9 @@ pub(super) fn apply_observed_city_economy(
     // foundation and wonder plots (specialists, imported separately) and for
     // any plot the mirror lacks. An export older than the field leaves the map
     // empty and everything below exactly as it was.
+    let mut told = Vec::new();
+    // All of them are priced on the board as it stands.
+    let kept = game.query_memo();
     for observed in &state.cities {
         let pos = crate::hex::offset_to_axial(observed.x, observed.y);
         let Some(_cid) = game.city_at(pos) else {
@@ -863,9 +882,7 @@ pub(super) fn apply_observed_city_economy(
             // / 1 Production floor, and the host's own centre figure already
             // sits at or above that floor, so raw + correction = host survives
             // the floor unchanged.
-            let model = game.modeled_tile_yields(pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(pos, delta(host, model));
+            told.push((pos, delta(host, game.modeled_tile_yields(pos))));
         }
         for plot in observed.worked.iter().flatten() {
             let Some(host) = plot.yields.filter(finite) else {
@@ -885,11 +902,11 @@ pub(super) fn apply_observed_city_economy(
             {
                 continue;
             }
-            let model = game.modeled_tile_yields(plot_pos);
-            Arc::make_mut(&mut game.observed_tile_yield_adjustments)
-                .insert(plot_pos, delta(host, model));
+            told.push((plot_pos, delta(host, game.modeled_tile_yields(plot_pos))));
         }
     }
+    drop(kept);
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).extend(told);
 
     // ...and the same correction for every OTHER plot the sweep read, which is
     // the set a Builder, a Settler and the citizen governor are choosing

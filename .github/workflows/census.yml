@@ -86,6 +86,9 @@
 # overran was RECORDED AS "timed out after 1800s" — a baseline entry no other
 # host could ever reproduce.
 #
+# A third job plays whole games in which the engine works every answer it keeps
+# out again, on other maps each night (`tools/self_checks.py` says why).
+#
 # 04:23 UTC, an odd minute for the same reason the rest of this directory uses
 # one: on-the-hour crons get delayed or dropped under GitHub's load.
 
@@ -149,3 +152,25 @@ jobs:
       # twenty-eight compilations.
       - run: cargo build --profile ci --locked --tests
       - run: python3 tools/census_report.py --check --jobs 4 --timeout 5400
+
+  kept-answers:
+    name: Every kept answer is the one the engine would work out now
+    runs-on: ubuntu-latest
+    # Forty Deity games are about twenty minutes on four cores, after the build, and
+    # two hundred games of every kind about as long. Either finding is reported alone.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-kept-answers-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-kept-answers-${{ runner.os }}-
+      - run: cargo build --profile ci --locked --features developer-tools --bin gene_screen --bin civvis
+      - run: python3 tools/self_checks.py --jobs 4
+      - run: python3 tools/self_checks.py --shapes 200 --jobs 4
+        if: ${{ !cancelled() }}

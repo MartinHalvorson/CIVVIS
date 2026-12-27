@@ -465,3 +465,180 @@ fn post_peace_hold_escalates_to_medieval_walls_when_castles_known_army_ready_and
         "once Rifling is known, Steel Urban Defenses supersedes Medieval Walls"
     );
 }
+
+#[test]
+fn post_peace_defender_holds_against_granary_shrine_and_backlog_builder_with_frozen_parity() {
+    let mut g = post_peace_fixture(3, 6, 1);
+    g.peace_treaties.insert((0, 1), 60);
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].techs.insert(crate::name!("astrology"));
+    let cids = g.player_city_ids(0);
+    let cap = cids[0];
+    let cap_housing = g.city_housing(&g.cities[&cap]).ceil() as i32;
+    g.cities.get_mut(&cap).unwrap().pop = cap_housing.max(4);
+    crate::game::install_test_district(&mut g, cap, "holy_site");
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    assert!(g.can_produce(0, cap, &archer));
+    assert!(g.can_produce(0, cap, &granary));
+    g.cities.get_mut(&cap).unwrap().queue = vec![archer.clone()];
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_prophet_race_earns_its_points();
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.post_peace_defender_holds(&g, 0, &archer),
+        "fixture: active post-peace hold protects garrison Archer"
+    );
+
+    let mut live = g.clone();
+    ai.claim_worked_backlog_builder_first(&mut live, 0, &plan);
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    ai.reserve_race_shrine(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&cap].queue.first(),
+        Some(&archer),
+        "peacetime Builder, Granary, and Shrine claims must not evict a post-peace garrison defender"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_bound_granaries(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&cap].queue.first(),
+        Some(&granary),
+        "frozen rival chair preserves pre-fix Granary displacement"
+    );
+}
+
+/// Regression for Series 3 Game 5 (`p4` TouristTrap China t46–48): Culture
+/// Monuments, Domination Monuments, and Industrial Zone producer claims must
+/// spare an active post-peace garrison defender on planning seats while
+/// keeping legacy/frozen rivals bit-identical.
+#[test]
+fn post_peace_defender_holds_against_monuments_and_producer_zone_with_frozen_parity() {
+    let mut g = post_peace_fixture(3, 6, 1);
+    g.players[0].civ = "Gran Colombia".to_string();
+    g.peace_treaties.insert((0, 1), 60);
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    let cids = g.player_city_ids(0);
+    let cap = cids[0];
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    for &cid in &cids {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.buildings.retain(|b| b != "monument");
+        city.production_progress
+            .insert(Game::item_progress_key(&monument), 50.0);
+        city.queue = vec![archer.clone()];
+    }
+    crate::game::install_test_district(&mut g, cap, "industrial_zone");
+    g.board_written();
+
+    let culture_plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut culture_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture_ai.enable_culture_seat_monuments();
+    assert!(culture_ai.post_peace_defender_holds(&g, 0, &archer));
+    assert!(culture_ai
+        .culture_monument_item(&g, 0, cap, &culture_plan)
+        .is_some());
+
+    let mut live_culture = g.clone();
+    culture_ai.claim_culture_monuments(&mut live_culture, 0, &culture_plan);
+    assert_eq!(
+        live_culture.cities[&cap].queue.first(),
+        Some(&archer),
+        "culture-seat-monuments must not overwrite post-peace garrison defender"
+    );
+
+    let mut frozen_culture = culture_ai;
+    frozen_culture.set_rival_rules_frozen();
+    let mut frozen_culture_g = g.clone();
+    frozen_culture.claim_culture_monuments(&mut frozen_culture_g, 0, &culture_plan);
+    assert_eq!(
+        frozen_culture_g.cities[&cap].queue.first(),
+        Some(&monument),
+        "frozen rival preserves pre-fix Culture Monument displacement"
+    );
+
+    let mut dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom_ai.enable_domination_seat_raises_its_culture();
+    assert!(
+        dom_ai
+            .domination_monument_passes(&g, 0, cap, &archer, true)
+            .is_none(),
+        "domination-seat-raises-its-culture must not pass over post-peace garrison defender"
+    );
+    let mut frozen_dom = dom_ai;
+    frozen_dom.set_rival_rules_frozen();
+    assert!(
+        frozen_dom
+            .domination_monument_passes(&g, 0, cap, &archer, true)
+            .is_some(),
+        "frozen rival preserves pre-fix Domination Monument pass"
+    );
+
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    sci_ai.enable_industrial_zone_claims_the_producer_queue();
+    assert!(
+        sci_ai
+            .producer_zone_claim_item(&g, 0, cap, &sci_plan)
+            .is_some(),
+        "fixture: capital wants Workshop as producer zone claim"
+    );
+    let mut live_sci = g.clone();
+    sci_ai.claim_producer_zone(&mut live_sci, 0, &sci_plan);
+    assert_eq!(
+        live_sci.cities[&cap].queue.first(),
+        Some(&archer),
+        "industrial-zone-claims-the-producer-queue must not overwrite post-peace garrison defender"
+    );
+    let mut frozen_sci = sci_ai;
+    frozen_sci.set_rival_rules_frozen();
+    let mut frozen_sci_g = g;
+    frozen_sci.claim_producer_zone(&mut frozen_sci_g, 0, &sci_plan);
+    assert_eq!(
+        frozen_sci_g.cities[&cap].queue.first(),
+        Some(&workshop),
+        "frozen rival preserves pre-fix Workshop displacement"
+    );
+}

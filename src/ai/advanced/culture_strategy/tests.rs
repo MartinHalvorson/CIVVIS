@@ -904,6 +904,7 @@ fn culture_open_borders_hygiene_follows_industrial_thresholds() {
         joint_war_target: None,
         promise: None,
         demand: false,
+        trade: None,
         expires: g.turn + 5,
     };
     let sci_plan = StrategicPlan {

@@ -30,8 +30,11 @@ fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
     for (i, &pos) in positions.iter().chain(positions.iter().rev()).enumerate() {
         let owner = i as i32;
         sorted.insert(pos, owner);
-        indexed.insert(pos, plot(pos, owner));
+        indexed.insert(pos, plot(pos, owner), (owner as u32, 1));
         assert_eq!(indexed.get(&pos).unwrap().o, owner);
+        assert_eq!(indexed.known(&pos).unwrap().written(), (owner as u32, 1));
+        // A scan between two arrivals must not keep the next one out.
+        assert_eq!(indexed.keys().count(), sorted.len());
         assert_eq!(indexed.len(), sorted.len());
     }
     assert!(indexed.layout.slots.len() <= 256 * 128);
@@ -40,6 +43,10 @@ fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
         .values()
         .map(|p| (p.x, p.y, p.o))
         .eq(sorted.iter().map(|(&(x, y), &o)| (x, y, o))));
+    for (pos, known) in indexed.iter() {
+        assert_eq!((known.plot().x, known.plot().y), pos);
+        assert_eq!(known.written().0, sorted[&pos] as u32);
+    }
     for x in -1..=256 {
         for y in -1..=128 {
             let pos = (x, y);
@@ -80,4 +87,48 @@ fn changes_to_a_snapshot_never_change_a_saved_prefix_or_another_board() {
         board.revealed_positions().collect::<Vec<_>>(),
         [(0, 0), (5, 2), (5, 3)]
     );
+}
+
+#[test]
+fn the_ground_of_a_plot_is_named_anew_when_the_plot_changes() {
+    let ground = |index: &PlotIndex| index.known(&(3, 4)).unwrap().ground();
+    let mut index = PlotIndex::default();
+    index.insert((3, 4), plot((3, 4), 0), (1, 0));
+    let grass = Some((crate::name!("grassland"), false));
+    assert_eq!(ground(&index).terrain, grass);
+    assert_eq!(
+        (ground(&index).feature, ground(&index).resource),
+        (None, None)
+    );
+
+    let before = index.clone();
+    let changed = index.get_mut(&(3, 4)).unwrap();
+    changed.t = Some("TERRAIN_PLAINS_HILLS".into());
+    changed.f = Some("FEATURE_FOREST".into());
+    changed.r = Some("RESOURCE_IRON".into());
+    assert_eq!(
+        ground(&index),
+        Ground {
+            terrain: Some((crate::name!("plains"), true)),
+            feature: Some(crate::name!("forest")),
+            resource: Some(crate::name!("iron")),
+        }
+    );
+    assert_eq!(ground(&before).terrain, grass);
+
+    index.insert((3, 4), plot((3, 4), 0), (2, 0));
+    assert_eq!(ground(&index).terrain, grass);
+
+    // A name the vocabulary leaves out, one it does not hold, and none at all.
+    let odd = index.get_mut(&(3, 4)).unwrap();
+    odd.t = Some("TERRAIN_OF_ANOTHER_MOD".into());
+    odd.r = Some("RESOURCE_LEY_LINE".into());
+    let nothing = Ground {
+        terrain: None,
+        feature: None,
+        resource: None,
+    };
+    assert_eq!(ground(&index), nothing);
+    index.get_mut(&(3, 4)).unwrap().t = None;
+    assert_eq!(ground(&index), nothing);
 }

@@ -198,7 +198,7 @@ fn the_urban_development_treaty_slows_a_district_down() {
 #[test]
 fn the_border_treaty_sells_tiles_for_half() {
     let price = sides("border_control_treaty", "0", |g, _| {
-        g.tile_purchase_cost(0, 50.0)
+        g.tile_purchase_cost(0, 2)
     });
     assert_eq!(price, [[0.0, 0.0], [-25.0, 0.0]]);
     // No Culture Bomb with it: the city's land stays as it was.

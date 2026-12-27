@@ -10,6 +10,7 @@ Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function
 UnitCommandTypes = { PARAM_X = "command_x", PARAM_Y = "command_y" }
 UnitOperationTypes = { PARAM_X = "op_x", PARAM_Y = "op_y" }
 UnitOperationResults = { ROUTE_TYPE = "route" }
+OperationResultsTypes = { NO_TARGETS = 15 }
 local commands = {
 	UNITCOMMAND_PRIORITY_TARGET = { Hash = 101 },
 	UNITCOMMAND_PARADROP = { Hash = 102 },
@@ -89,16 +90,27 @@ assert(CivvisQueue.isStrike({ verb = "PRIORITY_TARGET" }))
 
 -- UnitPanel_Expansion2.lua:161. BUILD_ROUTE can also spend a charge
 -- building an ordinary road. Only act on a positive railroad offer.
-local route, strict = "ROUTE_ANCIENT_ROAD", true
+local route, strict, available = "ROUTE_ANCIENT_ROAD", true, true
 UnitManager.CanStartOperation = function(...)
-	local unit, hash, empty, want, loose = ...
+	local unit, hash, empty, visible, results = ...
 	assert(unit == actor and hash == 104 and empty == nil)
-	if select("#", ...) == 4 and want == true then return true, {route = route} end
-	return select("#", ...) == 5 and want == false and loose == false and strict
+	-- On a real Engineer with Steam Power the visibility query returns
+	-- true, nil. Only the availability query reports the actual route.
+	if select("#", ...) == 4 and visible == true then return true, nil end
+	assert(select("#", ...) == 5 and visible == false)
+	if results == OperationResultsTypes.NO_TARGETS then
+		return available, route and {route = route}
+	end
+	return results == false and strict
 end
 UnitManager.RequestOperation = function(...) sent = { n = select("#", ...), ... } end
 issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
+route = nil
+issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
 route = "ROUTE_RAILROAD"
+available = false
+issue("BUILD_RAILROAD", false, "no_railroad_offered", 7, 5)
+available = true
 issue("BUILD_RAILROAD", false, "railroad_position_changed", 6, 5)
 strict = false
 issue("BUILD_RAILROAD", false, "cannot_BUILD_RAILROAD", 7, 5)

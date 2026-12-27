@@ -814,6 +814,25 @@ impl Game {
         self.send_last_prophet();
     }
 
+    /// The Prophet on offer comes to `pid` without points: `EFFECT_GRANT_GREAT_PERSON_CLASS`.
+    /// Of 28 logged Stonehenges the 25 with a named offer brought that Prophet, and the next
+    /// one was offered after.
+    pub(super) fn grant_great_prophet(&mut self, pid: usize) {
+        let offered =
+            (self.current_great_person("prophet")).map(|(id, person)| (id.to_string(), person.era));
+        let mut moment = "MOMENT_GREAT_PERSON_CREATED_GAME_ERA";
+        if let Some((id, era)) = offered {
+            if era < self.world_era {
+                moment = "MOMENT_GREAT_PERSON_CREATED_PAST_ERA";
+            }
+            self.retire_great_person(id, "prophet");
+        }
+        self.receive_great_prophet(pid);
+        self.add_historic_moment(pid, moment);
+        self.dedication_trigger(pid, "great_person", 1);
+        bump(&mut self.players[pid], "great_people");
+    }
+
     fn retire_class_policies(&mut self, kind: &str) {
         for pid in 0..self.players.len() {
             if self.great_person_class_earnable(pid, kind) {
@@ -1981,9 +2000,10 @@ impl Game {
             .or_insert(0) += 1;
         self.add_historic_moment(
             pid,
-            if patronage == Some("faith") && missing > cost / 2.0 {
+            // Half of the points or more were bought (`60a298`).
+            if patronage == Some("faith") && missing >= cost / 2.0 {
                 "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_FAITH_OVER_HALF"
-            } else if patronage == Some("gold") && missing > cost / 2.0 {
+            } else if patronage == Some("gold") && missing >= cost / 2.0 {
                 "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_GOLD_OVER_HALF"
             } else if spec.era < self.world_era {
                 "MOMENT_GREAT_PERSON_CREATED_PAST_ERA"

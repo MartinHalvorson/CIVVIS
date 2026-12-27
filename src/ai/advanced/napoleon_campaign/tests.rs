@@ -420,6 +420,47 @@ fn a_threat_the_garrison_outweighs_is_met_not_fled() {
 }
 
 #[test]
+fn a_front_we_can_hold_does_not_hide_another_city_in_danger() {
+    let (mut g, guarded, exposed) = board(14);
+    g.mirror_set_city_owner(exposed, 0);
+    g.at_war.insert((0, 1));
+    // The hit to the first city puts it at the top of the raw assessment.
+    // Its relief force already outmatches the attackers, unlike the second.
+    let home = g.cities[&guarded].pos;
+    let ring: Vec<_> = g.nbrs(home).into_iter().collect();
+    for &at in &ring[..2] {
+        g.spawn_unit("knight", 0, at);
+    }
+    for &at in &ring[2..4] {
+        g.spawn_unit("swordsman", 1, at);
+    }
+    g.cities.get_mut(&guarded).unwrap().hp = 30;
+    g.cities.get_mut(&guarded).unwrap().last_attacked = g.turn;
+    let at = g.nbrs(g.cities[&exposed].pos).into_iter().next().unwrap();
+    let raider = g.spawn_unit("warrior", 1, at);
+    std::sync::Arc::make_mut(&mut g.observed_city_strength)
+        .extend([(guarded, 15.0), (exposed, 18.0)]);
+
+    let mut ai = with(AdvancedAi::enable_napoleon_marches_to_meet_it);
+    assert!(ai.napoleon_meets_the_threat(&g, 0, guarded));
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, exposed));
+    assert_eq!(ai.threatened_city(&g, 0), Some(guarded));
+    assert_eq!(
+        AdvancedAi::new().planned_threatened_city(&g, 0),
+        Some(guarded)
+    );
+    assert_eq!(ai.planned_threatened_city(&g, 0), Some(exposed));
+
+    ai.enable_napoleon_cool_head();
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.planned_threatened_city(&g, 0), Some(exposed));
+    g.remove_unit(raider);
+    g.turn += 1;
+    ai.napoleon_read_the_threat(&g, 0);
+    assert_eq!(ai.planned_threatened_city(&g, 0), None);
+}
+
+#[test]
 fn the_field_is_what_is_in_sight_and_near() {
     let (mut g, ours, _) = board(14);
     let home = g.cities[&ours].pos;
@@ -574,4 +615,49 @@ fn victory_planning_avoids_outmatched_field_battles_without_blocking_siege_salli
         .napoleon_lent(&outmatched_field, &mut legacy_w)
         .is_empty());
     assert_eq!(legacy_w, own);
+}
+
+#[test]
+fn a_land_raider_cannot_disarm_the_alarm_about_a_fleet() {
+    let (mut g, city, _) = board(14);
+    g.at_war.insert((0, 1));
+    let home = g.cities[&city].pos;
+    let ring = g.nbrs(home);
+    g.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    g.spawn_unit("swordsman", 0, ring[1]);
+    let ai = with(AdvancedAi::enable_napoleon_marches_to_meet_it);
+    let galley = g.spawn_test_unit("galley", 1, ring[0]);
+    assert!(g.attack_reach(galley).contains(&home));
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.spawn_unit("scout", 1, ring[2]);
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(galley);
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
+}
+
+#[test]
+fn the_ship_must_be_able_to_strike_this_city() {
+    let (mut g, city, _) = board(14);
+    g.at_war.insert((0, 1));
+    let home = g.cities[&city].pos;
+    let ring = g.nbrs(home);
+    let lake = g
+        .nbrs(ring[0])
+        .into_iter()
+        .find(|p| g.wdist(home, *p) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&lake).unwrap().terrain = crate::name!("coast");
+    g.spawn_unit("swordsman", 0, ring[0]);
+    g.spawn_unit("scout", 1, ring[1]);
+    let ai = with(AdvancedAi::enable_napoleon_marches_to_meet_it);
+    let galley = g.spawn_test_unit("galley", 1, lake);
+    assert!(!g.attack_reach(galley).contains(&home));
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(galley);
+    let frigate = g.spawn_test_unit("frigate", 1, lake);
+    assert!(g.attack_reach(frigate).contains(&home));
+    assert!(!ai.napoleon_meets_the_threat(&g, 0, city));
+    g.remove_unit(frigate);
+    g.spawn_test_unit("frigate", 0, lake);
+    assert!(ai.napoleon_meets_the_threat(&g, 0, city));
 }

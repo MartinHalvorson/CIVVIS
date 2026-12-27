@@ -459,6 +459,19 @@ To run the whole suite yourself all the same (GitHub is down, or the change
 is to the build itself):
 
 ```bash
+python3 tools/harness_share.py --only src
+```
+
+That is every test of the library, built with the light settings `--changed`
+uses. From nothing the build took 674 s of processor time on
+`mbp-m5-pro-64`, where a plain `cargo test --profile ci --lib` took 1,853
+(2026-12-27, the same tree). All 11,673 tests passed with either, and running
+them took 291 s. Builds are the largest load on a shared fleet Mac: games and
+self-play wait while they run.
+
+To test the binaries as well, or a build at the optimisation the release has:
+
+```bash
 CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
@@ -946,6 +959,12 @@ measured once: a push that leaves the pull request's engine change as it was
 passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
 not measured. `tools/engine_change.py` decides both, and says how to have a
 change measured again.
+
+`wasm-qualify`, which only a change near the engine's boundary gets (the
+workflow lists the files), lets drafts off in the same way: marking the pull
+request ready starts it and `ship` waits for it. To have a draft built, run
+`gh workflow run wasm-qualify.yml --ref <its branch>`, or begin its title with
+`Experiment`.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which

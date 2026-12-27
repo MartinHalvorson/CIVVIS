@@ -12,8 +12,11 @@ reasons every seat gives (`--journal`).
 
 The games are drawn at random, the same ones for the same `--seed`: two to six
 players, small and large maps, short and long games, strong and weak rivals,
-random genes and the live list. A mistake in a rare branch shows only in a game
-that gets there, so draw wide rather than long.
+random genes and the live list. One game in ten is against the field the Deity
+screens play (`deity_gene_screen.py --profile rhai-5-live-whole`): five rivals
+that carry a mod's rules and keep the live game's habits, which no other game
+seats. A mistake in a rare branch shows only in a game that gets there, so draw
+wide rather than long.
 
 Build OLD from the commit right before the change. Built from an older `main`,
 it differs by whatever `main` changed since.
@@ -51,6 +54,13 @@ from pathlib import Path
 from typing import NamedTuple
 
 from compare_deciders import LIVE_GENES, around_the_difference
+from deity_gene_screen import PROFILES
+
+#: The field of the Deity screens, as their profile has it today: what the
+#: rivals are, which mod's rules they carry as modifier bundles, and the live
+#: habits they were calibrated to. Until 2026-12-26 no game here seated such a
+#: rival, and a build whose engine ignored every bundle passed.
+THE_DEITY_FIELD = PROFILES["rhai-5-live-whole"].gene_screen_args
 
 #: What differs between two runs of one build, or two builds of one program:
 #: the clocks, the build's own name, and how often a cache answered.
@@ -131,11 +141,27 @@ def one_game(draw: random.Random) -> list[str]:
         options["--p-on"] = draw.choice((0.25, 0.75))
     if draw.random() < 0.45:
         options["--live-genome"] = LIVE_GENES
-    options |= draw.choices(
+    rivals = draw.choices(
         ({}, {"--rivals": "firaxis-faithful", "--difficulty": "deity", "--handicap": "rivals"},
-         {"--rivals": "oldguard"}, {"--victory-mask": "rotate:2"}),
-        weights=(40, 35, 15, 10))[0]
-    return ["--quiet", *(str(word) for option in options.items() for word in option)]
+         {"--rivals": "oldguard"}, {"--victory-mask": "rotate:2"}, None),
+        weights=(35, 30, 15, 10, 10))[0]
+    field = []
+    if rivals is None:
+        # The screens' five rivals and a sixth seat, on this game's map, for
+        # this game's length and with this game's draw of rules.
+        field = the_deity_field()
+        options["--players"] = 6
+    else:
+        options |= rivals
+    return ["--quiet", *(str(word) for option in options.items() for word in option), *field]
+
+
+def the_deity_field() -> list[str]:
+    """What the Deity screens' profile passes, without how long its games are."""
+    words = list(THE_DEITY_FIELD)
+    at = words.index("--turns")
+    del words[at:at + 2]
+    return words
 
 
 class Played(NamedTuple):

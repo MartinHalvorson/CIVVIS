@@ -168,7 +168,7 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("dromon", "quadrireme", "units", open, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "ocean", ocean, [10.0, 10.0, 10.0, 0.0]),
     ("u_boat", "submarine", "coastal water", coastal_water, [0.0; 4]),
-    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [6.0; 4]),
+    ("carolean", "pike_and_shot", "2.5 Movement left", some_movement, [7.5; 4]),
     ("carolean", "pike_and_shot", "none left", open, [0.0; 4]),
     ("carolean", "pike_and_shot", "dug in", dug_in, [9.0; 4]),
     ("carolean", "pike_and_shot", "dug in after a step", dug_in_after_a_step, [0.0; 4]),
@@ -892,10 +892,15 @@ fn a_wounded_samurai_fights_as_a_whole_one() {
     };
     assert_eq!(attack("samurai", 100, None), (48.0, 48.0));
     assert_eq!(attack("samurai", 40, None), (48.0, 48.0));
-    assert_eq!(attack("man_at_arms", 40, None), (39.0, 39.0));
+    let wounds = crate::game::wounded_penalty(40);
+    assert_eq!(
+        attack("man_at_arms", 40, None),
+        (45.0 - wounds, 45.0 - wounds)
+    );
     // National Identity halves the penalty, and there is none to halve.
     let card = Some("national_identity");
-    assert_eq!(attack("man_at_arms", 40, card), (42.0, 42.0));
+    let half = 45.0 - wounds / 2.0;
+    assert_eq!(attack("man_at_arms", 40, card), (half, half));
     assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
 }
 
@@ -998,6 +1003,9 @@ fn cossacks_and_voi_chien_may_move_after_they_attack() {
 fn a_mamluk_heals_whatever_it_did() {
     for (kind, heals) in [("mamluk", true), ("knight", false)] {
         let mut game = board();
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("iron"), 1.0);
         let ours = game.spawn_test_unit(kind, 0, OURS);
         let unit = game.units.get_mut(&ours).unwrap();
         unit.hp = 50;
@@ -1006,6 +1014,29 @@ fn a_mamluk_heals_whatever_it_did() {
         unit.attacks_left = 0;
         game.begin_turn(0);
         assert_eq!(game.units[&ours].hp > 50, heals, "{kind}");
+    }
+}
+
+#[test]
+fn a_mamluk_still_needs_iron_to_heal() {
+    // Two Mamluks on a Gathering Storm board stayed wounded at zero Iron.
+    // One shared Iron restored both, even the one that moved.
+    let mut game = board();
+    let iron = crate::name!("iron");
+    let resting = game.spawn_test_unit("mamluk", 0, OURS);
+    let moving = game.spawn_test_unit("mamluk", 0, BESIDE);
+    game.units.get_mut(&resting).unwrap().hp = 35;
+    game.units.get_mut(&moving).unwrap().hp = 58;
+    for stock in [0.0, 1.0] {
+        game.players[0].strategic_resources.insert(iron, stock);
+        game.units.get_mut(&resting).unwrap().acted = false;
+        let unit = game.units.get_mut(&moving).unwrap();
+        unit.acted = true;
+        unit.moved = true;
+        game.begin_turn(0);
+        assert_eq!(game.units[&resting].hp > 35, stock > 0.0);
+        assert_eq!(game.units[&moving].hp > 58, stock > 0.0);
+        assert_eq!(game.strategic_stockpile(0, iron), stock);
     }
 }
 

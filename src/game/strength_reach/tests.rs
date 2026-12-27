@@ -456,7 +456,8 @@ fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
 /// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice")
 #[test]
 fn only_an_aircraft_pays_for_its_wounds_twice() {
-    for (kind, lost) in [("bomber", 3.0), ("fighter", 3.0), ("archer", 1.5)] {
+    let wounds = crate::game::wounded_penalty(85);
+    for (kind, times) in [("bomber", 2.0), ("fighter", 2.0), ("archer", 1.0)] {
         let mut game = board();
         let shooter = game.spawn_test_unit(kind, 0, OURS);
         let foe = game.spawn_test_unit("warrior", 1, THEIRS);
@@ -470,7 +471,7 @@ fn only_an_aircraft_pays_for_its_wounds_twice() {
         let wounded = read(&game);
         assert_eq!(
             [whole[0] - wounded[0], whole[1] - wounded[1]],
-            [lost; 2],
+            [times * wounds; 2],
             "{kind}"
         );
     }

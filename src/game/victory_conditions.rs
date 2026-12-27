@@ -478,9 +478,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
         assert!(game.is_at_war(first, second), "{first} and {second} at war");
         assert!(game.wars.contains_key(&(first, second)), "war is on record");
         assert!(game.peace_available_at(first, second).is_some());
-        assert!(game
-            .apply(first, &Action::MakePeace { player: second })
-            .is_err());
+        assert!(game.apply(first, &Action::offer_peace(second)).is_err());
     }
     assert!(!game.are_friends(0, 1));
     assert!(!game.are_allied(1, 2));
@@ -1913,10 +1911,13 @@ fn loyalty_states_apply_stock_yield_and_growth_bands() {
     for (loyalty, yields, growth) in [
         (100.0, 1.0, 1.0),
         (76.0, 1.0, 1.0),
+        (75.9, 0.75, 0.75),
         (75.0, 0.75, 0.75),
         (51.0, 0.75, 0.75),
+        (50.1, 0.50, 0.25),
         (50.0, 0.50, 0.25),
         (26.0, 0.50, 0.25),
+        (25.5, 0.0, 0.0),
         (25.0, 0.0, 0.0),
         (0.0, 0.0, 0.0),
     ] {
@@ -2124,6 +2125,7 @@ fn razing_removes_the_city_and_triples_capture_grievances() {
 #[test]
 fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     let mut g = game_with_capitals(3, 423, 300);
+    introduce_everyone(&mut g);
     let position = g
         .map
         .tiles
@@ -2169,6 +2171,7 @@ fn a_captured_city_starts_at_half_loyalty_and_grows_while_occupied() {
         "a low-Loyalty city is reset up"
     );
     g.cities.get_mut(&city).unwrap().loyalty = 90.0;
+    g.at_war.insert(pair(0, 1));
     g.capture_city(city, 0);
     assert_eq!(g.cities[&city].loyalty, 50.0, "and a loyal one down");
 
@@ -2317,39 +2320,111 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
 
 #[test]
 fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
-    let mut g = game_with_capitals(5, 4_242, 300);
+    let mut g = game_with_capitals(7, 4_242, 300);
+    introduce_everyone(&mut g);
+    // Player 6 knows the fallen leader and not the conqueror.
+    g.players[0].met.remove(&6);
+    g.players[6].met.remove(&0);
     let city = g.player_city_ids(1)[0];
-    // Player 3 fights the fallen leader too, and player 4 has denounced it.
+    // Player 3 fights the fallen leader too, player 4 has denounced it, and it has
+    // denounced player 5.
     g.at_war.insert(pair(1, 3));
     g.players[4].denounced_until.insert(1, g.turn + 20);
+    g.players[1].denounced_until.insert(5, g.turn + 20);
     let worth = |g: &Game, observer: usize| {
-        g.players[observer]
-            .grievances
-            .get(&0)
-            .copied()
-            .unwrap_or(0.0)
+        let held = g.players[observer].grievances.get(&0);
+        held.copied().unwrap_or(0.0)
     };
     let mut razed = g.clone();
+    // A Golden Age War asks half for a city, and its last one the same as any war's.
+    let mut golden = g.clone();
+    golden.at_war.insert(pair(0, 1));
+    golden.open_war_front(
+        0,
+        1,
+        WarDeclaration {
+            conflict: 1,
+            declarer: 0,
+            target: 1,
+            declared_front: true,
+            casus_belli: Some("golden_age_war".to_string()),
+            joint_war_until: None,
+        },
+    );
 
-    g.capture_city(city, 0);
-    let charge = g.city_capture_base_grievances(city);
-    assert!(charge > 0.0 && charge <= 50.0);
-    g.do_keep_city(0, city).unwrap();
-    assert!(!g.players[1].alive);
-    for (observer, share) in [(2, 1.0), (3, 0.6), (4, 0.8)] {
-        assert!(
-            (worth(&g, observer) - 2.0 * charge * share).abs() < 1e-9,
-            "observer {observer}"
-        );
+    // `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER` 200 of a Surprise War's 75, with a fifth
+    // off for a denunciation and nothing off for a war of one's own.
+    for g in [&mut g, &mut golden] {
+        g.capture_city(city, 0);
+        let whole = g.city_taking_grievances(city, 75.0) * 2.0;
+        assert!(whole > 0.0 && whole <= 150.0);
+        g.do_keep_city(0, city).unwrap();
+        assert!(!g.players[1].alive);
+        let less = whole - (whole * 0.2).floor();
+        for (observer, charge) in [(2, whole), (3, whole), (4, less), (5, less), (6, 0.0)] {
+            assert_eq!(worth(g, observer), charge, "observer {observer}");
+        }
     }
 
-    // Razing costs three times the city's worth and is not doubled.
+    // Razing costs three times a Formal War's price with everybody, and is not doubled.
     razed.cities.get_mut(&city).unwrap().is_capital = false;
     razed.capture_city(city, 0);
-    let charge = razed.city_capture_base_grievances(city);
+    let charge = razed.city_taking_grievances(city, 150.0);
     razed.do_raze_city(0, city).unwrap();
     assert!(!razed.players[1].alive);
-    assert!((worth(&razed, 2) - 3.0 * charge).abs() < 1e-9);
+    for observer in 2..6 {
+        assert_eq!(worth(&razed, observer), charge, "observer {observer}");
+    }
+    assert_eq!(worth(&razed, 6), 0.0);
+}
+
+/// `91940c` passes over the one who signed for the war on the fallen leader.
+#[test]
+fn a_joint_war_partner_does_not_mind_the_last_city() {
+    let mut g = game_with_capitals(4, 4_242, 300);
+    introduce_everyone(&mut g);
+    for ally in [0, 2] {
+        g.at_war.insert(pair(1, ally));
+        g.open_war_front(
+            ally,
+            1,
+            WarDeclaration {
+                conflict: 1,
+                declarer: 0,
+                target: 1,
+                declared_front: ally == 0,
+                casus_belli: Some("joint_war".to_string()),
+                joint_war_until: Some(g.turn + 20),
+            },
+        );
+    }
+    let city = g.player_city_ids(1)[0];
+    g.capture_city(city, 0);
+    g.do_keep_city(0, city).unwrap();
+    assert!(!g.players[1].alive);
+    assert_eq!(g.players[2].grievances.get(&0), None);
+    assert!(g.players[3].grievances[&0] > 0.0);
+}
+
+/// 50 for keeping a city-state's city, with whoever knew it; `WARMONGER_RAZE_PENALTY_PERCENT`
+/// 200 of that for razing it, with whoever knows the one who did (`919c18`).
+#[test]
+fn a_finished_city_state_is_charged_by_what_became_of_it() {
+    let mut kept = game_with_capitals(4, 4_242, 300);
+    kept.players[1].is_minor = true;
+    for (one, other) in [(0, 1), (0, 2), (1, 3)] {
+        kept.record_contact(one, other);
+    }
+    let city = kept.player_city_ids(1)[0];
+    let held = |g: &Game, observer: usize| g.players[observer].grievances.get(&0).copied();
+    let mut razed = kept.clone();
+    kept.capture_city(city, 0);
+    kept.do_keep_city(0, city).unwrap();
+    assert_eq!((held(&kept, 2), held(&kept, 3)), (None, Some(50.0)));
+    razed.cities.get_mut(&city).unwrap().is_capital = false;
+    razed.capture_city(city, 0);
+    razed.do_raze_city(0, city).unwrap();
+    assert_eq!((held(&razed, 2), held(&razed, 3)), (Some(100.0), None));
 }
 
 #[test]
@@ -2517,7 +2592,8 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     g.record_contact(1, minor);
     let city = g.player_city_ids(minor)[0];
     g.capture_city(city, 0);
-    assert!(!g
+    // Only a major's original Capital is safe from the torch.
+    assert!(g
         .pending_city_capture_actions(0)
         .contains(&Action::RazeCity { city }));
     g.do_keep_city(0, city).unwrap();
@@ -2998,7 +3074,10 @@ fn diplomacy_requires_twenty_victory_points() {
     g.world_era = 5;
     g.turn = 30;
     g.process_congress();
-    assert!(g.congress.is_some(), "the session remains open for voting");
+    let session = g.congress.as_mut();
+    let session = session.expect("the session remains open for voting");
+    // A silent civilization votes too, and could win a point on another resolution.
+    session.resolutions.retain(|one| one.id == "world_leader");
     let score_before = g.players[0].era_score;
     g.do_congress_vote(0, "world_leader", "A:0", 1).unwrap();
     g.turn = 35;
@@ -3070,7 +3149,8 @@ fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
         g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
         g.turn = 35;
         g.process_congress();
-        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        // Player 1 said nothing, so it voted A on itself: right in the second case.
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 8 });
         g.players[0].diplomatic_favor
     };
     // The second vote cost 10. Only the card and only the loss pay any back.
@@ -3357,7 +3437,9 @@ fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
         });
         assert!(g.do_congress_vote(0, "sovereignty", "B:0", 1).is_err());
         let side = if era % 2 == 0 { "A" } else { "B" };
-        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 1)
+        // More than the others' silent votes for A.
+        g.players[0].diplomatic_favor = 1_000.0;
+        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 5)
             .unwrap();
         g.turn += 1;
         g.resolve_congress();
@@ -4741,7 +4823,6 @@ fn every_game_holds_its_competitions_and_a_mirror_leaves_them_to_the_host() {
         .collect();
     for pid in 0..game.players.len() {
         game.score_great_person_point_competition(pid, 100.0);
-        game.score_favor_competition(pid, 100.0);
         game.score_competition_holdings(pid);
     }
     assert!(
@@ -4773,8 +4854,8 @@ fn the_climate_accords_score_co2_under_the_biggest_polluter() {
     assert!(members.len() >= 3, "the fixture seats three majors");
     let (polluter, light, clean) = (members[0], members[1], members[2]);
 
-    game.players[polluter].co2_this_turn = 50.0;
-    game.players[light].co2_this_turn = 7.0;
+    game.players[polluter].co2_this_turn = 50.0 * Game::CO2_PER_POINT;
+    game.players[light].co2_this_turn = 7.0 * Game::CO2_PER_POINT;
     game.open_competition("EMERGENCY_CLIMATE_ACCORDS", BTreeSet::new());
 
     for _ in 0..2 {
@@ -4867,13 +4948,6 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
     city.districts.insert(crate::name!("industrial_zone"), pos);
     city.buildings.push(crate::name!("coal_power_plant"));
 
-    // No Sweden on this board, so the Nobel Peace Prize does not exist and the
-    // Industrial era has nothing else to offer.
-    for player in game.players.iter_mut() {
-        if player.civ == "Sweden" {
-            player.civ = "Rome".to_string();
-        }
-    }
     let on_offer = |game: &Game| -> Vec<&str> {
         let offered = game.competitions_on_offer();
         offered.iter().map(|competition| competition.kind).collect()
@@ -4930,92 +5004,26 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
     assert_eq!(on_offer(&game).len(), 2);
 }
 
-/// The seventh competition: Sweden's Nobel Peace Prize, scored from Favor.
-///
-/// ★★★★★ THE LAST DIPLOMATIC VICTORY POINT SOURCE GATHERING STORM HAS.
-/// `EmergencyRewards` gives a `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` to four
-/// competitions — the World's Fair, the World Games, the International Space
-/// Station and **the Nobel Peace Prize** — and the aid requests and the Climate
-/// Accords take the other two modifiers. Peace is the only Nobel that pays a
-/// point: Literature's first place takes cheaper Rock Bands and Physics' a
-/// technology boost, so neither belongs in this table at all.
-///
-/// Two shipped rules decide when it can run, and both are read off the install
-/// rather than chosen here:
-///
-/// - `NOBEL_PRIZE_TARGET_REQUIREMENTS` requires the game era to be at least
-///   `ERA_INDUSTRIAL`, which is the earliest era any scored competition opens
-///   in; and
-/// - the same set requires `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT`
-///   for `TRAIT_CIVILIZATION_NOBEL_PRIZE`, which `CivilizationTraits` gives to
-///   `CIVILIZATION_SWEDEN` and to nothing else. **A game without Sweden in it
-///   never sees a Nobel prize.** That makes this the rarest of the seven rather
-///   than a route every empire has, and it is the shipped rule; loosening it so
-///   the lane completes more often would be inventing one.
-///
-/// `NOBEL_PRIZE_PEACE_SCORE_FROM_FAVOR` is `FromFavor="true" ScoreAmount="1"`,
-/// described "Generating [ICON_Favor] Diplomatic Favor" — the same "Generating
-/// … Per Turn" cadence the World's Fair uses, so it counts the favor an empire
-/// *generates*, which is what `process_diplomacy` computes each turn. It is not
-/// the balance, and a congress refund, a trade or an emergency award is not
-/// favor the empire generated.
+/// The game never calls a Nobel Prize, not even with Sweden in it: 92 logged games had
+/// Sweden, and none of the 60 competitions they name is one. So the Industrial era has
+/// no competition at all.
 #[test]
-fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates() {
+fn sweden_brings_no_nobel_prize_to_the_congress() {
     let mut game = game_with_capitals(3, 64_000, 400);
     game.native_competitions = true;
-    game.world_era = 4;
-    for player in game.players.iter_mut() {
-        if player.civ == "Sweden" {
-            player.civ = "Rome".to_string();
-        }
-    }
-
-    assert!(
-        game.competitions_on_offer().is_empty(),
-        "no Sweden, no Nobel prize: the emergency requires \
-         TRAIT_CIVILIZATION_NOBEL_PRIZE to be in the game at all"
-    );
-
+    let offered = |game: &mut Game, era: usize| -> Vec<&str> {
+        game.world_era = era;
+        let offered = game.competitions_on_offer();
+        offered.iter().map(|spec| spec.kind).collect()
+    };
+    let eras = |game: &mut Game| (0..9).map(|era| offered(game, era)).collect::<Vec<_>>();
+    game.players[1].civ = "Rome".to_string();
+    let without = eras(&mut game);
     game.players[1].civ = "Sweden".to_string();
-    assert!(
-        game.has_ability(1, "nobelinstitution"),
-        "Sweden carries the Nobel Institution in civs.json"
-    );
-    game.world_era = 3;
-    assert!(
-        game.competitions_on_offer().is_empty(),
-        "and not before the Industrial era, whoever is playing"
-    );
-
-    game.world_era = 4;
-    let kind = "EMERGENCY_NOBEL_PRIZE_PEACE";
-    let offered = game.competitions_on_offer();
-    assert!(offered.len() == 1 && offered[0].kind == kind);
-    game.open_competition(kind, BTreeSet::new());
-
-    // Favor generated scores; the class of every other source does not.
-    game.score_favor_competition(0, 7.0);
-    game.score_great_person_point_competition(0, 30.0);
-    assert_eq!(
-        game.competition.as_ref().unwrap().scores[&0],
-        7.0,
-        "Peace counts Favor, and Great Person Points score the World's Fair"
-    );
-
-    let dvp = game.players[0].dvp;
-    let favor = game.players[0].diplomatic_favor;
-    game.turn = game.competition.as_ref().unwrap().ends;
-    game.close_native_competition();
-    assert_eq!(
-        game.players[0].dvp - dvp,
-        1,
-        "NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT is worth one point"
-    );
-    assert_eq!(
-        game.players[0].diplomatic_favor, favor,
-        "and no Favor: the Nobel prizes pay their tiers in Great People, not \
-         Favor, so EmergencyRewards has no favor row for this one"
-    );
+    assert!(game.has_ability(1, "nobelinstitution"));
+    assert_eq!(eras(&mut game), without);
+    assert!(without[4].is_empty());
+    assert_eq!(without[5], ["EMERGENCY_WORLDS_FAIR"]);
 }
 
 #[test]
@@ -5060,7 +5068,6 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.players[2].alive = false;
     game.score_great_person_point_competition(2, 500.0);
-    game.score_favor_competition(2, 500.0);
     game.score_competition_holdings(2);
     assert!(
         !game.competition.as_ref().unwrap().scores.contains_key(&2),
@@ -5181,7 +5188,6 @@ fn a_mirrored_competition_pays_nothing_natively() {
         .map(|player| player.diplomatic_favor)
         .collect();
     game.score_great_person_point_competition(0, 40.0);
-    game.score_favor_competition(0, 40.0);
     game.score_competition_holdings(0);
     assert!(
         game.competition.is_none(),
@@ -5210,18 +5216,13 @@ fn a_mirrored_competition_pays_nothing_natively() {
 /// about nine points across a 250-turn game and the congress resolution ±2 from
 /// the Modern era; the rest of a Diplomatic victory is meant to come from
 /// competitions, which recur for the whole second half. Joining the shipped
-/// `EmergencyRewards` to `ModifierArguments` names exactly seven of them:
+/// `EmergencyRewards` to `ModifierArguments` names seven of them, and the game calls six:
 ///
 /// | modifier | Amount | emergencies |
 /// |---|---|---|
-/// | `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | Nobel Peace, World's Fair, Space Station, World Games |
+/// | `NON_EMERGENCY_FIRST_PLACE_VICTORY_POINT` | 1 | World's Fair, Space Station, World Games, and Nobel Peace, which is never called |
 /// | `AID_REQUEST_FIRST_PLACE_VICTORY_POINT` | 2 | Send Aid, Send Military Aid |
 /// | `CLIMATE_ACCORDS_FIRST_PLACE_VICTORY_POINT` | 2 | Climate Accords |
-///
-/// ⚠ Nobel **Literature** and Nobel **Physics** are scored competitions and are
-/// deliberately not here: `EmergencyRewards` gives neither a victory-point row
-/// at all. Adding them because they look like their sibling would invent two
-/// points a game.
 ///
 /// ⚠ The Favor is the emergency's own top-tier amount, not a shared constant. A
 /// flat 25 shipped here until #2379 and appears in no shipped table.
@@ -5244,7 +5245,6 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
         sorted,
         vec![
             ("EMERGENCY_CLIMATE_ACCORDS", 2, 100.0, 50.0),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 1, 0.0, 0.0),
             ("EMERGENCY_SEND_AID", 2, 100.0, 50.0),
             ("EMERGENCY_SEND_MILITARY_AID", 2, 100.0, 50.0),
             ("EMERGENCY_SPACE_STATION", 1, 50.0, 0.0),
@@ -5283,10 +5283,7 @@ fn every_competition_that_pays_a_diplomatic_victory_point_is_seated_natively() {
             ("EMERGENCY_CLIMATE_ACCORDS", 7, None),
             ("EMERGENCY_WORLD_GAMES", 6, None),
             ("EMERGENCY_WORLDS_FAIR", 5, Some(5)),
-            ("EMERGENCY_NOBEL_PRIZE_PEACE", 4, None),
         ],
-        "newest era first, so the latest competition an era has unlocked takes \
-         the seat and the Nobel Peace Prize takes the Industrial era and the \
-         gaps another kind's lockout leaves"
+        "newest era first"
     );
 }

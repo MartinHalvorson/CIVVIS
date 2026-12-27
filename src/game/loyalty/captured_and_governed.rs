@@ -32,6 +32,7 @@ const RADIO_ORANJE_LOYALTY: f64 = 2.0;
 /// The cities with a Mapuche player's Governor, and what being near one of them is
 /// worth to the city asked about: more for its own, less for another's.
 pub(in crate::game) struct ToquiReach {
+    pub(super) owner: usize,
     governed: Vec<Pos>,
     loyalty: f64,
 }
@@ -42,7 +43,10 @@ impl Game {
     pub(in crate::game) fn toqui_reaches(&self, pid: usize) -> Vec<ToquiReach> {
         let mut reaches = Vec::new();
         for (owner, player) in self.players.iter().enumerate() {
-            if player.governor_roster.is_empty() || !self.owns_civ_unique(owner, "Mapuche") {
+            if player.governor_roster.is_empty()
+                || !self.owns_civ_unique(owner, "Mapuche")
+                || (owner != pid && self.shuts_out_pressure(pid, owner))
+            {
                 continue;
             }
             // A Governor posted to a city-state reaches from there too.
@@ -57,15 +61,25 @@ impl Game {
             } else {
                 -TOQUI_LOYALTY
             };
-            reaches.push(ToquiReach { governed, loyalty });
+            reaches.push(ToquiReach {
+                owner,
+                governed,
+                loyalty,
+            });
         }
         reaches
     }
 
-    /// Toqui's Loyalty for a city of `at`, one there or one planned.
-    pub(in crate::game) fn toqui_loyalty(&self, reaches: &[ToquiReach], at: Pos) -> f64 {
+    /// Toqui's Loyalty for the city `there` at `at`, or for one planned.
+    pub(in crate::game) fn toqui_loyalty(
+        &self,
+        reaches: &[ToquiReach],
+        at: Pos,
+        there: Option<&City>,
+    ) -> f64 {
         reaches
             .iter()
+            .filter(|reach| there.is_none_or(|city| !city.is_immune_to(reach.owner)))
             .filter(|reach| {
                 reach
                     .governed

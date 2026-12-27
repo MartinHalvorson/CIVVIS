@@ -112,7 +112,7 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
             return false;
         }
         let production =
-            game.city_yields(cid).production * game.item_prod_mult(pid, cid, Some(item));
+            game.city_production_for_item(cid, item) * game.item_prod_mult(pid, cid, Some(item));
         let remaining = game.item_remaining_cost_for_city(pid, cid, item);
         production.is_finite()
             && production > 0.0

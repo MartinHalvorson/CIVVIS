@@ -92,7 +92,7 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
             "{players} majors should aim for three camps each"
         );
         let opening = g.barb_camps.len();
-        let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
+        let wanted = g.barbarian_camps_wanted(&g.watched_by_civilizations());
         assert!(
             (1..=(wanted * 33 / 100).max(1)).contains(&opening),
             "{players} majors should open against a third of what the world wants, \
@@ -2683,6 +2683,31 @@ fn god_of_healing_lifts_the_rate_beside_any_working_holy_site() {
 }
 
 #[test]
+fn a_religious_unit_heals_three_times_what_the_holy_site_yields_unpillaged() {
+    let (mut game, cities) = game_with_capitals(91_850);
+    let holy_site = place_district(&mut game, cities[0], "holy_site");
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let missionary = game.spawn_test_unit("missionary", 0, holy_site);
+    let whole = game.unit_heal_rate(missionary);
+    let shrine = 3 * game.rules.buildings["shrine"].yields.faith as i32;
+    assert!(whole >= shrine, "{whole}");
+
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .pillaged_buildings
+        .insert(crate::name!("shrine"));
+    assert_eq!(whole - game.unit_heal_rate(missionary), shrine);
+
+    game.map.tiles.get_mut(&holy_site).unwrap().pillaged = true;
+    assert_eq!(game.unit_heal_rate(missionary), 0);
+}
+
+#[test]
 fn holy_waters_heals_only_matching_religious_units_near_a_following_holy_site() {
     let (mut game, cities) = game_with_capitals(91_852);
     let holy_site = place_district(&mut game, cities[0], "holy_site");
@@ -2776,17 +2801,22 @@ fn the_production_pantheons_open_and_close_their_shipped_windows() {
         district: crate::name!("holy_site"),
         pos: plot,
     };
-    let bare = game.item_prod_mult(0, city, Some(&district));
+    // Every district's percentage is part of the city's own Production.
+    let paid = |game: &Game| {
+        let kind = crate::game::build_speed::OrderKind::of(Some(&district));
+        game.order_production_pct(&game.cities[&city], kind)
+    };
+    let bare = (game.item_prod_mult(0, city, Some(&district)), paid(&game));
     game.players[0].pantheon = Some("city_patron_goddess".to_string());
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)) - bare,
-        0.25,
+        (game.item_prod_mult(0, city, Some(&district)), paid(&game)),
+        (bare.0, bare.1 + 25.0),
         "a city with no specialty district builds its first one faster"
     );
     place_district(&mut game, city, "campus");
     assert_eq!(
-        game.item_prod_mult(0, city, Some(&district)),
-        bare,
+        paid(&game),
+        bare.1,
         "and the window shuts the moment one stands"
     );
 

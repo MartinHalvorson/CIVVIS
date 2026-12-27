@@ -23,6 +23,19 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
+	-- Restore the shared defaults on every assignment. Culture and Religion
+	-- can have different experimental lists even though they use one switch.
+	do
+		local cfg = CivvisControlConfig;
+		local science, other = cfg.ScienceCongressRacer, cfg.LaneCongressRacer;
+		function CivvisSolo.congress(extra)
+			local lanes, lane = cfg.SoloCongressLanes, cfg.VictoryLane;
+			if type(lanes) ~= "table" then return; end
+			local race = (extra == true or extra == 1) and lanes[lane] == true;
+			cfg.ScienceCongressRacer = (race and lane == "science") or science;
+			cfg.LaneCongressRacer = (race and (lane == "culture" or lane == "religious")) or other;
+		end
+	end
 	-- The gameplay side reserves the seat on PlayerTurnStarted. The interface
 	-- can still be on the previous turn. On two openings a tick in this gap
 	-- spent the entire first turn on refused orders, including the Settler's.
@@ -43,7 +56,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
 	end
+	-- A game that starts in a later era does not begin at turn 1: at Online speed one of
+	-- the Information era opens on turn 208, and its 250 turns count from there. The engine
+	-- counts from 1, and so does this copy of the agent (`TopPanel.lua:390` takes the start
+	-- off as well). `counted` is for a turn that the game itself names. What CivvisSolo
+	-- keeps for the other scripts stays in the game's own turns.
+	function CivvisSolo.counted(turn)
+		local known, start = pcall(CivvisSolo.shipped.GameConfiguration.GetStartTurn);
+		start = known and tonumber(start) or 1;
+		if start <= 1 or type(turn) ~= "number" or turn < 0 then return turn; end
+		return math.max(0, turn - start + 1);
+	end
 	Game = CivvisSolo.over(Game, {
+		GetCurrentGameTurn = function()
+			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
 			-- CivvisSeat.mine admits the matching local player. The person's
@@ -379,6 +406,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisSolo.readNamedLane then
 			local ok, lane = pcall(ExposedMembers.CivvisRivalsAppLane, pid);
 			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
+			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
 		end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
@@ -415,14 +443,18 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	function CivvisSolo.fought(fight)
 		local first, struck = nil, nil;
 		for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
+			-- A shot at a garrison, or a late receipt from this unit's
+			-- last turn, does not settle a blow against a city center.
 			if shot.player == fight.player and shot.unit == fight.unit
+					and (shot.city_blow_at == nil or (shot.turn == CivvisSolo.counted(fight.turn) and shot.city_owner == fight.victim
+						and shot.city_district ~= nil and shot.city_district == fight.district))
 					and (first == nil or ticket < first) then
 				first, struck = ticket, shot;
 			end
 		end
 		if struck == nil then return; end
 		CivvisFrames.finishStrike(first);
-		if fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
+		if struck.city_blow_at == nil and fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
 			CivvisFrames.releaseKilledTarget(struck.turn, struck.x, struck.y);
 		end
 	end

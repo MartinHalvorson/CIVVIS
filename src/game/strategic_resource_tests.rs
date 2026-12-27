@@ -176,7 +176,7 @@ fn hattusas_bonus_ends_with_any_improvement_on_the_resource_and_not_with_a_distr
 }
 
 #[test]
-fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
+fn a_stockpile_below_its_cap_takes_a_whole_delivery_and_keeps_the_cap_of_it() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
     let tile = resource_tile(&game, 0);
@@ -186,11 +186,18 @@ fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
     source.improvement = Some(crate::name!("mine"));
     game.players[0].strategic_resources.insert(iron, 24.0);
 
+    // Room for one is room for the whole of a delivery.
     let mut delivery = DealItems::default();
-    delivery.resources.insert("iron".to_string(), 1);
+    delivery.resources.insert("iron".to_string(), 10);
     assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
     assert!(game.strategic_receipts_fit(0, &delivery));
     assert_eq!(game.strategic_resource_rate(0, "iron"), 2.0);
+    let mut delivered = game.clone();
+    delivered.players[1].strategic_resources.insert(iron, 10.0);
+    delivered.transfer_strategic_items(1, 0, &delivery);
+    assert_eq!(delivered.strategic_stockpile(0, iron), 34.0, "for the turn");
+    delivered.process_strategic_resources(0);
+    assert_eq!(delivered.strategic_stockpile(0, iron), 25.0);
     game.process_strategic_resources(0);
     assert_eq!(game.strategic_stockpile(0, iron), 25.0);
     assert!(!game.strategic_receipts_fit(0, &delivery));
@@ -627,6 +634,36 @@ fn scythian_training_grants_two_bodies_for_one_material_payment() {
 }
 
 #[test]
+fn a_scythian_corps_comes_twice() {
+    let mut game = strategic_game();
+    game.players[0].civ = "Scythia".to_string();
+    game.players[0]
+        .techs
+        .insert(crate::name!("horseback_riding"));
+    let city = game.player_city_ids(0)[0];
+    for pos in std::iter::once(game.cities[&city].pos).chain(game.nbrs(game.cities[&city].pos)) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let corps = Item::Formation {
+        unit: crate::name!("horseman"),
+        formation: 1,
+    };
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 100.0);
+    assert!(game.complete_item(0, city, &corps));
+    let formations: Vec<_> = game
+        .units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == "horseman")
+        .map(|unit| unit.formation)
+        .collect();
+    assert_eq!(formations, [1, 1]);
+}
+
+#[test]
 fn scythian_training_copy_is_not_added_to_a_gold_purchase() {
     let mut game = strategic_game();
     game.players[0].civ = "Scythia".to_string();
@@ -737,7 +774,49 @@ fn strategic_trade_is_an_immediate_permanent_stockpile_transfer() {
     assert!(game.active_trade_deals.is_empty());
 
     game.turn += STANDARD_DEAL_TURNS + 1;
-    game.process_trade_deals(0);
+    game.process_trade_deals();
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
     assert_eq!(game.strategic_stockpile(1, crate::name!("iron")), 10.0);
+}
+
+/// A city-state's Mine on Coal brings it Coal from the turn its Suzerain can
+/// see Coal, whatever it has learned itself. Nobody else's discovery counts.
+#[test]
+fn a_city_state_works_what_its_suzerain_has_discovered() {
+    let mut game = Game::new_full(2, 40, 26, 84_061, 200, 1, false);
+    let state = (game.players.iter())
+        .find(|player| player.is_city_state() && !player.is_free_city)
+        .map(|player| player.id)
+        .unwrap();
+    let city = match game.player_city_ids(state).first() {
+        Some(city) => *city,
+        None => {
+            let settler = game.player_unit_ids(state)[0];
+            game.found_city_for(state, game.units[&settler].pos, None);
+            game.player_city_ids(state)[0]
+        }
+    };
+    let coal = crate::name!("coal");
+    let site = (game.cities[&city].owned_tiles.iter().copied())
+        .find(|pos| *pos != game.cities[&city].pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.hills = true;
+    tile.feature = None;
+    tile.resource = Some(coal);
+    tile.improvement = Some(crate::name!("mine"));
+    tile.pillaged = false;
+    let rate = |game: &Game| game.strategic_resource_rate(state, "coal");
+    let reveals = game.rules.resources[&coal].tech.unwrap();
+
+    game.players[0].techs.insert(reveals);
+    assert!(!game.resource_visible_to(state, coal));
+    assert_eq!(rate(&game), 0.0, "no Suzerain");
+    game.players[1].envoys.push((state, 3));
+    assert_eq!(rate(&game), 0.0, "a Suzerain that has not found it");
+    game.players[0].envoys.push((state, 4));
+    assert!(game.resource_visible_to(state, coal));
+    assert!(rate(&game) > 0.0);
+    assert!(!game.resource_visible_to(1, coal), "a rival learns nothing");
 }

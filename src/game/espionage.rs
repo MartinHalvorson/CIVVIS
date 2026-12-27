@@ -14,6 +14,7 @@
 
 use super::*;
 
+mod aftermath;
 mod operation_odds;
 use operation_odds::{Escape, Outcome};
 
@@ -23,6 +24,9 @@ const GAIN_SOURCES_TURNS: u32 = 8;
 /// The escape popup shows it whatever the game speed, and 426 of 510 escaped
 /// live Spies were home after exactly these turns.
 const ESCAPE_ON_FOOT_TURNS: u32 = 4;
+
+/// `UnitOperations.Turns` of `UNITOPERATION_SPY_TRAVEL_NEW_CITY`.
+const SETTLING_IN: f64 = 3.0;
 
 impl Game {
     /// Production, offensive duration, offensive level, defensive level, stolen-boost
@@ -395,15 +399,23 @@ impl Game {
         if self.are_allied(spy.owner, city.owner) {
             return actions;
         }
-        if self.players[city.owner].is_minor {
-            add("fabricate_scandal", city.pos);
+        // Rise and Fall brought Fabricate Scandal and Foment Unrest, along with Loyalty.
+        let expansion = self.rules.parameters.loyalty;
+        // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
+        // installed library), so a Spy in a city that turned free keeps its whole menu.
+        if self.players[city.owner].is_city_state() {
+            if expansion {
+                add("fabricate_scandal", city.pos);
+            }
             return actions;
         }
         if spy.sources_city != Some(city.id) || spy.sources_until <= self.turn {
             add("gain_sources", city.pos);
         }
         add("listening_post", city.pos);
-        add("foment_unrest", city.pos);
+        if expansion {
+            add("foment_unrest", city.pos);
+        }
         if self.city_governor_active(city.owner, city.id) {
             add("neutralize_governor", city.pos);
         }
@@ -774,13 +786,47 @@ impl Game {
         }
     }
 
+    /// The Spies in `cid`, or those of `of` alone, drop what they do and stand in their own
+    /// capital, free to leave again the same turn. The game does it for everybody's when the
+    /// city changes hands (`320840`) or is razed (`8b5538`), and for an ally's when an
+    /// Alliance is signed (`92546c`). One still on its way turns back at its owner's next
+    /// turn (`96ecc0`).
+    pub(super) fn spies_leave(&mut self, cid: u32, of: Option<usize>) {
+        let leaving: Vec<(u32, u32)> = (self.spies.values())
+            .filter(|spy| spy.city == Some(cid) && spy.captured_by.is_none())
+            .filter(|spy| of.is_none_or(|owner| spy.owner == owner))
+            .map(|spy| {
+                let on_its_way = spy.ready_turn > self.turn && spy.mission.is_none();
+                let wait = on_its_way && spy.owner <= self.current;
+                (spy.id, u32::from(wait))
+            })
+            .collect();
+        for (spy, turns) in leaving {
+            self.spy_return_home(spy, turns);
+        }
+    }
+
+    /// The Spies of two new allies leave each other's cities.
+    pub(super) fn allied_spies_leave(&mut self, one: usize, other: usize) {
+        if self.spies.is_empty() {
+            return;
+        }
+        for (host, guest) in [(one, other), (other, one)] {
+            for cid in self.player_city_ids(host) {
+                self.spies_leave(cid, Some(guest));
+            }
+        }
+    }
+
     /// Turns a Spy takes to reach `city` and settle in.
     ///
     /// Distance does not matter. The destination's best way in does, by the
     /// shipped `Districts.TravelTime`: Aerodrome 1, Harbor 2, Commercial Hub 3,
-    /// City Center 4. Game speed shortens that, and settling in abroad takes one
-    /// turn more. 1,246 live Online trips took 3 turns to a city with none of
-    /// the three, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+    /// City Center 4. Settling in abroad is the 3 `Turns` of
+    /// `UNITOPERATION_SPY_TRAVEL_NEW_CITY` more, less what
+    /// `EFFECT_ADJUST_UNIT_SPY_ESTABLISH_TIME` takes off. Game speed goes over each of
+    /// the two (`ae87b4`, `ae884c`). 1,246 live Online trips took 3 turns to a city with
+    /// none of the three, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
     fn spy_travel_turns(&self, spy: &Spy, city: &City) -> u32 {
         let way_in = [
             (crate::name!("aerodrome"), 1.0),
@@ -794,11 +840,18 @@ impl Game {
         if city.owner == spy.owner {
             return journey.max(1);
         }
-        let disguise = self.spy_promotion_effect(spy, "travel_turns_max");
-        if disguise > 0.0 {
-            return (journey + 1).min(disguise as u32);
+        let settling = self.game_speed.scale(self.spy_settling_turns(spy)) as u32;
+        (journey + settling).max(1)
+    }
+
+    /// Turns `spy` takes to settle in abroad, before game speed.
+    fn spy_settling_turns(&self, spy: &Spy) -> f64 {
+        let mut less = self.spy_promotion_effect(spy, "spy_establish_time_pct");
+        // `COMMEMORATION_ESPIONAGE_GA_ESTABLISH`.
+        if self.dedication_active(spy.owner, "bodyguard_of_lies") {
+            less -= 100.0;
         }
-        journey + 1
+        (SETTLING_IN * (100.0 + less.max(-100.0)) / 100.0).trunc()
     }
 
     pub(super) fn do_assign_spy(
@@ -1001,41 +1054,6 @@ impl Game {
         self.move_great_work(defender, attacker, kind, housed);
     }
 
-    fn spawn_partisans(&mut self, cid: u32) {
-        let Some(barbarian) = self.barb_pid else {
-            return;
-        };
-        let era = self.world_era;
-        let kind = if era >= 6 {
-            "modern_at"
-        } else if era >= 5 {
-            "at_crew"
-        } else if era >= 3 {
-            "pike_and_shot"
-        } else if era >= 2 {
-            "pikeman"
-        } else {
-            "spearman"
-        };
-        let center = self.cities[&cid].pos;
-        let positions: Vec<Pos> =
-            self.nbrs(center)
-                .into_iter()
-                .filter(|position| {
-                    self.map.get(*position).is_some_and(|tile| {
-                        self.rules.is_passable(tile) && !self.rules.is_water(tile)
-                    }) && !self
-                        .unit_ids_at(*position)
-                        .iter()
-                        .any(|unit| self.rules.units[self.units[unit].kind].class == "military")
-                })
-                .take(2)
-                .collect();
-        for position in positions {
-            self.spawn_unit(kind, barbarian, position);
-        }
-    }
-
     pub(super) fn apply_spy_mission_effect(
         &mut self,
         spy_id: u32,
@@ -1061,10 +1079,10 @@ impl Game {
                 spy.sources_until = sources_until;
             }
             "siphon_funds" => {
-                // What the city earns over the turns the mission took: 506 of
-                // 511 live hauls divide by them exactly.
+                // One more than the city earns a turn, for each turn the mission
+                // took: 271 of the logged hauls against 12 without the one.
                 let turns = f64::from(self.siphoned_turns(&spy, mission));
-                let amount = (self.city_yields(city.id).gold.floor() * turns)
+                let amount = ((self.city_yields(city.id).gold.floor() + 1.0) * turns)
                     .max(0.0)
                     .min(self.players[defender].gold.max(0.0));
                 self.players[defender].gold -= amount;
@@ -1097,23 +1115,29 @@ impl Game {
                     .collect();
                 self.pillage_buildings(city.id, buildings);
             }
-            "recruit_partisans" => self.spawn_partisans(city.id),
+            "recruit_partisans" => self.raise_partisans(city.id, mission.target),
             "foment_unrest" => {
                 // Shipped ESPIONAGE_FOMENT_UNREST_BASE_LOYALTY_CHANGE -15 plus
                 // ESPIONAGE_FOMENT_UNREST_LEVEL_LOYALTY_CHANGE -5 per level.
-                self.cities.get_mut(&city.id).unwrap().loyalty =
-                    (city.loyalty - 15.0 - 5.0 * spy.level.max(0) as f64).max(0.0);
+                let level = spy.level_shown() as f64;
+                let incited = self.cities.get_mut(&city.id).unwrap();
+                incited.loyalty = (city.loyalty - 15.0 - 5.0 * level).max(0.0);
+                // A Free City also leans to the Spy's owner (`f768c8`, `2ce5b0`):
+                // ESPIONAGE_FOMENT_UNREST_BASE_IDENTITY_CHANGE 75 and 25 per level.
+                if self.players[defender].is_free_city {
+                    *incited.free_city_pressure.entry(spy.owner).or_insert(0.0) +=
+                        75.0 + 25.0 * level;
+                }
             }
             "neutralize_governor" => {
-                // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS is 6 flat.
-                // Every mission whose effect scales with the Spy's level has
-                // its own _LEVEL_ parameter beside the base — Foment Unrest and
-                // Fabricate Scandal both do; this one has no such row, so the
-                // level term was invention. It runs on the cost scale, 3 turns
-                // at Online. He loses his seat with it: recorded Governors read
-                // `city` -1 while they are out, and have to be sent back and
-                // establish all over again.
-                let turns = self.game_speed.scale(6.0).floor() as u32;
+                // ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS 6 and the Spy's level,
+                // on the cost scale (`f7864c` in the library; the level has no
+                // parameter of its own): 7 turns for a fresh Spy, 3 at Online.
+                // He loses his seat with it: recorded Governors read `city` -1
+                // while they are out, and have to be sent back and establish all
+                // over again.
+                let turns = 6.0 + spy.level_shown() as f64;
+                let turns = self.game_speed.scale(turns).floor() as u32;
                 let until = self.turn + turns;
                 for state in self.players[defender]
                     .governor_roster
@@ -1131,35 +1155,11 @@ impl Game {
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
             }
-            "breach_dam" => {
-                self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                // "Flooding the river valley containing a Dam."
-                let rivers = self.map.floodplains_at(mission.target);
-                let valley = rivers.first().map_or_else(Vec::new, |river| river.to_vec());
-                // A breached dam floods like the worst river flood.
-                let mut rng = self.disaster_rng(
-                    "river_flood",
-                    mission.target.0 as u64 ^ (mission.target.1 as u64) << 8,
-                );
-                self.resolve_flood(&valley, 3, &mut rng);
-            }
+            "breach_dam" => self.break_the_dam(city.id, mission.target),
             "fabricate_scandal" => {
-                let victim = self
-                    .players
-                    .iter()
-                    .filter(|player| player.id != spy.owner && player.alive && player.is_major())
-                    .map(|player| (self.envoys_at(player.id, defender), player.id))
-                    .filter(|(envoys, _)| *envoys > 0)
-                    .max_by_key(|(envoys, player)| (*envoys, std::cmp::Reverse(*player)))
-                    .map(|(_, player)| player);
-                if let Some(victim) = victim {
-                    // Shipped ESPIONAGE_FABRICATE_SCANDAL_BASE_ENVOYS_REMOVED 2
-                    // plus _LEVEL_ENVOYS_REMOVED 1 per level — the same
-                    // base-plus-level shape Foment Unrest already follows.
-                    let remove = 2 + spy.level.max(0);
-                    let left = (self.raw_envoys_at(victim, defender) - remove).max(0);
-                    self.set_envoys(victim, defender, left);
-                }
+                // ESPIONAGE_FABRICATE_SCANDAL_BASE_ENVOYS_REMOVED 2 and
+                // _LEVEL_ENVOYS_REMOVED 1 per level: 3 for a fresh Spy.
+                self.spread_a_scandal(spy.owner, defender, 2 + spy.level_shown());
             }
             _ => {}
         }

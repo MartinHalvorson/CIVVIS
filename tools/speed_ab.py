@@ -57,6 +57,7 @@ The method is not the hard part. Remembering all of it, every time, is.
     tools/speed_ab.py --baseline target/ci/civvis --candidate /tmp/civvis-new
     tools/speed_ab.py --baseline a --candidate b --seeds 7311000 --games 8
     tools/speed_ab.py --workload tournament --baseline old/gene_screen --candidate new/gene_screen
+    tools/speed_ab.py --workload deity --baseline old/gene_screen --candidate new/gene_screen --games 6
     tools/speed_ab.py --baseline a --candidate a      # what is the noise floor here?
     tools/speed_ab.py --baseline a --candidate a --record-ledger \\
         --ledger-machine mbp-m5-max-128 --note "after #2309"
@@ -270,16 +271,53 @@ DEFAULTS = dict(GATE_SHAPE)
 #:
 #: The tournament workload also stays off the ledger. It runs gene_screen
 #: directly with the batch rotation, one fresh independent draw per seed.
-WORKLOADS = ("screen", "site", "tournament")
+#:
+#: `--workload deity`: the game the Deity screens play
+#: (`deity_gene_screen.py --profile rhai-5-live-whole`).
+#:
+#: ⚠ No other workload seats a rival that carries a mod's rules. Five chairs
+#: with six bundles each ask the rules about their bundles on every yield and
+#: every strength, and until 2026-12-26 those questions were a third of the
+#: instructions of a whole Deity game while every reading this file could take
+#: said nothing of them. Our seat plays the rules a live seat plays, the five
+#: rivals the profile's field, to a victory or 250 turns. A game is ten
+#: seconds or so; read the counted line, which a busy host does not move.
+#: Off the ledger, like the other two.
+WORKLOADS = ("screen", "site", "tournament", "deity")
 TOURNAMENT_MASKS = ("none", "diplomatic", "diplomatic+religious")
 TOURNAMENT_ROTATION = "cycle:" + ",".join(TOURNAMENT_MASKS)
+DEITY_PROFILE = "rhai-5-live-whole"
+#: What a row says of the run and not of the game.
+CLOCKS = ("secs", "cpu_secs")
+BUILD_NAMES = ("commit", "commit_source", "dirty", "binary_sha256")
 
 
-def game_command(binary: Path, seed: int, opts: dict, *, rows: Path | None = None) -> list[str]:
+def deity_field(turns: int) -> list[str]:
+    """The Deity screens' own words for their game, played to `turns`."""
+    import deity_gene_screen as screen  # the gate's path never loads it
+    return screen.profile_cli_args(screen.PROFILES[DEITY_PROFILE], turns=turns)
+
+
+def write_live_rules(path: Path) -> Path:
+    """The rules a live seat plays, one a line, as `--live-genome` reads them."""
+    import deity_gene_screen as screen
+    rules, _ = screen.baseline_genome("live")
+    path.write_text("\n".join(rules) + "\n", encoding="utf-8")
+    return path
+
+
+def game_command(binary: Path, seed: int, opts: dict, *, rows: Path | None = None,
+                 rules: Path | None = None) -> list[str]:
     """The one game an arm plays, for the workload asked for."""
     if opts.get("workload", "screen") == "site":
         return [str(binary), "site-bench",
                 "--seed", str(seed), "--turns", str(opts["turns"])]
+    if opts.get("workload") == "deity":
+        if rows is None or rules is None:
+            raise SystemExit("gene_screen needs a fresh output path and the live rules")
+        return [str(binary), "--games", "1", "--start-seed", str(seed),
+                "--jobs", "1", "--quiet", "--out", str(rows), *deity_field(opts["turns"]),
+                "--deployment-genome", "--live-genome", str(rules)]
     world = ["--players", str(opts["players"]), "--turns", str(opts["turns"]),
              "--width", str(opts["width"]), "--height", str(opts["height"]),
              "--city-states", str(opts["city_states"]), "--speed", opts["speed"],
@@ -437,6 +475,38 @@ def tournament_report(path: Path, seed: int, opts: dict) -> tuple[str, int]:
         raise SystemExit(f"invalid gene_screen output on seed {seed} ({error})") from error
 
 
+def deity_report(path: Path, seed: int, opts: dict) -> tuple[str, int]:
+    """What one Deity game wrote, without its clocks, and the turn it ended on.
+
+    One line for our seat and one for each rival. Two builds that played the
+    same game wrote the same lines but for the clocks and the build's name.
+    """
+    try:
+        header, *rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        if header["kind"] != "header" or header["start_seed"] != seed or not header["rival_mod"]:
+            raise ValueError("wrong settings")
+        rows.sort(key=lambda row: row["seat"])
+        if [row["seat"] for row in rows] != list(range(header["players"])):
+            raise ValueError("incomplete or duplicate seats")
+        if [row["kind"] for row in rows].count("game") != 1:
+            raise ValueError("not one seat of ours")
+        turn = rows[0]["turn"]
+        if type(turn) is not int or not 0 < turn <= opts["turns"]:
+            raise ValueError("invalid turn count")
+        for row in rows:
+            if (row["kind"] not in ("game", "rival") or row["game"] != 0
+                    or row["seed"] != seed or row["turn"] != turn):
+                raise ValueError("inconsistent seat")
+            for clock in CLOCKS:
+                row.pop(clock, None)
+        for name in BUILD_NAMES:
+            header["build"].pop(name, None)
+        payload = json.dumps([header, *rows], sort_keys=True, allow_nan=False)
+        return hashlib.sha256(payload.encode()).hexdigest(), turn
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        raise SystemExit(f"invalid gene_screen output on seed {seed} ({error})") from error
+
+
 #: macOS counts what a process retired, for free and without privileges. A
 #: hosted runner is a virtual machine with no such counters, so CI reads time.
 COUNTER = Path("/usr/bin/time")
@@ -474,6 +544,13 @@ def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int, dict
             path = Path(folder) / "rows.jsonl"
             cpu, _, counts = measure(game_command(binary, seed, opts, rows=path))
             digest, turns = tournament_report(path, seed, opts)
+            return cpu, digest, turns, counts
+    if opts.get("workload") == "deity":
+        with tempfile.TemporaryDirectory(prefix="speed-ab-") as folder:
+            path = Path(folder) / "rows.jsonl"
+            rules = write_live_rules(Path(folder) / "live-rules.txt")
+            cpu, _, counts = measure(game_command(binary, seed, opts, rows=path, rules=rules))
+            digest, turns = deity_report(path, seed, opts)
             return cpu, digest, turns, counts
     cpu, text, counts = measure(game_command(binary, seed, opts))
     return cpu, report_digest(text), turns_played(text), counts
@@ -927,7 +1004,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="'screen' runs civvis simulate, 'site' runs civvis "
                              "site-bench (only --turns applies). 'tournament' takes "
                              "two gene_screen binaries and rotates victory settings "
-                             "(250 turns by default). Only 'screen' writes the ledger.")
+                             "(250 turns by default). 'deity' takes two gene_screen "
+                             "binaries and plays the Deity screens' game: the live "
+                             "rules against five rivals that carry the mod's rules "
+                             "(250 turns by default; of the world only --turns "
+                             "applies). Only 'screen' writes the ledger.")
     return parser
 
 
@@ -960,7 +1041,7 @@ def transcribe(args: argparse.Namespace, shape: dict) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.turns is None:
-        args.turns = 250 if args.workload == "tournament" else DEFAULTS["turns"]
+        args.turns = 250 if args.workload in ("tournament", "deity") else DEFAULTS["turns"]
     opts = {name: getattr(args, name) for name in DEFAULTS}
     shape = ledger_shape(args.seeds, args.games, args.interleaves, opts)
     # After the ledger's shape is taken, so a screen reading's row is the row
@@ -968,7 +1049,8 @@ def main(argv: list[str] | None = None) -> int:
     opts["workload"] = args.workload
     if args.workload != "screen" and (args.record_ledger or args.ledger_cpu is not None
                                       or args.ledger_turns is not None
-                                      or (args.workload == "tournament" and args.ledger_machine)):
+                                      or (args.workload in ("tournament", "deity")
+                                          and args.ledger_machine)):
         raise SystemExit(f"the ledger holds the screen's shape and cannot take "
                          f"a --workload {args.workload} reading")
 
@@ -1004,6 +1086,9 @@ def main(argv: list[str] | None = None) -> int:
              f"{opts['map']}, --jobs 1")
     if args.workload == "tournament":
         world = f"gene_screen, independent genomes, {TOURNAMENT_ROTATION}, {world}"
+    if args.workload == "deity":
+        world = (f"gene_screen, the live rules against the field of "
+                 f"`deity_gene_screen.py --profile {DEITY_PROFILE}`, {opts['turns']}t, --jobs 1")
     print(f"seeds {seeds[0]}..{seeds[-1]} ({len(seeds)} games x "
           f"{result['interleaves']} interleave(s) = {len(result['deltas'])} "
           f"pairs), {world}")
