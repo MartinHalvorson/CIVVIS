@@ -3201,6 +3201,10 @@ impl Session {
                 if let Some(cost) = offered_cost(&self.game, action) {
                     row["cost"] = json!(cost);
                 }
+                let takes = self.game.resource_still_to_pay(action);
+                if takes > 0.0 {
+                    row["takes"] = json!(takes);
+                }
                 // What is done of it already, and how fast this city builds it.
                 if let Action::Produce { city, item } = action {
                     let (done, speed) = offered_work(&self.game, *city, item);
@@ -3209,6 +3213,23 @@ impl Session {
                     }
                     if speed != 1.0 {
                         row["speed"] = json!((speed * 100.0).round() / 100.0);
+                    }
+                }
+                // A Builder's job is chosen for what it does to the tile.
+                let job = match action {
+                    Action::Improve { unit, improvement } => {
+                        Some((self.game.units[unit].pos, *improvement))
+                    }
+                    Action::ImproveBeside {
+                        improvement, pos, ..
+                    } => Some((*pos, *improvement)),
+                    _ => None,
+                };
+                if let Some((pos, job)) = job {
+                    let (gain, once) = self.game.builder_job_change(0, pos, job);
+                    row["gain"] = json!(gain);
+                    if !once.is_empty() {
+                        row["once"] = json!(once);
                     }
                 }
                 // A route is chosen for what it pays.
