@@ -921,6 +921,7 @@ impl Game {
         }
         if families.has(ActionFamilies::DIPLOMACY) && !p.is_barbarian {
             self.push_diplomacy_actions(pid, p, &mut acts);
+            acts.retain(|act| !self.offers_too_soon(pid, act));
         }
         acts.push(Action::EndTurn);
         acts

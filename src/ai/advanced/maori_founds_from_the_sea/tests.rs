@@ -703,3 +703,19 @@ fn version_three_leaves_a_land_start_and_a_seat_with_a_city_alone() {
         "and forgets its heading"
     );
 }
+
+#[test]
+fn workshop_sea_opening_is_limited_to_sea_starts_and_preserves_the_ledger() {
+    let (mut sea, settler, start) = maori_in_the_fog(936_731);
+    sea.host_observed = std::sync::Arc::new([start].into_iter().collect());
+    let mut ai = live_settler_ai(false);
+    assert!(!ai.opened_at_sea(&sea, 0));
+    assert!(!ai.founding_voyage_step(&mut sea, 0, settler));
+    ai.use_workshop_sea_opening();
+    assert!(ai.opened_at_sea(&sea, 0));
+    assert!(!ai.founding_voyage_2 && !ai.founding_voyage_3);
+    assert!(ai.founding_voyage_step(&mut sea, 0, settler));
+    assert_ne!(sea.units[&settler].pos, start);
+    sea.players[0].civ = "Rome".to_owned();
+    assert!(!ai.opened_at_sea(&sea, 0));
+}

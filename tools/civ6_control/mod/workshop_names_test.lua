@@ -27,12 +27,15 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
     string table tonumber tostring type unpack xpcall include]])
 -- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
-    ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+    ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DealValidationResult
+    DefenseTypes DiplomacyManager DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
 -- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
 local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqualizeWorkingDeal SetLeaderDialog ms_bIsDemand")
+-- Quick Deals' automator is wrapped via ReplaceUIScript only when Quick Deals is enabled, so our wrapper reads its helpers.
+local quickDealsScreen = set("AddAIOfferedItemsToDeal AddHumanOfferedItemsToDeal GetPlayerOfferInDeal HasJobRunning")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -74,7 +77,9 @@ local function names(source, label)
 end
 local function unknown(source, label)
     local reads, writes = names(source, label)
-    local found, screen = {}, label:match("^DiplomacyDealView_") and tradeScreen or {}
+    local found = {}
+    local screen = label:match("^DiplomacyDealView_") and tradeScreen
+        or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
     for name, line in pairs(reads) do
         if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
     end
@@ -105,7 +110,7 @@ assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
 -- it. On 2026-12-26 the interface script began to ask for ContextPtr, which that check did not have. It stopped every game
 -- on the first line, and nobody saw it. So each name the two scripts read is one play.lua has, or stands here: the scripts
 -- ask whether it is there first, or read it in a trade with a person, which that check never holds.
-local absent = set("CityProductionDirectives DealAgreementTypes LuaEvents PlayerOperations UI")
+local absent = set("CityProductionDirectives DealAgreementTypes DealValidationResult LuaEvents PlayerOperations UI")
 if not built then
     local file = assert(io.open("tools/civ6_control/rivals/play.lua"))
     local offline = "\n" .. file:read("*a")
