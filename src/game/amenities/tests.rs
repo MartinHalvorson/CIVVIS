@@ -735,6 +735,52 @@ fn a_mods_buildings_have_rows_for_what_they_pay() {
 }
 
 #[test]
+fn local_supply_matches_the_regional_yield_ledger_before_and_after_pillage() {
+    let (mut game, [source, _]) = two_cities_on_grass([(5, 6), (26, 6)]);
+    let district = (6, 6);
+    let target = game.found_city_for(0, (10, 6), None);
+    let local = |g: &Game| g.city_local_amenities_uncached(&g.cities[&target]);
+    let base = local(&game);
+    let rows = &amenity_rule_tables(&game.rules).regional_buildings;
+    let mut paid = false;
+    let mut skipped = false;
+    for &building in rows.keys() {
+        let city = game.cities.get_mut(&source).unwrap();
+        city.buildings = vec![building];
+        city.districts.clear();
+        if let Some(family) = game.rules.buildings[building].district {
+            city.districts.insert(family, district);
+        }
+        for (power, pillaged, bonus) in [
+            (0.0, false, 0),
+            (1000.0, false, 0),
+            (1000.0, true, 1),
+            (1000.0, false, 1),
+        ] {
+            game.players[0].city_power.insert(source, power);
+            game.map.tiles.get_mut(&district).unwrap().pillaged = pillaged;
+            game.cities
+                .get_mut(&source)
+                .unwrap()
+                .keepsakes
+                .entertainment_amenities = bonus;
+            let _scope = game.query_memo();
+            let cold = local(&game);
+            let extra = game.regional_building_effects(&game.cities[&target]).1;
+            paid |= extra > 0.0;
+            skipped |= extra == 0.0 && !pillaged;
+            assert_eq!(
+                cold,
+                base + extra.round() as i64,
+                "{building} power={power} pillaged={pillaged} bonus={bonus}"
+            );
+            assert_eq!(local(&game), cold, "{building} with the yield table warm");
+        }
+    }
+    assert!(paid && skipped);
+}
+
+#[test]
 fn regional_buildings_of_one_group_share_its_place() {
     let rules = Rules::shipped();
     let rows = &amenity_rule_tables(&rules).regional_buildings;

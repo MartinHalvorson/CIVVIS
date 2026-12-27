@@ -670,6 +670,76 @@ do
 	ExposedMembers = original
 end
 
+-- Turn 73. The step and found both went through, but the first replan
+-- still saw a Settler with one move and ordered it away from the new city.
+do
+	local app, cities, clock = ExposedMembers, player.GetCities, 100
+	local canStart, permitted = UnitManager.CanStartOperation, true
+	UnitManager.CanStartOperation = function(_, op) return permitted and op == "UNITOPERATION_FOUND_CITY" end
+	local roster = { city }
+	player.GetCities = function() return { Members = members(roster) } end
+	CivvisClock.now = function() return clock end
+	CivvisControlConfig.Hotseat = true
+	host.units[27] = { id = 27, kind = "UNIT_SETTLER", x = 2, y = 1, moves = 1 }
+	local function found(turn, x)
+		return CivvisApplyOrder(player, PID,
+			{ kind = "unit", subject = 27, verb = "FOUND_CITY", x = x or 2, y = 1 }, turn)
+	end
+	frames.reset()
+	assert(found(72))
+	beginFrame(72)
+	check("ordinary Hot Seat keeps its replan timing", frames.current, 1)
+	frames.reset()
+	CivvisControlConfig.SoloEmbedded = true
+	check("an off-site request is refused", found(73, 1), false)
+	permitted = false
+	check("a refused request leaves the roster alone", found(73), false)
+	permitted = true
+	beginFrame(73)
+	check("a refused found owes no city", frames.current, 1)
+	frames.reset()
+	assert(found(73))
+	check("founding alone requests no frame", frames.wanted(), false)
+	frames.begin(player, PID, 73, "revealed")
+	check("a moved Settler waits for its city", frames.current, 0)
+	check("the reveal is remembered", frames.heldFrameReason, "revealed")
+	roster[2] = { GetID = function() return 8 end }
+	frames.begin(player, PID, 73, frames.heldFrameReason)
+	check("the city releases the same replan", frames.current, 1)
+	check("the replan reason is consumed once", frames.heldFrameReason, nil)
+	check("the settled city needs no second handoff wait", frames.awaitFounding(player, 73), false)
+	frames.reset()
+	assert(found(74))
+	frames.noteStrike()
+	for _ = 1, 16 do beginFrame(74) end
+	check("a clock stalled on the founding tick holds briefly", frames.current, 0)
+	beginFrame(74)
+	check("a missing city cannot wedge a replan", frames.current, 1)
+	check("a replan poll limit preserves the end-of-turn hold", frames.awaitFounding(player, 74), true)
+	frames.reset()
+	CivvisControlConfig.SoloEmbedded = nil
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
+	ExposedMembers = { CivvisSoloApp = {} }
+	assert(found(75))
+	beginFrame(75)
+	check("the current app waits for the city too", frames.current, 0)
+	clock = 102
+	beginFrame(75)
+	check("the normal founding deadline releases the wait", frames.current, 1)
+	check("a timeout is shared with the handoff", frames.awaitFounding(player, 75), false)
+	frames.reset()
+	ExposedMembers.CivvisSoloApp = nil
+	assert(found(76))
+	beginFrame(76)
+	check("the old app keeps its replan timing", frames.current, 1)
+	frames.reset()
+	ExposedMembers, player.GetCities = app, cities
+	UnitManager.CanStartOperation = canStart
+	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = nil, nil
+	CivvisControlConfig.Hotseat, host.units[27] = nil, nil
+	CivvisClock.now = realNow
+end
+
 -- On turn 96 the Horseman received the attack and was immediately
 -- offered a second look with its old health, movement and attack count.
 -- A normal melee move has no ranged or city combat ticket to wait for.
