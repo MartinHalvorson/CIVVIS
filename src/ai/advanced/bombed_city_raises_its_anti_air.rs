@@ -361,5 +361,9 @@ impl AdvancedAi {
     }
 }
 
+mod planning_air_defense;
+
+#[cfg(test)]
+mod planning_air_defense_tests;
 #[cfg(test)]
 mod tests;

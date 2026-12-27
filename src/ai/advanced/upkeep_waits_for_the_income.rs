@@ -167,6 +167,7 @@ impl AdvancedAi {
             // queue. `false` with that gene off. See
             // `advanced/bombed_city_raises_its_anti_air.rs`.
             && !self.bombed_city_anti_air_holds(g, pid, cid, item)
+            && !self.planning_air_defense_holds(g, pid, cid, item)
             // `denial-spies-skip-the-upkeep-wait`: a Spy the space denial
             // still wants against a racer past its Moon. `None` with that
             // gene off. See `advanced/denial_spies_skip_the_upkeep_wait.rs`.

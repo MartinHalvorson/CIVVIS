@@ -104,7 +104,7 @@ impl AdvancedAi {
     /// when the head is already a repair (a ruined City Center's goes before
     /// another).
     pub(super) fn pillaged_repair_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if !self.pillaged_districts_repair_first {
+        if !self.pillaged_districts_repair_first && !self.plays_planning_rules() {
             return None;
         }
         let ruin = |item: &Item| Self::repairs_the_city_center(g, cid, item);
@@ -138,9 +138,59 @@ impl AdvancedAi {
             })
     }
 
-    /// See the module. Exact no-op with the gene off.
+    /// Whether a safe, undamaged planning city may pause `item` during a major
+    /// war for a quick (<= 3 turn) pillaged district repair so dead Commercial
+    /// Hubs, Aqueducts, Campuses, Theaters, and Industrial Zones return online
+    /// immediately instead of sitting pillaged behind 10-15 turn builds.
+    fn planning_fast_district_repair_may_pause(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        repair: &Item,
+    ) -> bool {
+        if !self.plays_planning_rules() {
+            return false;
+        }
+        if !matches!(repair, Item::Repair { repair: kind, .. } if *kind == "district") {
+            return false;
+        }
+        if Self::live_gp_cultural_building_commitment(g, pid, cid, item)
+            || Self::active_queue_is_defensive(g, item)
+                && matches!(item, Item::Building { building } if g.rules.is_wall(*building))
+            || bombed_city_raises_its_anti_air::anti_air_item(g, item)
+            || self.planning_air_defense_holds(g, pid, cid, item)
+            || self.bombed_city_anti_air_holds(g, pid, cid, item)
+        {
+            return false;
+        }
+        let prod = g.city_yields(cid).production.max(0.5);
+        let repair_turns = g
+            .host_production_turns(cid, repair)
+            .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, repair) / prod);
+        if repair_turns <= 0.0 || repair_turns > 3.0 {
+            return false;
+        }
+        let cost = g.item_cost_for_city(pid, cid, item).max(1.0);
+        let invested = g.item_invested_production(cid, item);
+        if cost - invested <= prod || invested >= 0.5 * cost {
+            return false;
+        }
+        match item {
+            Item::Unit { unit } => *unit != "settler",
+            Item::Project { project } => {
+                !Game::is_space_project(project) && *project != "repair_outer_defenses"
+            }
+            Item::Wonder { .. } => invested < 0.25 * cost,
+            Item::Repair { .. } => false,
+            _ => true,
+        }
+    }
+
+    /// See the module. Exact no-op with the gene off (except planning seats).
     pub(super) fn claim_pillaged_repairs(&self, g: &mut Game, pid: usize) {
-        if !self.pillaged_districts_repair_first {
+        if !self.pillaged_districts_repair_first && !self.plays_planning_rules() {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -173,6 +223,10 @@ impl AdvancedAi {
                         <= g.city_yields(cid).production
                 } else if city_under_fire && defending {
                     true
+                } else if !city_under_fire
+                    && self.planning_fast_district_repair_may_pause(g, pid, cid, item, &repair)
+                {
+                    false
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 };
@@ -202,3 +256,5 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wartime_repair_tests;

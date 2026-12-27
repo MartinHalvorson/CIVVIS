@@ -1474,6 +1474,7 @@ impl AdvancedAi {
         // `bombed-city-raises-its-anti-air`: the covering anti-air units hold
         // their posts through the turn. Empty with the gene off.
         let anti_air_posts = self.bombed_city_anti_air_posts(g, pid);
+        let planning_aa_posts = self.planning_air_defense_posts(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
         // Hide our reserved interceptors and the fixed garrison from early
@@ -1484,6 +1485,7 @@ impl AdvancedAi {
             .chain(battery_garrison.iter())
             .chain(ground_air_cover.iter())
             .chain(anti_air_posts.iter())
+            .chain(planning_aa_posts.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
                 let saved = (*uid, unit.moves_left, unit.attacks_left);

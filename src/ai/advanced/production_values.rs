@@ -1374,6 +1374,7 @@ impl AdvancedAi {
             // `advanced/bombed_city_raises_its_anti_air.rs`.
             let defence = self
                 .bombed_city_anti_air_defence(g, pid, city)
+                .or_else(|| self.planning_air_defense_siege_item(g, pid, city))
                 .unwrap_or(defence);
             let damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             let wall_damage = g
@@ -1417,6 +1418,7 @@ impl AdvancedAi {
             if let Some(item) = committed.as_ref().filter(|item| {
                 (Self::active_queue_answers_siege(g, item)
                     || self.bombed_city_anti_air_holds(g, pid, city, item)
+                    || self.planning_air_defense_holds(g, pid, city, item)
                     || finish_sortie
                     || finish_campus
                     || paused_finish.as_ref() == Some(*item))
