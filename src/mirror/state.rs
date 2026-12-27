@@ -1589,6 +1589,9 @@ pub struct StateRival {
     /// now. No menu on an older export gives no permission.
     #[serde(default)]
     pub alliance_offers: Vec<String>,
+    /// Host player IDs from this seat's Joint War picker for this partner.
+    #[serde(default)]
+    pub joint_war_targets: Vec<usize>,
     /// `GetAllianceType` as `GameInfo.Alliances[i].AllianceType`
     /// (`ALLIANCE_MILITARY`, …), absent when the host answers `-1`; the level
     /// and the turns until expiry from the shipped Alliance tab.
@@ -2597,6 +2600,10 @@ pub struct StateSnapshot {
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]
     pub great_people_missed: Vec<(crate::Pos, std::collections::BTreeSet<String>)>,
+    /// The scored competitions that are over and leave a lasting prize, from the
+    /// run's state rows. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub competition_results: Vec<crate::game::HostResult>,
     /// The policy cards a preview last showed each host player to hold, under
     /// the government it still has, from the run's `preview` events. Merged in
     /// by [`state_from_events`].

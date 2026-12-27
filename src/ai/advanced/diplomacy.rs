@@ -17,6 +17,7 @@ use crate::game::EmergencyProposal;
 mod closing_ballot;
 mod home_front_truce;
 mod host_world_leader;
+mod live_world_leader;
 mod match_point;
 mod missions_and_deals;
 mod peace_offers;
@@ -294,6 +295,28 @@ impl AdvancedAi {
     /// Single Player game two engines cannot send each other one, so each says beforehand
     /// whose it would take (`hotseat_deals::pact_welcome`).
     pub fn welcomes_a_pact(&self, g: &Game, pid: usize, from: usize) -> bool {
+        self.welcomes_offer(g, pid, from, None)
+    }
+
+    /// Price a bare Joint War invitation on the receiving seat's own plan.
+    /// A pending deal is no permission to break an existing pact.
+    pub fn welcomes_joint_war(&self, g: &Game, pid: usize, from: usize, target: usize) -> bool {
+        from != target
+            && pid != target
+            && pid != from
+            && [from, target].iter().all(|&other| {
+                g.players
+                    .get(other)
+                    .is_some_and(|p| p.alive && p.is_major())
+                    && g.has_met(pid, other)
+                    && !g.is_at_war(pid, other)
+            })
+            && !g.pact_bars_war(pid, target)
+            && g.peace_treaty_until(pid, target).is_none()
+            && self.welcomes_offer(g, pid, from, Some(target))
+    }
+
+    fn welcomes_offer(&self, g: &Game, pid: usize, from: usize, target: Option<usize>) -> bool {
         let Some(plan) = self.plan.as_ref() else {
             return false;
         };
@@ -306,17 +329,17 @@ impl AdvancedAi {
             request_gold: 0.0,
             request_gpt: 0.0,
             open_borders: false,
-            friendship: true,
+            friendship: target.is_none(),
             peace: false,
             alliance: None,
-            joint_war_target: None,
+            joint_war_target: target,
             promise: None,
             demand: false,
             expires: g.turn,
         };
         !g.is_at_war(pid, from)
             && self.incoming_deal_value(g, pid, &offer, plan) >= 0.0
-            && !self.edge_rush_refuses_deal(g, from, true, false)
+            && !self.edge_rush_refuses_deal(g, from, offer.friendship, false)
     }
 
     /// Maximum mutually profitable surplus exchanges closed in one market cycle.
@@ -1725,6 +1748,9 @@ impl AdvancedAi {
         // A calibrated rival chair's World Leader ballot comes first, so no
         // later writer replaces it. See `diplomacy/host_world_leader.rs`.
         self.cast_host_world_leader_ballot(g, pid);
+        // A bench seat that plays as a live one votes as the live seat's mod
+        // does. See `diplomacy/live_world_leader.rs`.
+        self.cast_live_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress_session_for(pid) {
             if self.diplomat_budgets_congress_active(g, strategy) {
@@ -1800,6 +1826,7 @@ impl AdvancedAi {
             self.propose_protective_friendship(g, pid);
         }
         self.answer_deals(g, pid, plan);
+        self.note_congress_results(g);
         self.vote_in_congress(g, pid, plan.strategy);
         self.call_special_session(g, pid, plan.strategy);
         let denied = plan.target_player.filter(|target| {

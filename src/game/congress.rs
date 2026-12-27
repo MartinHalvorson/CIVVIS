@@ -26,6 +26,10 @@ mod words;
 
 pub use words::congress_words;
 
+/// The kind of a war an Emergency starts between its target and its members. No row
+/// of `DiplomaticActions` is for it, so no `WarmongerPercent` either.
+const EMERGENCY_WAR: &str = "emergency_war";
+
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
 const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
@@ -199,16 +203,15 @@ impl Game {
         choice.split_once(':').unwrap_or(("A", choice))
     }
 
-    /// The host's Online-speed ballot table is (2k(k + 1)), where (k)
-    /// counts paid votes: a thirteen-vote ballot costs 312 Favor. That is
-    /// deliberately not the generic 50%-of-Standard curve (which would be
-    /// 390), so keep the observed live rule explicit rather than silently
-    /// treating it as ordinary production scaling.
-    fn congress_paid_vote_cost_factor(&self) -> f64 {
-        match self.game_speed {
-            GameSpeed::Online => 2.0,
-            _ => 5.0,
-        }
+    /// What the ladder of bought votes is multiplied by: `k` of them cost
+    /// `factor * k * (k + 1)` Favor. It is Standard's 5 scaled and cut to a
+    /// whole number as the game's `AdjustForGameSpeed` does, not the finished
+    /// price scaled. The real game was asked at two speeds: 0, 4, 12, 24, 40
+    /// and 60 on Online, where thirteen votes are 312 Favor and not 390, and
+    /// 0, 6, 18, 36, 60 and 90 on Quick (18 ballots, 2026-12-26). Epic and
+    /// Marathon follow the same rule and have not been read from a game.
+    pub(crate) fn congress_paid_vote_cost_factor(&self) -> f64 {
+        f64::from(self.game_speed.scale_whole(5))
     }
 
     pub(crate) fn congress_vote_cost(&self, votes: u32) -> f64 {
@@ -1436,7 +1439,12 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
+        let never_began = |game: &mut Self| {
+            let (kind, asked) = (&proposal.kind, proposal.requested);
+            game.lock_out_emergency(kind, proposal.target, asked, &BTreeSet::new());
+        };
         if !passed || !self.emergency_still_stands(&proposal) {
+            never_began(self);
             return;
         }
         let is_a_war = emergency_is_a_war(&proposal.kind);
@@ -1460,6 +1468,7 @@ impl Game {
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
+            never_began(self);
             return;
         }
         if is_aid {
@@ -1478,12 +1487,16 @@ impl Game {
                 self.players[proposal.target].friends_until.remove(member);
             }
         }
+        let city = self.emergency_goal(&proposal);
         self.active_emergencies.push(Emergency {
             id,
             kind: proposal.kind,
             target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
+            city,
+            original_owner: self
+                .cities
+                .get(&city)
+                .map_or(proposal.original_owner, |city| city.original_owner),
             members,
             contributions: BTreeMap::new(),
             started: self.turn,
@@ -1521,7 +1534,7 @@ impl Game {
                     declarer: coalition_leader,
                     target,
                     declared_front: *member == coalition_leader,
-                    casus_belli: None,
+                    casus_belli: Some(EMERGENCY_WAR.to_string()),
                     joint_war_until: None,
                 },
             );

@@ -32,6 +32,21 @@ fn held(game: &Game, pid: usize, foe: usize) -> f64 {
     accounts.get(&foe).copied().unwrap_or(0.0)
 }
 
+/// Puts `pid`'s account of the war with `foe` at nothing, strikes `target`, and
+/// tells what the side struck holds against it. `dies`: the unit there does.
+fn cost_of_being_struck(game: &Game, pid: usize, target: Pos, dies: bool) -> f64 {
+    let mut game = game.clone();
+    let blow = game.blow_at(pid, target);
+    let foe = blow.unwrap().foe;
+    if dies {
+        for uid in game.unit_ids_at(target).to_vec() {
+            game.remove_unit(uid);
+        }
+    }
+    game.weary_of_being_struck(pid, blow);
+    held(&game, foe, pid)
+}
+
 /// What `pid` is charged, all enemies together, for a blow at `target` by a
 /// unit that lives through it.
 fn cost(game: &Game, pid: usize, target: Pos) -> f64 {
@@ -49,13 +64,13 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     let egypt = game.cities[&capitals[1]].pos;
     assert_eq!(cost(&game, 0, egypt), 0.0, "no war, no weariness");
 
-    // (16 + 6 x percent) x 2 abroad.
+    // (16 + 6 x percent, cut to a whole number) x 2 abroad.
     for (casus_belli, points) in [
         ("surprise_war", 50.0),
         ("formal_war", 44.0),
-        ("territorial_war", 41.0),
+        ("territorial_war", 40.0),
         ("holy_war", 38.0),
-        ("golden_age_war", 35.0),
+        ("golden_age_war", 34.0),
         ("reconquest_war", 32.0),
     ] {
         let mut game = game.clone();
@@ -122,6 +137,114 @@ fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
     let blow = game.blow_at(0, home);
     game.weary_of_city_shot(0, blow);
     assert_eq!(held(&game, 0, 1), 44.0);
+}
+
+/// `civvis-t12-20261222T152134Z`: from turn 133 we were the target of a Military
+/// Emergency, struck little and were struck 2 or 3 times a turn, and our cities went
+/// from 0 to 6 Amenities lost by turn 155. 16 for every blow taken at home gives it.
+#[test]
+fn being_struck_wearies_in_a_war_at_no_percent() {
+    let (mut game, capitals) = board();
+    game.world_era = 5;
+    let egypt = game.cities[&capitals[1]].pos;
+    let field = |game: &Game, city: usize| {
+        let center = game.cities[&capitals[city]].pos;
+        let free = |pos: &Pos| {
+            game.unit_ids_at(*pos).is_empty()
+                && game.map.get(*pos).is_some_and(|tile| {
+                    tile.owner_city == Some(capitals[city]) && !game.rules.is_water(tile)
+                })
+        };
+        game.nbrs(center).into_iter().find(free).unwrap()
+    };
+    let (home, abroad) = (field(&game, 1), field(&game, 0));
+    for pos in [home, abroad] {
+        game.spawn_unit("warrior", 1, pos);
+    }
+    for (casus_belli, wearies) in [
+        ("surprise_war", false),
+        ("golden_age_war", false),
+        ("protectorate_war", true),
+        ("liberation_war", true),
+        ("reconquest_war", true),
+        ("emergency_war", true),
+    ] {
+        let mut game = game.clone();
+        at_war(&mut game, 0, 1, casus_belli);
+        let struck = |pos: Pos, dies: bool| cost_of_being_struck(&game, 0, pos, dies);
+        let points = |points: f64| if wearies { points } else { 0.0 };
+        assert_eq!(struck(home, false), points(16.0), "{casus_belli}");
+        assert_eq!(struck(home, true), points(64.0), "{casus_belli}");
+        assert_eq!(struck(abroad, false), points(32.0), "{casus_belli}");
+        assert_eq!(struck(abroad, true), points(80.0), "{casus_belli}");
+        // A city is no unit, and none of its people die of it.
+        assert_eq!(struck(egypt, false), points(32.0), "{casus_belli}");
+        // Who strikes pays the flat 16 as well.
+        if wearies {
+            assert_eq!(cost(&game, 0, egypt), 32.0, "{casus_belli}");
+        }
+    }
+}
+
+/// Whoever a Defensive Pact brings in fights a war of its own kind, at 0 percent.
+#[test]
+fn a_war_joined_by_a_pact_is_not_the_one_that_was_declared() {
+    let (mut game, capitals) = board();
+    let greece = game.cities[&capitals[2]].pos;
+    at_war(&mut game, 0, 2, "surprise_war");
+    let declared = |game: &mut Game, declarer: usize, target: usize| {
+        let war = game.wars.get_mut(&pair(0, 2)).unwrap();
+        (war.declarer, war.target) = (declarer, target);
+    };
+    declared(&mut game, 0, 2);
+    assert_eq!(cost(&game, 0, greece), 50.0);
+    declared(&mut game, 0, 1);
+    assert_eq!(cost(&game, 0, greece), 32.0);
+}
+
+/// A Joint War is declared by both who signed it. An ally of its target is
+/// brought in by the pact.
+#[test]
+fn both_who_sign_a_joint_war_declared_it() {
+    let (mut game, _) = board();
+    at_war(&mut game, 1, 2, "joint_war");
+    let war = game.wars.get_mut(&pair(1, 2)).unwrap();
+    (war.declarer, war.target) = (0, 2);
+    assert_eq!(war.declared_between(1, 2), None);
+    war.joint_war_until = Some(30);
+    assert_eq!(war.declared_between(1, 2), Some("joint_war"));
+}
+
+/// 12 for a nuclear strike: 10 (`PER_WMD_LAUNCHED`) on top of a blow abroad.
+#[test]
+fn a_nuclear_strike_weighs_twelve() {
+    let (mut game, capitals) = board();
+    at_war(&mut game, 0, 1, "formal_war");
+    let blow = game.blow_at(0, game.cities[&capitals[1]].pos);
+    game.weary_of_launch(0, blow);
+    assert_eq!(held(&game, 0, 1), 264.0);
+}
+
+/// Percentages of both sides are added up and not multiplied, and Defense of the
+/// Motherland works on an ally's land too.
+#[test]
+fn percentages_are_added_up() {
+    let (mut game, capitals) = board();
+    at_war(&mut game, 0, 1, "formal_war");
+    let egypt = game.cities[&capitals[1]].pos;
+    game.players[1].civ = "India".to_string();
+    assert_eq!(cost(&game, 0, egypt), 88.0);
+    game.players[0].policies.insert(crate::name!("propaganda"));
+    let share = game.war_weariness_multiplier(0, false);
+    assert!(share < 1.0);
+    assert_eq!(cost(&game, 0, egypt), (44.0 * (1.0 + share)).floor());
+
+    // Alexander's 100 less is a part of the sum: 0 against others, 1 x against Gandhi.
+    game.players[0].policies.clear();
+    game.players[0].civ = "Macedon".to_string();
+    assert_eq!(cost(&game, 0, egypt), 44.0);
+    game.players[1].civ = "Egypt".to_string();
+    assert_eq!(cost(&game, 0, egypt), 0.0);
 }
 
 #[test]

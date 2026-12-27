@@ -14,6 +14,21 @@ do
 		pcall(function() Automation.Log("CIVVIS_SOLO embedded " .. reason .. "\n"); end);
 	end
 
+	-- The planner has no reader for these. Whatever it is sent stays in its
+	-- journal to the end of the game, in memory and in every search of it.
+	-- test_workshop_planner_events.py fails when a reader asks for one.
+	local unread = {};
+	for kind in ([[await blocked build_hint dismissed end_turn_wait
+			escort_cap_unresolved export_timing operation_refused orders
+			orders_queue policy_deck_readback policy_deck_request
+			queue_move_departure_released queue_move_departure_wait
+			queued_paths replan_frame
+			settler_barbarian_combat_capture_hold tiles_delta turn
+			turn_retry_settled wc_ballot_context wc_ballot_verdict
+			wc_outcome]]):gmatch("%S+") do
+		unread[kind] = true;
+	end
+
 	-- A complete batch or no answer at all. Match the brain's SQLite rows,
 	-- including the per-frame sequence numbers and its government guard.
 	local function number(field)
@@ -82,7 +97,32 @@ do
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
 		local workers, bridge, alive, started = {}, {}, true, false;
+		-- Older saves have no setting. Only an explicit opt-in can skip a look.
+		local quick = GameConfiguration.GetValue("CIVVIS_QUICK_TURNS");
+		local quickTurns = quick == true or quick == 1;
+		local seats = 0;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
+		-- Where a seat's turn goes, in seconds: up to its first board, the
+		-- engine, its orders up to the next board, those after its last answer,
+		-- and from its end turn to the next player. Only an automated game
+		-- keeps the line, and tools/workshop_game.py adds the lines up.
+		local times, stage;
+		local function account(open, dt)
+			if times then
+				times[stage] = times[stage] + dt;
+				times.frames = times.frames + 1;
+			end
+			if open == watched then return; end
+			if times then
+				local t, w = times, workers[watched.seat];
+				pcall(function()
+					Automation.Log(string.format("CIVVIS_SOLO time seat=%d turn=%d looks=%d board=%.3f thinking=%.3f orders=%.3f last=%.3f closing=%.3f frames=%d work=%d\n",
+						watched.seat, watched.turn, t.looks, t.board, t.thinking, t.orders, t.last, t.closing, t.frames,
+						w and w.turn == watched.turn and w.spent or 0));
+				end);
+			end
+			times, stage = open and { looks = 0, board = 0, thinking = 0, orders = 0, last = 0, closing = 0, frames = 0 }, "board";
+		end
 		local function live()
 			return alive and X.CivvisSoloPlanner == bridge;
 		end
@@ -147,6 +187,7 @@ do
 			local scale = tonumber(X.CivvisTimeScale) or 1;
 			if scale < 1 or scale > 4 then scale = 1; end
 			dt = math.max(0, dt or 0) / scale;
+			account(open, dt);
 			-- At 24 Hz a quiet frame costs 42 ms. Subtracting at most
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
@@ -161,7 +202,7 @@ do
 				return;
 			end
 			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
-			if open.close then return; end
+			if open.close then stage = "closing"; return; end
 			frames = frames + 1;
 			if charged then
 				-- With a frame-resolution clock, estimate script time from
@@ -180,15 +221,22 @@ do
 			local request = pending;
 			if request then working = working + dt; else idle = idle + dt; end
 			if working > 120 or idle > 40 or frames > 15000 then stop("time limit"); return; end
-			if not request then return; end
+			if not request then
+				if times.looks > 0 then stage = "last"; end
+				return;
+			end
+			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
+			stage = "thinking";
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then stop("invalid decision"); return; end
+			request.owner.spent = request.owner.spent + limit - budget;
 			if co.status(request.thread) == "dead" then
 				pending = nil;
 				if X.CivvisSoloOpen ~= open or open.close then stop("late decision"); return; end
 				request.thread, request.rows = nil, result;
+				times.looks = times.looks + 1;
 				request.owner.answer = request;
 			else
 				charged = (clock() - begin) / scale;
@@ -201,8 +249,8 @@ do
 		-- A state closes one frame, even when its answer has no orders.
 		function bridge.connect(seat, config)
 			assert(live() and not started and not workers[seat]);
-			local w = { config = config, events = {}, bytes = 0, seen = {} };
-			workers[seat] = w;
+			local w = { config = config, events = {}, bytes = 0, seen = {}, spent = 0 };
+			workers[seat], seats = w, seats + 1;
 			local port = { live = live };
 			function port.loaded() w.loaded = true; end
 			function port.closing(turn)
@@ -249,6 +297,7 @@ do
 					end);
 				end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
+				if unread[kind] then return; end
 				w.bytes = w.bytes + #line;
 				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
 				w.events[#w.events + 1] = line;
@@ -266,12 +315,20 @@ do
 				local current = payload.government;
 				w.government = type(current) == "string" and current ~= "" and current or nil;
 				if w.government then w.seen[w.government] = true; end
+				if w.turn ~= open.turn then w.turn, w.spent = open.turn, 0; end
 				local head = string.format('{"seat":%d,"turn":%d,"frame":%d,"plan":"workshop:%s","format":"tsv"}',
 					seat, open.turn, frame, w.plan);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = open.turn, frame = frame, thread = co.create(run),
 					input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
+			end
+			-- Whether a round in which every seat thinks as long as this one
+			-- has on this turn is a long wait: 2.5 seconds of thinking on a
+			-- fast computer. Counted in checkpoints and not by the clock, so
+			-- a game plays the same on every computer.
+			function port.costly(turn)
+				return quickTurns and w.turn == turn and w.spent * seats > 75000;
 			end
 			function port.ready(turn, frame)
 				local a = w.answer;

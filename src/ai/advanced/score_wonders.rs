@@ -275,7 +275,7 @@ impl AdvancedAi {
                 1 => 2.0,
                 _ => 4.0,
             };
-        (-turns.max(0.0) / pace).exp()
+        crate::math::exp(-turns.max(0.0) / pace)
     }
 
     /// How many lanes are open this turn.

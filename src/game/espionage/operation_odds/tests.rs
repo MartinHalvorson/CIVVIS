@@ -81,16 +81,19 @@ fn no_spy_is_too_good_to_fail() {
 }
 
 #[test]
-fn a_detected_spy_escapes_on_eleven_and_one_less_for_each_level() {
-    assert_eq!(escape_chance(0), 0.5);
-    assert_eq!(escape_chance(1), 135.0 / 216.0);
-    assert_eq!(escape_chance(3), 181.0 / 216.0);
-    // Ace Driver is worth four levels.
-    assert_eq!(escape_chance(4), 196.0 / 216.0);
-    assert_eq!(escape(0, 11), Escape::Escaped);
-    assert_eq!(escape(0, 10), Escape::Captured);
-    assert_eq!(escape(0, 9), Escape::Captured);
-    assert_eq!(escape(0, 8), Escape::Killed);
+fn a_detected_spy_escapes_on_ten_and_on_fourteen_past_the_police() {
+    assert_eq!(escape_chance(0, false), 135.0 / 216.0);
+    assert_eq!(escape_chance(1, false), 160.0 / 216.0);
+    assert_eq!(escape_chance(3, false), 196.0 / 216.0);
+    // Ace Driver is worth four levels, as much as the police cost.
+    assert_eq!(escape_chance(0, true), 35.0 / 216.0);
+    assert_eq!(escape_chance(4, true), 135.0 / 216.0);
+    for (police, needed) in [(false, 10), (true, 14)] {
+        assert_eq!(escape(0, police, needed), Escape::Escaped);
+        assert_eq!(escape(0, police, needed - 1), Escape::Captured);
+        assert_eq!(escape(0, police, needed - 2), Escape::Captured);
+        assert_eq!(escape(0, police, needed - 3), Escape::Killed);
+    }
 }
 
 fn posting() -> (Game, u32, SpyMission) {

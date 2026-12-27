@@ -34,11 +34,6 @@ fn tour_with_players(players: usize) -> (Game, u32, Pos, Pos) {
         .get_mut(&nearby_city)
         .unwrap()
         .buildings
-        .push(crate::name!("amphitheater"));
-    game.cities
-        .get_mut(&nearby_city)
-        .unwrap()
-        .buildings
         .push(crate::name!("broadcast_center"));
     let tile = game.map.tiles.get_mut(&nearby).unwrap();
     tile.owner_city = Some(nearby_city);

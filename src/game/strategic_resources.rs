@@ -41,6 +41,8 @@ struct StrategicNames {
     spaceport_aluminum: Name,
     iron_per_turn: Name,
     amani: Name,
+    /// Each resource beside the effect [`Game::attached_source_bonus`] reads.
+    source_accumulation: [(Name, Name); 7],
 }
 
 impl StrategicNames {
@@ -70,6 +72,33 @@ impl StrategicNames {
             spaceport_aluminum: crate::name!("spaceport_aluminum"),
             iron_per_turn: crate::name!("iron_per_turn"),
             amani: crate::name!("amani"),
+            source_accumulation: [
+                (
+                    crate::name!("horses"),
+                    crate::name!("source_accumulation_horses"),
+                ),
+                (
+                    crate::name!("iron"),
+                    crate::name!("source_accumulation_iron"),
+                ),
+                (
+                    crate::name!("niter"),
+                    crate::name!("source_accumulation_niter"),
+                ),
+                (
+                    crate::name!("coal"),
+                    crate::name!("source_accumulation_coal"),
+                ),
+                (crate::name!("oil"), crate::name!("source_accumulation_oil")),
+                (
+                    crate::name!("aluminum"),
+                    crate::name!("source_accumulation_aluminum"),
+                ),
+                (
+                    crate::name!("uranium"),
+                    crate::name!("source_accumulation_uranium"),
+                ),
+            ],
         })
     }
 
@@ -138,6 +167,23 @@ impl Game {
         } else {
             0.0
         }
+    }
+
+    /// `MODIFIER_PLAYER_CITIES_ADJUST_EXTRA_ACCUMULATION_SPECIFIC_RESOURCE` on a
+    /// runtime attachment, which is how an AI mod gives its own seats more of
+    /// one resource: so much more from each source worked, by the same effect
+    /// as [`Self::england_source_bonus`]. The attachment names the resource in
+    /// the effect: `source_accumulation_iron`.
+    #[inline]
+    fn attached_source_bonus(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        if self.players[pid].attached_modifiers.is_empty() {
+            return 0.0;
+        }
+        names
+            .source_accumulation
+            .iter()
+            .find(|(named, _)| *named == resource)
+            .map_or(0.0, |&(_, effect)| self.policy_effect(pid, effect))
     }
 
     /// What a Golden or Heroic Age's Dedication adds to `resource`: per source
@@ -419,7 +465,12 @@ impl Game {
             0.0
         };
         let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
-        improved * (base + extra + self.england_source_bonus(pid, resource, names) + per_source)
+        improved
+            * (base
+                + extra
+                + self.england_source_bonus(pid, resource, names)
+                + self.attached_source_bonus(pid, resource, names)
+                + per_source)
             + cold * base
             + government_bonus
             + governor_accumulation
@@ -792,7 +843,11 @@ impl Game {
             };
             let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
             out[i] = improved[i]
-                * (base[i] + extra + self.england_source_bonus(pid, resource, names) + per_source)
+                * (base[i]
+                    + extra
+                    + self.england_source_bonus(pid, resource, names)
+                    + self.attached_source_bonus(pid, resource, names)
+                    + per_source)
                 + cold[i] * base[i]
                 + government_bonus
                 + governor_accumulation[i]
@@ -863,6 +918,11 @@ impl Game {
                 }
             }
         });
+        // `MODIFIER_PLAYER_ADJUST_RESOURCE_STOCKPILE_CAP` on a runtime
+        // attachment: the modifier the buildings above grant theirs by.
+        if !self.players[pid].attached_modifiers.is_empty() {
+            capacity += self.policy_effect(pid, crate::name!("strategic_stockpile_cap"));
+        }
         self.game_speed.scale(capacity).floor()
     }
 

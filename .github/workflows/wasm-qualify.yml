@@ -16,6 +16,7 @@ on:
       # Keep each Rust path that switches implementation for the standalone
       # worker here. test_workshop_worker_ci.py checks for new branches.
       - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
       - crates/civvis-foundation/src/shared_sort.rs
       - crates/civvis-foundation/src/specmap.rs

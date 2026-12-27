@@ -21,6 +21,21 @@ class Literals(unittest.TestCase):
     def test_all_byte_pairs_and_a_digit_on_the_next_line(self):
         # Start the pairs just after a boundary. None straddles two strings.
         data = b"x" * 8191 + b"\0" + b"90" + b"".join(bytes((a, b)) for a in range(256) for b in range(256))
+        self.round_trip(data)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_runs_tildes_and_plain_slices_in_one_image(self):
+        # Every run, followed by text that looks exactly like its encoding.
+        # A tilde at a page boundary cannot consume the next page's first byte.
+        codes = b"|".join(block + b"9" + code for block, code in planner._PACK.items())
+        data = (codes.ljust(8191, b"\xff") + b"~" + b"9" * 8192
+                + b'~"\\%~0' + bytes(21000) + b"\xff" * 65 + bytes(range(256)))
+        script = self.round_trip(data)
+        self.assertEqual(script.count("function M.packed("), 1)
+        self.assertIn('M.init(8196,"9999', script)
+        self.assertLess(len(script), len(data))
+
+    def round_trip(self, data: bytes) -> str:
         module = SimpleNamespace(names={}, data=[(4, data)], table={}, code=[])
         script = """local pos = 4
 M = {init = function(offset, s)
@@ -31,6 +46,7 @@ end}
 """ + "".join(planner._chunks(module))
         self.assertTrue(all(c == "\n" or " " <= c <= "~" for c in script))
         self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=script.encode()), data)
+        return script
 
 
 if __name__ == "__main__":

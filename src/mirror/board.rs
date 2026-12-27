@@ -77,175 +77,176 @@ pub(super) fn apply_finished_improvements(
 /// it as ground is revealed. An unresolved terrain name is unknown too: retaining the
 /// generated tile below it would turn a translation failure into plausible fiction.
 pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    let width = snapshot.width.max(1);
-    let height = snapshot.height.max(1);
-    apply_tiles(
-        game,
-        snapshot,
-        (0..height).map(|y| (0..width).map(move |x| (x, y))),
-        false,
-    );
+    lay_terrain(game, snapshot, false);
+    // And what that ground LOOKED like, which is a different set — see
+    // `apply_tile_memory`. Explored ground with no memory is not drawn dim, it is
+    // not drawn at all.
+    apply_tile_memory(game, snapshot);
 }
 
-/// The embedded template has only unknown terrain and no units, cities,
-/// cliffs or rivers. An unrevealed tile requires no work.
-#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-pub(super) fn apply_blank_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
-    let positions = snapshot
-        .revealed_positions()
-        .filter(|&(x, y)| (0..snapshot.width).contains(&x) && (0..snapshot.height).contains(&y));
-    apply_tiles(game, snapshot, [positions], true);
+/// [`apply_terrain`] without the seat's memory of the ground. A rebuild takes that
+/// once, when the borders are known; nothing reads it before.
+///
+/// A `blank` board has only unknown terrain and no units, cities, cliffs or rivers,
+/// as the embedded template does. There an unrevealed tile requires no work.
+pub(super) fn lay_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, blank: bool) {
+    let (width, height) = (snapshot.width.max(1), snapshot.height.max(1));
+    let places: Vec<(i32, i32)> = if blank {
+        let on_the_map = |&(x, y): &(i32, i32)| (0..width).contains(&x) && (0..height).contains(&y);
+        snapshot.revealed_positions().filter(on_the_map).collect()
+    } else {
+        (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .collect()
+    };
+    let resources = resources_in_view(game);
+    write_plots(game, snapshot, &places, &resources);
+    settle_the_ground(game, snapshot);
+    apply_rivers(game, snapshot, blank);
+    apply_landmass(game, snapshot);
+    apply_cliffs(game, snapshot, blank);
+    // Called from here, and never separately, because a map and an explored set that
+    // disagree is the defect this pair repairs — see `apply_explored`.
+    apply_explored(game, snapshot);
 }
 
-fn apply_tiles(
-    game: &mut crate::game::Game,
+/// The rebuild's second terrain pass, over a board that [`lay_terrain`] has laid and
+/// on which the cities and units have been placed since.
+///
+/// Only two things can have come between a tile and its plot: somebody opened the
+/// tile for writing after `laid` (the write chain as it stood then), or a technology
+/// the seat has learned since shows its resource. The rivers, the landmass and the
+/// cliffs are the snapshot's own and no placement touches them.
+pub(super) fn restore_terrain(game: &mut crate::game::Game, snapshot: &Snapshot, laid: u64) {
+    let resources = resources_in_view(game);
+    let Some(places) = plots_to_restore(game, snapshot, laid, &resources) else {
+        // More was written than the log holds.
+        return lay_terrain(game, snapshot, false);
+    };
+    #[cfg(test)]
+    let whole = {
+        let mut whole = game.clone();
+        lay_terrain(&mut whole, snapshot, false);
+        whole
+    };
+    write_plots(game, snapshot, &places, &resources);
+    settle_the_ground(game, snapshot);
+    apply_explored(game, snapshot);
+    #[cfg(test)]
+    assert_same_ground(game, &whole);
+}
+
+fn plots_to_restore(
+    game: &crate::game::Game,
     snapshot: &Snapshot,
-    rows: impl IntoIterator<Item = impl IntoIterator<Item = (i32, i32)>>,
-    blank: bool,
-) {
+    laid: u64,
+    resources: &std::collections::BTreeSet<Name>,
+) -> Option<Vec<(i32, i32)>> {
     let vocab = Vocabulary::embedded();
-    let unknown = Name::new("unknown");
-    let visible_resources: std::collections::BTreeSet<crate::name::Name> = game
-        .rules
+    let written = game.map.tiles.writes_since(laid)?;
+    let mut places: Vec<(i32, i32)> = written
+        .into_iter()
+        .map(|(q, r)| crate::hex::axial_to_offset(q, r))
+        .collect();
+    for (x, y) in snapshot.revealed_positions() {
+        let (Some(plot), Some(tile)) = (
+            snapshot.plot((x, y)),
+            game.map.get(crate::hex::offset_to_axial(x, y)),
+        ) else {
+            continue;
+        };
+        // A plot whose terrain has no name here is unknown ground to the frontier.
+        let assumed = tile.assumed_traversable || tile.assumed_navigable;
+        if assumed || tile.resource != resource_of(plot, vocab, resources) {
+            places.push((x, y));
+        }
+    }
+    places.sort_unstable();
+    places.dedup();
+    Some(places)
+}
+
+/// What the ground of two boards must share after a terrain pass.
+#[cfg(test)]
+fn assert_same_ground(game: &crate::game::Game, whole: &crate::game::Game) {
+    for (tile, other) in game.map.tiles.values().zip(whole.map.tiles.values()) {
+        assert!(tile == other, "the tile at {:?} was not restored", tile.pos);
+    }
+    assert!(game.players[0].explored == whole.players[0].explored);
+    assert_eq!(game.barb_camps, whole.barb_camps);
+    assert_eq!(game.observed_appeal, whole.observed_appeal);
+    assert_eq!(game.observed_fresh_water, whole.observed_fresh_water);
+    for (city, other) in game.cities.values().zip(whole.cities.values()) {
+        assert_eq!(city.owned_tiles, other.owned_tiles, "{}", city.name);
+    }
+}
+
+fn resources_in_view(game: &crate::game::Game) -> std::collections::BTreeSet<Name> {
+    game.rules
         .resources
         .keys()
         .filter(|name| game.resource_visible_to(0, name.as_str()))
         .cloned()
-        .collect();
+        .collect()
+}
+
+/// The resource a plot shows this seat.
+fn resource_of(
+    plot: &Plot,
+    vocab: &Vocabulary,
+    resources: &std::collections::BTreeSet<Name>,
+) -> Option<Name> {
+    let resource = plot.r.as_ref().and_then(|name| match vocab.resource(name) {
+        Resolved::Known(value) => Some(value),
+        _ => None,
+    });
+    resource.filter(|resource| resources.contains(resource))
+}
+
+/// Write what the snapshot says of these plots, named by the host's columns and rows,
+/// onto their tiles. A plot it does not hold becomes unknown ground.
+fn write_plots(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    places: &[(i32, i32)],
+    resources: &std::collections::BTreeSet<Name>,
+) {
+    let vocab = Vocabulary::embedded();
+    let unknown = Name::new("unknown");
     // A developed board repeats names (163 improvements from 14 distinct
     // host names in the Trajan t150 capture). Translate each once, including
     // unknowns, and use the actual ruleset's interned key. Keep no answers
     // across rebuilds so a different ruleset cannot inherit an old one.
     let improvement_specs = &game.rules.improvements;
-    let mut improvement_names = std::collections::HashMap::<&str, Option<Name>>::new();
-    let mut unknown_positions = std::collections::BTreeSet::new();
-    for row in rows {
-        for (x, y) in row {
-            let pos = crate::hex::offset_to_axial(x, y);
-            let Some(tile) = game.map.tiles.get_mut(&pos) else {
-                continue;
-            };
-            let Some(plot) = snapshot.plot((x, y)) else {
-                unknown_positions.insert(pos);
-                // Keep `assumed_traversable`: `grow_frontier` owns that planning
-                // prior and recalculates it after this pass. Everything else came
-                // from the generated placeholder world and must be erased.
-                tile.terrain = unknown;
-                tile.hills = false;
-                tile.feature = None;
-                tile.resource = None;
-                tile.improvement = None;
-                tile.improvement_owner = None;
-                tile.pillaged = false;
-                tile.district = None;
-                tile.district_foundation = None;
-                tile.wonder = None;
-                tile.wonder_foundation = None;
-                tile.owner_city = None;
-                tile.build_road(0);
-                tile.continent = None;
-                tile.coastal_lowland = 0;
-                tile.flooded = false;
-                tile.submerged = false;
-                tile.still_walked = false;
-                tile.drought = false;
-                tile.storm = None;
-                tile.fallout_until = 0;
-                tile.disaster_faith = 0.0;
-                tile.disaster_food = 0.0;
-                tile.disaster_production = 0.0;
-                tile.disaster_science = 0;
-                tile.disaster_culture = 0;
-                continue;
-            };
-            tile.assumed_traversable = false;
-            tile.assumed_navigable = false;
-            let resolved = plot
-                .t
-                .as_deref()
-                .and_then(|name| match vocab.terrain(name) {
-                    Resolved::Known(value) => Some(value),
-                    Resolved::Excluded(_) | Resolved::Unknown(_) => None,
-                });
-            let (terrain, hills) = resolved.unwrap_or((unknown, false));
-            tile.terrain =
-                if plot.w && plot.lk == Some(true) && matches!(terrain.as_str(), "coast" | "ocean")
-                {
-                    crate::name!("lake")
-                } else {
-                    terrain
-                };
-            tile.hills = hills;
-            tile.feature = plot.f.as_ref().and_then(|name| match vocab.feature(name) {
-                Resolved::Known(value) => Some(value),
-                _ => None,
-            });
-            tile.resource = plot
-                .r
-                .as_ref()
-                .and_then(|name| match vocab.resource(name) {
-                    Resolved::Known(value) => Some(value),
-                    _ => None,
-                })
-                .filter(|resource| visible_resources.contains(resource));
-            // ★★★ WHAT IS ALREADY IMPROVED. An unimproved-looking world makes CIVVIS
-            // order builders forever: 19 of them for one city in one measured run.
-            // ⚠ Mapped by name with no vocabulary, so a Civ 6 improvement CIVVIS does
-            // not know becomes None rather than a wrong improvement — the tile then
-            // reads unimproved, which is the honest direction for a name we cannot
-            // translate.
-            tile.improvement = plot.im.as_deref().and_then(|native| {
-                *improvement_names.entry(native).or_insert_with(|| {
-                    let short = civvis_improvement_name(native);
-                    improvement_specs
-                        .get_key_value(short.as_str())
-                        .map(|(name, _)| *name)
-                })
-            });
-            // Ownership is assigned after the native-player map is known.
-            // Never retain an owner from a previous improvement or export.
+    let mut improvement_names = crate::fast_map::FastMap::<&str, Option<Name>>::default();
+    for &(x, y) in places {
+        let pos = crate::hex::offset_to_axial(x, y);
+        let Some(tile) = game.map.tiles.get_mut(&pos) else {
+            continue;
+        };
+        let Some(plot) = snapshot.plot((x, y)) else {
+            // Keep `assumed_traversable`: `grow_frontier` owns that planning
+            // prior and recalculates it after this pass. Everything else came
+            // from the generated placeholder world and must be erased.
+            tile.terrain = unknown;
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.improvement = None;
             tile.improvement_owner = None;
-            // Own district pillage comes from the city record; foreign district
-            // pillage is applied with its infrastructure after city ownership.
-            // Neither should be overwritten by the improvement path here.
-            if tile.improvement.is_some() {
-                tile.pillaged = plot.p;
-            }
-            // A National Park is not an improvement in Civilization VI — the
-            // plot answers `IsNationalPark` and `GetImprovementType` -1 — and
-            // it IS one on this board (`national_park` in the improvement
-            // rules, read by `established_national_parks`), so the flag lands
-            // as the improvement and the Amenities, the Tourism and the
-            // unworkable ground follow.
-            if plot.np {
-                tile.improvement = Some(Name::new("national_park"));
-                tile.pillaged = false;
-            }
-            // The host's road, on the engine's own ladder. An older export
-            // carries no `rt` and reads 0, exactly what the mirror wrote before.
-            tile.build_road(route_level(plot.rt.as_deref()));
-            if plot.rp {
-                tile.pillage_road();
-            }
-            // ★★★★ AND NO SIMULATED WEATHER ON MIRRORED GROUND.
-            //
-            // The same defect as `apply_rivers`, `apply_landmass` and the
-            // cliffs, one group of fields over: a field this pass does not
-            // write keeps whatever `Game::new`'s generated world put there.
-            // These eight are the engine's own disaster bookkeeping. Exact
-            // flooding is restored after the climate phase in step_host_climate;
-            // the remaining weather reaches the board through `Plot:GetYield`
-            // instead (a flooded or
-            // irradiated plot reads zero there, which is exactly what it pays).
-            // So the honest value is nothing at all: a modelled eruption on a
-            // mirrored board would be invented weather, and it would now be
-            // counted TWICE, once as the model's own fertility and once inside
-            // the host correction derived against it. Cleared unconditionally,
-            // like `Tile::continent` above, because the point is to lose the
-            // generated value rather than to keep it.
+            tile.pillaged = false;
+            tile.district = None;
+            tile.district_foundation = None;
+            tile.wonder = None;
+            tile.wonder_foundation = None;
+            tile.owner_city = None;
+            tile.build_road(0);
+            tile.continent = None;
+            tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = false;
             tile.still_walked = false;
+            tile.second_growth = false;
             tile.drought = false;
             tile.storm = None;
             tile.fallout_until = 0;
@@ -254,14 +255,111 @@ fn apply_tiles(
             tile.disaster_production = 0.0;
             tile.disaster_science = 0;
             tile.disaster_culture = 0;
+            continue;
+        };
+        tile.assumed_traversable = false;
+        tile.assumed_navigable = false;
+        let resolved = plot
+            .t
+            .as_deref()
+            .and_then(|name| match vocab.terrain(name) {
+                Resolved::Known(value) => Some(value),
+                Resolved::Excluded(_) | Resolved::Unknown(_) => None,
+            });
+        let (terrain, hills) = resolved.unwrap_or((unknown, false));
+        tile.terrain =
+            if plot.w && plot.lk == Some(true) && matches!(terrain.as_str(), "coast" | "ocean") {
+                crate::name!("lake")
+            } else {
+                terrain
+            };
+        tile.hills = hills;
+        tile.feature = plot.f.as_ref().and_then(|name| match vocab.feature(name) {
+            Resolved::Known(value) => Some(value),
+            _ => None,
+        });
+        tile.resource = resource_of(plot, vocab, resources);
+        // ★★★ WHAT IS ALREADY IMPROVED. An unimproved-looking world makes CIVVIS
+        // order builders forever: 19 of them for one city in one measured run.
+        // ⚠ Mapped by name with no vocabulary, so a Civ 6 improvement CIVVIS does
+        // not know becomes None rather than a wrong improvement — the tile then
+        // reads unimproved, which is the honest direction for a name we cannot
+        // translate.
+        tile.improvement = plot.im.as_deref().and_then(|native| {
+            *improvement_names.entry(native).or_insert_with(|| {
+                let short = civvis_improvement_name(native);
+                improvement_specs
+                    .get_key_value(short.as_str())
+                    .map(|(name, _)| *name)
+            })
+        });
+        // Ownership is assigned after the native-player map is known.
+        // Never retain an owner from a previous improvement or export.
+        tile.improvement_owner = None;
+        // Own district pillage comes from the city record; foreign district
+        // pillage is applied with its infrastructure after city ownership.
+        // Neither should be overwritten by the improvement path here.
+        if tile.improvement.is_some() {
+            tile.pillaged = plot.p;
         }
+        // A National Park is not an improvement in Civilization VI — the
+        // plot answers `IsNationalPark` and `GetImprovementType` -1 — and
+        // it IS one on this board (`national_park` in the improvement
+        // rules, read by `established_national_parks`), so the flag lands
+        // as the improvement and the Amenities, the Tourism and the
+        // unworkable ground follow.
+        if plot.np {
+            tile.improvement = Some(Name::new("national_park"));
+            tile.pillaged = false;
+        }
+        // The host's road, on the engine's own ladder. An older export
+        // carries no `rt` and reads 0, exactly what the mirror wrote before.
+        tile.build_road(route_level(plot.rt.as_deref()));
+        if plot.rp {
+            tile.pillage_road();
+        }
+        // ★★★★ AND NO SIMULATED WEATHER ON MIRRORED GROUND.
+        //
+        // The same defect as `apply_rivers`, `apply_landmass` and the
+        // cliffs, one group of fields over: a field this pass does not
+        // write keeps whatever `Game::new`'s generated world put there.
+        // These eight are the engine's own disaster bookkeeping. Exact
+        // flooding is restored after the climate phase in step_host_climate;
+        // the remaining weather reaches the board through `Plot:GetYield`
+        // instead (a flooded or
+        // irradiated plot reads zero there, which is exactly what it pays).
+        // So the honest value is nothing at all: a modelled eruption on a
+        // mirrored board would be invented weather, and it would now be
+        // counted TWICE, once as the model's own fertility and once inside
+        // the host correction derived against it. Cleared unconditionally,
+        // like `Tile::continent` above, because the point is to lose the
+        // generated value rather than to keep it.
+        tile.flooded = false;
+        tile.submerged = false;
+        tile.still_walked = false;
+        tile.second_growth = false;
+        tile.drought = false;
+        tile.storm = None;
+        tile.fallout_until = 0;
+        tile.disaster_faith = 0.0;
+        tile.disaster_food = 0.0;
+        tile.disaster_production = 0.0;
+        tile.disaster_science = 0;
+        tile.disaster_culture = 0;
     }
+}
+
+/// What follows from the tiles: which of them a city holds, and where camps stand.
+fn settle_the_ground(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // `place_city` initially claims its complete first ring. When part of that
     // ring is undisclosed, clearing `owner_city` above must clear the city's
     // reverse index too or the two halves of ownership disagree.
+    let map = &game.map;
     for city in game.cities.values_mut() {
-        city.owned_tiles
-            .retain(|pos| !unknown_positions.contains(pos));
+        city.owned_tiles.retain(|&pos| {
+            let (x, y) = crate::hex::axial_to_offset(pos.0, pos.1);
+            snapshot.is_revealed((x, y)) || map.get(pos).is_none()
+        });
     }
     // ★★★★ THE HOST'S BARBARIAN CAMPS REACH THE BOARD'S CAMP REGISTER.
     //
@@ -292,18 +390,6 @@ fn apply_tiles(
     for camp in camps {
         game.barb_camps.insert(camp, game.turn);
     }
-    // Rivers before the memory below, so what the seat remembers is the mirrored
-    // network and not the generated one.
-    apply_rivers(game, snapshot, blank);
-    apply_landmass(game, snapshot);
-    apply_cliffs(game, snapshot, blank);
-    // Called from here, and never separately, because a map and an explored set that
-    // disagree is the defect this pair repairs — see `apply_explored`.
-    apply_explored(game, snapshot);
-    // And what that ground LOOKED like, which is a different set — see
-    // `apply_tile_memory`. Explored ground with no memory is not drawn dim, it is
-    // not drawn at all.
-    apply_tile_memory(game, snapshot);
 }
 
 /// Put Civilization VI's rivers on the board, and take the invented ones off it.
@@ -601,40 +687,39 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 ///
 /// Idempotent.
 pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapshot) {
+    if !game.keeps_tile_memory() {
+        return;
+    }
     let turn = snapshot.turn.max(1);
-    // Decided first, applied second: reading the map and the owning city needs `game`
-    // immutably while writing the seat's memory needs it mutably.
-    let remembered: Vec<(crate::Pos, crate::world::RememberedTile)> = snapshot
+    // The memory is in the order of axial positions, the snapshot in that of the
+    // host's columns.
+    let mut places: Vec<crate::Pos> = snapshot
         .revealed_positions()
-        .filter_map(|(x, y)| {
-            let pos = crate::hex::offset_to_axial(x, y);
-            let tile = game.map.get(pos)?;
-            // The same derivation the live branch of `obs.rs` uses, so a tile does not
-            // change owner merely by passing under fog. `apply_territory` has already
-            // written `owner_city` from Civilization VI's own `GetOwner` on the rebuild
-            // path; where it has not run, this is `None`, which is what the live branch
-            // would report for the same tile.
-            let owner = tile
-                .owner_city
-                .and_then(|city| game.cities.get(&city))
-                .map(|city| city.owner);
-            Some((
-                pos,
-                crate::world::RememberedTile {
-                    tile: tile.clone(),
-                    owner,
-                    seen_turn: turn,
-                },
-            ))
-        })
+        .map(|(x, y)| crate::hex::offset_to_axial(x, y))
+        .filter(|&pos| game.map.get(pos).is_some())
         .collect();
+    places.sort_unstable();
+    let (map, cities) = (&game.map, &game.cities);
     let Some(seat) = game.players.get_mut(0) else {
         return;
     };
-    seat.remembered_tiles.forget_all();
-    for (pos, memory) in remembered {
-        seat.remembered_tiles.remember(pos, memory, turn);
-    }
+    seat.remembered_tiles.replace_all(&places, turn, |pos| {
+        let tile = map.get(pos).expect("a place was kept only for its tile");
+        // The same derivation the live branch of `obs.rs` uses, so a tile does not
+        // change owner merely by passing under fog. `apply_territory` has already
+        // written `owner_city` from Civilization VI's own `GetOwner` on the rebuild
+        // path; where it has not run, this is `None`, which is what the live branch
+        // would report for the same tile.
+        let owner = tile
+            .owner_city
+            .and_then(|city| cities.get(&city))
+            .map(|city| city.owner);
+        crate::world::RememberedTile {
+            tile: *tile,
+            owner,
+            seen_turn: turn,
+        }
+    });
 }
 
 /// ★★★★★ THE HOST'S OWN READING OF EVERY PLOT IT EXPORTED, not only the ones a
@@ -791,8 +876,10 @@ pub(super) fn apply_territory(
                 continue;
             }
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
-            if let Some(tile) = game.map.tiles.get_mut(&pos) {
-                tile.improvement_owner = tile.improvement.and(improvement_owner);
+            let improver =
+                (game.map.get(pos)).and_then(|tile| tile.improvement.and(improvement_owner));
+            if game.map.tiles[&pos].improvement_owner != improver {
+                game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
             }
             // What this seat's Builders made in a city-state it leads or led.
             let in_a_city_state = seat_of

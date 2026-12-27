@@ -21,7 +21,14 @@ pub(in crate::game) struct TreatyTerms {
     /// The kinds of Alliance the rival already has with somebody.
     kinds_taken: BTreeSet<String>,
     /// On a live board the host lists only the available choices.
-    host_alliances: Option<(u32, Vec<&'static str>)>,
+    host: Option<HostOffers>,
+}
+
+#[derive(Clone)]
+struct HostOffers {
+    turn: u32,
+    alliances: Vec<&'static str>,
+    joint_wars: Vec<usize>,
 }
 
 impl Game {
@@ -49,7 +56,7 @@ impl Game {
                 let shown = TreatyTerms {
                     borders: self.can_open_borders(pid, other.id),
                     alliance,
-                    host_alliances: None,
+                    host: None,
                     kinds_taken: if alliance {
                         other
                             .alliances
@@ -72,15 +79,19 @@ impl Game {
         (*seat == pid).then(|| terms.get(&other)).flatten()
     }
 
-    pub(crate) fn set_host_alliances(
+    pub(crate) fn set_host_treaties(
         &mut self,
         pid: usize,
-        offers: impl Iterator<Item = (usize, Vec<&'static str>)>,
+        offers: impl Iterator<Item = (usize, Vec<&'static str>, Vec<usize>)>,
     ) {
         let terms = offers
-            .map(|(other, kinds)| {
+            .map(|(other, alliances, joint_wars)| {
                 let menu = TreatyTerms {
-                    host_alliances: Some((self.turn, kinds)),
+                    host: Some(HostOffers {
+                        turn: self.turn,
+                        alliances,
+                        joint_wars,
+                    }),
                     ..Default::default()
                 };
                 (other, menu)
@@ -94,8 +105,19 @@ impl Game {
         pid: usize,
         other: usize,
     ) -> Option<&[&'static str]> {
-        let (turn, kinds) = self.terms_with(pid, other)?.host_alliances.as_ref()?;
-        Some(if *turn == self.turn { kinds } else { &[] })
+        let menu = self.terms_with(pid, other)?.host.as_ref()?;
+        Some(if menu.turn == self.turn {
+            &menu.alliances
+        } else {
+            &[]
+        })
+    }
+
+    /// A live deal screen can answer for one partner and target without
+    /// disclosing the partner's civics or contacts. Expired menus refuse.
+    pub(crate) fn host_joint_war(&self, pid: usize, other: usize, target: usize) -> Option<bool> {
+        let menu = self.terms_with(pid, other)?.host.as_ref()?;
+        Some(menu.turn == self.turn && menu.joint_wars.contains(&target))
     }
 
     /// Whether both have what Open Borders needs.

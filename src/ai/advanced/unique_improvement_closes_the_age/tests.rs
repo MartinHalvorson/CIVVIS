@@ -6,7 +6,7 @@ use crate::Pos;
 /// A Persian capital with Early Empire, `short` Era Score below a Normal Age,
 /// three turns before the era closes, and an owned tile a Pairidaeza fits.
 fn board(short: i64) -> (Game, Pos) {
-    let mut g = Game::new_full(1, 18, 10, 9_311, 120, 0, false);
+    let mut g = Game::new_full(1, 18, 10, 9_312, 120, 0, false);
     g.players[0].civ = "Persia".into();
     let settler = g
         .player_unit_ids(0)

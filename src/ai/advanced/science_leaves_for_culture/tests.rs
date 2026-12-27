@@ -37,7 +37,7 @@ fn after(g: &Game) -> VictoryTarget {
 
 #[test]
 fn a_science_seat_leaves_when_it_does_not_lead() {
-    for players in [3, 4, 6, 8] {
+    for players in [4, 6, 8] {
         let mut g = trailing(players, "prince");
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         // Ahead in science and level in technologies, it stays.
@@ -47,6 +47,20 @@ fn a_science_seat_leaves_when_it_does_not_lead() {
         g.players[1].techs.insert(crate::name!("mining"));
         assert_eq!(after(&g), VictoryTarget::Culture, "a technology behind");
     }
+}
+
+#[test]
+fn with_three_players_it_leaves_for_the_congress() {
+    let mut g = trailing(3, "prince");
+    assert_eq!(after(&g), VictoryTarget::Diplomacy, "every victory open");
+    makes_science(&mut g, 0, 60.0);
+    assert_eq!(after(&g), VictoryTarget::Science, "it leads");
+    makes_science(&mut g, 0, 0.0);
+    g.victory_conditions.religious = false;
+    assert_eq!(after(&g), VictoryTarget::Culture, "Religion is closed");
+    g.victory_conditions.religious = true;
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(after(&g), VictoryTarget::Culture, "Diplomacy is closed");
 }
 
 #[test]

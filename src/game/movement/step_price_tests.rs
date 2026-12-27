@@ -23,9 +23,7 @@ fn price(game: &Game, uid: u32) -> f64 {
         position(from),
         game.map.tiles.index_of(FROM).unwrap(),
         from.road,
-        from.river_edges != [false; 6]
-            && terms.amphibious <= 0.0
-            && !terms.ignores_river_movement_cost,
+        from.river_edges != [false; 6],
         false,
         &mut None,
         position(to),
@@ -49,15 +47,29 @@ fn set_road(game: &mut Game, level: u8) {
 }
 
 #[test]
-fn a_road_replaces_the_ground_but_only_a_bridge_waives_the_river() {
+fn a_road_replaces_the_ground_but_an_ancient_one_is_none_over_a_river() {
     let mut game = plain();
     assert!(game.map.set_river_edge(FROM, TO, true));
     game.map.tiles.get_mut(&TO).unwrap().hills = true;
     let uid = game.spawn_test_unit("warrior", 0, FROM);
-    for (level, expected) in [(0, 4.0), (1, 3.0), (2, 1.0), (3, 0.75), (4, 0.5), (5, 0.25)] {
+    for (level, expected) in [(0, 4.0), (1, 4.0), (2, 1.0), (3, 0.75), (4, 0.5), (5, 0.25)] {
         set_road(&mut game, level);
         assert_eq!(price(&game, uid), expected, "road level {level}");
     }
+    // Who pays no river still finds no road there.
+    with_promotion(&mut game, uid, "amphibious");
+    for (level, expected) in [(0, 2.0), (1, 2.0), (2, 1.0)] {
+        set_road(&mut game, level);
+        assert_eq!(
+            price(&game, uid),
+            expected,
+            "amphibious, road level {level}"
+        );
+    }
+    // Along the bank it is a road like any other.
+    assert!(game.map.set_river_edge(FROM, TO, false));
+    set_road(&mut game, 1);
+    assert_eq!(price(&game, uid), 1.0);
 }
 
 #[test]

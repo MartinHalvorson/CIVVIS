@@ -168,7 +168,7 @@ function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);
   const [action, verb] = city
     ? [`data-hud-action="city" data-hud-city="${city.id}"`, `Go to ${escapeAttr(city.name || "the city")}`]
-    : [`data-hud-action="watch"`, `Watch ${civ}`];
+    : SPEC ? [`data-hud-action="watch"`, `Watch ${civ}`] : [`data-hud-action="dossier"`, `Open the ${civ} dossier`];
   return `<button class="ribbon-stat p10_happiness${isLeader ? " category-leader" : ""}" data-hud-col="p10_happiness" ` +
     `${action} data-hud-civ="${player.id}" title="${escapeAttr(label)} · ${verb}" ` +
     `aria-label="${escapeAttr(label)}; ${verb.toLowerCase()}"><b>${ribbonAverage("p10_happiness", value)}</b></button>`;
@@ -318,7 +318,7 @@ function oneMoreTurnMarkup(st) {
   return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Last civ standing">
     <button class="winner-again winner-playon" id="play-on-one-more-turn"
       onclick="playOnPastVictory('last_civ_standing', false)"
-      title="Keep this world playing until only one civilization remains.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+      title="Keep this world playing until one civilization owns every city.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
 }
 // The gold moves with Always on, on a card already drawn.
 function markNextAction() {
@@ -333,7 +333,8 @@ function markNextAction() {
 // With it on, the count under a result ends in Last civ standing
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
-// same world plays on until one civilization remains. That last result, and a
+// same world plays on until one civilization owns every city (operator,
+// 2026-12-26: "not just all capitals"). That last result, and a
 // draw, have no further turn, so after them the next game starts as ever.
 //
 // Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)

@@ -4,7 +4,7 @@ use super::*;
 /// queues, the rival's capital unwalled, turn 60, the Domination lane with
 /// the gene `on`.
 fn case(on: bool) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-    let mut g = Game::new_full(2, 40, 26, 79_301, 500, 0, false);
+    let mut g = Game::new_full(2, 40, 26, 79_302, 500, 0, false);
     g.current = 0;
     let settlers: Vec<_> = g
         .units

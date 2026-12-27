@@ -1244,25 +1244,62 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 /// `rhai-5`, RHAI v5.222 Beta (audit: `docs/CHEAT_SCALE.md`): its Lua gold
 /// purchase discounts (Settlers, Builders, Medieval+ and Modern+ units),
 /// 45%/35% upgrade discounts, -1/-2/-4 unit maintenance, -20% strategic unit
-/// cost, a Corps/Army discount and Siege Move-and-Shoot. The rest of the
-/// audit (free strategics and amenities, Tourism, faith-bought civilians,
-/// free Settlers and Builders from buildings, the gold vault) is not modelled.
+/// cost, a Corps/Army discount and Siege Move-and-Shoot, and since 2026-12-26
+/// the extra Strategic resources from each source a seat works (those that
+/// come with a handicap: [`rival_mod_handicap_bundles`]). The rest of the
+/// audit (amenities, Tourism, faith-bought civilians, free Settlers and
+/// Builders from buildings, the gold vault) is not modelled.
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
 /// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
 /// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
+/// Since 2026-12-26 at Deity they also settle at its pace (`rival_cities`) and
+/// reach each era when it does (`rival_eras`).
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
 /// follow what each chair thinks of our seat (`rival_moods`). Its
 /// `--rival-war-pace` counts from RHAI's own fit: 100 is the live rate.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE | RHAI_MOODS => {
-            Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"])
-        }
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS => Some(&[
+            "rhai5",
+            "rhai5_maintenance_2",
+            "rhai5_maintenance_4",
+            "rhai5_strategics",
+            "rhai5_strategics_military_engineering",
+            "rhai5_strategics_industrialization",
+            "rhai5_strategics_chemistry",
+            "rhai5_strategics_combined_arms",
+            "rhai5_strategics_nuclear_fusion",
+        ]),
         _ => None,
+    }
+}
+
+/// The bundles of rival mod `name` a chair carries only from a handicap up.
+///
+/// `rhai-5` (`core/Other/RH_Strategics.sql`): from the Classical era an AI
+/// seat draws more Strategic resources from each source and holds more of
+/// them, in three tiers its requirements read as
+/// `REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE` King, Emperor and Immortal. A
+/// Deity seat carries all three: Iron and Horses 3 more a source, Niter 7,
+/// and 70 more of each in the stockpile.
+fn rival_mod_handicap_bundles(name: &str, difficulty: &str) -> &'static [&'static str] {
+    const TIERS: [&str; 3] = [
+        "rhai5_strategics_classical_king",
+        "rhai5_strategics_classical_emperor",
+        "rhai5_strategics_classical_immortal",
+    ];
+    if rival_mod_bundles(name).is_none() {
+        return &[];
+    }
+    match difficulty {
+        "king" => &TIERS[..1],
+        "emperor" => &TIERS[..2],
+        "immortal" | "deity" => &TIERS,
+        _ => &[],
     }
 }
 
@@ -1919,6 +1956,15 @@ struct Row {
     /// When this seat met each chair, and when the two became friends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_contacts: Vec<rival_moods::Contact>,
+    /// ⭐ The raw turn each world era after the first began: Classical,
+    /// Medieval, and so on. The same on every row of a game. The World
+    /// Congress first sits when the Medieval era begins and the Diplomatic
+    /// Victory vote opens with the Modern one, so these date most of a
+    /// Diplomatic game. Live against RHAI v5 at Deity every era runs its
+    /// shortest (turns 31, 51, 71, 91, 111 at the median of 46 games):
+    /// `python3 tools/rhai_rival_size.py --rows FILE` sets a batch beside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    world_era_turns: Vec<u32>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -2162,6 +2208,19 @@ struct Row {
     /// `docs/EDGE_LEDGER.md`). `None` in every file written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edge: Option<civvis::game::EdgeLedger>,
+    /// ⭐ THE CITY LEDGER (2026-12-26): what majors' blows did to this seat's
+    /// City Centers, by turn band (`civvis::game::CITY_BLOW_BANDS`): blows
+    /// and the health they took with no walls standing, blows, health and
+    /// walls behind standing walls, sieges opened, city-turns struck, cities
+    /// lost to a major, and the turns a damaged city began and could not
+    /// mend. Read off
+    /// `Game::combat_ledger` (`game/city_blow_ledger.rs`);
+    /// `tools/rhai_war_cost.py --rows` sets it beside the live ledger's
+    /// blows. `None` in every file written before; a seat no major struck
+    /// writes its zeros, so the rows that hold it are the games it averages
+    /// over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    city_blows: Option<civvis::game::CityBlowLedger>,
     /// ⭐ The edge ledger's marks: at each Online-equivalent turn 50, 100
     /// and 150 the seat lived to, its land army, how much of it could
     /// upgrade, its treasury, and the rival majors' land units in its sight
@@ -3694,6 +3753,7 @@ fn row_for_seat(
         rival_moods: Vec::new(),
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
+        world_era_turns: Vec::new(),
         war_starts: Vec::new(),
         war_peaces: Vec::new(),
         cities_lost_100: None,
@@ -3863,6 +3923,7 @@ fn row_for_seat(
         units_lost_to_barbarians: Some(game.combat_ledger(seat).units_lost_to_barbarians),
         civilians_lost: Some(game.combat_ledger(seat).civilians_lost),
         edge: Some(game.combat_ledger(seat).edge),
+        city_blows: Some(game.combat_ledger(seat).cities),
         // Filled in by `play_game`, which read the marks.
         edge_marks: Vec::new(),
         // Filled in by `play_game`, which holds the seat's agent.
@@ -8807,6 +8868,34 @@ mod tests {
         );
     }
 
+    /// ⭐ The rows date the world's eras: the Congress first sits with the
+    /// Medieval era and the Diplomatic Victory vote opens with the Modern one.
+    #[test]
+    fn the_rows_date_each_world_era_once() {
+        let mut eras = Vec::new();
+        for (turn, world_era) in [(1, 0), (30, 0), (31, 1), (32, 1), (54, 2), (55, 2)] {
+            readings::note_world_eras(&mut eras, world_era, turn);
+        }
+        assert_eq!(
+            eras,
+            [31, 54],
+            "Classical and Medieval, on the turn first seen"
+        );
+        // An era passed between two readings is dated with the one after it.
+        readings::note_world_eras(&mut eras, 4, 96);
+        assert_eq!(eras, [31, 54, 96, 96]);
+        readings::note_world_eras(&mut eras, 4, 110);
+        assert_eq!(eras.len(), 4);
+
+        let mut row = test_row(0, 0, "", false);
+        assert!(!serde_json::to_string(&row)
+            .unwrap()
+            .contains("world_era_turns"));
+        row.world_era_turns = eras;
+        let text = serde_json::to_string(&row).unwrap();
+        assert!(text.contains("\"world_era_turns\":[31,54,96,96]"), "{text}");
+    }
+
     /// ⭐ The row names who BUILT the Mahabodhi Temple and when, from the real
     /// board. Its two Diplomatic points stay with the builder when the wonder
     /// drowns or its city changes hands, and a rule that asks its own view
@@ -8890,6 +8979,7 @@ mod tests {
             rival_moods: Vec::new(),
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
+            world_era_turns: Vec::new(),
             war_starts: Vec::new(),
             war_peaces: Vec::new(),
             cities_lost_100: None,
@@ -8955,6 +9045,7 @@ mod tests {
             units_lost_to_barbarians: None,
             civilians_lost: None,
             edge: None,
+            city_blows: None,
             edge_marks: Vec::new(),
             last_orders: BTreeMap::new(),
             claim_crossings: BTreeMap::new(),
@@ -10120,6 +10211,34 @@ mod tests {
             !source.contains(&duplicate),
             "and reads no district spec directly, which would be a second list"
         );
+    }
+
+    /// Every bundle a `rhai-5` chair is seated under is in the rules, and the
+    /// Strategic resource tiers that come with a handicap stack up from King.
+    #[test]
+    fn a_rhai5_chair_carries_the_strategics_of_its_handicap() {
+        let tiers = |difficulty| rival_mod_handicap_bundles("rhai-5", difficulty);
+        assert!(tiers("prince").is_empty());
+        assert_eq!(tiers("king").len(), 1);
+        assert_eq!(tiers("emperor").len(), 2);
+        assert_eq!(tiers("immortal").len(), 3);
+        assert_eq!(tiers("deity"), tiers("immortal"));
+        assert_eq!(tiers("emperor"), &tiers("deity")[..2]);
+        assert!(rival_mod_handicap_bundles("no-such-mod", "deity").is_empty());
+        let rules = civvis::rules::Rules::shared();
+        for mod_name in ["rhai-5", RHAI_LIVE, RHAI_MOODS] {
+            let always = rival_mod_bundles(mod_name).expect("a rival mod of the registry");
+            assert!(always.contains(&"rhai5_strategics"), "{mod_name}");
+            for bundle in always
+                .iter()
+                .chain(rival_mod_handicap_bundles(mod_name, "deity"))
+            {
+                assert!(
+                    rules.modifiers.contains_key(*bundle),
+                    "{mod_name}: {bundle}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -12741,6 +12860,46 @@ mod tests {
             unit_ledger::json(&estimates.genes[0])["units_lost"],
             serde_json::Value::Null
         );
+    }
+
+    /// ⭐ The city ledger is absent on a row written before it and
+    /// round-trips as the arrays `tools/rhai_war_cost.py` reads.
+    #[test]
+    fn the_city_ledger_is_absent_on_an_old_row_and_round_trips() {
+        use civvis::game::CityBlowLedger;
+        let legacy = r#"{"kind":"game","game":0,"seed":7,"seat":1,"genome":"10","win":false,
+            "winner":0,"victory":"score","turn":250,"score":900,"score_share":0.3,"rank":2,
+            "cities":8,"alive":true,"secs":50.0}"#;
+        let old: Row = serde_json::from_str(legacy).unwrap();
+        assert!(old.city_blows.is_none());
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(
+            !text.contains("city_blows"),
+            "an old row stays what it was: {text}"
+        );
+        let mut row = test_row(0, 0, "1", false);
+        let mut ledger = CityBlowLedger::default();
+        ledger.open[0] = [3, 150];
+        ledger.walled[1] = [4, 70, 80];
+        ledger.sieges = [1, 1, 0];
+        ledger.struck_turns = [2, 3, 0];
+        ledger.cities_lost[1] = 1;
+        ledger.mending[0] = [5, 2];
+        row.city_blows = Some(ledger);
+        let json: serde_json::Value = serde_json::to_value(&row).unwrap();
+        assert_eq!(
+            json["city_blows"],
+            serde_json::json!({
+                "open": [[3, 150], [0, 0], [0, 0]],
+                "walled": [[0, 0, 0], [4, 70, 80], [0, 0, 0]],
+                "sieges": [1, 1, 0],
+                "struck_turns": [2, 3, 0],
+                "cities_lost": [0, 1, 0],
+                "mending": [[5, 2], [0, 0], [0, 0]],
+            })
+        );
+        let back: Row = serde_json::from_value(json).unwrap();
+        assert_eq!(back.city_blows, Some(ledger));
     }
 
     /// ⭐ The edge ledger is absent on a row written before it, round-trips

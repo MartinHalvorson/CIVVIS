@@ -443,6 +443,22 @@ Culture victory. The site of the next district is laid out as soon as the
 city has the people for it, because its price is settled on that turn and
 only grows later.
 
+**When you offer a rival a deal**, Civ VI's own AI answers first, as before.
+What it would take, the rival also holds against its own price: what a luxury
+does for its cities, whether the copy is a spare one, what Gold, Diplomatic
+Favor or a Great Work is worth to its plan. This is the price the full engine
+uses. A deal below it is turned down with the game's usual words. Ask what it
+would take and the rival names its terms. It looks at its own cities and
+stock, and of yours only at your Gold and your military strength, which the
+game shows it too. A rival lends up to 50 Gold or a fifth of its treasury; a
+friend or an ally gets any loan that pays.
+
+What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
+rival makes you stay as the game has them. A war, an alliance, a city or a
+Corporation's Product has no price here, so the game decides, as long as the
+rest of the deal costs the rival little. Deals made through the mod Quick
+Deals go straight to the game's AI.
+
 ### Research, cards and envoys
 
 A rival that is behind in Science picks its first technologies by its land:

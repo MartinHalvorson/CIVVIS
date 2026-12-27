@@ -25,8 +25,12 @@
 //! out: after 2,623 of 10,022 rows in 400 games the person still stood there on
 //! the next turn, with every charge. Jane Drew was "used" at (31, 15) on turn 164
 //! and really used in Ankara. So the state rows after it have the last word.
+//!
+//! She had both orders on that one turn. A person who can be ordered again was
+//! not used by the order before: in all eight such cases where the city that
+//! gained can be told, it was the last one's.
 
-use super::{line_ranges_containing, HostStepCtx, StateSnapshot};
+use super::{line_ranges_containing_rc, HostStepCtx, StateSnapshot, EVENTS_READ};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -149,11 +153,51 @@ fn seen(line: &str) -> Option<Seen> {
 /// What a state row with a city in it always says.
 const CITY: &str = "\"original_owner\"";
 
+/// What a prefix of the kept log says. Whether somebody still stands is on a
+/// state row only while it is whole, and the Workshop's planner cuts a row down
+/// when its turn is over. So each row is read once, while it is new.
+pub(super) struct Kept {
+    people: UsedGreatPeople,
+    pub(super) read: ReadTo,
+}
+
+/// How far a log has been read.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ReadTo {
+    /// Every activation that starts before this byte.
+    pub(super) rows: usize,
+    /// Every state row that starts before this byte, or nobody asks for it.
+    pub(super) states: usize,
+}
+
+impl ReadTo {
+    /// Is a board whose line starts at `state` still to come?
+    fn allows(self, state: usize) -> bool {
+        self.rows <= state
+    }
+}
+
 /// The activations in this log before the state row that starts at
 /// `state_start`, after those of the runs this one goes on from.
 pub(super) fn through(path: &Path, raw: &str, state_start: usize) -> UsedGreatPeople {
-    let mut all = UsedGreatPeople::before(path, raw);
-    all.read(raw, state_start);
+    // Not left in the log meanwhile: the readers below borrow it themselves.
+    let mut kept = EVENTS_READ
+        .with_borrow_mut(|slot| {
+            let read = slot.as_mut().filter(|read| read.is_current_text(raw))?;
+            read.people.take()
+        })
+        .filter(|kept| kept.read.allows(state_start))
+        .unwrap_or_else(|| Kept {
+            people: UsedGreatPeople::before(path, raw),
+            read: ReadTo::default(),
+        });
+    kept.read = kept.people.read(raw, kept.read, state_start);
+    let all = kept.people.clone();
+    EVENTS_READ.with_borrow_mut(|slot| {
+        if let Some(read) = slot.as_mut().filter(|read| read.is_current_text(raw)) {
+            read.people = Some(kept);
+        }
+    });
     all
 }
 
@@ -205,7 +249,7 @@ fn missed(all: &[Used], state: &StateSnapshot) -> Vec<(crate::Pos, BTreeSet<Stri
 
 /// The same record for a reader that goes through a log row by row, which is
 /// how `live_divergence` compares every turn of a game.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct UsedGreatPeople {
     used: Vec<Used>,
     /// The last state row read.
@@ -223,14 +267,16 @@ impl UsedGreatPeople {
 
     /// The activations of a log before byte `end`, and the state rows that say
     /// something of them: the last one before each, and those after it up to the
-    /// next turn. The row that starts at `end` is one of them.
-    fn read(&mut self, raw: &str, end: usize) {
-        let states = line_ranges_containing(raw, CITY);
-        let mut next = 0;
-        for (start, stop) in line_ranges_containing(raw, "\"gp\"") {
-            if start >= end {
-                break;
-            }
+    /// next turn. The row that starts at `end` is one of them. It goes on from
+    /// where it stopped before, and says how far it has come.
+    fn read(&mut self, raw: &str, from: ReadTo, end: usize) -> ReadTo {
+        let states = line_ranges_containing_rc(raw, CITY);
+        // What `used` asks of the action. Rarer than the kind, and long enough
+        // for the Workshop's index of the log.
+        let rows = line_ranges_containing_rc(raw, "\"activated");
+        let mut next = states.partition_point(|&(start, _)| start < from.states);
+        let new = rows.partition_point(|&(start, _)| start < from.rows);
+        for &(start, stop) in rows[new..].iter().take_while(|row| row.0 < end) {
             let line = &raw[start..stop];
             if used(line).is_none() {
                 continue;
@@ -244,12 +290,20 @@ impl UsedGreatPeople {
             next = before;
             self.observe(line);
         }
-        for &(start, stop) in &states[next..] {
-            if start > end || !self.is_open() {
-                break;
-            }
-            self.observe(&raw[start..stop]);
+        let known = states.partition_point(|&(start, _)| start <= end);
+        while next < known && self.is_open() {
+            self.observe(&raw[states[next].0..states[next].1]);
+            next += 1;
         }
+        // Somebody may yet be used before another state row comes: then the last
+        // one is read. Of one that has been read this is the end, which stays
+        // behind it when the row is cut down.
+        let states = match known.checked_sub(1).map(|last| states[last]) {
+            Some((start, _)) if next < known => start,
+            Some((_, stop)) => stop,
+            None => 0,
+        };
+        ReadTo { rows: end, states }
     }
 
     fn is_open(&self) -> bool {
@@ -274,8 +328,28 @@ impl UsedGreatPeople {
         }
     }
 
-    /// Who of those just activated still stands there?
+    /// Who of those just activated still stands there? Of orders in several
+    /// places before one row, the last ones count, one for each charge gone.
     fn judge(&mut self, seen: &Seen) {
+        let mut later: BTreeMap<String, Vec<Option<(i32, i32)>>> = BTreeMap::new();
+        let mut overtaken = Vec::new();
+        for (n, used) in self.used.iter().enumerate().rev() {
+            let (true, Some(had)) = (used.open, used.charges) else {
+                continue;
+            };
+            let left = seen.people.get(&used.name).copied().unwrap_or(0);
+            let places = later.entry(used.name.clone()).or_default();
+            if !places.contains(&used.at) {
+                places.push(used.at);
+            }
+            if left < had && places.len() as i64 > (had - left).max(1) {
+                overtaken.push(n);
+            }
+        }
+        // Newest first, so the places before them stay as they are.
+        for n in overtaken {
+            self.used.remove(n);
+        }
         for used in self.used.iter_mut().filter(|used| used.open) {
             let left = seen.people.get(&used.name);
             used.stands = left.is_some_and(|&left| used.charges.is_none_or(|had| left >= had));
@@ -298,7 +372,7 @@ impl UsedGreatPeople {
 
 /// `<runs>/<game>-cont2/events.jsonl` goes on from `<game>-cont1`, and that
 /// from `<game>`. Newest first.
-fn runs_before(path: &Path) -> Vec<PathBuf> {
+pub(super) fn runs_before(path: &Path) -> Vec<PathBuf> {
     let earlier = || {
         let run = path.parent()?;
         let (game, segment) = run.file_name()?.to_str()?.rsplit_once("-cont")?;
@@ -357,7 +431,7 @@ fn finished_run(log: &Path) -> Option<Arc<FinishedRun>> {
             let bytes = std::fs::read(log).ok()?;
             let raw = String::from_utf8_lossy(&bytes);
             let mut run = UsedGreatPeople::default();
-            run.read(&raw, raw.len());
+            run.read(&raw, ReadTo::default(), raw.len());
             Some(Arc::new(FinishedRun {
                 first_turn: first_turn(&raw),
                 used: run.used,
@@ -380,9 +454,25 @@ fn first_turn(raw: &str) -> Option<u32> {
         .map(|state| state.turn)
 }
 
+/// Everybody our seat has recruited: those used and those still on the map.
+/// Antananarivo pays for each, and so does the score.
+fn recruited(ctx: &HostStepCtx<'_>) -> Vec<String> {
+    let individuals = ctx.state.units.iter().filter_map(|unit| {
+        let individual = unit.great_person.as_ref()?.individual.as_deref()?;
+        let name = individual.strip_prefix("GREAT_PERSON_INDIVIDUAL_")?;
+        Some(name.to_ascii_lowercase())
+    });
+    let mut everybody = ctx.state.great_people_used.clone();
+    everybody.extend(individuals);
+    let ours = &ctx.game.rules.great_people;
+    everybody.retain(|name| ours.contains_key(name.as_str()));
+    everybody.into_iter().collect()
+}
+
 /// Before the strategic income and the city yields are compared with the
 /// host's: both corrections are what the model still misses after this.
 pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {
+    ctx.game.players[0].great_people = recruited(ctx);
     ctx.game
         .set_used_great_people(0, &ctx.state.great_people_used);
     ctx.game

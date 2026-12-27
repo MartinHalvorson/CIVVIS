@@ -4057,3 +4057,53 @@ The engine before this change measures **15,413 decisions /
 `0x78af_c6f1_b601_e993`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v152 (2026-12-26) — an eruption takes Bonus resources, and a hot world takes fertility back
+
+A volcano that erupts removes the Bonus resources beside it and leaves the ground of a Floodplain
+as it was, and from the fifth phase of climate change storms and droughts take away fertility that
+earlier disasters left. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,483 decisions /
+`0x78af_c6f1_b601_e993`**. The corrected engine measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v153 (2026-12-26) — broken walls weaken a strike, only a City Center heals 20, and occupied cities grow
+
+A city or an Encampment strikes with less Strength the more of its Walls is gone, a unit heals 20 a
+turn on a City Center alone and 15 on any other tile of its owner's, an occupied city grows like any
+other, a route to a civilization that is culturally dominated pays 4 more Gold, and clearing
+pays by whichever of the two trees is farther along. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **15,589 decisions /
+`0x2648_3150_133a_e63f`**. The corrected engine measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v154 (2026-12-26) — the map generator does what the shipped map scripts do
+
+Rivers run by `RiversLakes.lua`, ridges by the library's own direction table, and lakes, cliffs,
+Oases, reefs, resources, start sites and their gifts follow the scripts in the places a visitor
+listed (#10727). Every rolled world is another world. The rules are in `FIDELITY.md`, "Rivers,
+lakes and what lies by them".
+
+The engine before this change measures **15,694 decisions /
+`0xc076_c05b_417d_de22`**. The corrected engine measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v155 (2026-12-26) — repairs cost what was paid, and an Ancient Road does not bridge a river
+
+A pillaged building keeps three quarters of its Production towards the repair, one lost to a nuclear
+strike none, a pillaged district is repaired at the price it was placed at, and a step along an
+Ancient Road pays for the river it crosses. The rules are in `FIDELITY.md`.
+
+The engine before this change measures **17,518 decisions /
+`0xf51f_8e1a_e8a7_a0be`**. The corrected engine measures **17,525 decisions /
+`0xd7c5_71c2_2faa_951b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

@@ -863,3 +863,106 @@ function pediaFind(query) {
   }
   return {named, mentioned, best};
 }
+
+// ------------------------------------------------ why an order came to nothing
+// The page sends only orders the engine will take, so one it cannot follow was
+// dropped without a word: a press on a mountain, on the sea before Shipbuilding,
+// with no Movement left. It is answered where the press was. A reason is named
+// only where this page can read it; the last line is for the rest.
+function sayAtPress(words) {
+  if (words && mapPressAt) showMapHint(mapPressAt[0], mapPressAt[1], words);
+}
+// Whoever holds a tile against this player: a unit on it, or the city there.
+function rivalOn(tile) {
+  const at = key(tile.pos), other = one => one.owner !== state.player && key(one.pos) === at;
+  const city = state.cities.find(other), held = city || state.units.find(other);
+  if (!held) return null;
+  const player = state.players[held.owner] || {};
+  return {civ: player.civ || "another player", city: !!city, hostile: !!(player.at_war_with_me || player.is_barbarian)};
+}
+function cannotStrikeWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, rival = rivalOn(tile);
+  if (!rival) return "Nothing to attack there";
+  if (!rival.hostile) return `You are not at war with ${rival.civ}`;
+  if (!(spec.strength > 0 || spec.ranged_strength > 0 || spec.religious_strength > 0)) return "This unit cannot attack";
+  const reach = Math.max(1, spec.range || 0);
+  return whexDist(unit.pos, tile.pos) <= reach ? "It cannot attack that from here"
+    : `It must be ${reach > 1 ? `within ${reach} tiles of` : "beside"} its target to attack`;
+}
+// The player whose land is closed to this unit, or null.
+function closedTo(unit, tile) {
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return host && host.open_borders_to_me === false && !host.at_war_with_me && !host.is_barbarian &&
+    unit.type !== "trader" && RULES?.units?.[unit.type]?.class !== "religious" ? host : null;
+}
+// The technology this unit still needs for that water, or "": what the rules say opens it.
+function waterNeeds(unit, tile) {
+  const sails = RULES?.units?.[unit.type]?.domain === "sea";
+  const opens = tile.terrain === "ocean" ? "ocean_navigation" : !isWater(tile) || sails ? ""
+    : unit.type === "builder" || unit.type === "trader" ? `${unit.type}_embark` : "land_unit_embark";
+  const techs = Object.keys(RULES?.techs || {}).filter(tech => opens && RULES.techs[tech].effects?.[opens]);
+  return techs.some(tech => state.me?.techs?.includes(tech)) ? "" : techs[0] || "";
+}
+// Whether this unit can stand on that kind of tile at all, for Explore to aim at.
+function canGoOn(unit, tile) {
+  const ship = RULES?.units?.[unit.type]?.domain === "sea";
+  return !tileImpassable(tile) && !(ship && !isWater(tile)) && !waterNeeds(unit, tile) &&
+    !closedTo(unit, tile) && !rivalOn(tile)?.city;
+}
+function cannotGoWords(unit, tile) {
+  const spec = RULES?.units?.[unit.type] || {}, water = isWater(tile), at = key(tile.pos);
+  if (tile.unknown) return "You have not explored that tile yet";
+  if (spec.domain === "air") return "Aircraft change base with Rebase";
+  if (tileImpassable(tile)) {
+    const feature = (ruleSpec("features", tile.feature) || {}).impassable;
+    return `This tile is impassable (${titleCase(feature ? tile.feature : tile.terrain)})`;
+  }
+  const rival = rivalOn(tile);
+  if (rival) return rival.hostile ? cannotStrikeWords(unit, tile)
+    : rival.city ? "Units cannot enter another player's city in peace" : `${civPossessive(rival.civ)} unit is there`;
+  const host = closedTo(unit, tile), tech = waterNeeds(unit, tile);
+  if (host) return `${civPossessive(host.civ)} borders are closed to you`;
+  if (spec.domain === "sea" && !water && !tile.district && !tile.wonder) return "Ships cannot go on land";
+  if (tech) return `You need ${titleCase(tech)} to cross ${tile.terrain === "ocean" ? "Ocean" : "water"}`;
+  if (state.units.some(other => other.id !== unit.id && key(other.pos) === at)) return "Another of your units is there";
+  return "There is no way there for this unit";
+}
+// Why the Settler on this tile has no Found city button. "" where it has one.
+function noCityHereWords(unit) {
+  const tile = unit.type === "settler" && TMAP.get(key(unit.pos));
+  if (!tile || state.legal_actions.some(action => action.type === "found_city" && action.unit === unit.id)) return "";
+  const far = city => settleDistance(city.pos, unit.pos);
+  const near = state.cities.filter(city => far(city) < 4).sort((first, second) => far(first) - far(second))[0];
+  const host = tile.owner === state.player ? null : state.players[tile.owner];
+  return "No city can be founded here: " + (isWater(tile) ? "a city needs land."
+    : near ? `${near.name} is too close. Two cities need 3 tiles between them.`
+    : host ? `this is ${civPossessive(host.civ)} land.`
+    : !(unit.moves_left > 0) ? "no Movement left this turn."
+    : tile.feature === "oasis" || /^burn/.test(tile.feature) || (ruleSpec("features", tile.feature) || {}).natural_wonder
+      ? `not on ${titleCase(tile.feature)}.`
+    : "another city is too close, one you have not seen. Two cities need 3 tiles between them.");
+}
+
+// What the engine says of an order it refused, as a sentence. Those a player can
+// meet that speak of the engine's own affairs get words of their own.
+const REFUSALS = {
+  "unreachable": "This unit cannot get there this turn",
+  "invalid move": "This unit cannot go there",
+  "no moves left": "No Movement left this turn",
+  "unit has no movement left": "No Movement left this turn",
+  "not enough movement to attack": "Not enough Movement left to attack",
+  "stopped by zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "non-combat unit cannot act after entering zone of control": "An enemy beside this unit stops it here for this turn (zone of control)",
+  "cannot afford": "You cannot pay for that",
+  "deal can no longer be fulfilled": "One side no longer has what the deal promises",
+  "invalid trade terms": "One side does not have what the deal promises",
+  "both civilizations must benefit from the trade": "They gain too little from that deal to accept it",
+  "trade outside league team terms": "Teams may not trade that",
+  "cannot produce that": "This city cannot make that now",
+  "tech unavailable": "You cannot research that yet",
+  "civic unavailable": "You cannot work on that civic yet",
+};
+function refusalWords(error) {
+  const said = REFUSALS[error] || String(error);
+  return said.replace(/^./, first => first.toUpperCase()).replace(/[^.!?]$/, "$&.");
+}

@@ -5,6 +5,8 @@ use crate::name::Name;
 use crate::rules::Rules;
 use std::collections::BTreeSet;
 
+mod odd_orders;
+
 fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions {
     GameOptions {
         difficulty: difficulty.to_string(),
@@ -2639,7 +2641,7 @@ fn leaders_present_and_uniques_gated() {
 
 #[test]
 fn domination_victory() {
-    let mut g = Game::new_full(2, 20, 14, 5, 300, 0, false);
+    let mut g = Game::new_full(2, 20, 14, 6, 300, 0, false);
     g.record_contact(0, 1);
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     // eliminate player 1 in open combat: seize their last settler

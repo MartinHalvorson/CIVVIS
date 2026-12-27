@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import random
+import shutil
 import struct
+import subprocess
 import sys
 import unittest
 
@@ -30,6 +32,64 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
+        from civ6_control import planner
+        from types import SimpleNamespace
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        data = [(64, b"word" * 27), (65, b"odd"), (4, b"back"), (8, b""), (197, b"tail!"),
+                (160, bytes(8193) + b"last"), (0, b"first"), (PAGE-3, b"end"), (64, b"wide")]
+        expected = bytearray(PAGE)
+        for a, s in data:
+            expected[a:a+len(s)] = s
+        code = ("local M,initial={},1\n" + memory.read_text(encoding="utf-8")
+                + "\nM.step=function() end\n" + "".join(planner._image(SimpleNamespace(data=data))) + """
+        local a,b=M.new(),M.new()
+        M.store8(a,0,0)
+        assert(M.load8(b,0)~=0)
+        io.write(M.read(b,0,b.limit))
+        M.init(b.limit,"x")
+        assert(not pcall(M.new))
+        """)
+        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
+        local m, data = M.new(), {}
+        for i=1,17000 do data[i]=string.char((i+math.floor(i/256)*17)%256) end
+        local bytes=table.concat(data)
+        local base=m.limit-#bytes
+        for d=8404,8407 do
+            for offset=0,3 do
+                for _,n in ipairs({31,32,33,4095,4096,4097,8191,8192,8195}) do
+                    -- Overlap in the forward direction or copy from below.
+                    for _,s in ipairs({d+offset,d+offset-8400}) do
+                        if d%4+s%4~=0 then
+                            M.step=function() end
+                            M.write(m,base,bytes)
+                            local ticks=0
+                            M.step=function(seat,words)
+                                ticks=ticks+1
+                                assert(seat==m and words==1024)
+                                local edge=ticks*4096
+                                assert(M.load8(m,base+d+edge-1)==bytes:byte(s+edge))
+                                assert(M.load8(m,base+d+edge)==bytes:byte(d+edge+1))
+                            end
+                            M.copy(m,base+d,base+s,n)
+                            assert(ticks==math.floor(n/4096))
+                            M.step=function() end
+                            local expected=bytes:sub(1,d)..bytes:sub(s+1,s+n)..bytes:sub(d+n+1)
+                            assert(M.read(m,base,#bytes)==expected)
+                        end
+                    end
+                end
+            end
+        end
+        """
+        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+
     @bench.TOOLS
     def test_every_access_and_bulk_instruction(self):
         rng = random.Random(0xCAFE)
