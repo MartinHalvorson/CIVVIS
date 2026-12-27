@@ -43,8 +43,8 @@ fn air_board() -> (Game, u32, u32, StrategicPlan) {
         .insert(crate::name!("advanced_ballistics"));
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
-    g.players[0].at_war.insert(1);
-    g.players[1].at_war.insert(0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
     g.board_written();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,

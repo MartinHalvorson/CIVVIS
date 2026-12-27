@@ -40,8 +40,8 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
     g.players[0].techs.insert(crate::name!("combined_arms"));
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
-    g.players[0].at_war.insert(1);
-    g.players[1].at_war.insert(0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
 
     // Queue a long military build (0% invested) in a completely safe, undamaged rear city.
     let slow_unit = Item::Unit {

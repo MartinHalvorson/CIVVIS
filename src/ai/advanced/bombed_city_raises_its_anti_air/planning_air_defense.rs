@@ -86,7 +86,7 @@ impl AdvancedAi {
             return Some(true);
         }
         let strategic_hub = (city.is_capital && city.original_owner == pid)
-            || city.districts.contains_key(&crate::name!("spaceport"));
+            || city.districts.contains_key(crate::name!("spaceport"));
         strategic_hub.then_some(false)
     }
 
