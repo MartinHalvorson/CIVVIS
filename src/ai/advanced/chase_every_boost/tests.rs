@@ -233,10 +233,53 @@ fn active_study_boost_saving_cannot_exceed_remaining_research() {
     let mut game = capital_board(57_019);
     game.players[0].civic = Some("military_training".to_string());
     game.players[0].civic_progress = game.civic_cost("military_training") - 3.0;
-    let (_, payout, _) = armed_v2()
-        .active_study_production_trigger(&game, 0, "military_training", false)
+    let (payout, _) = armed_v2()
+        .active_study_production_trigger(
+            &game,
+            0,
+            "military_training",
+            false,
+            ("district:", "encampment"),
+        )
         .expect("one Encampment completes this inspiration");
     assert_eq!(payout, 3.0);
+}
+
+#[test]
+fn a_production_trigger_matches_both_kind_and_name_across_active_studies() {
+    let mut game = capital_board(57_021);
+    let cid = game.player_city_ids(0)[0];
+    let ai = armed_v2();
+    game.players[0].research = Some("construction".to_string());
+    game.players[0].civic = Some("military_training".to_string());
+    let mill = Item::Building {
+        building: name!("water_mill"),
+    };
+    let district = Item::District {
+        district: name!("ikanda"),
+        pos: game.cities[&cid].pos,
+    };
+    assert_eq!(
+        AdvancedAi::v2_item_trigger_key(&game, &district),
+        Some(("district:", "encampment"))
+    );
+    for key in [("units_of:", "water_mill"), ("building:", "water")] {
+        assert!(ai
+            .active_study_production_trigger(&game, 0, "construction", true, key)
+            .is_none());
+    }
+    let premium =
+        |game: &Game, item: &Item| ai.chase_current_production_premium(game, 0, cid, item);
+    let science = premium(&game, &mill);
+    let culture = premium(&game, &district);
+    assert!(science > 0.0 && culture > 0.0);
+    game.players[0].research = None;
+    assert_eq!(premium(&game, &mill), 0.0);
+    assert_eq!(premium(&game, &district), culture);
+    game.players[0].research = Some("construction".to_string());
+    game.players[0].civic = None;
+    assert_eq!(premium(&game, &mill), science);
+    assert_eq!(premium(&game, &district), 0.0);
 }
 
 #[test]

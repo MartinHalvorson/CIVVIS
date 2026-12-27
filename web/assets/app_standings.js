@@ -161,8 +161,8 @@ function p10HappinessCity(player) {
 }
 function p10HappinessRow(key, player) {
   const value = averageStat(player.p10_amenity_surplus), city = p10HappinessCity(player);
-  return [key, "P10 HAP", value, value === null ? "10th percentile happiness: not shown to this view"
-    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} Amenities over need, in ${city?.name || "one of its cities"}`];
+  return [key, "P10 HAP", value, value === null ? "Happiness of its less happy cities: not shown to this view"
+    : `Happiness of its less happy cities (10th percentile): ${value > 0 ? "+" : ""}${value} Amenities over need, as in ${city?.name || "one of its cities"}. About one city in ten is no happier`];
 }
 function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);

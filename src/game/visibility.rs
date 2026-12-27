@@ -474,8 +474,6 @@ impl UnitVisionTable {
 
 struct VisibilityNames {
     mountain: Name,
-    forest: Name,
-    jungle: Name,
     encampment: Name,
     sight: Name,
     see_through_woods: Name,
@@ -490,8 +488,6 @@ impl VisibilityNames {
         static NAMES: OnceLock<VisibilityNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
             mountain: crate::name!("mountain"),
-            forest: crate::name!("forest"),
-            jungle: crate::name!("jungle"),
             encampment: crate::name!("encampment"),
             sight: crate::name!("sight"),
             see_through_woods: crate::name!("see_through_woods"),
@@ -806,10 +802,17 @@ impl Game {
     }
 
     /// Whether a resource is revealed to a player by its technology/civic, or
-    /// by a Great Person they have used.
+    /// by a Great Person they have used. A city-state also sees what its
+    /// Suzerain does (`GameCore_XP2.dll`, `a0e9d0`), so its Mine on Coal brings
+    /// Coal from the turn the Suzerain has Industrialization.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
         (self.rules.resources.get_key_value(res)).is_some_and(|(name, spec)| {
-            self.unlocked(pid, &spec.tech, &spec.civic) || self.shown_by_a_great_person(pid, *name)
+            let sees = |pid: usize| {
+                self.unlocked(pid, &spec.tech, &spec.civic)
+                    || self.shown_by_a_great_person(pid, *name)
+            };
+            sees(pid)
+                || (self.players[pid].is_city_state() && self.suzerain_of(pid).is_some_and(sees))
         })
     }
 
@@ -1063,11 +1066,9 @@ impl Game {
         let Some(feature) = tile.feature else {
             return base;
         };
+        // Whatever grows or stands on it: a Natural Wonder too.
         if see_through_woods {
-            let names = VisibilityNames::get();
-            if feature == names.forest || feature == names.jungle {
-                return base;
-            }
+            return base;
         }
         base + self.feature_sight_through_name(Some(feature))
     }

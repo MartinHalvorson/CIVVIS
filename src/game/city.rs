@@ -1866,7 +1866,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let mut s = self.militia_or_garrison_strength(owner, city.pos);
+        let mut s = self.militia_or_garrison_strength(city, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -1900,15 +1900,23 @@ impl Game {
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
     /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
     /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
-    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
-        let strongest_built = self.players[owner]
+    ///
+    /// A Free City goes by the units of whoever founded it (library `4e5a84`).
+    pub(in crate::game) fn militia_or_garrison_strength(&self, city: &City, pos: Pos) -> f64 {
+        let owner = city.owner;
+        let trained_by = if self.players[owner].is_free_city {
+            city.original_owner
+        } else {
+            owner
+        };
+        let strongest_built = self.players[trained_by]
             .counters
             .get("strongest_unit_built")
             .map(|v| *v as f64)
             .unwrap_or_else(|| {
                 self.units
                     .values()
-                    .filter(|u| u.owner == owner)
+                    .filter(|u| u.owner == trained_by)
                     .map(|u| &self.rules.units[u.kind])
                     .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
@@ -3292,6 +3300,33 @@ impl Game {
         gain
     }
 
+    /// What a job a Builder is offered does: the change in what the tile pays a
+    /// turn, and what a clearing or a harvest pays once.
+    pub(crate) fn builder_job_change(
+        &self,
+        pid: usize,
+        pos: Pos,
+        job: Name,
+    ) -> (Yields, BTreeMap<String, f64>) {
+        let tile = &self.map.tiles[&pos];
+        let mut after = *tile;
+        match job.as_str() {
+            "chop_woods" | "chop_rainforest" | "clear_marsh" => after.feature = None,
+            "harvest_resource" => after.resource = None,
+            "plant_woods" => after.feature = Some(crate::name!("forest")),
+            _ => {
+                return (
+                    self.improvement_yield_change(pid, pos, job),
+                    BTreeMap::new(),
+                )
+            }
+        }
+        let once = self.builder_operation_payout(pid, pos, &job);
+        let mut gain = self.player_tile_yields(pid, pos, &after);
+        gain.add_scaled(self.player_tile_yields(pid, pos, tile), -1.0);
+        (gain, once.into_iter().collect())
+    }
+
     /// CIVVIS's own tile model, before any host correction: what
     /// [`Self::workable_tile_yields`] pays on a native game, and the number the
     /// mirror measures the host's per-plot export against.
@@ -3545,9 +3580,9 @@ impl Game {
     /// answer asks none.
     ///
     /// A clone keeps nothing, and it is off unless a driver turns it on. The
-    /// spectator session does, for the length of one seat's turn; the live
-    /// Civilization VI seat, the gene screen and `simulate` do not, and play
-    /// exactly as they did.
+    /// spectator session does, for the length of one seat's turn, and the live
+    /// Civilization VI seat for the length of one plan; the gene screen and
+    /// `simulate` do not, and play exactly as they did.
     ///
     /// [`Game::audit_rival_yields`] checks the answers: with it on, every
     /// reused yield is derived again and compared. It cannot check for a
@@ -6874,6 +6909,25 @@ impl Game {
         cost > 0.0
             && Self::with_item_progress_key(item, |key| commitments.get(key).copied())
                 .is_some_and(|amount| amount >= cost)
+    }
+
+    /// The strategic resource an offered order would still take: none where a
+    /// paused build of it has paid already. A purchase pays every time.
+    pub(crate) fn resource_still_to_pay(&self, action: &Action) -> f64 {
+        match action {
+            Action::Produce { city, item } if !self.unit_resource_is_committed(*city, item) => {
+                self.unit_resource_cost(*city, item)
+            }
+            Action::Buy {
+                city,
+                unit,
+                formation,
+                ..
+            } => self
+                .purchase_resource(*city, *unit, *formation)
+                .map_or(0.0, |(_, amount)| amount),
+            _ => 0.0,
+        }
     }
 
     /// Commit a unit's or a project's one-time strategic material at

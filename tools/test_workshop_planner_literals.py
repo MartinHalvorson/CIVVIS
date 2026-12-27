@@ -11,6 +11,12 @@ from civ6_control import planner  # noqa: E402
 
 
 class Literals(unittest.TestCase):
+    def test_batches_fit_on_a_page_even_with_many_escaped_bytes(self):
+        piece = bytes(8) + bytes([254]) * (8192 - 8)
+        chunks = list(planner._image(SimpleNamespace(data=[(100, piece * 35)])))
+        self.assertGreater(sum(row.startswith("M.packed{") for row in chunks), 1)
+        self.assertTrue(all(len(row) + len(planner.BIND) + 32 <= planner.MAX_SOURCE for row in chunks))
+
     def test_keep_decimal_padding_only_before_digits(self):
         self.assertEqual(planner._literal(b"\0\0\001\037"), r"\0\0\1\31")
         self.assertEqual(planner._literal(b"\x009\x0123\x1f0"), r"\0009\00123\0310")

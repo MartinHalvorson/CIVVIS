@@ -494,7 +494,7 @@ impl<'a> Menu<'a> {
                 .requires_building
                 .is_none_or(|building| self.has_whole(building))
             && unit.row.district.is_none_or(|family| {
-                family == crate::name!("city_center") || self.standing().families.contains(family)
+                family == crate::name!("city_center") || self.working().all.contains(family)
             })
             && self.game.player_unit_replacement(self.pid, name) == name
             && (name != crate::name!("spy")
@@ -755,7 +755,34 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// Whether another of the player's cities is at work on `project`: one at a time is all
+    /// a one-off allows. (On 512 logged city-turns a second Spaceport was never offered the
+    /// launch a first was at work on.)
+    fn is_run_elsewhere(&self, project: Name) -> bool {
+        let game = self.game;
+        let at_work = |city: &City| {
+            (city.queue.first()).is_some_and(|item| {
+                matches!(item, Item::Project { project: head } if *head == project)
+                    && game.order_survives_the_pillage(city, item)
+            })
+        };
+        (game.cities.values())
+            .any(|city| city.owner == self.pid && city.id != self.cid && at_work(city))
+    }
+
     fn may_run(&self, project: &Project) -> bool {
+        self.could_run(project) && (project.spec.repeatable || !self.is_run_elsewhere(project.name))
+    }
+
+    /// [`Game::could_run_in_its_place`].
+    pub(super) fn could_run_in_its_place(&self, project: Name) -> bool {
+        self.allows(&Item::Project { project })
+            && (self.tables.project(self.rules, project))
+                .is_some_and(|project| self.could_run(&project))
+    }
+
+    /// Whether the city may run `project` if no other city of the player's is at it.
+    fn could_run(&self, project: &Project) -> bool {
         let (game, pid) = (self.game, self.pid);
         let (name, spec, row) = (project.name, project.spec, project.row);
         // Civilization VI has no project for the Encampment. A pillaged one is

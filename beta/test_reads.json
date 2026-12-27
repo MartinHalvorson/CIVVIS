@@ -182,6 +182,7 @@
   "tools/path_steps.py"
  ],
  "phone_page_test.py": [],
+ "play_growth_test.py": [],
  "portals_test.py": [],
  "press_shows_first_test.py": [],
  "promotion_test.py": [],
@@ -246,6 +247,7 @@
  "standings_rows_test.py": [],
  "standings_shed_first_test.py": [],
  "standings_type_remembered_test.py": [],
+ "strange_back_test.py": [],
  "strange_boxes_test.py": [],
  "strange_memory_test.py": [],
  "strange_rest_test.py": [],

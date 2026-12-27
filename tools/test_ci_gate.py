@@ -704,7 +704,7 @@ class TheReads(unittest.TestCase):
         pages = [[job(f"job-{page}-{number}") for number in range(size)] for page, size in enumerate(sizes, 1)]
         asked = []
 
-        def fetch(url, token):
+        def fetch(url, token, *, cache=None):
             asked.append((url, token))
             return {"jobs": pages.pop(0)} if pages else {}
 
@@ -782,7 +782,7 @@ class TheCommandLine(unittest.TestCase):
         from unittest import mock
         out, err, read = io.StringIO(), io.StringIO(), []
 
-        def run_jobs(api, repository, run_id, token):
+        def run_jobs(api, repository, run_id, token, *, pages):
             read.append((api, repository, run_id, token))
             return jobs
 
@@ -804,6 +804,65 @@ class TheCommandLine(unittest.TestCase):
         # Not said: it needs Rust.
         code, said, _, _ = self.gate(self.SKIPPED, *lane)
         self.assertEqual((code, said), (1, ["the gate does not pass: rust-target-tests: skipped"]))
+
+    def test_each_page_is_revalidated_and_a_later_failure_is_seen(self):
+        import contextlib
+        import io
+        import json
+        import os
+        import urllib.error
+        from unittest import mock
+
+        seen = []
+
+        def answer(request, timeout):
+            page = int(request.full_url.rsplit("=", 1)[1])
+            tag = request.get_header("If-none-match")
+            seen.append((page, tag))
+            if len(seen) > 6:
+                self.fail("the gate missed the failure")
+            if tag and len(seen) != 6:
+                raise urllib.error.HTTPError(request.full_url, 304, "Not modified", {}, io.BytesIO())
+            if page == 1:
+                jobs = [job("cargo-test", "in_progress", None)] + [job(f"other-{j}") for j in range(99)]
+            elif tag is None:
+                jobs = [job("scope", "in_progress", None)]
+            else:
+                jobs = [job("scope", conclusion="failure")]
+            reply = io.BytesIO(json.dumps({"jobs": jobs}).encode())
+            reply.headers = {"ETag": f'W/"{page}-{len(seen)}"'}
+            return reply
+
+        with mock.patch.dict(os.environ, self.RUN, clear=True), \
+                mock.patch.object(ci_gate.urllib.request, "urlopen", side_effect=answer), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            code = ci_gate.main(["--poll-seconds", "0", "--needs", "scope"])
+        self.assertEqual(code, 1)
+        self.assertIn("scope: failure", output.getvalue())
+        self.assertEqual(seen, [(1, None), (2, None)] + [(1, 'W/"1-1"'), (2, 'W/"2-2"')] * 2)
+
+    def test_only_a_validated_304_can_reuse_an_answer(self):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        url = "https://api.example/jobs"
+        first = io.BytesIO(b'{"jobs": []}')
+        first.headers = {"ETag": '"old"'}
+        newer = io.BytesIO(b'{"jobs": [{}]}')
+        newer.headers = {}
+        cache = {}
+        errors = [urllib.error.HTTPError(url, n, "test", {}, io.BytesIO()) for n in (403, 304)]
+        with mock.patch.object(ci_gate.urllib.request, "urlopen",
+                               side_effect=[first, errors[0], newer, errors[1]]) as read:
+            ci_gate.api_json(url, "t", cache=cache)
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+            self.assertEqual(ci_gate.api_json(url, "t", cache=cache), {"jobs": [{}]})
+            with self.assertRaises(urllib.error.HTTPError):
+                ci_gate.api_json(url, "t", cache=cache)
+        self.assertEqual([c.args[0].get_header("If-none-match") for c in read.call_args_list],
+                         [None, '"old"', '"old"', None])
 
     def test_the_run_is_read_by_its_own_number_with_the_token_it_was_given(self):
         passed = [job("cargo-test", "in_progress", None), job("scope")]

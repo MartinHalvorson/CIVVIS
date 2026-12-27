@@ -28,6 +28,21 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   can all change what happens next. Matching planned orders alone cannot
   prove an order was executed or predict the winner of a game.
 
+For the experimental rules used in CIVVIS test games, select **Single
+Player → Advanced Setup → CIVVIS experimental tactics** before starting a
+game. This option is off by default. It keeps the saved lineup and each
+rival's victory goal, then runs the test settings for that goal. For example,
+SiegeTheDay can switch from expansion to conquest when it has a strong
+army and an exposed target. The two all-rounders share the adaptive
+test settings. These rules may also change economic choices. They have
+no established win-rate advantage. Leave this option off to compare
+with the website's named strategies.
+
+The experimental rules ship with the mod. They do not need a live connection
+or the app. If using the app, use a companion built from the same revision.
+Older companions can ignore the option. The separate turn-speed option
+controls when to ask for another decision and leaves the selected rules intact.
+
 For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
 turns**. On busy turns this lets the built-in planner defer a third look
 at newly explored land until next turn. A unit may miss a chance to use its
@@ -39,8 +54,14 @@ on saves without the setting. The desktop app always keeps the full review.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner
-cannot load, loses the turn or exceeds its limits, the mod returns control
-to Civ VI. **CIVVIS stopped** reports the reason. Reload to try again.
+fails in one opponent's turn, that turn ends as it stands. The opponent has a
+new planner on its next turn, which gets the whole known map as after a
+load. One that fails again belongs to Civ VI and the Workshop priorities for
+8 turns, then for 27, then for 64. **CIVVIS partial** says so, and the other
+opponents keep their planners. If the planner cannot load, needs two minutes
+for one turn or keeps the player waiting three times in a row, the mod
+returns control of all opponents to Civ VI. **CIVVIS stopped** reports the
+reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
@@ -61,11 +82,46 @@ Keep the report outside the mod. The separate
 [Workshop staging and release procedure](CIV6_WORKSHOP.md#building-and-checking-the-item)
 uses the same gate for `vdf`. The build itself never uploads anything.
 
+### Reusing the pages tested with the site
+
+On a manual `wasm-qualify` run on `main`, leave **Engine source** blank and
+select **Keep the tested Workshop Lua**. A successful run keeps the generated
+pages and reports for three days. In a checkout of that run's exact commit,
+with GitHub CLI signed in to the trusted repository, replace the `--refresh`
+command above with
+
+```sh
+python3 tools/workshop_planner.py --from-run "$RUN_ID" > /tmp/CivvisPlannerReport.json
+```
+
+Use the numeric Actions run ID. This checks the revision, source fingerprint,
+recorded decisions, site comparison and page hashes before replacing the
+local cache. A missing or mismatched artifact stops the command and leaves
+the old cache alone. Stop packaging if it fails. Use the local build above
+when a fresh compilation is intended. The two compilers may produce different
+page hashes even from identical sources. Both paths still require the build,
+verification and live site check before a Steam upload.
+
+### What the build checks
+
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
-2. For every plan, run the recorded opening and midgame in the native process
-   and the memory entry point. Compare the planner settings and every ordered
-   action, including replans.
+2. Run every plan on every `live_mirror*events.jsonl` recording in
+   `tests/fixtures/differential`. The opening and midgame are joined by two
+   battles. On turn 101 a rival goes from a legal target to an active enemy
+   between decisions. On turns 185 and 186 a Winged Hussar lands beside
+   Macedon's last city and the city falls to zero health with Religious
+   Victory disabled. Compare the planner settings and every ordered action
+   between the native process and the memory entry point, including replans.
+   Test every named strategy and every distinct experimental profile. Store
+   the results separately in each build receipt under `replay` and `live_replay`.
+   Each profile has a settings digest and a digest of its complete sequence
+   of turns, frames and order rows. This includes the acting unit, the verb,
+   both coordinates and any empty frames. The companion release checks each
+   unpacked platform worker against these results. A different destination
+   on a single replan fails the check even if every order count matches.
+   These are recorded boards. The next observation comes from the recording,
+   so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
    compare every output byte, including the genome and frame headers.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
@@ -142,6 +198,21 @@ cover every numeric and memory instruction one by one. Together they take
 a few seconds, and they find a fault long before the recorded games do.
 
 ### Checking a build in the game
+
+The lab accepts `--live-rules` to turn on experimental tactics. Use
+`--compare-native` to check the active profile for every decision on each
+seat. The trial checks the loaded setting even on a reload and refuses
+to compare timings from an opening saved with a different setting.
+
+In the private profile the trial also records the rows that enter
+`applyOrders`. After the game exits, it checks the seat, turn, frame and row
+sequence, including empty batches. The desktop government's anarchy guard
+runs on the recorded boards separately for each seat. The remaining orders
+must reach the dispatcher in exactly the same order with the same subjects,
+verbs and coordinates. `replay.dispatch` reports the number of rows delivered
+and the number of government switches held back. Only the lab copy contains
+this diagnostic. Dispatch occurs before the game's legality checks and the
+unit queue, so a matching row can still be refused by the host.
 
 The recorded frames check translation and decision output on fixed boards.
 Also run a fresh in-game trial without the app. Confirm the ruleset, opened

@@ -1,5 +1,8 @@
 use super::files::{file, index_with_app_instance};
-use super::http::{control_request_line, request_path, viewer_path, RequestSender};
+use super::http::{
+    control_request_line, no_port, page_of_the_site, request_path, respond_elsewhere, viewer_path,
+    RequestSender,
+};
 use super::router::painted_frame;
 use super::{
     automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
@@ -233,8 +236,8 @@ fn a_players_own_city_plates_count_the_turns() {
         .expect("end of the city plate")
         .0;
     assert!(plate.contains("const counted = !SPEC && c.owner === 0 && Boolean(c.yields);"));
-    assert!(plate.contains("Math.ceil((c.growth_need - c.food) / surplus)"));
-    assert!(plate.contains("turnsFor(c.queue_cost, c.yields.production || 0, c.production || 0)"));
+    assert!(plate.contains("const growth = cityGrowth(c);"));
+    assert!(plate.contains("const turns = buildTurns(c);"));
     assert_eq!(plate.matches("bannerTurns(").count(), 2);
 }
 
@@ -303,6 +306,88 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
         },
     };
     assert!(super::offered_cost(&session.game, &warrior).is_none());
+
+    // One whose price has risen above the ruleset's is quoted: each Settler
+    // costs more than the last, and the page read 40 Production of a sixth.
+    let settler = Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("settler"),
+        },
+    };
+    assert!(super::offered_cost(&session.game, &settler).is_none());
+    session.game.players[0]
+        .counters
+        .insert("trained:settler".into(), 3);
+    let listed = session.game.base_item_cost(&crate::game::Item::Unit {
+        unit: crate::name::Name::new("settler"),
+    });
+    let listed = session.game.game_speed.scale(listed);
+    assert!(super::offered_cost(&session.game, &settler).is_some_and(|cost| cost > listed));
+
+    // A build half done says so, and one that a policy hurries says how much:
+    // both shorten the turns the page gives it.
+    let crate::game::Action::Produce {
+        item: ref train, ..
+    } = settler
+    else {
+        unreachable!("the Settler is an order to produce");
+    };
+    session.game.players[0].policies.clear();
+    let (done, plain) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, plain), (0.0, 1.0));
+    session.game.players[0]
+        .policies
+        .insert(crate::name::Name::new("colonization"));
+    let head = session.game.cities.get_mut(&city).expect("the city");
+    head.queue = vec![train.clone()];
+    head.production = 12.0;
+    let (done, hurried) = super::offered_work(&session.game, city, train);
+    assert_eq!((done, hurried), (12.0, 1.5));
+
+    // A unit that takes a resource says how much, until it has been paid.
+    let swordsman = crate::game::Action::Produce {
+        city,
+        item: crate::game::Item::Unit {
+            unit: crate::name::Name::new("swordsman"),
+        },
+    };
+    let crate::game::Action::Produce { ref item, .. } = swordsman else {
+        unreachable!("the Swordsman is an order to produce");
+    };
+    let asked = session.game.unit_resource_cost(city, item);
+    assert!(asked > 0.0);
+    assert_eq!(session.game.resource_still_to_pay(&swordsman), asked);
+    assert_eq!(session.game.resource_still_to_pay(&settler), 0.0);
+
+    // The trees are priced on the page by era, and come out as the engine's.
+    for world_era in [0, 3] {
+        session.game.world_era = world_era;
+        let [techs, civics] = session.game.study_price_changes();
+        let priced = |cost: f64, change: f64| {
+            let speed = f64::from(session.game.game_speed.cost_percent());
+            (cost * speed * (100.0 + change) / 10_000.0).floor()
+        };
+        for (name, spec) in &session.game.rules.techs {
+            assert_eq!(
+                priced(spec.cost, techs[spec.era]),
+                session.game.tech_cost(name)
+            );
+        }
+        for (name, spec) in &session.game.rules.civics {
+            assert_eq!(
+                priced(spec.cost, civics[spec.era]),
+                session.game.civic_cost(name)
+            );
+        }
+    }
+
+    // What a city grows on is sent, which is less than the Food it makes.
+    let seen = crate::obs::observation(&session.game, 0);
+    let home = &seen["cities"][0];
+    let made = home["yields"]["food"].as_f64().expect("the Food it makes");
+    let left = home["food_surplus"].as_f64().expect("the Food it grows on");
+    assert!(left < made, "{left} of {made}");
 
     // The page names, files, prices and describes both without the ruleset.
     for taught in [
@@ -10270,6 +10355,82 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     assert!(!viewer_path("/doctor-strange-2"));
 }
 
+/// The downloaded program shows the site's menu and has none of its other
+/// pages: "Home", every chart and the logo itself answered with a line of
+/// JSON until 2026-12-26.
+#[test]
+fn every_link_of_the_page_leads_to_a_page() {
+    let links: std::collections::BTreeSet<&str> = EMBEDDED_INDEX
+        .split("href=\"/")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('"').map(|(link, _)| link))
+        .collect();
+    assert!(links.contains("home") && links.contains("charts/general"));
+    for link in links {
+        let path = format!("/{link}");
+        let path = request_path(&path);
+        assert!(
+            viewer_path(path) || file(path).is_some() || page_of_the_site(path).is_some(),
+            "{path} is a dead end in the program"
+        );
+    }
+    for (asked, address) in [
+        ("/home", "https://civvis.ai/home"),
+        ("/home/", "https://civvis.ai/home"),
+        ("/charts/", "https://civvis.ai/charts"),
+        (
+            "/charts/elo-rankings/",
+            "https://civvis.ai/charts/elo-rankings",
+        ),
+    ] {
+        assert_eq!(page_of_the_site(asked).as_deref(), Some(address));
+    }
+    // What the program answers itself, and what is no page anywhere.
+    for other in [
+        "/",
+        "/debugger",
+        "/state",
+        "/saves",
+        "/homes",
+        "/charts//evil.example",
+        "/charts/../state",
+        "/charts/a\r\nSet-Cookie:b",
+        "//evil.example/home",
+        "home",
+    ] {
+        assert_eq!(page_of_the_site(other), None, "{other:?}");
+    }
+
+    let door = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let mut asking = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+    let (mut answering, _) = door.accept().unwrap();
+    assert!(respond_elsewhere(&mut answering, "https://civvis.ai/home"));
+    drop(answering);
+    let mut said = String::new();
+    asking.read_to_string(&mut said).unwrap();
+    assert!(said.starts_with("HTTP/1.1 302 Found\r\nLocation: https://civvis.ai/home\r\n"));
+    assert!(said.ends_with("\r\n\r\n"), "a whole answer: {said:?}");
+}
+
+/// Starting the program twice is no crash: the second one says where the
+/// first is and how to have both.
+#[test]
+fn a_port_in_use_says_where_the_other_one_is() {
+    let first = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let port = first.local_addr().unwrap().port();
+    let refused = TcpListener::bind(("127.0.0.1", port)).expect_err("it is taken");
+    let said = no_port(port, &refused);
+    assert!(
+        said.contains(&format!("http://127.0.0.1:{port}/\n")),
+        "{said}"
+    );
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!no_port(80, &denied).contains("in use"));
+    let taken = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+    assert!(no_port(8765, &taken).ends_with("civvis play --port 8766"));
+    assert!(no_port(u16::MAX, &taken).ends_with("civvis play --port 8765"));
+}
+
 /// A file of the page is served as what it is, and only by its own address:
 /// the address is part of a path on this computer's disk.
 #[test]
@@ -12228,7 +12389,7 @@ fn browser_has_a_city_screen_that_can_spend() {
         "function drawCityScreen()",
         "function openCityScreen(id)",
         "function sendFromCity(action)",
-        "function itemNote(item)",
+        "function itemNote(item, takes = 0)",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(piece),

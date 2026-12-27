@@ -115,9 +115,8 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
     let (mut game, city, _) = empire_with_a_capital(71_166);
     game.cities.get_mut(&city).expect("capital").pop = 60;
     game.players[0].research = None;
-    game.players[0]
-        .boosted_techs
-        .insert(crate::name!("animal_husbandry"));
+    // The capital is on the coast, which brings Sailing's Eureka.
+    game.players[0].boosted_techs = [crate::name!("animal_husbandry")].into_iter().collect();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
         target_player: None,

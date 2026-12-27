@@ -75,13 +75,9 @@ impl Game {
         if let Some(cid) = city {
             return self.city_forecast(uid, cid, ranged);
         }
-        let reading = |unit: &Unit| effective_strength(self.unit_strength(unit, true), unit.hp);
-        // The strongest defender steps up, exactly as `do_attack` picks one.
-        let defender = self
-            .unit_ids_at(target)
-            .iter()
-            .filter_map(|id| self.units.get(id))
-            .filter(|unit| {
+        // One of the units there takes the blow, as `do_attack` picks one.
+        let military = self.unit_ids_at(target).iter().copied().filter(|id| {
+            self.units.get(id).is_some_and(|unit| {
                 let spec = &self.rules.units[unit.kind];
                 unit.owner != pid
                     && self.is_at_war(pid, unit.owner)
@@ -89,7 +85,8 @@ impl Game {
                     && spec.domain.as_deref() != Some("air")
                     && (!ranged || self.unit_currently_visible_to(unit.id, pid))
             })
-            .max_by(|a, b| reading(a).total_cmp(&reading(b)))?;
+        });
+        let defender = &self.units[&self.who_is_struck(military)?];
         let (attacker_strength, defender_strength) = if ranged {
             self.ranged_strike_strengths(uid, defender.id, target)?
         } else {

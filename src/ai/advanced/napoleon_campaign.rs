@@ -50,7 +50,8 @@
 //! - **The plan.** XII `napoleon-keeps-one-line` keeps a strategy for 24
 //!   Standard turns before another peaceful one replaces it; XVIII
 //!   `napoleon-marches-to-meet-it` does not turn the plan to Recovery for a
-//!   threat the soldiers within four tiles of the city outweigh 1.3 to 1.
+//!   land threat the soldiers within four tiles of the city outweigh 1.3 to 1.
+//!   That comparison cannot dismiss a warship in reach of the city.
 //!
 //! Every gene is off by default, and with all of them off nothing here runs.
 
@@ -512,10 +513,7 @@ impl AdvancedAi {
 
     /// Reads the campaign and lends the turn its weights.
     pub(crate) fn napoleon_lend_weights(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
-        // `lane-takes-the-weak-neighbour`: its soldiers a city stand over the
-        // maxims that spare the army.
-        let arming = self.soldiers_for_the_neighbour();
-        if !(self.napoleon_lends() || arming.is_some()) || self.napoleon_campaign.lent.is_some() {
+        if !self.napoleon_lends() || self.napoleon_campaign.lent.is_some() {
             return;
         }
         let mut read = Self::napoleon_campaign_read(g, pid, plan);
@@ -528,9 +526,6 @@ impl AdvancedAi {
         self.napoleon_campaign.hostile_posts = std::mem::take(&mut read.hostile_posts);
         let mut lent = self.base.w.clone();
         let spoke = self.napoleon_lent(&read, &mut lent);
-        if let Some(a_city) = arming {
-            lent.mil_per_city = lent.mil_per_city.max(a_city);
-        }
         if spoke != self.napoleon_campaign.spoke {
             let maxims = if spoke.is_empty() {
                 "no maxim".to_string()
@@ -546,7 +541,7 @@ impl AdvancedAi {
                    read.field_hostile, read.field_ours, read.walled, read.cities,
                    lent.mil_per_city);
         }
-        let silent = spoke.is_empty() && arming.is_none();
+        let silent = spoke.is_empty();
         self.napoleon_campaign.spoke = spoke;
         if silent {
             return;
@@ -762,7 +757,24 @@ impl AdvancedAi {
                 theirs += strength;
             }
         }
-        theirs > 0.0 && ours >= MEET_IT_RATIO * theirs
+        if theirs <= 0.0 || ours < MEET_IT_RATIO * theirs {
+            return false;
+        }
+        // A fleet alone never passes the land comparison. Seeing one enemy
+        // Scout beside it must not suddenly make the same fleet harmless.
+        // Check the next attack against this city, since a nearby ship
+        // might be stranded in a lake.
+        !g.units.values().any(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.domain.as_deref() == Some("sea")
+                && spec.class == "military"
+                && unit.owner != pid
+                && g.wdist_capped(unit.pos, city.pos, MEET_IT_RADIUS + 1) <= MEET_IT_RADIUS
+                && g.is_at_war(pid, unit.owner)
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.attack_reach(unit.id).binary_search(&city.pos).is_ok()
+        })
     }
 }
 

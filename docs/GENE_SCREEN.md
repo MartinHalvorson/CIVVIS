@@ -511,11 +511,11 @@ an interval, the question every treatment PR ends on: *does the agent win more
 with this on than off?*
 
 ```sh
-cargo build --profile ci --features developer-tools --bin gene_screen
-target/ci/gene_screen --list                                # the genes, in bit order (64 on 2026-08-19)
-target/ci/gene_screen --games 600 --jobs 8 --out screen.jsonl
+cargo build --profile games --features developer-tools --bin gene_screen
+target/games/gene_screen --list                             # the genes, in bit order (64 on 2026-08-19)
+target/games/gene_screen --games 600 --jobs 8 --out screen.jsonl
                                                             # ↑ THE screen: no profile flags
-target/ci/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
+target/games/gene_screen --analyze screen.jsonl [more.jsonl ...]  # re-read, merge, re-table
 ```
 
 ## ⭐ A screen carries the binary it played, and a source proves it (2026-08-23)
@@ -2148,6 +2148,13 @@ target/ci/gene_screen --games 6 --jobs 6 --genes <tag> \
 target/ci/gene_screen --analyze target/<tag>.jsonl \
   --json docs/gene_screens/fires/<tag>.json
 ```
+
+Make the record before the first push that has the rule in the registry: ten
+seconds of games once `gene_screen` is built. The pre-push hook names a rule
+that lacks it, with these commands filled in (`gene_fires.record_advice`). A
+push without it is red at this gate whatever else it holds, and the gate's
+other jobs run all the same: on 2026-12-26 that was 47 of 80 red gate runs in
+six hours, 36 of them with nothing else red (`AGENTS.md`).
 
 The current independent treatment draw requires care: a nonzero contrast can
 come from different seeds or seats even when the candidate changes no action.

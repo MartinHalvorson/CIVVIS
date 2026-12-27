@@ -29,6 +29,51 @@ class Package(unittest.TestCase):
         self.addCleanup(hook.stop)
         return hook.start()
 
+    def test_new_boards_are_discovered_and_missing_battles_fail_closed(self):
+        opening = self.folder / release.worker.FIXTURE.name
+        for event in release.EVENTS:
+            (self.folder / event.name).touch()
+        extra = self.folder / "live_mirror_next_events.jsonl"
+        extra.touch()
+        self.assertIn(extra, release.recordings(opening))
+        for case in ("war", "assault"):
+            board = self.folder / f"live_mirror_{case}_events.jsonl"
+            board.unlink()
+            with self.assertRaisesRegex(FileNotFoundError, board.name):
+                release.recordings(opening)
+            board.touch()
+
+    def test_replans_cover_a_change_of_war_status_and_a_last_city_breach(self):
+        def observations(case):
+            path = next(p for p in release.EVENTS if p.name == f"live_mirror_{case}_events.jsonl")
+            events = list(map(json.loads, path.read_bytes().splitlines()))
+            return (next(e for e in events if e["kind"] == "seat"),
+                    [e for e in events if e["kind"] == "state"])
+
+        def opponent(board):
+            return next(r for r in board["rivals"] if r["player"] == 3)
+
+        _, war = observations("war")
+        self.assertTrue(opponent(war[0])["can_declare"])
+        self.assertFalse(opponent(war[0])["at_war"])
+        self.assertEqual(war[0]["turn"], war[1]["turn"])
+        self.assertGreater(war[1]["frame"], war[0]["frame"])
+        self.assertTrue(opponent(war[1])["at_war"])
+
+        seat, attack = observations("assault")
+        self.assertFalse(seat["victories"]["religious"])
+        city, = opponent(attack[0])["cities"]
+        self.assertLess(city["damage"], city["max_damage"])
+        last = attack[-1]
+        self.assertTrue(opponent(last)["at_war"])
+        breached, = opponent(last)["cities"]
+        self.assertEqual(city["id"], breached["id"])
+        self.assertEqual(breached["damage"], breached["max_damage"])
+        self.assertEqual(breached["wall_damage"], breached["max_wall_damage"])
+        self.assertTrue(any(u["kind"] == "UNIT_POLISH_HUSSAR" and u["moves"] > 0
+                            and u["attacks_remaining"] > 0 and u["x"] == breached["x"] + 1
+                            and u["y"] == breached["y"] for u in last["units"]))
+
     def test_menu_bridge_and_deployment_must_match(self):
         sql = "( 'CivvisLineups', 'site', 'site'),('CivvisLineups', 'one', 'One')"
         roster = {"one": "One"}
@@ -97,9 +142,13 @@ class Package(unittest.TestCase):
             for e in release.EVENTS:
                 stamps = [h for h, _ in release.worker.frames(e, 0)]
                 scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps),
+                                             orders_sha256="a" * 64, genome_sha256="b" * 64,
                                              by_kind={"unit": 1, "produce": 1, "order_verified": 1})
                                   for name in release.plans(roster, sql, solo.planner_lanes())}
-            return PAGES, {"roster": roster, "sha256": release.checksums(PAGES), "replay": scores}
+            live = {file: {lane: dict(next(iter(rows.values()))) for lane in set(solo.planner_lanes().values())}
+                    for file, rows in scores.items()}
+            return PAGES, {"roster": roster, "sha256": release.checksums(PAGES),
+                           "replay": scores, "live_replay": live}
 
         with patch.object(release, "compile_and_test", side_effect=fake_build) as build:
             samples = {}
@@ -108,7 +157,20 @@ class Package(unittest.TestCase):
             self.assertEqual(a, release.certified(samples=samples))
             self.assertFalse(samples)
             coverage = a[1]["replay"][release.EVENTS[0].name]
+            with self.assertRaisesRegex(ValueError, "live_replay"):
+                release.validate_replay(dict(a[1], live_replay={}), list(coverage))
+            war = a[1]["live_replay"]["live_mirror_war_events.jsonl"]
+            with patch.dict(war), self.assertRaisesRegex(ValueError, "live_replay"):
+                del war["domination"]
+                release.validate_replay(a[1], list(coverage))
             row = coverage[next(iter(coverage))]
+            for field in ("orders_sha256", "genome_sha256"):
+                for sample in (row, war["domination"]):
+                    with patch.dict(sample), self.assertRaisesRegex(ValueError, field):
+                        del sample[field]
+                        release.validate_replay(a[1], list(coverage))
+            with patch.dict(row, genome_sha256="c" * 64), self.assertRaisesRegex(ValueError, "changed settings"):
+                release.validate_replay(a[1], list(coverage))
             for bad in (None, {"order_verified": 3}, {"unit": 3}, {"produce": 3},
                         {"unit": 1, "produce": 2, "combat_policy": 1}, {"unit": 3, "produce": 0},
                         {"unit": -1, "produce": 4}, {"unit": True, "produce": 2}):

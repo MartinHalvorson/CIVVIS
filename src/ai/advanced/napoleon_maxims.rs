@@ -462,15 +462,22 @@ impl AdvancedAi {
             g.cities.get(&cid).is_some_and(|city| {
                 let hit = city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
                 let damaged = city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
-                let contact = g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
+                if hit || damaged {
+                    return true;
+                }
+                // Match the raw reading's visibility checks. An unseen Scout
+                // on a visible tile cannot confirm a more distant attack.
+                let visible = g.player_vision_frame(pid);
+                g.nbrs(city.pos).into_iter().chain([city.pos]).any(|pos| {
                     g.unit_ids_at(pos).iter().any(|other| {
                         let other = &g.units[other];
                         other.owner != pid
                             && g.is_at_war(pid, other.owner)
                             && g.rules.units[other.kind].class == "military"
+                            && g.sees(&visible, pos)
+                            && g.unit_visible_to(other.id, pid)
                     })
-                });
-                hit || damaged || contact
+                })
             })
         });
         let before = self.napoleon_cool_head_state.held;

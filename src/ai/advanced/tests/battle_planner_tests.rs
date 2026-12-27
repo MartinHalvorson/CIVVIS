@@ -1721,6 +1721,9 @@ fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
     let mut seen = Game::new_full(2, 24, 16, 91_332_024, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
+    // Seat 0 has walked past the capital.
+    let scout = seen.spawn_test_unit("scout", 0, (12, 8));
+    seen.remove_unit(scout);
     let mut hidden = seen.clone();
     hidden.cities.remove(&capital);
     assert!(seen.map.tiles.shares_tiles_with(&hidden.map.tiles));
@@ -8366,4 +8369,110 @@ fn a_default_live_bound_guard_rejoins_before_healing() {
         game.units[&guard].hp, 30,
         "the guard did not spend the turn healing"
     );
+}
+
+/// Only the Archer five tiles out counted at Amboise on turn 36, with
+/// three Warriors two tiles from the unwalled city. Keep the normal ring
+/// as the march destination but hold soldiers who can already strike.
+#[test]
+fn the_vanguard_stays_in_place_and_counts_for_the_same_city() {
+    let (mut g, _, cid) = timed_war_fixture(7_114);
+    let at = g.cities[&cid].pos;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for pos in g.wdisk(at, 5) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.river_edges = [false; 6];
+        if pos != at {
+            tile.owner_city = None;
+        }
+    }
+    let spots = |distance| {
+        g.wring(at, distance)
+            .into_iter()
+            .filter(|p| g_is_open_land(&g, *p))
+            .collect::<Vec<_>>()
+    };
+    let near = spots(2);
+    let far = spots(5)[0];
+    let rear = g.spawn_test_unit("archer", 0, far);
+    let sword = g.spawn_test_unit("swordsman", 0, near[0]);
+    let bow = g.spawn_test_unit("crossbowman", 0, near[3]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(cid),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    let prepares_war = |mut commander: AdvancedAi| {
+        let mut game = g.clone();
+        commander.advanced_diplomacy(&mut game, 0, &plan);
+        game.players[0]
+            .denounced_until
+            .get(&1)
+            .is_some_and(|turn| *turn > game.turn)
+    };
+    assert!(!prepares_war(ai.clone()));
+    let mut old = g.clone();
+    assert_eq!(
+        ai.campaign_staging_step(&mut old, 0, sword, &plan),
+        Some(true)
+    );
+    assert!(old.wdist(old.units[&sword].pos, at) >= 3);
+
+    ai.enable_vanguard_holds_the_opening();
+    assert!(prepares_war(ai.clone()));
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at).len(), 3);
+    assert!(ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    assert!(!ai.campaign_staging_position(&g, 0, 1, rear, at, near[5]));
+    // The deployment also waits for a first-turn strike. An army too
+    // weak to do that should keep moving. With the same ground and
+    // troops, an already battered city presents a real opening.
+    ai.enable_unwalled_target_declares_into_the_strike();
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    assert!(!prepares_war(ai.clone()));
+    let mut opportunity = g.clone();
+    opportunity.cities.get_mut(&cid).unwrap().hp = 20;
+    assert!(ai.campaign_staged_for_war(&opportunity, 0, 1, at, true));
+    let mut commander = ai.clone();
+    commander.advanced_diplomacy(&mut opportunity, 0, &plan);
+    assert!(opportunity.players[0].denounced_until.contains_key(&1));
+    g.cities.get_mut(&cid).unwrap().hp = 20;
+    assert_eq!(
+        ai.campaign_staging_step(&mut g, 0, sword, &plan),
+        Some(false)
+    );
+    assert_eq!(g.units[&sword].pos, near[0]);
+    assert!(g.units[&sword].fortified);
+    assert!(!g.is_at_war(0, 1));
+
+    // The closer line is no licence to open with shooters alone, to
+    // count a unit due to be expelled or to cross a blocked approach.
+    g.units.get_mut(&sword).unwrap().hp = 40;
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    g.units.get_mut(&sword).unwrap().hp = 100;
+    g.map.tiles.get_mut(&near[0]).unwrap().owner_city = Some(cid);
+    assert!(!ai.campaign_staged_for_war(&g, 0, 1, at, true));
+    g.map.tiles.get_mut(&near[0]).unwrap().owner_city = None;
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
+    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    for slot in g.nbrs(at) {
+        if g.wdist(slot, near[0]) == 1 {
+            g.spawn_test_unit("warrior", 1, slot);
+        }
+    }
+    assert!(!ai.campaign_staging_position(&g, 0, 1, sword, at, near[0]));
+    assert!(ai.campaign_staging_position(&g, 0, 1, bow, at, near[3]));
+    ai.disable_vanguard_holds_the_opening();
+    assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
 }

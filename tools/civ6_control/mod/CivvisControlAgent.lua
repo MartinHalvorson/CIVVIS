@@ -747,11 +747,13 @@ local defeatReported = false;
 -- on a miss. The memo never keeps values from another observation.
 local wireQuote;
 do
-	local escapes = { ['\\'] = '\\\\', ['"'] = '\\"', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' };
+	local escapes = {};
+	for code = 0, 31 do escapes[string.char(code)] = string.format("\\u%04x", code); end
+	escapes['\\'], escapes['"'], escapes['\n'], escapes['\r'], escapes['\t'] = '\\\\', '\\"', '\\n', '\\r', '\\t';
 	wireQuote = function(s, memo)
 		local token = memo and memo[s];
 		if token ~= nil then return token; end
-		token = '"' .. s:gsub('[\\"\n\r\t]', escapes) .. '"';
+		token = '"' .. s:gsub('[%z\1-\31\\"]', escapes) .. '"';
 		if memo ~= nil then memo[s] = token; end
 		return token;
 	end;
@@ -813,6 +815,9 @@ do
 			if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
 				out[at] = string.format("%d", v);
 				if memo then memo[v] = out[at]; end
+			elseif v ~= v or v == math.huge or v == -math.huge then
+				-- JSON has no such number, and "inf" costs the reader the whole line.
+				out[at] = "null";
 			else
 				out[at] = string.format("%.6g", v);
 			end
@@ -1206,6 +1211,30 @@ CivvisCaptivesHeld = function(pid, captor)
 	return #possible;
 end;
 
+-- A ledger the host writes for its own tooltips. Icon tags carry nothing the
+-- key does not, the markup newline becomes a real one, and what is over `most`
+-- bytes is cut. The text is in the player's language, so the cut moves back to
+-- the start of a character: half of one is no UTF-8, and the engine then could
+-- not read the board around it (Chinese, Japanese, Korean and Russian take two
+-- or three bytes each). `%s` is no help here: in some C locales it also matches
+-- bytes from inside a character.
+--
+-- The engine built into the Workshop mod has no reader for these and keeps no
+-- log, so its seats do not ask the host for them.
+CivvisK.ledgerText = function(text, most)
+	if text == nil then return nil; end
+	text = tostring(text):gsub("%[ICON_[%w_]+%]", ""):gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
+	text = text:gsub("^[ \n\r\t]+", ""):gsub("[ \n\r\t]+$", "");
+	if #text <= most then return text; end
+	while most > 0 do
+		local after = text:byte(most + 1);
+		-- 128 to 191 only ever continue a character.
+		if after < 128 or after > 191 then break; end
+		most = most - 1;
+	end
+	return text:sub(1, most);
+end;
+
 -- What a rival thinks of us, reason by reason: the rows the shipped Intel
 -- tab lists under the relationship bar (DiplomacyActionView.lua:895
 -- `selectedPlayerDiplomaticAI:GetDiplomaticModifiers(ms_LocalPlayerID)`,
@@ -1214,19 +1243,26 @@ end;
 -- this says why -- an agenda, a denouncement (-9, Leaders.xml
 -- STANDARD_DIPLOMATIC_DENOUNCED), a delegation (+3), a one-sided trade
 -- (STANDARD_DIPLOMATIC_ONE_SIDED_TRADES, up to +20) -- and so which lever
--- could move it. Read only. Rows keep the LOC key (language-independent)
--- and the score; zero rows are dropped as the screen drops them. A bare
--- global: the main chunk is at its local ceiling. nil when unreadable.
+-- could move it. Read only. `Text` arrives in the player's language, and
+-- zero rows are dropped as the screen drops them. The engine looks for one row
+-- by its English words, the one a paid gift leaves (`TRIBUTE_FAVORABLE_TRADE_ROW`
+-- in src/bin/civvis_orders.rs): in any other language it would not know that it
+-- has paid this rival already. A bare global: the main chunk is at its local
+-- ceiling. nil when unreadable.
 CivvisOpinionModifiers = function(other, pid)
 	local ai = other:GetDiplomaticAI();
 	if ai == nil then return nil; end
 	local tips = ai:GetDiplomaticModifiers(pid);
 	if type(tips) ~= "table" then return nil; end
+	local gift = "LOC_TOOLTIP_SAMPLE_DIPLOMACY_ONE_SIDED_TRADES";
+	local paid = try(function() return Locale.Lookup(gift); end, nil);
 	local out = {};
 	for _, tip in ipairs(tips) do
 		local score = tonumber(tip.Score);
 		if score ~= nil and score ~= 0 then
-			out[#out + 1] = { text = tostring(tip.Text or ""), score = score };
+			local text = tostring(tip.Text or "");
+			if text == paid or text == gift then text = "Favorable trade deals to them"; end
+			out[#out + 1] = { text = text, score = score };
 		end
 	end
 	return out;
@@ -1566,6 +1602,8 @@ local function resolveActions()
 		"UNITCOMMAND_CONDEMN_HERETIC",
 		"UNITCOMMAND_PROJECT_PRODUCTION",
 		"UNITCOMMAND_DISTRICT_PRODUCTION",
+		"UNITCOMMAND_BUILDING_PRODUCTION",
+		"UNITCOMMAND_WONDER_PRODUCTION",
 		-- Cancels a unit's queued path; see CivvisBoard.cancelQueuedPaths.
 		"UNITCOMMAND_CANCEL",
 	}) do
@@ -10452,20 +10490,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- yield: the consumer parses the amounts, and nothing here has to know
 		-- the wording. Absent when the accessor is missing on a build.
 		local yieldSources = try(function()
-			-- Compacted, not paraphrased: icon tags carry no information the
-			-- yield key does not, and the markup newline becomes a real one so
-			-- the record stays a few hundred bytes per yield. The amounts and
-			-- the source names are untouched.
-			local function compact(text)
-				if text == nil then return nil; end
-				text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-				text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-				-- Parenthesised: gsub returns (string, count) and the caller
-				-- wants exactly one value. Capped: a ledger is a dozen short
-				-- lines, and a state record already reaches ~75 KB on a large
-				-- empire; six of these per city must not double it.
-				return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 400);
-			end
+			if cfg.SoloEmbedded == true then return nil; end
+			-- Capped: a ledger is a dozen short lines, and a state record
+			-- already reaches ~75 KB on a large empire; six of these per city
+			-- must not double it.
+			local function compact(text) return CivvisK.ledgerText(text, 400); end
 			return {
 				food = compact(city:GetYieldToolTip(YieldTypes.FOOD)),
 				production = compact(city:GetYieldToolTip(YieldTypes.PRODUCTION)),
@@ -11559,12 +11588,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- turn; nothing plays by it, and it is how the Tourism rules are
 				-- checked (docs/FIDELITY.md).
 				tourists_sources = try(function()
-					if Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
-					local text = Players[pid]:GetCulture():GetTouristsFromTooltip(otherId);
-					if text == nil then return nil; end
-					text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
+					if cfg.SoloEmbedded == true or Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
+					return CivvisK.ledgerText(Players[pid]:GetCulture():GetTouristsFromTooltip(otherId), 800);
 				end, nil),
 				-- The rival's Era Score and foreign-to-foreign outgoing trade
 				-- routes are intentionally omitted: Civ VI's UI only reads
@@ -12523,6 +12548,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
+	-- All three Great People fields describe this one board. Discard the
+	-- timeline with the export, including on a mid-turn combat replan.
+	local greatPeopleNow = try(function() return CivvisLedger.greatPersonTimeline(pid); end, nil);
 	emit(eventKind or "state", {
 		turn = turn,
 		-- The final scoreboard still belongs in the spectator journal, but
@@ -12656,11 +12684,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- the per-city `yield_sources`, so a gap between the two games is named
 		-- rather than guessed at.
 		faith_sources = try(function()
-			local text = player:GetReligion():GetFaithYieldToolTip();
-			if text == nil then return nil; end
-			text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-			text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-			return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 400);
+			if cfg.SoloEmbedded == true then return nil; end
+			return CivvisK.ledgerText(player:GetReligion():GetFaithYieldToolTip(), 400);
 		end, nil),
 		science = try(function() return player:GetTechs():GetScienceYield(); end, -1),
 		culture = try(function() return player:GetCulture():GetCultureYield(); end, -1),
@@ -12670,17 +12695,17 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- `voteWorldCongress`.
 		dvp = CivvisK.diplomaticPoints(player),
 		favor = try(function() return player.GetFavor and player:GetFavor(); end, nil),
+		-- Use the same menu read as wc_available. Only the opening board
+		-- can ask for a session, never a retry after a move or an attack.
+		request_aid_cost = cfg.CivvisDecides and eventKind == nil and frame == nil
+			and try(function() return CivvisCongressAvailable(pid, turn); end, nil) or nil,
 		-- The shipped Expansion2 TopPanel reads both accessors. A balance alone
 		-- cannot distinguish recurring losses from Congress spending or deals.
 		-- Keep each answer independent and unknown where its API is absent.
 		favor_per_turn = try(function() return player.GetFavorPerTurn and player:GetFavorPerTurn(); end, nil),
 		favor_sources = try(function()
-			if not player.GetFavorPerTurnToolTip then return nil; end
-			local text = player:GetFavorPerTurnToolTip();
-			if text == nil then return nil; end
-			text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
-			text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
-			return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 1600);
+			if cfg.SoloEmbedded == true or not player.GetFavorPerTurnToolTip then return nil; end
+			return CivvisK.ledgerText(player:GetFavorPerTurnToolTip(), 1600);
 		end, nil),
 		-- The World Congress standing as of the last session, recorded where
 		-- the review is read. Every alive major appears, including ones this
@@ -13139,17 +13164,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- outright, and as a LIST: an empty list encodes as `[]`, which is a
 		-- real answer here ("everyone still available"), unlike the maps.
 		great_person_exhausted = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local available = {};
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry) then
-					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
-					if info ~= nil and info.GreatPersonClassType ~= nil then
-						available[info.GreatPersonClassType] = true;
-					end
+			for _, entry in ipairs(greatPeopleNow) do
+				local info = GameInfo.GreatPersonIndividuals[entry.Individual];
+				if info ~= nil and info.GreatPersonClassType ~= nil then
+					available[info.GreatPersonClassType] = true;
 				end
 			end
 			local out = {};
@@ -13172,15 +13192,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- ⚠⚠ Same serde trap as great_person_points above: RETURN nil, NEVER
 		-- an empty table — `{}` encodes as `[]` and kills the whole snapshot.
 		great_person_costs = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
 			local out = {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil then
@@ -13212,16 +13228,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- distinction prevents the local fallback roster from claiming a class
 		-- after Firaxis has exhausted every offer.
 		great_person_offers = try(function()
-			local greatPeople = Game.GetGreatPeople();
-			if greatPeople == nil then return nil; end
-			local timeline = greatPeople:GetTimeline();
-			if timeline == nil then return nil; end
+			if greatPeopleNow == nil then return nil; end
+			local greatPeople = greatPeopleNow.manager;
 			local excluded = CivvisLedger.greatPersonExclusions(pid);
 			local out, costs = {}, {};
 			local any = false;
-			for _, entry in ipairs(timeline) do
-				if CivvisLedger.greatPersonAvailable(greatPeople, pid, entry)
-						and entry.Cost ~= nil then
+			for _, entry in ipairs(greatPeopleNow) do
+				if entry.Cost ~= nil then
 					local info = GameInfo.GreatPersonIndividuals[entry.Individual];
 					local class = info ~= nil and info.GreatPersonClassType or nil;
 					if class ~= nil and not excluded[class] then
@@ -13674,9 +13687,23 @@ function CivvisTiles.pillageState(plot, pid, x, y)
 end
 
 
+-- How many tiles a finished district of this kind shoots, or 0. Not the city
+-- center, which has orders of its own. Expansion2_Schema.sql:180-188 puts
+-- AttackRange in Districts_XP2, keyed by DistrictType;
+-- Expansion2_Districts.xml:45-46 gives defending forts 2. The standard rules
+-- and Rise and Fall have no such table, and their forts shoot all the same
+-- (Base CityBannerManager.lua:1694): the districts with hit points of their
+-- own. Civ VI still says yes or no to each shot (`CanStartCommand`).
+function CivvisTiles.defenseRange(row)
+    if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER" then return 0; end
+    if GameInfo.Districts_XP2 ~= nil then
+        local fort = GameInfo.Districts_XP2[row.DistrictType];
+        return tonumber(fort and fort.AttackRange) or 0;
+    end
+    return (tonumber(row.HitPoints) or 0) > 0 and 2 or 0;
+end
+
 -- CityBannerManager.lua:715-718 reads these two independent defense pools.
--- Expansion2_Schema.sql:180-188 puts AttackRange in Districts_XP2, keyed
--- by DistrictType; Expansion2_Districts.xml:45-46 gives defending forts 2.
 -- City-center health uses the city record.
 -- Refresh only visible completed districts; fog retains the last observation.
 function CivvisTiles.healthState(plot, pid, x, y)
@@ -13690,13 +13717,7 @@ function CivvisTiles.healthState(plot, pid, x, y)
             CivvisTiles.districtHealth[key] = nil;
             cached = nil;
         end
-        local attackRange = row and row.AttackRange;
-        if row ~= nil and GameInfo.Districts_XP2 ~= nil then
-            local defenseRow = GameInfo.Districts_XP2[row.DistrictType];
-            attackRange = defenseRow and defenseRow.AttackRange or 0;
-        end
-        if row == nil or row.DistrictType == "DISTRICT_CITY_CENTER"
-            or type(attackRange) ~= "number" or attackRange <= 0 then
+        if CivvisTiles.defenseRange(row) <= 0 then
             CivvisTiles.districtHealth[key] = nil;
             return nil;
         end
@@ -13868,8 +13889,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- and would have to turn 24. The opening is where settling and the first army
 	-- are decided, so that is precisely the window that cannot be handed to a
 	-- fallback. Export on the first turn, then on the cadence; between sweeps
-	-- (and on a frame) send the delta — see `CivvisTiles`.
-	local full = not deltaOnly and (turn <= 1 or turn % every == 0);
+	-- (and on a frame) send the delta — see `CivvisTiles`. An engine that starts
+	-- in the middle of a game (CivvisSoloEmbedded.lua, `fail`) has no map either.
+	local full = not deltaOnly and (turn <= 1 or turn % every == 0
+		or (cfg.SoloEmbedded == true and CivvisSolo.channel.whole()));
 	if not full and cfg.TileDelta == false then return 0; end
 	local shortfalls;
 	if not full and not deltaOnly and cfg.TileYields ~= false then
@@ -15994,7 +16017,7 @@ CivvisTrade.awaitsAnswer = function(pid, subject, turn)
 	CivvisTrade.pending[subject] = nil;
 	CivvisTrade.abandon(subject, "expired");
 	pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
-	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
+	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.asked_turn or pending.turn });
 	return false;
 end;
 
@@ -16721,7 +16744,10 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		return;
 	end
 	trade.unanswered = 0;
-	emit("deal_session", { turn = turn, target = other, kind = session.kind, phase = "answered",
+	-- emit writes the event name into kind. Keep the original request
+	-- separate so an alliance reply cannot verify a sale to this rival.
+	emit("deal_session", { turn = turn, target = other, session_kind = session.kind, phase = "answered",
+		asked_turn = session.turn, asked_verb = pending and pending.asked_verb,
 		session = session.sessionID or -1, deal_action = tostring(dealAction) });
 	if session.kind == "peace" then
 		local accepted = dealAction == DealProposalAction.ACCEPTED;
@@ -17393,11 +17419,20 @@ CivvisTrade.seatAdd = function(deal, from, to, spec)
 			if e.SubType == DealAgreementTypes.OPEN_BORDERS and e.IsValid ~= false then entry = e; end
 		end
 		if entry == nil then return "deal_item_refused:" .. name; end
+		-- DiplomacyDealView.lua:1786-1793,1375-1378. A sale needs the
+		-- duration from the grantor's own menu to verify the answer.
+		if spec.quote and not (type(entry.Duration) == "number" and entry.Duration > 0
+				and entry.Duration < math.huge and entry.Duration % 1 == 0) then
+			return "deal_item_refused:" .. name;
+		end
 		local item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, from);
 		if item == nil then return "deal_item_refused:" .. name; end
 		item:SetSubType(DealAgreementTypes.OPEN_BORDERS);
 		item:SetDuration(entry.Duration or spec.duration or 30);
-		return nil;
+		if spec.quote and not try(function() return item:IsValid(); end, false) then
+			return "deal_item_refused:" .. name;
+		end
+		return nil, entry.Duration;
 	end
 	if name == "GREATWORK" then
 		local entry;
@@ -18851,6 +18886,8 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- (anything else is foreign, their gold included), and our side must
 	-- hold gold and nothing else, totalled into `pay`.
 	local buying = pending ~= nil and pending.direction == "buy";
+	local passage = pending and pending.passage_turns;
+	local readAll = false;
 	local gold, gpt, foreign, mine, offered = 0, 0, 0, {}, 0;
 	local theirs, payGold, payGpt = {}, 0, 0;
 	local gptTotal, payGptTotal = 0, 0;
@@ -18878,6 +18915,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 					return "CAPTIVE:" .. tostring(item:GetValueType()), 1;
 				end
 				if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes ~= nil
+						and DealAgreementTypes.OPEN_BORDERS ~= nil
 						and try(function() return item:GetSubType(); end, nil)
 							== DealAgreementTypes.OPEN_BORDERS then
 					-- An agreement has no amount either.
@@ -18888,8 +18926,19 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 			for item in incoming:Items() do
 				local kind = item:GetType();
 				local from = item:GetFromPlayerID();
-				local duration = item:GetDuration() or 0;
+				local duration = item:GetDuration();
+				if passage and duration == nil then return; end
+				duration = duration or 0;
 				local amount = item:GetAmount() or 0;
+				if passage then
+					-- A longer grant, another grantor or unverified money
+					-- is a different offer. A partial read never closes it.
+					if from == pid then
+						if duration ~= passage then return; end
+					elseif from ~= fromPlayer or kind ~= DealItemTypes.GOLD
+							or not (amount > 0 and amount < math.huge and amount % 1 == 0)
+							or (duration ~= 0 and duration ~= passage) then return; end
+				end
 				if from == fromPlayer then
 					if kind == DealItemTypes.GOLD then
 						-- Their gold is the price of a sale and foreign to a
@@ -18925,9 +18974,10 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 					end
 				end
 			end
+			readAll = true;
 		end);
 	end
-	local matches = pending ~= nil;
+	local matches = pending ~= nil and (not passage or readAll);
 	if buying then
 		-- The answer must be the one item asked for — the passage, or the
 		-- luxury copy the ask registered as `want` — and a price, nothing
@@ -18959,6 +19009,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	local pureFavor = pending ~= nil and type(pending.verb) == "string"
 		and string.match(pending.verb, "^FAVOR=%d+$") ~= nil;
 	local worth = gold + (pureFavor and gptTotal or gpt * 25);
+	if passage then worth = gold + math.min(gptTotal, gpt * 25); end
 	local pay = payGold + (pureFavor and payGptTotal or payGpt * 25);
 	local session = try(function()
 		return DiplomacyManager.FindOpenSessionID(pid, fromPlayer);
@@ -19007,7 +19058,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		ours = table.concat(mineText, ","),
 		theirs = table.concat(theirsText, ","),
 		want = pending and pending.want or nil,
-		asked = pending ~= nil, asked_turn = pending and pending.turn or nil,
+		asked = pending ~= nil, asked_turn = pending and (pending.asked_turn or pending.turn) or nil,
 		floor = pending and pending.floor or nil,
 		ceiling = pending and pending.ceiling or nil, matches = matches,
 		session = session ~= nil and session or -1,
@@ -19054,6 +19105,8 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
 			and matches and foreign == 0 and pay > 0 and withinBudget then
 		pending.quote_awaited = true;
+		-- Renew the timeout without changing which turn's purchase this answers.
+		pending.asked_turn = pending.turn;
 		pending.turn = turn;
 		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
 		activeSession.end_turn_hold_expired = nil;
@@ -19077,6 +19130,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		end
 		emit("deal_declined", {
 			turn = turn, from = fromPlayer, action = action, worth = worth,
+			asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 			direction = buying and "buy" or "sell", pay = pay,
 			floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
 			matches = matches, foreign = foreign,
@@ -19105,6 +19159,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	end);
 	emit("deal_closed", {
 		turn = turn, from = fromPlayer, gold = gold, gold_per_turn = gpt, worth = worth,
+		asked_turn = pending.asked_turn or pending.turn, asked_verb = pending.asked_verb,
 		finished = finished or nil,
 		direction = buying and "buy" or "sell", pay = pay,
 		floor = pending.floor, ceiling = pending.ceiling, want = pending.want,
@@ -19271,6 +19326,23 @@ CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	return try(function()
 		return greatPeople:CanRecruitPerson(pid, entry.Individual);
 	end, false) == true;
+end;
+
+-- GetTimeline returns the whole history. A claimed entry needs a native
+-- CanRecruitPerson read to distinguish a reservation from a past recruit.
+-- Keep the original order for ties. Recruitment and passing recheck the
+-- current offer independently when an order actually goes to the host.
+CivvisLedger.greatPersonTimeline = function(pid)
+	local manager = Game.GetGreatPeople();
+	local entries = manager and manager:GetTimeline();
+	if entries == nil then return nil; end
+	local current = { manager = manager };
+	for _, entry in ipairs(entries) do
+		if CivvisLedger.greatPersonAvailable(manager, pid, entry) then
+			current[#current + 1] = entry;
+		end
+	end
+	return current;
 end;
 
 -- The global timeline includes people whose class this seat cannot
@@ -19688,6 +19760,7 @@ CivvisLedger.annotateMeleePath = function(unit, x, y, modifiers, payload)
 	payload.unit_y = observedNumber(function() return unit:GetY(); end);
 	payload.moves = observedNumber(function() return unit:GetMovesRemaining(); end);
 	payload.attacks = observedNumber(function() return unit:GetAttacksRemaining(); end);
+	local origin;
 	local observation = try(function()
 		local destination = Map.GetPlotIndex(x, y);
 		if type(destination) ~= "number" or destination < 0
@@ -19717,6 +19790,7 @@ CivvisLedger.annotateMeleePath = function(unit, x, y, modifiers, payload)
 					or px % 1 ~= 0 or py % 1 ~= 0 then return nil; end
 			positions[i] = { x = px, y = py, turn = turns };
 		end
+		origin = positions[1];
 		local result = { native_move_path_known = true, native_move_path_length = n };
 		if n > 0 then
 			result.native_move_path_destination = positions[n];
@@ -19730,6 +19804,7 @@ CivvisLedger.annotateMeleePath = function(unit, x, y, modifiers, payload)
 	end, nil);
 	if observation ~= nil then
 		for key, value in pairs(observation) do payload[key] = value; end
+		return origin;
 	end
 end;
 
@@ -19938,7 +20013,7 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 	if CivvisFrames ~= nil and combat.attacker ~= nil and combat.defender ~= nil
 			and combat.attacker.type == "unit" then
 		CivvisFrames.finishStrikeCombat(combat.attacker.player, combat.attacker.id,
-			combat.turn, combat.defender.x, combat.defender.y);
+			combat.turn, combat.defender.x, combat.defender.y, combat.defender);
 	end
 	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
 	if CivvisFrames ~= nil and combat.our_turn == true
@@ -20364,8 +20439,11 @@ CivvisWmd.coastalRaid = function(unit, subject, x, y, turn)
 	params[UnitOperationTypes.PARAM_Y] = y;
 	local warRefusal = CivvisLedger.refuseWarStarter(unit, subject, "COASTAL_RAID", x, y, turn);
 	if warRefusal ~= nil then return false, warRefusal; end
-	if not canOperate(unit, hash, params) then return false, "cannot_coastal_raid"; end
-	return operate(unit, hash, params), "COASTAL_RAID";
+	local before = tonumber(try(function() return unit:GetMovesRemaining(); end));
+	-- operate checks this exact operation and target before requesting it.
+	if not operate(unit, hash, params) then return false, "cannot_coastal_raid"; end
+	CivvisFrames.watchSpend(subject, before, false);
+	return true, "COASTAL_RAID";
 end;
 
 -- 35 of 37 live PILLAGE orders over 60 games came back `cannot_PILLAGE`, at full
@@ -21111,11 +21189,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				or try(function() return district:IsPillaged(); end, true) ~= false then
 			return false, "district_strike_unavailable";
 		end
-		local base = try(function() return GameInfo.Districts[district:GetType()]; end, nil);
-		local name = base and base.DistrictType;
-		local rangeRow = name and try(function() return GameInfo.Districts_XP2[name]; end, nil);
-		local range = tonumber(rangeRow and rangeRow.AttackRange);
-		if name == "DISTRICT_CITY_CENTER" or range == nil or range <= 0 then
+		if try(function()
+			return CivvisTiles.defenseRange(GameInfo.Districts[district:GetType()]);
+		end, 0) <= 0 then
 			return false, "district_strike_not_defending";
 		end
 		local params = {};
@@ -21262,9 +21338,20 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 						pcall(function() DiplomacyManager.CloseSession(openSession); end);
 					end
 				end
-				emit("war_deferred", { turn = turn, target = subject, ours = ours,
-					statement = statement });
-				return false, "session_open";
+				-- Between computer players the active Solo adapter sends an
+				-- EXECUTE_SCRIPT to CivvisSoloWar. It neither requests a second
+				-- session nor announces the war to a person. The open session
+				-- stopped the formal war on the Cree at t90, despite permission
+				-- (single-20261225T040308Z). Leave that session alone. Our own
+				-- pending deal must still yield before the declaration.
+				local person = cfg.SoloSeat == true and pid == CivvisSolo.seat
+					and CivvisSolo.open() and CivvisSolo.person();
+				local computerWar = type(person) == "number" and person >= 0 and subject ~= person;
+				if ours or not computerWar then
+					emit("war_deferred", { turn = turn, target = subject, ours = ours,
+						statement = statement });
+					return false, "session_open";
+				end
 			end
 		end
 		local params = {};
@@ -21749,6 +21836,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if started ~= nil then return started, started and "favor_market_started" or "favor_market_busy"; end
 		kind, verb = direction, "FAVOR=" .. tostring(amount);
 	end
+	if kind == "request_aid" then return CivvisK.requestAid(pid, turn, verb); end
 	-- Hotseat deals between seats: see `CivvisTrade.seatOrder`.
 	if kind == "joint_war" then return CivvisTrade.invite(pid, subject, verb, turn); end
 	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
@@ -21779,20 +21867,39 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				and not trade.heldByLuxury(subject, turn) then
 			return false, "sell_cooldown";
 		end
+		local passage = verb == "OPEN_BORDERS";
+		if passage then
+			-- Solo uses the other seat's own priced proposal, never an
+			-- EQUALIZE on behalf of a computer or a human participant.
+			if cfg.SoloSeat == true or subject == pid or trade.seatKind(subject) ~= "ai"
+					or not (x and x > 0 and x < math.huge and x % 1 == 0)
+					or try(function() return Players[subject]:GetDiplomacy():HasOpenBordersFrom(pid); end, nil) ~= false then
+				return false, "sell_passage_unavailable";
+			end
+		elseif type(verb) ~= "string" or string.find(verb, "OPEN_BORDERS", 1, true) then
+			return false, "sell_passage_bundle";
+		end
 		local wanted = {};
 		for name, amount in string.gmatch(verb, "([%w_]+)=(%d+)") do
 			wanted[#wanted + 1] = { name = name, amount = tonumber(amount) or 0 };
 		end
-		if #wanted == 0 then return false, "sell_no_items"; end
+		if #wanted == 0 and not passage then return false, "sell_no_items"; end
 		local floor = math.max(0, math.floor(x or 0));
 		local ran, submitted, reason, gave, gaveText = pcall(function()
 			DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 			if deal == nil then return false, "no_working_deal", {}, ""; end
-			local possible = try(function()
+			local possible = not passage and try(function()
 				return DealManager.GetPossibleDealItems(pid, subject, DealItemTypes.RESOURCES, deal);
 			end, nil) or {};
 			local gave, text = {}, {};
+			local turns;
+			if passage then
+				local refused;
+				refused, turns = trade.seatAdd(deal, pid, subject, {name = verb, quote = true});
+				if refused or not turns then return false, "nothing_tradeable", {}, ""; end
+				gave.OPEN_BORDERS, text[1] = 1, verb;
+			end
 			for _, want in ipairs(wanted) do
 				if want.name == "FAVOR" then
 					-- Favor is a Gathering Storm item; a ruleset without it has
@@ -21915,7 +22022,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- synchronously, from inside this very call, the handler must
 			-- already know what was offered and at what floor.
 			trade.pending[subject] = {
-				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","),
+				asked_verb = row.verb,
+				turn = turn, floor = floor, gave = gave, verb = table.concat(text, ","), passage_turns = turns,
 			};
 			-- A quarantined rival is sent nothing (`CivvisTrade.ask`).
 			local sent = CivvisTrade.ask(pid, subject, "EQUALIZE", "sell", turn);
@@ -22274,6 +22382,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `want` is the key the handler matches their side against.
 			trade.pending[subject] = {
 				turn = turn, ceiling = ceiling, direction = "buy", verb = name, want = want,
+				asked_verb = row.verb,
 				luxury = luxury and string.match(name, "^([^;]+)") or nil,
 				want_amount = wantAmount, strategic = strategicAsk ~= nil or nil,
 				gave = type(barter) == "table" and barter or nil,
@@ -24045,12 +24154,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local fromY = tonumber(try(function() return unit:GetY(); end, nil));
 			local movesBefore = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
 			-- Identified land volleys enroll melee in the same settlement
-			-- receipts as ranged requests. The last native duel frame also
-			-- watches an adjacent city blow before it can let the turn end.
+			-- receipts as ranged requests. Solo and the native duel also
+			-- watch a final adjacent city blow before the turn can end.
 			local strikeTicket;
 			if verb == "ATTACK" and row._civvis_strike_group ~= nil and row._civvis_strike_reserve ~= true then
 				strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group, true);
-			elseif verb == "ATTACK" and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+			elseif verb == "ATTACK" and (cfg.SoloSeat == true
+					or (type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-"))) then
 				strikeTicket = CivvisFrames.startCityBlow(pid, subject, turn, fromX, fromY, x, y);
 			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
@@ -24169,10 +24279,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			CivvisLedger.strike(unit, subject, verb, x, y, turn);
 			-- Arm before RequestOperation: the host can deliver its completion
 			-- callback synchronously. A refused request removes only its ticket.
-			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group);
+			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y,
+				row._civvis_strike_group, nil, unit);
 			local accepted = operate(unit, OP["UNITOPERATION_RANGE_ATTACK"], params);
 			if not accepted then
-				CivvisFrames.finishStrike(strikeTicket);
+				CivvisFrames.finishStrike(strikeTicket, true);
 				-- The simulator can preview a shot that the host rejects for a
 				-- target-specific reason (LOS, range, diplomatic state, etc.). Keep
 				-- the decision and the host verdict separate so the next run can
@@ -24238,7 +24349,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local route = UnitOperationResults and UnitOperationResults.ROUTE_TYPE;
 			if hash == nil or route == nil then return false, "no_railroad_operation"; end
 			local ok, can, results = pcall(function()
-				return UnitManager.CanStartOperation(unit, hash, nil, true);
+				-- UnitPanel.lua:673-677. Visibility alone can return true
+				-- without a results table. Check this tile's actual offer.
+				return UnitManager.CanStartOperation(unit, hash, nil, false, OperationResultsTypes.NO_TARGETS);
 			end);
 			if not ok or can ~= true or type(results) ~= "table" or results[route] ~= "ROUTE_RAILROAD" then
 				return false, "no_railroad_offered";
@@ -25011,17 +25124,25 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			emit("project_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
 			return true, "project_contribution_requested";
 		end
-		-- Base/Assets/Gameplay/Data/UnitCommands.xml defines this command
-		-- with no InterfaceMode. The coordinates are a stale-position guard.
-		if verb == "CONTRIBUTE_DISTRICT" then
-			if x == nil or y == nil then return false, "no_district_position"; end
-			if unit:GetX() ~= x or unit:GetY() ~= y then return false, "district_position_changed"; end
-			local hash = CMD["UNITCOMMAND_DISTRICT_PRODUCTION"];
+		-- These commands act on the current plot. The barrier command exists
+		-- only in Gathering Storm (Expansion2_UnitCommands.xml).
+		if verb == "CONTRIBUTE_DISTRICT" or verb == "CONTRIBUTE_BUILDING" or verb == "CONTRIBUTE_WONDER" then
+			local kind, hash;
+			if verb == "CONTRIBUTE_DISTRICT" then
+				kind, hash = "district", CMD["UNITCOMMAND_DISTRICT_PRODUCTION"];
+			elseif verb == "CONTRIBUTE_BUILDING" then
+				kind, hash = "building", CMD["UNITCOMMAND_BUILDING_PRODUCTION"];
+			else
+				kind, hash = "wonder", CMD["UNITCOMMAND_WONDER_PRODUCTION"];
+			end
+			if x == nil or y == nil then return false, "no_" .. kind .. "_position"; end
+			if unit:GetX() ~= x or unit:GetY() ~= y then return false, kind .. "_position_changed"; end
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
 			local ok, why = commandUnit(unit, hash);
-			if not ok then return false, why or "cannot_district_production"; end
-			emit("district_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
-			return true, "district_contribution_requested";
+			if not ok then return false, why or "cannot_" .. kind .. "_production"; end
+			local event = kind .. "_contribution_requested";
+			emit(event, {turn = turn, unit = subject, x = x, y = y});
+			return true, event;
 		end
 		-- Anything else is a named operation from the resolved table: FORTIFY,
 		-- ALERT, SKIP_TURN, HEAL, BUILD_IMPROVEMENT,
@@ -26048,6 +26169,30 @@ CivvisRacerIdleVotes = function(entries, current, bank, votes, costs, config, ri
 		costs, costs.MaxVotes)));
 	if n <= (tonumber(votes) or 1) then return nil; end
 	return n, tonumber(costs[n - 1]) or 0;
+end
+
+-- ★ THE FREE VOTE OF A SEAT THAT CANNOT WIN THE +2 NAMES WHO PROBABLY WILL.
+--
+-- `racer-names-the-likely-winner` (`RacerNamesLikelyWinner`), off unless armed.
+-- Option A on a player gives that player +2 points, and every voter who named
+-- the same player +1. A racing seat short of a claim cast its one free vote on
+-- option B against the leader, and B almost never carries: over 24 filmed
+-- six-player sessions A won 23. One vote on A for the rival with the most
+-- points matched in 49% of 1,695 ballots on the Quick table, where the vote on
+-- B had matched in 11% of 1,027. It reads the points every player sees, no
+-- player's vote and no player's Favor.
+--
+-- The index of the target to name on A, or nil where today's vote stands: the
+-- ballot claims, braces or buys its denial, or the leader is `ganged` (the
+-- rivals' B carries it then) or would win the game with the +2 and its own +1.
+CivvisRacerLikelyWinner = function(targets, leader, leaderPoints, pid, option, votes, mode, ganged, config)
+	if not CivvisCongressRacer(config) or config.RacerNamesLikelyWinner ~= true
+			or option ~= 2 or votes ~= 1 or mode ~= "free" or ganged
+			or (tonumber(leaderPoints) or 0) + 3 >= 20
+			or tonumber(leader) == nil or tonumber(leader) == tonumber(pid) then
+		return nil;
+	end
+	return CivvisCongressTargetIndex(targets, leader);
 end
 
 -- The government more rivals hold than any other, as the World Ideology
@@ -28995,7 +29140,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 		local spec = GameInfo.Units[unit:GetUnitType()];
 		if spec == nil or spec.FormationClass == nil then return nil; end
 		if rebase and spec.FormationClass ~= "FORMATION_CLASS_AIR" then return nil; end
-		local peers = {};
+		local peers, forming = {}, nil;
 		for _, holder in ipairs(holders) do
 			if holder.id ~= subject then
 				if holder.class == nil then return nil; end
@@ -29004,8 +29149,20 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 					for pos, planned in ipairs(rows) do
 						if tostring(planned.kind or "") == "unit"
 								and tonumber(planned.subject) == holder.id then
-							local px, py = tonumber(planned.x), tonumber(planned.y);
-							departs = planned.verb == row.verb
+							-- At Cuenca, a wounded escort joined a ram before leaving
+							-- the ring. Its replacement saw only ENTER_FORMATION and
+							-- lost its walk. Follow the actual queued walk, never the
+							-- formation command's owner and unit id as coordinates.
+							local step = planned;
+							if not rebase and pos < index and (planned.verb == "ENTER_FORMATION"
+									or planned.verb == "EXIT_FORMATION") then
+								local ahead = CivvisQueue.pending[holder.id];
+								step = ahead and ahead.rows[ahead.next];
+								if not step or step.verb ~= "MOVE_TO" then return nil; end
+								forming = ahead;
+							end
+							local px, py = tonumber(step.x), tonumber(step.y);
+							departs = step.verb == row.verb
 								and px ~= nil and py ~= nil
 								and (px ~= x or py ~= y) and (px ~= ux or py ~= uy);
 							if rebase then
@@ -29050,6 +29207,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 			if capped ~= false or why ~= "no_path" then return nil; end
 		end
 		claims[claim] = subject;
+		if forming ~= nil then forming.formation_walk = forming.rows[forming.next]; end
 		return { x = x, y = y, peers = peers, move = true, verb = rebase and row.verb or nil };
 	end, nil);
 end;
@@ -29479,7 +29637,7 @@ end;
 -- The plan crossed two Archers to (42,35). The first Archer's plot
 -- cannot be a destination. Ask for the final plot only if the game
 -- quotes exactly those steps in one move, including the occupied ones.
-CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, ordered)
+CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, ordered, reserved)
 	if unit:GetDamage() <= 0 then return nil; end
 	local subject = unit:GetID();
 	local x, y = unit:GetX(), unit:GetY();
@@ -29499,11 +29657,25 @@ CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, order
 			local plot = Map.GetPlotByIndex(target);
 			if plot == nil or plot:IsWater() ~= false or plot:IsImpassable() ~= false
 					or PlayersVisibility[pid]:IsVisible(dx, dy) ~= true or hostile[dx .. "," .. dy] then return nil; end
+			if reserved then
+				if plot:IsCity() ~= false or CivvisLedger.warStarters(unit, dx, dy) ~= nil then return nil; end
+				-- No capture or interception in the middle of a combined walk.
+				for _, other in ipairs(Units.GetUnitsInPlotLayerID(dx, dy, MapLayers.ANY)) do
+					if other:GetOwner() ~= pid and PlayersVisibility[pid]:IsUnitVisible(other) ~= false then return nil; end
+				end
+			end
 			expected[#expected + 1] = target;
 			x, y, last = dx, dy, i;
 		end
 	end
 	if last <= index then return nil; end
+	if reserved then
+		-- Do not join walks that would still end in another unit's path.
+		for _, other in ipairs(rows) do
+			if other.kind == "unit" and tonumber(other.subject) ~= subject
+					and tonumber(other.x) == x and tonumber(other.y) == y then return nil; end
+		end
+	end
 	for _, holder in ipairs(CivvisQueue.holdersAt(player, x, y) or {}) do
 		if holder.class ~= "FORMATION_CLASS_CIVILIAN" then return nil; end
 	end
@@ -29518,6 +29690,42 @@ CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, order
 			or not canOperate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return nil; end
 	rows[last]._civvis_transit = expected;
 	return last;
+end;
+-- single-20261224T140811Z-p1 t93f0. The host delivered Cavalry
+-- 9895998 to (45,11), then answered the wounded Courser's first stop
+-- there with no_path. Its walk to (46,13) was lost. A pending arrival
+-- does not appear in holdersAt. Preserve both endpoints only when the
+-- game quotes every step of the Courser's route, including the crossing.
+CivvisQueue.throughSoloLanding = function(player, pid, turn, rows, index, subject, ordered)
+	local row, follow = rows[index], rows[index + 1];
+	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or cfg.CapMovesToReach == false
+			or row.verb ~= "MOVE_TO" or not follow or follow.kind ~= "unit" or follow.verb ~= "MOVE_TO"
+			or tonumber(follow.subject) ~= subject or CivvisQueue.pending[subject] ~= nil then return nil; end
+	return try(function()
+		local person = CivvisSolo.person();
+		if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid
+				or type(person) ~= "number" or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false then return nil; end
+		local function soldier(id)
+			local unit = liveUnit(pid, id);
+			if unit and unit:IsEmbarked() == false
+					and GameInfo.Units[unit:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then return unit; end
+		end
+		local unit = soldier(subject);
+		if not unit or unit:GetDamage() <= 0 or unit:GetMovesRemaining() <= 0 then return nil; end
+		for _, id in ipairs(CivvisQueue.order) do
+			local entry = CivvisQueue.pending[id];
+			local to = entry and entry.expect;
+			if to and not to.capped and to.x == tonumber(row.x) and to.y == tonumber(row.y)
+					and entry.opening_verb == "MOVE_TO" and #entry.rows == 0 and CivvisQueue.departing[id]
+					and entry.origin and (entry.origin.x ~= to.x or entry.origin.y ~= to.y) and soldier(id) then
+				-- A peer with a later order may itself be passing through.
+				for i = index + 1, #rows do
+					if rows[i].kind == "unit" and tonumber(rows[i].subject) == id then return nil; end
+				end
+				return CivvisQueue.throughColumn(player, pid, turn, rows, index, unit, ordered, true);
+			end
+		end
+	end, nil);
 end;
 -- Native T9 Gilgamesh t57: a 35-HP War-Cart's first destination held our
 -- Slinger, whose actual order was UPGRADE, not a departure. The refused first
@@ -29906,6 +30114,88 @@ CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, tur
 		tick = entry.wait, moves = moves, activity = CivvisBoard.activityName(activity),
 		from = { ux, uy }, want = { entry.expect.x, entry.expect.y }, released = false,
 	});
+end;
+
+-- single-20261225T165520Z-p2 t88. A Musketman walked into the Pike's
+-- approach, then fought its way out. Sent alongside it, the Pike walked
+-- backwards and missed an open city. Only the host's exact two-step route
+-- can establish this dependency. Check it again at the time of dispatch.
+CivvisQueue.cityApproach = function(player, pid, unit, row)
+	local person = CivvisSolo.person();
+	if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true or Game.GetLocalPlayer() ~= pid or type(person) ~= "number"
+			or person < 0 or person == pid or UI.HasSentTurnComplete() ~= false then return nil; end
+	local x, y = tonumber(row.x), tonumber(row.y);
+	local vis = PlayersVisibility[pid];
+	if Map.GetPlotDistance(unit:GetX(), unit:GetY(), x, y) ~= 2 or vis:IsVisible(x, y) ~= true then return nil; end
+	local plot = Map.GetPlot(x, y);
+	if plot:IsCity() ~= true then return nil; end
+	local owner = plot:GetOwner();
+	if type(owner) ~= "number" or owner < 0 or owner == pid
+			or player:GetDiplomacy():IsAtWarWith(owner) ~= true then return nil; end
+	local info = GameInfo.Units[unit:GetUnitType()];
+	if info.FormationClass ~= "FORMATION_CLASS_LAND_COMBAT" or unit:IsEmbarked() ~= false
+			or unit:GetMovesRemaining() <= 0 or unit:GetAttacksRemaining() <= 0 then return nil; end
+	local path = {};
+	local start = CivvisLedger.annotateMeleePath(unit, x, y, nil, path);
+	local step = path.native_move_path_first_step;
+	if not start or not step or path.native_move_path_length ~= 3 or not path.native_move_path_destination_matches_order
+			or path.native_move_path_destination.turn ~= 1 or step.turn ~= 1
+			or start.x ~= unit:GetX() or start.y ~= unit:GetY()
+			or Map.GetPlotDistance(start.x, start.y, step.x, step.y) ~= 1
+			or Map.GetPlotDistance(step.x, step.y, x, y) ~= 1 or vis:IsVisible(step.x, step.y) ~= true then return nil; end
+	return { x = step.x, y = step.y, fromX = start.x, fromY = start.y, city = owner };
+end;
+
+CivvisQueue.cityDepartureWait = function(player, pid, row)
+	if row.verb ~= "ATTACK" or cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true
+			or row._civvis_strike_group ~= nil or next(CivvisQueue.departing) == nil then return nil; end
+	return try(function()
+		local unit = liveUnit(pid, tonumber(row.subject));
+		local wait = CivvisQueue.cityApproach(player, pid, unit, row);
+		if wait == nil then return nil; end
+		for _, id in ipairs(CivvisQueue.order) do
+			local peer = CivvisQueue.pending[id];
+			local move = peer and peer.expect;
+			local strike = peer and peer.rows[peer.next];
+			if move and move.x == wait.x and move.y == wait.y and not move.capped
+					and peer.opening_verb == "MOVE_TO" and CivvisQueue.departing[id] == true
+					and peer.origin and (peer.origin.x ~= move.x or peer.origin.y ~= move.y)
+					and strike and strike.verb == "ATTACK" and strike._civvis_strike_group == nil
+					and (strike.x ~= row.x or strike.y ~= row.y)
+					and Map.GetPlotDistance(wait.x, wait.y, strike.x, strike.y) == 1 then
+				local other = liveUnit(pid, id);
+				if other and other:IsEmbarked() == false
+						and GameInfo.Units[other:GetUnitType()].FormationClass == "FORMATION_CLASS_LAND_COMBAT" then
+					wait.id, wait.peer, wait.strike = id, peer, strike;
+					peer.approach_order = strike;
+					return wait;
+				end
+			end
+		end
+	end, nil);
+end;
+
+-- Neither an empty step before the peer arrives nor acceptance of its
+-- attack proves departure. Observe it on the far side and read the live
+-- visible stack (WorldInput.lua:1039-1042). The normal applyOrder still
+-- checks the attack itself, including war, survival and CanStartOperation.
+CivvisQueue.cityDepartureState = function(player, pid, unit, row, wait)
+	if wait.peer.approach_sent ~= true then
+		if CivvisQueue.pending[wait.id] == wait.peer and wait.peer.rows[wait.peer.next] == wait.strike then return "wait"; end
+		return "refused";
+	end
+	return try(function()
+		local other = liveUnit(pid, wait.id);
+		if other == nil then return "missing"; end
+		if other:GetX() ~= wait.strike.x or other:GetY() ~= wait.strike.y then return "wait"; end
+		local route = CivvisQueue.cityApproach(player, pid, unit, row);
+		if not route or route.city ~= wait.city or route.fromX ~= wait.fromX or route.fromY ~= wait.fromY
+				or route.x ~= wait.x or route.y ~= wait.y then return "changed"; end
+		for _, occupant in ipairs(Units.GetUnitsInPlotLayerID(wait.x, wait.y, MapLayers.ANY)) do
+			if occupant:GetOwner() == pid or PlayersVisibility[pid]:IsUnitVisible(occupant) ~= false then return "occupied"; end
+		end
+		return "clear";
+	end, "unknown");
 end;
 
 CivvisQueue.drain = function(player, pid, turn)
@@ -30304,7 +30594,17 @@ CivvisQueue.drain = function(player, pid, turn)
 						entry.heal_before_walk = nil;
 					end
 				end
-				if ready and entry.departure_wait ~= nil and entry.departure_wait.move then
+				if ready and entry.departure_wait ~= nil and entry.departure_wait.city ~= nil then
+					local status = CivvisQueue.cityDepartureState(player, pid, unit, entry.rows[entry.next], entry.departure_wait);
+					if status == "clear" then
+						entry.departure_wait = nil;
+					else
+						if status ~= "wait" or entry.wait >= grace then
+							CivvisQueue.refuseRest(subject, entry, "queue_city_approach_" .. (status == "wait" and "timeout" or status));
+						end
+						ready = false;
+					end
+				elseif ready and entry.departure_wait ~= nil and entry.departure_wait.move then
 					-- See `moveDepartureWait`: the plot ahead, not this unit's own,
 					-- and `moveDepartureState` for what the unit ahead is doing.
 					local ahead = CivvisQueue.moveDepartureState(pid, entry.departure_wait);
@@ -30433,6 +30733,11 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
+						elseif row == entry.formation_walk and entry.wait <= 2 and entry.wait < grace
+								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
+							-- On the first callback the escort can still have no route
+							-- through its replacement. Give the formation two callbacks
+							-- to settle. No move has been sent or refused yet.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
@@ -30462,6 +30767,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							end);
 							if safe then ok, why = res1, res2;
 							else CivvisK.orderThrew(res1, row, turn, "queued_order"); end
+							if row == entry.approach_order then entry.approach_sent = ok; end
 							ran = ran + 1;
 							q.count = q.count - 1;
 							if verb == "TOURISM_BOMB" and entry.concert_waits ~= nil then
@@ -33274,7 +33580,10 @@ CivvisFrames.reset = function()
 	CivvisFrames.strikeWait = 0;
 	CivvisFrames.pendingFormations = nil;
 	CivvisFrames.formationWait = nil;
-	CivvisFrames.formationFrameReason = nil;
+	CivvisFrames.pendingSpend = nil;
+	CivvisFrames.spendPolls = nil;
+	CivvisFrames.spendSince = nil;
+	CivvisFrames.heldFrameReason = nil;
 	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
@@ -33303,7 +33612,7 @@ end;
 -- RequestOperation's return proves a settled board. The shipped
 -- WorldView/SelectedUnit.lua:295 reads CombatVisEnd's attacker after combat.
 -- Track only requested ranged shots, not every animation or foreign combat.
-CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee)
+CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee, rangedUnit)
 	-- Production repair can request a frame even with both normal caps at
 	-- zero. Its two leases are separate, but its board must be settled too.
 	if CivvisFrames.max() <= 0 and cfg.CivvisDecides ~= true then return nil; end
@@ -33312,6 +33621,14 @@ CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMele
 	local ticket = CivvisFrames.strikeSequence;
 	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
 		group = group, reserve_melee = reserveMelee };
+	-- A gameplay receipt can arrive before the interface spends the shot
+	-- with either Single Player controller. Other modes keep their timing.
+	if rangedUnit and (cfg.SoloEmbedded == true
+			or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp)) then
+		CivvisFrames.pendingStrikes[ticket].attacks = tonumber(try(function()
+			return rangedUnit:GetAttacksRemaining();
+		end));
+	end
 	return ticket;
 end;
 
@@ -33328,16 +33645,24 @@ CivvisFrames.expireReserveMelee = function(group)
 	end
 end;
 
-CivvisFrames.finishStrike = function(ticket)
+CivvisFrames.finishStrike = function(ticket, cancelled)
 	if ticket ~= nil and CivvisFrames.pendingStrikes ~= nil then
+		-- Both Solo.fought and CombatVisEnd finish a shot. A refusal, killed
+		-- target or timeout does not imply a spent attack.
+		local shot = CivvisFrames.pendingStrikes[ticket];
+		if not cancelled and shot and shot.attacks then
+			CivvisFrames.watchSpend(shot.unit, shot.attacks, true);
+		end
 		CivvisFrames.pendingStrikes[ticket] = nil;
 	end
 end;
 
-CivvisFrames.finishStrikeCombat = function(pid, subject, turn, x, y)
+CivvisFrames.finishStrikeCombat = function(pid, subject, turn, x, y, defender)
 	local first = nil;
 	for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
 		if shot.player == pid and shot.unit == subject and shot.turn == turn
+				and (shot.city_owner == nil or (defender and defender.type == "district"
+					and defender.player == shot.city_owner and defender.id == shot.city_district))
 				and shot.x == x and shot.y == y and (first == nil or ticket < first) then
 			first = ticket;
 		end
@@ -33546,6 +33871,44 @@ CivvisFrames.wanted = function()
 	return CivvisFrames.why() ~= nil;
 end;
 
+-- In a turn 180 save a submarine walked twice and raided. The queue emptied
+-- in the callback that issued the raid, with the sub still showing three
+-- moves. The next board ordered the same raid again. Solo also published a
+-- fight before the UI spent the attack (turn 181, eleven polls, 0.63 s).
+-- Only hold an export already requested, never the handoff. Each unit's
+-- last request shares one frame budget with all the others.
+CivvisFrames.watchSpend = function(subject, before, shot)
+	if not before or before <= 0 or subject == nil then return; end
+	local pending = CivvisFrames.pendingSpend or {};
+	pending[subject] = { before = before, shot = shot };
+	CivvisFrames.pendingSpend = pending;
+end;
+
+CivvisFrames.spendingSettled = function(pid)
+	local polls = CivvisFrames.spendPolls or 0;
+	for id, cost in pairs(CivvisFrames.pendingSpend) do
+		if polls < (cost.shot and 16 or 2) then
+			local unit = liveUnit(pid, id);
+			local left = unit and tonumber(try(function()
+				if cost.shot then return unit:GetAttacksRemaining(); end
+				return unit:GetMovesRemaining();
+			end));
+			if left == cost.before then
+				local now = CivvisClock.now();
+				local since = CivvisFrames.spendSince or now;
+				if since and now and now - since >= 0.8 then break; end
+				CivvisFrames.spendSince = since;
+				CivvisFrames.spendPolls = polls + 1;
+				return false;
+			end
+		end
+	end
+	CivvisFrames.spendSince = nil;
+	CivvisFrames.spendPolls = nil;
+	CivvisFrames.pendingSpend = nil;
+	return true;
+end;
+
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
 CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
@@ -33553,13 +33916,14 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	-- combat cap, uses this gate. A held frame changes no handshake or budget.
 	if not CivvisFrames.strikesSettled(turn) then return false; end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
-	if not CivvisFrames.formationsSettled(pid, turn) then
+	if not CivvisFrames.formationsSettled(pid, turn)
+			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid)) then
 		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
-			CivvisFrames.formationFrameReason = reason;
+			CivvisFrames.heldFrameReason = reason;
 		end
 		return false;
 	end
-	if CivvisFrames.formationFrameReason == reason then
+	if CivvisFrames.heldFrameReason == reason then
 		-- The first sweep already sent its delta for this frame. Retain its
 		-- reveal count but refresh movers and pick up late reveals exactly once.
 		local revealed = CivvisFrames.revealed;
@@ -33568,7 +33932,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	elseif observeAfterSettlement then
 		CivvisFrames.observe(player, pid, turn);
 	end
-	CivvisFrames.formationFrameReason = nil;
+	CivvisFrames.heldFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
 	CivvisFrames.reason = reason;
 	CivvisFrames.settled = false;
@@ -33641,13 +34005,21 @@ end;
 -- components after combat) releases it. A refused request reserves nothing.
 CivvisFrames.CITY_BLOW_SETTLE_SECONDS = 1.25;
 CivvisFrames.startCityBlow = function(pid, subject, turn, fromX, fromY, x, y)
-	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
-			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or CivvisFrames.current < CivvisFrames.max() then return nil; end
+	if cfg.CivvisDecides ~= true or CivvisFrames.current < CivvisFrames.max() then return nil; end
+	local solo = cfg.SoloSeat == true;
+	if not solo and (cfg.Hotseat == true or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
+			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE") then return nil; end
+	local cityOwner, district;
 	if not try(function()
-		if UI.HasSentTurnComplete() == true or Map.GetPlotDistance(fromX, fromY, x, y) ~= 1
-				or #PlayerManager.GetAliveMajorIDs() ~= 2
+		if UI.HasSentTurnComplete() == true or Map.GetPlotDistance(fromX, fromY, x, y) ~= 1 then return false; end
+		-- Solo's first End Turn closes its channel. Check the acting seat's
+		-- sight before reading the target, like WorldInput.lua:2066.
+		if solo then
+			local person = CivvisSolo.person();
+			if CivvisSolo.seat ~= pid or CivvisSolo.open() ~= true
+					or type(person) ~= "number" or person < 0 or person == pid
+					or PlayersVisibility[pid]:IsVisible(x, y) ~= true then return false; end
+		elseif #PlayerManager.GetAliveMajorIDs() ~= 2
 				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
 				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
 				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
@@ -33657,12 +34029,22 @@ CivvisFrames.startCityBlow = function(pid, subject, turn, fromX, fromY, x, y)
 		local plot = Map.GetPlot(x, y);
 		if plot:IsCity() ~= true then return false; end
 		local owner = plot:GetOwner();
-		return type(owner) == "number" and owner >= 0 and owner ~= pid;
+		if type(owner) ~= "number" or owner < 0 or owner == pid then return false; end
+		if solo then
+			if Players[pid]:GetDiplomacy():IsAtWarWith(owner) ~= true then return false; end
+			cityOwner = owner;
+			-- CityBannerManager.lua:2286. A missing district id leaves
+			-- ownership and the timeout as independent ways to settle.
+			local id = try(function() return CityManager.GetDistrictAt(x, y):GetID(); end);
+			if type(id) == "number" and id >= 0 then district = id; end
+		end
+		return true;
 	end, false) then return nil; end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or not (now >= 0 and now < math.huge) then return nil; end
 	local ticket = CivvisFrames.startStrike(pid, subject, turn, x, y);
-	CivvisFrames.pendingStrikes[ticket].city_blow_at = now;
+	local shot = CivvisFrames.pendingStrikes[ticket];
+	shot.city_blow_at, shot.city_owner, shot.city_district = now, cityOwner, district;
 	CivvisFrames.cityBlowTurn = turn;
 	return ticket;
 end;
@@ -33673,7 +34055,19 @@ CivvisFrames.awaitCityBlow = function(turn)
 	local now = CivvisClock.now();
 	for ticket, shot in pairs(CivvisFrames.pendingStrikes) do
 		if shot.turn == turn and shot.city_blow_at ~= nil then
-			if type(now) == "number" and now >= shot.city_blow_at
+			-- The person may see no animation at all. Once our city list
+			-- includes the target the production pass below can see it too.
+			local captured = false;
+			if shot.city_owner ~= nil then
+				eachCity(Players[shot.player], function(city)
+					if city:GetX() == shot.x and city:GetY() == shot.y then captured = true; end
+				end);
+			end
+			shot.city_polls = (shot.city_polls or 0) + 1;
+			if captured then
+				CivvisFrames.finishStrike(ticket);
+			elseif type(now) == "number" and now >= shot.city_blow_at
+					and (shot.city_owner == nil or shot.city_polls < 240)
 					and now - shot.city_blow_at < CivvisFrames.CITY_BLOW_SETTLE_SECONDS then
 				pending = true;
 			else
@@ -34179,7 +34573,8 @@ local function applyOrders(player, pid, turn, rows)
 				end
 				if exchange == nil then
 					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
-						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
+						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index)
+						or CivvisQueue.cityDepartureWait(player, pid, row);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
 					elseif movingGurus and departureWait == nil and row.verb == "MOVE_TO" then
@@ -34245,10 +34640,16 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				if departureWait ~= nil then
-					emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
-						turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
-						departures = #departureWait.peers, verb = departureWait.verb,
-					});
+					if departureWait.city ~= nil then
+						CivvisQueue.pending[subject].paced_first = true;
+						emit("queue_city_approach_wait", { turn = turn, unit = subject,
+							at = { departureWait.x, departureWait.y }, ahead = departureWait.id });
+					else
+						emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
+							turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
+							departures = #departureWait.peers, verb = departureWait.verb,
+						});
+					end
 				end
 				if row._civvis_strike_reserve == true then
 					local target = row._civvis_strike_group;
@@ -34291,7 +34692,8 @@ local function applyOrders(player, pid, turn, rows)
 				local dispatchIndex = index;
 				local bypass;
 				if queueOn and isUnit and firstRun[subject] == nil then
-					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered);
+					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered)
+						or CivvisQueue.throughSoloLanding(player, pid, turn, rows, index, subject, ordered);
 					if bypass ~= nil then dispatchIndex = bypass; end
 				end
 				local sentRow = rows[dispatchIndex];
@@ -34808,7 +35210,6 @@ local function beginTurn(player, pid, turn)
 	-- trigger so its captured board cannot contain the previous turn's map.
 	exportTiles(player, pid, turn);
 	exportState(player, pid, turn);
-	CivvisK.guard(function() CivvisCongressAvailable(pid, turn); end);
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -35214,8 +35615,8 @@ local function settleTurn(player, pid, turn, playFallback)
 			end
 			-- A held reveal frame already spent the previous observation's
 			-- delta. Retry its export directly rather than losing the trigger.
-			if CivvisFrames.formationFrameReason ~= nil then
-				CivvisFrames.begin(player, pid, turn, CivvisFrames.formationFrameReason);
+			if CivvisFrames.heldFrameReason ~= nil then
+				CivvisFrames.begin(player, pid, turn, CivvisFrames.heldFrameReason);
 				return false;
 			end
 			-- A known strike frame already has a reason to open. Wait for its
@@ -37415,6 +37816,13 @@ local function tick()
 								and not urgentDenial and not CivvisDiploRacer(cfg) then
 							n, mode = 1, "free";
 						end
+						-- See `CivvisRacerLikelyWinner`: a free vote that cannot
+						-- take the +2 names the likely winner, for the +1.
+						do
+							local likely = CivvisRacerLikelyWinner(targets, leader, leaderPoints,
+								pid, option, n, mode, ganged, cfg);
+							if likely ~= nil then option, selection, mode = 1, likely, "likely"; end
+						end
 						-- See `CivvisDvPredict`: who takes the +2, from the rivals'
 						-- spend, recorded every session (`dv_prediction`); and, armed,
 						-- `CivvisDvJoinWinner`. The bank is the racer claim's own.
@@ -39043,7 +39451,7 @@ end
 -- A crisis goes to the World Congress when a player it touched asks: "for an
 -- Aid Request, the player who is damaged by the natural disaster may request a
 -- Special Session" (DLC/Expansion2/Text/en_US). It costs 30 Favor
--- (`FAVOR_COST_FOR_EMERGENCY`). The seat has never asked. In 153 six-player
+-- (`FAVOR_COST_FOR_EMERGENCY`). The seat used to pass. In 153 six-player
 -- games of 2026-12-12 to 2026-12-22 the engine stopped the turn 152 times with
 -- `ENDTURN_BLOCKING_WORLD_CONGRESS_LOOK`, "We have an Emergency of our own to
 -- discuss: shall we add it to the agenda?", and the soft-blocker arm passed
@@ -39052,17 +39460,26 @@ end
 -- Immortal and Deity rivals sent a median of 1,723 (requests from turn 120)
 -- and 4,746 (from turn 150).
 --
+-- The planner spends the price when it decides. Hide the offer if this
+-- ruleset or control mode cannot submit it. Keep logging the menu.
+function CivvisK.aidOperationAvailable()
+	return cfg.Play ~= false and PlayerOperations
+		and PlayerOperations.WORLD_CONGRESS_DISCUSSION_SELECTION
+		and PlayerOperations.PARAM_OTHER_PLAYER and PlayerOperations.PARAM_DISCUSSION_TYPE
+		and UI and UI.RequestPlayerOperation;
+end
+
 -- This reads the list the shipped "Available Proposals" tab shows
 -- (`GetEmergencies(pid).Proposals`, WorldCongressPopup.lua `HasEmergencyProposals`)
--- and logs it when it changes, down to the turn it empties. It proposes
--- nothing. The signature hangs off `envoyTally` for the reason `wc_outcome`'s
--- does.
-CivvisCongressAvailable = function(pid, turn)
+-- and logs it when it changes, down to the turn it empties. An unchanged
+-- offer still reaches the planner each turn. Only a returned order can pay.
+CivvisCongressAvailable = function(pid, turn, recheck)
 	local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 	if wc == nil then return; end
 	local open = wc:GetEmergencies(pid);
 	local categories = type(open) == "table" and open.Proposals or nil;
 	local rows, signature = {}, {};
+	local aidCost, discussion;
 	for _, category in pairs(type(categories) == "table" and categories or {}) do
 		local list = type(category) == "table" and category.ProposalsOfType or nil;
 		for _, prop in pairs(type(list) == "table" and list or {}) do
@@ -39082,21 +39499,57 @@ CivvisCongressAvailable = function(pid, turn)
 					disabled = prop.Disabled and true or false, blocker = blocker,
 				};
 				rows[#rows + 1] = row;
+				if prop.TypeName == "WC_EMERGENCY_REQUEST_AID" and row.ours
+						and not row.disabled and (prop.ProposalBlockerType == nil
+							or prop.ProposalBlockerType == -1)
+						and ((type(prop.Type) == "number" and prop.Type ~= -1)
+							or prop.Type == prop.TypeName)
+						and CivvisK.aidOperationAvailable()
+						and row.cost == 30 and envoyTally.aidAttemptTurn ~= turn then
+					aidCost, discussion = row.cost, prop.Type;
+				end
 				signature[#signature + 1] = table.concat({ row.type, tostring(target),
 					tostring(row.cost), tostring(row.disabled), tostring(blocker) }, ":");
 			end
 		end
 	end
+	if recheck then return aidCost, discussion; end
 	table.sort(rows, function(a, b)
 		if a.type ~= b.type then return a.type < b.type; end
 		return a.target < b.target;
 	end);
 	table.sort(signature);
 	local key = table.concat(signature, "|");
-	if key == (envoyTally.wc_available_signature or "") then return; end
+	if key == (envoyTally.wc_available_signature or "") then return aidCost; end
 	envoyTally.wc_available_signature = key;
 	emit("wc_available", { turn = turn, proposals = rows,
 		favor = tonumber(try(function() return Players[pid]:GetFavor(); end, nil)) });
+	return aidCost;
+end;
+
+-- WorldCongressPopup.lua:2285-2291 submits the target and the discussion
+-- type from the enabled proposal. Neither comes from the order. Requesting
+-- aid costs Favor even if the subsequent vote fails.
+function CivvisK.requestAid(pid, turn, verb)
+	if finished or not cfg.CivvisDecides or cfg.Play == false or pid < 0
+			or verb ~= "WC_EMERGENCY_REQUEST_AID" or Game.GetCurrentGameTurn() ~= turn
+			or not CivvisK.aidOperationAvailable() then
+		return false, "request_aid_unavailable";
+	end
+	local cost, discussion = CivvisCongressAvailable(pid, turn, true);
+	if not cost then return false, "request_aid_offer_changed"; end
+	local favor = try(function() return Players[pid]:GetFavor(); end, nil);
+	if type(favor) ~= "number" or not (favor >= cost and favor < math.huge) then
+		return false, "request_aid_unaffordable";
+	end
+	envoyTally.aidAttemptTurn = turn;
+	local ok, sent = pcall(UI.RequestPlayerOperation, pid,
+		PlayerOperations.WORLD_CONGRESS_DISCUSSION_SELECTION, {
+			[PlayerOperations.PARAM_OTHER_PLAYER] = pid,
+			[PlayerOperations.PARAM_DISCUSSION_TYPE] = discussion,
+		});
+	if not ok or sent == false then return false, "request_aid_refused"; end
+	return true, "request_aid_submitted";
 end;
 
 -- ★★★★★ A SCORED COMPETITION IS JOINED BY VOTING FOR IT, AND THE SEAT NEVER DID.
@@ -40422,13 +40875,12 @@ function Initialize()
 		-- but anywhere else InGameTopOptionsMenu.lua:OnRequestClose opens its
 		-- "are you sure" modal, and only a screenshot-read click answered it:
 		-- civvis-20261005T123242Z's look failed under a capture stall, the menu
-		-- window ran out, and SIGTERM closed the game 28 s after the hold. This mod
-		-- is installed only for an automated game, and the modal's Yes
-		-- (`OnExitGame`) is exactly this call.
-		-- Not in the person-facing install (`RequireHarness`): its harness never
-		-- quits the game, and a person's Exit keeps the game's own question.
+		-- window ran out, and SIGTERM closed the game 28 s after the hold.
+		-- OnExitGame is the player's Yes. A standalone rival passes the
+		-- seat gate during its turn without a companion heartbeat, so both
+		-- kinds of player session must leave the question to Civ VI.
 		UserRequestClose = function()
-			if cfg.RequireHarness == true then return; end
+			if cfg.RequireHarness == true or cfg.SoloEmbedded == true then return; end
 			if cfg.Play ~= false then pcall(function() Events.UserConfirmedClose(); end); end
 		end,
 		-- The tactical ledger: see CivvisLedger.

@@ -7494,14 +7494,21 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
-    /// The neighbour it builds soldiers for, until it can attack it.
-    neighbour_to_arm_for: Option<String>,
     /// `near-home-walk-keeps-out-of-reach`: the walk of
     /// `settler-founds-close-to-home` takes no step onto a tile a raider in
     /// sight could take next turn, unless it founds there at once. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Read free policy offers again after the cities pick their builds.
+    /// See `advanced/queue_production_cards.rs`. Opt-in.
+    queue_production_cards: bool,
+    /// `racer-names-the-likely-winner`: a racing seat that cannot win World
+    /// Leader casts its free vote for the rival with the most points. Live
+    /// only, like `racer_spends_its_idle_favor`. See
+    /// `advanced/diplomacy/live_world_leader.rs`.
+    #[allow(dead_code)]
+    racer_names_the_likely_winner: bool,
     /// `racer-spends-its-idle-favor`: a seat that races for the Congress points
     /// splits the Favor its World Leader ballot left over the session's other
     /// resolutions and repeats the vote that won one before. Live only, like
@@ -8096,6 +8103,10 @@ pub struct AdvancedAi {
     /// city for its Spaceport steals from it at good odds instead of planting
     /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
     racer_spies_steal_while_they_wait: bool,
+    /// `research-parks-at-boost-line`: parks an in-progress Tech or Civic at
+    /// its boost threshold when its Eureka or Inspiration is visibly imminent.
+    /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
+    research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -8948,6 +8959,10 @@ pub struct AdvancedAi {
     settler_founds_close_to_home: bool,
     /// The site each Settler holds under `settler-founds-close-to-home`.
     settler_home_sites: BTreeMap<u32, Pos>,
+    /// `settler-turns-home-at-once`: the walk of `settler-founds-close-to-home`
+    /// starts on the Settler's first turn. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_turns_home_at_once: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -9321,6 +9336,9 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `vanguard-holds-the-opening` counts an unwalled city's ready
+    /// attackers where they stand. See `Self::vanguard_in_position`.
+    vanguard_holds_the_opening: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9972,14 +9990,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10646,8 +10664,12 @@ mod outgunned_seat_opens_armed;
 /// Pass on a Great Person only while a rival can claim them: see
 /// `advanced/passed_person_needs_a_taker.rs`.
 mod passed_person_needs_a_taker;
+mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
+/// `research-parks-at-boost-line`: see
+/// `advanced/research_parks_at_boost_line.rs`.
+mod research_parks_at_boost_line;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
 mod satellite_holds_the_pad;
@@ -11836,6 +11858,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
@@ -11847,6 +11870,7 @@ impl AdvancedAi {
             religion_founder_heads_for_the_ocean: false,
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
+            research_parks_at_boost_line: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12593,8 +12617,22 @@ impl AdvancedAi {
         self.war_policy_observe(g, pid);
     }
 
+    // Both native transfers and the live board remap keep the location of
+    // a captured city. Its new owner can be a third party, even while the
+    // intended rival is alive and still a legal target.
+    fn campaign_city_changed(g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        plan.target_city.is_some_and(|id| {
+            g.cities
+                .get(&id)
+                .is_none_or(|city| city.owner == pid || plan.target_player != Some(city.owner))
+        })
+    }
+
     fn plan_stale(&self, g: &Game, pid: usize) -> bool {
         let Some(plan) = &self.plan else { return true };
+        if Self::campaign_city_changed(g, pid, plan) {
+            return true;
+        }
         // `capture-go-or-stand-down`: the ledger stood the target down this
         // turn; re-assess now rather than on the cadence.
         if plan
@@ -12650,11 +12688,6 @@ impl AdvancedAi {
                 || (plan.target_player != Some(forced)
                     && self.campaign_target_legal(g, pid, forced))
             {
-                return true;
-            }
-        }
-        if let Some(cid) = plan.target_city {
-            if !g.cities.get(&cid).map(|c| c.owner != pid).unwrap_or(false) {
                 return true;
             }
         }
@@ -15518,6 +15551,79 @@ impl AdvancedAi {
         reach
     }
 
+    /// A soldier already closer than the assembly ring can deliver a shot
+    /// or walk up to an unwalled city and strike on a fresh turn. Keep the
+    /// ordinary stands for the rest of the formation. Counting an empty tile
+    /// here would march the rest of the army into the same exposed position.
+    fn vanguard_in_position(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        uid: u32,
+        objective: Pos,
+    ) -> bool {
+        let unit = &g.units[&uid];
+        let spec = &g.rules.units[unit.kind];
+        if unit.owner != pid
+            || unit.hp < 70
+            || !spec.is_land_soldier()
+            || g.is_embarked(unit)
+            || self.capital_staging_garrison(g, pid, uid).is_some()
+            || g.is_at_war(pid, target)
+            || !g.sees(&self.battlefront_visibility(g, pid), objective)
+        {
+            return false;
+        }
+        let Some(cid) = g.city_at(objective) else {
+            return false;
+        };
+        let city = &g.cities[&cid];
+        if city.owner != target || city.wall_hp > 0 {
+            return false;
+        }
+        // At Nishapur the army could deal only 37 of 200 damage. Holding
+        // its lead Crossbowman there left the column short of the strike
+        // and blocked the next march. Use the declaration's own forecast,
+        // without advancing its patience clock while scanning stands.
+        if self.unwalled_target_declares_into_the_strike
+            && self
+                .first_strike_blows(g, pid, cid)
+                .is_none_or(|blows| blows < f64::from(city.hp) * siege_train::FIRST_STRIKE_SHARE)
+        {
+            return false;
+        }
+        let dist = g.wdist(unit.pos, objective);
+        if spec.has_ranged_attack()
+            && dist <= g.unit_attack_range(uid)
+            && g.unit_has_line_of_sight(uid, objective)
+        {
+            return true;
+        }
+        if !spec.is_melee_capable() {
+            return false;
+        }
+        dist == 1
+            || g.nbrs(unit.pos).into_iter().any(|step| {
+                g.wdist(step, objective) == 1
+                    && !g.rules.is_water(&g.map.tiles[&step])
+                    && g.unit_can_traverse(uid, step)
+                    && g.city_at(step).is_none()
+                    && g.map.tiles[&step].owner_city.is_none_or(|cid| {
+                        g.cities.get(&cid).is_some_and(|city| {
+                            city.owner == pid
+                                || city.owner == target
+                                || g.has_open_borders(pid, city.owner)
+                        })
+                    })
+                    && g.unit_ids_at(step)
+                        .iter()
+                        .all(|other| !g.unit_visible_to(*other, pid))
+                    && g.step_cost_for(uid, unit.pos, step) + g.step_cost_for(uid, step, objective)
+                        <= g.unit_max_moves(uid)
+            })
+    }
+
     /// A peacetime tile from which a ground force can begin the selected
     /// campaign without trespassing through the target's borders. Keeping the
     /// ring several tiles outside the city leaves room for different combat
@@ -15538,7 +15644,11 @@ impl AdvancedAi {
         let distance = g.wdist(position, objective);
         // `staging-reaches-the-border`: see `campaign_staging_reach`.
         let reach = self.campaign_staging_reach(g, pid, target, objective);
-        if !(3..=reach).contains(&distance)
+        let forward = self.vanguard_holds_the_opening
+            && (1..=2).contains(&distance)
+            && g.units[&uid].pos == position
+            && self.vanguard_in_position(g, pid, target, uid, objective);
+        if (!forward && !(3..=reach).contains(&distance))
             || g.city_at(position).is_some()
             || !g.unit_can_traverse(uid, position)
         {
@@ -19395,7 +19505,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current, None)
+        self.preview_production_on_seat(g, pid, city, false, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -19407,7 +19517,7 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, None)
+        self.preview_production_on_seat(g, pid, city, true, None)
     }
 
     /// Exclude an authoritative, non-repeatable finishing head from this
@@ -19419,7 +19529,7 @@ impl AdvancedAi {
         city: u32,
         finishing_key: &str,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
+        self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -19427,14 +19537,19 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
-        current: usize,
+        after_end_turn: bool,
         finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
-        let mut board = g.clone();
-        board.current = current;
+        let mut board = if after_end_turn {
+            let mut board = g.clone_for_live_orders();
+            board.current = pid;
+            board
+        } else {
+            g.clone()
+        };
         if let Some(key) = finishing_key {
             std::sync::Arc::make_mut(&mut board.blocked_production)
                 .entry(city)
@@ -20675,12 +20790,6 @@ impl AdvancedAi {
         } else {
             desired_military
         };
-        // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
-        let desired_military = self
-            .soldiers_for_the_neighbour()
-            .map_or(desired_military, |a_city| {
-                desired_military.max((a_city * city_count as f64).ceil() as usize)
-            });
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
@@ -23656,48 +23765,16 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let majors: Vec<_> = g
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .collect();
-        if majors.len() < 2 {
+        if g.players.iter().filter(|player| player.is_major()).count() < 2 {
             return false;
         }
-        let owner_after = |capital: &crate::game::City| {
+        // An undiscovered Capital of a living opponent is not held by us, so
+        // safety is never waived on a guess.
+        g.holds_every_original_capital(pid, |capital| {
             if capital.id == city_id {
                 pid
             } else {
                 capital.owner
-            }
-        };
-        if g.players[pid].team.is_some() {
-            return g.team_members(pid).iter().all(|member| {
-                g.cities.values().any(|capital| {
-                    capital.is_capital
-                        && capital.original_owner == *member
-                        && owner_after(capital) == *member
-                })
-            }) && majors
-                .iter()
-                .filter(|player| player.id != pid && !g.same_team(pid, player.id))
-                .all(|player| {
-                    g.cities
-                        .values()
-                        .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        // An undiscovered capital is not evidence a living
-                        // opponent lost it. Never waive safety on that guess.
-                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
-                });
-        }
-        majors.iter().all(|player| {
-            match g
-                .cities
-                .values()
-                .find(|capital| capital.is_capital && capital.original_owner == player.id)
-            {
-                Some(capital) => owner_after(capital) == pid || (g.is_arena() && !player.alive),
-                None => player.id == pid || !player.alive,
             }
         })
     }

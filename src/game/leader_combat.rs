@@ -24,7 +24,7 @@ pub(super) enum LeaderCombat {
     Trieu,
     /// Lady Six Sky: +5 within 6 tiles of the Capital.
     SixSky,
-    /// Ambiorix: +2 for each unit beside it that can fight.
+    /// Ambiorix: +2 for each unit beside it that can fight, whosever it is.
     Ambiorix,
     /// Hojo Tokimune: +5 on land beside the Coast, and for ships on it.
     Hojo,
@@ -152,7 +152,8 @@ impl Game {
                     _ => self.league_reaches_a_monk(u),
                 } =>
             {
-                self.rules.abilities.ambiorix_neighbor_combat * self.fighters_beside(u) as f64
+                let beside = self.beside(u, false, |other| self.can_fight(other));
+                self.rules.abilities.ambiorix_neighbor_combat * beside as f64
             }
             LeaderCombat::Gorgo if self.reaches(Reach::Trait, u) => self.players[u.owner]
                 .policies
@@ -241,17 +242,6 @@ impl Game {
         matches!(tile.terrain.as_str(), "coast" | "lake")
             || (!self.rules.is_water(tile)
                 && self.plot_borders(pos, |tile| self.makes_a_coast(tile)))
-    }
-
-    fn fighters_beside(&self, u: &Unit) -> usize {
-        self.nbrs(u.pos)
-            .into_iter()
-            .flat_map(|pos| self.unit_ids_at(pos))
-            .filter(|id| {
-                let other = &self.units[id];
-                other.owner == u.owner && self.rules.units[other.kind].class == "military"
-            })
-            .count()
     }
 
     /// What `owner`'s units have of its leader's trait against anything of

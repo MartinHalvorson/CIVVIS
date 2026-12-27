@@ -11,6 +11,8 @@ use super::*;
 use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 
+pub(in crate::game) mod at_once;
+
 #[derive(Clone)]
 enum ParsedBoostTrigger {
     Counter(Box<str>),
@@ -835,8 +837,8 @@ impl Game {
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
         }
-        if !technology && first && node == "natural_history" && self.players[pid].is_major() {
-            self.lay_antiquities();
+        if !technology && first && self.players[pid].is_major() {
+            self.lay_antiquities_for(node);
         }
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
@@ -1289,13 +1291,15 @@ impl Game {
     }
 
     /// "Meet 3 city-states": contact, by unit or by city, is the condition.
-    /// Seeing the city is only one way to make it.
+    /// Seeing the city is only one way to make it. One that has fallen since
+    /// was met all the same: 10 logged games had the Inspiration with three met
+    /// and two left, and none went without.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        self.players[pid]
-            .met
-            .iter()
-            .filter(|&&minor| self.is_living_city_state(minor))
-            .count() as i64
+        let met = |minor: &&usize| {
+            (self.players.get(**minor))
+                .is_some_and(|state| state.is_city_state() && !state.is_free_city)
+        };
+        self.players[pid].met.iter().filter(met).count() as i64
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {
@@ -1837,7 +1841,7 @@ impl Game {
 
     /// A free technology can also finish the current research and give
     /// teammates a Eureka. Do not pay those effects again for a known node.
-    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+    pub(crate) fn grant_free_technology(&mut self, pid: usize, node: Name) {
         let player = &mut self.players[pid];
         if !player.techs.insert(node) {
             return;

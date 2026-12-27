@@ -751,9 +751,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // attacks twice a turn.
     // 2026-12-26: RHAI v5's extra Strategic resources for its AI seats, as
     // runtime attachments (`rhai5_strategics*`).
+    // 2026-12-26: Warrior Monks go by the city's religion, and the Hansa and the
+    // Acropolis count the districts their rows name and no replacement.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2db058999587e9bc"
+        "fnv1a64:440945b6539d3b6a"
     );
 }
 

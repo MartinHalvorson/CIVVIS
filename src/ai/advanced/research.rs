@@ -430,16 +430,41 @@ impl AdvancedAi {
         }
     }
 
-    /// Fill the research and civic slots. A technology under way gives way only
-    /// to an urgent one; a civic is always finished.
+    /// Fill the research and civic slots. A technology under way gives way to
+    /// an urgent interrupt or, with `research-parks-at-boost-line`, parks at
+    /// its boost line when its Eureka is visibly imminent; civics park the
+    /// same way under that gene.
     pub(super) fn advanced_research(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if let Some(tech) = self.technology_to_research(g, pid, plan) {
+        let had_tech = g.players[pid].research.is_some();
+        let tech_pick = if let Some(tech) = self.technology_to_research(g, pid, plan) {
+            if had_tech {
+                Some(tech)
+            } else {
+                Some(
+                    self.parked_research_alternative(g, pid, plan, tech, true)
+                        .unwrap_or(tech),
+                )
+            }
+        } else if let Some(current) = g.players[pid].research.as_deref().map(Name::new) {
+            self.parked_research_alternative(g, pid, plan, current, true)
+        } else {
+            None
+        };
+        if let Some(tech) = tech_pick {
             let _ = g.apply(pid, &Action::Research { tech });
         }
-        if g.players[pid].civic.is_none() {
-            if let Some(civic) = self.civic_to_adopt(g, pid, plan) {
-                let _ = g.apply(pid, &Action::Civic { civic });
-            }
+        let civic_pick = if g.players[pid].civic.is_none() {
+            self.civic_to_adopt(g, pid, plan).map(|civic| {
+                self.parked_research_alternative(g, pid, plan, civic, false)
+                    .unwrap_or(civic)
+            })
+        } else if let Some(current) = g.players[pid].civic.as_deref().map(Name::new) {
+            self.parked_research_alternative(g, pid, plan, current, false)
+        } else {
+            None
+        };
+        if let Some(civic) = civic_pick {
+            let _ = g.apply(pid, &Action::Civic { civic });
         }
     }
 

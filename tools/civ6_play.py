@@ -53,7 +53,7 @@ from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           operator_retire, popup_clear, restart_handoff, vision,
                           watch)  # noqa: E402
 from civ6_control import live_pause, mirror_sync, operator_requests  # noqa: E402
-from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
+from civ6_control.orders import (mod_path, orders_db_path, request_restart,  # noqa: E402
                                  request_retire, reset_orders_db)
 from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
@@ -1614,7 +1614,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # ATTACH. If that works it is the live inbound channel the architecture
         # needs, and it is safer than the game's own `DebugGameplay.sqlite`, which
         # the game rebuilds and holds locks on.
-        "OrdersDb": args.orders_db,
+        "OrdersDb": mod_path(args.orders_db) if args.orders_db else args.orders_db,
         # ★ CIVVIS decides; this mod actuates. With this on, the turn publishes the
         # board and then WAITS for orders on the SQLite channel instead of running
         # the hand-written heuristics. `OrdersWaitPolls` (40) then
@@ -1660,6 +1660,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # `domination-and-adaptive-race-the-congress`: the same racer for a
         # Domination seat and for one that chooses its own victory.
         "OtherCongressRacer": mod_gene_on(args, "domination-and-adaptive-race-the-congress"),
+        # `racer-names-the-likely-winner`: the free World Leader vote of a seat
+        # that cannot win it names the rival with the most points
+        # (`CivvisRacerLikelyWinner`).
+        "RacerNamesLikelyWinner": mod_gene_on(args, "racer-names-the-likely-winner"),
         # `racer-spends-its-idle-favor`: a seat the racer votes for splits its
         # bank over the ordinary resolutions and repeats the vote that won one
         # before (`CivvisRacerIdleVotes`, `CivvisRacerLastWinner`).
@@ -6411,8 +6415,10 @@ def _attach_running_game(args: argparse.Namespace) -> int:
 
     # EventLogBridge begins at Automation.log's start on purpose.  It recovers
     # the current state's one missing board after a player process exits, while
-    # its multiset accounting keeps an already-recorded run lossless.
-    bridge = watch.EventLogBridge(run_dir, tag=args.tag)
+    # its multiset accounting keeps an already-recorded run lossless.  A
+    # reloaded save's board may repeat one the journal holds, byte for byte.
+    bridge = watch.EventLogBridge(run_dir, tag=args.tag,
+                                  reopened_from=args.attach_replay_turn)
     events_path = run_dir / "events.jsonl"
     try:
         event_offset = events_path.stat().st_size
@@ -8552,6 +8558,7 @@ MOD_KEY_GENES = (
     "science-seat-races-the-congress",
     "culture-and-religion-race-the-congress",
     "domination-and-adaptive-race-the-congress",
+    "racer-names-the-likely-winner",
     "racer-spends-its-idle-favor",
     "military-alliance-shield",
     "military-alliance-shield-2",
