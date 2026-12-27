@@ -251,6 +251,43 @@ impl<'a> Readings<'a> {
                 }
             });
         }
+        if std::env::var_os("HX_AUD").is_some() && game.turn % 25 == 0 {
+            let lux = |t: &civvis::world::Tile| {
+                t.resource.filter(|r| game.rules.resources.get(r.as_str()).is_some_and(|x| x.class == "luxury"))
+            };
+            let mut hold = std::collections::BTreeMap::<usize, std::collections::BTreeMap<String, usize>>::new();
+            for &seat in &self.seating.majors {
+                let own = hold.entry(seat).or_default();
+                for c in game.cities.values().filter(|c| c.owner == seat) {
+                    for pos in &c.owned_tiles {
+                        if let Some(t) = game.map.get(*pos) {
+                            if let Some(r) = lux(t) {
+                                if t.improvement.is_some() && !t.pillaged || *pos == c.pos {
+                                    *own.entry(r.to_string()).or_default() += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for &seat in &self.seating.majors {
+                let cities: Vec<_> = game.cities.values().filter(|c| c.owner == seat).collect();
+                if cities.is_empty() { continue; }
+                let (mut raw, mut fresh) = (0, std::collections::BTreeSet::new());
+                for c in &cities {
+                    for pos in &c.owned_tiles {
+                        if let Some(r) = game.map.get(*pos).filter(|t| t.improvement.is_none() && t.district.is_none() && t.wonder.is_none() && *pos != c.pos).and_then(|t| lux(t)) {
+                            raw += 1;
+                            if !hold[&seat].contains_key(r.as_str()) { fresh.insert(r.to_string()); }
+                        }
+                    }
+                }
+                let spare = hold[&seat].values().map(|n| n - 1).sum::<usize>();
+                let wanted = hold[&seat].iter().filter(|(k, n)| **n > 1 && self.seating.majors.iter().any(|o| *o != seat && !game.is_at_war(seat, *o) && game.players[seat].met.contains(o) && !hold[o].contains_key(*k))).count();
+                let sur: Vec<String> = cities.iter().map(|c| format!("{}:{}:{:.1}", c.pop, game.city_amenity_surplus(c), game.city_housing_headroom(c))).collect();
+                println!("AUD {} {seat} kinds {} bought {} raw {raw} newraw {} spare {spare} wanted {wanted} gold {:.0} cities {}", game.turn, hold[&seat].len(), game.bought_luxuries(seat), fresh.len(), game.players[seat].gold, sur.join(","));
+            }
+        }
         if std::env::var_os("HX_BLD").is_some() && game.turn <= 140 {
             HX_LINES.with_borrow_mut(|lines| {
                 for &seat in &self.seating.majors {

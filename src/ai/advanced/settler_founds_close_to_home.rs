@@ -127,7 +127,8 @@ impl AdvancedAi {
             && !self.settler_target_reserved_by_other(g, pid, uid, site)
             && !self.named_site_spaced_out(g, pid, uid, site)
             && !Self::inside_rival_sphere(g, pid, site)
-            && !Self::raider_in_sight_beside(g, pid, site, visible)
+            && (crate::ai::hx("HX_KEEP", pid).is_some_and(|near| f64::from(g.wdist(g.units[&uid].pos, site)) > near)
+                || !Self::raider_in_sight_beside(g, pid, site, visible))
             && (g.units[&uid].pos == site || g.route_step(uid, site, 0).is_some())
             && self
                 .unheld_site_revolt(g, pid, site, &SiteForecast::new())
