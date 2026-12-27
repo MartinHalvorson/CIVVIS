@@ -341,21 +341,6 @@ impl AdvancedAi {
         // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
         // -8.3 Gold a turn with 16 to save.
         let borrows_a_wildcard = leads_the_drain && !is_military && current != "praetorium";
-        let keeps_space_cell = self.plays_planning_rules()
-            && current == "integrated_space_cell"
-            && deck.wants("integrated_space_cell")
-            && !now.for_domination
-            && now.cities.iter().any(|cid| {
-                let city = &g.cities[cid];
-                city.queue.iter().any(|item| match item {
-                    Item::Project { project } => Game::is_space_project(project),
-                    Item::District { district, .. } => g.district_family(*district) == "spaceport",
-                    _ => false,
-                }) || city.districts.iter().any(|(&district, &pos)| {
-                    g.district_family(district) == "spaceport"
-                        && g.map.get(pos).is_none_or(|tile| !tile.pillaged)
-                })
-            });
         if claim.is_for_relief()
             && (deck.upkeep.funds_the_upgrades
                 || (self.policy_deck_hysteresis_2 && deck.upkeep.emergency))
@@ -366,7 +351,6 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
-                    && !(keeps_space_cell && !deck.upkeep.emergency)
                     && !matches!(
                         current,
                         "professional_army"
@@ -381,7 +365,6 @@ impl AdvancedAi {
             return Some(
                 is_military
                     && !holds_off_tourism
-                    && !keeps_space_cell
                     && !matches!(
                         current,
                         "conscription" | "levee_en_masse" | "limitanei" | "praetorium"

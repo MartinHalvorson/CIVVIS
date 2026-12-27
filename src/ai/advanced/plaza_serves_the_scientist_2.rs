@@ -373,8 +373,6 @@ impl AdvancedAi {
                             || self.bound_granary_holds(g, pid, cid, plan, head)
                             || self.trade_district_claim_holds(g, pid, cid, plan, head)
                             || self.culture_monument_holds(g, pid, cid, plan, head)
-                            || self.capital_door_defender_holds(g, pid, cid, head)
-                            || self.post_peace_defender_holds(g, pid, head)
                             || near_done_head(head)))
             })
     }

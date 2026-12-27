@@ -31,15 +31,6 @@ pub(crate) const DEFENCE_HOLD_TILES: i32 = 4;
 impl AdvancedAi {
     /// Whether `current`, the city's defensive commitment, holds against the
     /// non-defensive `candidate`. `false` with the gene off.
-    ///
-    /// On planning seats (`plays_planning_rules()`), an economic district or
-    /// building repair (or a Recon unit) does not count as a siege-answering
-    /// replacement while the city is under fire — only Walls, a land combat
-    /// defender, a fortified-district repair, or a ruined City Center repair
-    /// may displace the current defense. Stops same-frame `advanced_production`
-    /// (`repairs to the district`) <-> `redirect_unsafe_city_queue_for_defense`
-    /// (`cavalry`) ping-pong observed on Game 4 `p5` The Hague t239 while
-    /// keeping frozen/legacy rivals bit-identical.
     pub(super) fn defence_holds_under_fire(
         &self,
         g: &Game,
@@ -48,15 +39,9 @@ impl AdvancedAi {
         current: &Item,
         candidate: &Item,
     ) -> bool {
-        let candidate_defensive = if self.plays_planning_rules() {
-            Self::active_queue_answers_siege(g, candidate)
-                || Self::repairs_the_city_center(g, cid, candidate)
-        } else {
-            Self::active_queue_is_defensive(g, candidate)
-        };
         self.defence_holds_under_fire
             && Self::active_queue_is_defensive(g, current)
-            && !candidate_defensive
+            && !Self::active_queue_is_defensive(g, candidate)
             && self.city_under_fire_for_the_hold(g, pid, cid)
     }
 

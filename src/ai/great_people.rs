@@ -212,77 +212,6 @@ impl BasicAi {
             .then_some(item)
     }
 
-    /// Whether `unit` will not immediately trigger a fuel-deficit `-2000` veto
-    /// from `fuel-units-wait-for-the-income` (`spec.resource_maintenance > 0.0`
-    /// without a ten-turn strategic fuel runway). Keeps live Great Admiral /
-    /// Great General activation paths from starting a fuel-starved `ironclad`
-    /// that `advanced_production` displaces on the same frame (Game 4 `p2`
-    /// Utrecht t211-217 7x `ironclad <-> train_athletes`).
-    fn live_gp_unit_fuel_sustainable(g: &Game, pid: usize, cid: u32, unit: Name) -> bool {
-        let Some(spec) = g.rules.units.get_interned(unit) else {
-            return true;
-        };
-        if spec.resource_maintenance <= 0.0 {
-            return true;
-        }
-        let Some(fuel) = spec.requires_resource else {
-            return true;
-        };
-        let stock = g.strategic_stockpile(pid, fuel);
-        let income = g.strategic_resource_rate(pid, fuel.as_str());
-        let power = g.players[pid]
-            .power_fuel_consumed
-            .get(fuel.as_str())
-            .copied()
-            .unwrap_or(0.0)
-            .max(0.0);
-        let fielded: f64 = g
-            .units
-            .values()
-            .filter(|u| u.owner == pid && !u.free_upkeep)
-            .map(|u| &g.rules.units[u.kind])
-            .filter(|s| s.requires_resource == Some(fuel))
-            .map(|s| s.resource_maintenance.max(0.0))
-            .sum();
-        let cost = g.unit_resource_cost(cid, &Item::Unit { unit });
-        let carried = stock - cost + 10.0 * (income - power - fielded - spec.resource_maintenance);
-        carried >= 1.0 - 1e-9
-    }
-
-    fn live_gp_fuel_free_unit(&self, g: &Game, pid: usize, cid: u32, sea: bool) -> Option<Item> {
-        if sea {
-            let launchable = if self.open_water_navy {
-                Self::city_has_open_water(g, cid)
-            } else {
-                Self::city_is_coastal(g, cid)
-            };
-            if !launchable {
-                return None;
-            }
-        }
-        g.rules
-            .units
-            .iter()
-            .filter(|(name, spec)| {
-                spec.class == "military"
-                    && if sea {
-                        spec.domain.as_deref() == Some("sea")
-                    } else {
-                        !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    }
-                    && Self::live_gp_unit_fuel_sustainable(g, pid, cid, **name)
-                    && g.can_produce(pid, cid, &Item::Unit { unit: **name })
-            })
-            .max_by(|(la, ls), (ra, rs)| {
-                let lp = ls.strength.max(ls.ranged_attack_strength());
-                let rp = rs.strength.max(rs.ranged_attack_strength());
-                lp.total_cmp(&rp)
-                    .then_with(|| rs.cost.total_cmp(&ls.cost))
-                    .then_with(|| ra.cmp(la))
-            })
-            .map(|(name, _)| Item::Unit { unit: *name })
-    }
-
     fn live_great_person_military_item(
         &self,
         g: &Game,
@@ -319,10 +248,9 @@ impl BasicAi {
                     return None;
                 }
                 self.best_military(g, pid, cid, None)
-                    .map(|unit| Name::new(&unit))
-                    .filter(|unit| Self::live_gp_unit_fuel_sustainable(g, pid, cid, *unit))
-                    .map(|unit| Item::Unit { unit })
-                    .or_else(|| self.live_gp_fuel_free_unit(g, pid, cid, false))
+                    .map(|unit| Item::Unit {
+                        unit: Name::new(&unit),
+                    })
             }
             "admiral" => {
                 let navy_queued = g.player_city_ids(pid).into_iter().any(|city| {
@@ -334,9 +262,7 @@ impl BasicAi {
                     return None;
                 }
                 self.best_naval_unit(g, pid, cid)
-                    .filter(|unit| Self::live_gp_unit_fuel_sustainable(g, pid, cid, *unit))
                     .map(|unit| Item::Unit { unit })
-                    .or_else(|| self.live_gp_fuel_free_unit(g, pid, cid, true))
             }
             _ => None,
         }
@@ -616,16 +542,11 @@ impl BasicAi {
             None => true,
             Some(Item::Building { building }) => !g.rules.is_wall(*building),
             Some(Item::District { .. }) | Some(Item::Product { .. }) => true,
-            Some(Item::Project { project }) => {
-                !matches!(
-                    project.as_str(),
-                    "send_aid" | "train_athletes" | "train_astronauts"
-                ) && !Game::is_space_race_project(project.as_str())
-                    && g.rules
-                        .projects
-                        .get(project)
-                        .is_some_and(|spec| spec.repeatable)
-            }
+            Some(Item::Project { project }) => g
+                .rules
+                .projects
+                .get(project)
+                .is_some_and(|spec| spec.repeatable),
             Some(Item::Formation { .. })
             | Some(Item::Unit { .. })
             | Some(Item::Wonder { .. })

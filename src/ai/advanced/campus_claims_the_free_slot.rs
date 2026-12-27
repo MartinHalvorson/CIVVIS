@@ -306,16 +306,6 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if self.plays_planning_rules()
-                && (self.pillaged_repair_item(g, pid, cid).is_some()
-                    || self.paused_district_finish_item(g, pid, cid).is_some()
-                    || g.cities[&cid].queue.first().is_some_and(|item| {
-                        self.capital_door_defender_holds(g, pid, cid, item)
-                            || self.post_peace_defender_holds(g, pid, item)
-                    }))
-            {
-                continue;
-            }
             let floor_holds = self.early_settler_floor_holds(g, pid, cid, plan);
             // Native Deity Korea kept a three-turn Seowon behind a long
             // Settler at t46-49 while another Settler was already walking.

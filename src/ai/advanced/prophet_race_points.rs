@@ -110,9 +110,6 @@ impl AdvancedAi {
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             // `early-settler-floor`: the floor's Settler keeps its city.
             || self.early_settler_floor_holds(g, pid, cid, plan)
-            || (self.plays_planning_rules()
-                && (self.pillaged_repair_item(g, pid, cid).is_some()
-                    || self.paused_district_finish_item(g, pid, cid).is_some()))
         {
             return;
         }
@@ -120,12 +117,6 @@ impl AdvancedAi {
         match &displaced {
             Some(Item::District { .. }) => return,
             Some(item) => {
-                if self.plays_planning_rules()
-                    && (self.capital_door_defender_holds(g, pid, cid, item)
-                        || self.post_peace_defender_holds(g, pid, item))
-                {
-                    return;
-                }
                 let remaining =
                     g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
                 if remaining <= g.city_yields(cid).production {

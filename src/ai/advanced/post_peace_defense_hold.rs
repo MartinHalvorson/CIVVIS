@@ -240,19 +240,6 @@ impl AdvancedAi {
             && self.post_peace_defense_hold_threat(g, pid).is_some()
     }
 
-    /// Whether `item` is a land defender queued during an active 10-turn
-    /// post-peace defense hold (`claim_post_peace_defense_hold` Pass 2).
-    /// Planning-seat peacetime claims check this so Builder, Granary, Plaza,
-    /// Shrine, Campus, and Royal Society passes do not evict garrison
-    /// defenders while a stronger neighbor sits under a 10-turn peace treaty
-    /// (Game 2 `p1` Puteoli t231 25x ping-pong; Game 3 `p2` Cairo t50-51 &
-    /// t76-77 vs Khmer). Legacy and frozen rivals stay bit-identical.
-    pub(super) fn post_peace_defender_holds(&self, g: &Game, pid: usize, item: &Item) -> bool {
-        self.plays_planning_rules()
-            && matches!(item, Item::Unit { unit } if Self::deterrence_land_unit(g, unit))
-            && self.post_peace_defense_hold_threat(g, pid).is_some()
-    }
-
     /// Whether a seat in an active post-peace defense hold against a stronger
     /// neighbor still lacks `masonry` while holding at least one unwalled city,
     /// so Ancient-era survivors prioritize unlocking Ancient Walls before the

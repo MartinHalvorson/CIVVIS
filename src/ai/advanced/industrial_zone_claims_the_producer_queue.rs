@@ -274,29 +274,6 @@ impl AdvancedAi {
                 .is_some()
     }
 
-    /// Whether [`Self::claim_trade_district`] will immediately claim `cid`
-    /// later in the same turn and overwrite `zone` (e.g. a Workshop or
-    /// unstarted Industrial Zone). Skipping `cid` prevents the intra-turn
-    /// `idle -> workshop -> commercial_hub/market` queue ping-pong observed in
-    /// live Series 3 Game 4 (`p2` Groningen t150, t157, t158) and routes the
-    /// empire's one-per-turn Industrial Zone claim to the next producer city.
-    fn trade_district_would_reclaim(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        zone: &Item,
-    ) -> bool {
-        if !self.plays_planning_rules() || !self.trade_district_claims_open(g, pid) {
-            return false;
-        }
-        let Some((claimed, kind, _)) = self.trade_claim_item(g, pid, cid, plan) else {
-            return false;
-        };
-        claimed != *zone && self.trade_claim_may_pass(g, pid, cid, plan, zone, kind)
-    }
-
     /// See the module: the most productive city the producer step names puts
     /// its Industrial Zone (or Workshop) at the head of its queue, idle or
     /// over a deferrable item. One claim a turn. Exact no-op with the gene
@@ -314,9 +291,7 @@ impl AdvancedAi {
             let Some((zone, turns)) = self.producer_zone_claim_item(g, pid, cid, plan) else {
                 continue;
             };
-            if self.early_settler_floor_holds(g, pid, cid, plan)
-                || self.trade_district_would_reclaim(g, pid, cid, plan, &zone)
-            {
+            if self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
             match g.cities[&cid].queue.first() {
@@ -330,9 +305,6 @@ impl AdvancedAi {
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)
                         || self.theater_building_would_reclaim(g, pid, cid, plan, item, &zone)
-                        || (self.plays_planning_rules()
-                            && (self.capital_door_defender_holds(g, pid, cid, item)
-                                || self.post_peace_defender_holds(g, pid, item)))
                         || Self::queued_wall_breaker(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {

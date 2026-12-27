@@ -325,11 +325,7 @@ impl AdvancedAi {
         // ready pillaged repair caused 5x `harbor <-> repair` ping-pong across
         // re-think frames. Leave planning seats to finish the pillaged repair
         // first; legacy and frozen rivals stay bit-identical.
-        if self.plays_planning_rules()
-            && (self.pillaged_repair_item(g, pid, cid).is_some()
-                || self.paused_district_finish_item(g, pid, cid).is_some()
-                || self.launch_pad_holds_city(g, pid, cid))
-        {
+        if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -354,11 +350,6 @@ impl AdvancedAi {
                 || self.idle_route_trader_holds(g, pid, cid, plan, item)
                 || self.backlog_builder_holds(g, pid, cid, plan, item)
                 || self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                || (self.plays_planning_rules()
-                    && (self.capital_door_defender_holds(g, pid, cid, item)
-                        || self.post_peace_defender_holds(g, pid, item)
-                        || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
-                        || self.science_road_build_holds(g, pid, cid, plan, item)))
                 || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
             {
                 return;

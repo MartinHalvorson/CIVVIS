@@ -456,11 +456,9 @@ impl AdvancedAi {
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                     || (self.plays_planning_rules()
-                        && (self.near_done_head_holds(g, pid, cid, plan, item)
-                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                        && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                             || self.science_road_build_holds(g, pid, cid, plan, item)
-                            || self.capital_door_defender_holds(g, pid, cid, item)
-                            || self.post_peace_defender_holds(g, pid, item)))
+                            || self.capital_door_defender_holds(g, pid, cid, item)))
                     || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                 {
                     continue;
@@ -586,11 +584,9 @@ impl AdvancedAi {
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                         || (self.plays_planning_rules()
-                            && (self.near_done_head_holds(g, pid, cid, plan, item)
-                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
+                            && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                                 || self.science_road_build_holds(g, pid, cid, plan, item)
-                                || self.capital_door_defender_holds(g, pid, cid, item)
-                                || self.post_peace_defender_holds(g, pid, item)))
+                                || self.capital_door_defender_holds(g, pid, cid, item)))
                         || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
@@ -880,11 +876,9 @@ impl AdvancedAi {
                         || self.capped_aqueduct_holds(g, pid, cid, plan, head)
                         || university_held
                         || (self.plays_planning_rules()
-                            && (self.near_done_head_holds(g, pid, cid, plan, head)
-                                || self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
+                            && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, head)
                                 || self.science_road_build_holds(g, pid, cid, plan, head)
-                                || self.capital_door_defender_holds(g, pid, cid, head)
-                                || self.post_peace_defender_holds(g, pid, head)))
+                                || self.capital_door_defender_holds(g, pid, cid, head)))
                         || !Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
                     {
                         return None;

@@ -500,36 +500,13 @@ impl AdvancedAi {
             if self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
-            // A city with a ready pillaged repair, a paused district finish, or
-            // a bound Granary that will not wait for the Builder hands its
-            // queue to later passes in the same frame, wasting the empire's
-            // one-per-turn backlog Builder claim and ping-ponging across live
-            // frames (Game 2 p0/p1/p2 22x, Game 3 Awdaghust/Guayaquil, Game 4
-            // p2 Groningen t61-62). Route the Builder to the next-fastest clean
+            // A city with a ready pillaged repair hands its queue to
+            // `claim_pillaged_repairs` later in the same pass, wasting the
+            // empire's one-per-turn backlog Builder claim and ping-ponging
+            // across live frames (Game 3 `p1` Awdaghust t195–197, `p4`
+            // Guayaquil t206). Route the Builder to the next-fastest clean
             // city instead.
-            let own_charges = if own_queued > 0 {
-                g.builder_charges(pid).max(1)
-            } else {
-                0
-            };
-            let bound_granary_will_reclaim = self.granary_claims_the_bound_queue
-                && self
-                    .bound_granary_item(g, pid, cid, plan)
-                    .is_some_and(|(granary, _)| {
-                        g.cities[&cid].queue.first() != Some(&granary)
-                            && !BasicAi::granary_waits_for_the_builder(
-                                g,
-                                pid,
-                                cid,
-                                &granary,
-                                own_charges,
-                            )
-                    });
-            if self.plays_planning_rules()
-                && (self.pillaged_repair_item(g, pid, cid).is_some()
-                    || self.paused_district_finish_item(g, pid, cid).is_some()
-                    || bound_granary_will_reclaim)
-            {
+            if self.plays_planning_rules() && self.pillaged_repair_item(g, pid, cid).is_some() {
                 continue;
             }
             // `science-heads-keep-their-queue`: science in progress keeps its
@@ -563,9 +540,7 @@ impl AdvancedAi {
                         || self.campus_and_library_holds(g, pid, cid, plan, item)
                         || (self.plays_planning_rules()
                             && (self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
-                                || self.near_done_head_holds(g, pid, cid, plan, item)
-                                || self.capital_door_defender_holds(g, pid, cid, item)
-                                || self.post_peace_defender_holds(g, pid, item)))
+                                || self.near_done_head_holds(g, pid, cid, plan, item)))
                         || !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war))
                 {
                     continue;

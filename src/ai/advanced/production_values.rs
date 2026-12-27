@@ -643,21 +643,11 @@ impl AdvancedAi {
         // immediate host payoff must remain outside the normal "build the
         // Library first" cap: a competition that ends before the building is
         // complete cannot be resumed later.
-        let skip_host_competition = self.plays_planning_rules()
-            && (plan.strategy == GrandStrategy::Recovery
-                || plan.threatened_city == Some(cid)
-                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4));
         value
-            + if skip_host_competition {
-                0.0
-            } else {
-                host_competition_gpp_scores
-                    .into_iter()
-                    .map(|(kind, score)| {
-                        self.host_competition_score_value(g, pid, kind, score, turns)
-                    })
-                    .sum::<f64>()
-            }
+            + host_competition_gpp_scores
+                .into_iter()
+                .map(|(kind, score)| self.host_competition_score_value(g, pid, kind, score, turns))
+                .sum::<f64>()
     }
 
     /// What Bread and Circuses is worth to `city`: the loyalty it saves there.
@@ -1469,8 +1459,7 @@ impl AdvancedAi {
                 continue;
             }
 
-            let defence =
-                self.fuel_safe_emergency_defender(g, pid, city, counter.unwrap_or(defence));
+            let defence = counter.unwrap_or(defence);
             let city_hp_damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             if multi_bleed && active_major_war && city_hp_damage >= 20 {
                 bleeding_rescues.push((total_damage, city, committed.clone(), defence.clone()));

@@ -418,26 +418,6 @@ impl AdvancedAi {
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();
-                // A Spaceport city repairing its ruined City Center or
-                // answering an active siege (`repair_outer_defenses`, walls, or
-                // a land defender while besieged/under emergency) is put right
-                // back onto that defence by
-                // `redirect_unsafe_city_queue_for_defense` on the same frame
-                // (Game 4 p3 Xi'an t257-259 7x bounce against
-                // `terrestrial_laser_station`). Keep that defensive head in
-                // place instead of ping-ponging across frames.
-                if self.plays_planning_rules()
-                    && head.as_ref().is_some_and(|item| {
-                        Self::repairs_the_city_center(g, city, item)
-                            || (Self::active_queue_answers_siege(g, item)
-                                && ((self.defence_holds_under_fire
-                                    && self.city_under_fire_for_the_hold(g, pid, city))
-                                    || self.base.besieged_city_item(g, pid, city).is_some()
-                                    || self.native_emergency_item(g, pid, city).is_some()))
-                    })
-                {
-                    continue;
-                }
                 if Self::power_terrestrial_stations(g, pid, city, head.as_ref()) {
                     continue;
                 }
