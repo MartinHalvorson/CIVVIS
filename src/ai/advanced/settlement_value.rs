@@ -1372,7 +1372,28 @@ impl AdvancedAi {
         forecast_scratch: &mut ForecastScratch,
     ) -> SiteValue {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
-        let mut rings_stack = [0i32; 19];
+        // Flat interiors and a cylinder across its seam visit these offsets
+        // in the exact order of hex::disk, skipping the city itself.
+        const NEARBY: ([Pos; 18], [i32; 18]) = {
+            let mut result = ([(0, 0); 18], [0; 18]);
+            let mut n = 0;
+            let mut dq = -2_i32;
+            while dq <= 2 {
+                let mut dr = -2_i32;
+                while dr <= 2 {
+                    let ring = (dq.abs() + dr.abs() + (dq + dr).abs()) / 2;
+                    if ring == 1 || ring == 2 {
+                        result.0[n] = (dq, dr);
+                        result.1[n] = ring;
+                        n += 1;
+                    }
+                    dr += 1;
+                }
+                dq += 1;
+            }
+            assert!(n == result.0.len());
+            result
+        };
         let mut indexed_len = 0usize;
         let mut has_rings = false;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
@@ -1388,61 +1409,36 @@ impl AdvancedAi {
         } else {
             (-1, -1)
         };
+        let interior = ccol >= 2 && ccol < g.map.width - 2;
         if flat_dense
             && crow >= 2
             && crow < g.map.height - 2
-            && (ccol >= 2 && ccol < g.map.width - 2)
+            && (interior
+                || (g.map.topology == crate::world::Topology::Cylinder
+                    && ccol >= 0
+                    && ccol < g.map.width))
         {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
             has_rings = true;
-            for dq in -2..=2 {
-                let lo = (-2i32).max(-dq - 2);
-                let hi = 2i32.min(-dq + 2);
+            indexed_len = NEARBY.0.len();
+            for (i, &(dq, dr)) in NEARBY.0.iter().enumerate() {
                 let q = pos.0 + dq;
-                for dr in lo..=hi {
-                    if dq != 0 || dr != 0 {
-                        let r = pos.1 + dr;
-                        let p = (q, r);
-                        let col = q + (r >> 1);
-                        let idx = slots[(r * width + col) as usize] as usize;
-                        indexed_stack[indexed_len] = (p, idx);
-                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
-                        indexed_len += 1;
+                let r = pos.1 + dr;
+                let mut col = q + (r >> 1);
+                let p = if interior {
+                    (q, r)
+                } else {
+                    if col < 0 {
+                        col += width;
+                    } else if col >= width {
+                        col -= width;
                     }
-                }
-            }
-        } else if flat_dense
-            && g.map.topology == crate::world::Topology::Cylinder
-            && crow >= 2
-            && crow < g.map.height - 2
-            && ccol >= 0
-            && ccol < g.map.width
-        {
-            let width = g.map.width;
-            let slots = g.map.tiles.slot_slice();
-            center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            has_rings = true;
-            for dq in -2..=2 {
-                let lo = (-2i32).max(-dq - 2);
-                let hi = 2i32.min(-dq + 2);
-                let q = pos.0 + dq;
-                for dr in lo..=hi {
-                    if dq != 0 || dr != 0 {
-                        let r = pos.1 + dr;
-                        let mut col = q + (r >> 1);
-                        if col < 0 {
-                            col += width;
-                        } else if col >= width {
-                            col -= width;
-                        }
-                        let idx = slots[(r * width + col) as usize] as usize;
-                        indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
-                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
-                        indexed_len += 1;
-                    }
-                }
+                    (col - (r >> 1), r)
+                };
+                let idx = slots[(r * width + col) as usize] as usize;
+                indexed_stack[i] = (p, idx);
             }
         } else {
             center_idx = g.map.tiles.index_of(pos);
@@ -1471,8 +1467,7 @@ impl AdvancedAi {
         } else {
             indexed_overflow.as_slice()
         };
-        let precomputed_rings =
-            (has_rings && indexed_overflow.is_empty()).then_some(&rings_stack[..indexed_len]);
+        let precomputed_rings = has_rings.then_some(NEARBY.1.as_slice());
         let (fresh, coastal) = match center_idx {
             Some(idx) => g.city_site_water_indexed(pos, idx, mohenjo_daro),
             None => g.city_site_water(pid, pos),
