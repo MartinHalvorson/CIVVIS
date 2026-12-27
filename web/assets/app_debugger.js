@@ -1261,7 +1261,7 @@ function debugSayStop(stopped) {
   }
   else if (stopped.kind === "nuclear") debugSay(`Stopped on turn ${stopped.turn}: a nuclear device went off`);
   else if (stopped.kind === "event")
-    debugSay(`Stopped on ${stopped.category}: ${stopped.text}`, stopped.pos || null);
+    debugSay(`Stopped on ${DEBUG_EVENT_KINDS[stopped.category] || stopped.category}: ${stopped.text}`, stopped.pos || null);
   else if (stopped.kind === "condition") {
     const who = state.players.find(player => player.id === stopped.seat) || {};
     const name = titleCase(String(who.civ || who.name || `seat ${stopped.seat}`));
@@ -4462,7 +4462,9 @@ async function debugFollow(turn, how, hold = false) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
-      if (!debugTimeline() || state.turn === wanted.turn || gameFinished(state)) {
+      // A game that is over has no turn to play on to, and every turn before
+      // its last to go back to.
+      if (!debugTimeline() || state.turn === wanted.turn || (gameFinished(state) && wanted.turn > state.turn)) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
@@ -5533,9 +5535,11 @@ function debugDrawSearch(bar) {
   const goWords = live ? "⏹\uFE0E Stop" : search && search.report && search.report.best ? "Search again" : "Search";
   if (go.textContent !== goWords) go.textContent = goWords;
   go.classList.toggle("on", live);
-  go.disabled = !live && (!root || !root.idle || !!(search && search.playing));
+  const empty = !live && Object.values(debugSearchObjective()).every(list => !list.length);
+  go.disabled = !live && (!root || !root.idle || empty || !!(search && search.playing));
   go.title = live ? "Stop the search. The best plan found so far can still be played"
     : !root || !root.idle ? "The game is being played: a search begins from a turn that stands still"
+    : empty ? "Add something to one of the four lists first, for the search to aim at"
     : `Search from turn ${root.turn}`;
   // What the search is doing.
   let status = "";
@@ -7820,6 +7824,27 @@ function strangeKept(letter) {
   const pane = debugSplit.panes[letter];
   return Math.max(pane.last ?? 0, pane.turn ?? 0);
 }
+// Whether a world asked for `turn` comes to stand on it: it holds the turn,
+// or plays on to it from the last it holds. A browser tab has only so much
+// memory, so a world lets go of its older turns as it plays, one in two and
+// then more (`Timeline::thin`), and asked for one of those it comes to the
+// turn before it that it still has.
+function strangeHolds(letter, turn) {
+  const kept = (debugSplit.panes[letter].marks || {}).turns;
+  return !Array.isArray(kept) || kept.length === 0 || turn > kept[kept.length - 1] || kept.includes(turn);
+}
+// The turn nearest `turn` that every world on its way there holds, so that
+// all of them stand on one turn: the one before, or, while time runs and
+// where there is none before to go to, the one after. Asked for a turn it
+// had let go of, a world was taken for one whose game was over and left
+// behind: two presses of -10 left ten worlds of eleven (measured 2026-12-26).
+function strangeHeldTurn(run, turn) {
+  const held = at => run.letters.every(letter => strangeEnded(letter, at) || strangeHolds(letter, at));
+  const back = turn < run.at;
+  if (back || !run.play) for (let at = turn; at > (back ? 0 : run.at); at--) if (held(at)) return at;
+  if (!back) for (let at = turn, last = Math.max(...run.letters.map(strangeKept)); at <= last; at++) if (held(at)) return at;
+  return turn;
+}
 // The next turn the worlds are asked for: one turn on, or as far on as all
 // have already played, or the turn gone back to.
 function strangeAsk(run) {
@@ -7847,8 +7872,13 @@ function strangeAsk(run) {
   // turn count"). Send it (`fast`) is no exception: its worlds' engines play
   // on ahead of the turn shown the whole time, so each turn it shows is one
   // its worlds already hold, and showing it is a walk along their lines.
-  const next = run.end < run.at ? run.end
+  const meant = run.end < run.at ? run.end
     : run.play ? run.at + 1 : Math.min(run.end, Math.max(run.at + 1, Math.min(...run.letters.map(strangeKept))));
+  const next = strangeHeldTurn(run, meant);
+  if (next !== meant && (meant === run.end || next > run.end)) {
+    run.said = run.said || `Older turns are cleared to save memory, and some worlds no longer have turn ${run.end}. This is turn ${next}, the nearest they all have`;
+    run.end = next;
+  }
   // A world whose game is over by then stays on the turn it ended on, and
   // time goes on for the rest; it stops only when every world's game is over
   // (`strangeEnded`). Gone back to before its end, a world is in again.
@@ -8183,6 +8213,24 @@ function strangeStep() {
   const shorts = letters.filter(letter => !there(letter) && split.panes[letter].settled &&
     split.panes[letter].settled.wanted === run.asked);
   if (shorts.length === 0) return;
+  // Going back, a world that is done and has not come as far is waited on no
+  // more: it stays where it is, and the rest go back without it. (It is not
+  // short of the turn, so `stood` would never count it out, and this asked
+  // after it without end: the page stood still, 143,184 times round in one
+  // press, measured 2026-12-26.)
+  const stuck = shorts.filter(letter => split.panes[letter].turn > run.asked);
+  if (stuck.length > 0) {
+    run.letters = run.letters.filter(letter => !stuck.includes(letter));
+    for (const letter of stuck) {
+      split.panes[letter].ready = null;
+      debugSplitTell(letter, {civvis: "pane-show"});
+    }
+    const said = `${stuck.map(strangeName).join(", ")} could not go back to turn ${run.asked}`;
+    if (stuck.length === letters.length) { strangeRunOver(run, said); return; }
+    strangeSay(`${said}. The rest did`);
+    strangeStep();
+    return;
+  }
   for (const letter of shorts) {
     const pane = split.panes[letter];
     pane.stood = pane.turn;

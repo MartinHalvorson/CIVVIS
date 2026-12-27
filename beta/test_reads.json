@@ -246,6 +246,7 @@
  "standings_rows_test.py": [],
  "standings_shed_first_test.py": [],
  "standings_type_remembered_test.py": [],
+ "strange_back_test.py": [],
  "strange_boxes_test.py": [],
  "strange_memory_test.py": [],
  "strange_rest_test.py": [],
