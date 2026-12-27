@@ -462,6 +462,9 @@ impl AdvancedAi {
         /// Opt-in gene `frontier-shooters-defend-besieged-front`; see
         /// `advanced/shooters_man_the_capital.rs`.
         frontier_shooters_defend_besieged_front => enable_frontier_shooters_defend_besieged_front, disable_frontier_shooters_defend_besieged_front;
+        /// Opt-in gene `economy-people-call-the-projects`; see
+        /// `advanced/space_people_call_the_projects.rs`.
+        economy_people_call_the_projects => enable_economy_people_call_the_projects, disable_economy_people_call_the_projects;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.

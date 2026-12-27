@@ -5875,6 +5875,11 @@ pub struct AdvancedAi {
     /// defending a besieged frontier city instead of recalling them to the safe
     /// capital; see `advanced/shooters_man_the_capital.rs`.
     frontier_shooters_defend_besieged_front: bool,
+    /// Opt-in gene `economy-people-call-the-projects`: chase compounding empire
+    /// multiplier Great Engineers and Scientists (Watt, Tesla, Einstein, Newton,
+    /// Hypatia, da Vinci) with up to two district projects when within reach;
+    /// see `advanced/space_people_call_the_projects.rs`.
+    economy_people_call_the_projects: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -11865,6 +11870,7 @@ impl AdvancedAi {
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
             frontier_shooters_defend_besieged_front: false,
+            economy_people_call_the_projects: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
