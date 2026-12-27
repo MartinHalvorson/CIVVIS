@@ -312,6 +312,9 @@ impl AdvancedAi {
                     || g.cities[&cid].queue.first().is_some_and(|item| {
                         self.capital_door_defender_holds(g, pid, cid, item)
                             || self.post_peace_defender_holds(g, pid, item)
+                            || self.near_done_head_holds(g, pid, cid, plan, item)
+                            || self.science_road_build_holds(g, pid, cid, plan, item)
+                            || self.stuck_trade_slot_market_holds(g, pid, cid, plan, item)
                     }))
             {
                 continue;

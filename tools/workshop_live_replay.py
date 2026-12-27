@@ -21,6 +21,15 @@ from civ6_control import rivals, solo
 # coroutines or their engine tables across UI contexts.
 ANCHOR = "request.input = nil;"
 PREFIX = "CIVVISLAB replay "
+# A caught Lua exception can cost one action while the rest of a turn succeeds.
+# Observe the event as it is emitted, including after the very last decision.
+# The exception message can contain private board state. Record only the seat.
+EMIT = "function port.emit(kind, payload, line, queued)"
+ERROR_TRACE = r"""
+    if kind == "agent_error" then
+        Automation.Log("CIVVISLAB replay error "..seat.."\n");
+    end
+"""
 TRACE = r'''
 do
     Automation.Log("CIVVISLAB replay start "..request.open.seat.." "..#request.input.." "..#result.."\n");
@@ -54,6 +63,10 @@ def instrument(home: Path, staged: Path, content: Path) -> None:
         text = target.read_text(encoding="utf-8")
         if text.count(anchor) != 1:
             raise ValueError(f"cannot identify the trial trace point in {name}")
+        if name == "CivvisSoloMark.lua":
+            if text.count(EMIT) != 1:
+                raise ValueError(f"cannot identify the error hook in {name}")
+            text = text.replace(EMIT, EMIT + ERROR_TRACE)
         edits.append((target, text.replace(anchor, insertion)))
     for target, text in edits:
         target.write_text(text, encoding="utf-8")
@@ -76,6 +89,8 @@ def capture(log: Path, seats: list[int]) -> dict:
             if not line.startswith(PREFIX):
                 continue
             tag, _, data = line[len(PREFIX):].partition(" ")
+            if tag == "error":
+                raise ValueError(f"caught controller error for seat {int(data)}")
             if tag == "start":
                 finish()
                 current, n, m = map(int, data.split())
