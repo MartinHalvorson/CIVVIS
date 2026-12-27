@@ -1,6 +1,7 @@
 """Ahead-of-time compilation of the in-memory CIVVIS decision module to Lua 5.1."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 from itertools import pairwise
 import re
@@ -187,9 +188,8 @@ def _links(m: Module):
         yield f"D.link({start},{{{','.join(run)}}})\n"
 
 
-def _chunks(m: Module):
+def _functions(m: Module):
     own = natives(m)
-    yield from _image(m)
     # Rust emits many identical helpers. A body refers to functions by
     # absolute index and receives the seat's memory as its first argument.
     # Share its Lua closure while retaining every index for indirect calls.
@@ -213,6 +213,29 @@ def _chunks(m: Module):
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
         if i in own:
             yield f"F[{i}]=D.X.{own[i]}(F[{i}])\n"
+
+
+_FUNCTION = re.compile(r"\bF\[(\d+)\]")
+
+
+def _chunks(m: Module):
+    yield from _image(m)
+    if len(m.code) <= 10:
+        yield from _functions(m)
+    else:
+        # Give the most frequent direct calls the shortest private slots.
+        # Keep zero out of the hot set (Lua arrays start at one), and leave
+        # the loader's exports and the indirect call table at their Wasm IDs.
+        fixed = set(m.exports.values()) | set(m.table.values())
+        slots = [i for i in range(1, len(m.code)) if i not in fixed]
+        parts = list(_functions(m))
+        uses = Counter(int(i) for part in parts for i in _FUNCTION.findall(part))
+        ranked = sorted(slots, key=uses.get, reverse=True)
+        names = {str(i): f"F[{slot}]" for i, slot in zip(ranked, slots) if i != slot}
+        # Rewrite definitions, aliases, wrappers and calls together, before
+        # template sharing can turn a function number into a parameter.
+        for part in parts:
+            yield _FUNCTION.sub(lambda m: names.get(m[1], m[0]), part)
     # Finalize aliases and native wrappers before resolving any indirect call.
     yield from _links(m)
 
