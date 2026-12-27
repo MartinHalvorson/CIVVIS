@@ -189,7 +189,10 @@ impl AdvancedAi {
         .any(|effect| effects.contains_key(*effect));
         match kind {
             "scientist" => Some(GreatPersonRemedy::District("campus")),
-            "engineer" if effects.contains_key("wonder_production") => {
+            "engineer"
+                if effects.contains_key("wonder_production")
+                    || effects.contains_key("wonder_purchase") =>
+            {
                 Some(GreatPersonRemedy::Wonder)
             }
             "engineer" => Some(GreatPersonRemedy::District("industrial_zone")),
@@ -412,6 +415,10 @@ impl AdvancedAi {
                     .any(|city| matches!(g.cities[&city].queue.first(), Some(Item::Wonder { .. })));
                 if wonder_queued {
                     None
+                } else if self.plays_planning_rules() {
+                    g.current_great_person(&stuck.kind)
+                        .and_then(|(_, spec)| BasicAi::wonder_for_engineer_spec(g, pid, cid, spec))
+                        .or_else(|| BasicAi::cheapest_available_wonder(g, pid, cid))
                 } else {
                     BasicAi::cheapest_available_wonder(g, pid, cid)
                 }

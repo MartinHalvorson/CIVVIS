@@ -280,10 +280,18 @@ impl AdvancedAi {
         // especially when several coastal cities can exploit them;
         // only the late specialized lane bounds them. Holy Sites
         // remain outside the Science lane.
-        if self.victory_target == Some(VictoryTarget::Science) && family == "holy_site" {
+        let gp_district_commitment = self.plays_planning_rules()
+            && !threatened
+            && self.great_person_housing_commitment(g, pid, cid, item);
+        if self.victory_target == Some(VictoryTarget::Science)
+            && family == "holy_site"
+            && !gp_district_commitment
+        {
             return -10_000.0;
         }
-        if self.adaptive_skips_lost_prophet_holy_site(g, pid, plan, family.as_str()) {
+        if self.adaptive_skips_lost_prophet_holy_site(g, pid, plan, family.as_str())
+            && !gp_district_commitment
+        {
             return -10_000.0;
         }
         if self.victory_target == Some(VictoryTarget::Science)
@@ -293,6 +301,7 @@ impl AdvancedAi {
                 "theater_square" | "commercial_hub" | "preserve"
             )
             && !trade_network_district
+            && !gp_district_commitment
         {
             return -10_000.0;
         }
@@ -301,6 +310,7 @@ impl AdvancedAi {
             && family == "harbor"
             && science_harbor_reserved
             && !trade_network_district
+            && !gp_district_commitment
         {
             return -10_000.0;
         }
@@ -1020,6 +1030,13 @@ impl AdvancedAi {
                 + strategic_value
                 + self.wonder_ordinary_value(spec, plan.strategy)
                 >= spec.cost * WONDER_TALLY_MIN_DENSITY;
+        let gp_wonder_commitment = self.plays_planning_rules()
+            && !threatened
+            && (Self::live_gp_wonder_commitment(g, pid, cid, item)
+                || self.great_person_housing_commitment(g, pid, cid, item));
+        if gp_wonder_commitment && !already_queued && !spent_religion_founding_site {
+            return (self.wonder_ordinary_value(spec, plan.strategy) + 280.0).max(280.0);
+        }
         if already_queued
             || threatened
             || spent_religion_founding_site

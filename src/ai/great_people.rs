@@ -320,28 +320,66 @@ impl BasicAi {
             || Self::live_great_person_district(need) != Some("spaceport")
     }
 
-    /// Production `need`'s Engineer puts into this Wonder with every charge.
-    fn engineer_wonder_production(
+    /// Whether `need` is a Wonder-rushing Great Engineer (`wonder_production`
+    /// such as Imhotep, Isidore of Miletus, Filippo Brunelleschi, Gustave
+    /// Eiffel, or `wonder_purchase` such as Shah Jahan).
+    pub(crate) fn is_wonder_engineer(
         g: &Game,
         need: &crate::game::LiveGreatPersonActivationNeed,
+    ) -> bool {
+        if need.kind != "engineer" {
+            return false;
+        }
+        need.individual
+            .as_deref()
+            .and_then(|name| g.rules.great_people.get(name))
+            .is_some_and(|spec| {
+                spec.effects.contains_key("wonder_production")
+                    || spec.effects.contains_key("wonder_purchase")
+            })
+    }
+
+    /// Production a Great Engineer spec puts into `item` across all its charges.
+    pub(crate) fn engineer_spec_wonder_production(
+        g: &Game,
+        pid: usize,
+        person: &crate::rules::GreatPersonSpec,
         item: &Item,
     ) -> f64 {
-        let (Some(person), Item::Wonder { wonder, .. }) = (
-            need.individual
-                .as_deref()
-                .and_then(|name| g.rules.great_people.get(name)),
-            item,
-        ) else {
+        let Item::Wonder { wonder, .. } = item else {
             return 0.0;
         };
         let effect = |key: &str| person.effects.get(key).copied();
-        let early = if g.wonder_era(wonder.as_str()) <= 1 {
-            effect("ancient_classical_wonder_multiplier").unwrap_or(1.0)
-        } else {
-            1.0
+        if let Some(charge) = effect("wonder_production") {
+            let early = if g.wonder_era(wonder.as_str()) <= 1 {
+                effect("ancient_classical_wonder_multiplier").unwrap_or(1.0)
+            } else {
+                1.0
+            };
+            return g.game_speed.scale(charge * early) * person.charges as f64;
+        }
+        if effect("wonder_purchase").unwrap_or(0.0) > 0.0 {
+            // Shah Jahan converts Gold into Wonder production (2 Gold = 1 Prod).
+            return (g.players[pid].gold / 2.0).max(0.0);
+        }
+        0.0
+    }
+
+    /// Production `need`'s Engineer puts into this Wonder with every charge.
+    fn engineer_wonder_production(
+        g: &Game,
+        pid: usize,
+        need: &crate::game::LiveGreatPersonActivationNeed,
+        item: &Item,
+    ) -> f64 {
+        let Some(person) = need
+            .individual
+            .as_deref()
+            .and_then(|name| g.rules.great_people.get(name))
+        else {
+            return 0.0;
         };
-        let charge = effect("wonder_production").unwrap_or(0.0) * early;
-        g.game_speed.scale(charge) * person.charges as f64
+        Self::engineer_spec_wonder_production(g, pid, person, item)
     }
 
     /// What a Wonder pays its city, each yield, Amenity, House, slot and
@@ -358,6 +396,32 @@ impl BasicAi {
             + spec.great_person_points.values().sum::<f64>()
     }
 
+    /// The Wonder a Great Engineer spec's charges are best spent on in `cid`:
+    /// the dearest they finish by themselves (breaking ties by `wonder_gives`),
+    /// falling back to the cheapest available Wonder when they finish none.
+    pub(crate) fn wonder_for_engineer_spec(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        person: &crate::rules::GreatPersonSpec,
+    ) -> Option<Item> {
+        let cost = |item: &Item| g.item_remaining_cost_for_city(pid, cid, item);
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .filter(|item| {
+                cost(item) <= Self::engineer_spec_wonder_production(g, pid, person, item)
+            })
+            .max_by(|left, right| {
+                cost(left)
+                    .total_cmp(&cost(right))
+                    .then_with(|| {
+                        Self::wonder_gives(g, left).total_cmp(&Self::wonder_gives(g, right))
+                    })
+                    .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
+            })
+            .or_else(|| Self::cheapest_available_wonder(g, pid, cid))
+    }
+
     /// The Wonder an Engineer's charges are best spent on in this city: the
     /// dearest they finish by themselves, and by what it gives between equals.
     /// The cheapest one, when they finish none.
@@ -372,19 +436,44 @@ impl BasicAi {
         cid: u32,
         need: &crate::game::LiveGreatPersonActivationNeed,
     ) -> Option<Item> {
-        let cost = |item: &Item| g.item_remaining_cost_for_city(pid, cid, item);
-        Self::available_wonders(g, pid, cid)
+        let Some(person) = need
+            .individual
+            .as_deref()
+            .and_then(|name| g.rules.great_people.get(name))
+        else {
+            return Self::cheapest_available_wonder(g, pid, cid);
+        };
+        Self::wonder_for_engineer_spec(g, pid, cid, person)
+    }
+
+    fn live_wonder_engineer_item(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        need: &crate::game::LiveGreatPersonActivationNeed,
+    ) -> Option<Item> {
+        let wonder_queued = g
+            .player_city_ids(pid)
             .into_iter()
-            .filter(|item| cost(item) <= Self::engineer_wonder_production(g, need, item))
-            .max_by(|left, right| {
-                cost(left)
-                    .total_cmp(&cost(right))
-                    .then_with(|| {
-                        Self::wonder_gives(g, left).total_cmp(&Self::wonder_gives(g, right))
-                    })
-                    .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
-            })
-            .or_else(|| Self::cheapest_available_wonder(g, pid, cid))
+            .any(|city| matches!(g.cities[&city].queue.first(), Some(Item::Wonder { .. })));
+        let host_refused_a_wonder_here = g
+            .blocked_wonders
+            .get(&cid)
+            .is_some_and(|wonders| !wonders.is_empty());
+        let city = &g.cities[&cid];
+        let war_at_the_gates = AdvancedAi::no_city_limit_war_at_the_gates(
+            g,
+            &AdvancedAi::no_city_limit_war_soldiers(g, pid),
+            city.pos,
+        );
+        let recently_attacked =
+            city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
+        if !wonder_queued && !host_refused_a_wonder_here && !war_at_the_gates && !recently_attacked
+        {
+            Self::wonder_for_the_engineer(g, pid, cid, need)
+        } else {
+            None
+        }
     }
 
     /// Production that turns an already-owned physical Great Person into a
@@ -408,47 +497,9 @@ impl BasicAi {
             {
                 continue;
             }
-            let wonder_engineer = need.kind == "engineer"
-                && matches!(
-                    need.individual.as_deref(),
-                    Some("imhotep" | "gustave_eiffel")
-                );
-            if wonder_engineer {
-                let wonder_queued = g
-                    .player_city_ids(pid)
-                    .into_iter()
-                    .any(|city| matches!(g.cities[&city].queue.first(), Some(Item::Wonder { .. })));
-                // A host refusal already says this city cannot start the
-                // activation-path wonder CIVVIS proposed. Trying a different
-                // speculative wonder in that same city merely walks the whole
-                // catalogue after each `build_no_plot`; leave the city to its
-                // ordinary production chooser until the host block expires or
-                // a different city can supply the path.
-                let host_refused_a_wonder_here = g
-                    .blocked_wonders
-                    .get(&cid)
-                    .is_some_and(|wonders| !wonders.is_empty());
-                let city = &g.cities[&cid];
-                // The war is asked of this city, not of the empire. "At war
-                // with any major" held a live seat's Imhotep for 71 turns and
-                // its Eiffel for 43, two charges each, while ten or more of
-                // its fifteen cities had no enemy soldier within nine tiles
-                // (`civvis-20261222T123730Z`, t106-t177).
-                let war_at_the_gates = AdvancedAi::no_city_limit_war_at_the_gates(
-                    g,
-                    &AdvancedAi::no_city_limit_war_soldiers(g, pid),
-                    city.pos,
-                );
-                let recently_attacked =
-                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
-                if !wonder_queued
-                    && !host_refused_a_wonder_here
-                    && !war_at_the_gates
-                    && !recently_attacked
-                {
-                    if let Some(wonder) = Self::wonder_for_the_engineer(g, pid, cid, need) {
-                        return Some(wonder);
-                    }
+            if Self::is_wonder_engineer(g, need) {
+                if let Some(wonder) = Self::live_wonder_engineer_item(g, pid, cid, need) {
+                    return Some(wonder);
                 }
                 continue;
             }
@@ -583,6 +634,34 @@ impl BasicAi {
             }
         }
 
+        // A waiting Wonder Engineer (Imhotep, Isidore of Miletus, Filippo
+        // Brunelleschi, Gustave Eiffel, Shah Jahan) can otherwise idle for
+        // dozens of turns when every city has an ordinary building or
+        // repeatable project queued. Pause a safe deferrable building or
+        // repeatable project (progress stays banked) rather than an active
+        // District, Unit, Wall, Wonder, or Repair.
+        let can_pause_for_wonder = match queued {
+            Some(Item::Building { building }) => !g.rules.is_wall(*building),
+            Some(Item::Project { project }) => g
+                .rules
+                .projects
+                .get(project)
+                .is_some_and(|spec| spec.repeatable),
+            _ => false,
+        };
+        if can_pause_for_wonder {
+            for need in &g.players[pid].live_great_person_activation_needs {
+                if !self.live_great_person_activation_path_allowed(g, need) {
+                    continue;
+                }
+                if Self::is_wonder_engineer(g, need) {
+                    if let Some(wonder) = Self::live_wonder_engineer_item(g, pid, cid, need) {
+                        return Some(wonder);
+                    }
+                }
+            }
+        }
+
         // A physical person can remain stranded while its required or default
         // district is missing: the city may be spending its only queue on a
         // Market, Granary, or repeatable project. That queue is safe to bank
@@ -594,14 +673,9 @@ impl BasicAi {
             if !self.live_great_person_activation_path_allowed(g, need) {
                 continue;
             }
-            if need.kind == "engineer"
-                && matches!(
-                    need.individual.as_deref(),
-                    Some("imhotep" | "gustave_eiffel")
-                )
-            {
-                // These named Engineers use the wonder path above; their
-                // default Industrial Zone is not an activation prerequisite.
+            if Self::is_wonder_engineer(g, need) {
+                // Wonder Engineers use the wonder path above; their default
+                // Industrial Zone is not an activation prerequisite.
                 continue;
             }
             let Some(family) = Self::live_great_person_district(need) else {
@@ -679,7 +753,7 @@ impl BasicAi {
                     let paid = g.players[pid]
                         .live_great_person_activation_needs
                         .iter()
-                        .map(|need| Self::engineer_wonder_production(g, need, &item))
+                        .map(|need| Self::engineer_wonder_production(g, pid, need, &item))
                         .fold(0.0, f64::max);
                     let per_turn = g.city_yields(city).production.max(0.1);
                     // Between two cities for one Wonder, the one that would
