@@ -53,11 +53,11 @@ use super::*;
 
 /// Maximum build time (in standard-speed turns) for directly training a
 /// Corps/Fleet so low-production frontier towns stay on fast single builds.
-const CORPS_MAX_STANDARD_TURNS: u32 = 18;
+const CORPS_MAX_STANDARD_TURNS: u32 = 24;
 
 /// Maximum build time (in standard-speed turns) for directly training an
 /// Army/Armada.
-const ARMY_MAX_STANDARD_TURNS: u32 = 24;
+const ARMY_MAX_STANDARD_TURNS: u32 = 32;
 
 impl AdvancedAi {
     /// Speed-invariant raw score for directly training a Corps/Army/Fleet/Armada
@@ -112,7 +112,7 @@ impl AdvancedAi {
         } else {
             2
         };
-        if self.victory_planning
+        if self.plays_planning_rules()
             && current >= desired.saturating_add(ceiling_buffer)
             && !threatened
             && !missing_siege
@@ -308,28 +308,48 @@ mod tests {
             .insert(crate::name!("oil"), 60.0);
         g.players[0].gold = 1_000.0;
         g.players[0].gold_per_turn = 120.0;
-        // Place an Encampment + Military Academy and give high city production.
+        // Place an Encampment + Military Academy and an Industrial Zone +
+        // Workshop + Factory + Coal Power Plant + Mines so the city produces
+        // real late-game industrial Production (~55-70/t) where Tanks take ~7t,
+        // Corps ~10t, and Armies ~15t.
         crate::game::install_test_district(&mut g, cap, "encampment");
+        crate::game::install_test_district(&mut g, cap, "industrial_zone");
+        g.players[0].techs.insert(crate::name!("apprenticeship"));
+        g.players[0].techs.insert(crate::name!("industrialization"));
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("coal"), 40.0);
+        let cap_pos = g.cities[&cap].pos;
+        for nbr in g.nbrs(cap_pos) {
+            if let Some(tile) = g.map.tiles.get_mut(&nbr) {
+                if tile.district.is_none() && !g.rules.terrains[tile.terrain].water {
+                    tile.owner_city = Some(cap);
+                    tile.hills = true;
+                    tile.improvement = Some(crate::name!("mine"));
+                    if !g.cities[&cap].owned_tiles.contains(&nbr) {
+                        g.cities.get_mut(&cap).unwrap().owned_tiles.push(nbr);
+                    }
+                }
+            }
+        }
         let city = g.cities.get_mut(&cap).unwrap();
-        city.pop = 4;
+        city.pop = 12;
         city.buildings.push(crate::name!("barracks"));
         city.buildings.push(crate::name!("armory"));
         city.buildings.push(crate::name!("military_academy"));
-        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
-            cap,
-            crate::rules::Yields {
-                production: 70.0,
-                ..Default::default()
-            },
-        );
-        // Give the rival a real army and open war so `force_gap > 0` — the
-        // actual combat buildup regime where stock `Item::Unit` gets full
+        city.buildings.push(crate::name!("workshop"));
+        city.buildings.push(crate::name!("factory"));
+        city.buildings.push(crate::name!("coal_power_plant"));
+        // Give the rival a real army, contact, and open war so `force_gap > 0` —
+        // the actual combat buildup regime where stock `Item::Unit` gets full
         // force_gap/role_gap/efficiency scoring and buries stock formations.
         let rival_cap = g.found_city_for(1, crate::hex::offset_to_axial(26, 12), None);
         let rival_pos = g.cities[&rival_cap].pos;
         for _ in 0..4 {
             g.spawn_unit("tank", 1, rival_pos);
         }
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
         g.at_war.insert((0, 1));
         g.board_written();
         (g, cap)
@@ -393,14 +413,11 @@ mod tests {
     #[test]
     fn threatened_slow_formation_yields_to_fast_single_defender() {
         let (mut g, cap) = academy_city_fixture();
-        // Cut production so single Tank takes ~8 turns and Army takes ~18 turns.
-        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
-            cap,
-            crate::rules::Yields {
-                production: 45.0,
-                ..Default::default()
-            },
-        );
+        // Strip industrial buildings so single Tank takes ~11t and Army ~24t.
+        let city = g.cities.get_mut(&cap).unwrap();
+        city.buildings
+            .retain(|b| !matches!(b.as_str(), "workshop" | "factory" | "coal_power_plant"));
+        g.board_written();
         let mut ai = AdvancedAi::new();
         ai.enable_train_discounted_formations();
         let mut plan = ai.assess(&g, 0);
