@@ -599,6 +599,11 @@ impl AdvancedAi {
         /// Online turns at peace takes the next safe queue; see
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
+        /// Opt-in gene `high-value-plot-purchases-join-gold-pass`: buy at most
+        /// one ultra-high-ROI plot per turn above reserve (first-copy Luxury,
+        /// Natural Wonder, missing Strategic deposit, or +4+ district site);
+        /// see `advanced/high_value_plot_purchases_join_gold_pass.rs`.
+        high_value_plot_purchases_join_gold_pass => enable_high_value_plot_purchases_join_gold_pass, disable_high_value_plot_purchases_join_gold_pass;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has

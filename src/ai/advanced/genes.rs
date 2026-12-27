@@ -4515,6 +4515,13 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
+    // `high-value-plot-purchases-join-gold-pass`: proactively buys at most one
+    // ultra-high-ROI ring-2/3 plot per turn above reserve (unowned first-copy
+    // Luxury for +4 Amenities, Natural Wonder, missing era-relevant Strategic
+    // deposit, or +4+ specialty district site) without stock's +200 Gold tax
+    // or empty-candidates gate. See
+    // `advanced/high_value_plot_purchases_join_gold_pass.rs`.
+    Gene { tag: "high-value-plot-purchases-join-gold-pass", field: "high_value_plot_purchases_join_gold_pass", kind: Kind::OptIn, enable: AdvancedAi::enable_high_value_plot_purchases_join_gold_pass, disable: AdvancedAi::disable_high_value_plot_purchases_join_gold_pass },
     // ---- append: l-o ------------------------------------------------
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
