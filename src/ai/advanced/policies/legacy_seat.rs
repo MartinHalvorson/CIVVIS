@@ -49,15 +49,16 @@ impl AdvancedAi {
         cards.push(legacy);
         cards.sort();
         cards.dedup();
-        deck.beside_the_legacy = self.worth_beside_the_deck(g, now, &cards);
+        let mut beside = self.worth_beside_the_deck(g, now, &cards);
         let planning = self.plays_planning_rules();
-        for (card, worth) in &mut deck.beside_the_legacy {
+        for (card, worth) in &mut beside {
             if Self::drives_the_victory(g, now, card)
                 || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
             {
                 *worth = f64::INFINITY;
             }
         }
+        deck.beside_the_legacy = beside;
     }
 
     /// Whether `card` is an active timed production, Builder-charge, or combat
