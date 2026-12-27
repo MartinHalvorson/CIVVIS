@@ -231,6 +231,83 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) {
 /// Skirmishers 23% then 17%).
 const LIVE_MIX: [f64; 3] = [0.12, 0.22, 0.66];
 
+/// EXPERIMENT ONLY (`CIVVIS_EXP_SHIPS`, a scale on the share): the share of a
+/// live rival's military units in our seat's sight that is a ship, by turn.
+const LIVE_SHIPS: [(u32, f64); 8] = [
+    (15, 0.0),
+    (25, 0.08),
+    (35, 0.08),
+    (45, 0.16),
+    (55, 0.18),
+    (65, 0.20),
+    (75, 0.28),
+    (85, 0.31),
+];
+
+fn exp_ships() -> f64 {
+    static ON: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("CIVVIS_EXP_SHIPS")
+            .ok()
+            .and_then(|scale| scale.parse().ok())
+            .unwrap_or(0.0)
+    })
+}
+
+fn live_ships(turn: u32) -> f64 {
+    let scale = exp_ships();
+    if scale <= 0.0 {
+        return 0.0;
+    }
+    let mut last = LIVE_SHIPS[0];
+    for point in LIVE_SHIPS {
+        if turn <= point.0 {
+            let span = f64::from((point.0 - last.0).max(1));
+            let along = f64::from(turn.saturating_sub(last.0)) / span;
+            return scale * (last.1 + (point.1 - last.1) * along.clamp(0.0, 1.0));
+        }
+        last = point;
+    }
+    scale * last.1
+}
+
+/// Siege, shooters, the front line and ships, as shares of a chair's fighters.
+fn shares(turn: u32) -> [f64; 4] {
+    let ships = live_ships(turn);
+    [
+        LIVE_MIX[0] * (1.0 - ships),
+        LIVE_MIX[1] * (1.0 - ships),
+        LIVE_MIX[2] * (1.0 - ships),
+        ships,
+    ]
+}
+
+fn kind_of(spec: &crate::rules::UnitSpec) -> usize {
+    if exp_ships() > 0.0 && spec.domain.as_deref() == Some("sea") {
+        3
+    } else {
+        part(spec)
+    }
+}
+
+fn ships_of(g: &Game, pid: usize, city: u32) -> Vec<Name> {
+    let mut picks: Vec<(Name, f64)> = g
+        .rules
+        .units
+        .iter()
+        .filter(|(_, spec)| {
+            spec.class == "military" && spec.domain.as_deref() == Some("sea") && spec.strength > 0.0
+        })
+        .map(|(name, spec)| (*name, spec.strength.max(spec.ranged_strength)))
+        .filter(|(name, _)| g.can_produce(pid, city, &Item::Unit { unit: *name }))
+        .collect();
+    picks.sort_by_shared(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then_with(|| a.0.as_str().cmp(b.0.as_str()))
+    });
+    picks.into_iter().map(|(name, _)| name).collect()
+}
+
 /// Which of [`LIVE_MIX`] a unit is.
 fn part(spec: &crate::rules::UnitSpec) -> usize {
     if spec.siege {
@@ -282,19 +359,20 @@ fn hold_the_mix_to(g: &mut Game, pid: usize, most: usize) -> bool {
             let spec = &g.rules.units[g.units.get(&uid)?.kind];
             let scout = spec.promotion_class == "recon";
             let best = spec.strength.max(spec.ranged_strength);
-            (spec.strength > 0.0).then_some((scout, part(spec), best, uid))
+            (spec.strength > 0.0).then_some((scout, kind_of(spec), best, uid))
         })
         .collect();
     let total = kept.len();
+    let shares = shares(g.turn);
     for _ in 0..total.saturating_sub(most) {
-        let mut counts = [0usize; 3];
+        let mut counts = [0usize; 4];
         for soldier in kept.iter().filter(|soldier| !soldier.0) {
             counts[soldier.1] += 1;
         }
         let fighters: usize = counts.iter().sum();
-        let over = |part: usize| counts[part] as f64 - LIVE_MIX[part] * fighters as f64;
+        let over = |part: usize| counts[part] as f64 - shares[part] * fighters as f64;
         // The front line on a tie: it is what the chair can train again.
-        let too_many = (0..3)
+        let too_many = (0..4)
             .filter(|&part| counts[part] > 0)
             .max_by(|&a, &b| over(a).total_cmp(&over(b)).then(a.cmp(&b)));
         let goes = kept
@@ -386,25 +464,35 @@ fn soldiers(g: &Game, pid: usize, city: u32, draw: f64, mix: bool) -> Vec<Name> 
         let wanted = [0, 1, 1, 2, 2][((draw * 5.0) as usize).min(4)];
         return soldiers_of(g, pid, city, wanted, false);
     }
-    let mut counts = [0usize; 3];
+    let mut counts = [0usize; 4];
     for uid in g.player_unit_ids(pid) {
         let Some(unit) = g.units.get(&uid) else {
             continue;
         };
         let spec = &g.rules.units[unit.kind];
         if spec.strength > 0.0 && spec.promotion_class != "recon" {
-            counts[part(spec)] += 1;
+            counts[kind_of(spec)] += 1;
         }
     }
     // With the one it is about to train.
     let fighters = (counts.iter().sum::<usize>() + 1) as f64;
-    let short = |part: usize| LIVE_MIX[part] * fighters - counts[part] as f64;
+    let shares = shares(g.turn);
+    let short = |part: usize| shares[part] * fighters - counts[part] as f64;
     // The front line on a tie.
-    let mut parts = [0usize, 1, 2];
+    let mut parts = vec![0usize, 1, 2];
+    if exp_ships() > 0.0 {
+        parts.push(3);
+    }
     parts.sort_by_shared(|&a, &b| short(b).total_cmp(&short(a)).then(b.cmp(&a)));
     parts
         .into_iter()
-        .map(|part| soldiers_of(g, pid, city, part, true))
+        .map(|part| {
+            if part == 3 {
+                ships_of(g, pid, city)
+            } else {
+                soldiers_of(g, pid, city, part, true)
+            }
+        })
         .find(|picks| !picks.is_empty())
         .unwrap_or_default()
 }

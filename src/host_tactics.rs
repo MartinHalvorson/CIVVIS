@@ -586,6 +586,20 @@ fn land_fighter(g: &Game, unit: &Unit) -> bool {
         && (spec.is_melee_capable() || spec.has_ranged_attack())
 }
 
+/// EXPERIMENT ONLY (`CIVVIS_EXP_SHIPS_FIGHT`): the gate governs a chair's ships as
+/// it governs its land fighters.
+fn exp_ships_fight() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_EXP_SHIPS_FIGHT").is_ok_and(|on| on == "1"))
+}
+
+fn ship(g: &Game, unit: &Unit) -> bool {
+    let spec = &g.rules.units[unit.kind];
+    spec.class == "military"
+        && spec.domain.as_deref() == Some("sea")
+        && (spec.is_melee_capable() || spec.has_ranged_attack())
+}
+
 fn host_class(g: &Game, unit: &Unit) -> HostClass {
     let spec = &g.rules.units[unit.kind];
     if spec.siege {
@@ -1195,7 +1209,7 @@ fn govern(
     let mut ours: Vec<u32> = g
         .player_unit_ids(pid)
         .into_iter()
-        .filter(|uid| land_fighter(g, &g.units[uid]))
+        .filter(|uid| land_fighter(g, &g.units[uid]) || (exp_ships_fight() && ship(g, &g.units[uid])))
         .collect();
     ours.sort_by_key_shared(|uid| (!shooter(g, &g.units[uid]), *uid));
     let strikers = assault(g, pid, host, &ours, &victim_plots, *share, counts);
