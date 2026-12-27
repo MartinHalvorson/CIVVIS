@@ -10848,6 +10848,15 @@ number, and 53% did.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
 
+## A fraction above a Loyalty step does not count (2026-12-26)
+
+`LoyaltyLevels` runs from whole number to whole number: 0 to 25, 26 to 50, 51 to 75, 76 to
+100. A city's Loyalty has a fraction, and the library drops it before it looks for the row
+(`2cf144`, for yields and growth alike). In 300 logged games a city of ours stood a fraction
+above a step 126 times (13, 22 and 91 above 25, 50 and 75), and it paid for the lower level
+every time. CIVVIS had it a level higher: at 75.4 it lost nothing where the game takes a
+quarter of the yields other than Food, and of the growth.
+
 ## Who gets a city whose Loyalty is gone (2026-12-26)
 
 Item 28 of issue #10766, read in `GameCore_XP2.dll`. No logged game settles it.

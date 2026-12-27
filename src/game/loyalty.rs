@@ -164,6 +164,18 @@ pub(super) fn pressure_balance(domestic: f64, foreign: f64) -> f64 {
     }
 }
 
+/// The row of `LoyaltyLevels` a city is on, 0 for Unrest to 3 for Loyal. The rows run
+/// from whole number to whole number (76 to 100), and the game drops the fraction first
+/// (`2cf144` in the installed library): 75.9 is still Wavering.
+fn loyalty_level(loyalty: f64) -> usize {
+    match loyalty.floor() as i64 {
+        ..=25 => 0,
+        26..=50 => 1,
+        51..=75 => 2,
+        _ => 3,
+    }
+}
+
 impl Game {
     pub(super) fn ensure_free_city_player(&mut self) -> usize {
         if let Some(player) = self.players.iter().find(|player| player.is_free_city) {
@@ -245,41 +257,17 @@ impl Game {
     /// table the game actually runs on. The table wins; do not "fix" this
     /// back from the prose.
     pub(super) fn loyalty_yield_mult(loyalty: f64) -> f64 {
-        if loyalty > 75.0 {
-            1.0
-        } else if loyalty > 50.0 {
-            0.75
-        } else if loyalty > 25.0 {
-            0.50
-        } else {
-            0.0
-        }
+        [0.0, 0.50, 0.75, 1.0][loyalty_level(loyalty)]
     }
 
     /// `LoyaltyLevels.GrowthChange` is the multiplier outright: Loyal 1.0,
     /// Wavering 0.75, Disloyal 0.25, Unrest 0.0.
     pub(super) fn loyalty_growth_mult(loyalty: f64) -> f64 {
-        if loyalty > 75.0 {
-            1.0
-        } else if loyalty > 50.0 {
-            0.75
-        } else if loyalty > 25.0 {
-            0.25
-        } else {
-            0.0
-        }
+        [0.0, 0.25, 0.75, 1.0][loyalty_level(loyalty)]
     }
 
     pub fn loyalty_state(loyalty: f64) -> &'static str {
-        if loyalty > 75.0 {
-            "loyal"
-        } else if loyalty > 50.0 {
-            "wavering"
-        } else if loyalty > 25.0 {
-            "disloyal"
-        } else {
-            "unrest"
-        }
+        ["unrest", "disloyal", "wavering", "loyal"][loyalty_level(loyalty)]
     }
 
     /// Calculate one city's complete per-turn Loyalty change. Keeping this
