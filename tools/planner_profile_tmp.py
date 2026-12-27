@@ -6,6 +6,7 @@ import collections, gzip, json, multiprocessing, os, re, struct, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from carry_out_tmp import Carried
 OUT = ROOT / 'target/profile'
 REPORT = ROOT / 'workshop-reports'
 TURNS = (40, 70, 100, 140, 180, 220)
@@ -34,7 +35,7 @@ def unread():
     return set(kinds)
 
 
-def frames(path, plan, dropped):
+def frames(path, plan, dropped, own):
     pending = bytearray()
     last, seat = None, 0
     for line in gzip.open(path, 'rb'):
@@ -43,7 +44,8 @@ def frames(path, plan, dropped):
             kind = re.search(rb'"kind": ?"(\w+)"', line)
             if kind and kind[1].decode() in dropped:
                 continue
-        pending += line
+        if not state:
+            pending += line
         if b'"seat"' in line and not state:
             row = json.loads(line)
             if row.get('kind') == 'seat':
@@ -54,6 +56,7 @@ def frames(path, plan, dropped):
         stamp = (row['turn'], row.get('frame', 0))
         if stamp == last:
             continue
+        pending += json.dumps(own.state(row), separators=(',', ':')).encode() + b'\n'
         if last and stamp < last:
             return
         last = stamp
@@ -92,8 +95,13 @@ def prepare(wasm, path, plan, dropped):
         p.stdin.write(struct.pack('<I', len(req)) + req); p.stdin.flush()
         n, t = struct.unpack('<Id', p.stdout.read(12))
         return p.stdout.read(n), t / 1e6
-    made = {}
-    for head, request in frames(path, plan, dropped):
+    made, own = {}, Carried()
+    def orders(text):
+        for line in text.decode().split('\n')[1:]:
+            if line:
+                kind, subject, verb, *_ = line.split('\t')
+                yield dict(kind=kind, subject=subject or None, verb=verb or None)
+    for head, request in frames(path, plan, dropped, own):
         turn = head['turn']
         if turn > max(TURNS): break
         if turn in TURNS and turn not in made:
@@ -101,6 +109,7 @@ def prepare(wasm, path, plan, dropped):
             n, = struct.unpack('<I', p.stdout.read(4))
             made[turn] = (p.stdout.read(n), [])
         answer, ms = ask(request)
+        own.answered(list(orders(answer)))
         if turn in made: made[turn][1].append((request, answer, ms))
     p.stdin.close(); p.wait()
     return made
