@@ -1,5 +1,5 @@
-//! Experiment only, never merged: plays a few games with the far refuge rule, with and without
-//! ships that look for far ground, and prints what its Settlers did. It fails on purpose, so that
+//! Experiment only, never merged: plays a few games with the far refuge rule, at two prices of a
+//! raider on the way, and prints what its Settlers did. It fails on purpose, so that
 //! the runner shows the notes.
 
 use std::process::{Command, Stdio};
@@ -13,14 +13,13 @@ const GAMES: &str =
 
 #[test]
 fn far_refuge_settlers_are_watched() {
-    let arms = [("alone", ""), ("ship", "--far-scout 2")];
+    let arms = [("raider2", "2"), ("raider1", "1")];
     let playing: Vec<_> = arms
         .iter()
         .map(|(arm, more)| {
             let out = std::env::temp_dir().join(format!("far_refuge_{arm}.jsonl"));
             let child = Command::new(env!("CARGO_BIN_EXE_gene_screen"))
                 .args(GAMES.split_whitespace())
-                .args(more.split_whitespace())
                 .args([
                     "--live-genome",
                     concat!(
@@ -31,6 +30,7 @@ fn far_refuge_settlers_are_watched() {
                 .arg("--out")
                 .arg(&out)
                 .env("REFUGE", "1")
+                .env("REFUGE_RAIDER", more)
                 .stderr(Stdio::piped())
                 .stdout(Stdio::null())
                 .spawn()
