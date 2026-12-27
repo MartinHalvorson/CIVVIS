@@ -97,6 +97,9 @@ mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
+/// `liberation-and-disposition-price-suzerains`: see
+/// `advanced/liberation_and_disposition_price_suzerains.rs`.
+mod liberation_and_disposition_price_suzerains;
 /// `production-first`: grow Production through the early and middle game, then
 /// turn it on a victory. See `advanced/production_first.rs`.
 mod production_first;
@@ -6809,6 +6812,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `liberation-and-disposition-price-suzerains`: price City-State
+    /// liberation, RestoreCity, and asking-city refusals from live Suzerain
+    /// and Loyalty payoffs. See
+    /// `advanced/liberation_and_disposition_price_suzerains.rs`. Off by default.
+    liberation_and_disposition_price_suzerains: bool,
     /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     /// purchases while a standing land combat unit has a legal, resource-ready
     /// upgrade within four turns of income, and run city-lifting upgrades
@@ -11854,6 +11862,7 @@ impl AdvancedAi {
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            liberation_and_disposition_price_suzerains: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -23576,6 +23585,7 @@ impl AdvancedAi {
                 .filter(|action| match action {
                     Action::KeepCity { .. } | Action::RazeCity { .. } => true,
                     Action::LiberateCity { city } => g.league_allows_liberation(pid, *city),
+                    Action::RestoreCity { .. } if self.disposition_admits_restore() => true,
                     _ => false,
                 })
                 .collect();
@@ -23645,6 +23655,7 @@ impl AdvancedAi {
                 break;
             }
         }
+        self.resolve_asking_cities_with_loyalty(g, pid);
     }
 
     /// The journal's word for a city disposition.
@@ -23980,6 +23991,8 @@ impl AdvancedAi {
             GrandStrategy::Expansion => after.player_city_ids(pid).len() as f64 * 20.0,
             GrandStrategy::Recovery => after.player_city_ids(pid).len() as f64 * 12.0,
         };
+
+        value += self.disposition_suzerain_and_loyalty_bonus(before, pid, strategy, action);
 
         let city_id = match action {
             Action::KeepCity { city }
