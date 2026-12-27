@@ -153,10 +153,13 @@ impl Game {
             self.spy_runs(spy, crate::name!("city_center"), prize);
         }
         // Whoever was called home in the meantime has nothing to choose any more.
-        if self.is_human_seat(pid) {
-            self.players[pid]
-                .counters
-                .retain(|key, _| !key.starts_with("spy_on_the_run:"));
+        let counters = &mut self.players[pid].counters;
+        let left: Vec<String> = (counters.keys())
+            .filter(|key| key.starts_with("spy_on_the_run:"))
+            .cloned()
+            .collect();
+        for key in left {
+            counters.remove(&key);
         }
     }
 
