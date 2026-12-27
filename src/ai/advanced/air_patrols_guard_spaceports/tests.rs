@@ -4,8 +4,8 @@ fn spaceport_air_board() -> (Game, u32, u32) {
     let mut g = Game::new_full(2, 24, 16, 9011, 200, 0, false);
     g.players[0].civ = "Rome".into();
     g.players[1].civ = "Greece".into();
-    let cap = g.found_city_for(0, (3, 3), Some("Rome"));
-    let pad_city = g.found_city_for(0, (9, 3), Some("Ostia"));
+    let cap = g.found_city_for(0, (3, 3), Some("Rome".into()));
+    let pad_city = g.found_city_for(0, (9, 3), Some("Ostia".into()));
     g.cities
         .get_mut(&pad_city)
         .unwrap()
