@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `every-plaza-seats-the-ministry` | off (unmeasured) | Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry is the second Plaza building on every lane while the Diplomatic victory is open. | 1 \| 1 |
+| `feudalism-builder-wave-slots-charges` | off (unmeasured) | Opt-in gene `feudalism-builder-wave-slots-charges`; see `advanced/competitive_economy.rs`. | 1 \| 1 |
 | `racer-wastes-no-late-ballot` | off (unmeasured) | Opt-in gene `racer-wastes-no-late-ballot`: near the Diplomatic Victory a racing seat votes against itself only from 19 points; see `CivvisRacerBraces` in `CivvisControlAgent.lua` and `advanced/diplomacy/live_world_leader.rs`. | 1 \| 1 |
 | `vanguard-holds-the-opening` | off (unmeasured) | Opt-in gene `vanguard-holds-the-opening` counts ready soldiers already within two tiles of an unwalled campaign objective. | 1 \| 1 |
 

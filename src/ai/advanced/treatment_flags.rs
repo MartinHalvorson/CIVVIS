@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `feudalism-builder-wave-slots-charges`; see
+        /// `advanced/competitive_economy.rs`.
+        feudalism_builder_wave_slots_charges => enable_feudalism_builder_wave_slots_charges, disable_feudalism_builder_wave_slots_charges;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
