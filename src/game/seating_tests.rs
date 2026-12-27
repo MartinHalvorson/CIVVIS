@@ -239,7 +239,7 @@ fn a_picked_leader_plays_by_his_or_her_own_rules() {
     let found = |game: &mut Game| {
         let site = game.map.tiles.values();
         let site = site.filter(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile));
-        let site = site.map(|tile| tile.pos).last().unwrap();
+        let site = site.map(|tile| tile.pos).next_back().unwrap();
         let city = game.place_city(0, site, None);
         game.cities[&city].name.clone()
     };
