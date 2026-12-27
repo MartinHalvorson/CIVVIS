@@ -348,6 +348,108 @@ impl AdvancedAi {
         !protected && Self::culture_theater_may_defer(g, pid, cid, head, at_major_war)
     }
 
+    /// Whether `item` at the head of `cid` is an active last-step Science-road
+    /// Eureka build that earlier production claims (`claim_campus_building`,
+    /// `claim_bound_granaries`) should let finish instead of evicting on the
+    /// next frame.
+    ///
+    /// Live Game 3 (`p1` Timbuktu, t116–118): `claim_science_road_builds`
+    /// queued a 3-turn Archer for Machinery's Eureka (`64` Science saved), and
+    /// `claim_campus_building` immediately displaced it on the next frame for
+    /// an 18-turn University, ping-ponging with `near-done-work-finishes` until
+    /// Machinery finished unboosted.
+    ///
+    /// Exact no-op on `AdvancedAi::legacy()` and frozen rival chairs.
+    pub(super) fn science_road_build_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if self.rival_rules_frozen {
+            return false;
+        }
+        let ext = self.plays_planning_rules();
+        if !self.science_road_builds_active(g, pid)
+            && !(ext && self.science_road_builds_lane_ok(g, pid, Some(plan)))
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || !g.can_produce(pid, cid, item)
+        {
+            return false;
+        }
+        let horizon = g.standard_duration(SCIENCE_ROAD_HORIZON) as f64;
+        let wants = self.science_road_build_shortfall(g, pid, ext, |trigger| {
+            trigger.starts_with("building:") || trigger.starts_with("units_of:")
+        });
+        let cost =
+            (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0);
+        let turns = g
+            .host_production_turns(cid, item)
+            .unwrap_or_else(|| cost / g.city_yields(cid).production.max(0.5))
+            .ceil()
+            .max(1.0);
+        if turns > horizon {
+            return false;
+        }
+        for (tech, trigger, short) in wants {
+            if short != 1 {
+                continue;
+            }
+            let matches_item = if let Some(building) = trigger.strip_prefix("building:") {
+                matches!(item, Item::Building { building: other }
+                    if g.building_is_family(*other, Name::new(building)))
+            } else if let Some(unit) = trigger.strip_prefix("units_of:") {
+                matches!(item, Item::Unit { unit: other } if other.as_str() == unit)
+            } else {
+                false
+            };
+            if !matches_item {
+                continue;
+            }
+            let value = Self::boost_frac(g, tech.as_str(), true) * g.tech_cost(tech.as_str());
+            if cost > value {
+                continue;
+            }
+            let deadline = if g.players[pid].research.as_deref() == Some(tech.as_str()) {
+                Self::science_road_finish_turns(g, pid, tech.as_str())
+            } else {
+                f64::INFINITY
+            };
+            if turns >= deadline {
+                continue;
+            }
+            // Protect only the first city (lowest id) currently building this
+            // Eureka step so multiple cities cannot all lock on the same step.
+            let earlier_city_building = g.player_city_ids(pid).into_iter().any(|other_cid| {
+                other_cid < cid
+                    && g.cities[&other_cid]
+                        .queue
+                        .iter()
+                        .any(|queued| match (item, queued) {
+                            (Item::Building { building }, Item::Building { building: other }) => {
+                                g.building_is_family(*other, *building)
+                            }
+                            (Item::Unit { unit }, Item::Unit { unit: other }) => other == unit,
+                            _ => false,
+                        })
+            });
+            if !earlier_city_building {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Part 2: a near road technology one building or unit short claims the
     /// fastest city's. Exact no-op with the gene off on the legacy controller.
     pub(super) fn claim_science_road_builds(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {

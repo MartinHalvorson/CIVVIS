@@ -11681,8 +11681,7 @@ fn headless_naturalist_routes_to_and_establishes_a_complete_park() {
         .all(|position| { g.map.tiles[position].improvement.as_deref() == Some("national_park") }));
 }
 
-#[test]
-fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
+fn engineer_construction_site() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(1, 20, 14, 36_001, 80, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -11698,6 +11697,12 @@ fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
         .copied()
         .find(|position| *position != center && game.unit_ids_at(*position).is_empty())
         .unwrap();
+    (game, city, center, site)
+}
+
+#[test]
+fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
+    let (mut game, city, center, site) = engineer_construction_site();
     let center_edge = game.map.direction_to(site, center).unwrap();
     {
         let tile = game.map.tiles.get_mut(&site).unwrap();
@@ -11733,6 +11738,42 @@ fn headless_military_engineer_routes_to_and_accelerates_an_aqueduct() {
     );
     assert_eq!(game.units[&engineer].charges, 1);
     assert_eq!(game.units[&engineer].moves_left, 0.0);
+}
+
+#[test]
+fn military_engineer_does_not_spend_a_charge_repairing_finished_work() {
+    let (mut game, city, center, site) = engineer_construction_site();
+    let engineer = game.spawn_test_unit("military_engineer", 0, site);
+    let action = Action::ContributeDistrict {
+        unit: engineer,
+        city,
+    };
+    let charges = game.units[&engineer].charges;
+
+    // Berlin's turn 180 replay showed an Aqueduct at the head of the queue
+    // with the same completed, pillaged Aqueduct under the Engineer.
+    let district = crate::name!("aqueduct");
+    let local = game.cities.get_mut(&city).unwrap();
+    local.queue = vec![Item::District {
+        district,
+        pos: site,
+    }];
+    local.districts.insert(district, site);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(district);
+    tile.pillaged = true;
+    assert_eq!(game.district_contribution_target(0, city), None);
+    assert!(game.apply(0, &action).is_err());
+    assert_eq!(game.units[&engineer].charges, charges);
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    assert_eq!(game.district_contribution_target(0, city), None);
+
+    let building = crate::name!("flood_barrier");
+    let local = game.cities.get_mut(&city).unwrap();
+    local.queue = vec![Item::Building { building }];
+    assert_eq!(game.district_contribution_target(0, city), Some(center));
+    game.cities.get_mut(&city).unwrap().buildings.push(building);
+    assert_eq!(game.district_contribution_target(0, city), None);
 }
 
 #[test]
