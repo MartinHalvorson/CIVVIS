@@ -362,7 +362,28 @@ fn factory_claim_skips_paused_district_finish_and_keeps_frozen_parity() {
     ai.claim_factory(&mut probe, 0, &plan);
     let first = factory_heads(&probe, &ranked)[0];
 
+    game.players[0].civ = "Rome".into();
     game.cities.get_mut(&first).unwrap().pop = 10;
+    let center = game.cities[&first].pos;
+    let clear_pos = game.cities[&first]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&pos| {
+            pos != center
+                && game.map.tiles[&pos].district.is_none()
+                && game.map.tiles[&pos].wonder.is_none()
+        })
+        .expect("fixture: owned tile free for a Commercial Hub foundation");
+    {
+        let tile = game.map.tiles.get_mut(&clear_pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    game.board_written();
     let site = game
         .district_sites(first, crate::name!("commercial_hub"))
         .into_iter()
