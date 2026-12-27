@@ -1217,6 +1217,11 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `train-discounted-formations`: price directly trained
+        /// Corps, Armies, Fleets, and Armadas in Military Academy / Ikanda /
+        /// Seaport cities by their Civ VI combat edge and 25% discount; see
+        /// `advanced/train_discounted_formations.rs`.
+        train_discounted_formations => enable_train_discounted_formations, disable_train_discounted_formations;
     }
 
     toggles! {
