@@ -310,7 +310,7 @@ impl Game {
         })
     }
 
-    pub(super) fn enemy_air_strike_target_at(&self, pid: usize, pos: Pos) -> bool {
+    pub(super) fn enemy_air_strike_target_at(&self, pid: usize, uid: u32, pos: Pos) -> bool {
         if self.enemy_combat_target_at(pid, pos) {
             return true;
         }
@@ -327,6 +327,10 @@ impl Game {
                 && self.rules.units[unit.kind].class == "support"
         }) {
             return true;
+        }
+        // A patrol alone is a target for a fighter, and never for a bomber.
+        if !self.strikes_patrols(&self.units[&uid]) {
+            return false;
         }
         let patrols = self.air_patrols();
         !patrols.is_empty()
@@ -486,7 +490,7 @@ impl Game {
                 self.tile_defense_bonus(target)
             }
             + self.vs_bonus(defender, shooter.owner);
-        effective_strength(def_base, defender.hp)
+        strength_in_a_blow(def_base, defender.hp)
     }
 
     /// A ranged target must be in current shared vision, and a stealthed unit
@@ -3127,36 +3131,25 @@ impl Game {
         }
     }
 
+    /// The Anti-Air Strength a unit brings to a fight by itself. A soldier has all
+    /// that adds to its Combat Strength, but nothing from its ground, its works or
+    /// its formation, whose tiers add a flat 7 here.
     pub(super) fn unit_anti_air_strength(&self, unit: &Unit) -> f64 {
-        self.anti_air_guns(unit)
-            + self.unpaid_fuel_strength(unit)
-            + if self.rules.units[unit.kind].class == "military" {
-                // Intercepting an incoming strike is defending.
-                self.government_combat_bonus(unit, false)
-                    + self.congress_military_strength_bonus(unit)
-            } else {
-                0.0
-            }
+        let spec = &self.rules.units[unit.kind];
+        let guns = self.anti_air_guns(unit);
+        if spec.class != "military" {
+            return guns + self.unpaid_fuel_strength(unit);
+        }
+        guns + self.unit_strength(unit, true)
+            - spec.strength.max(1.0)
+            - self.unit_formation_bonus(unit)
+            - self.rules.parameters.fortification(unit.fortify_turns)
+            - self.gdr_armor_bonus(unit)
     }
 
     /// Anti-Air Strength itself, before what a unit has of its player.
     pub(super) fn anti_air_guns(&self, unit: &Unit) -> f64 {
         let spec = &self.rules.units[unit.kind];
-        let governor = if spec.class == "support" {
-            self.map.tiles[&unit.pos]
-                .owner_city
-                .filter(|city_id| {
-                    self.cities
-                        .get(city_id)
-                        .is_some_and(|city| city.owner == unit.owner)
-                })
-                .map(|city_id| {
-                    self.governor_effect(unit.owner, city_id, crate::name!("air_defense"))
-                })
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
         // Since the Maya & Gran Colombia update, both formation tiers add a
         // flat +7 Anti-Air Strength rather than their +10/+17 combat bonus.
         spec.anti_air_strength
@@ -3170,7 +3163,6 @@ impl Game {
             } else {
                 0.0
             }
-            + governor
     }
 
     pub(super) fn air_matchup_bonus(&self, unit: &Unit, opponent: &Unit) -> f64 {
@@ -3182,41 +3174,6 @@ impl Game {
             "air_bomber" => self.promotion_effect(unit, crate::name!("vs_air_bomber")),
             _ => 0.0,
         }
-    }
-
-    /// Strongest single interception layer at a target. Kept as a read-only
-    /// diagnostic for rules tests and combat previews; mission resolution
-    /// below can apply both the non-air and fighter layers independently.
-    #[cfg(test)]
-    pub(super) fn air_interception_strength(&self, attacker: &Unit, target: Pos) -> f64 {
-        self.units
-            .values()
-            .filter(|unit| {
-                unit.owner != attacker.owner && self.is_at_war(attacker.owner, unit.owner)
-            })
-            .filter_map(|unit| {
-                let spec = &self.rules.units[unit.kind];
-                if spec.domain.as_deref() == Some("air")
-                    && spec.promotion_class == "air_fighter"
-                    && unit.air_patrol
-                    && unit
-                        .air_patrol_pos
-                        .is_some_and(|patrol| self.wdist(patrol, target) <= 1)
-                {
-                    Some(
-                        self.air_fight_strength(unit, target)
-                            + self.air_matchup_bonus(unit, attacker),
-                    )
-                } else if spec.domain.as_deref() != Some("air")
-                    && spec.anti_air_strength > 0.0
-                    && self.wdist(unit.pos, target) <= spec.anti_air_range.max(1)
-                {
-                    Some(self.unit_anti_air_strength(unit))
-                } else {
-                    None
-                }
-            })
-            .fold(0.0, f64::max)
     }
 
     pub(super) fn priority_damage_support(&mut self, pid: usize, uid: u32, defender_id: u32) {
@@ -3272,25 +3229,10 @@ impl Game {
         };
 
         if air {
-            let (destroyed, fighter_engaged) = self.resolve_air_interceptions(uid, target);
-            if destroyed {
-                return Ok(());
-            }
-            if fighter_engaged {
-                self.consume_unit_attack(uid);
-                if let Some(aircraft) = self.units.get_mut(&uid) {
-                    aircraft.air_patrol = false;
-                    aircraft.air_patrol_pos = None;
-                }
-                return Ok(());
-            }
-        }
-        self.priority_damage_support(pid, uid, defender_id);
-        self.consume_unit_attack(uid);
-        if air {
-            let aircraft = self.units.get_mut(&uid).unwrap();
-            aircraft.air_patrol = false;
-            aircraft.air_patrol_pos = None;
+            self.do_priority_air_strike(pid, uid, defender_id, target);
+        } else {
+            self.priority_damage_support(pid, uid, defender_id);
+            self.consume_unit_attack(uid);
         }
         Ok(())
     }
@@ -4080,6 +4022,7 @@ impl Game {
                 .promotions_taken
                 .insert(Name::new(promotion));
         }
+        let fights = self.can_fight(&self.units[&uid]);
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;
@@ -4098,7 +4041,11 @@ impl Game {
                     unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
                 }
             }
-            unit.hp = (unit.hp + 50).min(100);
+            // `EXPERIENCE_PROMOTE_HEALED`: not for an Apostle or a Rock Band, which
+            // have no Strength to fight a soldier with.
+            if fights {
+                unit.hp = (unit.hp + 50).min(100);
+            }
             if !promotion_keeps_moves {
                 unit.moves_left = 0.0;
                 unit.attacks_left = 0;
@@ -4417,23 +4364,15 @@ impl Game {
         if self.peaceful_foreign_unit_at(pid, target) {
             return Err("a unit we are at peace with stands there".into());
         }
+        let military = self.units_at(target).into_iter().filter(|id| {
+            let unit = &self.units[id];
+            unit.owner != pid
+                && self.is_at_war(pid, unit.owner)
+                && self.rules.units[unit.kind].class == "military"
+                && self.unit_currently_visible_to(*id, pid)
+        });
         let defender_id = self
-            .units_at(target)
-            .into_iter()
-            .filter(|id| {
-                let unit = &self.units[id];
-                unit.owner != pid
-                    && self.is_at_war(pid, unit.owner)
-                    && self.rules.units[unit.kind].class == "military"
-                    && self.unit_currently_visible_to(*id, pid)
-            })
-            .max_by(|a, b| {
-                let a_strength =
-                    effective_strength(self.unit_strength(&self.units[a], true), self.units[a].hp);
-                let b_strength =
-                    effective_strength(self.unit_strength(&self.units[b], true), self.units[b].hp);
-                a_strength.partial_cmp(&b_strength).unwrap()
-            })
+            .who_is_struck(military)
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
@@ -4452,7 +4391,7 @@ impl Game {
         self.record_emergency_combat(pid, defender.owner, defender_dead);
         self.leave_a_battle(target, pid, defender.owner, defender_dead);
         if !defender_dead {
-            self.award_district_fire_xp(defender_id);
+            self.award_district_fire_xp(defender_id, pid);
         } else {
             self.record_kill(pid, None, &defender);
             let owner = self.units[&defender_id].owner;
