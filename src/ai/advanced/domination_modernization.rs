@@ -27,21 +27,32 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        let all_lanes = self.all_lanes_return_obsolete_units_to_upgrade;
+        if (!all_lanes && self.active_victory_target(g) != Some(VictoryTarget::Domination))
             || plan.threatened_city.is_some()
             || self.guard_is_bound_to_any_settler(uid)
-            || !(plan.target_player.is_some_and(|target| {
-                g.players.get(target).is_some_and(|p| {
-                    p.alive
-                        && p.is_major()
-                        && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
-                })
-            }) || g
-                .players
-                .iter()
-                .enumerate()
-                .any(|(target, p)| p.alive && p.is_major() && g.is_at_war(pid, target)))
         {
+            return None;
+        }
+        let own_power = g.military_power(pid).max(1.0);
+        let has_war_or_pressure = plan.target_player.is_some_and(|target| {
+            g.players.get(target).is_some_and(|p| {
+                p.alive
+                    && p.is_major()
+                    && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
+            })
+        }) || g.players.iter().enumerate().any(|(target, p)| {
+            target != pid
+                && p.alive
+                && p.is_major()
+                && (g.is_at_war(pid, target)
+                    || (all_lanes
+                        && g.has_met(pid, target)
+                        && !g.are_friends(pid, target)
+                        && !g.are_allied(pid, target)
+                        && g.military_power(target) >= 1.25 * own_power))
+        });
+        if !has_war_or_pressure {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -453,9 +464,16 @@ impl AdvancedAi {
             // civic completes, so require an immediate affordable wave whose
             // discount clearly pays for the slot.
             let affordable_now = gold >= cheapest + floor;
-            let strong_wave = offers.len() >= 2
-                && affordable_now
-                && (total_gold_saving >= 100.0 || total_res_saving >= 10.0);
+            let strong_wave = if self.all_lanes_return_obsolete_units_to_upgrade {
+                affordable_now
+                    && ((offers.len() >= 2
+                        && (total_gold_saving >= 50.0 || total_res_saving >= 10.0))
+                        || total_gold_saving >= 65.0)
+            } else {
+                offers.len() >= 2
+                    && affordable_now
+                    && (total_gold_saving >= 100.0 || total_res_saving >= 10.0)
+            };
             strong_wave.then_some(card)
         }
     }
