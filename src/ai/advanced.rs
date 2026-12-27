@@ -7513,8 +7513,6 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
-    /// This seat among `table_seats`.
-    place_at_the_table: usize,
     /// `racer-names-the-likely-winner`: a racing seat that cannot win World
     /// Leader casts its free vote for the rival with the most points. Live
     /// only, like `racer_spends_its_idle_favor`. See
@@ -7539,6 +7537,8 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// This seat among `table_seats`.
+    place_at_the_table: usize,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -8988,9 +8988,6 @@ pub struct AdvancedAi {
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
     table_has_one_faith: bool,
-    /// The computer seats of a table we dealt ourselves, in their order. See
-    /// `advanced/a_race_each.rs`.
-    table_seats: Vec<TableSeat>,
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
     /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
@@ -9005,6 +9002,9 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
+    /// The computer seats of a table we dealt ourselves, in their order. See
+    /// `advanced/a_race_each.rs`.
+    table_seats: Vec<TableSeat>,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
