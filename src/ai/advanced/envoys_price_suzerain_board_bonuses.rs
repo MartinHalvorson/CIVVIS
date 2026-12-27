@@ -451,8 +451,7 @@ impl AdvancedAi {
                         .iter()
                         .filter(|r| r.owner == pid && r.ends > g.turn)
                         .count()
-                        .max(1)
-                        .min(6) as f64;
+                        .clamp(1, 6) as f64;
                     routes * 36.0
                 } else {
                     20.0
