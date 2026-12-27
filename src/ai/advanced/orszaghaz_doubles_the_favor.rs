@@ -267,8 +267,8 @@ mod tests {
         let plan = wonder_plan(GrandStrategy::Science, g.turn);
 
         // Clear any starting first-meet envoys so counts are exact.
-        for p in &mut g.players {
-            p.envoys.clear();
+        for idx in 0..g.players.len() {
+            g.players[idx].envoys.clear();
         }
         // One Suzerainty is below the threshold.
         g.players[0].envoys.retain(|(cs, _)| *cs != minors[0]);
