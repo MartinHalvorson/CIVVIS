@@ -149,7 +149,8 @@ impl AdvancedAi {
             Item::Wonder { .. }
             | Item::Project { .. }
             | Item::Repair { .. }
-            | Item::Formation { .. } => false,
+            | Item::Formation { .. }
+            | Item::Product { .. } => false,
             Item::Unit { unit } => {
                 !matches!(
                     unit.as_str(),
