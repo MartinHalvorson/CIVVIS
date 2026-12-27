@@ -259,6 +259,12 @@ pub(crate) fn translate_with_pos(
         Action::PatronizeGreatPerson { kind, .. } => {
             seat("gp_patronize", civ6_great_person_class(kind))
         }
+        // The mod passes on nobody but the person named.
+        Action::PassGreatPerson { kind } => {
+            let offers = state.great_person_offers.as_ref()?;
+            let offer = offers.get(&civ6_great_person_class(kind))?;
+            seat("gp_pass", offer.individual.clone()?)
+        }
         Action::AppointGovernor { governor, city } => {
             let governor = mirror::civ6_governor_name(governor.as_str())?;
             let (city, owner) = host_city_target(mirror_state, state, *city)?;

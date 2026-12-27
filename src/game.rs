@@ -9589,8 +9589,17 @@ pub struct Player {
     pub envoys_free: i64,
     #[serde(default)]
     pub gpp: BTreeMap<String, f64>, // great person points by type
+    /// Those of them that projects have brought since the turn's own were counted.
+    #[serde(default)]
+    pub project_points: BTreeMap<String, f64>,
     #[serde(default)]
     pub gp_claimed: CowMap<String, i64>,
+    /// Named Great People this player has passed on, for good.
+    #[serde(default)]
+    pub great_people_passed: BTreeSet<String>,
+    /// Named Great People who wait for this player's answer since another passed.
+    #[serde(default)]
+    pub great_people_held: BTreeSet<String>,
     /// IDs of named Great People recruited from the global market.
     #[serde(default)]
     pub great_people: Vec<String>,
@@ -9898,6 +9907,9 @@ impl Player {
             envoys_free: 0,
             gpp: BTreeMap::new(),
             gp_claimed: CowMap::new(),
+            project_points: BTreeMap::new(),
+            great_people_passed: BTreeSet::new(),
+            great_people_held: BTreeSet::new(),
             great_people: Vec::new(),
             pantheon: None,
             religion: None,
@@ -10321,6 +10333,10 @@ pub enum Action {
         #[serde(default = "gold_s")]
         currency: String,
     },
+    /// Give up whoever this class offers for a fifth of their price.
+    PassGreatPerson {
+        kind: String,
+    },
     ChoosePantheon {
         belief: Name,
     },
@@ -10508,6 +10524,7 @@ impl Action {
                 | Action::LevyMilitary { .. }
                 | Action::RecruitGreatPerson { .. }
                 | Action::PatronizeGreatPerson { .. }
+                | Action::PassGreatPerson { .. }
                 | Action::ChoosePantheon { .. }
                 | Action::ChooseSecretSociety { .. }
                 | Action::AssignGovernor { .. }
@@ -17037,6 +17054,7 @@ impl Game {
             }
             return;
         }
+        self.settle_unanswered_great_people(self.current);
         self.retire_the_cityless();
         if self.is_finished() {
             return;

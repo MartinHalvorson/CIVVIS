@@ -1374,8 +1374,36 @@ that other speeds round to 5 as well is taken, not measured.
 An offer keeps its price while the eras turn, as here. The one thing that moved
 a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
 person, which the game's text says costs points that "apply as a discount" for
-everyone else. **Not modelled:** passing; a simulated player who does not want a
-person leaves the offer standing.
+everyone else (next section).
+
+### Passing on a Great Person (2026-12-27)
+
+The game asks a person at the board who has earned a Great Person: "You
+have earned a Great Person, and need to choose whether to accept them or pass on
+them", and the turn does not end before the answer. Here every seat recruited as its
+turn began, a person's too, and nobody could pass. Read in the installed library
+(`5f6c38` passes, `5f5394` says who may, `5f5094` who can still have somebody), and
+held against the 265 passes of our own seat in 124 logged games:
+
+| | Library | Logged |
+|---|---|---|
+| Who may pass | whoever has the points and the claim | |
+| What it costs | a fifth of the price, rounded down | 265 of 265 |
+| The price for the others | falls by as much | 159 of the 159 still on offer in the next frame |
+| May the passer have them later | no, neither for points nor by patronage | no patronage price in 3,448 later frames, all with enough points |
+| Who comes next | the most points of those with enough; a computer's seat recruits at once | another person was on offer in the next frame in the other 106 |
+| Nobody left who could have them | the person goes and another is drawn | |
+
+- The computer's seats recruit as before, and never pass.
+- A person's seat is asked: Recruit or Pass, under Empire ▸ Great People, and End Turn
+  says so. A turn ended without an answer recruits, as a forced end of turn does in
+  the live game.
+- The next in line has the first claim until their own turn ends. Nobody else may
+  recruit or patronize that Great Person before.
+- 🟡 Here a person is recruited only when they can be put to use. One who cannot be is
+  not asked about, and may still be passed on.
+- Our own computer player does not pass in a simulated game. In a live one it does
+  (`stranded-scientist-passes-the-claim`).
 
 ### The 10 remaining individuals
 
@@ -15227,6 +15255,14 @@ one-turn jump shows it. Jumps with one project of the class running:
 | Classical Republic | 17 | 16 | 0 |
 | Patronage, more points | 7 | 7 | 0 |
 | Pingala's Grants in that city | 18 | 15 | 2 at twice |
+
+**They are the turn's points in every way** (2026-12-27). Once a class has nobody left, its
+points turn into Faith, and the award with them: it is in the Faith the game shows for the
+turn on which the project ends, and in the bank on the next. After 226 logged finishes of a
+class we could no longer earn, the bank grew on the next turn by the whole rate 160 times,
+by more 22 times, by less 43 times (as when Faith is spent), and by the rate without the
+award never. CIVVIS banked the points and paid no Faith. They count toward the World's Fair too, as all points
+do (library `993280` adds the turn's points in one sum).
 
 What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
 project finished while Patronage stops the class. None is logged, and it still pays none.
