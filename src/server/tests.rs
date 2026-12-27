@@ -10338,7 +10338,10 @@ fn a_port_in_use_says_where_the_other_one_is() {
     let port = first.local_addr().unwrap().port();
     let refused = TcpListener::bind(("127.0.0.1", port)).expect_err("it is taken");
     let said = no_port(port, &refused);
-    assert!(said.contains(&format!("http://127.0.0.1:{port}/\n")), "{said}");
+    assert!(
+        said.contains(&format!("http://127.0.0.1:{port}/\n")),
+        "{said}"
+    );
     let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     assert!(!no_port(80, &denied).contains("in use"));
     let taken = std::io::Error::from(std::io::ErrorKind::AddrInUse);
