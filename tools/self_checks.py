@@ -27,8 +27,8 @@ kept answers forty Deity games had read without a fault (2026-12-27).
 
 `--rules` gives those kinds of game to the rule checker (`src/bin/audit.rs`), which looks
 over the board after every turn, tries what the players are offered, and plays on from a
-saved and loaded copy. Nothing had run it but people: on 2026-12-27 it found eight broken
-rules in 108 games, and thirty of the first sixty had offered a Wonder nobody could build.
+saved and loaded copy. Nothing had run it but people: on 2026-12-27 it found seven broken
+rules in 108 games, and sixteen of the first sixty had offered a Wonder nobody could build.
 
 A game that stops is named with the command that plays it again.
 
