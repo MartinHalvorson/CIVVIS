@@ -39,7 +39,7 @@ use super::*;
 
 const CORE_BUILDING_ATTACK_MEMORY: u32 = 4;
 const CORE_BUILDING_MIN_TURNS: f64 = 2.0;
-const FRESH_CITY_BUILDING_MIN_TURNS: f64 = 5.0;
+const FRESH_CITY_BUILDING_MIN_STANDARD_TURNS: f64 = 6.0;
 const COAL_PLANT_MIN_STOCK: f64 = 4.0;
 
 /// Sort key: (tier, sub_rank, -turns*100, price_cents, cid).
@@ -169,14 +169,18 @@ impl AdvancedAi {
             }
             // Tier 3 (Fresh expansion cities): Monument or housing-capped Granary.
             if city.pop <= 3 {
+                let fresh_min_turns = g
+                    .game_speed
+                    .scale(FRESH_CITY_BUILDING_MIN_STANDARD_TURNS)
+                    .max(CORE_BUILDING_MIN_TURNS);
                 let housing_capped = (city.pop as f64) + 1.0 >= g.city_housing(city);
                 if housing_capped {
                     if let Some(item) = BasicAi::civ_building(g, pid, cid, "granary") {
-                        consider(3, 0, cid, item, FRESH_CITY_BUILDING_MIN_TURNS);
+                        consider(3, 0, cid, item, fresh_min_turns);
                     }
                 }
                 if let Some(item) = BasicAi::civ_building(g, pid, cid, "monument") {
-                    consider(3, 1, cid, item, FRESH_CITY_BUILDING_MIN_TURNS);
+                    consider(3, 1, cid, item, fresh_min_turns);
                 }
             }
         }
@@ -302,12 +306,26 @@ mod tests {
 
     #[test]
     fn fresh_expansion_city_buys_monument_and_skips_when_threatened() {
-        let (mut g, cid) = test_board(800.0);
+        let (mut g, cap) = test_board(800.0);
+        // Found a fresh pop-1 non-capital expansion city without a free
+        // Monument (e.g. if civ 0 is Rome) so it faces a real Monument build.
+        let fresh = g.found_city_for(0, crate::hex::offset_to_axial(14, 8), None);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .buildings
+            .insert(crate::name!("monument"));
+        g.cities
+            .get_mut(&fresh)
+            .unwrap()
+            .buildings
+            .remove(&crate::name!("monument"));
+        g.board_written();
         let mut plan = StrategicPlan {
             strategy: GrandStrategy::Expansion,
             target_player: None,
             target_city: None,
-            threatened_city: Some(cid),
+            threatened_city: Some(fresh),
             desired_cities: 6,
             assessed_turn: g.turn,
         };
@@ -320,8 +338,10 @@ mod tests {
         plan.threatened_city = None;
         assert!(
             ai.core_building_gold_purchase(&mut g, 0, &plan),
-            "fresh pop-1 city buys Monument"
+            "fresh pop-1 expansion city buys Monument"
         );
-        assert!(g.cities[&cid].buildings.contains(&crate::name!("monument")));
+        assert!(g.cities[&fresh]
+            .buildings
+            .contains(&crate::name!("monument")));
     }
 }
