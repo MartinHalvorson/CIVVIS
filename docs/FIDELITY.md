@@ -12409,19 +12409,38 @@ the full price: 35 Gold on t84 where he paid 2. So a card that saves upkeep, a
 disbanded unit and an upgrade were all priced on Gold he does not pay. The AI
 now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 
+**Caesar's Gold is measured (2026-12-27).** Eight logged games were played as him, all at
+Online speed, where the 300, 500 and 700 are 150, 250 and 350:
+
+| What he took | Paid |
+| --- | --- |
+| six conquered cities, with Steel (`civvis-t12-20261214T030002Z`, turns 182 to 216) | 350 each |
+| a camp without Metal Casting, and one with it (`civvis-t12-20261215T181913Z`, turns 54 and 134) | 175 and 275, of which 25 are the camp's own |
+| a Free City that joined by its Loyalty (`civvis-t12-20261214T030002Z`, turn 96) | nothing |
+| Bologna, which Stamford Raffles annexed (`civvis-t12-20261215T181913Z`, turn 189) | nothing |
+
+It is 700 with Steel and not 900, as the 200 of Metal Casting is for a player without Steel
+(`REQUIRES_PLAYER_HAS_NO_STEEL`). His fights with Barbarians list "+5 Advantage vs.
+Barbarians", and +10 with Discipline.
+
+**The Varangian Harald's levies are measured (2026-12-27).** All 27 levies of three games cost
+a quarter of what the army's units cost to build at the game's speed
+(`civvis-t11-20261213T120847Z` has 12 of them; Online speed, 20 to 100 Gold).
+
+**Victoria's soldier and Trade Route are measured (2026-12-27).** In four games five cities
+were founded as the first on a continent not her home's. Each brought one Trade Route and one
+melee unit on its own tile at once: a Musketman with Gunpowder, a Man-at-Arms before it. One
+Man-at-Arms came to a player with no Iron at all, so the resource is not asked for. A
+conquered city brings neither (Mikisiw-Wacîhk, `civvis-20261102T142440Z`, turn 181: its Trade
+Route is its Market's). Gathering Storm deletes the base game's rows, which gave a unit in
+every such city.
+
 **From the rows and the text alone,** as no logged game shows them:
 
-- his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
-  Science and Culture for a levied unit's kill;
-- Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
-  900: the 200 of Metal Casting is for a player without Steel
-  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
-- Victoria's melee unit and Trade Route for the first city on each foreign
-  continent. Gathering Storm deletes the base game's rows, which gave a unit in
-  every such city;
-- "the strongest" unit. We take the highest Combat or Ranged Strength among the
-  units whose technology or civic is in, without asking for its resource.
+- the Faith, Science and Culture for a levied unit's kill;
+- the ship of Victoria's Royal Navy Dockyard;
+- "the strongest" unit, where more than one class would do. We take the highest Combat or
+  Ranged Strength among the units whose technology or civic is in.
 
 **Harald's raids were on both Haralds.** Raiding with melee ships, and Science
 and Culture from pillaging, are rows of `TRAIT_LEADER_MELEE_COASTAL_RAIDS`,
