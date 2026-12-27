@@ -12673,6 +12673,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- `voteWorldCongress`.
 		dvp = CivvisK.diplomaticPoints(player),
 		favor = try(function() return player.GetFavor and player:GetFavor(); end, nil),
+		-- Use the same menu read as wc_available. Only the opening board
+		-- can ask for a session, never a retry after a move or an attack.
+		request_aid_cost = cfg.CivvisDecides and eventKind == nil and frame == nil
+			and try(function() return CivvisCongressAvailable(pid, turn); end, nil) or nil,
 		-- The shipped Expansion2 TopPanel reads both accessors. A balance alone
 		-- cannot distinguish recurring losses from Congress spending or deals.
 		-- Keep each answer independent and unknown where its API is absent.
@@ -21760,6 +21764,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if started ~= nil then return started, started and "favor_market_started" or "favor_market_busy"; end
 		kind, verb = direction, "FAVOR=" .. tostring(amount);
 	end
+	if kind == "request_aid" then return CivvisK.requestAid(pid, turn, verb); end
 	-- Hotseat deals between seats: see `CivvisTrade.seatOrder`.
 	if kind == "joint_war" then return CivvisTrade.invite(pid, subject, verb, turn); end
 	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
@@ -34952,7 +34957,6 @@ local function beginTurn(player, pid, turn)
 	-- trigger so its captured board cannot contain the previous turn's map.
 	exportTiles(player, pid, turn);
 	exportState(player, pid, turn);
-	CivvisK.guard(function() CivvisCongressAvailable(pid, turn); end);
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -39187,7 +39191,7 @@ end
 -- A crisis goes to the World Congress when a player it touched asks: "for an
 -- Aid Request, the player who is damaged by the natural disaster may request a
 -- Special Session" (DLC/Expansion2/Text/en_US). It costs 30 Favor
--- (`FAVOR_COST_FOR_EMERGENCY`). The seat has never asked. In 153 six-player
+-- (`FAVOR_COST_FOR_EMERGENCY`). The seat used to pass. In 153 six-player
 -- games of 2026-12-12 to 2026-12-22 the engine stopped the turn 152 times with
 -- `ENDTURN_BLOCKING_WORLD_CONGRESS_LOOK`, "We have an Emergency of our own to
 -- discuss: shall we add it to the agenda?", and the soft-blocker arm passed
@@ -39196,17 +39200,26 @@ end
 -- Immortal and Deity rivals sent a median of 1,723 (requests from turn 120)
 -- and 4,746 (from turn 150).
 --
+-- The planner spends the price when it decides. Hide the offer if this
+-- ruleset or control mode cannot submit it. Keep logging the menu.
+function CivvisK.aidOperationAvailable()
+	return cfg.Play ~= false and PlayerOperations
+		and PlayerOperations.WORLD_CONGRESS_DISCUSSION_SELECTION
+		and PlayerOperations.PARAM_OTHER_PLAYER and PlayerOperations.PARAM_DISCUSSION_TYPE
+		and UI and UI.RequestPlayerOperation;
+end
+
 -- This reads the list the shipped "Available Proposals" tab shows
 -- (`GetEmergencies(pid).Proposals`, WorldCongressPopup.lua `HasEmergencyProposals`)
--- and logs it when it changes, down to the turn it empties. It proposes
--- nothing. The signature hangs off `envoyTally` for the reason `wc_outcome`'s
--- does.
-CivvisCongressAvailable = function(pid, turn)
+-- and logs it when it changes, down to the turn it empties. An unchanged
+-- offer still reaches the planner each turn. Only a returned order can pay.
+CivvisCongressAvailable = function(pid, turn, recheck)
 	local wc = Game.GetWorldCongress and Game.GetWorldCongress();
 	if wc == nil then return; end
 	local open = wc:GetEmergencies(pid);
 	local categories = type(open) == "table" and open.Proposals or nil;
 	local rows, signature = {}, {};
+	local aidCost, discussion;
 	for _, category in pairs(type(categories) == "table" and categories or {}) do
 		local list = type(category) == "table" and category.ProposalsOfType or nil;
 		for _, prop in pairs(type(list) == "table" and list or {}) do
@@ -39226,21 +39239,57 @@ CivvisCongressAvailable = function(pid, turn)
 					disabled = prop.Disabled and true or false, blocker = blocker,
 				};
 				rows[#rows + 1] = row;
+				if prop.TypeName == "WC_EMERGENCY_REQUEST_AID" and row.ours
+						and not row.disabled and (prop.ProposalBlockerType == nil
+							or prop.ProposalBlockerType == -1)
+						and ((type(prop.Type) == "number" and prop.Type ~= -1)
+							or prop.Type == prop.TypeName)
+						and CivvisK.aidOperationAvailable()
+						and row.cost == 30 and envoyTally.aidAttemptTurn ~= turn then
+					aidCost, discussion = row.cost, prop.Type;
+				end
 				signature[#signature + 1] = table.concat({ row.type, tostring(target),
 					tostring(row.cost), tostring(row.disabled), tostring(blocker) }, ":");
 			end
 		end
 	end
+	if recheck then return aidCost, discussion; end
 	table.sort(rows, function(a, b)
 		if a.type ~= b.type then return a.type < b.type; end
 		return a.target < b.target;
 	end);
 	table.sort(signature);
 	local key = table.concat(signature, "|");
-	if key == (envoyTally.wc_available_signature or "") then return; end
+	if key == (envoyTally.wc_available_signature or "") then return aidCost; end
 	envoyTally.wc_available_signature = key;
 	emit("wc_available", { turn = turn, proposals = rows,
 		favor = tonumber(try(function() return Players[pid]:GetFavor(); end, nil)) });
+	return aidCost;
+end;
+
+-- WorldCongressPopup.lua:2285-2291 submits the target and the discussion
+-- type from the enabled proposal. Neither comes from the order. Requesting
+-- aid costs Favor even if the subsequent vote fails.
+function CivvisK.requestAid(pid, turn, verb)
+	if finished or not cfg.CivvisDecides or cfg.Play == false or pid < 0
+			or verb ~= "WC_EMERGENCY_REQUEST_AID" or Game.GetCurrentGameTurn() ~= turn
+			or not CivvisK.aidOperationAvailable() then
+		return false, "request_aid_unavailable";
+	end
+	local cost, discussion = CivvisCongressAvailable(pid, turn, true);
+	if not cost then return false, "request_aid_offer_changed"; end
+	local favor = try(function() return Players[pid]:GetFavor(); end, nil);
+	if type(favor) ~= "number" or not (favor >= cost and favor < math.huge) then
+		return false, "request_aid_unaffordable";
+	end
+	envoyTally.aidAttemptTurn = turn;
+	local ok, sent = pcall(UI.RequestPlayerOperation, pid,
+		PlayerOperations.WORLD_CONGRESS_DISCUSSION_SELECTION, {
+			[PlayerOperations.PARAM_OTHER_PLAYER] = pid,
+			[PlayerOperations.PARAM_DISCUSSION_TYPE] = discussion,
+		});
+	if not ok or sent == false then return false, "request_aid_refused"; end
+	return true, "request_aid_submitted";
 end;
 
 -- ★★★★★ A SCORED COMPETITION IS JOINED BY VOTING FOR IT, AND THE SEAT NEVER DID.

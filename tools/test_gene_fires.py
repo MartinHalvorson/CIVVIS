@@ -705,5 +705,35 @@ class TheRatchet(unittest.TestCase):
                     self.assertEqual(gene_fires.main(), 0)
 
 
+class AgentsAreToldBeforeTheyPush(unittest.TestCase):
+    """A rule pushed without its record is red here whatever else the push
+    holds, and the gate's other jobs run all the same: 47 of 80 red gate runs
+    in six hours of 2026-12-26. The author can know before the push, so
+    `AGENTS.md` says so, with the command the gate runs and where the record's
+    recipe is."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def read(self, name):
+        return (self.ROOT / name).read_text(encoding="utf-8")
+
+    def test_the_guidance_names_the_command_the_gate_runs(self):
+        command = "python3 tools/gene_fires.py --max 0"
+        self.assertIn(f"run: {command}\n", self.read(".github/workflows/tests.yml"))
+        told = " ".join(self.read("AGENTS.md").split())
+        self.assertIn("A new rule is pushed with its record that it fires.", told)
+        self.assertIn(f"`{command}`", told)
+
+    def test_the_recipe_is_where_the_guidance_points(self):
+        told = " ".join(self.read("AGENTS.md").split())
+        heading = "And since 2026-08-23 a gate says so"
+        self.assertIn(f'`docs/GENE_SCREEN.md`, "{heading}"', told)
+        recipe = self.read("docs/GENE_SCREEN.md")
+        section = recipe[recipe.index(f"### {heading}"):]
+        section = section[:section.index("\n## ", 1)] if "\n## " in section[1:] else section
+        self.assertIn("--json docs/gene_screens/fires/<tag>.json", section)
+        self.assertIn("before the first push that has the rule in the registry", " ".join(section.split()))
+
+
 if __name__ == "__main__":
     unittest.main()
