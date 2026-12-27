@@ -18,8 +18,8 @@
 //!    (`Some(true)` in `diplo_competition_claim.rs`: claim `send_aid`,
 //!    `train_athletes`, or `train_astronauts` only while trailing and able to
 //!    finish in time, releasing the queue immediately once in sole first place)
-//!    to the five lanes that currently return `None` on the live genome
-//!    (`Diplomacy`, `Domination`, `Production`, `Score`, and adaptive `civvis`).
+//!    to the lanes that currently return `None` on the live genome
+//!    (`Diplomacy`, `Domination`, `Score`, and adaptive/`None` seats).
 //!
 //! Exact no-op when off, on `AdvancedAi::legacy()`, and on frozen rival chairs.
 
@@ -142,7 +142,7 @@ impl AdvancedAi {
 
         // 2. Live mirrored host Aid Requests (seat 0).
         if pid == 0 && g.aid_requests.is_empty() {
-            for comp in &g.host_competitions {
+            for comp in g.host_competitions.iter() {
                 if !crate::ai::player::aid::is_aid(&comp.kind) || comp.ends <= g.turn {
                     continue;
                 }

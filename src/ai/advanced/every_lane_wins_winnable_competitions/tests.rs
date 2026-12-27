@@ -127,12 +127,14 @@ fn multi_aid_request_planning_wins_second_request_when_first_is_at_war() {
 }
 
 #[test]
-fn all_five_previously_excluded_lanes_claim_racer_competitions() {
+fn all_lanes_claim_racer_competitions() {
     for lane in [
         Some(VictoryTarget::Diplomacy),
         Some(VictoryTarget::Domination),
-        Some(VictoryTarget::Production),
         Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Culture),
+        Some(VictoryTarget::Religion),
         None,
     ] {
         let (g, on) = aid_fixture(lane, true);
