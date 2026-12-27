@@ -23,7 +23,9 @@
 //! turns one city to the wonder it finishes soonest, at most [`MOST_TURNS`]
 //! away. Wonders under way count, and the chair builds for the count of
 //! [`LEAD`] turns ahead. It pays the full price. Among six a city that trains a
-//! unit keeps it: the Settler of the pace, or a soldier.
+//! unit keeps it: the Settler of the pace, or a soldier. The army's pace may
+//! still put a wonder aside for a soldier: the work is kept, the wonder counts
+//! as under way, no other chair starts it, and the chair goes back to it.
 use crate::game::{Action, Game, Item};
 
 use super::rival_army::{in_a_duel, is_a_duel};
@@ -103,7 +105,13 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
     let cities = g.player_city_ids(pid);
     let built: usize = cities.iter().map(|cid| g.cities[cid].wonders.len()).sum();
     let racing = |cid: &u32| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { .. }));
-    let under_way = cities.iter().filter(|cid| racing(cid)).count();
+    // Among six a wonder put aside for a soldier is under way too.
+    let mine: Vec<&str> = if six {
+        cities.iter().flat_map(|cid| set_aside(g, *cid)).collect()
+    } else {
+        Vec::new()
+    };
+    let under_way = cities.iter().filter(|cid| racing(cid)).count() + mine.len();
     let want = if six {
         live_wonders_of_six(g.turn + LEAD)
     } else {
@@ -113,15 +121,19 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
     if built + under_way >= want {
         return;
     }
-    // Among six, a wonder another chair has under way is left to it: five
-    // chairs that all start the cheapest wonder finish one between them.
-    let raced: Vec<crate::name::Name> = if six {
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid && !ours.contains(&city.owner))
-            .filter_map(|city| match city.queue.first() {
-                Some(Item::Wonder { wonder, .. }) => Some(*wonder),
-                _ => None,
+    // Among six, a wonder another chair has under way or has put aside is
+    // left to it: five chairs that all start the cheapest wonder finish one
+    // between them. A wonder of the chair's own it goes back to.
+    let raced: Vec<&str> = if six {
+        (0..g.players.len())
+            .filter(|seat| *seat != pid && !ours.contains(seat))
+            .flat_map(|seat| g.player_city_ids(seat))
+            .flat_map(|cid| {
+                let head = match g.cities[&cid].queue.first() {
+                    Some(Item::Wonder { wonder, .. }) => Some(wonder.as_str()),
+                    _ => None,
+                };
+                head.into_iter().chain(set_aside(g, cid))
             })
             .collect()
     } else {
@@ -130,8 +142,10 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
     let mut soonest: Option<(f64, u32, Item)> = None;
     // Among six a city that trains a unit keeps it: a Settler of the pace
     // (`rival_cities`) or a soldier of the army.
-    let training =
-        |cid: &u32| six && matches!(g.cities[cid].queue.first(), Some(Item::Unit { .. }));
+    let training = |cid: &u32| {
+        let head = g.cities[cid].queue.first();
+        six && matches!(head, Some(Item::Unit { .. } | Item::Formation { .. }))
+    };
     for city in cities
         .into_iter()
         .filter(|cid| !racing(cid) && !training(cid))
@@ -140,7 +154,7 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
             let Item::Wonder { wonder, .. } = &item else {
                 continue;
             };
-            if raced.contains(wonder) {
+            if raced.contains(&wonder.as_str()) && !mine.contains(&wonder.as_str()) {
                 continue;
             }
             let turns = g.item_remaining_cost_for_city(pid, city, &item)
@@ -153,6 +167,18 @@ pub fn keep(g: &mut Game, pid: usize, ours: &[usize]) {
     if let Some((_, city, item)) = soonest {
         let _ = g.apply(pid, &Action::Produce { city, item });
     }
+}
+
+/// The wonders `city` began and put aside with work in them, that nobody has
+/// built since. The work waits under `wonder:NAME:X,Y`
+/// (`Game::item_progress_key`).
+fn set_aside(g: &Game, city: u32) -> impl Iterator<Item = &str> + '_ {
+    g.cities[&city]
+        .production_progress
+        .iter()
+        .filter(|(_, work)| **work > 0.0)
+        .filter_map(|(key, _)| key.strip_prefix("wonder:")?.split(':').next())
+        .filter(|name| !g.wonder_built(name))
 }
 
 #[cfg(test)]
@@ -279,6 +305,54 @@ mod tests {
         let mut g = chair_of_six(90);
         let ours = capital_of(&mut g, 0);
         g.cities.get_mut(&ours).unwrap().queue = vec![racing];
+        keep(&mut g, 1, &[0]);
+        assert!(matches!(head(&g), Some(Item::Wonder { wonder, .. }) if wonder == first));
+    }
+
+    #[test]
+    fn a_wonder_put_aside_for_a_soldier_is_still_the_chairs() {
+        let mut g = chair_of_six(90);
+        let city = g.player_city_ids(1)[0];
+        keep(&mut g, 1, &[0]);
+        let Some(Item::Wonder { wonder: first, .. }) = head(&g) else {
+            panic!("fixture: a wonder is started");
+        };
+        // The army orders a soldier ahead of it, and its work waits.
+        let begun = head(&g).unwrap();
+        let soldier = g
+            .producible_items(1, city)
+            .into_iter()
+            .find(|item| matches!(item, Item::Unit { .. }))
+            .expect("fixture: a unit to train");
+        let waiting = g.cities.get_mut(&city).unwrap();
+        waiting
+            .production_progress
+            .insert(Game::item_progress_key(&begun), 30.0);
+        waiting.queue = vec![soldier];
+        let aside: Vec<&str> = set_aside(&g, city).collect();
+        assert_eq!(aside, vec![first.as_str()], "the work waits");
+        keep(&mut g, 1, &[0]);
+        assert!(
+            matches!(head(&g), Some(Item::Unit { .. })),
+            "the soldier stays"
+        );
+        // Another chair leaves it alone.
+        let theirs = capital_of(&mut g, 2);
+        g.cities.get_mut(&theirs).unwrap().pop = 20;
+        let techs: Vec<_> = g.rules.techs.keys().copied().collect();
+        let civics: Vec<_> = g.rules.civics.keys().copied().collect();
+        g.players[2].techs.extend(techs);
+        g.players[2].civics.extend(civics);
+        g.current = 2;
+        keep(&mut g, 2, &[0]);
+        let started = g.cities[&theirs].queue.first().cloned();
+        assert!(
+            !matches!(started, Some(Item::Wonder { wonder, .. }) if wonder == first),
+            "{started:?}"
+        );
+        // The soldier done, the chair goes back to its own wonder.
+        g.current = 1;
+        g.cities.get_mut(&city).unwrap().queue.clear();
         keep(&mut g, 1, &[0]);
         assert!(matches!(head(&g), Some(Item::Wonder { wonder, .. }) if wonder == first));
     }
