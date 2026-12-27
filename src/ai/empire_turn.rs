@@ -477,7 +477,7 @@ impl BasicAi {
         // the victory lane does not invest in a religious race; otherwise a
         // domination seat can hold its Prophet unused through a rival's win.
         // Game::apply still enforces the founding prerequisites and free beliefs.
-        if g.players[pid].prophet_pending {
+        if g.players[pid].prophet_pending && !self.hx_no_founding {
             let mut followers: Vec<String> = [
                 "work_ethic",
                 "choral_music",

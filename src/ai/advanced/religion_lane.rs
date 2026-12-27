@@ -192,7 +192,29 @@ impl AdvancedAi {
     ///
     /// Kongo is exempt: Taxis pays it for everyone else's religion, so its
     /// faith economy does not depend on founding one.
+    /// SCRATCH HX_FAITH=1: a computer seat dealt Culture leaves the Prophets to the
+    /// table's Religion seat; 2: so does the one dealt Diplomacy.
+    pub(super) fn hx_leaves_the_prophet(&self, g: &Game, pid: usize) -> bool {
+        static HOW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let how = *HOW.get_or_init(|| {
+            std::env::var("HX_FAITH").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        });
+        how > 0
+            && self.chose_its_lane
+            && g.victory_conditions.religious
+            && !Self::hx_is_person(g, pid)
+            && g.players[pid].religion.is_none()
+            && match self.victory_target {
+                Some(VictoryTarget::Culture) => true,
+                Some(VictoryTarget::Diplomacy) => how > 1,
+                _ => false,
+            }
+    }
+
     pub(super) fn religion_race_closed_for(&self, g: &Game, pid: usize) -> bool {
+        if self.hx_leaves_the_prophet(g, pid) {
+            return true;
+        }
         self.religion_race_is_closed
             && g.religions_founded() >= g.max_religions()
             && g.players[pid].religion.is_none()
@@ -208,6 +230,9 @@ impl AdvancedAi {
         }
         if player.prophet_pending {
             return true;
+        }
+        if self.hx_leaves_the_prophet(g, pid) {
+            return false;
         }
         // `immortal-skips-the-prophet-race`: at Immortal and Deity a seat not
         // aiming at Religion sits the race out. See

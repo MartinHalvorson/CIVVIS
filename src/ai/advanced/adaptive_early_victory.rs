@@ -109,7 +109,7 @@ impl AdvancedAi {
         })
     }
 
-    fn hx_is_person(g: &Game, pid: usize) -> bool {
+    pub(super) fn hx_is_person(g: &Game, pid: usize) -> bool {
         let majors = g.players.iter().filter(|p| p.is_major()).count();
         Self::hx_person_plan().is_some() && TRUE_SEED.get() as usize % majors == pid
     }
@@ -567,6 +567,10 @@ impl AdvancedAi {
             };
             // Among four or more an assigned seat with a religion plays it out:
             // see `assigned_crusade_may_end`.
+            // SCRATCH HX_STAY: the table's Religion seat plays a contested race out.
+            if std::env::var_os("HX_STAY").is_some() && !Self::hx_is_person(g, pid) {
+                return;
+            }
             if !(self.chose_its_lane || for_the_congress || majors == 3)
                 || self.strangers_at_a_bonus(g, pid, majors)
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
