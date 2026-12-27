@@ -326,7 +326,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         target,
                         current_visibility,
@@ -340,7 +340,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         target,
                         current_visibility,
@@ -387,7 +387,7 @@ impl Game {
                         visibility.get_or_insert_with(|| {
                             (self.player_vision_frame(pid), self.visibility_viewers(pid))
                         });
-                    if self.combat_target_visible_at(
+                    if self.strike_target_visible_at(
                         pid,
                         pos,
                         current_visibility,
@@ -967,7 +967,7 @@ impl Game {
                             && u.attacks_left > 0
                             && !self.strike_blocked(uid, target)
                             && self.enemy_air_strike_target_at(pid, uid, target)
-                            && self.combat_target_visible_at(
+                            && self.strike_target_visible_at(
                                 pid,
                                 target,
                                 current_visibility,
@@ -990,7 +990,7 @@ impl Game {
                             && u.attacks_left > 0
                             && self.unit_has_priority_target(u)
                             && self.priority_target_for(pid, uid, target).is_some()
-                            && self.combat_target_visible_at(
+                            && self.strike_target_visible_at(
                                 pid,
                                 target,
                                 current_visibility,
@@ -1061,7 +1061,7 @@ impl Game {
                             }
                             if self.unit_has_priority_target(u)
                                 && self.priority_support_target_at(pid, pos).is_some()
-                                && self.combat_target_visible_at(
+                                && self.strike_target_visible_at(
                                     pid,
                                     pos,
                                     current_visibility,
@@ -1088,8 +1088,12 @@ impl Game {
                     }
                 }
             }
-            // Founding needs movement left too; see `do_found_city`.
-            if u.kind == "settler" && !p.is_minor && u.moves_left > 0.0 && self.can_found_city(uid)
+            // Founding needs movement left too, and no Isolationism; see `do_found_city`.
+            if u.kind == "settler"
+                && !p.is_minor
+                && u.moves_left > 0.0
+                && self.can_found_city(uid)
+                && self.policy_effect(pid, crate::name!("no_settling")) <= 0.0
             {
                 acts.push(Action::FoundCity { unit: uid });
             }
