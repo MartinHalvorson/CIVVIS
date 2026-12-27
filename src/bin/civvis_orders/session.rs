@@ -187,7 +187,7 @@ impl Session {
             return Err("wrong seat, turn or frame".to_owned());
         }
         if !compact {
-            return Ok(self.answer_frame(snapshot, state));
+            return Err("Workshop turns require TSV".to_string());
         }
         let (mut board, verdicts) = self.prepare_frame(&snapshot, &mut state);
         let mut rows = decision::order_rows(
