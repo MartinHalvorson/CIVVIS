@@ -47,8 +47,8 @@ impl AdvancedAi {
     pub(super) fn siege_aura_escort_key(
         &self,
         g: &Game,
-        equipment: &Unit,
-        escort: &Unit,
+        equipment: &crate::game::Unit,
+        escort: &crate::game::Unit,
     ) -> (u8, i64, bool, i64, std::cmp::Reverse<u32>) {
         let escort_spec = &g.rules.units[escort.kind];
         let base_strength = g.unit_strength(escort, true) as i64;
