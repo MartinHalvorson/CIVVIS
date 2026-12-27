@@ -87,6 +87,7 @@ mod diplomat_budgets_the_congress;
 /// `diplomatic-lead-takes-the-lane`: see
 /// `advanced/diplomatic_lead_takes_the_lane.rs`.
 mod diplomatic_lead_takes_the_lane;
+mod direct_corps_and_armies_buy_at_discount;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
 mod domination_culture;
@@ -4826,6 +4827,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// Opt-in gene `direct-corps-and-armies-buy-at-discount`: Directly purchase discounted Corps and Armies with Gold or Faith during war or rival military pressure. See `advanced/direct_corps_and_armies_buy_at_discount.rs`.
+    direct_corps_and_armies_buy_at_discount: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -11845,6 +11848,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            direct_corps_and_armies_buy_at_discount: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
@@ -16025,6 +16029,9 @@ impl AdvancedAi {
             return true;
         }
         if self.siege_resource_purchase(g, pid, plan) {
+            return true;
+        }
+        if self.direct_corps_and_armies_purchase(g, pid, plan) {
             return true;
         }
         let city_count = g.player_city_ids(pid).len();
