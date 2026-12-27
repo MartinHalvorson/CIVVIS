@@ -633,8 +633,9 @@ cities without walls, against 41% here.
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
-too few of their attacks on cities.** Use this field with care
-when judging coastal settlements, fleets or garrisons.
+too few of their attacks on cities**, still so after the change of 2026-12-26
+below. Use this field with care when judging coastal settlements, fleets or
+garrisons.
 
 Count each attack by another major on one of our city centers, including
 repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
@@ -658,6 +659,21 @@ domain. The keys ending in `through turn 60` and `through turn 100` include
 the named turn. Check `city strikes with known domain` for coverage. A unit
 created and lost within one turn can leave only its ID in the log. The
 older land-unit measures still use their own visibility and war filters.
+
+**Since 2026-12-26 the chairs keep ships and attack with them.** The rows `Ships` and
+`Assaults from the sea` of the table above are the fix, on with `rhai-5-live`. 96 maps
+(seeds 961000000 to 961000095), the Diplomatic seat as deployed, on `dc2a33eae8`:
+
+| | Live | Before | **Now** |
+| --- | ---: | ---: | ---: |
+| A ship's share of the attacks on our city centers, through turn 60 / 100 | 19% / 24% | 2% / 2% | 5% / 9% |
+| Ships among a rival's fighters, turn 50 / 70 / 100 (live: those our seat saw) | 18% / 28% / 31% | 4% / 5% / 9% | 9% / 15% / 22% |
+| Rivals that own no ship, turn 60 / 100 | | 28% / 20% | 5% / 2% |
+| Cities our seat lost a game, turns 1-60 / 61-100 | 0.52 / 1.00 | 0.26 / 1.08 | 0.35 / 1.02 |
+
+Our seat won 55 of the 96 with it and 50 without (z +1.0). **Ships still make under half
+of the live share of the attacks.** A city that can train no ship trains a soldier, and
+nothing makes a chair build on the coast.
 
 **Since 2026-12-26 the chairs settle at the live pace, and the world's eras turn on the live clock.**
 A live RHAI v5 rival at Deity holds 8.3 cities at turn 50, 12.2 at turn 100 and
