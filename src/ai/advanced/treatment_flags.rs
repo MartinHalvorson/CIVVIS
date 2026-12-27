@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `air-patrols-guard-spaceports`: prioritize Fighter and Jet Fighter AirPatrol coverage over Spaceport cities, Capitals, and Aerodromes during wartime air threats.
+        /// See `advanced/air_patrols_guard_spaceports.rs`.
+        air_patrols_guard_spaceports => enable_air_patrols_guard_spaceports, disable_air_patrols_guard_spaceports;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
         /// `advanced/adaptive_and_diplomat_monuments.rs`.
         adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;

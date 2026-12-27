@@ -3554,6 +3554,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `air-patrols-guard-spaceports`: prioritize Fighter and Jet Fighter AirPatrol coverage over Spaceport cities, Capitals, and Aerodromes during wartime air threats.
+    // See `advanced/air_patrols_guard_spaceports.rs`.
+    Gene {
+        tag: "air-patrols-guard-spaceports",
+        field: "air_patrols_guard_spaceports",
+        kind: Kind::OptIn,
+        enable: AdvancedAi::enable_air_patrols_guard_spaceports,
+        disable: AdvancedAi::disable_air_patrols_guard_spaceports,
+    },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See

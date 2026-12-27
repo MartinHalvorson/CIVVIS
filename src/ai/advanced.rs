@@ -4412,6 +4412,9 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `air-patrols-guard-spaceports`: prioritize Fighter and Jet Fighter AirPatrol coverage over Spaceport cities, Capitals, and Aerodromes during wartime air threats.
+    /// See `advanced/air_patrols_guard_spaceports.rs`.
+    air_patrols_guard_spaceports: bool,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9591,6 +9594,8 @@ const URBAN_PLANNING_ORPHANED_TIMED_CARDS: [&str; 5] = [
     "expropriation",
 ];
 
+/// Opt-in gene `air-patrols-guard-spaceports`; see `advanced/air_patrols_guard_spaceports.rs`.
+mod air_patrols_guard_spaceports;
 /// Every treatment the live Civilization VI seat turns on: the identity its
 /// withholding arm is published under, the provenance tag, and the call that
 /// takes it back out. In `elo::LIVE_BRIDGE_TREATMENTS` order.
@@ -11834,6 +11839,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            air_patrols_guard_spaceports: false,
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
