@@ -762,12 +762,21 @@ What it does not get right:
   count and a chair's own play builds on. The army's pace may still put a wonder
   aside for a soldier. A review's fix after these games keeps such a wonder its
   chair's: no other chair starts it and the chair goes back to it. That fix is
-  not in the table.
+  not in the table. With it, on the same 200 maps (#10786's games), a rival holds
+  1.0 / 4.0 / 8.0 wonders at turn 50 / 100 / 150 and the rival with the most 45%.
 - **Faith and Tourism.** A chair makes 44 Faith a turn at turn 100 where a
   live rival makes 84, and 29 Tourism where a live one makes 79.
-- **Rivals' Science wins come at a mean turn 168.6** (77 games), and the
-  profile's pass mark is 169 to 179: a larger chair launches a little sooner.
-  `--rival-victory-pace` moves it by about five turns a hundred.
+- **Larger chairs launch sooner, and the profile's price for a space project
+  rose with them.** With the Settler pace alone the rivals' Science wins came at
+  a mean turn 168.6, and with the walk and the wonder pace at 167, where the
+  profile's pass mark is 169 to 179 and live rivals win at 174.
+  `rhai-5-live-whole` therefore passes `--rival-victory-pace 620` since #10786
+  (480 before): on the same 200 maps the rivals' 84 Science wins come at a mean
+  turn 170.5 and our seat wins 97 games where it won 77 (only at 480 on 26
+  maps, only at 620 on 46). The live mean is still three and a half turns later;
+  a dearer price was not measured. Those games were played before the rivals
+  drew the live Tourism and before the profile's seat played as a live seat
+  (#10744).
 
 ### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
 
