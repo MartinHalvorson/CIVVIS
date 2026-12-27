@@ -10,9 +10,9 @@
 //!
 //! With the rule the other seats found no religion, and the Religion seat plays
 //! its race to the end. A strong person was stood in for by a seat with King's
-//! bonuses that nobody else had, every victory open, on the same maps:
-//!
-//! TABLE
+//! bonuses that nobody else had. With every victory open and six players it won
+//! 61 of 120 games without the rule and 15 with it, on the same maps.
+//! `docs/VICTORY_GENES.md`, section 12, has the table.
 //!
 //! With only one founder of their own the seats turn sooner to the person's
 //! faith: a strong Religion player won 12 of 24 games, 10 before. So they answer
