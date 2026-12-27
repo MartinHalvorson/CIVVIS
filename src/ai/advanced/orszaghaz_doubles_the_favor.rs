@@ -242,7 +242,7 @@ mod tests {
             .wonders
             .get_mut(ORSZAGHAZ)
             .expect("orszaghaz wonder spec")
-            .cost = 80.0;
+            .cost = 15.0;
         g.board_written();
         let minors: Vec<usize> = g
             .players
@@ -278,6 +278,18 @@ mod tests {
         // Two Suzerainties unlock the claim when enabled, while off/legacy stay inert.
         g.players[0].envoys.push((minors[1], 3));
         g.board_written();
+        assert_eq!(
+            AdvancedAi::active_suzerainty_count(&g, 0),
+            2,
+            "fixture suzerainties"
+        );
+        assert!(
+            g.producible_items(0, cid)
+                .iter()
+                .any(|item| matches!(item, Item::Wonder { wonder, .. } if *wonder == ORSZAGHAZ)),
+            "fixture offers orszaghaz (prod={})",
+            g.city_yields(cid).production
+        );
 
         let off_seat = AdvancedAi::targeting(VictoryTarget::Science);
         let mut off_g = g.clone();
