@@ -305,6 +305,11 @@ PROFILES: dict[str, Profile] = {
             *RHAI_WHOLE_GAME_ARGS,
             # With every victory on, a live rival finished the Statue in all ten Deity games.
             "--rival-statue", "100:89-116",
+            # The measured seat plays the rules a live seat plays. A bench seat also goes to war
+            # with a rival that runs away with the Culture race: once the rivals drew the visitors
+            # live ones do (2026-12-26) that war cost it 24 of 200 games, and a live seat never
+            # declares it.
+            "--assigned-lanes-stay",
         ),
         primary_metrics=(
             "win_pp",

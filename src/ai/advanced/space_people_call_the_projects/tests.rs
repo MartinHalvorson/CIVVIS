@@ -398,7 +398,7 @@ fn robert_goddard_calls_logistics_at_industrialization_and_yields_to_higher_tier
 
 #[test]
 fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics() {
-    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCIIDLE", 94_201, 1);
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCIIDLE", 94_202, 1);
     let cid = ranked[0];
     g.turn = 115;
     g.players[0].techs.insert(crate::name!("industrialization"));

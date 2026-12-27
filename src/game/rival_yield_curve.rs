@@ -34,6 +34,17 @@
 //! made 160 to 395 Tourism a turn. A chair here plays one lane, so a Science
 //! chair made 110 and a Culture chair 640, and how often a rival won by
 //! Culture followed how many chairs a published genome sent there.
+//!
+//! ## RHAI's Tourism (2026-12-26)
+//!
+//! A field of RHAI v5 kept what the chairs made until its Tourism was read
+//! ([`RHAI_TOURISM`], Deity). The chairs made a third to a half of it: 26 a
+//! rival at turn 100 where a live one makes 79, and 124 against 283 at turn
+//! 150. Tourism decides one thing, a Culture victory, and live RHAI wins
+//! those: 5 of 46 whole games, on turns 109 to 160. The chairs won none of
+//! 200. At turn 125 the live rival nearest a Culture victory has 27% of the
+//! visitors it needs, and the nearest chair had 10%. Below Deity RHAI's
+//! Tourism is still unread, and such a field keeps its own.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -168,6 +179,22 @@ const TOURISM: [(f64, [f64; 3]); 10] = [
     (225.0, [2.25, 3.01, 3.63]),
 ];
 
+/// `(Online turn, Tourism a turn a citizen)` of RHAI v5.222 at Deity, over
+/// every rival our seat had met: the median of 46 live six-player Online games
+/// of 2026-12-16 to 12-24, each read as the rivals' Tourism over the rivals'
+/// citizens. 41 games at turn 40, 33 at turn 100, 19 at turn 150 and 3 at
+/// turn 175. At turn 30 the median game has none, so the curve begins at 40.
+const RHAI_TOURISM: [(f64, f64); 8] = [
+    (40.0, 0.23),
+    (50.0, 0.30),
+    (60.0, 0.39),
+    (80.0, 0.52),
+    (100.0, 0.82),
+    (125.0, 1.30),
+    (150.0, 2.39),
+    (175.0, 3.41),
+];
+
 /// How much of the gap one turn closes.
 const STEP: f64 = 0.5;
 /// The factor's bounds.
@@ -225,6 +252,20 @@ fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
     }))
 }
 
+/// The live Tourism a citizen of RHAI v5 at `order` on the ladder: read at
+/// Deity alone, straight between two marks and flat past the last. `None`
+/// below Deity and before the first mark.
+fn rhai_tourism(order: usize, turn: f64) -> Option<f64> {
+    if order < 7 || turn < RHAI_TOURISM[0].0 {
+        return None;
+    }
+    let Some(next) = RHAI_TOURISM.iter().position(|mark| mark.0 > turn) else {
+        return Some(RHAI_TOURISM[RHAI_TOURISM.len() - 1].1);
+    };
+    let ((from, low), (to, high)) = (RHAI_TOURISM[next - 1], RHAI_TOURISM[next]);
+    Some(low + (high - low) * (turn - from) / (to - from))
+}
+
 impl Game {
     /// `pct`, the rung's bonus, with the field's factor on top.
     pub(super) fn on_the_live_curve(&self, mut pct: Yields) -> Yields {
@@ -277,11 +318,15 @@ impl Game {
                 *factor = (*factor * crate::math::powf(gap, STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
-        // RHAI's own Tourism has not been measured, so its field keeps what the
-        // chairs make.
-        if let Some(live) =
-            live_tourism(self.difficulty_spec().order, online_turn).filter(|_| !curve.rhai)
-        {
+        // RHAI's own Tourism is read at Deity: below it, its field keeps what
+        // the chairs make.
+        let order = self.difficulty_spec().order;
+        let live = if curve.rhai {
+            rhai_tourism(order, online_turn)
+        } else {
+            live_tourism(order, online_turn)
+        };
+        if let Some(live) = live {
             let tourism: f64 = (0..self.players.len())
                 .filter(|&pid| self.calibrated_rival_seat(pid) && self.players[pid].alive)
                 .map(|pid| self.tourism_per_turn(pid))

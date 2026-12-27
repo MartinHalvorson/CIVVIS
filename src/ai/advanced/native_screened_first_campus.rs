@@ -72,7 +72,7 @@ impl AdvancedAi {
             || city.hp < 180
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || Self::early_settler_raider_near(g, city.pos)
+            || Self::early_settler_raider_near(g, pid, city.pos)
             || Self::capital_watch_seen(g, pid, city.pos, WATCH_RADIUS)
                 .any(|u| g.host_observed.contains(&u.pos) && !g.is_embarked(u))
         {
