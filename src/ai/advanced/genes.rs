@@ -3696,6 +3696,11 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // `builders-repair-before-spending-charges`: dispatch Builders to walk to
+    // nearby safe pillaged own improvements and repair them for zero charges
+    // before burning Builder charges on new work. See
+    // `advanced/builders_repair_before_spending_charges.rs`.
+    Gene { tag: "builders-repair-before-spending-charges", field: "builders_repair_before_spending_charges", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_repair_before_spending_charges, disable: AdvancedAi::disable_builders_repair_before_spending_charges },
     // ---- append: c-d ------------------------------------------------
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The

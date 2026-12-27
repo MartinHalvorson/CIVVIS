@@ -49,6 +49,11 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `builders-repair-before-spending-charges`: dispatch Builders to perform
+/// zero-charge `Action::RepairImprovement` on nearby safe pillaged own tiles
+/// before spending charges. See
+/// `advanced/builders_repair_before_spending_charges.rs`.
+mod builders_repair_before_spending_charges;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
@@ -4824,6 +4829,11 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `builders-repair-before-spending-charges`: walk Builders to nearby safe
+    /// pillaged own improvements for zero-charge `Action::RepairImprovement`
+    /// before spending Builder charges. See
+    /// `advanced/builders_repair_before_spending_charges.rs`. Opt-in.
+    builders_repair_before_spending_charges: bool,
     // ---- append: c-d ------------------------------------------------
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
