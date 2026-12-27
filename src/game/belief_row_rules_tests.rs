@@ -399,6 +399,8 @@ fn an_inquisition_starts_and_a_belief_is_evangelized_anywhere_on_own_land() {
 #[test]
 fn a_missionarys_conversion_pays_its_founder_the_first_time_a_city_follows() {
     let (mut game, home, target) = two_cities(41_020);
+    // The one rival city converted would end the game.
+    game.victory_conditions.religious = false;
     found_faith(&mut game, home, &[]);
     game.players[0].age = "normal".to_string();
     let exodus = "exodus_of_the_evangelists".to_string();

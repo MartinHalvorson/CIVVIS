@@ -2300,8 +2300,9 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
 
     game.players[0].religion_beliefs = vec!["tithe".into()];
     assert_eq!(game.founder_belief_yields(0).gold, 6.0);
+    // Six followers are one and a half times four.
     game.players[0].religion_beliefs = vec!["world_church".into()];
-    assert_eq!(game.founder_belief_yields(0).culture, 1.0);
+    assert_eq!(game.founder_belief_yields(0).culture, 1.5);
     game.players[0].religion_beliefs = vec!["pilgrimage".into()];
     assert_eq!(game.founder_belief_yields(0).faith, 4.0);
 
