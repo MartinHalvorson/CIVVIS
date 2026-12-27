@@ -43,7 +43,7 @@ class KeepYourGame(unittest.TestCase):
 
     def test_a_name_in_the_war_log_goes_to_a_capital_the_player_knows(self):
         link = """let SPEC = false; const state = {players: [{civ: "Rome"}, {civ: "Netherlands"}]}, empireCapital = id => id ? {pos: [1, 1]} : null;
-          const civPossessive = civ => civ + (civ.endsWith("s") ? "'" : "'s"), warPartyName = id => `Player ${id}`;\n""" + function(APP, "warEntityLink")
+          const civPossessive = civ => civ + (civ.endsWith("s") ? "'" : "'s"), warPartyName = id => `Player ${id}`;\n""" + function(APP, "warCapitalLink") + function(APP, "warEntityLink")
         unknown, known, watched = run(link + "const out = [warEntityLink(0), warEntityLink(1)]; SPEC = true; console.log(JSON.stringify([...out, warEntityLink(1)]));")
         self.assertEqual(unknown, "Rome")
         self.assertRegex(known, r'onclick="focusCapital\(1\)" title="Go to Netherlands\' capital"')

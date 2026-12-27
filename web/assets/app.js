@@ -33545,6 +33545,14 @@ function drawEvents() {
 // when, what it has cost each side, and the handful of moments that decided
 // it. The engine keeps the ledger so a reload — or a second browser — reads
 // the same war the same way.
+// To somebody playing, a name goes to the capital, where they know it: to
+// watch from another civilization is to give the game up (`spectatePlayer`).
+function warCapitalLink(id, player, suffix) {
+  if (!empireCapital(id)) return `${player.civ}${suffix}`;
+  const goes = `Go to ${civPossessive(player.civ)} capital`, minor = player.is_minor && !player.is_barbarian;
+  return `<button type="button" class="war-entity-link${minor ? " city-state" : ""}" ` +
+    `onclick="focusCapital(${id})" title="${goes}" aria-label="${goes}">${player.civ}${suffix}</button>`;
+}
 function warPartyName(id) {
   const player = (state.players || [])[id];
   if (!player) return `Player ${id}`;
@@ -33552,14 +33560,12 @@ function warPartyName(id) {
 }
 function warEntityLink(id, suffix = "") {
   const player = (state.players || [])[id];
+  if (player && !SPEC) return warCapitalLink(id, player, suffix);
   if (!player) return `${warPartyName(id)}${suffix}`;
   const minor = player.is_minor && !player.is_barbarian;
   const label = `${player.civ}${suffix}`;
-  // To somebody playing, the name goes to the capital, where they know it.
-  if (!SPEC && !empireCapital(id)) return label;
-  const goes = SPEC ? `onclick="spectatePlayer(${id})" title="View ${player.civ}" aria-label="View ${player.civ}"`
-    : `onclick="focusCapital(${id})" title="Go to ${civPossessive(player.civ)} capital" aria-label="Go to ${civPossessive(player.civ)} capital"`;
-  return `<button type="button" class="war-entity-link${minor ? " city-state" : ""}" ${goes}>${label}</button>`;
+  return `<button type="button" class="war-entity-link${minor ? " city-state" : ""}" ` +
+    `onclick="spectatePlayer(${id})" title="View ${player.civ}" aria-label="View ${player.civ}">${label}</button>`;
 }
 function warPartyIsCityState(party) {
   const player = (state.players || [])[party.player];
