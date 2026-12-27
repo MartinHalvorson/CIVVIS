@@ -7,11 +7,15 @@ use VictoryTarget::{Culture, Diplomacy, Religion, Science, Score};
 
 /// A rival's board of a six-player Online game at Deity, every victory open.
 fn board(turn: u32) -> Game {
-    let mut g = Game::new_full(6, 60, 40, 611_218, 250, 0, false);
+    lobby(6, "deity", turn)
+}
+
+fn lobby(majors: usize, difficulty: &str, turn: u32) -> Game {
+    let mut g = Game::new_full(majors, 60, 40, 611_218, 250, 0, false);
     g.game_speed = GameSpeed::Online;
     g.turn = turn;
     g.players[0].civ = "Rome".to_string();
-    g.difficulty = "deity".to_string();
+    g.difficulty = difficulty.to_string();
     g.victory_conditions =
         VictoryConditions::parse("science,culture,religious,diplomatic,domination,score").unwrap();
     g.host_observed = Arc::new([(0, 0)].into());
@@ -37,12 +41,15 @@ fn an_adaptive_seat_takes_the_race_fewest_play_for() {
     for (table, expected) in [
         ("tourist,holy,jack:me,swing,siege", Science),
         ("moonshot,holy,jack:me,swing,siege", Culture),
-        ("moonshot,holy,jack:me,tourist,siege", Diplomacy),
+        // Religion is what a single seat opens on here, and nobody has it.
         ("moonshot,swing,jack:me,tourist,siege", Religion),
-        // With all four taken a second one hurts Science least. A seat that can
-        // recruit no Prophet leaves Religion alone.
-        ("moonshot,holy,jack:me,tourist,swing", Science),
+        // A seat that can recruit no Prophet leaves it alone. With the others
+        // taken a second one hurts Science least.
         ("moonshot,swing,jack:me:no-prophet,tourist,siege", Science),
+        ("moonshot,holy,jack:me,tourist,swing", Science),
+        // Better a second one there than the first on Diplomacy, not a third.
+        ("moonshot,holy,jack:me,tourist,siege", Science),
+        ("moonshot,moonshot,holy,jack:me,tourist", Diplomacy),
         ("moonshot,swing,forward:me,holy", Culture),
     ] {
         assert_eq!(race(&g, table), Some(expected), "{table}");
@@ -50,15 +57,40 @@ fn an_adaptive_seat_takes_the_race_fewest_play_for() {
 }
 
 #[test]
-fn several_adaptive_seats_take_one_each() {
-    let g = board(1);
-    let races = (0..5).map(|me| {
-        let mut table = ["jack"; 5].map(String::from);
-        table[me].push_str(":me");
-        race(&g, &table.join(","))
-    });
-    let dealt = [Science, Culture, Diplomacy, Religion, Science].map(Some);
-    assert!(races.eq(dealt));
+fn several_adaptive_seats_share_out_the_races() {
+    for (difficulty, dealt) in [
+        ("deity", [Religion, Science, Culture, Science, Diplomacy]),
+        ("prince", [Culture, Science, Religion, Science, Diplomacy]),
+    ] {
+        let g = lobby(6, difficulty, 1);
+        let races = (0..5).map(|me| {
+            let mut table = ["jack"; 5].map(String::from);
+            table[me].push_str(":me");
+            race(&g, &table.join(","))
+        });
+        assert!(races.eq(dealt.map(Some)), "{difficulty}");
+    }
+}
+
+/// Nobody's race is doubled by a rival that is the only one of ours, so it
+/// opens as it does among strangers, and a load no longer costs it the plan.
+#[test]
+fn a_seat_alone_at_the_table_opens_as_before() {
+    for difficulty in ["prince", "deity"] {
+        for majors in [2, 3, 4, 5, 6] {
+            let g = lobby(majors, difficulty, 1);
+            let (mut stranger, _) = planner_named("jack").unwrap();
+            stranger.choose_early_victory(&g, 0);
+            let opens = stranger.victory_target();
+            assert!(opens.is_some());
+            let mut alone = seated(&g, "jack:me");
+            assert_eq!(alone.victory_target(), opens, "{difficulty}, {majors}");
+            // No other seat of ours leaves the Prophets to it.
+            assert!(!alone.table_has_one_faith);
+            alone = seated(&lobby(majors, difficulty, 90), "jack:me");
+            assert_eq!(alone.victory_target(), opens, "{difficulty}, {majors}");
+        }
+    }
 }
 
 #[test]
@@ -67,7 +99,8 @@ fn an_assigned_victory_stays_and_a_late_choice_stays_open() {
     assert_eq!(race(&g, "tourist:me,tourist,jack"), Some(Culture));
     assert_eq!(race(&g, "foundry:me,tourist,holy,swing"), None);
     // It counts for no race until it has named one.
-    assert_eq!(race(&g, "foundry,tourist,jack:me"), Some(Science));
+    let table = "foundry,foundry,tourist,holy,jack:me";
+    assert_eq!(race(&g, table), Some(Science));
 }
 
 #[test]

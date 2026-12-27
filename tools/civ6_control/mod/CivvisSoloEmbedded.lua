@@ -451,7 +451,7 @@ do
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
 		-- Each engine is told who else of ours plays, and which seat it is:
 		-- `tourist,jack:me,holy`. Those that race for no victory of their own
-		-- take one nobody else plays for (src/strategies.rs, `sit_at`).
+		-- take one few others play for (src/strategies.rs, `sit_at`).
 		local function start(list, rest, barred)
 			if started or not live() then return false; end
 			wanted = {};

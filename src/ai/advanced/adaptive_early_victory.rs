@@ -63,7 +63,7 @@
 //! and it stays (`one_faith_at_the_table.rs`).
 //!
 //! The **Workshop's rivals** are told who else of theirs is at the table, and
-//! those without an assigned victory take a race nobody else plays for
+//! those without an assigned victory take a race few others play for
 //! (`a_race_each.rs`).
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
@@ -87,7 +87,7 @@ use super::*;
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
 /// The most civilizations a crusade is the better opening among on level terms.
-const CRUSADE_MAJORS: usize = 4;
+pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
@@ -104,7 +104,10 @@ impl AdvancedAi {
             return;
         }
         let dealt = self.races_dealt(g);
-        if !dealt.is_empty() {
+        // A seat that is alone at the table has nobody to leave it the Prophets,
+        // nor anybody whose race it could double.
+        let in_company = dealt.len() > 1;
+        if in_company {
             self.table_has_one_faith = dealt.contains(&Some(VictoryTarget::Religion));
         }
         if self.victory_target.is_some() {
@@ -125,11 +128,14 @@ impl AdvancedAi {
         // differently. Enter only during the first tenth and leave at least
         // four fifths of a normal game on the lobby's clock in total. A race
         // dealt at a table of ours is the same whenever the game was loaded.
-        let dealt = dealt.get(self.place_at_the_table).copied().flatten();
         let normal = g.game_speed.turn_limit();
-        if dealt.is_none() && g.turn > normal / 10
-            || g.turn_limit().is_none_or(|end| end < 4 * normal / 5)
-        {
+        let opens = g.turn <= normal / 10;
+        let dealt = dealt
+            .get(self.place_at_the_table)
+            .copied()
+            .flatten()
+            .filter(|_| in_company || !opens);
+        if dealt.is_none() && !opens || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
             return;
         }
         let us = &g.players[pid];

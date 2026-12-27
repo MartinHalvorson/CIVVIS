@@ -239,13 +239,14 @@ with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
 same planner. In Single Player it hears which strategies the other rivals
-drew and takes the race that fewest of them play for, Science where several
-are equally free ([details](#the-full-engine-in-single-player)). The
-priority scripts, which play in multiplayer and after a fault, go by the
-computer slot instead: on a normal six-player start the last one opens for
-Diplomacy, the preceding one can compete for a Prophet, and earlier slots
-favor Culture. Table size, later starts, short clocks and disabled victories
-can change that opening.
+drew. It opens on the race a single rival does best in, and on another,
+Science first, when one of them already plays for that
+([details](#the-full-engine-in-single-player)). The priority scripts,
+which play in multiplayer and after a fault, go by the computer slot
+instead: on a normal six-player start the last one opens for Diplomacy, the
+preceding one can compete for a Prophet, and earlier slots favor Culture.
+Table size, later starts, short clocks and disabled victories can change
+that opening.
 
 The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
@@ -1275,9 +1276,13 @@ TouristTrap's. Set to JackOfAllTrades, all five ran one race. A game loaded afte
 tenth lost even that plan. Now the mod and the app name the table to each engine, in seat
 order and with its own seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`).
 From that every engine works out the same deal (`src/ai/advanced/a_race_each.rs`). An assigned
-victory stays. Each of the others takes the race that fewest play for, and Religion only where
-its civilization can recruit a Great Prophet. The list comes from the save, so a loaded game
-goes on with the same deal. What a person plays for is not in it.
+victory stays. An adaptive rival keeps its old opening while no other rival plays for that
+victory, so one that is alone at the table opens as before. Otherwise it takes the race that
+fewest play for. Among equals that is Science, which a second rival hurts least. Diplomacy
+counts as if one played for it already, because Civilization VI casts every rival's votes in
+the World Congress itself. Religion is only for a civilization that can recruit a Great
+Prophet. The list comes from the save, so a loaded game goes on with the same deal. What a
+person plays for is not in it.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's

@@ -10,21 +10,26 @@
 //!
 //! Whoever deals the table knows its seats, and now says so
 //! ([`AdvancedAi::sit_at`]). Each seat works out the same deal from that list
-//! and takes its own part: a seat with an assigned victory keeps it, and each
-//! of the others, in the order of the seats, takes the race fewest play for.
+//! and takes its own part. A seat with an assigned victory keeps it. The others
+//! choose in the order of the seats: the race a single seat does best in while
+//! nobody plays for it, else the one fewest play for.
 //!
 //! The list comes from the save, so the deal is the same after a load. An
 //! opening is otherwise chosen in the first tenth of a game only, and a seat
-//! whose game was loaded later had no race at all.
+//! whose game was loaded later had no race at all. For that a table of one is
+//! worth naming too: such a seat opens as it does among strangers.
 
+use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 
-/// The races an adaptive seat asks for, best first among those that equally few
-/// play for.
+/// The races left to an adaptive seat once another of ours plays for the one it
+/// would open on: the one fewest play for, the first of these among equals.
+/// A second seat hurts Science least: in 1,200 simulated games each of two won
+/// 24%, and of two on Religion 1% (`docs/CIV6_WORKSHOP.md`).
 const RACES: [VictoryTarget; 4] = [
     VictoryTarget::Science,
-    VictoryTarget::Culture,
     VictoryTarget::Diplomacy,
+    VictoryTarget::Culture,
     VictoryTarget::Religion,
 ];
 
@@ -60,13 +65,40 @@ impl AdvancedAi {
             if races[place].is_some() || seat.names_it_late {
                 continue;
             }
-            races[place] = RACES
-                .into_iter()
-                .filter(|lane| open(lane))
-                .filter(|&lane| lane != VictoryTarget::Religion || !seat.no_prophet)
-                .min_by_key(|&lane| races.iter().filter(|held| **held == Some(lane)).count());
+            let may = |lane: &VictoryTarget| {
+                open(lane) && (*lane != VictoryTarget::Religion || !seat.no_prophet)
+            };
+            let players = |lane: VictoryTarget| {
+                let held = races.iter().filter(|held| **held == Some(lane)).count();
+                // Civilization VI casts its computers' votes in the World
+                // Congress itself, so a seat on Diplomacy has half a race. It
+                // counts as one that somebody plays for already.
+                held + usize::from(lane == VictoryTarget::Diplomacy)
+            };
+            let dealt = Some(Self::best_alone(g))
+                .filter(may)
+                .filter(|&lane| players(lane) == 0)
+                .or_else(|| {
+                    RACES
+                        .into_iter()
+                        .filter(may)
+                        .min_by_key(|&lane| players(lane))
+                });
+            races[place] = dealt;
         }
         races
+    }
+
+    /// The race one adaptive seat among strangers opens on
+    /// ([`Self::opening_among_strangers`]), told from the lobby alone, so that
+    /// every seat of the table names the same one on any turn.
+    fn best_alone(g: &Game) -> VictoryTarget {
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        if majors > CRUSADE_MAJORS && Self::on_level_terms(g) {
+            VictoryTarget::Culture
+        } else {
+            VictoryTarget::Religion
+        }
     }
 }
 
