@@ -197,6 +197,29 @@ impl Game {
         }
     }
 
+    /// The Gathering Storm host restored a resting Knight and Man-at-Arms
+    /// on one shared Iron at zero income. Removing it stopped recovery until
+    /// the turn after the first mine delivery. An absent live reading or
+    /// another player's private stock cannot establish a shortage.
+    pub(super) fn lacks_iron_for_healing(&self, pid: usize) -> bool {
+        self.base_ruleset == BaseRuleset::Civ6
+            && !self.is_arena()
+            && self.observed_by.is_none_or(|seat| seat == pid)
+            && self.players[pid]
+                .strategic_resources
+                .get(&crate::name!("iron"))
+                .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING)
+    }
+
+    pub(super) fn needs_iron_for_healing(&self, unit: &Unit) -> bool {
+        let spec = &self.rules.units[unit.kind];
+        spec.requires_resource == Some(crate::name!("iron"))
+            && spec.resource_cost > 0.0
+            && spec.resource_maintenance <= 0.0
+            && !unit.free_upkeep
+            && !self.units_need_no_resource(unit.owner)
+    }
+
     /// Whether a shortage of the required strategic resource prevents
     /// passive recovery. This check never charges the resource.
     ///
@@ -211,27 +234,14 @@ impl Game {
     /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
-        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
-            return false;
-        }
         let spec = &self.rules.units[unit.kind];
         if spec.resource_maintenance <= 0.0
             && !self.rules.parameters.strategic_resources_are_sources
         {
-            // In a Gathering Storm siege, a Knight and a Man-at-Arms
-            // rested without recovering at zero Iron. Granting one Iron
-            // with zero income restored healing. Only a known stockpile
-            // can establish a shortage on the player's decision board.
-            let iron = crate::name!("iron");
-            return spec.requires_resource == Some(iron)
-                && spec.resource_cost > 0.0
-                && self.base_ruleset == BaseRuleset::Civ6
-                && !self.is_arena()
-                && self.observed_by.is_none_or(|seat| seat == unit.owner)
-                && self.players[unit.owner]
-                    .strategic_resources
-                    .get(&iron)
-                    .is_some_and(|stock| *stock < MIN_STOCKPILE_FOR_UNIT_HEALING);
+            return self.needs_iron_for_healing(unit) && self.lacks_iron_for_healing(unit.owner);
+        }
+        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
+            return false;
         }
         spec.requires_resource.is_some_and(|resource| {
             self.strategic_stockpile(unit.owner, resource) < MIN_STOCKPILE_FOR_UNIT_HEALING

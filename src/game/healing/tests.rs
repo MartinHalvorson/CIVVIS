@@ -133,6 +133,35 @@ fn waived_upkeep_still_heals_but_an_empty_iron_stockpile_blocks_recovery() {
 }
 
 #[test]
+fn the_first_iron_income_can_only_heal_next_turn() {
+    let (mut game, pos) = fuel_game();
+    let iron = crate::name!("iron");
+    game.players[0].strategic_resources.insert(iron, 0.0);
+    let city = game.player_city_ids(0)[0];
+    let deposit = *game.cities[&city]
+        .owned_tiles
+        .iter()
+        .find(|p| **p != pos)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&deposit).unwrap();
+    tile.resource = Some(iron);
+    tile.improvement = Some(crate::name!("mine"));
+    game.board_written();
+    let uid = wounded(&mut game, "man_at_arms", pos);
+    let survivor = wounded(&mut game, "warrior", pos);
+    assert_eq!(game.strategic_resource_rate(0, "iron"), 2.0);
+    game.begin_turn(0);
+    assert_eq!(game.strategic_stockpile(0, iron), 2.0);
+    assert_eq!(game.units[&uid].hp, 50);
+    assert!(game.units[&survivor].hp > 50);
+    let rate = game.unit_heal_rate(uid);
+    assert!(rate > 0);
+    game.begin_turn(0);
+    assert_eq!(game.units[&uid].hp, 50 + rate);
+    assert_eq!(game.strategic_stockpile(0, iron), 4.0);
+}
+
+#[test]
 fn iron_recovery_preserves_exemptions_and_other_rules() {
     let (mut game, pos) = fuel_game();
     let knight = wounded(&mut game, "knight", pos);
