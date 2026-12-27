@@ -1851,7 +1851,12 @@ impl AdvancedAi {
         self.ask_for_peace(g, pid, plan, my_power);
         // The host can keep an eliminated major alive and at war. That war
         // still matters tactically, but cannot veto a new capital campaign.
-        if matches!(
+        if self.levies_price_theater_reach_and_strength && self.plays_planning_rules() {
+            // `levies-price-theater-reach-and-strength`: theater-aware wartime
+            // levying across all lanes. Exact baseline behavior while off.
+            let floor = self.purchase_upkeep_floor(g, pid, 0.0);
+            self.levy_theater_city_state_military(g, pid, plan, floor);
+        } else if matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
         ) && !self.one_war_enemies(g, pid).is_empty()
