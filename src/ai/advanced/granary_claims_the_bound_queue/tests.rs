@@ -499,7 +499,9 @@ fn the_gene_is_an_opt_in_off_by_default() {
 /// tier buildings alone, matching `capped_aqueduct_may_defer`.
 #[test]
 fn bound_granary_does_not_displace_government_plaza_or_its_buildings() {
-    let (mut g, capital) = fixture(4);
+    let Some((mut g, capital, _granary)) = bound_capital(1) else {
+        panic!("fixture: bound capital");
+    };
     let site = g
         .nbrs(g.cities[&capital].pos)
         .into_iter()
