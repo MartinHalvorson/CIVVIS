@@ -277,7 +277,8 @@ impl AdvancedAi {
                 let tier = self.empire_multiplier_wonder_tier(g, pid, cid, spec)?;
                 let host_turns = g.host_production_turns(cid, &item);
                 let turns = host_turns.unwrap_or_else(|| {
-                    g.item_remaining_cost_for_city(pid, cid, &item) / production
+                    let mult = g.item_prod_mult(pid, cid, Some(&item)).max(0.1);
+                    g.item_remaining_cost_for_city(pid, cid, &item) / (production * mult)
                 });
                 (turns <= max_turns && turns <= remaining * EMPIRE_WONDER_REMAINING_SHARE)
                     .then_some((tier, turns, item))
@@ -404,6 +405,7 @@ mod tests {
         }
         // Give the capital strong Industrial-era Production (leaving northern
         // flat tiles open beside the City Center for Forbidden City placement).
+        g.cities.get_mut(&c1).unwrap().pop = 14;
         for (dx, dy) in [
             (-2, 1),
             (-1, 1),
@@ -418,6 +420,7 @@ mod tests {
         ] {
             let pos = crate::hex::offset_to_axial(10 + dx, 12 + dy);
             if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                tile.terrain = crate::name!("plains");
                 tile.hills = true;
                 tile.improvement = Some(crate::name!("mine"));
                 tile.owner_city = Some(c1);
@@ -437,6 +440,11 @@ mod tests {
             .unwrap()
             .buildings
             .push(crate::name!("factory"));
+        g.cities
+            .get_mut(&c1)
+            .unwrap()
+            .buildings
+            .push(crate::name!("coal_power_plant"));
         for tech in ["mining", "apprenticeship", "industrialization", "printing"] {
             g.players[0].techs.insert(Name::new(tech));
         }
