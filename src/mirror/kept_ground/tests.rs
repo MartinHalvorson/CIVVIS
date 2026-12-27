@@ -227,12 +227,13 @@ fn boards_on_one_ground_are_told_apart() {
     assert_eq!(next.map.get(pos).unwrap().owner_city, None);
 }
 
-/// The world the simulator made for the board has cities of its own, and where one had
-/// stood an improvement was taken for whole, in the app and not in the game.
+/// Pick a tile occupied by a city in the former generated template. Both
+/// workers must take its pillaged Farm directly from the host.
 #[test]
 fn a_pillaged_farm_is_pillaged_wherever_it_lies() {
     let size = (20, 16);
-    let generated = native_base_game(4, size.0, size.1, 71, 2);
+    let options = crate::game::GameOptions::new(4, size.0, size.1, 71, 500, 2);
+    let generated = Game::new_with(options);
     let city = generated.cities.values().next().expect("a city-state").pos;
     let (x, y) = crate::hex::axial_to_offset(city.0, city.1);
     let farm: Plot = serde_json::from_value(serde_json::json!({
