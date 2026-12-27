@@ -1200,7 +1200,7 @@ a tag is public.
 
 ## Limits worth knowing
 
-- **Saved games live in IndexedDB**, as the bytes the engine produced, with what the list shows stored apart so listing never loads a game. They used to live in `localStorage`, whose few megabytes a Tiny map outgrew by about turn 130, and a save left there by an older build moves across on first use. Clearing site data still deletes them, and they stay in the browser that made them.
+- **Saved games live in IndexedDB**, as the bytes the engine produced, with what the list shows stored apart so listing never loads a game. They used to live in `localStorage`, whose few megabytes a Tiny map outgrew by about turn 130, and a save left there by an older build moves across on first use. A reload ends the game on the page, since the engine is in it, so a played game is saved as it moves on, the turns a Civ AI plays for the player included, and the page that opens next offers it back (`lookForLastGame`, `beta/comeback_test.py`). A new game's first autosave moves the last game's to `earlier-game`. Clearing site data still deletes them, and they stay in the browser that made them.
 - **The league roster is in the bundle**, compiled in like every other file
   under `data/`, so seats carry the same ratings they do on the desktop build.
   It was read from disk until then, and there is no disk here, so every seat

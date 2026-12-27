@@ -4137,9 +4137,13 @@ impl AdvancedAi {
                     .is_ok();
             }
             // `wounded-walks-home-to-heal`: a slow heal in reach loses to a
-            // walk home. See `advanced/wounded_walks_home_to_heal.rs`.
+            // walk home. Embarked land units and combat ships on zero-heal
+            // water also step toward healing shore or friendly water rather
+            // than freezing forever at 0 HP/turn. See
+            // `advanced/wounded_walks_home_to_heal.rs`.
             let home = if !moved && wounded {
                 self.wounded_walks_home(g, pid, uid, &safe)
+                    .or_else(|| self.wounded_leaves_zero_heal_water(g, pid, uid, &safe))
             } else {
                 None
             };
@@ -4158,11 +4162,23 @@ impl AdvancedAi {
                     if let Some(now) = g.units.get(&uid) {
                         think!(self.journal(), Military, Decision,
                             "Battle plan: the {} at {:?} walks home to heal", now.kind, now.pos;
-                            "wounded-walks-home-to-heal: {} hp heals {} a turn in reach; the city at {:?} heals {} and is {} turn(s) away",
+                            "wounded-walks-home-to-heal: {} hp heals {} a turn in reach; the site at {:?} heals {} and is {} turn(s) away",
                             now.hp, home.here_rate, home.city, home.home_rate, home.walk_turns);
                     }
                     continue;
                 }
+            }
+            if !moved
+                && wounded
+                && here <= NO_DANGER
+                && self.wounded_embarked_recon_sails_on(g, uid, &safe)
+            {
+                self.battle_planner_recovering.remove(&uid);
+                think!(self.journal(), Military, Decision,
+                    "Battle plan: the embarked {} at {:?} sails on", unit.kind, unit.pos;
+                    "zero-heal water escape: {} hp, no danger here, and no explored land in reach heals an embarked recon unit",
+                    unit.hp);
+                continue;
             }
             if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP {
                 let heal_amount = g

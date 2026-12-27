@@ -96,8 +96,10 @@ pub struct Board {
     pub edge: Vec<u16>,
     pub city_at: Vec<u8>,
     pub cities: Vec<CitySpec>,
-    /// Heal per turn by tile and side.
+    /// Heal per turn by tile and side for a soldier with supplies.
     pub heal: Vec<[u8; 2]>,
+    /// A missing strategic resource blocks only the soldier that needs it.
+    pub supplied: Vec<bool>,
     pub flank: [f32; 2],
     pub support: [f32; 2],
     pub n: usize,
@@ -117,6 +119,15 @@ pub struct Board {
 }
 
 impl Board {
+    #[inline]
+    fn healing(&self, unit: usize, tile: usize, side: usize) -> u8 {
+        if self.supplied[unit] {
+            self.heal[tile][side]
+        } else {
+            0
+        }
+    }
+
     #[inline]
     pub fn d(&self, a: u16, b: u16) -> u8 {
         self.dist[a as usize * self.tiles + b as usize]
@@ -1557,7 +1568,8 @@ impl<'b> Sim<'b> {
             let tiles = self.b.tiles;
             for &(t, _) in &self.reach {
                 let ti = t as usize;
-                let bonus = self.b.heal[ti][side as usize] as f32 * 0.1 + self.b.defense[ti] * 0.1;
+                let bonus =
+                    self.b.healing(i, ti, side as usize) as f32 * 0.1 + self.b.defense[ti] * 0.1;
                 let prune_d: i32 = if pick_score == f32::MIN {
                     -1
                 } else {
@@ -1643,13 +1655,13 @@ impl<'b> Sim<'b> {
     #[inline(never)]
     pub fn begin_side(&mut self, side: u8) {
         let side_idx = side as usize;
-        for u in &mut self.s.units {
+        for (i, u) in self.s.units.iter_mut().enumerate() {
             if !u.alive() || u.side != side {
                 continue;
             }
             if !u.acted {
                 if u.hp < 100 {
-                    let heal = self.b.heal[u.tile as usize][side_idx] as i16;
+                    let heal = i16::from(self.b.healing(i, u.tile as usize, side_idx));
                     u.hp = (u.hp + heal).min(100);
                 }
                 if u.fort < 2 {

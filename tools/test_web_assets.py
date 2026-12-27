@@ -3067,6 +3067,64 @@ assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");
 """
 
+LATE_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const escapeAttr = text => String(text), empireGroup = (...parts) => parts.join("\n"), empireGrid = cards => cards.join("\n");
+const empireCard = ({title, note = "", actions = []}) => [title, note, ...actions].join("|");
+const empireAct = (action, label) => `<button>${label}</button>`, tradeItemIcon = () => "", YIELD_MARKS = {}, TMAP = new Map();
+const NOTICE_ICONS = {}, compactStat = String, boostArticle = () => "a", eventViewPlayer = () => 0, key = String;
+const RULES = {names: {at_crew: "AT Crew", grand_masters_chapel: "Grand Master's Chapel"},
+  units: {at_crew: {strength: 75, maintenance: 5}, caravel: {strength: 55, domain: "sea", maintenance: 4}},
+  civs: {Zulu: {effects: {formation_combat_strength: 5}}}};
+const state = {me: {}, view_player: 0, players: [{id: 0, civ: "Babylon"}, {id: 1, civ: "Zanzibar", is_minor: true}, {id: 2, civ: "Mapuche"}],
+  cities: [{id: 5, owner: 0, name: "Susa"}, {id: 7, owner: 2, name: "Villarrica"}, {id: 8, owner: 2, name: "Angol"}, {id: 9, owner: 1, name: "Zanzibar"}]};
+let log = [];
+const eventsFor = () => log;
+__CODE__
+// What a city builds has the game's own name, and a Fleet its own strength.
+assert.equal(itemPlainName({unit: "at_crew"}), "AT Crew");
+assert.equal(itemPlainName({unit: "at_crew", formation: 1}), "AT Crew Corps");
+assert.equal(itemPlainName({repair: "grand_masters_chapel"}), "Repair Grand Master's Chapel");
+assert.equal(itemPlainName({wonder: "apadana", pos: [3, 4]}), "Apadana");
+assert.equal(itemNote({unit: "caravel"}), "55 strength · 4 Gold upkeep");
+assert.equal(itemNote({unit: "caravel", formation: 2}), "72 strength · 8 Gold upkeep");
+assert.equal(itemNote({unit: "at_crew", formation: 1}), "85 strength · 8 Gold upkeep");
+state.players[0].civ = "Zulu";
+assert.equal(itemNote({unit: "at_crew", formation: 1}), "90 strength · 8 Gold upkeep");
+assert.equal(itemNote({unit: "caravel", formation: 1}), "65 strength · 6 Gold upkeep");
+// A maker's name is printed as it is, and works alike share a line.
+const work = creator => ({kind: "writing", era: 3, creator});
+state.me.great_work_pieces = [work("Miguel de Cervantes"), work("Niccolò Machiavelli"), work("Niccolò Machiavelli"),
+  work("edgar_allen_poe"), {kind: "art", era: 4, creator: "Rembrandt van Rijn", object: "portrait"}];
+assert.match(empireGreatWorks(), /Miguel de Cervantes · Renaissance era<br>Niccolò Machiavelli · Renaissance era · 2 works<br>Edgar Allen Poe/);
+assert.match(empireGreatWorks(), /Rembrandt van Rijn · Industrial era · Portrait/);
+// A Spy's posts say whose each city is, yours first.
+assert.equal(spyPosts([7, 9, 8, 5].map(city => ({city}))).join("|").replace(/<[^>]*>/g, ""),
+  "Post to one of your cities:|Susa|Post to a city of Mapuche:|Angol|Villarrica|Post to a city-state:|Zanzibar");
+// Whom you are at war with, and the letters that tell two leaders apart.
+assert.equal(enemiesInWords([{civ: "Mapuche"}, {civ: "Granada", is_minor: true}, {civ: "Nan Madol", is_minor: true}]), "Mapuche and 2 city-states");
+assert.equal(enemiesInWords([{civ: "Granada", is_minor: true}]), "Granada");
+const civs = ["Korea", "Kongo", "Rome", "Austria", "Australia"];
+assert.deepEqual(civs.map(civ => ribbonTag(civ, civs)), ["KOR", "KON", "RO", "AUSTRI", "AUSTRA"]);
+// The last phase has no next one.
+Object.assign(state, {climate_phase: 2, climate_points: 3});
+assert.match(empireClimate(), /3 climate points so far; the next phase comes at 4/);
+Object.assign(state, {climate_phase: 7, climate_points: 8});
+assert.match(empireClimate(), /8 climate points so far; this is the last phase/);
+// An alliance offered to a friend is no second declaration of friendship.
+const offer = {type: "propose_deal", player: 2, friendship: true, alliance: "research"};
+assert.equal(dealWords(offer), "a declaration of friendship · a Research alliance");
+state.players[2].friend = true;
+assert.equal(dealWords(offer), "a Research alliance");
+// Each event with a place has a button to it.
+log = [{turn: 9, text: "Zulu: a river flooded", category: "World", pos: [1, 2]}];
+assert.match(empireHistory(), /centerOn\(\[1,2\]\)[^]*>Go there</);
+log.push({turn: 9, text: "Zulu founded Kish", category: "Cities", pos: [3, 4]}, {turn: 9, text: "Zulu researched Sailing"});
+state.cities[0].pos = [3, 4];
+assert.match(empireHistory(), />⌖ a river flooded<[^]*>⌖ Susa</);
+console.log("late screen checks passed");
+"""
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class PlayerScreens(unittest.TestCase):
@@ -3098,6 +3156,25 @@ class PlayerScreens(unittest.TestCase):
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("player screen checks passed", done.stdout)
+
+    def test_the_screens_of_a_late_game(self):
+        """Read at turn 155 of a played game (2026-12-27)."""
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8")
+                           for name in ("app.js", "app_moments.js", "app_frontdoor.js"))
+
+        def cut(start, end):
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        code = "\n".join([cut("const ERA_NAMES = ", ";\n"), cut("function titleCase(", "\n")] + [
+            cut("function " + name + "(", "\n}\n") for name in (
+                "repairedThing", "itemName", "itemPlainName", "formationName", "itemNote", "yieldWords",
+                "formationStrength", "formationUpkeep", "empireGreatWorks", "spyPosts", "enemiesInWords",
+                "fdMonogram", "ribbonTag", "empireClimate", "dealWords", "empireHistory")])
+        done = subprocess.run([NODE, "-e", LATE_SCREEN_SCENARIOS.replace("__CODE__", code)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+        self.assertIn("late screen checks passed", done.stdout)
 
     def test_a_choice_says_what_it_does_and_costs(self):
         source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))

@@ -11,6 +11,15 @@ from civ6_control import planner  # noqa: E402
 
 
 class Literals(unittest.TestCase):
+    def test_common_words_and_long_runs_fit_in_two_source_bytes(self):
+        for block in (bytes(3), bytes(64), b"\xff" * 64, (16).to_bytes(4, "little"),
+                      (32).to_bytes(4, "little"), (51).to_bytes(4, "little")):
+            self.assertIsNotNone(planner._RUN.fullmatch(block))
+            self.assertIn(block, planner._PACK)
+        for block, code in planner._PACK.items():
+            self.assertEqual(len(planner._literal(code)), 2, block)
+            self.assertEqual(planner._RUN.match(block)[0], block)
+
     def test_batches_fit_on_a_page_even_with_many_escaped_bytes(self):
         piece = bytes(8) + bytes([254]) * (8192 - 8)
         chunks = list(planner._image(SimpleNamespace(data=[(100, piece * 35)])))

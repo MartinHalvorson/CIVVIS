@@ -462,3 +462,70 @@ fn a_score_seats_pingala_takes_connoisseur_third() {
     let science = pingala_seat_for(VictoryTarget::Science, true);
     assert!(!science.domination_pingala_owes_connoisseur(&game, 0, plan.strategy));
 }
+
+#[test]
+fn domination_monument_skips_pillaged_repair_and_keeps_frozen_parity() {
+    let (mut game, cities, monument) = two_cities();
+    game.barb_camps.clear();
+    let cid = cities[0];
+    let other = cities[1];
+    let home = game.cities[&cid].pos;
+    let campus_pos = game
+        .wdisk(home, 1)
+        .into_iter()
+        .filter(|pos| *pos != home)
+        .find(|pos| {
+            game.map
+                .tiles
+                .get(pos)
+                .is_some_and(|tile| !game.rules.is_water(tile) && tile.owner_city == Some(cid))
+        })
+        .expect("fixture: owned land tile beside city");
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_pos);
+    {
+        let tile = game.map.tiles.get_mut(&campus_pos).unwrap();
+        tile.district = Some(crate::name!("campus"));
+        tile.pillaged = true;
+    }
+    // A Campus is repaired only by those who know Writing.
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.board_written();
+    let warrior = unit("warrior");
+    for &c in &cities {
+        game.cities.get_mut(&c).unwrap().queue = vec![warrior.clone()];
+    }
+
+    let mut ai = seat(VictoryTarget::Domination, true);
+    ai.enable_pillaged_districts_repair_first();
+    let plan = quiet_plan(&game);
+    assert!(
+        ai.pillaged_repair_item(&game, 0, cid).is_some(),
+        "fixture: pillaged Campus offers a ready repair"
+    );
+
+    let mut live = game.clone();
+    ai.claim_domination_monuments(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&cid].queue.first(),
+        Some(&warrior),
+        "city with a ready pillaged repair keeps its queue instead of bouncing with Monument"
+    );
+    assert_eq!(
+        live.cities[&other].queue.first(),
+        Some(&monument),
+        "unpillaged city still claims its Domination Monument"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.claim_domination_monuments(&mut game, 0, &plan);
+    assert_eq!(
+        game.cities[&cid].queue.first(),
+        Some(&monument),
+        "frozen rival preserves pre-fix Domination Monument claim"
+    );
+}
