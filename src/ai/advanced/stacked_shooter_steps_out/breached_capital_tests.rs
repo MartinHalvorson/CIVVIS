@@ -124,7 +124,9 @@ fn the_stronger_garrison_stays_whatever_the_seat_aims_at() {
 fn multiplayer_breach() -> (Game, AdvancedAi, u32, u32, u32) {
     let seed = crate::rng::fixture_seed("MULTIPLAYERBREACH", 100);
     let mut g = Game::new_full(6, 40, 24, seed, 250, 0, false);
-    g.units.clear();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
     g.map.clear_rivers();
     g.barb_camps.clear();
     g.barb_naval_camps.clear();
