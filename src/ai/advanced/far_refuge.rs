@@ -26,6 +26,12 @@ pub(super) fn notes() -> bool {
     *NOTES.get_or_init(|| std::env::var_os("REFUGE").is_some())
 }
 
+/// Experiment only: tiles of road that one raider within reach costs, `REFUGE_RAIDER`.
+fn raider_price() -> f64 {
+    static PRICE: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *PRICE.get_or_init(|| std::env::var("REFUGE_RAIDER").ok().and_then(|n| n.parse().ok()).unwrap_or(2.0))
+}
+
 macro_rules! note {
     ($($words:tt)*) => {
         if notes() {
@@ -39,6 +45,7 @@ const FIRST_SCOUT: i32 = 30;
 const LAST_SETTLER: u32 = 138;
 const LAST_CLAIM: u32 = 150;
 const CONGRESS: u32 = 153;
+const LATE: u32 = 135;
 const LEAST_GAIN: i32 = 3;
 const LEAST_DISTANCE: i32 = 8;
 const LONGEST_SEARCH: u32 = 45;
@@ -143,7 +150,10 @@ impl AdvancedAi {
         let Some((numbers, best)) = self.far_refuge_wanted(g, pid) else {
             return Vec::new();
         };
-        let floor = LEAST_DISTANCE.max(best + LEAST_GAIN);
+        // Near the Congress any ground that is out of the fighting will do.
+        let late = uid.is_some() && g.turn >= LATE;
+        let floor = if late { 5 } else { LEAST_DISTANCE.max(best + LEAST_GAIN) };
+        let from_home = if late { numbers[4].min(7) } else { numbers[4] };
         let routes: BTreeMap<Pos, usize> = Self::far_refuge_routes(g, pid, origin);
         let mut sites: Vec<(f64, usize, Pos)> = routes
             .into_iter()
@@ -169,7 +179,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let away = Self::far_refuge_rival_distance(g, pid, site);
-                if away < floor || Self::far_refuge_home_distance(g, pid, site) < numbers[4] {
+                if away < floor || Self::far_refuge_home_distance(g, pid, site) < from_home {
                     return None;
                 }
                 let (fresh, coast) = g.city_site_water(pid, site);
@@ -198,10 +208,12 @@ impl AdvancedAi {
             if refused.iter().any(|other| g.wdist(*other, site) <= 2) {
                 continue;
             }
-            if !Self::beside_unresolved_major_border(g, site) && Self::far_refuge_holds(g, pid, site, route) {
+            // The border of a city we have not seen: the ordinary rule keeps five tiles off.
+            let border = g.wdisk(site, 3).into_iter().any(|at| g.unseen_major_borders.contains(&at));
+            if !border && Self::far_refuge_holds(g, pid, site, route) {
                 return Some((route, site));
             }
-            note!("REFUGE refused {} turn {} site {site:?} route {route} border {}", g.players[pid].civ, g.turn, Self::beside_unresolved_major_border(g, site));
+            note!("REFUGE refused {} turn {} site {site:?} route {route} border {border}", g.players[pid].civ, g.turn);
             refused.push(site);
         }
         None
@@ -537,9 +549,10 @@ impl AdvancedAi {
         Some(self.far_refuge_march(g, pid, uid, site))
     }
 
-    /// Walk or sail to `goal`, a whole move at a time. A tile that raiders can reach costs four
-    /// tiles of road for each of them, and every turn spent waiting costs one: the Settler goes
-    /// around a danger, but no siege holds it for long, and it asks no escort for the crossing.
+    /// Walk or sail to `goal`, a whole move at a time. A tile that raiders can reach costs some
+    /// tiles of road for each of the first two, and a turn spent waiting one and a half: the
+    /// Settler goes around a danger, but no siege holds it for long, and it asks no escort for
+    /// the crossing.
     fn far_refuge_march(&mut self, g: &mut Game, pid: usize, uid: u32, goal: Pos) -> bool {
         let current = g.units[&uid].pos;
         let waited = match self.far_refuge_wait {
@@ -554,10 +567,10 @@ impl AdvancedAi {
         let price = |at: Pos| -> Option<f64> {
             let road = if at == goal { 0 } else { *left.get(&at)? };
             let safe = self.civilian_safe_at(g, pid, uid, at, &reach);
-            let raiders = if safe { 0 } else { reach.raiders_covering(g, at).clamp(1, 3) };
-            Some(road as f64 + 4.0 * raiders as f64)
+            let raiders = if safe { 0 } else { reach.raiders_covering(g, at).clamp(1, 2) };
+            Some(road as f64 + raider_price() * raiders as f64)
         };
-        let stay = price(current).unwrap_or(60.0) + f64::from(waited);
+        let stay = price(current).unwrap_or(60.0) + 1.5 * f64::from(waited);
         let best = g
             .reachable(uid)
             .into_iter()
