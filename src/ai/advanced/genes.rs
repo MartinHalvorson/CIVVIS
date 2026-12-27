@@ -4200,6 +4200,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Live Series 3 Game 2 (America Domination, 35 civics, 115-128 Culture/t)
+    // stayed stuck in 6-slot Monarchy at t163 because `government_ladder_route`
+    // only granted the post-halfway tier-3 climb and Ideology/tier-3 civic
+    // bonuses to Science seats (`science_tier3`). Extend the same 8-slot
+    // tier-3 climb (Fascism / Democracy / Communism, leaving Religion in
+    // Theocracy) to all planning lanes. Opt-in; see
+    // `advanced/government_ladder.rs`.
+    Gene { tag: "every-lane-climbs-to-tier-three", field: "every_lane_climbs_to_tier_three", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_climbs_to_tier_three, disable: AdvancedAi::disable_every_lane_climbs_to_tier_three },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

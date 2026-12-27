@@ -299,3 +299,105 @@ fn science_tier_three_ladder_keeps_climbing_to_class_struggle_past_halfway() {
         None
     );
 }
+
+#[test]
+fn every_lane_climbs_to_tier_three_is_opt_in_and_respects_legacy_and_frozen() {
+    let mut g = Game::new_full(2, 32, 24, 914_3581, 250, 0, false);
+    g.current = 0;
+    g.turn = 140; // past GOVERNMENT_LADDER_WINDOW (125), inside 187.5
+    g.game_speed = GameSpeed::Online;
+    let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, pos, None);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    g.players[0].government = Some("monarchy".to_string());
+    g.players[1].government = Some("monarchy".to_string());
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        Yields {
+            culture: 80.0,
+            ..Yields::default()
+        },
+    );
+    grant_ancestors(&mut g, "ideology");
+
+    // Off by default: non-Science lanes stop past halfway when not behind.
+    let mut off = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    off.enable_government_ladder_3();
+    assert_eq!(
+        off.government_ladder_goal(&g, 0, GrandStrategy::Conquest),
+        None
+    );
+
+    // Legacy and frozen rival never activate the gene.
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_government_ladder_3();
+    assert_eq!(
+        legacy.government_ladder_goal(&g, 0, GrandStrategy::Conquest),
+        None
+    );
+    let mut frozen = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    frozen.enable_government_ladder_3();
+    frozen.enable_every_lane_climbs_to_tier_three();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.government_ladder_goal(&g, 0, GrandStrategy::Conquest),
+        None
+    );
+
+    // On: Domination -> Fascism, Culture/Diplomacy -> Democracy, Score -> Communism.
+    let mut dom = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    dom.enable_government_ladder_3();
+    dom.enable_every_lane_climbs_to_tier_three();
+    assert_eq!(
+        dom.government_ladder_goal(&g, 0, GrandStrategy::Conquest),
+        Some("totalitarianism")
+    );
+    assert!(
+        dom.civic_value(&g, 0, "totalitarianism", GrandStrategy::Conquest)
+            > off.civic_value(&g, 0, "totalitarianism", GrandStrategy::Conquest),
+        "Domination should prioritize Totalitarianism below 8 slots"
+    );
+    assert!(
+        dom.civic_value(&g, 0, "ideology", GrandStrategy::Conquest)
+            > off.civic_value(&g, 0, "ideology", GrandStrategy::Conquest),
+        "Domination should prioritize Ideology gateway"
+    );
+
+    let mut cul = AdvancedAi::targeting(super::super::VictoryTarget::Culture);
+    cul.enable_government_ladder_3();
+    cul.enable_every_lane_climbs_to_tier_three();
+    assert_eq!(
+        cul.government_ladder_goal(&g, 0, GrandStrategy::Culture),
+        Some("suffrage")
+    );
+
+    let mut dip = AdvancedAi::targeting(super::super::VictoryTarget::Diplomacy);
+    dip.enable_government_ladder_3();
+    dip.enable_every_lane_climbs_to_tier_three();
+    assert_eq!(
+        dip.government_ladder_goal(&g, 0, GrandStrategy::Diplomacy),
+        Some("suffrage")
+    );
+
+    let mut score = AdvancedAi::targeting(super::super::VictoryTarget::Score);
+    score.enable_government_ladder_3();
+    score.enable_every_lane_climbs_to_tier_three();
+    assert_eq!(
+        score.government_ladder_goal(&g, 0, GrandStrategy::Expansion),
+        Some("class_struggle")
+    );
+
+    // Religion intentionally keeps Theocracy (no tier-3 rung in its priority list).
+    let mut rel = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
+    rel.enable_government_ladder_3();
+    rel.enable_every_lane_climbs_to_tier_three();
+    assert_eq!(
+        rel.government_ladder_goal(&g, 0, GrandStrategy::Religion),
+        None
+    );
+}

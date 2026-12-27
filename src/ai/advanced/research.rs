@@ -1271,6 +1271,42 @@ impl AdvancedAi {
                 }
                 _ => {}
             }
+        } else if self.every_lane_climbs_to_tier_three
+            && self.plays_planning_rules()
+            && !self.base.minor
+            && !self.base.barb
+        {
+            let lane_strategy = self
+                .active_victory_target(g)
+                .map(VictoryTarget::strategy)
+                .unwrap_or(strategy);
+            if lane_strategy == GrandStrategy::Religion {
+                if civic == "ideology" {
+                    value += 110.0;
+                }
+            } else {
+                let slots = g.gov_slots(pid);
+                let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+                let preferred_tier3 = match lane_strategy {
+                    GrandStrategy::Conquest => "totalitarianism",
+                    GrandStrategy::Culture => {
+                        match Self::culture_government_match(g, pid, GrandStrategy::Culture)
+                            .as_deref()
+                        {
+                            Some("communism") => "class_struggle",
+                            Some("fascism") => "totalitarianism",
+                            _ => "suffrage",
+                        }
+                    }
+                    GrandStrategy::Diplomacy => "suffrage",
+                    _ => "class_struggle",
+                };
+                if civic == "ideology" {
+                    value += 220.0;
+                } else if capacity < 8 && civic == preferred_tier3 {
+                    value += 200.0;
+                }
+            }
         } else if civic == "ideology" {
             // Ideology has no buildings or governments of its own, so without
             // gateway credit it loses fallback comparisons to cheaper filler.

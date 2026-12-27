@@ -459,6 +459,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-lane-climbs-to-tier-three`: every non-Science
+        /// planning lane with a tier-3 government rung keeps climbing past the
+        /// halfway window to 8 policy slots; see `advanced/government_ladder.rs`.
+        every_lane_climbs_to_tier_three => enable_every_lane_climbs_to_tier_three, disable_every_lane_climbs_to_tier_three;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

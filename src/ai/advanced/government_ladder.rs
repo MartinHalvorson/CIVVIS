@@ -76,9 +76,21 @@ impl AdvancedAi {
         let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(super::VictoryTarget::Science));
+        // `every-lane-climbs-to-tier-three`: extend the same post-halfway
+        // tier-3 (8-slot) climb to every planning lane whose government ladder
+        // carries a tier-3 rung (Fascism for Domination, Democracy for Culture
+        // and Diplomacy, Communism for Score/Expansion; Religion's priority
+        // list intentionally stops at Theocracy).
+        let lane_tier3 = !science_tier3
+            && self.every_lane_climbs_to_tier_three
+            && self.plays_planning_rules()
+            && !self.base.minor
+            && !self.base.barb
+            && (6..8).contains(&ours);
+        let tier3_climb = science_tier3 || lane_tier3;
         // Preserve v2's initiation window. The extra check below asks when the
         // path will finish, rather than treating today's date as completion.
-        let window = if behind || science_tier3 {
+        let window = if behind || tier3_climb {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -88,6 +100,10 @@ impl AdvancedAi {
         }
         let ladder_objective = if science_tier3 {
             GrandStrategy::Science
+        } else if lane_tier3 {
+            self.active_victory_target(g)
+                .map(super::VictoryTarget::strategy)
+                .unwrap_or(objective)
         } else {
             objective
         };
@@ -102,11 +118,11 @@ impl AdvancedAi {
             .max_turns
             .saturating_sub(g.turn)
             .saturating_sub(g.standard_duration(GOVERNMENT_USE_STANDARD_TURNS));
-        // Mid-game Science Culture ramps substantially from t85..t145, so
-        // project modest growth on the tier-3 Communism climb rather than
-        // dropping off the ladder at t95 and detouring into unrelated civics.
+        // Mid-game Culture ramps substantially from t85..t145, so project
+        // modest growth on the tier-3 climb rather than dropping off the
+        // ladder at t95 and detouring into unrelated civics.
         let budget =
-            culture.max(0.0) * f64::from(research_turns) * if science_tier3 { 1.45 } else { 1.0 };
+            culture.max(0.0) * f64::from(research_turns) * if tier3_climb { 1.45 } else { 1.0 };
         let has_ideology = player.civics.contains(&crate::name!("ideology"));
         g.rules
             .governments
@@ -124,19 +140,47 @@ impl AdvancedAi {
                     return None;
                 }
                 let cost = Self::government_route_cost(g, pid, goal);
+                let post_ideology_tier3 = has_ideology
+                    && ((science_tier3 && goal == crate::name!("class_struggle"))
+                        || (lane_tier3
+                            && capacity(name) == 8
+                            && matches!(
+                                goal.as_str(),
+                                "class_struggle" | "suffrage" | "totalitarianism"
+                            )));
                 let affordable = cost <= budget
-                    || (science_tier3
-                        && has_ideology
-                        && goal == crate::name!("class_struggle")
+                    || (post_ideology_tier3
                         && cost <= culture.max(1.0) * f64::from(research_turns) * 2.0);
-                (research_turns > 0 && affordable).then_some((cost / extra as f64, cost, goal))
+                // When `every-lane-climbs-to-tier-three` is active, break equal-cost
+                // ties in favor of the lane's government priority order (e.g. Fascism
+                // ahead of Communism for Conquest, matching `culture_government_match`
+                // first for Culture) instead of alphabetical civic name.
+                let priority_rank = if lane_tier3 {
+                    if culture_match.as_deref() == Some(name.as_str()) {
+                        0
+                    } else {
+                        priorities
+                            .iter()
+                            .position(|&pref| pref == name.as_str())
+                            .map_or(usize::MAX, |idx| idx + 1)
+                    }
+                } else {
+                    0
+                };
+                (research_turns > 0 && affordable).then_some((
+                    cost / extra as f64,
+                    cost,
+                    priority_rank,
+                    goal,
+                ))
             })
             .min_by(|a, b| {
                 a.0.total_cmp(&b.0)
                     .then(a.1.total_cmp(&b.1))
                     .then(a.2.cmp(&b.2))
+                    .then(a.3.cmp(&b.3))
             })
-            .map(|(_, _, goal)| goal.as_str())
+            .map(|(_, _, _, goal)| goal.as_str())
     }
 }
 
