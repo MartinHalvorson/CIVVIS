@@ -183,7 +183,14 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "borrowed_beliefs": p.borrowed_beliefs,
         "prophet_pending": p.prophet_pending,
         "routes": g.routes.iter().filter(|r| r.owner == pid)
-            .map(|r| json!({"origin": r.origin, "dest": r.dest, "ends": r.ends}))
+            .map(|r| {
+                // What it pays, as the offer of the same route said it.
+                let pays = [r.origin, r.dest]
+                    .iter()
+                    .all(|city| g.cities.contains_key(city))
+                    .then(|| tenths(&g.quoted_route_yields(pid, r.origin, r.dest)));
+                json!({"origin": r.origin, "dest": r.dest, "ends": r.ends, "yields": pays})
+            })
             .collect::<Vec<_>>(),
         "resources": g.rules.resources.iter()
             .filter(|(_, spec)| matches!(spec.class.as_str(), "luxury" | "strategic"))

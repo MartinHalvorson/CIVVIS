@@ -178,6 +178,11 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64) -> usize {
             handed += 1;
         }
     }
+    if handed > 0 {
+        // No action wrote these, so nothing else drops the yields kept from
+        // before them.
+        g.board_written();
+    }
     handed
 }
 
@@ -287,6 +292,40 @@ mod tests {
         assert!(holds(&g, "bronze_working"));
         // The other seat draws its own turn and is not this chair.
         assert!(!g.players[0].techs.contains(&Name::new("bronze_working")));
+    }
+
+    #[test]
+    fn a_handed_technology_shows_in_yields_that_were_kept() {
+        let (seed, due) = seed_due_in("gunpowder", 60..=120);
+        let mut g = chair(due);
+        let settler = *g
+            .units
+            .iter()
+            .find(|(_, unit)| unit.owner == 1 && unit.kind == "settler")
+            .expect("fixture: a settler")
+            .0;
+        let center = g.units[&settler].pos;
+        let city = g.found_city_for(1, center, None);
+        let plots = g.cities[&city].owned_tiles.clone();
+        for plot in plots.into_iter().filter(|&plot| plot != center) {
+            let tile = g.map.tiles.get_mut(&plot).expect("fixture: a plot");
+            tile.terrain = Name::new("plains");
+            tile.hills = true;
+            tile.feature = None;
+            tile.improvement = Some(Name::new("mine"));
+        }
+        g.keep_rival_yields(true);
+        g.keep_own_yields(true);
+        let before = g.city_yields(city).production;
+        assert!(keep(&mut g, 1, seed) > 0);
+        let mut fresh = g.clone();
+        fresh.board_written();
+        let after = fresh.city_yields(city).production;
+        assert!(
+            after > before,
+            "Apprenticeship pays a Mine: {before} {after}"
+        );
+        assert_eq!(g.city_yields(city).production, after);
     }
 
     #[test]

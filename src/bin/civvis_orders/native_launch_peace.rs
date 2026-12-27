@@ -15,23 +15,18 @@ const OUTMATCHED_RATIO: f64 = 0.62;
 const STALLED_YIELD_PCT: f64 = -20.0;
 
 fn strained_launch(city: &StateCity) -> bool {
-    const LAUNCH_PROJECTS: [&str; 6] = [
-        "PROJECT_LAUNCH_EARTH_SATELLITE",
-        "PROJECT_LAUNCH_MOON_LANDING",
-        "PROJECT_LAUNCH_MARS_BASE",
-        "PROJECT_LAUNCH_EXOPLANET_EXPEDITION",
-        "PROJECT_TERRESTRIAL_LASER",
-        "PROJECT_ORBITAL_LASER",
-    ];
+    // Every launch of either space race (`rules::space_race`) and the stations.
+    let launch = |name: &str| {
+        name.starts_with("PROJECT_LAUNCH_")
+            || matches!(name, "PROJECT_TERRESTRIAL_LASER" | "PROJECT_ORBITAL_LASER")
+    };
     let Some((amenities, needed)) = city.amenity_ledger() else {
         return false;
     };
     let deficit = needed - amenities;
     // One turn of work is not the case this buys. Unknown values, including
     // native -1 sentinels, must not masquerade as a material yield penalty.
-    city.producing
-        .as_deref()
-        .is_some_and(|name| LAUNCH_PROJECTS.contains(&name))
+    city.producing.as_deref().is_some_and(launch)
         && city.production_turns.is_finite()
         && city.production_turns > 1.0
         && deficit >= 2.0
@@ -52,10 +47,8 @@ fn sole_beleaguering_major(state: &StateSnapshot) -> Option<&StateRival> {
         || state.military >= rival.military * OUTMATCHED_RATIO
         || !rival.science_projects.as_ref().is_some_and(|stages| {
             stages.iter().all(|stage| {
-                !matches!(
-                    stage.as_str(),
-                    "PROJECT_LAUNCH_MARS_BASE" | "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"
-                )
+                stage != "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"
+                    && !stage.starts_with("PROJECT_LAUNCH_MARS_")
             })
         })
         || !rival.science_victory_points.is_finite()

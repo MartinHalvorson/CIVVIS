@@ -243,6 +243,14 @@ impl<'a> UnitReadback<'a> {
 
     /// A `MOVE_TO` whose unit does not stand on `want`.
     fn fell_short_of(&self, want: Hex) -> Verdict {
+        // A later route can end closer to a forbidden tile. Check the
+        // issuing frame before inferring progress from the final position.
+        if self
+            .events("order_refused")
+            .any(|event| host_move_refusal::would_declare_war(event, self.all.before.frame, want))
+        {
+            return Verdict::failed("would_declare_war");
+        }
         let (was, now) = match (self.was, self.now) {
             (Some(was), Some(now)) => (was, now),
             // A Settler founds where it walked to, and a Builder spends its last charge

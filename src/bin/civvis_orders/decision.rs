@@ -1262,7 +1262,7 @@ impl Turn<'_> {
     fn hotseat_deals(&mut self, buys_material: bool) -> bool {
         let state = self.state;
         // The mod refuses an ask for equal terms from a human seat unsent.
-        let (dropped, passage_sales) = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
+        let (dropped, engine_offers) = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
         self.note("human_seat_asks_dropped", dropped);
         let answers = self.ai.own_price_answers_the_deal_enabled();
         let proposes = self.ai.own_price_proposes_the_deal_enabled();
@@ -1293,7 +1293,7 @@ impl Turn<'_> {
                 solo_passage::replies(mirror, state, &mut deals);
             }
             if let Some((order, note)) =
-                hotseat_deals::propose_order(state, target, refusals, &passage_sales)
+                hotseat_deals::propose_order(state, target, refusals, &engine_offers)
             {
                 deals.push(order);
                 self.notes.push(note);

@@ -97,6 +97,7 @@
 "GetFoodSurplus": "brg",
 "GetFreePower": "g",
 "GetFromPlayerID": "brg",
+"GetGameEndTurn": "brg",
 "GetGameSpeedType": "brga",
 "GetGoldBalance": "brg",
 "GetGoldYield": "brg",

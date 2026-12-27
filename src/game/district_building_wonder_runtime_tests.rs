@@ -1073,6 +1073,7 @@ fn dar_e_mehr_ages_from_construction_and_resets_when_repaired() {
 #[test]
 fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     let (mut game, city, position) = one_city(926_3776);
+    game.players[0].techs.insert(crate::name!("writing"));
     install_district(&mut game, city, position, "campus");
     game.cities
         .get_mut(&city)
@@ -1181,6 +1182,10 @@ fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
     install_district(&mut game, city, position, "industrial_zone");
     for building in ["workshop", "factory", "coal_power_plant"] {
         let city = game.cities.get_mut(&city).unwrap();
@@ -2553,12 +2558,27 @@ fn native_wartime_band_fixture() -> (Game, usize, u32, Pos) {
     (game, rival, band, venue)
 }
 
+/// 84 of 1,102 logged concerts were played in the land of a civilization at war with us.
 #[test]
-fn an_exact_native_concert_offer_overrides_the_modeled_wartime_venue_veto() {
+fn a_band_plays_in_the_land_of_a_civilization_at_war_with_its_owner() {
+    let (game, rival, band, venue) = native_wartime_band_fixture();
+    let paid = |mut game: Game| {
+        assert!(game.rock_concert_ai_value(0, band, venue).is_some());
+        let menu = game.legal_actions(0);
+        assert!(menu.contains(&Action::PerformConcert { unit: band }));
+        game.apply(0, &Action::PerformConcert { unit: band })
+            .unwrap();
+        game.players[0].targeted_tourism[&rival]
+    };
+    let mut peace = game.clone();
+    peace.at_war.remove(&(0, rival));
+    assert_eq!(paid(game), paid(peace));
+}
+
+#[test]
+fn a_native_concert_offer_bounds_where_a_band_plays_in_enemy_land() {
     let (mut game, rival, band, venue) = native_wartime_band_fixture();
-    assert_eq!(game.rock_concert_ai_value(0, band, venue), None);
-    assert_eq!(game.rock_concert_tourism(0, band), None);
-    // Missing, empty and different-plot observations cannot enable this venue.
+    // An empty offer and one of another plot close this venue.
     for offered in [
         std::collections::BTreeSet::new(),
         [game.cities.values().next().unwrap().pos]
@@ -2608,12 +2628,6 @@ fn a_native_wartime_concert_offer_keeps_minor_pillaged_and_unit_state_guards() {
         .apply(0, &Action::PerformConcert { unit: band })
         .is_err());
     game.units.get_mut(&band).unwrap().moves_left = 4.0;
-    // Restore an unquoted planning board: its previous wartime behavior stays.
-    std::sync::Arc::make_mut(&mut game.host_unit_facts).clear();
-    assert_eq!(game.rock_concert_tourism(0, band), None);
-    assert!(game
-        .apply(0, &Action::PerformConcert { unit: band })
-        .is_err());
 }
 
 /// ★ A moderate river flood follows its two `RandomEvent_Damages` rows: it

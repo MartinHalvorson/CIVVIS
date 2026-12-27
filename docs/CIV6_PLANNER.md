@@ -17,6 +17,12 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   entry point to WebAssembly, initializes its immutable rules and translates
   it to ordinary Lua 5.1. The game gets source scripts. The Wasm module,
   native executable and compiler stay on the build machine.
+* The engine plays by the rule set the game reports. `data/` holds Gathering
+  Storm's rules. What Rise and Fall and Standard Rules do otherwise is compiled
+  in from `mods/rise-and-fall/` and `mods/standard-rules/`: other trees and
+  prices, the space race of three Mars modules, and units that need a source of
+  Iron or Oil where Gathering Storm keeps a stock.
+  `tools/civ6_older_rules_overlay.py` writes both folders from an installed game.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
   earlier orders can trigger a new decision in the same turn. By default,
@@ -65,6 +71,94 @@ reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
 
+## Civilizations from other mods
+
+A rival may draw a civilization that another mod added. The planner has no
+rules for it, so on its board that seat has no abilities. The agent hands over
+the seat's own units, districts and buildings by the name of what they replace,
+and turns the planner's orders back into the seat's own
+(`CivvisK.nameOwnKinds`). The game still applies their real strength, price and
+yields; the planner reckons with the ordinary ones and picks a district's place
+by the ordinary rules. A unit, building or improvement that replaces nothing is
+left alone.
+
+## Maps that end in the east and in the west
+
+On most maps the last column is the neighbour of the first. Inland Sea, Tilted Axis
+and the fixed maps of Europe, East Asia and the Mediterranean end there. The agent
+asks the game which kind it is (`Map.IsWrapX`) and says so in the seat's first
+message (`walled`). The planner's board then has a wall at both ends
+(`WorldMap::walled`). Without it, a Scout at the edge would keep trying to walk on
+to the other side of the world.
+
+## Scenarios and other rulesets
+
+The planner knows Standard Rules, Rise and Fall and Gathering Storm. A scenario,
+the tutorial or another mod's ruleset has its own technologies, units, victories
+and turn limit, so no rival there is given to the planner
+(`CivvisSoloLineup` in `CivvisSoloLive.lua`), and the Workshop's priorities stay
+away as well (`civvisGame` in `rivals/Observe.lua`).
+
+## Optional game modes
+
+The planner plans by the rules of Gathering Storm. A game with one of Civ VI's
+optional modes switched on is played by the same planner, and this is what it
+makes of each mode:
+
+* **Barbarian Clans.** A soldier that has walked onto an Outpost clears it with
+  the mode's own order, Disperse (`CivvisK.disperseClan` in the agent). The
+  rival never raids, hires, bribes, ransoms or incites a clan.
+* **Zombie Defense.** Zombies stand on its board as foot soldiers, as strong as
+  the fallen ones have made them (`src/mirror/stand_ins.rs`). It builds no
+  traps or barricades and starts no project to control zombies.
+* **Tech and Civic Shuffle.** It plans on the real prerequisites of every
+  technology the game has revealed. A civic is chosen from the ordinary tree,
+  and Civ VI's own route leads there.
+* **Monopolies and Corporations.** It builds Industries. A city with a
+  Corporation can make its luxury's Product when the project is available.
+  The rival can move a specific copy to another city's empty Product slot.
+  A transfer shares the turn's allowance for moving Great Works.
+* **Secret Societies.** The rival spends its first free Governor Title on a
+  society it has met. Culture and Religion prefer the Voidsingers. From the
+  Medieval Era on, Science prefers the Hermetic Order. Otherwise the Owls of
+  Minerva come first. With no suitable invitation the rival waits. It pays for
+  later phases that work by themselves (`CivvisK.leadSociety` in the agent).
+  It never joins the Sanguine Pact. Another player's Vampire counts as an
+  ordinary soldier.
+* **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
+  project, the one worth most to it if the price is right. A rival that never had
+  one and knows of none still free may have its Monument tell of one first
+  (`CivvisK.openHeroes` in the agent). Anansi, Hercules, Himiko, Maui and Sinbad
+  go where their gift is worth most; Beowulf, Oya and Sinbad use their strike; a
+  Hero whose life is over is called back for Faith. On the planner's board a Hero
+  is a soldier of its class and strength. Unused: Arthur's knights, Hippolyta's
+  second turn, Hercules' rage and Himiko's levy.
+* **Apocalypse** and **Dramatic Ages.** It leaves their Soothsayers and policy
+  cards alone.
+
+This was read from the game's files and is tested on small models of its rules.
+A game with each mode inside Civ VI is still to be played
+([how to](#isolated-game-check-on-macos)).
+
+## Later start eras and turn limits
+
+A game that starts in a later era does not begin at turn 1. At Online speed one of
+the Information era opens on turn 208, and its 250 turns count from there. The
+planner counts from 1. So a rival's copy of the agent takes the start off every
+turn the game names (`CivvisSolo.counted` in `CivvisSoloSeat.lua`,
+`CivvisK.turnHere` in the agent), and so does the turn that the CIVVIS program
+shows. What the scripts keep for each other, and the lines they write to Civ VI's
+log, stay in the game's own turns.
+
+What a later start gives lasts all game long: housing, Amenities, growth, cheaper
+districts and buildings with every new city. The planner's board knows the era
+(`start_era` in the seat's first message). A game without a turn limit, or one that
+goes on past it, has a fifth of the speed's turns ahead of it at all times
+(`host_turn_limit` in `src/mirror.rs`), or its rivals would stop building what pays
+for itself later.
+
+A Hot Seat game still counts the game's own turns.
+
 ## Building a release
 
 Use a pinned checkout with Python, Node.js, Cargo, the Rust
@@ -111,7 +205,10 @@ verification and live site check before a Steam upload.
    battles. On turn 101 a rival goes from a legal target to an active enemy
    between decisions. On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
-   Victory disabled. Compare the planner settings and every ordered action
+   Victory disabled. Two more hold the first of these battles as Rise and Fall
+   and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
+   made them, until a game under those rules has been recorded. Compare the
+   planner settings and every ordered action
    between the native process and the memory entry point, including replans.
    Test every named strategy and every distinct experimental profile. Store
    the results separately in each build receipt under `replay` and `live_replay`.
@@ -253,6 +350,8 @@ aggregate results leave the scratch profiles.
 
 Repeat with `--ruleset RULESET_STANDARD`, `--ruleset RULESET_EXPANSION_1`
 or `--lineup split` to check the other rulesets and alternating opponents.
+`--game-mode GAMEMODE_BARBARIAN_CLANS` plays with an [optional game
+mode](#optional-game-modes). Give it several times to combine modes.
 This check covers the opening while all computer players are alive.
 Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.

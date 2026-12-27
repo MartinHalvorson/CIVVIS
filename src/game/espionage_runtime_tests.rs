@@ -42,6 +42,57 @@ fn game_with_spy_cities(seed: u64) -> (Game, u32, u32, Pos) {
     (game, cities[0], target, district)
 }
 
+/// A Spy in a city that turns free keeps every mission, and unrest there makes the city
+/// lean to the Spy's owner.
+#[test]
+fn a_spy_in_a_city_turned_free_wins_it_over() {
+    let (mut game, _, target, _) = game_with_spy_cities(88_131);
+    let (spy, center) = (900, game.cities[&target].pos);
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(target),
+            ready_turn: game.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let offered = |game: &Game| -> BTreeSet<String> {
+        game.spy_operation_actions(&game.spies[&spy], &game.cities[&target])
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::SpyMission { mission, .. } => Some(mission),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = offered(&game);
+    assert!(before.contains("foment_unrest") && before.contains("siphon_funds"));
+
+    let free = game.ensure_free_city_player();
+    game.cities.get_mut(&target).unwrap().owner = free;
+    assert_eq!(offered(&game), before);
+
+    let loyalty = game.cities[&target].loyalty;
+    let mission = SpyMission {
+        kind: "foment_unrest".to_string(),
+        city: target,
+        target: center,
+        started: game.turn,
+        ends: game.turn,
+    };
+    game.apply_spy_mission_effect(spy, &mission, true);
+    let city = &game.cities[&target];
+    assert_eq!(city.loyalty, loyalty - 20.0);
+    assert_eq!(city.free_city_pressure[&0], 100.0);
+}
+
 #[test]
 fn spies_train_to_capacity_assign_run_sources_and_survive_saves() {
     let (mut game, home, target, district) = game_with_spy_cities(774_260);
@@ -787,6 +838,67 @@ fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
         },
     );
     id
+}
+
+/// Of 170 Spies of ours whose city changed hands in the logs, 158 stood in our capital in
+/// the next row, their mission dropped, and many were sent out again the same turn.
+#[test]
+fn spies_leave_a_city_that_changes_hands_or_is_razed() {
+    let (mut base, home, capital, _) = game_with_spy_cities(88_131);
+    let mut sites: Vec<Pos> = base.map.tiles.keys().copied().collect();
+    sites.sort_unstable();
+    let site = sites.into_iter().find(|site| {
+        let free = |city: &City| base.wdist(city.pos, *site) > 3;
+        base.cities.values().all(free) && !base.rules.is_water(&base.map.tiles[site])
+    });
+    let target = base.found_city_for(1, site.unwrap(), None);
+    let busy = spy_with(&mut base, 0, target, "");
+    let guard = spy_with(&mut base, 1, target, "");
+    let coming = spy_with(&mut base, 0, target, "");
+    let elsewhere = spy_with(&mut base, 0, capital, "");
+    let held = spy_with(&mut base, 0, target, "");
+    base.spies.get_mut(&coming).unwrap().ready_turn = base.turn + 3;
+    base.spies.get_mut(&held).unwrap().captured_by = Some(1);
+    base.spies.get_mut(&busy).unwrap().mission = Some(SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: base.cities[&target].pos,
+        started: base.turn,
+        ends: base.turn + 4,
+    });
+
+    let mut kept = base.clone();
+    kept.capture_city(target, 0);
+    kept.do_keep_city(0, target).unwrap();
+    let mut razed = base.clone();
+    razed.capture_city(target, 0);
+    razed.do_raze_city(0, target).unwrap();
+    let mut freed = base.clone();
+    freed.revolt_to_free_cities(target, 0);
+    for game in [&kept, &razed, &freed] {
+        assert_eq!(game.spies[&busy].city, Some(home));
+        assert_eq!(game.spies[&busy].mission, None);
+        assert_eq!(game.spies[&busy].ready_turn, game.turn);
+        assert_eq!(game.spies[&guard].city, Some(capital));
+        assert_eq!(game.spies[&elsewhere].city, Some(capital));
+        assert_eq!(game.spies[&held].captured_by, Some(1));
+        // One still travelling turns back at its owner's next turn.
+        assert_eq!(game.spies[&coming].city, Some(home));
+        assert_eq!(game.spies[&coming].ready_turn, game.turn + 1);
+    }
+}
+
+/// "Your agent has exited the city to honor the terms of your new alliance with its owner."
+#[test]
+fn new_allies_call_their_spies_home() {
+    let (mut game, home, target, _) = game_with_spy_cities(88_131);
+    let abroad = spy_with(&mut game, 0, target, "");
+    let guard = spy_with(&mut game, 1, target, "");
+    let visitor = spy_with(&mut game, 1, home, "");
+    game.allied_spies_leave(0, 1);
+    assert_eq!(game.spies[&abroad].city, Some(home));
+    assert_eq!(game.spies[&guard].city, Some(target));
+    assert_eq!(game.spies[&visitor].city, Some(target));
 }
 
 #[test]

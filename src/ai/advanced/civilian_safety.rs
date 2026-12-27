@@ -1855,6 +1855,9 @@ impl AdvancedAi {
             return self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target);
         }
         let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
+        if routed.is_some_and(|next| self.base.waits_for_tomorrow(g, uid, next)) {
+            return true;
+        }
         let Some(next) = routed.filter(|next| g.can_move(uid, *next)) else {
             think!(self.journal(), Expansion, Detail, "Builder waits outside a barbarian's reach";
                    "no legal route reaches its job while a raider is nearby"; current);

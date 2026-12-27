@@ -396,15 +396,23 @@ impl Game {
         if self.are_allied(spy.owner, city.owner) {
             return actions;
         }
-        if self.players[city.owner].is_minor {
-            add("fabricate_scandal", city.pos);
+        // Rise and Fall brought Fabricate Scandal and Foment Unrest, along with Loyalty.
+        let expansion = self.rules.parameters.loyalty;
+        // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
+        // installed library), so a Spy in a city that turned free keeps its whole menu.
+        if self.players[city.owner].is_city_state() {
+            if expansion {
+                add("fabricate_scandal", city.pos);
+            }
             return actions;
         }
         if spy.sources_city != Some(city.id) || spy.sources_until <= self.turn {
             add("gain_sources", city.pos);
         }
         add("listening_post", city.pos);
-        add("foment_unrest", city.pos);
+        if expansion {
+            add("foment_unrest", city.pos);
+        }
         if self.city_governor_active(city.owner, city.id) {
             add("neutralize_governor", city.pos);
         }
@@ -775,6 +783,38 @@ impl Game {
         }
     }
 
+    /// The Spies in `cid`, or those of `of` alone, drop what they do and stand in their own
+    /// capital, free to leave again the same turn. The game does it for everybody's when the
+    /// city changes hands (`320840`) or is razed (`8b5538`), and for an ally's when an
+    /// Alliance is signed (`92546c`). One still on its way turns back at its owner's next
+    /// turn (`96ecc0`).
+    pub(super) fn spies_leave(&mut self, cid: u32, of: Option<usize>) {
+        let leaving: Vec<(u32, u32)> = (self.spies.values())
+            .filter(|spy| spy.city == Some(cid) && spy.captured_by.is_none())
+            .filter(|spy| of.is_none_or(|owner| spy.owner == owner))
+            .map(|spy| {
+                let on_its_way = spy.ready_turn > self.turn && spy.mission.is_none();
+                let wait = on_its_way && spy.owner <= self.current;
+                (spy.id, u32::from(wait))
+            })
+            .collect();
+        for (spy, turns) in leaving {
+            self.spy_return_home(spy, turns);
+        }
+    }
+
+    /// The Spies of two new allies leave each other's cities.
+    pub(super) fn allied_spies_leave(&mut self, one: usize, other: usize) {
+        if self.spies.is_empty() {
+            return;
+        }
+        for (host, guest) in [(one, other), (other, one)] {
+            for cid in self.player_city_ids(host) {
+                self.spies_leave(cid, Some(guest));
+            }
+        }
+    }
+
     /// Turns a Spy takes to reach `city` and settle in.
     ///
     /// Distance does not matter. The destination's best way in does, by the
@@ -1067,8 +1107,15 @@ impl Game {
             "foment_unrest" => {
                 // Shipped ESPIONAGE_FOMENT_UNREST_BASE_LOYALTY_CHANGE -15 plus
                 // ESPIONAGE_FOMENT_UNREST_LEVEL_LOYALTY_CHANGE -5 per level.
-                self.cities.get_mut(&city.id).unwrap().loyalty =
-                    (city.loyalty - 15.0 - 5.0 * spy.level_shown() as f64).max(0.0);
+                let level = spy.level_shown() as f64;
+                let incited = self.cities.get_mut(&city.id).unwrap();
+                incited.loyalty = (city.loyalty - 15.0 - 5.0 * level).max(0.0);
+                // A Free City also leans to the Spy's owner (`f768c8`, `2ce5b0`):
+                // ESPIONAGE_FOMENT_UNREST_BASE_IDENTITY_CHANGE 75 and 25 per level.
+                if self.players[defender].is_free_city {
+                    *incited.free_city_pressure.entry(spy.owner).or_insert(0.0) +=
+                        75.0 + 25.0 * level;
+                }
             }
             "neutralize_governor" => {
                 // ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS 6 and the Spy's level,

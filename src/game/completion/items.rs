@@ -292,6 +292,7 @@ impl Game {
             self.grant_heavy_cavalry(pid, cid);
         }
         self.first_district_gift(pid, cid, district, spec.specialty);
+        self.put_up_start_buildings(cid, self.district_family(district));
         true
     }
 
@@ -410,6 +411,11 @@ impl Game {
             if !player.science_projects.insert(project.to_string()) {
                 // Another of our cities was first.
                 return true;
+            }
+            if project == "exoplanet_expedition" {
+                player
+                    .counters
+                    .insert(EXPEDITION_CITY.to_string(), i64::from(cid));
             }
             self.note_project_founded_moment(pid, &project);
         }

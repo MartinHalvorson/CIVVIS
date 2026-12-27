@@ -24,7 +24,11 @@ impl Game {
 
     /// Take in a city that asked, and mark the moment.
     pub(in crate::game) fn welcome_city(&mut self, pid: usize, cid: u32) {
-        self.cities.get_mut(&cid).unwrap().asks_to_join = false;
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.asks_to_join = false;
+        if city.original_owner == pid {
+            self.mark_homecoming(cid);
+        }
         self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY");
     }
 

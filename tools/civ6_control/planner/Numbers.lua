@@ -26,16 +26,22 @@ do
     -- The two halves of an i64 arrive separately. Many upper words are
     -- zero, equal, or all ones after sign extension. Handle those before
     -- splitting a full word into four pairs of bytes.
+    -- O[256*xByte + yByte] gives one byte of AND. For the full word,
+    -- form 256*x + y from successively longer low portions of x and y.
+    -- Subtracting consecutive sums cancels both lower portions, including
+    -- any carry. Even the last sum is below 2^41, exact in a Lua number.
     function N.band(x, y)
         if x == 0 or y == 0 then return 0 end
         if x == y then return x end
-        if y < 256 then return O[x % 256 * 256 + y] end
         if x < 256 then return O[x * 256 + y % 256] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216
+        if y < 256 then return O[x % 256 * 256 + y] end
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216
     end
     -- (x OR y) AND 0x80808080. Only the top bit of each byte is
     -- needed. Keep the full numeric result even outside a branch.
@@ -52,11 +58,13 @@ do
         if x == 0 then return y end
         if y < 256 then return x + y - O[x % 256 * 256 + y] end
         if x < 256 then return x + y - O[x * 256 + y % 256] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216)
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return x + y - (O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216)
     end
     function N.bxor(x, y)
         if x == y then return 0 end
@@ -65,11 +73,13 @@ do
         if y == 4294967295 then return 4294967295 - x end
         if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
         if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
-        local a, b, c, d = x % 256, y % 256, x % 65536, y % 65536
-        local e, f = x % 16777216, y % 16777216
-        return x + y - (O[a * 256 + b] + O[c - a + (d - b) / 256] * 256
-            + O[(e - c) / 256 + (f - d) / 65536] * 65536
-            + O[(x - e) / 65536 + (y - f) / 16777216] * 16777216) * 2
+        local z = x * 256
+        local a = z % 65536 + y % 256
+        local b = z % 16777216 + y % 65536
+        local c = z % 4294967296 + y % 16777216
+        return x + y - (O[a] + O[(b - a) / 256] * 256
+            + O[(c - b) / 65536] * 65536
+            + O[(z + y - c) / 16777216] * 16777216) * 2
     end
 
     -- 32-bit integers
@@ -347,8 +357,15 @@ do
     -- By sign and exponent, for every ordinary number.
     local scale = {}
     for e = 1, 2046 do scale[e], scale[e + 2048] = 2 ^ (e - 1075), -2 ^ (e - 1075) end
+    -- In three late-game seats 3.6 million reads and 1.9 million writes
+    -- were integers from 1 through 256. Each has a zero low word.
+    local by_high, high_of = {}, {}
     function N.f64(l, h)
-        if h == 0 and l == 0 then return 0 end
+        if l == 0 then
+            if h == 0 then return 0 end
+            local value = by_high[h]
+            if value then return value end
+        end
         local m = h % 1048576
         local s = scale[(h - m) / 1048576]
         if s then return (4503599627370496 + m * 4294967296 + l) * s end
@@ -360,6 +377,8 @@ do
     end
     function N.bits64(x)
         if x == 0 then return 0, 1 / x < 0 and 2147483648 or 0 end
+        local known = high_of[x]
+        if known then return 0, known end
         if x ~= x then return 0, 2146959360 end
         local sign = 0
         if x < 0 then sign, x = 2147483648, -x end
@@ -372,6 +391,10 @@ do
         end
         local l = x % 4294967296
         return l, sign + (x - l) / 4294967296
+    end
+    for x = 1, 256 do
+        local _, high = N.bits64(x)
+        high_of[x], by_high[high] = high, x
     end
 
     -- Between integers and floats

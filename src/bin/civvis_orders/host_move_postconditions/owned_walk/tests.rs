@@ -1,0 +1,288 @@
+use super::super::super::*;
+use super::super::ArrivalLog;
+use civvis::mirror::{Seat, Snapshot, StateSnapshot, StateUnit};
+use serde_json::{json, Value};
+
+const ID: i64 = 1179651;
+
+fn board(turn: u32, frame: u32, pos: (i32, i32)) -> StateSnapshot {
+    StateSnapshot {
+        turn,
+        frame,
+        seat: Seat {
+            local_player: 3,
+            players: 4,
+            computer: true,
+            ..Seat::default()
+        },
+        units: vec![StateUnit {
+            id: ID,
+            kind: "UNIT_TREBUCHET".into(),
+            x: pos.0,
+            y: pos.1,
+            hp: 100.0,
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    }
+}
+
+fn march() -> PendingOrders {
+    PendingOrders {
+        turn: 79,
+        frame: 0,
+        before: board(79, 0, (19, 9)),
+        orders: [(20, 10), (19, 11)]
+            .map(|pos| IssuedOrder {
+                kind: "unit".into(),
+                subject: Some(ID),
+                verb: Some("MOVE_TO".into()),
+                pos: Some(pos),
+            })
+            .to_vec(),
+    }
+}
+
+fn steps() -> Vec<Value> {
+    let step = |x, y, a, b| {
+        json!({"ctx":"agent","kind":"host_move","run":"game","turn":79,
+        "unit":ID,"unit_kind":"UNIT_TREBUCHET","from_x":x,"from_y":y,"x":a,"y":b,
+        "locally_visible":false,"state_change":false})
+    };
+    vec![
+        json!({"kind":"state","run":"game","ctx":"agent","turn":79,"frame":0}),
+        step(19, 9, 20, 10),
+        step(20, 10, 19, 11),
+        json!({"kind":"state","run":"game","ctx":"agent","turn":79,"frame":1}),
+    ]
+}
+
+fn first_leg(pending: &PendingOrders, next: &StateSnapshot, rows: &[Value]) -> Verdict {
+    judge_walk(pending, next, &board(80, 0, (19, 11)), rows)[0].clone()
+}
+
+fn judge_walk(
+    pending: &PendingOrders,
+    next: &StateSnapshot,
+    after: &StateSnapshot,
+    rows: &[Value],
+) -> Vec<Verdict> {
+    let mut arrivals = ArrivalLog::default();
+    let seat = json!({"ctx":"agent","run":"game"});
+    arrivals.note_seat(&seat);
+    for row in rows {
+        let kind = row["kind"].as_str().unwrap();
+        if kind == "seat" {
+            arrivals.note_seat(&seat);
+        } else {
+            arrivals.note(row, kind, Some(&pending.before.seat));
+        }
+    }
+    let answer = HostAnswer {
+        after,
+        tiles: &Snapshot::from_chunks(&[]),
+        states: std::slice::from_ref(next),
+        arrivals: &arrivals,
+        evidence: &[],
+    };
+    judge_turn(std::slice::from_ref(pending), &answer)[0]
+        .iter()
+        .map(|row| row.verdict.clone())
+        .collect()
+}
+
+#[test]
+fn an_owned_trebuchet_took_both_steps_before_the_next_board() {
+    // Turn 79. The human saw neither step. The next board was as far
+    // from the first destination as the start, despite walking through it.
+    let pending = march();
+    let next = board(79, 1, (19, 11));
+    let mut rows = steps();
+    assert_eq!(first_leg(&pending, &next, &rows), Verdict::Verified);
+    assert_eq!(
+        first_leg(&pending, &next, &[]),
+        Verdict::Failed("did_not_move".into())
+    );
+    rows[3]["turn"] = json!(80);
+    rows[3]["frame"] = json!(0);
+    assert_eq!(
+        first_leg(&pending, &board(80, 0, (19, 11)), &rows),
+        Verdict::Verified
+    );
+}
+
+#[test]
+fn no_credit_for_another_players_unit_or_an_incomplete_walk() {
+    let next = board(79, 1, (19, 11));
+    let missing = Verdict::Failed("did_not_move".into());
+    for (key, value) in [
+        ("from_x", json!(21)),
+        ("unit", json!(5)),
+        ("unit_kind", json!("UNIT_ARCHER")),
+        ("turn", json!(78)),
+        ("state_change", json!(true)),
+        ("locally_visible", Value::Null),
+        ("run", json!("other")),
+        ("x", json!(18)),
+    ] {
+        let mut rows = steps();
+        rows[2][key] = value;
+        assert_eq!(first_leg(&march(), &next, &rows), missing, "{key}");
+    }
+    for event in [
+        json!({"kind":"seat"}),
+        json!({"kind":"order_refused","ctx":"agent","run":"game",
+            "turn":79,"unit":ID,"verb":"MOVE_TO","x":20,"y":10}),
+        steps()[2].clone(),
+    ] {
+        let mut rows = steps();
+        rows.insert(2, event);
+        assert_eq!(first_leg(&march(), &next, &rows), missing);
+    }
+    let mut rows = steps();
+    rows.swap(1, 2);
+    assert_eq!(first_leg(&march(), &next, &rows), missing);
+    rows = steps();
+    rows.remove(2);
+    assert_eq!(first_leg(&march(), &next, &rows), missing);
+    let mut changed = march();
+    changed.orders[1].verb = Some("SWAP".into());
+    assert_eq!(first_leg(&changed, &next, &steps()), missing);
+    let mut other = next.clone();
+    other.seat.local_player = 2;
+    assert_eq!(first_leg(&march(), &other, &steps()), missing);
+    assert_eq!(
+        first_leg(&march(), &board(79, 1, (19, 12)), &steps()),
+        missing
+    );
+    let mut person = march();
+    person.before.seat.computer = false;
+    assert_eq!(first_leg(&person, &next, &steps()), missing);
+}
+
+fn charge() -> (PendingOrders, StateSnapshot, StateSnapshot, Vec<Value>) {
+    // Turn 62. A Knight crossed both ordered tiles, struck from the
+    // second and advanced. It had died by the opening of turn 63.
+    let knight = |turn, frame, y| {
+        let mut state = board(turn, frame, (15, y));
+        state.units[0].kind = "UNIT_KNIGHT".into();
+        state
+    };
+    let pending = PendingOrders {
+        turn: 62,
+        frame: 1,
+        before: knight(62, 1, 16),
+        orders: [("MOVE_TO", 15), ("MOVE_TO", 14), ("ATTACK", 13)]
+            .map(|(verb, y)| IssuedOrder {
+                kind: "unit".into(),
+                subject: Some(ID),
+                verb: Some(verb.into()),
+                pos: Some((15, y)),
+            })
+            .to_vec(),
+    };
+    let mut after = knight(63, 0, 13);
+    after.units.clear();
+    let step = |y: i32| {
+        json!({"kind":"host_move","turn":62,"ctx":"agent","run":"game",
+        "from_x":15,"from_y":y+1,"x":15,"y":y,"unit_kind":"UNIT_KNIGHT","unit":ID,
+        "locally_visible":false,"state_change":false})
+    };
+    let rows = vec![
+        json!({"kind":"state","turn":62,"frame":1,"ctx":"agent","run":"game"}),
+        step(15),
+        step(14),
+        json!({"kind":"strike","turn":62,"ctx":"agent","run":"game","verb":"ATTACK",
+            "unit":ID,"unit_kind":"UNIT_KNIGHT","unit_x":15,"unit_y":14,"x":15,"y":13}),
+        step(13),
+        json!({"kind":"state","turn":62,"frame":2,"ctx":"agent","run":"game"}),
+    ];
+    (pending, knight(62, 2, 13), after, rows)
+}
+
+#[test]
+fn an_advance_after_a_melee_strike_preserves_the_actual_approach_only() {
+    let (mut orders, mut next, after, mut rows) = charge();
+    let failed = Verdict::Failed("unit_gone".into());
+    let no_steps = judge_walk(&orders, &next, &after, &[]);
+    assert_eq!(&no_steps[..2], &[failed.clone(), failed]);
+    let check = |orders: &PendingOrders, next: &StateSnapshot, rows: &[Value]| {
+        let seen = judge_walk(orders, next, &after, rows);
+        assert!(
+            seen[..seen.len() - 1]
+                .iter()
+                .all(|v| *v == Verdict::Verified),
+            "{seen:?}"
+        );
+        assert_eq!(seen.last(), no_steps.last(), "only grade the approach");
+    };
+    check(&orders, &next, &rows);
+    // One ordered step, then the advance.
+    orders.before.units[0].y = 15;
+    orders.orders.remove(0);
+    rows.remove(1);
+    check(&orders, &next, &rows);
+    // The next frame can also precede the advance.
+    let (orders, _, _, mut rows) = charge();
+    rows.remove(4);
+    next.units[0].y = 14;
+    check(&orders, &next, &rows);
+}
+
+#[test]
+fn the_same_knight_must_reach_the_observed_origin_of_the_exact_melee_order() {
+    let (mut orders, next, after, rows) = charge();
+    let miss = |orders: &PendingOrders, rows: &[Value]| {
+        assert_eq!(
+            judge_walk(orders, &next, &after, rows)[0],
+            Verdict::Failed("unit_gone".into())
+        );
+    };
+    for (k, v) in [
+        ("unit", json!(5)),
+        ("unit_kind", json!("UNIT_HEAVY_CHARIOT")),
+        ("run", json!("other")),
+        ("unit_y", json!(15)),
+        ("x", json!(14)),
+        ("verb", json!("RANGE_ATTACK")),
+        ("turn", json!(61)),
+    ] {
+        let mut wrong = rows.clone();
+        wrong[3][k] = v;
+        miss(&orders, &wrong);
+    }
+    for i in 1..=4 {
+        let mut missing = rows.clone();
+        missing.remove(i);
+        miss(&orders, &missing);
+        let mut twice = rows.clone();
+        twice.insert(i, rows[i].clone());
+        miss(&orders, &twice);
+    }
+    for i in 1..=3 {
+        let mut reversed = rows.clone();
+        reversed.swap(i, i + 1);
+        miss(&orders, &reversed);
+    }
+    for stop in [
+        json!({"kind":"seat"}),
+        json!({"kind":"order_refused","turn":62,"run":"game","ctx":"agent","unit":ID,
+            "x":15,"y":15,"verb":"MOVE_TO"}),
+    ] {
+        let mut refused = rows.clone();
+        refused.insert(2, stop);
+        miss(&orders, &refused);
+    }
+    let mut later = rows.clone();
+    later[5]["turn"] = json!(63);
+    later[5]["frame"] = json!(0);
+    let mut next_turn = next.clone();
+    next_turn.turn = 63;
+    next_turn.frame = 0;
+    assert_eq!(
+        judge_walk(&orders, &next_turn, &after, &later)[0],
+        Verdict::Failed("unit_gone".into())
+    );
+    orders.orders.push(orders.orders[0].clone());
+    miss(&orders, &rows);
+}
