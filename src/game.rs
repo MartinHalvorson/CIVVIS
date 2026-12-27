@@ -1586,6 +1586,8 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Turn on which the measured seat is shown the whole map. Experiment only.
 pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: this much Diplomatic Favor for each measured seat on this turn.
+pub static FAVOR_GIFT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
 /// Experiment only: the turn on which the measured seat meets everybody, with no map.
 pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Experiment only: what each tile of the walk takes from an explorer's goal, in quarters of a tile uncovered.
@@ -12759,6 +12761,11 @@ impl Game {
 
     pub(crate) fn gift_far_city(&mut self, pid: usize) {
         self.note_crossings(pid);
+        if let Some(&(turn, favor)) = FAVOR_GIFT.get() {
+            if self.turn == turn && self.is_handicap_exempt(pid) && self.players[pid].alive {
+                self.players[pid].diplomatic_favor += f64::from(favor);
+            }
+        }
         if MAP_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) {
             self.show_the_world(pid);
         }

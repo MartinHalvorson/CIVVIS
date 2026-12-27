@@ -2427,6 +2427,11 @@ struct Row {
     shore: [i64; 8],
     /// Rivals and then city-states met by turns 30, 45, 60, 80 and 100.
     met: [i64; 15],
+    /// Experiment only, a World Leader vote each: turn, our points, Favor in hand, our ballot, its votes, what won
+    /// (1 for us, 2 against us, 3 for another, 4 against another), votes for us, against us, the best other choice,
+    /// the best rival's points.
+    #[serde(default)]
+    world_leader_votes: Vec<[i64; 10]>,
     #[serde(default)]
     settlers_captured: i64,
     /// Settlers this seat lost to a barbarian capture: the live ladder's
@@ -3898,6 +3903,7 @@ fn row_for_seat(
         gift: ["gift:home", "gift:rival", "gift:same-land", "gift:charted", "gift:turn"].map(|key| counter(key)),
         shore: ["shore:60", "shore:80", "shore:100", "shore:120", "ships:60", "ships:80", "ships:100", "ships:120"].map(|key| counter(key)),
         met: ["met:majors:30", "met:majors:45", "met:majors:60", "met:majors:80", "met:majors:100", "met:minors:30", "met:minors:45", "met:minors:60", "met:minors:80", "met:minors:100", "met:tiles:30", "met:tiles:45", "met:tiles:60", "met:tiles:80", "met:tiles:100"].map(|key| counter(key)),
+        world_leader_votes: (0..counter("wl")).map(|session| std::array::from_fn(|field| counter(&format!("wl:{session}:{field}")))).collect(),
         refuge: ["refuge:turn", "refuge:home", "refuge:rival"].map(|key| counter(key)),
         settlers_captured: counter("captured:settler"),
         builders_captured: counter("captured:builder"),
@@ -9123,6 +9129,7 @@ mod tests {
             gift: [0; 5],
             shore: [0; 8],
             met: [0; 15],
+            world_leader_votes: Vec::new(),
             settlers_captured: 0,
             builders_captured: 0,
             settlers_lost_to_barbarians: None,

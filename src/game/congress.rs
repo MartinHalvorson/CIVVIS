@@ -586,6 +586,54 @@ impl Game {
         Ok(())
     }
 
+    /// Experiment only: what each measured seat brought to a World Leader vote and how it went.
+    fn note_world_leader_vote(&mut self, resolution: &CongressResolution, outcome: &str, target: &str) {
+        for pid in 0..self.players.len() {
+            if !self.is_handicap_exempt(pid) || !self.players[pid].alive {
+                continue;
+            }
+            let me = pid.to_string();
+            let code = |outcome: &str, target: &str| match (outcome == "A", target == me) {
+                (true, true) => 1,
+                (false, true) => 2,
+                (true, false) => 3,
+                (false, false) => 4,
+            };
+            let (mut ours, mut votes, mut cost) = (0, 0, 0.0);
+            let mut sums: BTreeMap<&str, i64> = BTreeMap::new();
+            for (voter, (choice, cast)) in &resolution.ballots {
+                *sums.entry(choice.as_str()).or_default() += i64::from(*cast);
+                if *voter == pid {
+                    let (outcome, target) = Self::congress_choice_parts(choice);
+                    ours = code(&outcome.to_string(), &target.to_string());
+                    votes = i64::from(*cast);
+                    cost = self.congress_vote_cost(*cast);
+                }
+            }
+            let on = |choice: String| sums.get(choice.as_str()).copied().unwrap_or(0);
+            let other = sums.iter().filter(|(choice, _)| !choice.ends_with(&format!(":{me}"))).map(|(_, sum)| *sum).max().unwrap_or(0);
+            let best = self.players.iter().filter(|p| p.id != pid && p.alive && p.is_major()).map(|p| p.dvp).max().unwrap_or(0);
+            let facts = [
+                i64::from(self.turn),
+                self.players[pid].dvp as i64,
+                (self.players[pid].diplomatic_favor + cost) as i64,
+                ours,
+                votes,
+                code(outcome, target),
+                on(format!("A:{me}")),
+                on(format!("B:{me}")),
+                other,
+                best as i64,
+            ];
+            let counters = &mut self.players[pid].counters;
+            let session = counters.get("wl").copied().unwrap_or(0);
+            counters.insert("wl".to_string(), session + 1);
+            for (field, fact) in facts.into_iter().enumerate() {
+                counters.insert(format!("wl:{session}:{field}"), fact);
+            }
+        }
+    }
+
     pub(super) fn resolve_congress(&mut self) {
         let Some(mut session) = self.congress.take() else {
             return;
@@ -624,6 +672,9 @@ impl Game {
             else {
                 continue;
             };
+            if resolution.id == "world_leader" {
+                self.note_world_leader_vote(&resolution, &winning_outcome.to_string(), &winning_target.to_string());
+            }
 
             // Votes on a losing outcome receive a full Favor refund. Votes
             // for the winning outcome but a different target receive half.
