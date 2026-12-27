@@ -43,6 +43,29 @@ fn air_board() -> (Game, u32, u32, StrategicPlan) {
     g.players[1].met.insert(0);
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
+    let sam = Item::Unit {
+        unit: crate::name!("mobile_sam"),
+    };
+    let aa = Item::Unit {
+        unit: crate::name!("anti_air_gun"),
+    };
+    for &cid in &[cap, second] {
+        let entry = Arc::make_mut(&mut g.host_buildable).entry(cid).or_default();
+        entry.insert(
+            Game::production_block_key(&sam),
+            HostMenuEntry {
+                cost: Some(295.0),
+                turns: Some(6.0),
+            },
+        );
+        entry.insert(
+            Game::production_block_key(&aa),
+            HostMenuEntry {
+                cost: Some(200.0),
+                turns: Some(5.0),
+            },
+        );
+    }
     g.board_written();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,

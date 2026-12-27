@@ -45,6 +45,20 @@ fn safe_rear_city_at_war_pauses_slow_unit_for_quick_district_repair() {
     let slow_unit = Item::Unit {
         unit: crate::name!("at_crew"),
     };
+    let repair_item = Item::Repair {
+        repair: crate::name!("district"),
+        pos: hub_pos,
+    };
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cap)
+        .or_default()
+        .insert(
+            Game::production_block_key(&repair_item),
+            crate::game::HostMenuEntry {
+                cost: Some(50.0),
+                turns: Some(2.0),
+            },
+        );
     g.cities.get_mut(&cap).unwrap().queue = vec![slow_unit.clone()];
     g.board_written();
 
