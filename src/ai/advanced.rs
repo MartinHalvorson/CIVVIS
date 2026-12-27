@@ -9341,6 +9341,10 @@ pub struct AdvancedAi {
     /// `vanguard-holds-the-opening` counts an unwalled city's ready
     /// attackers where they stand. See `Self::vanguard_in_position`.
     vanguard_holds_the_opening: bool,
+    /// `tactics-swap-frontline-units`: rotate critically wounded frontline
+    /// units behind adjacent healthy same-layer reserves via `Action::Swap`.
+    /// See `advanced/tactics_swap_frontline_units.rs`. Opt-in.
+    tactics_swap_frontline_units: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9713,6 +9717,9 @@ pub fn forget_settling_boards() {
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
+/// `tactics-swap-frontline-units`: atomic frontline rotation via `Action::Swap`.
+/// See `advanced/tactics_swap_frontline_units.rs`.
+mod tactics_swap_frontline_units;
 /// The unit turn: the per-unit step, kill priorities, and the religious,
 /// Trader and explorer steps. See `advanced/units.rs`.
 mod units;

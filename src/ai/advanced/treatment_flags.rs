@@ -1229,6 +1229,9 @@ impl AdvancedAi {
         /// Opt-in gene `vanguard-holds-the-opening` counts ready soldiers
         /// already within two tiles of an unwalled campaign objective.
         vanguard_holds_the_opening => enable_vanguard_holds_the_opening, disable_vanguard_holds_the_opening;
+        /// Opt-in gene `tactics-swap-frontline-units`; see
+        /// `advanced/tactics_swap_frontline_units.rs`.
+        tactics_swap_frontline_units => enable_tactics_swap_frontline_units, disable_tactics_swap_frontline_units;
     }
 
     toggles! {
