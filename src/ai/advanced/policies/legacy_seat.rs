@@ -50,10 +50,57 @@ impl AdvancedAi {
         cards.sort();
         cards.dedup();
         deck.beside_the_legacy = self.worth_beside_the_deck(g, now, &cards);
+        let planning = self.plays_planning_rules();
         for (card, worth) in &mut deck.beside_the_legacy {
-            if Self::drives_the_victory(g, now, card) {
+            if Self::drives_the_victory(g, now, card)
+                || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
+            {
                 *worth = f64::INFINITY;
             }
+        }
+    }
+
+    /// Whether `card` is an active timed production, Builder-charge, or combat
+    /// card whose effect is invisible to per-turn `city_yields` diffs
+    /// (`measured_worth` reads it as `0.0`), so Republican Legacy must not
+    /// evict it while it is actively earning its slot.
+    fn active_unmeasured_card(g: &Game, now: &Outlook, deck: &Deck, card: &str) -> bool {
+        if !deck.wants(card) || deck.without_yield.contains(card) {
+            return false;
+        }
+        let training = |kind: &str| {
+            now.cities.iter().any(|cid| {
+                matches!(
+                    g.cities[cid].queue.first(),
+                    Some(Item::Unit { unit }) if *unit == kind
+                )
+            })
+        };
+        match card {
+            "serfdom" | "public_works" | "ilkum" => {
+                deck.builder == Some(card) || training("builder")
+            }
+            "colonization" | "expropriation" => training("settler"),
+            "corvee" | "gothic_architecture" | "skyscrapers" => {
+                deck.wonder == Some(card)
+                    || now
+                        .cities
+                        .iter()
+                        .any(|cid| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { .. })))
+            }
+            "limes" => {
+                deck.limes.is_some()
+                    || now.cities.iter().any(|cid| {
+                        matches!(
+                            g.cities[cid].queue.first(),
+                            Some(Item::Building { building }) if g.rules.is_wall(*building)
+                        )
+                    })
+            }
+            "wars_of_religion" | "gov_oligarchy" | "gov_fascism" | "twilight_valor" => {
+                now.at_major_war
+            }
+            _ => false,
         }
     }
 

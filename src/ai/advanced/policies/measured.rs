@@ -93,8 +93,9 @@ impl AdvancedAi {
         let Some(worth) = measured.get(&current) else {
             return false;
         };
+        let legacy_claim = current == "gov_classical_republic" && deck.wants(card);
         if deck.protected.contains(current.as_str())
-            || !plan_cards(now.objective).contains(&card)
+            || (!legacy_claim && !plan_cards(now.objective).contains(&card))
             || card.starts_with("future_")
             || card == "integrated_space_cell"
             || deck.is_spoken_for(card)
